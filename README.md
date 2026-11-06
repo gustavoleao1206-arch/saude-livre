@@ -43,7 +43,7 @@ Documento OpenAPI (somente fora de produção): <http://localhost:3333/api/opena
 ## Git
 
 - `main` estável · `develop` integração · `feature/claude-*` · `feature/codex-*` (worktrees em `../saude-livre-worktrees/`).
-- Sincronize por GitHub: `git pull --rebase` antes de começar, `git push` ao terminar. Sem push forçado.
+- Sincronize por GitHub: `git pull --rebase` antes de começar e `pnpm push` ao terminar (envia e garante a execução da CI; `pnpm push --watch` aguarda o resultado). Sem push forçado.
 - **Nunca** versionar `.env`, bancos, dumps ou certificados (o `.gitignore`, o hook de pre-commit e o gitleaks bloqueiam).
 
 ## Dados e backup em desenvolvimento

@@ -35,6 +35,7 @@ Nunca deixe o Codex e você editarem os mesmos arquivos ao mesmo tempo: enquanto
 ## 4. Git
 
 - `main` = estável (só recebe `develop` homologado) · `develop` = integração · `feature/claude-*` · `feature/codex-*`.
+- **Autorização permanente do proprietário (06/11/2026):** o Claude envia (push) e executa a CI por conta própria, sem pedir confirmação a cada vez — sempre por `pnpm push` (ou `pnpm push --watch`), que garante a execução da CI mesmo quando o gatilho de push do GitHub falha. `main` continua recebendo `develop` **somente após homologação do proprietário**.
 - Proibido sem autorização: push forçado, reescrever histórico compartilhado, apagar branches compartilhadas, `git reset --hard` em trabalho alheio.
 - Antes de integrar: `pnpm check --e2e` verde, scope guard verde, diff revisado, contratos em dia.
 - Commits em português, no padrão Conventional Commits (`feat(api): …`, `fix(web): …`, `chore: …`, `docs: …`).
@@ -63,6 +64,7 @@ A Análise → B Arquitetura → C Contratos → D Prompt Codex → E Backend (C
 pnpm setup                 # ambiente do zero (computador novo)
 pnpm dev                   # contratos (watch) + API :3333 + web :3100
 pnpm check --e2e           # verificação completa
+pnpm push --watch          # envia a branch e garante/acompanha a CI
 pnpm contracts:openapi     # regenera OpenAPI + tipos do cliente
 pnpm codex:task T-NNNN     # executa tarefa do Codex
 pnpm db:backup             # backup do banco de desenvolvimento
