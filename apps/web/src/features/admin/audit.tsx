@@ -178,48 +178,46 @@ function AuditResults({ query }: { query: C.AuditEventListQuery }) {
   const [selected, setSelected] = useState<C.AuditEvent>();
   return (
     <>
-      <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
+      <LoadState loading={result.loading && !result.data} error={result.error} retry={result.refresh} />
       {result.data && (
-        <>
-          <DataTable
-            key={result.data.items[0]?.id}
-            caption="Eventos de auditoria"
-            data={result.data.items}
-            pageSize={10}
-            columns={[
-              {
-                accessorKey: "occurredAt",
-                header: "Data e hora",
-                cell: ({ row }) => dateTime(row.original.occurredAt),
-              },
-              {
-                accessorKey: "action",
-                header: "Ação",
-                cell: ({ row }) => (
-                  <Button variant="link" onClick={() => setSelected(row.original)}>
-                    {C.AUDIT_ACTION_LABELS[row.original.action]}
-                  </Button>
-                ),
-              },
-              { id: "actor", header: "Autor", accessorFn: (e) => e.actor?.name ?? "Sistema" },
-              {
-                accessorKey: "outcome",
-                header: "Resultado",
-                cell: ({ row }) => C.AUDIT_OUTCOME_LABELS[row.original.outcome],
-              },
-              { accessorKey: "unitName", header: "Unidade", cell: ({ row }) => row.original.unitName ?? "Rede" },
-              { accessorKey: "entityLabel", header: "Alvo" },
-            ]}
-          />
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={result.first}>
-              Primeira página
-            </Button>
-            <Button variant="outline" disabled={!result.data.nextCursor} onClick={result.next}>
-              Carregar próxima página
-            </Button>
-          </div>
-        </>
+        <DataTable
+          caption="Eventos de auditoria"
+          data={result.data.items}
+          search={false}
+          loading={result.loading}
+          pagination={{
+            mode: "cursor",
+            hasNext: !!result.data.nextCursor,
+            onNext: result.next,
+            hasPrevious: result.hasPrevious,
+            onPrevious: result.previous,
+            pageLabel: `Página ${result.page}`,
+          }}
+          columns={[
+            {
+              accessorKey: "occurredAt",
+              header: "Data e hora",
+              cell: ({ row }) => dateTime(row.original.occurredAt),
+            },
+            {
+              accessorKey: "action",
+              header: "Ação",
+              cell: ({ row }) => (
+                <Button variant="link" onClick={() => setSelected(row.original)}>
+                  {C.AUDIT_ACTION_LABELS[row.original.action]}
+                </Button>
+              ),
+            },
+            { id: "actor", header: "Autor", accessorFn: (e) => e.actor?.name ?? "Sistema" },
+            {
+              accessorKey: "outcome",
+              header: "Resultado",
+              cell: ({ row }) => C.AUDIT_OUTCOME_LABELS[row.original.outcome],
+            },
+            { accessorKey: "unitName", header: "Unidade", cell: ({ row }) => row.original.unitName ?? "Rede" },
+            { accessorKey: "entityLabel", header: "Alvo" },
+          ]}
+        />
       )}
       {selected && (
         <EditorSheet

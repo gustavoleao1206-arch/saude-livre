@@ -471,6 +471,7 @@ export function DesignSystem() {
               columns={appointmentColumns}
               data={appointments}
               caption="Agendamentos de demonstração"
+              search={{ placeholder: "Buscar agendamento por nome ou vacina" }}
               filter={{ column: "status", label: "Situação", options: ["Agendado", "Pendente"] }}
               actions={(selected) => (
                 <Button size="sm" onClick={() => toast.info(`${selected.length} registros na seleção demonstrativa`)}>
@@ -485,10 +486,10 @@ export function DesignSystem() {
               <TabsTrigger value="empty">Vazia</TabsTrigger>
             </TabsList>
             <TabsContent value="loading">
-              <DataTable columns={appointmentColumns} data={[]} loading caption="Tabela carregando" />
+              <DataTable columns={appointmentColumns} data={[]} loading caption="Tabela carregando" search={false} />
             </TabsContent>
             <TabsContent value="empty">
-              <DataTable columns={appointmentColumns} data={[]} caption="Tabela vazia" />
+              <DataTable columns={appointmentColumns} data={[]} caption="Tabela vazia" search={false} />
             </TabsContent>
           </Tabs>
         </Section>

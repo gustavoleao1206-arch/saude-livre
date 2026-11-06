@@ -12,7 +12,7 @@ import {
   type ColumnFiltersState,
   type VisibilityState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, SlidersHorizontal, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, SlidersHorizontal, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,6 +26,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "./empty-state";
 import { Pagination } from "./pagination";
 export type TableFilter = { column: string; label: string; options: string[] };
+export type TablePagination =
+  | { mode: "client" }
+  | {
+      mode: "cursor";
+      hasNext: boolean;
+      onNext(): void;
+      onPrevious?(): void;
+      hasPrevious?: boolean;
+      pageLabel?: string;
+    };
 export function DataTable<T extends { id: string }>({
   columns,
   data,
@@ -34,6 +44,8 @@ export function DataTable<T extends { id: string }>({
   loading = false,
   actions,
   pageSize = 5,
+  search = { placeholder: "Buscar…" },
+  pagination = { mode: "client" },
 }: {
   columns: ColumnDef<T>[];
   data: T[];
@@ -42,7 +54,10 @@ export function DataTable<T extends { id: string }>({
   loading?: boolean;
   actions?: (selected: T[]) => React.ReactNode;
   pageSize?: number;
+  search?: false | { placeholder: string; label?: string };
+  pagination?: TablePagination;
 }) {
+  const isCursor = pagination.mode === "cursor";
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -54,7 +69,15 @@ export function DataTable<T extends { id: string }>({
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter, columnFilters, columnVisibility, rowSelection },
+    state: {
+      sorting,
+      globalFilter: search === false ? "" : globalFilter,
+      columnFilters,
+      columnVisibility,
+      rowSelection,
+    },
+    manualPagination: isCursor,
+    manualFiltering: isCursor,
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     onColumnFiltersChange: setColumnFilters,
@@ -71,17 +94,19 @@ export function DataTable<T extends { id: string }>({
   return (
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-40 flex-1">
-          <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
-          <Input
-            className="pl-9"
-            aria-label={`Buscar em ${caption}`}
-            placeholder="Buscar por nome, vacina…"
-            value={globalFilter}
-            onChange={(event) => setGlobalFilter(event.target.value)}
-          />
-        </div>
-        {filter && (
+        {!isCursor && search !== false && (
+          <div className="relative min-w-40 flex-1">
+            <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
+            <Input
+              className="pl-9"
+              aria-label={search.label ?? `Buscar em ${caption}`}
+              placeholder={search.placeholder}
+              value={globalFilter}
+              onChange={(event) => setGlobalFilter(event.target.value)}
+            />
+          </div>
+        )}
+        {!isCursor && filter && (
           <select
             aria-label={filter.label}
             className="h-10 max-w-full rounded-lg border border-input bg-card px-2 text-xs"
@@ -126,7 +151,13 @@ export function DataTable<T extends { id: string }>({
           </Button>
         </div>
       )}
-      <div className="max-w-full overflow-x-auto rounded-lg border" role="region" aria-label={caption} tabIndex={0}>
+      <div
+        className="max-w-full overflow-x-auto rounded-lg border"
+        role="region"
+        aria-label={caption}
+        aria-busy={loading}
+        tabIndex={0}
+      >
         <table className="w-full text-left text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead className="bg-muted/60 text-xs text-muted-foreground">
@@ -219,13 +250,41 @@ export function DataTable<T extends { id: string }>({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-xs text-muted-foreground tabular-nums">
-          {table.getFilteredRowModel().rows.length} registro(s)
+          {loading
+            ? "Carregando registros…"
+            : `${table.getFilteredRowModel().rows.length} registro(s)${isCursor ? " nesta página" : ""}`}
         </span>
-        <Pagination
-          page={table.getState().pagination.pageIndex}
-          pages={table.getPageCount()}
-          onChange={(page) => table.setPageIndex(page)}
-        />
+        {pagination.mode === "cursor" ? (
+          <nav aria-label="Paginação da tabela" className="flex items-center gap-2">
+            <span aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
+              {pagination.pageLabel}
+            </span>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Página anterior"
+              disabled={loading || !pagination.hasPrevious || !pagination.onPrevious}
+              onClick={pagination.onPrevious}
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              aria-label="Próxima página"
+              disabled={loading || !pagination.hasNext}
+              onClick={pagination.onNext}
+            >
+              <ChevronRight />
+            </Button>
+          </nav>
+        ) : (
+          <Pagination
+            page={table.getState().pagination.pageIndex}
+            pages={table.getPageCount()}
+            onChange={(page) => table.setPageIndex(page)}
+          />
+        )}
       </div>
     </div>
   );

@@ -290,6 +290,7 @@ export function Dashboard() {
                   columns={appointmentColumns}
                   data={appointments}
                   caption="Próximos agendamentos"
+                  search={{ placeholder: "Buscar agendamento por nome ou vacina" }}
                   filter={{ column: "status", label: "Situação", options: ["Agendado", "Pendente"] }}
                   actions={(selected) => (
                     <Button

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useForm, type Control, type DefaultValues, type FieldValues, type Path } from "react-hook-form";
+import { useForm, type DefaultValues, type FieldValues, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import type { PermissionCode } from "@sl/contracts";
@@ -59,23 +59,29 @@ export function AdminPage({
   );
 }
 export function useLoad<T>(loader: () => Promise<T>) {
-  const [state, setState] = useState<{ data?: T; error?: unknown; loading: boolean }>({ loading: true });
+  const [state, setState] = useState<{ data?: T; error?: unknown; loader?: typeof loader; revision?: number }>({});
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let live = true;
     loader().then(
       (data) => {
-        if (live) setState({ data, loading: false });
+        if (live) setState({ data, loader, revision });
       },
       (error) => {
-        if (live) setState({ error, loading: false });
+        if (live) setState({ error, loader, revision });
       },
     );
     return () => {
       live = false;
     };
   }, [loader, revision]);
-  return { ...state, refresh: () => setRevision((v) => v + 1) };
+  const loading = state.loader !== loader || state.revision !== revision;
+  return {
+    data: state.data,
+    error: loading ? undefined : state.error,
+    loading,
+    refresh: () => setRevision((v) => v + 1),
+  };
 }
 export function LoadState({ loading, error, retry }: { loading: boolean; error: unknown; retry: () => void }) {
   if (error) return <ErrorState title={problemMessage(error)} onRetry={retry} />;
@@ -172,13 +178,7 @@ export function ContractForm<I extends FieldValues, O extends FieldValues>({
       })}
     >
       {fields.map((spec) => (
-        <FormField
-          key={spec.name}
-          control={form.control as unknown as Control<I>}
-          name={spec.name as Path<I>}
-          label={spec.label}
-          help={spec.help}
-        >
+        <FormField key={spec.name} control={form.control} name={spec.name} label={spec.label} help={spec.help}>
           {(field, a11y) =>
             spec.options ? (
               <select
@@ -349,14 +349,22 @@ export function FilterSelect({
 export function useCursor<T extends { id: string }>(
   load: (cursor?: string) => Promise<{ items: T[]; nextCursor: string | null }>,
 ) {
-  const [cursor, setCursor] = useState<string>();
+  const [history, setHistory] = useState<(string | undefined)[]>([undefined]);
+  const cursor = history[history.length - 1];
   const loader = useCallback(() => load(cursor), [load, cursor]);
   const result = useLoad(loader);
   return {
     ...result,
-    next: () => {
-      if (result.data?.nextCursor) setCursor(result.data.nextCursor);
+    page: history.length,
+    hasPrevious: history.length > 1,
+    previous: () => {
+      if (!result.loading) setHistory((pages) => (pages.length > 1 ? pages.slice(0, -1) : pages));
     },
-    first: () => setCursor(undefined),
+    next: () => {
+      const nextCursor = result.data?.nextCursor;
+      if (!result.loading && nextCursor)
+        setHistory((pages) => (pages[pages.length - 1] === nextCursor ? pages : [...pages, nextCursor]));
+    },
+    first: () => setHistory([undefined]),
   };
 }
