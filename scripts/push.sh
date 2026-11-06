@@ -10,7 +10,7 @@
 # automático voltar a funcionar, nada é duplicado.
 #
 # Regras (CLAUDE.md §4): sem push forçado; `main` só recebe o conteúdo de `develop`
-# homologado pelo proprietário.
+# (merge de release) com a CI de develop verde.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,7 +30,7 @@ BRANCH="$(git symbolic-ref --short HEAD)"
 
 if [ "$BRANCH" = "main" ]; then
   [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'develop^{tree}')" ] \
-    || fail "a main só recebe o conteúdo de develop homologado (merge de release)."
+    || fail "a main só recebe o conteúdo de develop (merge de release)."
 fi
 
 git push -u origin "$BRANCH"

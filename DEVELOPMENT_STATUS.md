@@ -26,4 +26,4 @@ _Atualizado em 06/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-Etapa 1 — Núcleo administrativo: **aguarda aprovação explícita do proprietário** para iniciar (Fundação já homologada).
+Etapa 1 — Núcleo administrativo: análise, arquitetura e contratos (fases A–C) entregues para aprovação em `.ai/architecture/M01-nucleo-administrativo.md` e ADR-0008 (proposto). **Nenhuma implementação antes do aval do proprietário** sobre o escopo e as decisões da seção 5.

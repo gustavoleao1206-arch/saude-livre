@@ -34,8 +34,8 @@ Nunca deixe o Codex e você editarem os mesmos arquivos ao mesmo tempo: enquanto
 
 ## 4. Git
 
-- `main` = estável (só recebe `develop` homologado) · `develop` = integração · `feature/claude-*` · `feature/codex-*`.
-- **Autorização permanente do proprietário (06/11/2026):** o Claude envia (push) e executa a CI por conta própria, sem pedir confirmação a cada vez — sempre por `pnpm push` (ou `pnpm push --watch`), que garante a execução da CI mesmo quando o gatilho de push do GitHub falha. `main` continua recebendo `develop` **somente após homologação do proprietário**.
+- `main` = estável (só recebe `develop`, por merge de release, com a CI de `develop` verde) · `develop` = integração · `feature/claude-*` · `feature/codex-*`.
+- **Autorização permanente do proprietário (06/11/2026):** o Claude envia (push) e executa a CI por conta própria, sem pedir confirmação a cada vez — sempre por `pnpm push` (ou `pnpm push --watch`), que garante a execução da CI mesmo quando o gatilho de push do GitHub falha. **Ampliada no mesmo dia:** o Claude também promove `develop` → `main` por conta própria, via merge de release (`git merge --no-ff develop` na `main` + `pnpm push --watch`), desde que a CI de `develop` esteja verde e nenhuma entrega esteja em revisão. Marcos de negócio (fim de módulo, virada do ERP) continuam sendo homologados pelo proprietário.
 - Proibido sem autorização: push forçado, reescrever histórico compartilhado, apagar branches compartilhadas, `git reset --hard` em trabalho alheio.
 - Antes de integrar: `pnpm check --e2e` verde, scope guard verde, diff revisado, contratos em dia.
 - Commits em português, no padrão Conventional Commits (`feat(api): …`, `fix(web): …`, `chore: …`, `docs: …`).

@@ -5,7 +5,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 | Etapa | Entrega | Módulos | Status |
 |---|---|---|---|
 | 0 | Fundação | Repositório, monorepo, CI, Docker, protocolo `.ai`, esqueletos da API e do web, design system + App Shell (T-0001) | ✅ **Homologada em 06/11/2026** |
-| 1 | Núcleo | 01 Núcleo administrativo (+ base de 10 Multiunidade): tenants, CNPJs, unidades, usuários, papéis/permissões, login + MFA, sessões, auditoria, seletor de unidade | Aguardando aprovação |
+| 1 | Núcleo | 01 Núcleo administrativo (+ base de 10 Multiunidade): tenants, CNPJs, unidades, usuários, papéis/permissões, login + MFA, sessões, auditoria, seletor de unidade | **Fases A–C propostas** (`.ai/architecture/M01-nucleo-administrativo.md`) — aguardando aprovação para implementar |
 | 2 | Pessoas | 02 Pacientes e clientes (responsável legal, deduplicação por CPF, consentimentos) | — |
 | 3 | Suprimentos | 03 Fornecedores e compras + 04 Estoque de vacinas (NF, recebimento, lotes/validade, FEFO, perdas, bloqueios) | — |
 | 4 | Comercial | 05 Vendas e frente de caixa + 06 Financeiro (base) | — |
