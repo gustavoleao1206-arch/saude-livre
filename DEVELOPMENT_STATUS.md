@@ -21,7 +21,7 @@ _Atualizado em 06/11/2026 pelo Claude._
 
 ## Bloqueios e pendências
 
-- Os pushes iniciais (06/11/2026) não geraram execução automática da CI; a primeira execução foi disparada manualmente (`gh workflow run ci.yml --ref develop`). Confirmar nos próximos pushes.
+- Os eventos de push do GitHub não estão disparando a CI neste repositório (nenhum evento registrado; GitHub operacional em 06/11/2026). Contornado por `pnpm push`, que dispara a CI manualmente quando o push não gera execução.
 - Decisões de negócio listadas em `ROADMAP.md`.
 
 ## Próxima etapa

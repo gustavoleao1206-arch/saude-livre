@@ -16,6 +16,7 @@
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @sl/web test:e2e",
     "check": "bash scripts/check.sh",
+    "push": "bash scripts/push.sh",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:up": "docker compose --env-file .env -f infra/docker/compose.dev.yml up -d --wait",
