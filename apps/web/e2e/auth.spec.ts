@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 async function audit(page: Page) {
+  // Espera transições/animações terminarem: o axe não deve amostrar cores intermediárias
+  // (ex.: botão voltando do estado "enviando"), o que tornava o teste instável sob carga.
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(result.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
