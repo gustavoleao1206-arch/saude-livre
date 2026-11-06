@@ -8,7 +8,6 @@ import { useSession } from "@/lib/session/session-provider";
 import { DataTable } from "@/components/ds/data-table";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
   AdminPage,
@@ -31,11 +30,15 @@ const userFields = [
 function UserBadges({ user }: { user: C.User }) {
   return (
     <div className="flex max-w-72 flex-wrap gap-1 whitespace-normal">
-      <Badge variant="secondary">{user.status === "active" ? "Ativo" : "Desativado"}</Badge>
-      {user.mustChangePassword && <Badge variant="outline">Troca de senha pendente</Badge>}
-      <Badge variant="outline">{user.mfaEnrolled ? "MFA ativo" : "MFA pendente"}</Badge>
-      {user.mfaRequired && <Badge variant="outline">MFA obrigatório</Badge>}
-      {user.lockedUntil && <Badge variant="outline">Bloqueado até {dateTime(user.lockedUntil)}</Badge>}
+      <StatusBadge status={user.status === "active" ? "Ativo" : "Desativado"} />
+      {user.mustChangePassword && <StatusBadge status="Troca de senha pendente" />}
+      <StatusBadge status={user.mfaEnrolled ? "MFA ativo" : "MFA pendente"} />
+      {user.mfaRequired && <StatusBadge status="MFA obrigatório" />}
+      {user.lockedUntil && (
+        <span className="inline-flex flex-wrap items-center gap-1 text-xs">
+          <StatusBadge status="Bloqueado" /> até {dateTime(user.lockedUntil)}
+        </span>
+      )}
     </div>
   );
 }
@@ -173,55 +176,53 @@ function UsersResults({ query, profile }: { query: C.UserListQuery; profile: str
   );
   return (
     <>
-      <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
+      <LoadState loading={result.loading && !result.data} error={result.error} retry={result.refresh} />
       {result.data && (
-        <>
-          <DataTable
-            key={result.data.items[0]?.id}
-            caption="Usuários da rede"
-            data={result.data.items}
-            pageSize={10}
-            columns={[
-              {
-                accessorKey: "name",
-                header: "Usuário",
-                cell: ({ row }) => (
-                  <div>
-                    <Link
-                      className="font-medium underline underline-offset-4"
-                      href={`/usuarios/${row.original.id}${profile}`}
-                    >
-                      {row.original.name}
-                    </Link>
-                    <p className="text-xs text-muted-foreground">{row.original.email}</p>
-                  </div>
-                ),
-              },
-              {
-                id: "memberships",
-                header: "Vínculos",
-                cell: ({ row }) => (
-                  <div className="max-w-64 whitespace-normal text-xs">
-                    {row.original.memberships.map((m) => (
-                      <p key={m.id}>
-                        {m.roleName} · {m.unitName ?? "Todas as unidades"}
-                      </p>
-                    ))}
-                  </div>
-                ),
-              },
-              { id: "status", header: "Situação e segurança", cell: ({ row }) => <UserBadges user={row.original} /> },
-            ]}
-          />
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={result.first}>
-              Primeira página
-            </Button>
-            <Button variant="outline" disabled={!result.data.nextCursor} onClick={result.next}>
-              Carregar próxima página
-            </Button>
-          </div>
-        </>
+        <DataTable
+          caption="Usuários da rede"
+          data={result.data.items}
+          search={false}
+          loading={result.loading}
+          pagination={{
+            mode: "cursor",
+            hasNext: !!result.data.nextCursor,
+            onNext: result.next,
+            hasPrevious: result.hasPrevious,
+            onPrevious: result.previous,
+            pageLabel: `Página ${result.page}`,
+          }}
+          columns={[
+            {
+              accessorKey: "name",
+              header: "Usuário",
+              cell: ({ row }) => (
+                <div>
+                  <Link
+                    className="font-medium underline underline-offset-4"
+                    href={`/usuarios/${row.original.id}${profile}`}
+                  >
+                    {row.original.name}
+                  </Link>
+                  <p className="text-xs text-muted-foreground">{row.original.email}</p>
+                </div>
+              ),
+            },
+            {
+              id: "memberships",
+              header: "Vínculos",
+              cell: ({ row }) => (
+                <div className="max-w-64 whitespace-normal text-xs">
+                  {row.original.memberships.map((m) => (
+                    <p key={m.id}>
+                      {m.roleName} · {m.unitName ?? "Todas as unidades"}
+                    </p>
+                  ))}
+                </div>
+              ),
+            },
+            { id: "status", header: "Situação e segurança", cell: ({ row }) => <UserBadges user={row.original} /> },
+          ]}
+        />
       )}
     </>
   );
@@ -245,7 +246,7 @@ function UserDetail({ id }: { id: string }) {
   const user = result.data;
   return (
     <>
-      <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
+      <LoadState loading={result.loading && !result.data} error={result.error} retry={result.refresh} />
       {user && (
         <div className="space-y-6">
           <section className="surface space-y-4 p-5">

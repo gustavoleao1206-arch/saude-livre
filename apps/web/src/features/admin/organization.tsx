@@ -4,7 +4,7 @@ import * as C from "@sl/contracts";
 import { DataTable } from "@/components/ds/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ds/status-badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useSession } from "@/lib/session/session-provider";
 import {
@@ -72,7 +72,13 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="space-y-2 text-sm">
           <span>Buscar cadastros</span>
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, código ou CNPJ" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={
+              kind === "units" ? "Buscar unidade por nome ou código" : "Buscar pessoa jurídica por nome ou CNPJ"
+            }
+          />
         </label>
         <FilterSelect label="Situação" value={status} onChange={setStatus} options={situation} />
         {kind === "units" && (
@@ -155,14 +161,22 @@ function OrganizationResults({
   const result = useCursor<C.Unit | C.LegalEntity>(load);
   return (
     <>
-      <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
+      <LoadState loading={result.loading && !result.data} error={result.error} retry={result.refresh} />
       {result.data && (
         <>
           <DataTable
-            key={result.data.items[0]?.id}
             caption={kind === "units" ? "Unidades cadastradas" : "Pessoas jurídicas cadastradas"}
             data={result.data.items}
-            pageSize={10}
+            search={false}
+            loading={result.loading}
+            pagination={{
+              mode: "cursor",
+              hasNext: !!result.data.nextCursor,
+              onNext: result.next,
+              hasPrevious: result.hasPrevious,
+              onPrevious: result.previous,
+              pageLabel: `Página ${result.page}`,
+            }}
             columns={[
               {
                 id: "name",
@@ -205,9 +219,7 @@ function OrganizationResults({
               {
                 accessorKey: "status",
                 header: "Situação",
-                cell: ({ row }) => (
-                  <Badge variant="secondary">{row.original.status === "active" ? "Ativo" : "Desativado"}</Badge>
-                ),
+                cell: ({ row }) => <StatusBadge status={row.original.status === "active" ? "Ativo" : "Desativado"} />,
               },
               {
                 id: "actions",
@@ -244,9 +256,6 @@ function OrganizationResults({
               }}
             >
               Atualizar lista
-            </Button>
-            <Button variant="outline" disabled={!result.data.nextCursor} onClick={result.next}>
-              Carregar próxima página
             </Button>
           </div>
         </>

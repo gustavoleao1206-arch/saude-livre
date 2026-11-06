@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Controller, useWatch, type UseFormSetValue, type Control } from "react-hook-form";
 import * as C from "@sl/contracts";
+import { StatusBadge } from "@/components/ds/status-badge";
 import { DataTable } from "@/components/ds/data-table";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { AdminPage, ConfirmAction, ContractForm, EditorSheet, LoadState, useAdmin, useLoad } from "./components/shared";
 import { PermissionMatrix } from "./components/permission-matrix";
 export function RolesPage() {
@@ -32,6 +32,7 @@ function RolesContent() {
       {result.data && (
         <DataTable
           caption="Papéis da rede"
+          search={{ placeholder: "Buscar papel por nome" }}
           data={result.data.items}
           pageSize={10}
           columns={[
@@ -47,8 +48,8 @@ function RolesContent() {
               header: "Características",
               cell: ({ row }) => (
                 <div className="flex gap-1">
-                  {row.original.requiresMfa && <Badge variant="secondary">Exige MFA</Badge>}
-                  {row.original.isSystem && <Badge variant="outline">Sistema</Badge>}
+                  {row.original.requiresMfa && <StatusBadge status="MFA obrigatório" />}
+                  {row.original.isSystem && <StatusBadge status="Sistema" />}
                 </div>
               ),
             },

@@ -106,9 +106,17 @@ test("cria papel de unidade com networkOnly desabilitada", async ({ page }) => {
 });
 test("filtra e pagina a auditoria, consulta detalhe e recusa período excessivo", async ({ page }) => {
   await page.goto("/auditoria");
-  const first = await page.getByRole("region", { name: "Eventos de auditoria" }).innerText();
-  await page.getByRole("button", { name: "Carregar próxima página" }).click();
-  await expect.poll(() => page.getByRole("region", { name: "Eventos de auditoria" }).innerText()).not.toBe(first);
+  const table = page.getByRole("region", { name: "Eventos de auditoria" });
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByRole("textbox", { name: "Buscar em Eventos de auditoria" })).toHaveCount(0);
+  const first = await table.innerText();
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => table.innerText()).not.toBe(first);
+  await expect(page.getByText("Página 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Página anterior" }).click();
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => table.innerText()).toBe(first);
   await page.getByLabel("Ação", { exact: true }).selectOption("auth.login_succeeded");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await page.getByRole("button", { name: "Login realizado", exact: true }).first().click();
@@ -130,4 +138,29 @@ test("perfis gerente e auditor respeitam menus e acesso direto", async ({ page }
   await page.goto("/auditoria?profile=auditor");
   await expect(nav.getByRole("link", { name: "Auditoria", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
+});
+
+test("usuários têm busca única e navegam por cursor até o último lote", async ({ page }) => {
+  await page.goto("/usuarios");
+  const table = page.getByRole("region", { name: "Usuários da rede" });
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByRole("textbox", { name: "Buscar usuários" })).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "Buscar em Usuários da rede" })).toHaveCount(0);
+  await expect(table.getByRole("row")).toHaveCount(11);
+  const first = await table.innerText();
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByText("Página 2", { exact: true })).toBeVisible();
+  await expect.poll(() => table.innerText()).not.toBe(first);
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect(table.getByRole("row")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Próxima página" })).toBeDisabled();
+  await page.getByRole("button", { name: "Página anterior" }).click();
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByText("Página 2", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Página anterior" }).click();
+  await expect(table).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => table.innerText()).toBe(first);
+  await expect(page.getByRole("button", { name: "Página anterior" })).toBeDisabled();
 });

@@ -303,3 +303,85 @@ it("cria CNPJ e unidade e reflete o cadastro nas tabelas", async () => {
   await user.click(screen.getByRole("button", { name: "Salvar" }));
   expect(await screen.findByText("Unidade Nova Demo")).toBeVisible();
 });
+
+it("usuários têm uma busca e percorrem os cursores até o fim, voltando e reiniciando ao filtrar", async () => {
+  const api = createAdminData(getMockSession());
+  const first = await api.listUsers({ limit: 10 });
+  const second = await api.listUsers({ limit: 10, cursor: first.nextCursor! });
+  const third = await api.listUsers({ limit: 10, cursor: second.nextCursor! });
+  const user = userEvent.setup();
+  mount(<UsersPage />);
+  await screen.findByRole("link", { name: first.items[0]!.name });
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.getByRole("textbox", { name: "Buscar usuários" })).toBeVisible();
+  expect(screen.getAllByRole("navigation", { name: "Paginação da tabela" })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Próxima página" }));
+  expect(screen.getByRole("button", { name: "Próxima página" })).toBeDisabled();
+  await screen.findByRole("link", { name: second.items[0]!.name });
+  expect(screen.queryByRole("link", { name: first.items[0]!.name })).not.toBeInTheDocument();
+  expect(screen.getByText("Página 2")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Próxima página" }));
+  await screen.findByRole("link", { name: third.items[0]!.name });
+  expect(within(screen.getByRole("region", { name: "Usuários da rede" })).getAllByRole("link")).toHaveLength(
+    third.items.length,
+  );
+  expect(screen.getByRole("button", { name: "Próxima página" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Página anterior" }));
+  await screen.findByRole("link", { name: second.items[0]!.name });
+  expect(screen.getByText("Página 2")).toBeVisible();
+  await user.type(screen.getByLabelText("Buscar usuários"), first.items[0]!.email);
+  await screen.findByRole("link", { name: first.items[0]!.name });
+  expect(screen.getByText("Página 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+  expect(within(screen.getByRole("region", { name: "Usuários da rede" })).getAllByRole("link")).toHaveLength(1);
+});
+
+it("auditoria usa cursor, volta ao lote anterior e reinicia ao aplicar filtros", async () => {
+  const api = createAdminData(getMockSession());
+  const first = await api.listAuditEvents({ limit: 10 });
+  const second = await api.listAuditEvents({ limit: 10, cursor: first.nextCursor! });
+  const user = userEvent.setup();
+  mount(<AuditPage />);
+  const table = await screen.findByRole("region", { name: "Eventos de auditoria" });
+  expect(screen.queryByRole("textbox", { name: "Buscar em Eventos de auditoria" })).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Buscar autor" })).toBeVisible();
+  const expectedLabels = (items: C.AuditEvent[]) => items.map((item) => item.entityLabel);
+  const visibleLabels = () =>
+    within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[6]!.textContent);
+  expect(visibleLabels()).toEqual(expectedLabels(first.items));
+  await user.click(screen.getByRole("button", { name: "Próxima página" }));
+  await waitFor(() => expect(table).toHaveAttribute("aria-busy", "false"));
+  expect(visibleLabels()).toEqual(expectedLabels(second.items));
+  expect(screen.getByText("Página 2")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Página anterior" }));
+  await waitFor(() => expect(table).toHaveAttribute("aria-busy", "false"));
+  expect(visibleLabels()).toEqual(expectedLabels(first.items));
+  await user.click(screen.getByRole("button", { name: "Próxima página" }));
+  await waitFor(() => expect(table).toHaveAttribute("aria-busy", "false"));
+  await user.selectOptions(screen.getByLabelText("Ação", { exact: true }), "auth.login_succeeded");
+  await user.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await screen.findByRole("region", { name: "Eventos de auditoria" });
+  expect(screen.getByText("Página 1")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+});
+
+it("unidades, CNPJs e papéis exibem apenas uma busca contextual", async () => {
+  const user = userEvent.setup();
+  const { unmount } = mount(<OrganizationPage />);
+  await screen.findByRole("region", { name: "Unidades cadastradas" });
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.getByPlaceholderText("Buscar unidade por nome ou código")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Pessoas jurídicas (CNPJ)" }));
+  await screen.findByRole("region", { name: "Pessoas jurídicas cadastradas" });
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.getByPlaceholderText("Buscar pessoa jurídica por nome ou CNPJ")).toBeVisible();
+  unmount();
+  mount(<RolesPage />);
+  await screen.findByRole("region", { name: "Papéis da rede" });
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(screen.getByPlaceholderText("Buscar papel por nome")).toBeVisible();
+});
