@@ -1,0 +1,211 @@
+import {
+  LayoutDashboard,
+  Users,
+  CalendarDays,
+  Syringe,
+  ShoppingBag,
+  Package,
+  MessagesSquare,
+  Boxes,
+  ShoppingCart,
+  Truck,
+  Wallet,
+  ChartNoAxesCombined,
+  ReceiptText,
+  Building2,
+  ShieldCheck,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
+import type { PermissionCode } from "@sl/contracts";
+export type NavigationItem = {
+  id: string;
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  permission?: PermissionCode;
+  status: "available" | "soon";
+  badge?: number;
+};
+export type NavigationGroup = { label: string; items: NavigationItem[] };
+export const navigation: NavigationGroup[] = [
+  {
+    label: "Visão geral",
+    items: [
+      {
+        id: "dashboard",
+        label: "Dashboard",
+        href: "/dashboard",
+        icon: LayoutDashboard,
+        permission: "dashboard.view",
+        status: "available",
+      },
+    ],
+  },
+  {
+    label: "Atendimento",
+    items: [
+      {
+        id: "patients",
+        label: "Pacientes",
+        href: "/pacientes",
+        icon: Users,
+        permission: "patients.read",
+        status: "available",
+      },
+      {
+        id: "appointments",
+        label: "Agendamentos",
+        href: "/agendamentos",
+        icon: CalendarDays,
+        permission: "appointments.read",
+        status: "available",
+        badge: 24,
+      },
+      {
+        id: "applications",
+        label: "Aplicações",
+        href: "/aplicacoes",
+        icon: Syringe,
+        permission: "applications.read",
+        status: "available",
+      },
+    ],
+  },
+  {
+    label: "Comercial",
+    items: [
+      {
+        id: "sales",
+        label: "Vendas e caixa",
+        href: "/vendas",
+        icon: ShoppingBag,
+        permission: "sales.read",
+        status: "available",
+      },
+      {
+        id: "packages",
+        label: "Pacotes",
+        href: "/pacotes",
+        icon: Package,
+        permission: "packages.read",
+        status: "soon",
+      },
+      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "soon" },
+    ],
+  },
+  {
+    label: "Suprimentos",
+    items: [
+      {
+        id: "stock",
+        label: "Estoque de vacinas",
+        href: "/estoque",
+        icon: Boxes,
+        permission: "stock.read",
+        status: "available",
+      },
+      {
+        id: "purchases",
+        label: "Compras",
+        href: "/compras",
+        icon: ShoppingCart,
+        permission: "purchases.read",
+        status: "soon",
+      },
+      {
+        id: "suppliers",
+        label: "Fornecedores",
+        href: "/fornecedores",
+        icon: Truck,
+        permission: "suppliers.read",
+        status: "soon",
+      },
+    ],
+  },
+  {
+    label: "Gestão",
+    items: [
+      {
+        id: "finance",
+        label: "Financeiro",
+        href: "/financeiro",
+        icon: Wallet,
+        permission: "finance.read",
+        status: "available",
+      },
+      {
+        id: "reports",
+        label: "Relatórios",
+        href: "/relatorios",
+        icon: ChartNoAxesCombined,
+        permission: "reports.read",
+        status: "soon",
+      },
+      { id: "fiscal", label: "Fiscal", href: "/fiscal", icon: ReceiptText, permission: "fiscal.read", status: "soon" },
+    ],
+  },
+  {
+    label: "Administração",
+    items: [
+      {
+        id: "units",
+        label: "Unidades",
+        href: "/unidades",
+        icon: Building2,
+        permission: "admin.units.manage",
+        status: "available",
+      },
+      {
+        id: "users",
+        label: "Usuários e permissões",
+        href: "/usuarios",
+        icon: ShieldCheck,
+        permission: "admin.users.manage",
+        status: "available",
+      },
+      {
+        id: "settings",
+        label: "Configurações",
+        href: "/configuracoes",
+        icon: Settings,
+        permission: "admin.settings.manage",
+        status: "available",
+      },
+    ],
+  },
+];
+export function visibleNavigation(permissions: PermissionCode[]) {
+  return navigation
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)),
+    }))
+    .filter((group) => group.items.length);
+}
+export const quickActions: NavigationItem[] = [
+  {
+    id: "new-sale",
+    label: "Nova venda",
+    href: "/vendas/nova",
+    icon: ShoppingBag,
+    permission: "sales.read",
+    status: "available",
+  },
+  {
+    id: "new-appointment",
+    label: "Novo agendamento",
+    href: "/agendamentos/novo",
+    icon: CalendarDays,
+    permission: "appointments.read",
+    status: "available",
+  },
+  {
+    id: "new-patient",
+    label: "Novo paciente",
+    href: "/pacientes/novo",
+    icon: Users,
+    permission: "patients.read",
+    status: "available",
+  },
+];
