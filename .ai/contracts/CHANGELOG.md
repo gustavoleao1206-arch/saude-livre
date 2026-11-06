@@ -1,5 +1,93 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.2.0 — 2026-11-06 (M01 — Núcleo administrativo)
+
+Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem e-mail, senha provisória de 72 h, MFA com dispositivo confiável de 4 h) e corrigidos após a revisão adversária. Documento de referência: `.ai/architecture/M01-nucleo-administrativo.md` (seções 2.4, 3.6 e 4). Os controllers ainda não existem: o `openapi.json` gerado só ganha estes `paths` na C-02/C-03; até lá, o mapa abaixo é a referência para os mocks da T-0002 e da T-0003.
+
+### Mapa rota → método → permissão → request → response
+
+Prefixo `/api/v1`. "Rede" = a permissão precisa vir de vínculo de rede (`networkOnly`). "Contenção" = regras 3.6.2–3.6.7 do M01. Query = esquema de query string (sem `.meta({ id })`).
+
+| Rota | Método | Permissão / acesso | Request | Response |
+|---|---|---|---|---|
+| `/auth/login` | POST | pública | `LoginRequest` | `AuthStatusResponse` + cookie |
+| `/auth/mfa/verify` | POST | sessão pré-auth (`mfa_required`) | `MfaVerifyRequest` | `AuthStatusResponse` (+ cookie de dispositivo confiável) |
+| `/auth/password/change-required` | POST | sessão pré-auth (`password_change_required`) | `RequiredPasswordChangeRequest` | `AuthStatusResponse` |
+| `/auth/mfa/enroll` | POST | sessão pré-auth (`mfa_enrollment_required`) ou sessão completa sem MFA | — | `MfaEnrollResponse` |
+| `/auth/mfa/enroll/confirm` | POST | idem | `MfaEnrollConfirmRequest` | `MfaEnrollConfirmResponse` |
+| `/auth/logout` | POST | qualquer sessão | — | 204 |
+| `/me` | GET | sessão completa | — | `SessionContext` |
+| `/me/active-unit` | PUT | sessão completa | `ChangeActiveUnitRequest` | `SessionContext` |
+| `/me/password` | PUT | sessão completa | `ChangePasswordRequest` | 204 |
+| `/me/sessions` | GET | sessão completa | — | `SessionList` |
+| `/me/sessions/:id` | DELETE | sessão completa | — | 204 |
+| `/me/sessions` | DELETE | sessão completa (encerra as outras e revoga os outros dispositivos confiáveis) | — | 204 |
+| `/me/trusted-devices` | GET | sessão completa | — | `TrustedDeviceList` |
+| `/me/trusted-devices/:id` | DELETE | sessão completa | — | 204 |
+| `/me/trusted-devices` | DELETE | sessão completa (todos) | — | 204 |
+| `/legal-entities` | GET | `admin.units.manage` (rede) | query `LegalEntityListQuery` | `LegalEntityPage` |
+| `/legal-entities` | POST | `admin.units.manage` (rede) | `CreateLegalEntityRequest` | 201 `LegalEntity` |
+| `/legal-entities/:id` | GET | `admin.units.manage` (rede) | — | `LegalEntity` |
+| `/legal-entities/:id` | PATCH | `admin.units.manage` (rede) | `UpdateLegalEntityRequest` | `LegalEntity` |
+| `/legal-entities/:id/deactivate` · `/reactivate` | POST | `admin.units.manage` (rede) | — | `LegalEntity` |
+| `/units` | GET | `admin.units.manage` (rede) | query `UnitListQuery` | `UnitPage` |
+| `/units` | POST | `admin.units.manage` (rede) | `CreateUnitRequest` | 201 `Unit` |
+| `/units/:id` | GET | `admin.units.manage` (rede) | — | `Unit` |
+| `/units/:id` | PATCH | `admin.units.manage` (rede) | `UpdateUnitRequest` | `Unit` |
+| `/units/:id/deactivate` · `/reactivate` | POST | `admin.units.manage` (rede) | — | `Unit` |
+| `/users` | GET | `admin.users.manage` | query `UserListQuery` | `UserPage` |
+| `/users` | POST | `admin.users.manage` + contenção | `CreateUserRequest` | 201 `CreateUserResponse` |
+| `/users/:id` | GET | `admin.users.manage` | — | `User` |
+| `/users/:id` | PATCH | `admin.users.manage` + contenção | `UpdateUserRequest` | `User` |
+| `/users/:id/reset-password` | POST | `admin.users.manage` + contenção | — (sem corpo) | `TemporaryPassword` |
+| `/users/:id/reset-mfa` | POST | `admin.users.manage` + contenção | — | `User` |
+| `/users/:id/deactivate` · `/reactivate` | POST | `admin.users.manage` + contenção | — | `User` |
+| `/users/:id/memberships` | GET | `admin.users.manage` | — | `MembershipList` |
+| `/users/:id/memberships` | PUT | `admin.users.manage` + contenção | `ReplaceMembershipsRequest` | `MembershipList` |
+| `/roles` | GET | `admin.roles.manage` (rede) | — | `RoleList` |
+| `/roles` | POST | `admin.roles.manage` (rede) | `CreateRoleRequest` | 201 `Role` |
+| `/roles/:id` | GET | `admin.roles.manage` (rede) | — | `Role` |
+| `/roles/:id` | PATCH | `admin.roles.manage` (rede) | `UpdateRoleRequest` | `Role` |
+| `/roles/:id` | DELETE | `admin.roles.manage` (rede) | — | 204 |
+| `/permissions` | GET | `admin.roles.manage` (rede) | — | `PermissionList` |
+| `/lookups/assignable-roles` | GET | `admin.users.manage` | query `AssignableRolesQuery` | `RoleOptionList` |
+| `/lookups/users` | GET | `admin.users.manage` ou `admin.audit.read` | query `UserOptionsQuery` | `UserOptionList` |
+| `/audit-events` | GET | `admin.audit.read` (rede) | query `AuditEventListQuery` | `AuditEventPage` |
+| `/settings/security` | GET | `admin.settings.manage` (rede) | — | `SecuritySettings` |
+| `/settings/security` | PATCH | `admin.settings.manage` (rede) | `UpdateSecuritySettingsRequest` | `SecuritySettings` |
+
+Erros de todas as rotas: `Problem` (`application/problem+json`) com `code` de `PROBLEM_CODES`.
+
+### Acrescentado
+- **Erros:** `PROBLEM_CODES` (código, status HTTP, mensagem pt-BR e campo, quando houver), `ProblemCodeSchema`, `problemCodeInfo`. `Problem.code` passa a ser obrigatório e restrito ao catálogo (fallbacks `internal_error` e `resource.not_found`); `Problem.retryAfterSeconds`; `errors[].path` com pontos (`memberships.0.unitId`).
+- **Mensagens em português:** importar `@sl/contracts` configura o Zod com o locale `pt-BR` e mensagens voltadas ao usuário (campo obrigatório, tamanho, opção de lista); mensagens próprias dos esquemas continuam valendo. `configureContractsLocale()` exportada.
+- **Organização:** `LegalEntity`, `Unit` e páginas; `CreateLegalEntityRequest`, `UpdateLegalEntityRequest`, `CreateUnitRequest`, `UpdateUnitRequest`; queries de lista. Utilitários `isValidCnpj`, `normalizeCnpj`, `formatCnpj`, `CnpjSchema`/`CnpjValueSchema`, `CnesSchema`/`CnesValueSchema`, `UfSchema`, `BrTimezoneSchema`.
+- **CNPJ alfanumérico** (IN RFB nº 2.229/2024): 12 posições `[0-9A-Z]` + 2 DVs numéricos (ASCII − 48, mesmos pesos); entrada com máscara e minúsculas; outros caracteres são recusados (não se extraem dígitos de texto arbitrário). CNPJ numérico continua válido.
+- **Autenticação:** `AuthStatus` (`authenticated`, `mfa_required`, `mfa_enrollment_required`, `password_change_required`) e a ordem dos passos; `LoginRequest`, `MfaVerifyRequest` (com `rememberDevice`, padrão `true`), `MfaEnrollResponse`, `MfaEnrollConfirmRequest` (com `rememberDevice`), `MfaEnrollConfirmResponse`, `RequiredPasswordChangeRequest`, `PASSWORD_HELP_MESSAGE`, `TEMPORARY_PASSWORD_TTL_HOURS`, cabeçalhos CSRF e de unidade.
+- **Meu perfil:** `ChangeActiveUnitRequest`, `ChangePasswordRequest`, `SessionSummary`/`SessionList`, `TrustedDevice`/`TrustedDeviceList`.
+- **Usuários:** `User`, `Membership`, `MembershipInput`, `CreateUserRequest`/`CreateUserResponse`, `TemporaryPassword`, `UpdateUserRequest` (nome e/ou e-mail), `ReplaceMembershipsRequest`, `MembershipList`, `UserPage`, `UserListQuery`.
+- **Papéis:** `Role`, `RoleList`, `Permission` (com `sensitive` e `networkOnly`), `PermissionList`, `CreateRoleRequest`, `UpdateRoleRequest`.
+- **Permissões:** `PERMISSION_CATALOG` (código, módulo, `sensitive`, `networkOnly`, descrição), novos códigos `admin.roles.manage` e `admin.audit.read`; `NETWORK_ONLY_PERMISSION_CODES`, `SENSITIVE_PERMISSION_CODES`, `isNetworkOnlyPermission`.
+- **Lookups:** `RoleOption`/`RoleOptionList` + `AssignableRolesQuery`; `UserOption`/`UserOptionList` + `UserOptionsQuery`.
+- **Auditoria:** `AUDIT_ACTIONS` (inclui `auth.trusted_device_revoked` e `user.email_changed`), `AuditOutcome`, `AUDIT_ENTITY_TYPES`/`AuditEntityTypeSchema`, rótulos pt-BR (`AUDIT_ACTION_LABELS`, `AUDIT_OUTCOME_LABELS`, `AUDIT_ENTITY_TYPE_LABELS`), `AuditEvent` (com `unitName` e `entityLabel`), `AuditEventPage`, `AuditEventListQuery`, `AUDIT_MAX_RANGE_DAYS`.
+- **Configurações:** `SecuritySettings` (`sessionIdleMinutes`, `sessionMaxHours`, `mfaReauthIdleHours`), `UpdateSecuritySettingsRequest`, `DEFAULT_SECURITY_SETTINGS` (30 min / 12 h / 4 h).
+- **Utilitários de esquema:** `cleanText`, `cleanMultilineText`, `searchText`, `nullableFormField`, `blankToNull`, `EmailSchema`, `CursorSchema`, `limitSchema`, `pageOf`, `listOf`, `hasNoDuplicates`; tipos `*ListQuery` (entrada, `limit?: number`) e `*ListQueryParsed` (saída).
+
+### Alterado
+- **`SessionContext`** (só campos novos; o shell da T-0001 continua igual): `user.mfaEnrolled`, `user.mfaRequired`, `user.mustChangePassword`, `units[].code`, `units[].timezone` (`BrTimezone`) e `session.{ expiresAt, idleExpiresAt }`. Agora com `.meta({ id: 'SessionContext' })`; `SessionUnit` e `NotificationItem` também ganham id.
+- **`NotificationItem.href`:** só rotas internas — recusa `//`, `/\`, qualquer `\`, espaços, controles e esquemas (`/\evil.com` e `/\/evil.com` levariam a outro site).
+- **`PERMISSION_CODES`** derivado de `PERMISSION_CATALOG` (18 códigos).
+
+### Regras dos esquemas
+- **Validação de entrada:** texto livre rejeita controles C0/C1, invisíveis (U+200B–U+200F, U+2060–U+2064, U+FEFF, U+00AD), separadores U+2028/U+2029 e bidi (U+202A–U+202E, U+2066–U+2069), é normalizado em NFC e exige letra ou número; descrições aceitam várias linhas; em campos opcionais (`tradeName`, `cnes`, `description`), `''` vira `null`.
+- **Coerência:** permissões repetidas são recusadas; papel de unidade não pode ter permissão `networkOnly`; `sessionIdleMinutes <= sessionMaxHours * 60` (no PATCH, a API revalida com os valores atuais); auditoria exige `from <= to` e período de até 366 dias; `q`, `cursor` e `entityId` recusam NUL e controles; `cursor` é base64url.
+- **MFA:** o TOTP aceita espaços ("123 456"); o código de recuperação aceita minúsculas, sem hífen ou com espaço, e sai como `XXXXX-XXXXX`; sem código (ou com os dois) o erro sai no campo `code`.
+- **OpenAPI:** transforms só em requests; todas as respostas convertem com `io: 'output'` (teste automatizado percorre todos os esquemas exportados); os `pattern` de entrada descrevem o que a API aceita (e-mail com `format`, códigos em minúsculas, CNPJ/CNES com máscara); queries sem `.meta({ id })`.
+- **Runtime na API:** respostas serializadas pelo esquema de resposta (`StandardSchemaSerializerInterceptor` + `@SerializeOptions({ schema })`), que descarta campos desconhecidos e impede vazamento de colunas internas.
+
+### Removido em relação à proposta inicial
+- Convites e qualquer fluxo de e-mail: status `invited`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/invitations/accept`, `/users/:id/resend-invite` e a tabela `auth_tokens`.
+
 ## 0.1.0 — 2026-11-06
 - `GET /api/v1/health` → `HealthResponse` (`status`, `service`, `version`, `time`, `checks.database`).
 - Tipos de sessão para o frontend (ainda sem endpoint; usados com mocks na T-0001): `SessionContext`, `SessionUnit`, `PermissionCode` (16 códigos iniciais), `NotificationItem`, `NotificationKind`.

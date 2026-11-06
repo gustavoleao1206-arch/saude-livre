@@ -44,6 +44,9 @@ jobs:
       DATABASE_URL_TEST: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
       DATABASE_MIGRATION_URL: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
       API_INTERNAL_URL: http://127.0.0.1:3333
+      # Segredos EFÊMEROS de teste (não usados fora deste job)
+      SESSION_PEPPER: Y2ktc2Vzc2lvbi1wZXBwZXItbmFvLXNlY3JldG8tMDE=
+      DATA_ENCRYPTION_KEY: Y2ktZGF0YS1lbmNyeXB0aW9uLW5hby1zZWNyZXRvLTE=
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

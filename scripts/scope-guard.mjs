@@ -52,8 +52,20 @@ if (typeof args.files === 'string') {
   files = [...new Set([...committed, ...local])];
 }
 
-const allowed = policy.allowed.map((g) => g.replaceAll('{task}', task));
-const isAllowed = (f) => allowed.some((g) => matchesGlob(f, g)) && !policy.forbidden.some((g) => matchesGlob(f, g));
+// Escopo por tarefa (opcional): .ai/scope/T-NNNN.json restringe "allowed" e soma "forbidden"/"contentRules".
+// Necessário quando duas tarefas do Codex correm em paralelo sem poder tocar os mesmos arquivos.
+const taskPolicyPath = resolve(ROOT, `.ai/scope/${task}.json`);
+const taskPolicy = existsSync(taskPolicyPath) ? JSON.parse(readFileSync(taskPolicyPath, 'utf8')) : null;
+const allowedGlobs = taskPolicy?.allowed ?? policy.allowed;
+const forbiddenGlobs = [...policy.forbidden, ...(taskPolicy?.forbidden ?? [])];
+policy.contentRules = [...(policy.contentRules ?? []), ...(taskPolicy?.contentRules ?? [])];
+
+const allowed = allowedGlobs.map((g) => g.replaceAll('{task}', task));
+// A política da tarefa só pode RESTRINGIR: o arquivo precisa estar também no escopo global do Codex.
+const inGlobal = (f) => policy.allowed.some((g) => matchesGlob(f, g.replaceAll('{task}', task)));
+const isAllowed = (f) =>
+  allowed.some((g) => matchesGlob(f, g)) && inGlobal(f) && !forbiddenGlobs.some((g) => matchesGlob(f, g));
+if (taskPolicy) console.warn(`scope-guard: usando escopo específico de ${task} (.ai/scope/${task}.json).`);
 
 const violations = files.filter((f) => !isAllowed(f)).map((f) => `fora do escopo: ${f}`);
 

@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { SessionContextSchema, NotificationItemSchema, PERMISSION_CODES } from "@sl/contracts";
+import { SessionContextSchema, NotificationItemSchema } from "@sl/contracts";
 import { getMockSession, getMockProfile, mockNotifications, type MockProfile } from "./session";
 import { appointments, AppointmentSchema, stockAlerts, StockAlertSchema, sales, SalesPointSchema } from "./dashboard";
-import { visibleNavigation } from "@/config/navigation";
+import { navigation, visibleNavigation } from "@/config/navigation";
 describe("Mocks e permissões", () => {
   it.each<MockProfile>(["admin", "recepcao", "aplicador"])("valida sessão %s com contrato real", (profile) => {
     const session = SessionContextSchema.parse(getMockSession(profile));
@@ -19,7 +19,7 @@ describe("Mocks e permissões", () => {
   });
   it("filtra os três perfis sem alterar contratos", () => {
     expect(visibleNavigation(getMockSession("admin").permissions).flatMap((group) => group.items)).toHaveLength(
-      PERMISSION_CODES.length,
+      navigation.flatMap((group) => group.items).length,
     );
     expect(
       visibleNavigation(getMockSession("recepcao").permissions).flatMap((group) => group.items.map((item) => item.id)),

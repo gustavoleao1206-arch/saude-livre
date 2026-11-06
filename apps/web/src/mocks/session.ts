@@ -16,12 +16,17 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
       email: "marina@example.test",
       avatarUrl: null,
       roleLabel: { admin: "Administradora", recepcao: "Recepção", aplicador: "Enfermagem" }[profile],
+      mfaEnrolled: profile === "admin",
+      mfaRequired: profile === "admin",
+      mustChangePassword: false,
     },
     tenant: { id: "10000000-0000-4000-8000-000000000002", name: "Rede Saúde Livre · Demo" },
     units: [
       {
         id: "20000000-0000-4000-8000-000000000001",
         name: "Ponta Verde",
+        code: "MCZ-01",
+        timezone: "America/Maceio",
         city: "Maceió",
         uf: "AL",
         legalEntityId: "30000000-0000-4000-8000-000000000001",
@@ -30,6 +35,8 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
       {
         id: "20000000-0000-4000-8000-000000000002",
         name: "Arapiraca",
+        code: "ARA-01",
+        timezone: "America/Maceio",
         city: "Arapiraca",
         uf: "AL",
         legalEntityId: "30000000-0000-4000-8000-000000000001",
@@ -38,6 +45,8 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
       {
         id: "20000000-0000-4000-8000-000000000003",
         name: "Boa Viagem",
+        code: "REC-01",
+        timezone: "America/Recife",
         city: "Recife",
         uf: "PE",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
@@ -46,6 +55,8 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
       {
         id: "20000000-0000-4000-8000-000000000004",
         name: "Manaíra",
+        code: "JPA-01",
+        timezone: "America/Fortaleza",
         city: "João Pessoa",
         uf: "PB",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
@@ -54,6 +65,8 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
       {
         id: "20000000-0000-4000-8000-000000000005",
         name: "Petrópolis",
+        code: "NAT-01",
+        timezone: "America/Fortaleza",
         city: "Natal",
         uf: "RN",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
@@ -62,6 +75,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
     ],
     activeUnitId: "20000000-0000-4000-8000-000000000001",
     permissions: [...profilePermissions[profile]],
+    session: { expiresAt: "2026-11-06T23:00:00Z", idleExpiresAt: "2026-11-06T12:30:00Z" },
   };
 }
 export const mockNotifications: NotificationItem[] = [
