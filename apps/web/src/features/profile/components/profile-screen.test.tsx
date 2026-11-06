@@ -44,7 +44,7 @@ beforeEach(() => {
 it("carrega dados somente leitura e reutiliza cadastro opcional", async () => {
   const user = userEvent.setup();
   render(<ProfileScreen />);
-  expect(await screen.findByText("marina@example.test")).toBeVisible();
+  expect(await screen.findByText(session.user.email)).toBeVisible();
   expect(screen.getByText("Recepção")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Ativar MFA" }));
   vi.mocked(data.getProfile).mockResolvedValue({ ...session, user: { ...session.user, mfaEnrolled: true } });
@@ -56,7 +56,7 @@ it("trata erro de carga e permite tentar novamente", async () => {
   const user = userEvent.setup();
   render(<ProfileScreen />);
   await user.click(await screen.findByRole("button", { name: "Tentar novamente" }));
-  expect(await screen.findByText("marina@example.test")).toBeVisible();
+  expect(await screen.findByText(session.user.email)).toBeVisible();
 });
 it("troca senha e associa erro da senha atual", async () => {
   vi.mocked(data.changePassword)
@@ -64,7 +64,7 @@ it("troca senha e associa erro da senha atual", async () => {
     .mockResolvedValue();
   const user = userEvent.setup();
   render(<ProfileScreen />);
-  await screen.findByText("marina@example.test");
+  await screen.findByText(session.user.email);
   fireEvent.change(screen.getByLabelText("Senha atual"), { target: { value: "AcessoDemo123!" } });
   fireEvent.change(screen.getByLabelText("Nova senha", { exact: true }), {
     target: { value: "Minha frase nova 2026!" },
@@ -87,7 +87,7 @@ it.each([
     .mockResolvedValue();
   const user = userEvent.setup();
   render(<ProfileScreen />);
-  await screen.findByText("marina@example.test");
+  await screen.findByText(session.user.email);
   await user.click(screen.getByRole("button", { name: label }));
   expect(data[method]).not.toHaveBeenCalled();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }));
@@ -103,7 +103,7 @@ it.each([
 it("encerrar sessão atual volta ao login; listas vazias são explícitas", async () => {
   const user = userEvent.setup();
   const { unmount } = render(<ProfileScreen />);
-  await screen.findByText("marina@example.test");
+  await screen.findByText(session.user.email);
   await user.click(screen.getByRole("button", { name: "Encerrar sessão: Chrome" }));
   await user.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(replace).toHaveBeenCalledWith("/login");
