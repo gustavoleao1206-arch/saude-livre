@@ -225,3 +225,100 @@ A única entrega de verificação pendente é E2E/capturas/axe, devido ao `EPERM
 - **LGPD:** somente fixtures fictícias; CPF mascarado nas listagens e protegido no formulário. O formulário mantém o valor digitado em memória para validação, sem salvar/transmitir ou registrar no console.
 - **Acessibilidade:** testes de teclado/componentes e pares de tokens passaram. Auditoria axe, contraste de todas as combinações renderizadas e foco em navegador real aguardam a execução E2E.
 - **Desempenho:** gráficos e TanStack Table são client-side; dados pequenos e animações de gráficos desativadas. Paginação e filtros locais são apropriados para o mock; volumes reais precisarão de consultas/paginação no backend.
+
+## Rodada 2
+
+Correções de revisão executadas em 06/11/2026, na mesma worktree e branch, sobre o checkpoint. Esta seção atualiza os resultados e decisões anteriores, especialmente a descrição do campo CPF. Nenhum commit, dependência ou acesso à rede foi realizado.
+
+### 1. Contraste no tema escuro
+
+- `apps/web/src/app/globals.css`: novo token `--link` exposto como `--color-link` no Tailwind. Claro: `#1e2d5a`; escuro: navy 300 `#a5bce0`. A cor primária dos botões permanece independente da cor de ações textuais. Removida a regra de camada que tentava sobrescrever a cor da variante link e perdia para a classe utilitária.
+- `apps/web/src/components/ui/button.tsx` e `badge.tsx`: variantes `link` usam `text-link`, cobrindo também os links renderizados com essas variantes dentro dos cards.
+- `apps/web/src/components/ui/empty.tsx` e `field.tsx`: links no hover também usam `text-link`. Não restam usos de `text-primary` como cor textual isolada em `src`; `text-primary-foreground` continua nos fundos primários.
+- `apps/web/tests/contrast.test.ts`: adicionados oito pares (link sobre background, card, popover e muted, nos dois temas). O leitor de tokens agora tolera a quebra de linha do seletor `:root, .light` produzida pelo Prettier.
+- Contrastes calculados no escuro: background **9,15:1**, card **8,10:1**, popover **7,31:1**, muted **6,72:1**. Todos superam a meta de 4,5:1. Isso não substitui a auditoria axe em navegador.
+
+### 2. Drawer móvel e Escape
+
+- `apps/web/src/components/ui/sidebar.tsx`: `SidebarMenuButton` retorna o botão sem montar Tooltip quando `isMobile || state !== "collapsed"`. O Tooltip permanece apenas no desktop recolhido.
+- O `onOpenAutoFocus` do drawer foca o primeiro item disponível, excluindo itens `aria-disabled` e `disabled`, com fallback para Fechar. Mantido o retorno do foco ao gatilho no fechamento.
+- `apps/web/src/components/shell/sidebar.test.tsx` (novo): reproduz menu com item indisponível antes do disponível e estado desktop recolhido. Verifica foco inicial em Dashboard, fechamento com um único Escape e retorno ao gatilho. Aprovado.
+- `apps/web/e2e/design-system.spec.ts`: cenário existente mantém as 24 navegações com Tab dentro do drawer, um único Escape e a asserção de foco no gatilho. Acrescentada a asserção do foco inicial em Dashboard; cenário parametrizado para **375×812 e 768×1024**. Nenhuma asserção foi removida ou afrouxada.
+
+### 3. CPF no formulário demo
+
+- `apps/web/src/features/demo/patient-form.tsx`: campo agora usa `type="text"`, `inputMode="numeric"`, `autoComplete="off"`, `spellCheck={false}` e máscara de digitação `000.000.000-00`. Removida a descrição de “digitação protegida” e a prévia parcial do próprio campo. Ajuda orienta a usar CPF fictício.
+- Validação dos dígitos verificadores mantida. Listagens e pesquisa continuam com CPF parcialmente mascarado; o valor completo fica no campo de edição do formulário demonstrativo.
+- `apps/web/src/features/demo/patient-form.test.tsx`: verifica atributos do campo, máscara ao digitar e colar, erro de dígitos verificadores, correção por teclado, remoção do erro e limpeza do campo. Mantidas as verificações de responsável legal e datas.
+
+### 4. Formatação
+
+Executado o comando solicitado:
+
+```bash
+pnpm exec prettier --write "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.ts"
+```
+
+Os arquivos da entrega inicial em `src/app`, `src/components/ds`, `src/components/shell`, `src/config/navigation.ts`, `src/features`, `src/lib/format*`, `src/lib/session`, `src/mocks`, `tests` e `e2e/design-system.spec.ts` foram formatados. Fora das correções funcionais descritas acima e do novo teste, as mudanças são de formatação. Os primitivos em `src/components/ui` mantêm o estilo existente, conforme `.prettierignore`.
+
+O primeiro `--check` identificou `tests/browser-mocks.ts` ainda fora do padrão após a primeira passagem. Uma segunda execução do Prettier nesse arquivo resolveu o problema; o `--check` final passou. O novo teste do drawer também foi formatado. Os arquivos proibidos abrangidos pelo glob permaneceram sem diff, assim como `e2e/smoke.spec.ts`.
+
+### Resultados dos comandos
+
+| Comando | Resultado final | Resumo |
+|---|---|---|
+| `pnpm --filter @sl/web lint` | APROVADO — exit 0 | ESLint sem erros ou avisos |
+| `pnpm --filter @sl/web typecheck` | APROVADO — exit 0 | `next typegen` e `tsc --noEmit` |
+| `pnpm --filter @sl/web test` | APROVADO — exit 0 | **82 testes em 10 arquivos** |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.ts"` | APROVADO — exit 0 | `All matched files use Prettier code style!` |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | BLOQUEADO — exit 1 | Servidor impedido pelo sandbox; nenhum teste de navegador executado |
+
+Resumo das saídas finais:
+
+```text
+$ eslint .
+(exit 0)
+
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+(exit 0)
+
+$ vitest run
+Test Files  10 passed (10)
+     Tests  82 passed (82)
+  Duration  1.87s
+(exit 0)
+
+$ prettier --check ...
+Checking formatting...
+All matched files use Prettier code style!
+(exit 0)
+```
+
+O Vitest mantém o aviso informativo preexistente de `vite-tsconfig-paths`, sem falha de testes. Não foi alterada sua configuração.
+
+Erro do E2E:
+
+```text
+$ playwright test
+[WebServer] ⨯ Failed to start server
+[WebServer] Error: listen EPERM: operation not permitted 0.0.0.0:3200
+[WebServer]     at new Promise (<anonymous>) {
+[WebServer]   code: 'EPERM',
+[WebServer]   errno: -1,
+[WebServer]   syscall: 'listen',
+[WebServer]   address: '0.0.0.0',
+[WebServer]   port: 3200
+[WebServer] }
+Error: Process from config.webServer was not able to start. Exit code: 1
+```
+
+Verificação complementar: `pnpm --filter @sl/web exec playwright test --list` → exit 0, **28 testes em 2 arquivos**. Descoberta não significa execução nem aprovação.
+
+### Pendências / solicitações ao Claude
+
+- Executar `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` fora do sandbox, confirmando axe nos cinco viewports/ambos os temas e fechamento/foco do drawer em 375px e 768px. Nenhuma nova captura foi produzida nesta rodada.
+- Nenhuma dependência, mudança de contrato ou configuração é necessária. Alterações deixadas na worktree para revisão, sem commits.
+
+Verificações finais de escopo: `node scripts/scope-guard.mjs` → exit 0, **79 arquivos verificados, todos no escopo de T-0001**; `git diff --check` → exit 0, sem problemas de whitespace. O layout raiz mantém `await connection()` e o nonce do `ThemeProvider`.

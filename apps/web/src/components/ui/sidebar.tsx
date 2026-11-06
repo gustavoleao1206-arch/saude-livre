@@ -162,6 +162,7 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const mobileContentRef = React.useRef<HTMLDivElement>(null)
 
   if (collapsible === "none") {
     return (
@@ -182,6 +183,7 @@ function Sidebar({
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
+          ref={mobileContentRef}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
@@ -193,7 +195,20 @@ function Sidebar({
             } as React.CSSProperties
           }
           side={side}
-          onCloseAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]')?.focus(); }}
+          onOpenAutoFocus={(event) => {
+            const content = mobileContentRef.current
+            const target = content?.querySelector<HTMLElement>(
+              '[data-sidebar="menu-button"]:not([aria-disabled="true"]):not(:disabled)'
+            ) ?? content?.querySelector<HTMLElement>('[data-slot="sheet-close"]')
+            if (target) {
+              event.preventDefault()
+              target.focus()
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            document.querySelector<HTMLButtonElement>('[data-sidebar="trigger"]')?.focus()
+          }}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Navegação principal</SheetTitle>
@@ -516,7 +531,7 @@ function SidebarMenuButton({
     />
   )
 
-  if (!tooltip) {
+  if (!tooltip || isMobile || state !== "collapsed") {
     return button
   }
 
@@ -532,7 +547,6 @@ function SidebarMenuButton({
       <TooltipContent
         side="right"
         align="center"
-        hidden={state !== "collapsed" || isMobile}
         {...tooltip}
       />
     </Tooltip>

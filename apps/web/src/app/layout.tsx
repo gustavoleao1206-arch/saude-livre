@@ -27,7 +27,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   await connection();
   return (
     <html lang="pt-BR" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
-      <body className="min-h-full flex flex-col"><Providers nonce={await getCspNonce()}>{children}</Providers></body>
+      <body className="min-h-full flex flex-col">
+        <Providers nonce={await getCspNonce()}>{children}</Providers>
+      </body>
     </html>
   );
 }

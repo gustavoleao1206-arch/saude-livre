@@ -1,106 +1,181 @@
-'use client';
-import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
-import { LogOut, UserRound, FlaskConical } from 'lucide-react';
-import { SessionProvider, useActiveUnit, useSession } from '@/lib/session/session-provider';
-import { visibleNavigation } from '@/config/navigation';
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
-import { Button } from '@/components/ui/button';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuLabel, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
-import { BrandLogo } from './brand-logo';
-import { UnitSelector } from './unit-selector';
-import { GlobalSearch } from './global-search';
-import { Notifications } from './notifications';
-import { ThemeMenu } from './theme-menu';
+"use client";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { LogOut, UserRound, FlaskConical } from "lucide-react";
+import { SessionProvider, useActiveUnit, useSession } from "@/lib/session/session-provider";
+import { visibleNavigation } from "@/config/navigation";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import { BrandLogo } from "./brand-logo";
+import { UnitSelector } from "./unit-selector";
+import { GlobalSearch } from "./global-search";
+import { Notifications } from "./notifications";
+import { ThemeMenu } from "./theme-menu";
 function AppSidebar() {
   const { permissions } = useSession();
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const params = useSearchParams();
-  const profile = process.env.NODE_ENV !== 'production' ? params.get('profile') : null;
-  const compact = state === 'collapsed' && !isMobile;
-  return <Sidebar collapsible="icon">
-    <SidebarHeader className="px-4 py-4">
-      <BrandLogo compact={compact} />
-    </SidebarHeader>
-    <SidebarContent>
-      <nav aria-label="Navegação principal">{visibleNavigation(permissions).map((group) => <SidebarGroup key={group.label} className="px-3 py-1">
-        <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">{group.label}</SidebarGroupLabel>
-        <SidebarMenu>{group.items.map((item) => <SidebarMenuItem key={item.id}>
-          <SidebarMenuButton asChild={item.status === 'available'} isActive={pathname === item.href} tooltip={item.label + (item.status === 'soon' ? ' · Em breve' : '')} aria-label={item.label} aria-disabled={item.status === 'soon' || undefined} onClick={() => { if (item.status === 'available') setOpenMobile(false); }} className="gap-3">
-            {item.status === 'available' ? <Link href={profile ? `${item.href}?profile=${encodeURIComponent(profile)}` : item.href} aria-current={pathname === item.href ? 'page' : undefined}>
-              <item.icon />
-              <span className={compact ? 'sr-only' : 'truncate'}>{item.label}</span>
-              {!compact && item.badge && <span className="ml-auto rounded bg-sidebar-accent px-1.5 text-[10px] tabular-nums">{item.badge}</span>}
-            </Link> : <>
-              <item.icon />
-              <span className={compact ? 'sr-only' : 'truncate'}>{item.label}</span>
-              {!compact && <span className="ml-auto shrink-0 rounded border border-sidebar-border px-1 text-[9px]">Em breve</span>}
-            </>}
-          </SidebarMenuButton>
-        </SidebarMenuItem>)}</SidebarMenu>
-      </SidebarGroup>)}</nav>
-    </SidebarContent>
-    <SidebarFooter className="border-t border-sidebar-border p-4">
-      <div className="flex items-center gap-2 text-xs text-sidebar-foreground">
-        <FlaskConical className="size-4 shrink-0" />
-        {!compact && <span>Ambiente de demonstração</span>}
-      </div>
-    </SidebarFooter>
-  </Sidebar>;
+  const profile = process.env.NODE_ENV !== "production" ? params.get("profile") : null;
+  const compact = state === "collapsed" && !isMobile;
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="px-4 py-4">
+        <BrandLogo compact={compact} />
+      </SidebarHeader>
+      <SidebarContent>
+        <nav aria-label="Navegação principal">
+          {visibleNavigation(permissions).map((group) => (
+            <SidebarGroup key={group.label} className="px-3 py-1">
+              <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">
+                {group.label}
+              </SidebarGroupLabel>
+              <SidebarMenu>
+                {group.items.map((item) => (
+                  <SidebarMenuItem key={item.id}>
+                    <SidebarMenuButton
+                      asChild={item.status === "available"}
+                      isActive={pathname === item.href}
+                      tooltip={item.label + (item.status === "soon" ? " · Em breve" : "")}
+                      aria-label={item.label}
+                      aria-disabled={item.status === "soon" || undefined}
+                      onClick={() => {
+                        if (item.status === "available") setOpenMobile(false);
+                      }}
+                      className="gap-3"
+                    >
+                      {item.status === "available" ? (
+                        <Link
+                          href={profile ? `${item.href}?profile=${encodeURIComponent(profile)}` : item.href}
+                          aria-current={pathname === item.href ? "page" : undefined}
+                        >
+                          <item.icon />
+                          <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
+                          {!compact && item.badge && (
+                            <span className="ml-auto rounded bg-sidebar-accent px-1.5 text-[10px] tabular-nums">
+                              {item.badge}
+                            </span>
+                          )}
+                        </Link>
+                      ) : (
+                        <>
+                          <item.icon />
+                          <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
+                          {!compact && (
+                            <span className="ml-auto shrink-0 rounded border border-sidebar-border px-1 text-[9px]">
+                              Em breve
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
+        </nav>
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border p-4">
+        <div className="flex items-center gap-2 text-xs text-sidebar-foreground">
+          <FlaskConical className="size-4 shrink-0" />
+          {!compact && <span>Ambiente de demonstração</span>}
+        </div>
+      </SidebarFooter>
+    </Sidebar>
+  );
 }
 function UserMenu() {
   const { user } = useSession();
   const { activeUnit } = useActiveUnit();
-  return <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <Button variant="ghost" className="size-10 p-0 xl:w-auto xl:gap-2 xl:px-2" aria-label="Menu do usuário">
-        <Avatar>
-          <AvatarFallback className="bg-secondary font-semibold text-secondary-foreground">ME</AvatarFallback>
-        </Avatar>
-        <span className="hidden text-left xl:block">
-          <span className="block text-xs font-semibold">{user.name}</span>
-          <span className="block text-[10px] font-normal text-muted-foreground">{user.roleLabel}</span>
-        </span>
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-72">
-      <DropdownMenuLabel>
-        <span className="block text-sm text-foreground">{user.name}</span>
-        <span className="block break-all font-normal">{user.email}</span>
-        <span className="mt-2 block font-normal">{user.roleLabel} · {activeUnit.name}</span>
-      </DropdownMenuLabel>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem asChild>
-        <Link href="/meu-perfil"><UserRound />Meu perfil</Link>
-      </DropdownMenuItem>
-      <DropdownMenuItem asChild>
-        <Link href="/login"><LogOut />Sair</Link>
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="size-10 p-0 xl:w-auto xl:gap-2 xl:px-2" aria-label="Menu do usuário">
+          <Avatar>
+            <AvatarFallback className="bg-secondary font-semibold text-secondary-foreground">ME</AvatarFallback>
+          </Avatar>
+          <span className="hidden text-left xl:block">
+            <span className="block text-xs font-semibold">{user.name}</span>
+            <span className="block text-[10px] font-normal text-muted-foreground">{user.roleLabel}</span>
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuLabel>
+          <span className="block text-sm text-foreground">{user.name}</span>
+          <span className="block break-all font-normal">{user.email}</span>
+          <span className="mt-2 block font-normal">
+            {user.roleLabel} · {activeUnit.name}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/meu-perfil">
+            <UserRound />
+            Meu perfil
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/login">
+            <LogOut />
+            Sair
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
-export function AppShell({ children, defaultOpen }: { children: React.ReactNode; defaultOpen: boolean; }) {
-  return <SessionProvider>
-    <SidebarProvider defaultOpen={defaultOpen}>
-      <a href="#conteudo" className="sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">Pular para o conteúdo</a>
-      <AppSidebar />
-      <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
-          <SidebarTrigger className="size-10 shrink-0" />
-          <div className="mr-1 hidden h-6 border-l sm:block" />
-          <UnitSelector />
-          <div className="ml-auto flex items-center gap-0 sm:gap-2">
-            <GlobalSearch />
-            <Notifications />
-            <ThemeMenu />
-            <UserMenu />
-          </div>
-        </header>
-        <main id="conteudo" tabIndex={-1} className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8">{children}</main>
-        <footer className="px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">SAÚDE LIVRE CRM · Dados fictícios para demonstração</footer>
-      </div>
-    </SidebarProvider>
-  </SessionProvider>;
+export function AppShell({ children, defaultOpen }: { children: React.ReactNode; defaultOpen: boolean }) {
+  return (
+    <SessionProvider>
+      <SidebarProvider defaultOpen={defaultOpen}>
+        <a href="#conteudo" className="sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
+          Pular para o conteúdo
+        </a>
+        <AppSidebar />
+        <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
+            <SidebarTrigger className="size-10 shrink-0" />
+            <div className="mr-1 hidden h-6 border-l sm:block" />
+            <UnitSelector />
+            <div className="ml-auto flex items-center gap-0 sm:gap-2">
+              <GlobalSearch />
+              <Notifications />
+              <ThemeMenu />
+              <UserMenu />
+            </div>
+          </header>
+          <main id="conteudo" tabIndex={-1} className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8">
+            {children}
+          </main>
+          <footer className="px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
+            SAÚDE LIVRE CRM · Dados fictícios para demonstração
+          </footer>
+        </div>
+      </SidebarProvider>
+    </SessionProvider>
+  );
 }
