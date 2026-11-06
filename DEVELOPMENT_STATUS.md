@@ -2,7 +2,7 @@
 
 _Atualizado em 06/11/2026 pelo Claude._
 
-## Etapa atual: 0 — Fundação
+## Etapa atual: 0 — Fundação · ✅ homologada pelo proprietário em 06/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -22,9 +22,8 @@ _Atualizado em 06/11/2026 pelo Claude._
 ## Bloqueios e pendências
 
 - Os pushes iniciais (06/11/2026) não geraram execução automática da CI; a primeira execução foi disparada manualmente (`gh workflow run ci.yml --ref develop`). Confirmar nos próximos pushes.
-- Homologação da Fase 0 pelo proprietário (para levar `develop` à `main`).
 - Decisões de negócio listadas em `ROADMAP.md`.
 
 ## Próxima etapa
 
-Etapa 1 — Núcleo administrativo: **aguarda aprovação do proprietário** após a homologação da Fundação.
+Etapa 1 — Núcleo administrativo: **aguarda aprovação explícita do proprietário** para iniciar (Fundação já homologada).
