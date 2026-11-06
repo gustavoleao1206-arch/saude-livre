@@ -1,14 +1,19 @@
 // =====================================================================
 // SAÚDE LIVRE CRM — modelo de dados
 //
-// Fase 0: sem modelos de domínio (entram no Módulo 01 — Núcleo administrativo).
-//
 // Convenções (ver .ai/decisions/ADR-0004-multitenancy-rls.md):
-// - Toda tabela de negócio tem tenant_id + RLS; tabelas de unidade têm unit_id.
-// - Relações entre entidades do mesmo tenant usam FK composta (tenant_id, id).
-// - IDs UUIDv7; instantes em timestamptz (UTC); valores em numeric(14,2).
-// - Livros-razão (estoque, financeiro, auditoria) só recebem INSERT; correções
-//   são feitas por estorno, nunca por UPDATE/DELETE.
+// - Toda tabela de negócio tem tenant_id + RLS (ENABLE + FORCE); tabelas de unidade têm unit_id.
+// - Relações entre entidades do mesmo tenant usam FK composta (tenant_id, id), apoiada em
+//   @@unique([tenantId, id]) no alvo: o banco recusa vínculo entre tenants.
+// - IDs UUIDv7 gerados pelo banco (uuidv7() do PostgreSQL 18); instantes em timestamptz (UTC);
+//   valores em numeric(14,2).
+// - Livros-razão (estoque, financeiro, auditoria) só recebem INSERT; correções são feitas por
+//   estorno, nunca por UPDATE/DELETE.
+// - Domínios fechados (status, escopo, passo do login) são text + CHECK na migração.
+//
+// O que o Prisma não modela fica na migração SQL (RLS, políticas, CHECKs, gatilhos, funções
+// SECURITY DEFINER, privilégios, citext, UNIQUE NULLS NOT DISTINCT). Toda a camada de acesso a
+// tabelas de tenant passa por src/core/tenancy (SET LOCAL app.tenant_id por transação).
 // =====================================================================
 
 generator client {
@@ -22,4 +27,363 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- Organização
+
+/// Rede (cliente do sistema). Configurações de segurança por tenant (M01, seção 2.4.7).
+model Tenant {
+  id                 String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name               String
+  /// Identificador curto e estável (minúsculas, dígitos e hífen). Único no sistema.
+  slug               String   @unique
+  /// active | inactive
+  status             String   @default("active")
+  sessionIdleMinutes Int      @default(30) @map("session_idle_minutes")
+  sessionMaxHours    Int      @default(12) @map("session_max_hours")
+  mfaReauthIdleHours Int      @default(4) @map("mfa_reauth_idle_hours")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  legalEntities     LegalEntity[]
+  units             Unit[]
+  users             User[]
+  roles             Role[]
+  rolePermissions   RolePermission[]
+  memberships       Membership[]
+  sessions          Session[]
+  trustedDevices    TrustedDevice[]
+  mfaTotps          MfaTotp[]
+  mfaRecoveryCodes  MfaRecoveryCode[]
+  auditEvents       AuditEvent[]
+  idempotencyKeys   IdempotencyKey[]
+
+  @@map("tenants")
+}
+
+/// Pessoa jurídica (CNPJ numérico ou alfanumérico, IN RFB nº 2.229/2024).
+model LegalEntity {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// 14 caracteres normalizados: 12 em [0-9A-Z] + 2 dígitos verificadores.
+  cnpj          String   @db.Char(14)
+  corporateName String   @map("corporate_name")
+  tradeName     String?  @map("trade_name")
+  /// active | inactive
+  status        String   @default("active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  units  Unit[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, cnpj])
+  @@index([tenantId, status, corporateName])
+  @@map("legal_entities")
+}
+
+/// Unidade (clínica). Pertence a exatamente um CNPJ do mesmo tenant (FK composta).
+model Unit {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  name          String
+  /// Código curto interno em maiúsculas (ex.: "MCZ-01").
+  code          String
+  city          String
+  uf            String   @db.Char(2)
+  /// Fuso IANA da unidade (BR_TIMEZONES em @sl/contracts).
+  timezone      String
+  cnes          String?  @db.Char(7)
+  /// active | inactive
+  status        String   @default("active")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity LegalEntity  @relation(fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  memberships Membership[]
+  sessions    Session[]
+  auditEvents AuditEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, legalEntityId])
+  @@index([tenantId, status, name])
+  @@map("units")
+}
+
+// ---------------------------------------------------------------- Identidade
+
+/// Usuário. O e-mail (citext) é único no sistema inteiro (ADR-0008).
+model User {
+  tenantId                   String    @map("tenant_id") @db.Uuid
+  id                         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  email                      String    @unique @db.Citext
+  name                       String
+  /// Hash argon2id (formato PHC). Nunca sai da API.
+  passwordHash               String    @map("password_hash")
+  /// active | disabled
+  status                     String    @default("active")
+  /// Senha provisória pendente de troca.
+  mustChangePassword         Boolean   @default(true) @map("must_change_password")
+  /// Validade da senha provisória (72 h); obrigatória enquanto must_change_password.
+  temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at") @db.Timestamptz(6)
+  failedAttempts             Int       @default(0) @map("failed_attempts")
+  lockedUntil                DateTime? @map("locked_until") @db.Timestamptz(6)
+  passwordChangedAt          DateTime  @default(now()) @map("password_changed_at") @db.Timestamptz(6)
+  lastLoginAt                DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  memberships      Membership[]
+  sessions         Session[]
+  trustedDevices   TrustedDevice[]
+  mfaTotp          MfaTotp?
+  mfaRecoveryCodes MfaRecoveryCode[]
+  auditEvents      AuditEvent[]
+  idempotencyKeys  IdempotencyKey[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, name])
+  @@map("users")
+}
+
+// ---------------------------------------------------------------- Acesso
+
+/// Catálogo GLOBAL de permissões (sem tenant e sem RLS), semeado a partir de PERMISSION_CATALOG.
+/// O papel da aplicação só tem SELECT.
+model Permission {
+  code        String   @id
+  module      String
+  description String
+  sensitive   Boolean
+  networkOnly Boolean  @map("network_only")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+/// Papel. Nome único por tenant sem diferenciar maiúsculas (citext) e em NFC (CHECK).
+/// O escopo não muda depois de criado (gatilho). requiresMfa é calculado pelas permissões.
+model Role {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String   @db.Citext
+  description String?
+  /// network | unit
+  scope       String
+  isSystem    Boolean  @default(false) @map("is_system")
+  /// Chave estável dos papéis do sistema (ex.: "network_admin"); nula nos personalizados.
+  systemKey   String?  @map("system_key")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  permissions RolePermission[]
+  memberships Membership[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@unique([tenantId, systemKey])
+  @@map("roles")
+}
+
+/// Permissões de um papel. Gatilho recusa permissão network_only em papel de unidade.
+model RolePermission {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  roleId         String   @map("role_id") @db.Uuid
+  permissionCode String   @map("permission_code")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role       Role       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  permission Permission @relation(fields: [permissionCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, roleId, permissionCode])
+  @@index([permissionCode])
+  @@map("role_permissions")
+}
+
+/// Vínculo usuário × papel × unidade (unit_id nulo = rede). Único com NULLS NOT DISTINCT;
+/// gatilho garante a coerência com o escopo do papel.
+model Membership {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  unitId    String?  @map("unit_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  role   Role   @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit   Unit?  @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, roleId, unitId])
+  @@index([tenantId, roleId])
+  @@index([tenantId, unitId])
+  @@map("memberships")
+}
+
+// ---------------------------------------------------------------- Autenticação
+
+/// Sessão opaca. Só o HMAC do token é gravado. auth_step nulo = sessão completa.
+model Session {
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  /// HMAC-SHA256 do token (32 bytes).
+  tokenHash     Bytes     @unique @map("token_hash")
+  /// Passo pendente do login: mfa_required | password_change_required | mfa_enrollment_required.
+  authStep      String?   @map("auth_step")
+  activeUnitId  String?   @map("active_unit_id") @db.Uuid
+  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  idleExpiresAt DateTime  @map("idle_expires_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// Motivo do encerramento (ex.: logout, password_changed, user_disabled).
+  revokeReason  String?   @map("revoke_reason")
+  ip            String?   @db.Inet
+  userAgent     String?   @map("user_agent")
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  activeUnit Unit?  @relation(fields: [tenantId, activeUnitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId, expiresAt])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Dispositivo confiável: dispensa o MFA enquanto o usuário não passar mais de
+/// mfa_reauth_idle_hours sem usá-lo (janela deslizante sobre last_used_at), até o teto
+/// absoluto expires_at (criação + 7 dias). Só o HMAC do token é gravado.
+model TrustedDevice {
+  tenantId   String    @map("tenant_id") @db.Uuid
+  id         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  Bytes     @unique @map("token_hash")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  userAgent  String?   @map("user_agent")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId])
+  @@map("trusted_devices")
+}
+
+/// Segredo TOTP do usuário, criptografado (AES-256-GCM com DATA_ENCRYPTION_KEY).
+/// confirmed_at nulo = cadastro iniciado e ainda não confirmado.
+model MfaTotp {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  secretCiphertext Bytes     @map("secret_ciphertext")
+  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  /// Último passo de tempo (RFC 6238) aceito: impede reutilizar o mesmo código.
+  lastUsedStep     BigInt?   @map("last_used_step")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, userId])
+  @@map("mfa_totp")
+}
+
+/// Códigos de recuperação de uso único (só o HMAC é gravado).
+model MfaRecoveryCode {
+  tenantId  String    @map("tenant_id") @db.Uuid
+  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  Bytes     @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, codeHash])
+  @@map("mfa_recovery_codes")
+}
+
+// ---------------------------------------------------------------- Auditoria e idempotência
+
+/// Registro append-only (o papel da aplicação só tem INSERT/SELECT e um gatilho recusa
+/// UPDATE/DELETE). Nome da unidade e rótulo do alvo são gravados no momento do evento.
+model AuditEvent {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  /// Sem FK: sessões expiradas podem ser expurgadas, o evento permanece.
+  actorSessionId String?  @map("actor_session_id") @db.Uuid
+  unitId         String?  @map("unit_id") @db.Uuid
+  unitName       String?  @map("unit_name")
+  action         String
+  entityType     String?  @map("entity_type")
+  entityId       String?  @map("entity_id")
+  /// Rótulo de exibição do alvo, já mascarado (nunca e-mail completo, senha ou token).
+  entityLabel    String?  @map("entity_label")
+  /// success | failure | denied
+  outcome        String
+  /// IP parcial (ex.: "177.12.x.x").
+  ipHint         String?  @map("ip_hint")
+  userAgent      String?  @map("user_agent")
+  requestId      String?  @map("request_id")
+  /// Antes/depois dos campos alterados, mascarado pela API antes de gravar.
+  changes        Json?
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorUser User?  @relation(fields: [tenantId, actorUserId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit      Unit?  @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([tenantId, actorUserId, occurredAt(sort: Desc)])
+  @@index([tenantId, action, occurredAt(sort: Desc)])
+  @@index([tenantId, unitId, occurredAt(sort: Desc)])
+  @@index([tenantId, entityType, entityId])
+  @@map("audit_events")
+}
+
+/// Chave de idempotência (cabeçalho Idempotency-Key) por usuário. status_code nulo = em
+/// andamento. Respostas com senha provisória NÃO são guardadas (response nulo).
+model IdempotencyKey {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  key         String
+  method      String
+  path        String
+  /// SHA-256 do corpo normalizado (32 bytes).
+  requestHash Bytes    @map("request_hash")
+  statusCode  Int?     @map("status_code")
+  response    Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }
