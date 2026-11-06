@@ -19,3 +19,4 @@ Ver o prompt. Roda em paralelo com a outra tarefa do Codex do M01; os arquivos n
 
 ## Histórico
 - 2026-11-06 — criada e iniciada
+- 2026-11-06 — aprovada na primeira rodada e integrada em develop; melhorias do design system na T-0004
