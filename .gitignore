@@ -40,3 +40,6 @@ apps/web/playwright/.cache/
 *.log
 npm-debug.log*
 .pnpm-debug.log*
+
+# Capturas geradas pelos testes E2E (evidência de revisão, não versionadas)
+apps/web/e2e/__screenshots__/

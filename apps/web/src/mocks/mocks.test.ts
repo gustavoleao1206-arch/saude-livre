@@ -1,0 +1,36 @@
+import { describe, it, expect } from "vitest";
+import { SessionContextSchema, NotificationItemSchema, PERMISSION_CODES } from "@sl/contracts";
+import { getMockSession, getMockProfile, mockNotifications, type MockProfile } from "./session";
+import { appointments, AppointmentSchema, stockAlerts, StockAlertSchema, sales, SalesPointSchema } from "./dashboard";
+import { visibleNavigation } from "@/config/navigation";
+describe("Mocks e permissões", () => {
+  it.each<MockProfile>(["admin", "recepcao", "aplicador"])("valida sessão %s com contrato real", (profile) => {
+    const session = SessionContextSchema.parse(getMockSession(profile));
+    expect(session.units.some((unit) => unit.id === session.activeUnitId)).toBe(true);
+    expect(new Set(session.units.map((unit) => unit.legalEntityId)).size).toBe(2);
+    for (const entity of new Set(session.units.map((unit) => unit.legalEntityId)))
+      expect(session.units.filter((unit) => unit.legalEntityId === entity).length).toBeGreaterThanOrEqual(2);
+  });
+  it("valida notificações e dados demonstrativos", () => {
+    expect(NotificationItemSchema.array().parse(mockNotifications)).toHaveLength(3);
+    expect(AppointmentSchema.array().parse(appointments)).toHaveLength(12);
+    expect(StockAlertSchema.array().parse(stockAlerts)).toHaveLength(3);
+    expect(SalesPointSchema.array().parse(sales)).toHaveLength(30);
+  });
+  it("filtra os três perfis sem alterar contratos", () => {
+    expect(visibleNavigation(getMockSession("admin").permissions).flatMap((group) => group.items)).toHaveLength(
+      PERMISSION_CODES.length,
+    );
+    expect(
+      visibleNavigation(getMockSession("recepcao").permissions).flatMap((group) => group.items.map((item) => item.id)),
+    ).toEqual(["dashboard", "patients", "appointments", "sales"]);
+    expect(
+      visibleNavigation(getMockSession("aplicador").permissions).flatMap((group) => group.items.map((item) => item.id)),
+    ).toEqual(["dashboard", "appointments", "applications", "stock"]);
+  });
+  it("ignora o perfil de URL em produção e valores desconhecidos", () => {
+    expect(getMockProfile("recepcao", true)).toBe("admin");
+    expect(getMockProfile("aplicador", false)).toBe("aplicador");
+    expect(getMockProfile("desconhecido", false)).toBe("admin");
+  });
+});

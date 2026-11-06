@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { connection } from "next/server";
 import "./globals.css";
+import { Providers } from "@/components/shell/providers";
+import { getCspNonce } from "@/lib/security/nonce";
 
 // Fonte provisória (embutida no build pelo next/font, sem CDN em execução).
 const inter = Inter({
-  variable: "--font-sans",
+  variable: "--font-inter",
   subsets: ["latin"],
   display: "swap",
 });
@@ -25,7 +27,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   await connection();
   return (
     <html lang="pt-BR" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <Providers nonce={await getCspNonce()}>{children}</Providers>
+      </body>
     </html>
   );
 }

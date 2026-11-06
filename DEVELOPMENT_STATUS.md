@@ -2,7 +2,7 @@
 
 _Atualizado em 06/11/2026 pelo Claude._
 
-## Etapa atual: 0 — Fundação
+## Etapa atual: 0 — Fundação · ✅ homologada pelo proprietário em 06/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -14,14 +14,16 @@ _Atualizado em 06/11/2026 pelo Claude._
 | Contratos Zod → OpenAPI → cliente tipado | ✅ Concluído | `packages/contracts`, ADR-0003 |
 | Web Next.js 16 (CSP com nonce, cabeçalhos, proxy de mesma origem, shadcn/ui) | ✅ Concluído | `apps/web`, ADR-0005 |
 | Scripts, hooks, scope guard, CI | ✅ Concluído | `scripts/`, `.github/workflows/ci.yml` |
-| Repositório privado no GitHub | ⏳ Em andamento | — |
-| T-0001 — Design system + App Shell (Codex) | ⏳ Em andamento | `.ai/tasks/in-progress/T-0001-app-shell.md` |
+| Repositório privado no GitHub (`main` e `develop` enviadas) | ✅ Concluído | <https://github.com/gustavoleao1206-arch/saude-livre-crm> |
+| Primeira CI completa no GitHub Actions (qualidade + E2E de produção + gitleaks) | ✅ Verde | execução 42250618751 (disparo manual) |
+| T-0001 — Design system + App Shell (Codex, 2 rodadas) | ✅ Aprovado e integrado em `develop` | `.ai/reports/T-0001-review.md` |
+| Piloto do protocolo Claude ↔ Codex (`codex exec` + worktree + scope guard) | ✅ Validado | ADR-0006; E2E roda fora do sandbox (o Claude executa na revisão) |
 
 ## Bloqueios e pendências
 
-- Escopo `workflow` do GitHub CLI na conta `gustavoleao1206-arch` (necessário para enviar o CI): o proprietário precisa rodar `gh auth refresh -h github.com -s workflow`.
+- Os pushes iniciais (06/11/2026) não geraram execução automática da CI; a primeira execução foi disparada manualmente (`gh workflow run ci.yml --ref develop`). Confirmar nos próximos pushes.
 - Decisões de negócio listadas em `ROADMAP.md`.
 
 ## Próxima etapa
 
-Etapa 1 — Núcleo administrativo: **aguarda aprovação do proprietário** após a homologação da Fundação.
+Etapa 1 — Núcleo administrativo: **aguarda aprovação explícita do proprietário** para iniciar (Fundação já homologada).
