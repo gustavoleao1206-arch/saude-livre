@@ -1,0 +1,18 @@
+import { readFileSync } from 'node:fs';
+import { describe, it, expect } from 'vitest';
+const css = readFileSync('src/app/globals.css', 'utf8');
+function tokens(selector: string) {
+  const block = css.slice(css.indexOf(`${selector} {`)).split('}')[0]!;
+  return Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[\da-f]{6})/gi)].map((match) => [match[1], match[2]])) as Record<string, string>;
+}
+function luminance(hex: string) {
+  const rgb = hex.slice(1).match(/../g)!.map((channel) => { const value = parseInt(channel, 16) / 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; });
+  return rgb[0]! * .2126 + rgb[1]! * .7152 + rgb[2]! * .0722;
+}
+function contrast(a: string, b: string) { const values = [luminance(a), luminance(b)].sort((x, y) => y - x); return (values[0]! + .05) / (values[1]! + .05); }
+for (const selector of [':root, .light', '.dark']) describe(`Contraste de tokens ${selector}`, () => {
+  const theme = tokens(selector);
+  it.each([['foreground', 'background'], ['card-foreground', 'card'], ['popover-foreground', 'popover'], ['primary-foreground', 'primary'], ['secondary-foreground', 'secondary'], ['muted-foreground', 'card'], ['muted-foreground', 'muted'], ['accent-foreground', 'accent'], ['sidebar-foreground', 'sidebar'], ['sidebar-accent-foreground', 'sidebar-accent'], ['success', 'success-soft'], ['warning', 'warning-soft'], ['danger', 'danger-soft'], ['info', 'info-soft']])('texto %s / %s ≥ 4,5:1', (fg, bg) => { expect(contrast(theme[fg]!, theme[bg]!)).toBeGreaterThanOrEqual(4.5); });
+  it.each(['input', 'ring'])('controle %s / superfície ≥ 3:1', (token) => { expect(contrast(theme[token]!, theme.card!)).toBeGreaterThanOrEqual(3); expect(contrast(theme[token]!, theme.background!)).toBeGreaterThanOrEqual(3); });
+});
+it('navy sobre dourado atende AA', () => { expect(contrast('#1E2D5A', '#C4962A')).toBeGreaterThanOrEqual(4.5); });

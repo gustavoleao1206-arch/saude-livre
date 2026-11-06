@@ -16,7 +16,7 @@ test.describe("Fundação (Fase 0)", () => {
     expect(headers["x-frame-options"]).toBe("DENY");
     expect(headers["x-powered-by"]).toBeUndefined();
 
-    await expect(page.getByRole("heading", { level: 1, name: "SAÚDE LIVRE CRM" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
     expect(consoleErrors, "erros de console (inclui violações de CSP)").toEqual([]);
   });
