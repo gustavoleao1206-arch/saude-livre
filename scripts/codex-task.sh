@@ -20,8 +20,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-TASK="${1:-}"; DRY_RUN="${2:-}"
-[[ "$TASK" =~ ^T-[0-9]{4}$ ]] || { echo "Uso: pnpm codex:task T-NNNN [--dry-run]" >&2; exit 2; }
+RUN_ID="${1:-}"; DRY_RUN="${2:-}"
+# T-NNNN executa o prompt principal; T-NNNN-rN executa a rodada de correções N.
+[[ "$RUN_ID" =~ ^T-[0-9]{4}(-r[0-9]+)?$ ]] || { echo "Uso: pnpm codex:task T-NNNN[-rN] [--dry-run]" >&2; exit 2; }
+TASK="${RUN_ID%%-r*}"
 
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 CODEX_BIN="${CODEX_BIN:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}"
@@ -32,7 +34,11 @@ EXPECTED_CODEX_PREFIX="codex-cli 0.164"
 fail() { echo "ERRO: $*" >&2; exit 1; }
 
 TASK_FILE="$(ls .ai/tasks/in-progress/${TASK}-*.md 2>/dev/null | head -1 || true)"
-PROMPT_FILE="$(ls .ai/prompts/codex/${TASK}-*.md 2>/dev/null | head -1 || true)"
+if [ "$RUN_ID" != "$TASK" ]; then
+  PROMPT_FILE=".ai/prompts/codex/${RUN_ID}.md"; [ -f "$PROMPT_FILE" ] || PROMPT_FILE=""
+else
+  PROMPT_FILE="$(ls .ai/prompts/codex/${TASK}-*.md 2>/dev/null | grep -v -E -- "-r[0-9]+\.md$" | head -1 || true)"
+fi
 [ -n "$TASK_FILE" ] || fail "tarefa ${TASK} não está em .ai/tasks/in-progress/"
 [ -n "$PROMPT_FILE" ] || fail "prompt de ${TASK} não encontrado em .ai/prompts/codex/"
 git ls-files --error-unmatch "$PROMPT_FILE" >/dev/null 2>&1 || fail "o prompt precisa estar commitado (auditoria): $PROMPT_FILE"
@@ -52,8 +58,8 @@ VERSION="$("$CODEX_BIN" --version 2>/dev/null || true)"
 
 STAMP="$(date +%Y%m%dT%H%M%S)"
 mkdir -p .ai/logs
-LOG=".ai/logs/${TASK}-${STAMP}.jsonl"
-FINAL=".ai/logs/${TASK}-${STAMP}-final.md"
+LOG=".ai/logs/${RUN_ID}-${STAMP}.jsonl"
+FINAL=".ai/logs/${RUN_ID}-${STAMP}-final.md"
 
 CMD=("$CODEX_BIN" exec
   -C "$WORKTREE"
@@ -76,7 +82,7 @@ fi
 
 # Porta própria para o servidor de testes do Codex (não colide com o `pnpm dev` principal).
 export WEB_PORT="${WEB_PORT:-3200}"
-"${CMD[@]}" "$(cat "$PROMPT_FILE")" > "$LOG"
+"${CMD[@]}" "$(cat "$PROMPT_FILE")" > "$LOG" < /dev/null
 STATUS=$?
 
 echo "Codex finalizou (código $STATUS). Última mensagem: $FINAL"
