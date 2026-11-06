@@ -24,10 +24,7 @@ export class ProblemError extends Error {
 }
 
 /** Monta um Problem a partir de um código do catálogo (útil em mocks e testes). */
-export function problemFromCode(
-  code: ProblemCode,
-  extra: Partial<Omit<Problem, "code" | "status" | "title">> = {},
-): Problem {
+export function problemFromCode(code: ProblemCode, extra: Partial<Omit<Problem, "code" | "title">> = {}): Problem {
   const info = problemCodeInfo(code);
   return { type: "about:blank", title: info.message, status: info.status, code, ...extra };
 }
@@ -51,7 +48,8 @@ export function problemMessage(error: unknown): string {
 export function problemFieldErrors(error: unknown): Array<{ path: string; message: string }> {
   if (!(error instanceof ProblemError)) return [];
   const fieldErrors = [...(error.problem.errors ?? [])];
-  const field = problemCodeInfo(error.problem.code).field;
+  const info = problemCodeInfo(error.problem.code);
+  const field = "field" in info ? info.field : undefined;
   if (field && !fieldErrors.some((e) => e.path === field)) {
     fieldErrors.push({ path: field, message: problemMessage(error) });
   }
