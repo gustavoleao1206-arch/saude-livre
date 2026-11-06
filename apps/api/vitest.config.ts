@@ -9,5 +9,10 @@ export default defineConfig({
     setupFiles: ['./test/setup.ts'],
     environment: 'node',
     pool: 'forks',
+    // Os testes de integração compartilham o banco sl_test e limpam as tabelas de tenant entre
+    // si: arquivos rodam um de cada vez.
+    fileParallelism: false,
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
   },
 });

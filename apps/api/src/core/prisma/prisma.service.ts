@@ -9,8 +9,9 @@ import type { Env } from '../config/env.js';
  * A conexão é aberta sob demanda: a API sobe mesmo com o banco indisponível
  * e o /health informa o estado.
  *
- * A partir do Módulo 01, consultas de tenant passarão por um wrapper que
- * executa `SET LOCAL app.tenant_id` dentro de cada transação (ADR-0004).
+ * Tabelas de tenant NÃO são acessadas diretamente por este cliente: use o TenantDb
+ * (src/core/tenancy), que abre a transação com `app.tenant_id` (ADR-0004), ou o
+ * AuthLookupService para as duas consultas de login (ADR-0008).
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {

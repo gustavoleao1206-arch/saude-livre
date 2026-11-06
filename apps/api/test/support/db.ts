@@ -1,0 +1,57 @@
+import { seedPermissionCatalog } from '../../src/core/access/permission-catalog.js';
+import { createPrismaClient, databaseNameOf } from '../../src/core/prisma/create-prisma-client.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+
+/** Todas as tabelas de tenant (RLS + FORCE). `permissions` é global e fica de fora. */
+export const TENANT_TABLES = [
+  'tenants',
+  'legal_entities',
+  'units',
+  'users',
+  'roles',
+  'role_permissions',
+  'memberships',
+  'sessions',
+  'trusted_devices',
+  'mfa_totp',
+  'mfa_recovery_codes',
+  'audit_events',
+  'idempotency_keys',
+] as const;
+export type TenantTable = (typeof TENANT_TABLES)[number];
+
+function testUrl(name: 'DATABASE_URL' | 'DATABASE_MIGRATION_URL'): string {
+  const url = process.env[name];
+  if (!url) throw new Error(`${name} ausente no ambiente de testes`);
+  // Trava de segurança: os testes apagam dados; só rodam contra um banco *_test.
+  if (!databaseNameOf(url).endsWith('_test')) {
+    throw new Error(`${name} não aponta para um banco de teste (defina ${name}_TEST no .env)`);
+  }
+  return url;
+}
+
+/** Papel da aplicação (sl_app): sujeito ao RLS, sem BYPASSRLS. */
+export const createAppClient = (max = 4): PrismaClient => createPrismaClient(testUrl('DATABASE_URL'), { max });
+/** Papel de migração (sl_owner): dono das tabelas, também sujeito ao RLS (FORCE). */
+export const createOwnerClient = (max = 2): PrismaClient =>
+  createPrismaClient(testUrl('DATABASE_MIGRATION_URL'), { max });
+
+/** Apaga todos os dados de tenant (TRUNCATE ignora RLS e gatilhos de linha) e garante o catálogo. */
+export async function resetTenantData(owner: PrismaClient): Promise<void> {
+  const [row] = await owner.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
+  if (!row?.db.endsWith('_test')) throw new Error('resetTenantData só roda em banco de teste');
+  await owner.$executeRawUnsafe(`TRUNCATE ${TENANT_TABLES.join(', ')}`);
+  await seedPermissionCatalog(owner);
+}
+
+/** Erro do banco como texto (código SQLSTATE + mensagem), para asserções. */
+export async function dbError(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (error) {
+    const meta = (error as { meta?: Record<string, unknown> }).meta;
+    const message = error instanceof Error ? error.message : String(error);
+    return `${message} ${meta ? JSON.stringify(meta) : ''}`;
+  }
+  throw new Error('Era esperado um erro do banco, mas a operação foi aceita');
+}

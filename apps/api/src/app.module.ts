@@ -6,6 +6,7 @@ import { APP_ENV, AppConfigModule } from './core/config/config.module.js';
 import type { Env } from './core/config/env.js';
 import { buildLoggerParams } from './core/logging/logger.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { TenancyModule } from './core/tenancy/tenancy.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 
 @Module({
@@ -18,6 +19,7 @@ import { HealthModule } from './modules/health/health.module.js';
     // Limite global conservador; rotas sensíveis (login etc.) terão limites próprios no Módulo 01.
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
     PrismaModule,
+    TenancyModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

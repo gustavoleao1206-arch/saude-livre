@@ -43,6 +43,7 @@ jobs:
       DATABASE_URL: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
       DATABASE_URL_TEST: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
       DATABASE_MIGRATION_URL: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
+      DATABASE_MIGRATION_URL_TEST: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
       API_INTERNAL_URL: http://127.0.0.1:3333
       # Segredos EFÊMEROS de teste (não usados fora deste job)
       SESSION_PEPPER: Y2ktc2Vzc2lvbi1wZXBwZXItbmFvLXNlY3JldG8tMDE=
@@ -68,6 +69,9 @@ jobs:
 
       - name: Migrações (sl_test)
         run: pnpm --filter @sl/api db:deploy
+
+      - name: Catálogo de permissões (sl_test)
+        run: pnpm --filter @sl/api db:seed
 
       - name: Formatação
         run: pnpm format:check

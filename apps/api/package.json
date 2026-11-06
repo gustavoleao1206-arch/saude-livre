@@ -16,6 +16,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
+    "db:seed": "tsx src/scripts/seed-permissions.ts",
+    "admin:bootstrap": "tsx src/scripts/admin-bootstrap.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
