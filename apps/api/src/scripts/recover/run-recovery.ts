@@ -1,0 +1,289 @@
+import { EmailSchema, type UserStatus } from '@sl/contracts';
+import { type SystemRoleKey, syncSystemRoles } from '../../core/access/system-roles.js';
+import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
+import { findAuthUserByEmail } from '../../core/tenancy/auth-lookup.service.js';
+import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import type { PrismaClient } from '../../generated/prisma/client.js';
+
+/** E-mail ausente ou malformado (nada foi consultado nem gravado). */
+export class RecoveryInputError extends Error {
+  override readonly name = 'RecoveryInputError';
+}
+
+/** Recusa sem gravar nada: e-mail sem usuário, ou usuário diferente do confirmado. */
+export class RecoveryRefusedError extends Error {
+  override readonly name = 'RecoveryRefusedError';
+}
+
+/**
+ * Permissões que definem o administrador da rede na regra 2.4.3 (lock-out): quem as tem em
+ * vínculo de rede consegue reorganizar todo o resto pelo painel. A recuperação só devolve
+ * estas ao papel `network_admin`; outros ajustes feitos pelo administrador ficam como estão.
+ */
+export const LOCKOUT_CRITICAL_PERMISSIONS = ['admin.roles.manage', 'admin.users.manage'] as const;
+
+const ORIGIN = 'admin:recover';
+const REVOKE_REASON = 'admin_recover';
+const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
+
+/** Situação da conta exibida antes da confirmação no terminal. */
+export interface RecoveryTarget {
+  tenant: { id: string; name: string };
+  user: { id: string; name: string; email: string; status: UserStatus };
+  /** Tem vínculo de rede no papel `network_admin`. */
+  isNetworkAdmin: boolean;
+  mfaEnrolled: boolean;
+  activeSessions: number;
+  activeTrustedDevices: number;
+  lockedUntil: Date | null;
+}
+
+export interface RecoveryActions {
+  reactivated: boolean;
+  membershipCreated: boolean;
+  /** Papéis do sistema que não existiam no tenant e foram criados. */
+  systemRolesCreated: SystemRoleKey[];
+  /** Permissões críticas devolvidas ao papel `network_admin`. */
+  permissionsRestored: string[];
+  mfaRemoved: boolean;
+  recoveryCodesRemoved: number;
+  sessionsRevoked: number;
+  trustedDevicesRevoked: number;
+}
+
+export interface RecoveryResult {
+  tenant: { id: string; name: string };
+  user: { id: string; name: string; email: string };
+  /** Fuso da primeira unidade (para exibir a validade). */
+  timezone: string;
+  actions: RecoveryActions;
+  /** Exibida UMA vez; só o hash argon2id fica no banco. */
+  credentials: { temporaryPassword: string; expiresAt: Date };
+}
+
+function parseEmail(raw: string): string {
+  const parsed = EmailSchema.safeParse(raw);
+  if (!parsed.success) throw new RecoveryInputError('E-mail inválido.');
+  return parsed.data;
+}
+
+/**
+ * Localiza a conta pelo e-mail com a mesma função do login (`auth_find_user_by_email`,
+ * ADR-0008): o e-mail é único no sistema e revela o tenant. Daí em diante tudo roda na
+ * transação de tenant, sob o RLS.
+ */
+async function locate(owner: PrismaClient, rawEmail: string): Promise<{ userId: string; tenantId: string }> {
+  const email = parseEmail(rawEmail);
+  const found = await findAuthUserByEmail(owner, email);
+  if (!found) {
+    throw new RecoveryRefusedError('Nenhum usuário com este e-mail neste banco. Nada foi gravado.');
+  }
+  return { userId: found.id, tenantId: found.tenantId };
+}
+
+async function readTarget(tx: TenantTransactionClient, tenantId: string, userId: string): Promise<RecoveryTarget> {
+  const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { id: true, name: true } });
+  const user = await tx.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, status: true, lockedUntil: true },
+  });
+  const adminMembership = await tx.membership.findFirst({
+    where: { userId, unitId: null, role: { systemKey: 'network_admin' } },
+    select: { id: true },
+  });
+  const totp = await tx.mfaTotp.findUnique({
+    where: { tenantId_userId: { tenantId, userId } },
+    select: { userId: true },
+  });
+  return {
+    tenant,
+    user: { id: user.id, name: user.name, email: user.email, status: user.status as UserStatus },
+    isNetworkAdmin: adminMembership !== null,
+    mfaEnrolled: totp !== null,
+    activeSessions: await tx.session.count({ where: { userId, revokedAt: null, expiresAt: { gt: new Date() } } }),
+    activeTrustedDevices: await tx.trustedDevice.count({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+    }),
+    lockedUntil: user.lockedUntil,
+  };
+}
+
+/** Descreve a conta a recuperar, sem gravar nada (prévia para a confirmação no terminal). */
+export async function findRecoveryTarget(owner: PrismaClient, rawEmail: string): Promise<RecoveryTarget> {
+  const { userId, tenantId } = await locate(owner, rawEmail);
+  return runInTenantTransaction(owner, { tenantId }, (tx) => readTarget(tx, tenantId, userId));
+}
+
+/**
+ * Recuperação local de lock-out do administrador (M01, 2.5 e riscos): sem e-mail e com a
+ * regra 2.4.3, ninguém pelo painel redefine o MFA do último administrador. Roda com o papel
+ * de migração (sl_owner), sujeito ao RLS como a API, e numa ÚNICA transação de tenant:
+ * - nova senha provisória de 72 h (troca obrigatória), conta reativada e desbloqueada;
+ * - MFA apagado (TOTP e códigos de recuperação): o cadastro é refeito no próximo acesso;
+ * - sessões e dispositivos confiáveis revogados;
+ * - vínculo de rede no papel `network_admin` garantido, com as permissões críticas;
+ * - eventos de auditoria sem ator, com `changes.origin = 'admin:recover'`.
+ *
+ * `expectedUserId` amarra a execução à conta mostrada na confirmação.
+ */
+export async function runAdminRecovery(
+  owner: PrismaClient,
+  input: { email: string; expectedUserId?: string },
+  now: Date = new Date(),
+): Promise<RecoveryResult> {
+  const { userId, tenantId } = await locate(owner, input.email);
+  if (input.expectedUserId !== undefined && input.expectedUserId !== userId) {
+    throw new RecoveryRefusedError('O e-mail agora aponta para outra conta. Nada foi gravado; rode de novo.');
+  }
+
+  // Hash fora da transação (argon2id leva dezenas de ms).
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await hashPassword(temporaryPassword);
+  const expiresAt = temporaryPasswordExpiresAt(now);
+
+  const recovered = await runInTenantTransaction(
+    owner,
+    { tenantId },
+    async (tx) => {
+      // Trava a conta: duas recuperações (ou um login) simultâneas não se intercalam.
+      const locked = await tx.$queryRaw<{ id: string; status: string }[]>`
+        SELECT id::text AS id, status FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const current = locked[0];
+      if (!current) throw new RecoveryRefusedError('A conta deixou de existir. Nada foi gravado.');
+
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true } });
+      const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { id: true, name: true } });
+      const firstUnit = await tx.unit.findFirst({ orderBy: { createdAt: 'asc' }, select: { timezone: true } });
+
+      // Papel de administrador da rede (criado com os demais papéis do sistema se faltar).
+      let systemRolesCreated: SystemRoleKey[] = [];
+      let adminRole = await tx.role.findFirst({
+        where: { tenantId, systemKey: 'network_admin' },
+        select: { id: true, name: true },
+      });
+      if (!adminRole) {
+        systemRolesCreated = (await syncSystemRoles(tx, tenantId)).created;
+        adminRole = await tx.role.findFirstOrThrow({
+          where: { tenantId, systemKey: 'network_admin' },
+          select: { id: true, name: true },
+        });
+      }
+      const granted = new Set(
+        (await tx.rolePermission.findMany({ where: { roleId: adminRole.id }, select: { permissionCode: true } })).map(
+          (p) => p.permissionCode,
+        ),
+      );
+      const permissionsRestored = LOCKOUT_CRITICAL_PERMISSIONS.filter((code) => !granted.has(code)).sort();
+      if (permissionsRestored.length > 0) {
+        await tx.rolePermission.createMany({
+          data: permissionsRestored.map((permissionCode) => ({ tenantId, roleId: adminRole.id, permissionCode })),
+        });
+      }
+
+      const membership = await tx.membership.findFirst({
+        where: { userId, roleId: adminRole.id, unitId: null },
+        select: { id: true },
+      });
+      if (!membership) {
+        await tx.membership.create({ data: { tenantId, userId, roleId: adminRole.id, unitId: null } });
+      }
+
+      const reactivated = current.status !== 'active';
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          status: 'active',
+          passwordHash,
+          mustChangePassword: true,
+          temporaryPasswordExpiresAt: expiresAt,
+          passwordChangedAt: now,
+          failedAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+
+      const totp = await tx.mfaTotp.deleteMany({ where: { userId } });
+      const codes = await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      const sessions = await tx.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now, revokeReason: REVOKE_REASON },
+      });
+      const devices = await tx.trustedDevice.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+
+      const actions: RecoveryActions = {
+        reactivated,
+        membershipCreated: !membership,
+        systemRolesCreated,
+        permissionsRestored,
+        mfaRemoved: totp.count > 0 || codes.count > 0,
+        recoveryCodesRemoved: codes.count,
+        sessionsRevoked: sessions.count,
+        trustedDevicesRevoked: devices.count,
+      };
+
+      // Auditoria sem ator (comando local) e sem e-mail ou senha (rótulo = nome).
+      const onUser = { tenantId, outcome: 'success', entityType: 'user', entityId: userId, entityLabel: user.name };
+      await tx.auditEvent.createMany({
+        data: [
+          ...(permissionsRestored.length > 0
+            ? [
+                {
+                  tenantId,
+                  action: 'role.updated',
+                  outcome: 'success',
+                  entityType: 'role',
+                  entityId: adminRole.id,
+                  entityLabel: adminRole.name,
+                  changes: { origin: ORIGIN, permissionsAdded: permissionsRestored },
+                },
+              ]
+            : []),
+          ...(reactivated
+            ? [
+                {
+                  ...onUser,
+                  action: 'user.reactivated',
+                  changes: { origin: ORIGIN, status: { before: current.status, after: 'active' } },
+                },
+              ]
+            : []),
+          ...(actions.membershipCreated
+            ? [
+                {
+                  ...onUser,
+                  action: 'user.memberships_replaced',
+                  changes: { origin: ORIGIN, rolesAdded: ['network_admin'] },
+                },
+              ]
+            : []),
+          {
+            ...onUser,
+            action: 'user.password_reset_by_admin',
+            changes: {
+              origin: ORIGIN,
+              sessionsRevoked: sessions.count,
+              trustedDevicesRevoked: devices.count,
+              unlocked: true,
+            },
+          },
+          ...(actions.mfaRemoved
+            ? [{ ...onUser, action: 'user.mfa_reset', changes: { origin: ORIGIN, recoveryCodesRemoved: codes.count } }]
+            : []),
+        ],
+      });
+
+      return {
+        tenant,
+        user: { id: userId, name: user.name, email: user.email },
+        timezone: firstUnit?.timezone ?? DEFAULT_TIMEZONE,
+        actions,
+      };
+    },
+    { timeout: 30_000 },
+  );
+
+  return { ...recovered, credentials: { temporaryPassword, expiresAt } };
+}

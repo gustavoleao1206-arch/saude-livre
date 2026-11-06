@@ -16,9 +16,19 @@ import {
   validateBootstrapField,
 } from './bootstrap/bootstrap-plan.js';
 import { type BootstrapResult, BootstrapRefusedError, runBootstrap } from './bootstrap/run-bootstrap.js';
+import {
+  chooseCredentialsOutput,
+  type CredentialsFile,
+  type CredentialsOutput,
+  CredentialsOutputError,
+  CREDENTIALS_OPTIONS_HELP,
+  credentialsLines,
+  openCredentialsSink,
+} from './cli/credentials-output.js';
 
 // Primeiro acesso: cria a rede, o primeiro CNPJ/unidade e o administrador da rede com senha
-// provisória exibida uma única vez. Uso: pnpm --filter @sl/api admin:bootstrap [--demo] [--help]
+// provisória exibida uma única vez no terminal (fora de um terminal: --credentials-file ou
+// --print-password). Uso: pnpm --filter @sl/api admin:bootstrap [--demo] [--help]
 config({ path: new URL('../../../../.env', import.meta.url), quiet: true });
 
 const FIELDS: { field: BootstrapField; flag: string; label: string }[] = [
@@ -47,11 +57,13 @@ Conecta com DATABASE_MIGRATION_URL (papel de migração).
 
 Sem opções e num terminal interativo, pergunta cada dado. Fora de um terminal (ou com
 --non-interactive), todos os dados obrigatórios precisam vir por opção ou variável de ambiente.
+Fora de um terminal, a senha NÃO é impressa: informe --credentials-file (ou --print-password).
 
 Opções:
   --demo               cria uma rede de DEMONSTRAÇÃO com dados fictícios (2 CNPJs, 4 unidades
                        no Nordeste); só em banco vazio
   --non-interactive    não pergunta nada; falha se faltar dado
+${CREDENTIALS_OPTIONS_HELP}
   --help               mostra esta ajuda
 ${FIELDS.map((f) => `  --${f.flag.padEnd(19)}${f.label}  [${envName(f.flag)}]`).join('\n')}
 `;
@@ -96,32 +108,37 @@ function describePlan(plan: BootstrapPlan): void {
   out(`Administrador da rede: ${plan.admin.name} <${plan.admin.email}>`);
 }
 
-function printResult(result: BootstrapResult, timezone: string): void {
-  const expires = result.credentials.expiresAt.toLocaleString('pt-BR', { timeZone: timezone });
-  const line = '='.repeat(68);
+function printResult(result: BootstrapResult, timezone: string, output: CredentialsOutput): void {
   out(
     `\nRede criada: ${result.tenant.name} · ${result.units.length} unidade(s) · ${result.rolesCreated.length} papéis.`,
   );
-  out(line);
-  out(' SENHA PROVISÓRIA — exibida UMA única vez. Anote e entregue pessoalmente.');
-  out(`   E-mail:      ${result.admin.email}`);
-  out(`   Senha:       ${result.credentials.temporaryPassword}`);
-  out(`   Válida até:  ${expires} (${timezone})`);
-  out(' No primeiro acesso: troca obrigatória da senha e cadastro do MFA (app autenticador).');
-  out(line);
+  const credentials = { email: result.admin.email, ...result.credentials };
+  credentialsLines(output, credentials, timezone).forEach((line) => out(line));
 }
 
-async function main(): Promise<number> {
-  const { values } = parseArgs({
+function parseOptions() {
+  return parseArgs({
     options: {
       demo: { type: 'boolean', default: false },
       'non-interactive': { type: 'boolean', default: false },
+      'credentials-file': { type: 'string' },
+      'print-password': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
       ...Object.fromEntries(FIELDS.map((f) => [f.flag, { type: 'string' as const }])),
     },
     strict: true,
     allowPositionals: false,
-  });
+  }).values;
+}
+
+async function main(): Promise<number> {
+  let values: ReturnType<typeof parseOptions>;
+  try {
+    values = parseOptions();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error, '\nVeja --help.');
+    return 1;
+  }
   if (values.help) {
     out(HELP);
     return 0;
@@ -133,6 +150,41 @@ async function main(): Promise<number> {
     return 1;
   }
 
+  // Destino da senha decidido (e o arquivo criado) ANTES de perguntar ou gravar qualquer coisa.
+  let output: CredentialsOutput;
+  let sink: CredentialsFile | null;
+  try {
+    output = chooseCredentialsOutput({
+      stdoutIsTTY: Boolean(process.stdout.isTTY),
+      credentialsFile: values['credentials-file'],
+      printPassword: values['print-password'],
+      baseDir: process.env.INIT_CWD,
+    });
+    sink = await openCredentialsSink(output);
+  } catch (error) {
+    if (error instanceof CredentialsOutputError) {
+      console.error(error.message);
+      return 1;
+    }
+    throw error;
+  }
+
+  let delivered = false;
+  try {
+    const code = await bootstrap(url, values, output, sink);
+    delivered = code === 0;
+    return code;
+  } finally {
+    if (!delivered) await sink?.discard();
+  }
+}
+
+async function bootstrap(
+  url: string,
+  values: ReturnType<typeof parseOptions>,
+  output: CredentialsOutput,
+  sink: CredentialsFile | null,
+): Promise<number> {
   const raw: BootstrapRawInput = {};
   for (const { field, flag } of FIELDS) {
     const value = (values as Record<string, unknown>)[flag] ?? process.env[envName(flag)];
@@ -171,11 +223,12 @@ async function main(): Promise<number> {
     rl?.close();
   }
 
+  if (output.kind === 'stdout') console.error(output.warning);
+  const timezone = plan.units[0]?.timezone ?? 'America/Sao_Paulo';
   const owner = createPrismaClient(url, { max: 2 });
+  let result: BootstrapResult;
   try {
-    const result = await runBootstrap(owner, plan);
-    printResult(result, plan.units[0]?.timezone ?? 'America/Sao_Paulo');
-    return 0;
+    result = await runBootstrap(owner, plan);
   } catch (error) {
     if (error instanceof BootstrapRefusedError) {
       console.error(`\n${error.message}`);
@@ -187,6 +240,21 @@ async function main(): Promise<number> {
   } finally {
     await owner.$disconnect();
   }
+
+  if (sink) {
+    try {
+      await sink.save({ email: result.admin.email, ...result.credentials }, timezone);
+    } catch (error) {
+      console.error(
+        `\nRede criada, mas a senha provisória não pôde ser gravada em ${sink.path} ` +
+          `(${error instanceof Error ? error.message : String(error)}). ` +
+          'Gere outra com: pnpm --filter @sl/api admin:recover --email <e-mail do administrador>',
+      );
+      return 1;
+    }
+  }
+  printResult(result, timezone, output);
+  return 0;
 }
 
 process.exitCode = await main();

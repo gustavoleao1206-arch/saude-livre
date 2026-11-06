@@ -54,7 +54,21 @@ pnpm --filter @sl/api admin:bootstrap --help   # todas as opções
 - O sistema gera uma **senha provisória**, exibida **uma única vez** no terminal (válida por 72 h). No primeiro acesso, a troca da senha e o cadastro do MFA (aplicativo autenticador) são obrigatórios.
 - O comando recusa rodar se já existir uma rede (código de saída 2) e não grava nada nesse caso.
 - Conecta com `DATABASE_MIGRATION_URL` (papel `sl_owner`). Para automação, use `--non-interactive` com as opções `--tenant-name`, `--cnpj`, `--corporate-name`, `--unit-name`, `--unit-code`, `--unit-city`, `--unit-uf`, `--admin-email` (ou as variáveis `SL_BOOTSTRAP_*` listadas no `--help`).
+- **Fora de um terminal** (pipeline, CI, comando avulso no servidor) a senha **não** é impressa, porque a saída costuma ir para log: informe `--credentials-file <caminho>` (arquivo novo, permissão 0600, só com a senha e a validade; entregue a senha e apague o arquivo) ou, conscientemente, `--print-password` (imprime mesmo assim, com aviso). Sem uma das duas, o comando recusa antes de gravar qualquer coisa.
 - O catálogo de permissões é semeado por `pnpm --filter @sl/api db:seed` (idempotente; o `pnpm setup`, a CI e o próprio bootstrap já o executam).
+
+### Recuperação de acesso do administrador (lock-out)
+
+Sem e-mail e com a regra do último administrador (ninguém pelo painel redefine o MFA dele), um administrador que perdeu o aplicativo autenticador e os códigos de recuperação, ou deixou a senha provisória vencer, só volta pelo comando local de recuperação:
+
+```bash
+pnpm --filter @sl/api admin:recover --email <e-mail>   # mostra a conta e pede confirmação
+pnpm --filter @sl/api admin:recover --help             # todas as opções
+```
+
+- Numa única transação: gera **nova senha provisória** (72 h, troca obrigatória), **apaga o MFA** (o cadastro é refeito no próximo acesso), **revoga** todas as sessões e dispositivos confiáveis, reativa e desbloqueia a conta e garante o vínculo de rede no papel **Administrador da rede** (com `admin.users.manage` e `admin.roles.manage`). Uma conta que não era administradora **passa a ser**: confira a conta exibida antes de confirmar.
+- Tudo vai para a auditoria, sem ator, com `changes.origin = "admin:recover"`.
+- Conecta com `DATABASE_MIGRATION_URL` (papel `sl_owner`). Fora de um terminal exige `--yes` e, para a senha, `--credentials-file` ou `--print-password` (mesma regra do bootstrap). E-mail sem usuário sai com código 2, sem gravar nada.
 
 ## Git
 
