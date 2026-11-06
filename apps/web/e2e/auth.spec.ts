@@ -1,0 +1,63 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+async function audit(page: Page) {
+  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(result.violations.filter((item) => item.impact === "serious" || item.impact === "critical")).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+async function login(page: Page, email: string, password: string) {
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+}
+for (const width of [375, 768, 1440])
+  for (const theme of ["light", "dark"]) {
+    test.describe(`${width}px · ${theme}`, () => {
+      test.use({ viewport: { width, height: 900 }, colorScheme: theme === "dark" ? "dark" : "light" });
+      test("primeiro acesso, nova senha, MFA, códigos e perfil acessíveis", async ({ page }) => {
+        await page.goto("/login");
+        await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+        await audit(page);
+        await login(page, "novo@example.test", "Provisoria123!");
+        await expect(page).toHaveURL(/\/login\/nova-senha$/);
+        await audit(page);
+        await page.getByLabel("Nova senha", { exact: true }).fill("Minha frase nova 2026!");
+        await page.getByLabel("Confirme a nova senha").fill("Minha frase nova 2026!");
+        await page.getByRole("button", { name: "Salvar nova senha" }).click();
+        await expect(page).toHaveURL(/\/login\/mfa\/cadastro$/);
+        await expect(page.getByRole("img", { name: /QR para cadastrar/ })).toBeVisible();
+        await audit(page);
+        await page.getByRole("button", { name: "Já adicionei ao aplicativo" }).click();
+        await audit(page);
+        await expect(page.getByRole("checkbox", { name: "Lembrar este dispositivo" })).toBeChecked();
+        await page.getByLabel("Código do autenticador").fill("123 456");
+        await page.getByRole("button", { name: "Ativar autenticador" }).click();
+        await expect(page.getByRole("list", { name: "Códigos de recuperação" }).getByRole("listitem")).toHaveCount(10);
+        await audit(page);
+        await expect(page.getByRole("button", { name: "Continuar" })).toBeDisabled();
+        const download = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Baixar .txt" }).click();
+        expect((await download).suggestedFilename()).toBe("saude-livre-codigos-recuperacao.txt");
+        await page.getByRole("checkbox", { name: "Guardei os códigos em local seguro" }).check();
+        await page.getByRole("button", { name: "Continuar" }).click();
+        await expect(page).toHaveURL(/\/dashboard$/);
+        // Navegação cliente preserva o mock em memória; acesso direto ao perfil usa a sessão demo do shell.
+        await page.goto("/meu-perfil");
+        await expect(page.getByText("marina@example.test", { exact: true })).toBeVisible();
+        await audit(page);
+      });
+      test("login com MFA, autoenvio, erro e dispositivo compartilhado", async ({ page }) => {
+        await page.goto("/login");
+        await login(page, "mfa@example.test", "AcessoDemo123!");
+        await expect(page).toHaveURL(/\/login\/mfa$/);
+        await audit(page);
+        await expect(page.getByRole("checkbox", { name: "Lembrar este dispositivo" })).toBeChecked();
+        await page.getByLabel("Código do autenticador").fill("000000");
+        await expect(page.getByLabel("Código do autenticador")).toHaveAttribute("aria-invalid", "true");
+        await audit(page);
+        await page.getByRole("checkbox", { name: "Lembrar este dispositivo" }).uncheck();
+        await page.getByLabel("Código do autenticador").fill("123 456");
+        await expect(page).toHaveURL(/\/dashboard$/);
+      });
+    });
+  }
