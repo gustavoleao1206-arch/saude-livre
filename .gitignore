@@ -43,3 +43,7 @@ npm-debug.log*
 
 # Capturas geradas pelos testes E2E (evidência de revisão, não versionadas)
 apps/web/e2e/__screenshots__/
+
+# Cópias de conflito do iCloud (a Mesa é sincronizada) — nunca versionar
+* 2
+* 2.*
