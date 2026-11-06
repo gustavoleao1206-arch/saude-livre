@@ -18,3 +18,4 @@ Pedidos pelo Codex na T-0003 e encaminhados na revisão (`.ai/reports/T-0003-rev
 
 ## Histórico
 - 2026-11-06 — criada e iniciada
+- 2026-11-06 — aprovada e integrada em develop
