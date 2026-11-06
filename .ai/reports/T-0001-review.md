@@ -39,3 +39,30 @@
 1. Checkpoint da entrega inicial na branch do Codex (commit `wip`, sem integrar).
 2. Rodada 2 do Codex com os itens 1–4.
 3. Nova revisão completa (E2E inclusive) → aprovação e merge em `develop`.
+
+---
+
+# Rodada 2 — revisão do Claude
+
+- **Data:** 06/11/2026 · execução `codex exec` T-0001-r2 (log `.ai/logs/T-0001-r2-20261106T124513.jsonl`)
+- **Parecer:** ✅ **APROVADO** para integração em `develop`
+
+| Verificação | Resultado |
+|---|---|
+| Scope guard | ✅ 79 arquivos, todos no escopo |
+| Lint / tipos | ✅ sem erros |
+| Vitest | ✅ 82/82 (10 arquivos) |
+| Prettier (repositório inteiro) | ✅ |
+| E2E modo desenvolvimento (executado pelo Claude) | ✅ 28/28 — axe sem violações graves/críticas em `/dashboard` e `/dev/design-system` (360–1440 px, claro/escuro), drawer em 375 e 768 px, CSP, 404 |
+| E2E modo produção (`CI=1`, build + start) | ✅ 27 aprovados, 1 pulado com motivo (controles de demonstração desligados em produção); vitrine exigida como 404 |
+| Navegador (375 px, escuro) | ✅ drawer abre com foco em "Dashboard", sem tooltip, fecha com um Esc e devolve o foco ao gatilho |
+
+## Itens da rodada 1
+1. Contraste no escuro — ✅ token `--link` (navy 300 no escuro; 6,7–9,2:1), aplicado à variante `link` e aos links; pares cobertos em `tests/contrast.test.ts`.
+2. Drawer/Esc — ✅ `SidebarMenuButton` não monta `Tooltip` no móvel/expandido; foco inicial no primeiro item disponível; teste de componente novo + E2E em 2 larguras.
+3. CPF — ✅ `type="text"`, `inputMode="numeric"`, `autoComplete="off"`, máscara; listagens seguem mascaradas.
+4. Formatação — ✅.
+
+## Observações para tarefas futuras (não bloqueiam)
+- Na vitrine, o cartão "Tema claro" exibido dentro do tema escuro herda as cores de badge do tema atual (amostra visual, sem impacto de acessibilidade).
+- Sessão, unidades e notificações continuam mockadas; a troca pela API ocorre no Módulo 01 (Claude).

@@ -14,8 +14,9 @@ _Atualizado em 06/11/2026 pelo Claude._
 | Contratos Zod → OpenAPI → cliente tipado | ✅ Concluído | `packages/contracts`, ADR-0003 |
 | Web Next.js 16 (CSP com nonce, cabeçalhos, proxy de mesma origem, shadcn/ui) | ✅ Concluído | `apps/web`, ADR-0005 |
 | Scripts, hooks, scope guard, CI | ✅ Concluído | `scripts/`, `.github/workflows/ci.yml` |
-| Repositório privado no GitHub | ⏳ Em andamento | — |
-| T-0001 — Design system + App Shell (Codex) | ⏳ Em andamento | `.ai/tasks/in-progress/T-0001-app-shell.md` |
+| Repositório privado no GitHub | ⏳ Criado; envio aguarda escopo `workflow` | <https://github.com/gustavoleao1206-arch/saude-livre-crm> |
+| T-0001 — Design system + App Shell (Codex, 2 rodadas) | ✅ Aprovado e integrado em `develop` | `.ai/reports/T-0001-review.md` |
+| Piloto do protocolo Claude ↔ Codex (`codex exec` + worktree + scope guard) | ✅ Validado | ADR-0006; E2E roda fora do sandbox (o Claude executa na revisão) |
 
 ## Bloqueios e pendências
 

@@ -24,3 +24,5 @@ Ver seção 13 do prompt.
 
 ## Histórico
 - 2026-11-06 — criada e iniciada (piloto do protocolo `codex exec`, ADR-0006)
+- 2026-11-06 — rodada 1: correções solicitadas (4 itens)
+- 2026-11-06 — rodada 2: aprovada e integrada em develop
