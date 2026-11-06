@@ -1,0 +1,133 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+const routes = [
+  ["/unidades", "Unidades e CNPJs"],
+  ["/usuarios", "Usuários"],
+  ["/usuarios/10000000-0000-4000-8000-000000000004", "Detalhes do usuário"],
+  ["/papeis", "Papéis e permissões"],
+  ["/auditoria", "Auditoria"],
+  ["/configuracoes", "Configurações de segurança"],
+] as const;
+for (const width of [375, 768, 1440])
+  for (const theme of ["light", "dark"])
+    for (const [route, title] of routes) {
+      test(`${title}: ${width}px, ${theme}, axe e largura`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 1000 });
+        await page.addInitScript((value) => localStorage.setItem("theme", value), theme);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const errors: string[] = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.goto(route);
+        await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+        await expect(page.getByText("Carregando registros…")).toHaveCount(0);
+        if (route.includes("/usuarios/"))
+          await expect(page.getByRole("heading", { name: "Davi Exemplo" })).toBeVisible();
+        await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+          .toBe(true);
+        const results = await new AxeBuilder({ page })
+          .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+          .analyze();
+        expect(
+          results.violations
+            .filter((v) => ["serious", "critical"].includes(v.impact ?? ""))
+            .map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
+        ).toEqual([]);
+        expect(errors).toEqual([]);
+      });
+    }
+test("cria CNPJ alfanumérico e unidade, com seleção de UF e fuso", async ({ page }) => {
+  await page.goto("/unidades");
+  await page.getByRole("tab", { name: "Pessoas jurídicas (CNPJ)" }).click();
+  await page.getByRole("button", { name: "Novo CNPJ" }).click();
+  const sheet = page.getByRole("dialog", { name: "Novo CNPJ" });
+  // CNPJ fictício gerado e validado por isValidCnpj; distinto da massa inicial.
+  await sheet.getByLabel("CNPJ", { exact: true }).fill("AB.123.456/0001-10");
+  await sheet.getByLabel("Razão social").fill("Clínica Exemplo E2E");
+  await sheet.getByLabel("Nome fantasia (opcional)").fill("Unidade Teste E2E");
+  await sheet.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(sheet).not.toBeVisible();
+  await expect(page.getByText("Clínica Exemplo E2E", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Unidades", exact: true }).click();
+  await page.getByRole("button", { name: "Nova unidade" }).click();
+  const unit = page.getByRole("dialog", { name: "Nova unidade" });
+  await unit.getByLabel("Pessoa jurídica (CNPJ)").selectOption({ label: "AB.123.456/0001-10 · Unidade Teste E2E" });
+  await unit.getByLabel("Nome da unidade").fill("Maceió E2E");
+  await unit.getByLabel("Código", { exact: true }).fill("MCZ-E2E");
+  await unit.getByLabel("Cidade").fill("Maceió");
+  await unit.getByLabel("UF", { exact: true }).selectOption("AL");
+  await unit.getByLabel("Fuso horário").selectOption("America/Maceio");
+  await unit.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(unit).not.toBeVisible();
+  await expect(page.getByText("Maceió E2E", { exact: true })).toBeVisible();
+});
+test("cria usuário, entrega senha uma vez, edita vínculos e redefine senha", async ({ page }) => {
+  await page.goto("/usuarios");
+  await page.getByRole("button", { name: "Novo usuário" }).click();
+  const sheet = page.getByRole("dialog", { name: "Novo usuário" });
+  await sheet.getByLabel("Nome completo").fill("Pessoa Exemplo E2E");
+  await sheet.getByLabel("E-mail", { exact: true }).fill("pessoa-e2e@example.test");
+  await sheet.getByLabel("Papel do vínculo 1").selectOption({ label: "Recepção" });
+  await sheet.getByLabel("Unidade do vínculo 1").selectOption({ label: "Ponta Verde" });
+  await sheet.getByRole("button", { name: "Criar usuário" }).click();
+  const password = page.getByRole("dialog", { name: "Senha provisória" });
+  await expect(password).toBeVisible();
+  await expect(password.getByRole("button", { name: "Concluir" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(password).toBeVisible();
+  await password.getByLabel("Anotei a senha").check();
+  await password.getByRole("button", { name: "Concluir" }).click();
+  await expect(password).not.toBeVisible();
+  await page.getByLabel("Buscar usuários").fill("Pessoa Exemplo E2E");
+  await page.getByRole("link", { name: "Pessoa Exemplo E2E", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Pessoa Exemplo E2E", exact: true })).toBeVisible();
+  await page.getByLabel("Papel do vínculo 1").selectOption({ label: "Auditor" });
+  await expect(page.getByLabel("Unidade do vínculo 1")).toHaveCount(0);
+  await page.getByRole("button", { name: "Salvar vínculos" }).click();
+  await expect(page.getByText("MFA obrigatório", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Redefinir senha", exact: true }).click();
+  await page.getByRole("dialog", { name: "Redefinir senha" }).getByRole("button", { name: "Confirmar" }).click();
+  await expect(password).toBeVisible();
+  await password.getByLabel("Anotei a senha").check();
+  await password.getByRole("button", { name: "Concluir" }).click();
+  await expect(password).not.toBeVisible();
+});
+test("cria papel de unidade com networkOnly desabilitada", async ({ page }) => {
+  await page.goto("/papeis");
+  await page.getByRole("button", { name: "Novo papel" }).click();
+  const sheet = page.getByRole("dialog", { name: "Novo papel" });
+  await sheet.getByLabel("Nome do papel").fill("Consulta E2E");
+  await expect(sheet.getByRole("checkbox", { name: /Gerenciar papéis e permissões/ })).toBeDisabled();
+  await sheet.getByRole("checkbox", { name: "Ver o painel inicial" }).check();
+  await sheet.getByRole("button", { name: "Criar papel" }).click();
+  await expect(sheet).not.toBeVisible();
+  await expect(page.getByText("Consulta E2E", { exact: true })).toBeVisible();
+});
+test("filtra e pagina a auditoria, consulta detalhe e recusa período excessivo", async ({ page }) => {
+  await page.goto("/auditoria");
+  const first = await page.getByRole("region", { name: "Eventos de auditoria" }).innerText();
+  await page.getByRole("button", { name: "Carregar próxima página" }).click();
+  await expect.poll(() => page.getByRole("region", { name: "Eventos de auditoria" }).innerText()).not.toBe(first);
+  await page.getByLabel("Ação", { exact: true }).selectOption("auth.login_succeeded");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await page.getByRole("button", { name: "Login realizado", exact: true }).first().click();
+  await expect(page.getByRole("dialog", { name: "Detalhes do evento" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("De", { exact: true }).fill("2020-01-01");
+  await page.getByLabel("Até", { exact: true }).fill("2026-01-01");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page.getByText("O período deve ter no máximo 366 dias")).toBeVisible();
+});
+test("perfis gerente e auditor respeitam menus e acesso direto", async ({ page }) => {
+  test.skip(!!process.env.CI, "Perfis de URL são desativados em produção.");
+  await page.goto("/usuarios?profile=gerente");
+  const nav = page.getByRole("navigation", { name: "Navegação principal" });
+  await expect(nav.getByRole("link", { name: "Usuários", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Papéis e permissões" })).toHaveCount(0);
+  await page.goto("/papeis?profile=gerente");
+  await expect(page.getByText("Você não tem acesso a esta área")).toBeVisible();
+  await page.goto("/auditoria?profile=auditor");
+  await expect(nav.getByRole("link", { name: "Auditoria", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
+});

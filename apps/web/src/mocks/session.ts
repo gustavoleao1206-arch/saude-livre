@@ -1,23 +1,49 @@
 import { PERMISSION_CODES, type SessionContext, type PermissionCode, type NotificationItem } from "@sl/contracts";
-export type MockProfile = "admin" | "recepcao" | "aplicador";
+export type MockProfile = "admin" | "recepcao" | "aplicador" | "gerente" | "auditor";
 export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   admin: [...PERMISSION_CODES],
+  gerente: [
+    ...PERMISSION_CODES.filter((code) => code.endsWith(".read") && code !== "admin.audit.read"),
+    "dashboard.view",
+    "admin.users.manage",
+  ],
+  auditor: [...PERMISSION_CODES.filter((code) => code.endsWith(".read")), "dashboard.view"],
   recepcao: ["dashboard.view", "patients.read", "appointments.read", "sales.read"],
   aplicador: ["dashboard.view", "appointments.read", "applications.read", "stock.read"],
 };
 export function getMockProfile(value: string | null, production = process.env.NODE_ENV === "production"): MockProfile {
-  return !production && (value === "recepcao" || value === "aplicador") ? value : "admin";
+  return !production && (value === "recepcao" || value === "aplicador" || value === "gerente" || value === "auditor")
+    ? value
+    : "admin";
 }
 export function getMockSession(profile: MockProfile = "admin"): SessionContext {
-  return {
+  const session: SessionContext = {
     user: {
-      id: "10000000-0000-4000-8000-000000000001",
-      name: "Marina Exemplo",
-      email: "marina@example.test",
+      id: `10000000-0000-4000-8000-${{ admin: 1, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }[profile].toString().padStart(12, "0")}`,
+      name: {
+        admin: "Marina Exemplo",
+        gerente: "Bruno Modelo",
+        auditor: "Gabi Exemplo",
+        recepcao: "Davi Exemplo",
+        aplicador: "Felipe Teste",
+      }[profile],
+      email: {
+        admin: "marina@example.test",
+        gerente: "pessoa2@example.test",
+        auditor: "pessoa7@example.test",
+        recepcao: "pessoa4@example.test",
+        aplicador: "pessoa6@example.test",
+      }[profile],
       avatarUrl: null,
-      roleLabel: { admin: "Administradora", recepcao: "Recepção", aplicador: "Enfermagem" }[profile],
-      mfaEnrolled: profile === "admin",
-      mfaRequired: profile === "admin",
+      roleLabel: {
+        admin: "Administradora",
+        recepcao: "Recepção",
+        aplicador: "Enfermagem",
+        gerente: "Gerente de unidade",
+        auditor: "Auditor",
+      }[profile],
+      mfaEnrolled: ["admin", "gerente", "auditor"].includes(profile),
+      mfaRequired: ["admin", "gerente", "auditor"].includes(profile),
       mustChangePassword: false,
     },
     tenant: { id: "10000000-0000-4000-8000-000000000002", name: "Rede Saúde Livre · Demo" },
@@ -77,6 +103,8 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
     permissions: [...profilePermissions[profile]],
     session: { expiresAt: "2026-11-06T23:00:00Z", idleExpiresAt: "2026-11-06T12:30:00Z" },
   };
+  if (profile === "gerente") session.units = session.units.filter((unit) => unit.id === session.activeUnitId);
+  return session;
 }
 export const mockNotifications: NotificationItem[] = [
   {

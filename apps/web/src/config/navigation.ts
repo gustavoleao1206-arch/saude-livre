@@ -158,10 +158,26 @@ export const navigation: NavigationGroup[] = [
       },
       {
         id: "users",
-        label: "Usuários e permissões",
+        label: "Usuários",
         href: "/usuarios",
         icon: ShieldCheck,
         permission: "admin.users.manage",
+        status: "available",
+      },
+      {
+        id: "roles",
+        label: "Papéis e permissões",
+        href: "/papeis",
+        icon: ShieldCheck,
+        permission: "admin.roles.manage",
+        status: "available",
+      },
+      {
+        id: "audit",
+        label: "Auditoria",
+        href: "/auditoria",
+        icon: ReceiptText,
+        permission: "admin.audit.read",
         status: "available",
       },
       {
