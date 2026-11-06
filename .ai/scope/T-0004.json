@@ -1,0 +1,14 @@
+{
+  "$comment": "T-0004 (ajustes do design system pedidos na T-0003). As camadas de dados (data.ts) e os mocks ficam fora: o Claude vai trocá-los pela API real na C-04.",
+  "allowed": [
+    "apps/web/src/components/ds/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/dashboard/**",
+    "apps/web/src/features/demo/**",
+    "apps/web/e2e/admin*.spec.ts",
+    "apps/web/e2e/design-system.spec.ts",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": ["apps/web/src/features/*/data.ts", "apps/web/src/mocks/**", "apps/web/src/components/ui/**"]
+}
