@@ -1,0 +1,40 @@
+{
+  "$comment": "Política de escopo do Codex (frontend). Lida por scripts/scope-guard.mjs em branches feature/codex-*. Alterações só pelo Claude.",
+  "branchPattern": "^feature/codex-(T-\\d{4})(-.+)?$",
+  "allowed": [
+    "apps/web/src/app/**",
+    "apps/web/src/components/**",
+    "apps/web/src/features/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/hooks/**",
+    "apps/web/src/lib/format.ts",
+    "apps/web/src/lib/format.test.ts",
+    "apps/web/src/lib/utils.ts",
+    "apps/web/src/lib/session/**",
+    "apps/web/src/mocks/**",
+    "apps/web/public/brand/**",
+    "apps/web/tests/**",
+    "apps/web/e2e/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/app/api/**",
+    "apps/web/src/lib/api/**",
+    "apps/web/src/lib/security/**",
+    "apps/web/src/proxy.ts",
+    "**/package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "**/tsconfig*.json",
+    "**/eslint.config.*",
+    "**/next.config.*",
+    "**/.env*"
+  ],
+  "contentRules": [
+    {
+      "file": "apps/web/src/app/layout.tsx",
+      "mustContain": "await connection()",
+      "reason": "o layout raiz precisa ser dinâmico para receber o nonce da CSP (ADR-0005)"
+    }
+  ]
+}

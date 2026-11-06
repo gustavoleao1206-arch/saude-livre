@@ -1,0 +1,25 @@
+// =====================================================================
+// SAÚDE LIVRE CRM — modelo de dados
+//
+// Fase 0: sem modelos de domínio (entram no Módulo 01 — Núcleo administrativo).
+//
+// Convenções (ver .ai/decisions/ADR-0004-multitenancy-rls.md):
+// - Toda tabela de negócio tem tenant_id + RLS; tabelas de unidade têm unit_id.
+// - Relações entre entidades do mesmo tenant usam FK composta (tenant_id, id).
+// - IDs UUIDv7; instantes em timestamptz (UTC); valores em numeric(14,2).
+// - Livros-razão (estoque, financeiro, auditoria) só recebem INSERT; correções
+//   são feitas por estorno, nunca por UPDATE/DELETE.
+// =====================================================================
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

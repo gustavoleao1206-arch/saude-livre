@@ -1,0 +1,9 @@
+{
+  "extends": "@sl/config/tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "*.ts", "*.mjs"]
+}

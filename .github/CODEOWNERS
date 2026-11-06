@@ -1,0 +1,8 @@
+# Responsáveis técnicos por área (o Claude revisa tudo; o proprietário aprova integrações em main).
+# Observação: no GitHub Free a exigência de revisão não é aplicada em repositórios privados;
+# a fronteira entre agentes é garantida pelo scope guard (scripts/scope-guard.mjs) e pelo CI.
+*                      @gustavoleao1206-arch
+/apps/api/             @gustavoleao1206-arch
+/packages/             @gustavoleao1206-arch
+/infra/                @gustavoleao1206-arch
+/.github/              @gustavoleao1206-arch

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Hook de pre-push: aplica o scope guard nas branches do Codex.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+base="develop"
+git rev-parse --verify --quiet origin/develop >/dev/null && base="origin/develop"
+node "$ROOT/scripts/scope-guard.mjs" --base "$base" --committed-only

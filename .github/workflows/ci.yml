@@ -1,0 +1,118 @@
+# CI do Saúde Livre CRM — qualidade, contratos, escopo dos agentes e segredos.
+# Ações fixadas por SHA de commit (cadeia de suprimentos).
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    name: Qualidade (lint, tipos, testes, contratos, E2E)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.6-alpine3.24
+        env:
+          POSTGRES_PASSWORD: ci-superuser
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      CI: 'true'
+      CHECKPOINT_DISABLE: '1'
+      # Credenciais EFÊMERAS, válidas só dentro deste job (banco descartável).
+      PGHOST: 127.0.0.1
+      PGPORT: '5433'
+      PGPASSWORD: ci-superuser
+      POSTGRES_USER: postgres
+      SL_OWNER_PASSWORD: ci-owner
+      SL_APP_PASSWORD: ci-app
+      SL_READONLY_PASSWORD: ci-readonly
+      DATABASE_URL: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
+      DATABASE_URL_TEST: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
+      DATABASE_MIGRATION_URL: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
+      API_INTERNAL_URL: http://127.0.0.1:3333
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Papéis e bancos (mesmo script do Docker local)
+        run: sh infra/docker/postgres/init/01-roles.sh
+
+      - name: Dependências (lockfile congelado + políticas de cadeia de suprimentos)
+        run: pnpm install --frozen-lockfile
+
+      - name: Contratos
+        run: pnpm --filter @sl/contracts build
+
+      - name: Migrações (sl_test)
+        run: pnpm --filter @sl/api db:deploy
+
+      - name: Formatação
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Tipos
+        run: pnpm typecheck
+
+      - name: Testes unitários e de integração
+        run: pnpm test
+
+      - name: Contrato OpenAPI em dia com o código
+        run: |
+          pnpm contracts:openapi
+          git diff --exit-code -- packages/contracts || { echo "::error::OpenAPI/tipos gerados desatualizados. Rode 'pnpm contracts:openapi' e commite."; exit 1; }
+
+      - name: Scope guard (branches do Codex)
+        if: github.event_name == 'pull_request'
+        run: node scripts/scope-guard.mjs --base "origin/${{ github.base_ref }}" --branch "${{ github.head_ref }}" --committed-only
+
+      - name: Vulnerabilidades conhecidas (produção)
+        run: pnpm audit --prod --audit-level high
+
+      - name: E2E (build de produção + axe)
+        run: |
+          pnpm --filter @sl/web exec playwright install --with-deps chromium
+          pnpm --filter @sl/api build
+          (cd apps/api && NODE_ENV=production node dist/main.js > ../../api.log 2>&1 &)
+          pnpm test:e2e
+
+      - name: Relatório do Playwright
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            api.log
+          retention-days: 7
+
+  segredos:
+    name: Varredura de segredos (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --config /repo/.gitleaks.toml

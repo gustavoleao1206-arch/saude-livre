@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Hook de pre-commit: bloqueia segredos e arquivos .env antes de entrarem no histórico.
+set -euo pipefail
+if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' >/dev/null; then
+  echo "ERRO: arquivo .env no commit. Segredos nunca vão para o Git." >&2
+  exit 1
+fi
+if command -v gitleaks >/dev/null; then
+  gitleaks git --staged --redact --no-banner . || { echo "ERRO: possível segredo detectado (gitleaks)." >&2; exit 1; }
+else
+  echo "AVISO: gitleaks não instalado — instale com 'brew install gitleaks'." >&2
+fi

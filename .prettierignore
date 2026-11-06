@@ -1,0 +1,15 @@
+node_modules
+dist
+.next
+coverage
+pnpm-lock.yaml
+apps/api/src/generated
+packages/contracts/openapi
+apps/web/test-results
+apps/web/playwright-report
+apps/web/next-env.d.ts
+# Componentes gerados pelo shadcn/ui mantêm o estilo do registro (facilita atualizações)
+apps/web/src/components/ui
+apps/web/src/hooks/use-mobile.ts
+.ai/logs
+*.md

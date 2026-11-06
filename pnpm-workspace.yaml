@@ -1,0 +1,47 @@
+packages:
+  - apps/*
+  - packages/*
+
+# ---------------------------------------------------------------------
+# Cadeia de suprimentos (ADR-0002). Alterações aqui exigem revisão do Claude.
+# ---------------------------------------------------------------------
+
+# Só instala versões publicadas há pelo menos 14 dias (em minutos).
+minimumReleaseAge: 20160
+# Modo estrito: qualquer versão recente falha a instalação até ser revisada
+# e incluída explicitamente em minimumReleaseAgeExclude (com justificativa).
+minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  # 2026-11-06 — publicado por "GitHub Actions" (OIDC do repositório npm/node-semver)
+  # com proveniência SLSA v1; dependência transitiva de @babel/* e eslint-plugin-*.
+  - semver@6.3.2
+
+# Dependências transitivas não podem vir de git/tarball.
+blockExoticSubdeps: true
+# Recusa versões cuja proveniência/confiança regrediu (possível sequestro de pacote).
+trustPolicy: no-downgrade
+
+# Scripts de instalação de dependências ficam bloqueados; libere só após revisão.
+strictDepBuilds: true
+allowBuilds:
+  # Baixa o schema engine oficial da Prisma (necessário para migrações).
+  '@prisma/engines': true
+  # Apenas verificação de ambiente; desnecessária.
+  prisma: false
+  # Telemetria de instalação (scarf.sh) trazida pelo swagger-ui-dist — bloqueada.
+  '@scarf/scarf': false
+  # Binários nativos já chegam por optionalDependencies; o script só os revalida.
+  '@swc/core': false
+  esbuild: false
+  sharp: false
+  unrs-resolver: false
+
+# Correções de segurança em dependências transitivas (pnpm audit), revisadas em 2026-11-06:
+# - multer 2.4.0 (fixado por @nestjs/platform-express) → GHSA-q7qp-rjg7-q26m (DoS, alta)
+# - valibot <=1.4.1 (via @hookform/resolvers) → GHSA-5qjj-4xww-7phc (moderada)
+overrides:
+  multer: 2.5.0
+  valibot: 1.5.0
+
+saveExact: true
+engineStrict: true

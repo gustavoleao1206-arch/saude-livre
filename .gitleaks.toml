@@ -1,0 +1,16 @@
+# Configuração do gitleaks: regras padrão + exceções explícitas e justificadas.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Valores de exemplo/efêmeros sem uso real"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)pnpm-lock\.yaml$''',
+]
+regexes = [
+  # Credenciais efêmeras do banco descartável do CI
+  '''ci-(superuser|owner|app|readonly)''',
+  # IDs de exemplo (UUID) usados em testes
+  '''0195f3a0-0000-7000-8000-[0-9a-f]{12}''',
+]

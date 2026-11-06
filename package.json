@@ -1,0 +1,33 @@
+{
+  "name": "saude-livre-crm",
+  "private": true,
+  "description": "SAÚDE LIVRE CRM — gestão multiunidade de clínicas de vacinação",
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=26.13.0 <27",
+    "pnpm": ">=12.15.0 <13"
+  },
+  "scripts": {
+    "setup": "bash scripts/setup.sh",
+    "dev": "pnpm --parallel --filter @sl/contracts --filter @sl/api --filter @sl/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @sl/web test:e2e",
+    "check": "bash scripts/check.sh",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:up": "docker compose --env-file .env -f infra/docker/compose.dev.yml up -d --wait",
+    "db:down": "docker compose --env-file .env -f infra/docker/compose.dev.yml down",
+    "db:backup": "bash scripts/db-backup.sh",
+    "db:restore": "bash scripts/db-restore.sh",
+    "contracts:openapi": "pnpm --filter @sl/api openapi:export && pnpm --filter @sl/contracts openapi:types && pnpm --filter @sl/contracts build",
+    "scope-guard": "node scripts/scope-guard.mjs",
+    "codex:task": "bash scripts/codex-task.sh",
+    "hooks:install": "git config core.hooksPath scripts/hooks"
+  },
+  "devDependencies": {
+    "prettier": "3.9.10"
+  }
+}
