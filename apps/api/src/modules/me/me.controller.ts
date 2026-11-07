@@ -70,12 +70,15 @@ export class MeController {
   }
 
   @Put('password')
-  @AuthRateLimit()
+  @AuthRateLimit({ bySession: true })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     operationId: 'changePassword',
     summary: 'Troca a própria senha',
-    description: 'Encerra as outras sessões e revoga todos os dispositivos confiáveis.',
+    description:
+      'Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta ' +
+      'para o bloqueio da conta (mesma contagem do login): na 10ª falha a conta é bloqueada por 15 minutos ' +
+      'e esta sessão é encerrada (`auth.account_locked`).',
   })
   @ApiNoContentResponse({ description: 'Senha trocada' })
   @ApiProblems(
@@ -85,6 +88,7 @@ export class MeController {
     'auth.current_password_invalid',
     'auth.password_too_common',
     'auth.password_reused',
+    'auth.account_locked',
     'auth.rate_limited',
   )
   async changePassword(

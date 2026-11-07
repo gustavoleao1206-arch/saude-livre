@@ -30,7 +30,7 @@ import { MeModule } from './modules/me/me.module.js';
       useFactory: (env: Env) => buildLoggerParams(env),
     }),
     // Limite global + limites próprios das rotas de autenticação (@AuthRateLimit).
-    ThrottlerModule.forRoot(throttlerOptions()),
+    ThrottlerModule.forRootAsync({ inject: [APP_ENV], useFactory: (env: Env) => throttlerOptions(env) }),
     ClockModule,
     PrismaModule,
     TenancyModule,

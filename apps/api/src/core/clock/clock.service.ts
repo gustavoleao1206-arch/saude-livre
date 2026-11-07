@@ -17,4 +17,18 @@ export class ClockService {
   async sleep(ms: number): Promise<void> {
     if (ms > 0) await delay(ms);
   }
+
+  /** Relógio monotônico em ms, para medir durações (não é a hora do dia). */
+  monotonicMs(): number {
+    return performance.now();
+  }
+
+  /**
+   * Espera até `startedMs + targetMs` no relógio monotônico: piso de tempo de resposta (a
+   * resposta sai no mesmo instante, qualquer que tenha sido o trabalho feito até ali).
+   */
+  async sleepUntil(startedMs: number, targetMs: number): Promise<void> {
+    const remaining = startedMs + targetMs - this.monotonicMs();
+    if (remaining > 0) await delay(remaining);
+  }
 }

@@ -2,10 +2,13 @@ import { CSRF_HEADER, CSRF_HEADER_VALUE } from '@sl/contracts';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { LOGIN_FAILURE_FLOOR_MS, LOGIN_FAILURE_JITTER_MS } from '../../src/modules/auth/auth.service.js';
 import {
   createTestApp,
   expectProblem,
   expectStatus,
+  FakeClock,
+  HOUR,
   MINUTE,
   setCookies,
   signIn,
@@ -17,6 +20,17 @@ import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../suppor
 import { createOwnerClient } from '../support/db.js';
 
 const WRONG = 'Senha errada mas comprida 1';
+const NEW_PASSWORD = 'Cajueiro florido no quintal 31';
+
+/** Respostas agrupadas por "status código". */
+const tally = (responses: request.Response[]): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  for (const res of responses) {
+    const key = `${res.status} ${(res.body as { code?: string }).code ?? ''}`.trim();
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+};
 
 describe('proteção do login (sl_test)', () => {
   let owner: PrismaClient;
@@ -37,13 +51,21 @@ describe('proteção do login (sl_test)', () => {
     await owner.$disconnect();
   });
 
-  const userRow = () =>
+  const rowOf = (userId: string) =>
     inTenant(owner, net.tenantId, (tx) =>
-      tx.user.findUniqueOrThrow({
-        where: { id: net.reception.id },
-        select: { failedAttempts: true, lockedUntil: true },
+      tx.user.findUniqueOrThrow({ where: { id: userId }, select: { failedAttempts: true, lockedUntil: true } }),
+    );
+  const userRow = () => rowOf(net.reception.id);
+  const countEvents = (action: string, reason?: string) =>
+    inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.count({
+        where: { action, ...(reason ? { changes: { path: ['reason'], equals: reason } } : {}) },
       }),
     );
+  /** Contadores de e-mails sem conta (tabela global, só o HMAC do e-mail). */
+  const unknownRows = () =>
+    owner.$queryRaw<{ failed_attempts: number; locked_until: Date | null }[]>`
+      SELECT failed_attempts, locked_until FROM login_attempts`;
 
   it('atraso progressivo a partir de 5 falhas, bloqueio de 15 min na 10ª e contagem zerada no sucesso', async () => {
     const browser = new TestBrowser(t);
@@ -148,6 +170,247 @@ describe('proteção do login (sl_test)', () => {
       423,
       'auth.account_locked',
     );
+  });
+
+  describe('tentativas simultâneas (contagem atômica sob lock de linha)', () => {
+    it('MFA: códigos simultâneos em várias sessões não passam de 10 avaliações', async () => {
+      const first = new TestBrowser(t);
+      await signIn(first, t.clock, {
+        email: net.admin.email,
+        password: net.admin.temporaryPassword,
+        newPassword: PASSWORDS.adminNew,
+        rememberDevice: false,
+      });
+      await first.post('/auth/logout');
+      const sessions: TestBrowser[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        const browser = new TestBrowser(t);
+        const login = await browser.post('/auth/login', { email: net.admin.email, password: PASSWORDS.adminNew });
+        expect(login.body).toEqual({ status: 'mfa_required' });
+        sessions.push(browser);
+      }
+      // 40 códigos errados ao mesmo tempo, cada um de um IP.
+      const responses = await Promise.all(
+        sessions.flatMap((browser) =>
+          Array.from({ length: 10 }, () => browser.clone().post('/auth/mfa/verify', { code: '000000' })),
+        ),
+      );
+      expect(tally(responses)).toEqual({ '401 auth.mfa_invalid': 9, '423 auth.account_locked': 31 });
+      const row = await rowOf(net.admin.id);
+      expect(row.failedAttempts).toBe(10);
+      expect(row.lockedUntil).not.toBeNull();
+      expect(await countEvents('auth.mfa_failed')).toBe(10);
+    });
+
+    it('login: senhas erradas simultâneas não passam de 10 avaliações (conta real e e-mail inexistente)', async () => {
+      const burst = (email: string) =>
+        Promise.all(
+          Array.from({ length: 19 }, () => new TestBrowser(t).post('/auth/login', { email, password: WRONG })),
+        );
+      const real = await burst(net.reception.email);
+      expect(real.every((res) => res.status === 401 || res.status === 423)).toBe(true);
+      expect(await countEvents('auth.login_failed', 'invalid_credentials')).toBeLessThanOrEqual(10);
+      expect((await userRow()).lockedUntil).not.toBeNull();
+
+      const unknown = await burst('ninguem@rede-demo.test');
+      expect(unknown.every((res) => res.status === 401 || res.status === 423)).toBe(true);
+      const rows = await unknownRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.failed_attempts).toBeLessThanOrEqual(10);
+      expect(rows[0]!.locked_until).not.toBeNull();
+    });
+
+    it('login: um acerto no meio de um lote simultâneo não apaga o bloqueio', async () => {
+      const passwords = [...Array<string>(19).fill(WRONG), net.reception.password];
+      const responses = await Promise.all(
+        passwords.map((password) => new TestBrowser(t).post('/auth/login', { email: net.reception.email, password })),
+      );
+      expect(responses.filter((res) => res.status === 200).length).toBeLessThanOrEqual(1);
+      // Bloqueio vigente depois do lote (o limite por e-mail já impede uma 21ª requisição agora).
+      const { lockedUntil } = await userRow();
+      expect(lockedUntil!.getTime()).toBeGreaterThan(t.clock.now().getTime());
+    });
+
+    it('limite por sessão em /auth/mfa/verify, mesmo trocando de IP', async () => {
+      const first = new TestBrowser(t);
+      await signIn(first, t.clock, {
+        email: net.admin.email,
+        password: net.admin.temporaryPassword,
+        newPassword: PASSWORDS.adminNew,
+        rememberDevice: false,
+      });
+      await first.post('/auth/logout');
+      const browser = new TestBrowser(t);
+      await browser.post('/auth/login', { email: net.admin.email, password: PASSWORDS.adminNew });
+      const statuses: number[] = [];
+      for (let i = 0; i < 15; i += 1)
+        statuses.push((await browser.clone().post('/auth/mfa/verify', { code: '000000' })).status);
+      expect(statuses).toEqual([...Array<number>(9).fill(401), ...Array<number>(6).fill(423)]);
+      expectProblem(await browser.clone().post('/auth/mfa/verify', { code: '000000' }), 429, 'auth.rate_limited');
+    });
+  });
+
+  describe('mesmas regras para conta real e e-mail inexistente (2.4.6)', () => {
+    const UNKNOWN = 'ninguem@rede-demo.test';
+    const attempt = async (email: string) => {
+      const before = t.clock.sleeps.length;
+      const res = await new TestBrowser(t).post('/auth/login', { email, password: WRONG });
+      return {
+        status: res.status,
+        code: (res.body as { code?: string }).code,
+        delayMs: t.clock.sleeps.slice(before).reduce((a, b) => a + b, 0),
+      };
+    };
+    const fail = async (email: string, times: number) => {
+      for (let i = 0; i < times; i += 1) await attempt(email);
+    };
+    const restart = async () => {
+      const clock = t.clock;
+      await t.close();
+      t = await createTestApp({ clock });
+    };
+
+    it('depois de 24 h sem falhas a contagem zera nos dois casos', async () => {
+      await fail(net.reception.email, 5);
+      await fail(UNKNOWN, 5);
+      t.clock.advance(24 * HOUR + MINUTE);
+      const real = await attempt(net.reception.email);
+      expect(real).toEqual({ status: 401, code: 'auth.invalid_credentials', delayMs: 0 });
+      expect(await attempt(UNKNOWN)).toEqual(real);
+    });
+
+    it('a contagem sobrevive ao reinício da API nos dois casos', async () => {
+      await fail(net.reception.email, 5);
+      await fail(UNKNOWN, 5);
+      await restart();
+      const real = await attempt(net.reception.email);
+      expect(real).toEqual({ status: 401, code: 'auth.invalid_credentials', delayMs: 1000 });
+      expect(await attempt(UNKNOWN)).toEqual(real);
+    });
+
+    it('o bloqueio sobrevive ao reinício da API nos dois casos', async () => {
+      await fail(net.reception.email, 10);
+      await fail(UNKNOWN, 10);
+      await restart();
+      const real = await attempt(net.reception.email);
+      expect(real).toMatchObject({ status: 423, code: 'auth.account_locked' });
+      expect(await attempt(UNKNOWN)).toEqual(real);
+    });
+  });
+
+  describe('tempo de resposta das falhas de login (2.4.6)', () => {
+    const inRange = (floor: { elapsedMs: number; targetMs: number }) => {
+      expect(floor.targetMs).toBeGreaterThanOrEqual(LOGIN_FAILURE_FLOOR_MS);
+      expect(floor.targetMs).toBeLessThanOrEqual(LOGIN_FAILURE_FLOOR_MS + LOGIN_FAILURE_JITTER_MS);
+      // O trabalho (banco + argon2) termina antes do piso: a resposta sai no piso, igual nos dois casos.
+      expect(floor.elapsedMs).toBeLessThan(LOGIN_FAILURE_FLOOR_MS);
+    };
+
+    it('401 e 423 saem no mesmo piso de tempo para conta real e e-mail inexistente', async () => {
+      const UNKNOWN = 'ninguem@rede-demo.test';
+      for (let i = 0; i < 4; i += 1) {
+        expectProblem(
+          await new TestBrowser(t).post('/auth/login', { email: net.reception.email, password: WRONG }),
+          401,
+          'auth.invalid_credentials',
+        );
+        expectProblem(
+          await new TestBrowser(t).post('/auth/login', { email: UNKNOWN, password: WRONG }),
+          401,
+          'auth.invalid_credentials',
+        );
+      }
+      expect(t.clock.floors).toHaveLength(8);
+      t.clock.floors.forEach(inRange);
+
+      // Bloqueados os dois, a recusa (423) também sai no piso.
+      for (let i = 0; i < 6; i += 1) {
+        await new TestBrowser(t).post('/auth/login', { email: net.reception.email, password: WRONG });
+        await new TestBrowser(t).post('/auth/login', { email: UNKNOWN, password: WRONG });
+      }
+      t.clock.floors.length = 0;
+      for (const email of [net.reception.email, UNKNOWN]) {
+        expectProblem(
+          await new TestBrowser(t).post('/auth/login', { email, password: WRONG }),
+          423,
+          'auth.account_locked',
+        );
+      }
+      expect(t.clock.floors).toHaveLength(2);
+      t.clock.floors.forEach(inRange);
+    });
+
+    it('o piso é cumprido de verdade (relógio real)', async () => {
+      const real = await createTestApp({ clock: new FakeClock(t.clock.now(), { waitFloors: true }) });
+      try {
+        const timed = async (email: string) => {
+          const started = performance.now();
+          const res = await new TestBrowser(real).post('/auth/login', { email, password: WRONG });
+          expectProblem(res, 401, 'auth.invalid_credentials');
+          return performance.now() - started;
+        };
+        const durations = await Promise.all([
+          ...[1, 2, 3].map(() => timed(net.reception.email)),
+          ...[1, 2, 3].map((i) => timed(`ninguem${i}@rede-demo.test`)),
+        ]);
+        for (const ms of durations) expect(ms).toBeGreaterThanOrEqual(LOGIN_FAILURE_FLOOR_MS - 2);
+      } finally {
+        await real.close();
+      }
+    });
+  });
+
+  describe('PUT /me/password (senha atual errada conta para o bloqueio)', () => {
+    const loginReception = async () => {
+      const browser = new TestBrowser(t);
+      const res = await browser.post('/auth/login', { email: net.reception.email, password: net.reception.password });
+      expect(res.body).toEqual({ status: 'authenticated' });
+      return browser;
+    };
+
+    it('10 senhas atuais erradas → 423, sessão encerrada e conta bloqueada até para a senha certa', async () => {
+      const browser = await loginReception();
+      const change = (currentPassword: string) =>
+        browser.clone().put('/me/password', { currentPassword, newPassword: NEW_PASSWORD });
+      for (let i = 1; i <= 9; i += 1) expectProblem(await change(WRONG), 422, 'auth.current_password_invalid');
+      expect((await userRow()).failedAttempts).toBe(9);
+      expect(t.clock.sleeps.filter((ms) => ms > 0)).toEqual([1000, 2000, 4000, 8000]);
+
+      expectProblem(await change(WRONG), 423, 'auth.account_locked');
+      expect((await userRow()).lockedUntil).not.toBeNull();
+      expectProblem(await browser.get('/me'), 401, 'auth.session_expired');
+      expectProblem(
+        await new TestBrowser(t).post('/auth/login', { email: net.reception.email, password: net.reception.password }),
+        423,
+        'auth.account_locked',
+      );
+      const reasons = await inTenant(owner, net.tenantId, (tx) =>
+        tx.session.findMany({ where: { userId: net.reception.id }, select: { revokeReason: true } }),
+      );
+      expect(reasons.map((r) => r.revokeReason)).toEqual(['account_locked']);
+      expect(await countEvents('auth.account_locked')).toBe(1);
+    });
+
+    it('com a conta bloqueada, nem a senha atual certa troca a senha (e o bloqueio continua)', async () => {
+      const browser = await loginReception();
+      const attacker = new TestBrowser(t);
+      for (let i = 0; i < 10; i += 1) {
+        await attacker.post('/auth/login', { email: net.reception.email, password: WRONG });
+      }
+      expect((await userRow()).lockedUntil).not.toBeNull();
+      expectProblem(
+        await browser.put('/me/password', { currentPassword: net.reception.password, newPassword: NEW_PASSWORD }),
+        423,
+        'auth.account_locked',
+      );
+      expect((await userRow()).lockedUntil).not.toBeNull();
+      t.clock.advance(15 * MINUTE + 1000);
+      const login = await new TestBrowser(t).post('/auth/login', {
+        email: net.reception.email,
+        password: net.reception.password,
+      });
+      expect(login.body).toEqual({ status: 'authenticated' });
+    });
   });
 
   it('limite por IP nas rotas de autenticação → 429 auth.rate_limited com Retry-After', async () => {

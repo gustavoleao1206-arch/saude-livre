@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextAuthStep } from './auth-steps.js';
-import { LOCK_THRESHOLD, progressiveDelayMs } from './login-attempts.service.js';
+import { LOCK_THRESHOLD, progressiveDelayMs } from '../../core/auth/attempt-counter.js';
 
 describe('ordem dos passos do login (M01 2.4.9)', () => {
   const base = { mfaEnrolled: false, mfaSatisfied: false, mustChangePassword: false, mfaRequired: false };

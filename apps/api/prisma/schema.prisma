@@ -130,8 +130,11 @@ model User {
   mustChangePassword         Boolean   @default(true) @map("must_change_password")
   /// Validade da senha provisória (72 h); obrigatória enquanto must_change_password.
   temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at") @db.Timestamptz(6)
+  /// Falhas de senha, de MFA e de senha atual (M01 2.4.6), contadas sob lock de linha.
   failedAttempts             Int       @default(0) @map("failed_attempts")
   lockedUntil                DateTime? @map("locked_until") @db.Timestamptz(6)
+  /// Última falha contada: a contagem zera depois de 24 h sem falhas.
+  lastFailedAt               DateTime? @map("last_failed_at") @db.Timestamptz(6)
   passwordChangedAt          DateTime  @default(now()) @map("password_changed_at") @db.Timestamptz(6)
   lastLoginAt                DateTime? @map("last_login_at") @db.Timestamptz(6)
   createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -149,6 +152,20 @@ model User {
   @@unique([tenantId, id])
   @@index([tenantId, status, name])
   @@map("users")
+}
+
+/// Falhas de login por E-MAIL SEM CONTA (M01 2.4.6). GLOBAL, sem tenant e sem RLS (não há
+/// tenant onde gravar). A chave é o HMAC-SHA256 do e-mail normalizado — nenhum dado pessoal em
+/// claro. Mesmas regras de `users.failed_attempts` (contagem, bloqueio, expiração em 24 h), para
+/// que atraso e bloqueio não revelem se a conta existe.
+model LoginAttempt {
+  keyHash        Bytes     @id @map("key_hash")
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastFailedAt   DateTime? @map("last_failed_at") @db.Timestamptz(6)
+
+  @@index([lastFailedAt])
+  @@map("login_attempts")
 }
 
 // ---------------------------------------------------------------- Acesso

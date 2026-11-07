@@ -199,6 +199,7 @@ export async function runAdminRecovery(
           passwordChangedAt: now,
           failedAttempts: 0,
           lockedUntil: null,
+          lastFailedAt: null,
         },
       });
 

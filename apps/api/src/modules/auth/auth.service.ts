@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import type { AuthStatus } from '@sl/contracts';
 import { AuditService } from '../../core/audit/audit.service.js';
@@ -14,6 +14,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { AuthLookupService } from '../../core/tenancy/auth-lookup.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { AuthStateService } from './auth-state.service.js';
 import { nextAuthStep, toSessionStep } from './auth-steps.js';
 import { LoginAttemptsService } from './login-attempts.service.js';
@@ -32,9 +33,19 @@ export const accountLocked = (retryAfterSeconds: number): ProblemException =>
   new ProblemException('auth.account_locked', { retryAfterSeconds, detail: lockedDetail(retryAfterSeconds) });
 
 /**
+ * Piso de tempo das falhas de login (`auth.invalid_credentials` e `auth.account_locked`), contado
+ * do início da tentativa e somado ao atraso progressivo: conta real e e-mail inexistente fazem
+ * trabalhos diferentes no banco (auditoria, transação do tenant), mas a resposta sai no mesmo
+ * instante. Bem acima do custo real (argon2 + banco); o jitter evita um valor exato constante.
+ */
+export const LOGIN_FAILURE_FLOOR_MS = 400;
+export const LOGIN_FAILURE_JITTER_MS = 50;
+
+/**
  * Login com e-mail e senha, troca obrigatória da senha provisória e logout (M01 2.4.5–2.4.9).
  * Mensagens sempre genéricas: e-mail inexistente e senha errada respondem igual
- * (`auth.invalid_credentials`), com o mesmo custo (hash fictício) e a mesma contagem de falhas.
+ * (`auth.invalid_credentials`), com o mesmo custo de senha (hash fictício), a mesma contagem de
+ * falhas (persistente nos dois casos) e o mesmo tempo de resposta (piso `LOGIN_FAILURE_FLOOR_MS`).
  */
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -62,42 +73,41 @@ export class AuthService implements OnModuleInit {
     client: ClientInfo,
     cookies: { sessionToken: string | null; deviceToken: string | null },
   ): Promise<AuthStepResult> {
+    const started = this.clock.monotonicMs();
     const account = await this.lookup.findUserByEmail(input.email);
 
-    const gate = this.attempts.gate(input.email, account);
-    if (gate.locked) {
-      if (account) {
-        await this.audit.record({
-          tenantId: account.tenantId,
-          action: 'auth.login_failed',
-          outcome: 'failure',
-          entityType: 'user',
-          entityId: account.id,
-          changes: { reason: 'account_locked' },
-          client,
-        });
-      }
-      throw accountLocked(gate.retryAfterSeconds);
+    // A tentativa é reservada (contada) sob lock de linha ANTES de conferir a senha.
+    const reservation = await this.attempts.reserveLogin(input.email, account, client);
+    if (reservation.kind === 'locked') {
+      throw await this.failSlowly(started, 0, accountLocked(reservation.retryAfterSeconds));
     }
-    await this.clock.sleep(gate.delayMs);
+    await this.clock.sleep(reservation.delayMs);
 
     // Sempre um argon2id: e-mail inexistente custa o mesmo que senha errada.
     const passwordOk = await verifyPassword(account?.passwordHash ?? (await this.getDummyHash()), input.password);
     if (!account || !passwordOk) {
-      const failure = await this.attempts.recordPasswordFailure(input.email, account, client);
-      if (failure.locked) throw accountLocked(failure.retryAfterSeconds);
-      throw new ProblemException('auth.invalid_credentials');
+      const failure = await this.attempts.failLogin(input.email, account, client);
+      const error = failure.locked
+        ? accountLocked(failure.retryAfterSeconds)
+        : new ProblemException('auth.invalid_credentials');
+      throw await this.failSlowly(started, reservation.delayMs, error);
     }
 
     // Daqui em diante a senha conferiu: só agora as respostas específicas (2.4.6).
     if (account.status !== 'active') {
-      await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client);
+      await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+        await this.attempts.release(tx, account.id);
+        await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client, tx);
+      });
       throw new ProblemException('auth.account_disabled');
     }
 
     const outcome = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
       const state = await this.state.load(tx, account.tenantId, account.id);
-      if (this.state.temporaryPasswordExpired(state)) return { expired: true as const };
+      if (this.state.temporaryPasswordExpired(state)) {
+        await this.attempts.release(tx, account.id);
+        return { expired: true as const };
+      }
 
       const device = state.mfaEnrolled
         ? await this.devices.findValid(tx, cookies.deviceToken, account.id, state.tenant.mfaReauthIdleHours)
@@ -108,8 +118,9 @@ export class AuthService implements OnModuleInit {
         mustChangePassword: state.user.mustChangePassword,
         mfaRequired: state.mfaRequired,
       });
-      // Com MFA pendente a contagem continua (zera só depois do código certo).
-      if (status !== 'mfa_required') await this.attempts.reset(tx, account.id);
+      // Com MFA pendente a contagem continua (a reserva é desfeita; zera só depois do código certo).
+      if (status === 'mfa_required') await this.attempts.release(tx, account.id);
+      else await this.attempts.reset(tx, account.id);
 
       const session = await this.sessions.create(tx, {
         tenantId: account.tenantId,
@@ -118,6 +129,7 @@ export class AuthService implements OnModuleInit {
         tenant: state.tenant,
         activeUnitId: state.defaultUnitId,
         client,
+        mfaVerified: device !== null,
       });
       if (device) {
         await this.devices.touch(tx, device, true);
@@ -192,15 +204,10 @@ export class AuthService implements OnModuleInit {
       const now = this.clock.now();
       await tx.user.update({
         where: { id: userId },
-        data: {
-          passwordHash,
-          mustChangePassword: false,
-          temporaryPasswordExpiresAt: null,
-          passwordChangedAt: now,
-          failedAttempts: 0,
-          lockedUntil: null,
-        },
+        data: { passwordHash, mustChangePassword: false, temporaryPasswordExpiresAt: null, passwordChangedAt: now },
       });
+      // Senha provisória (e MFA, se cadastrado) conferida neste login: zera sem apagar bloqueio vigente.
+      await this.attempts.reset(tx, userId);
       const keep = await this.devices.findValid(tx, deviceToken, userId, before.tenant.mfaReauthIdleHours);
       const sessionsRevoked = await this.sessions.revokeUserSessions(tx, userId, 'password_changed', {
         exceptSessionId: auth.session.id,
@@ -261,9 +268,10 @@ export class AuthService implements OnModuleInit {
   /** Política de senha: lista de senhas comuns e reutilização da senha atual/provisória. */
   async assertAcceptablePassword(
     newPassword: string,
-    state: { user: { name: string; email: string; passwordHash: string } },
+    state: { user: { name: string; email: string; passwordHash: string }; tenant?: { name: string } },
   ): Promise<void> {
-    if (isCommonPassword(newPassword, { name: state.user.name, email: state.user.email })) {
+    const context = { name: state.user.name, email: state.user.email, tenantName: state.tenant?.name ?? null };
+    if (isCommonPassword(newPassword, context)) {
       throw new ProblemException('auth.password_too_common');
     }
     if (await verifyPassword(state.user.passwordHash, newPassword)) {
@@ -271,16 +279,32 @@ export class AuthService implements OnModuleInit {
     }
   }
 
-  private async auditLoginFailure(tenantId: string, userId: string, reason: string, client: ClientInfo): Promise<void> {
-    await this.audit.record({
-      tenantId,
-      action: 'auth.login_failed',
-      outcome: 'failure',
-      entityType: 'user',
-      entityId: userId,
-      changes: { reason },
-      client,
-    });
+  private async auditLoginFailure(
+    tenantId: string,
+    userId: string,
+    reason: string,
+    client: ClientInfo,
+    tx?: TenantTransactionClient,
+  ): Promise<void> {
+    await this.audit.record(
+      {
+        tenantId,
+        action: 'auth.login_failed',
+        outcome: 'failure',
+        entityType: 'user',
+        entityId: userId,
+        changes: { reason },
+        client,
+      },
+      tx,
+    );
+  }
+
+  /** Segura a falha de login até o piso de tempo (mais o atraso progressivo) e devolve o erro. */
+  private async failSlowly(started: number, delayMs: number, error: ProblemException): Promise<ProblemException> {
+    const target = LOGIN_FAILURE_FLOOR_MS + delayMs + randomInt(LOGIN_FAILURE_JITTER_MS + 1);
+    await this.clock.sleepUntil(started, target);
+    return error;
   }
 
   /** Um novo login no mesmo navegador encerra a sessão anterior (de qualquer usuário). */

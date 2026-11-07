@@ -8,10 +8,10 @@ export type AccessRevocationReason = 'user_disabled' | 'email_changed' | 'passwo
 
 /**
  * Revogação de sessões e dispositivos confiáveis pelas ações do administrador (C-03), na mesma
- * transação da ação:
- * - desativação, mudança de e-mail e nova senha provisória: TODAS as sessões e TODOS os
- *   dispositivos confiáveis;
- * - reset de MFA: todos os dispositivos confiáveis (o próximo login pede o novo cadastro).
+ * transação da ação: desativação, mudança de e-mail, nova senha provisória e reset de MFA
+ * encerram TODAS as sessões (completas e pré-auth) e revogam TODOS os dispositivos confiáveis.
+ * No reset de MFA isso impede que uma sessão aberta — inclusive roubada — cadastre o novo
+ * autenticador no lugar do titular: o cadastro volta a acontecer só no próximo login (2.4.8).
  * A troca de senha pelo próprio usuário e "encerrar outras sessões" ficam no MeService.
  */
 @Injectable()
@@ -27,7 +27,7 @@ export class AccessRevocationService {
     reason: AccessRevocationReason,
   ): Promise<{ sessionsRevoked: number; devicesRevoked: number }> {
     const devicesRevoked = await this.devices.revokeUserDevices(tx, userId);
-    const sessionsRevoked = reason === 'mfa_reset' ? 0 : await this.sessions.revokeUserSessions(tx, userId, reason);
+    const sessionsRevoked = await this.sessions.revokeUserSessions(tx, userId, reason);
     return { sessionsRevoked, devicesRevoked };
   }
 }

@@ -26,6 +26,8 @@ type VerifyOutcome =
   | { kind: 'invalid'; field: 'code' | 'recoveryCode' }
   | { kind: 'locked'; retryAfterSeconds: number };
 
+const INVALID_CODE_MESSAGE = 'Código inválido. Confira o aplicativo autenticador e tente de novo.';
+
 /**
  * MFA TOTP (M01 2.4.8): verificação no login (código do app ou de recuperação), cadastro
  * (passo `mfa_enrollment_required` ou MFA opcional numa sessão completa) e dispositivo
@@ -44,7 +46,11 @@ export class MfaService {
     private readonly audit: AuditService,
   ) {}
 
-  /** `POST /auth/mfa/verify` (passo `mfa_required`). */
+  /**
+   * `POST /auth/mfa/verify` (passo `mfa_required`). Bloqueio, conferência e contagem da falha
+   * acontecem numa ÚNICA transação com lock da linha do usuário: verificações simultâneas são
+   * avaliadas uma de cada vez e nunca passam de 10 falhas por período de bloqueio.
+   */
   async verify(
     auth: RequestAuth,
     input: { code?: string; recoveryCode?: string; rememberDevice: boolean },
@@ -53,15 +59,36 @@ export class MfaService {
   ): Promise<AuthStepResult> {
     const { tenantId, userId } = auth.session;
     const outcome = await this.db.runAs({ tenantId, userId }, async (tx): Promise<VerifyOutcome> => {
-      const lockedFor = await this.attempts.lockedFor(tx, userId);
-      if (lockedFor !== null) return { kind: 'locked', retryAfterSeconds: lockedFor };
+      const { counter, retryAfterSeconds } = await this.attempts.lockForVerification(tx, userId);
+      if (retryAfterSeconds !== null) return { kind: 'locked', retryAfterSeconds };
 
       const method = input.code !== undefined ? 'totp' : 'recovery_code';
       const accepted =
         input.code !== undefined
           ? await this.acceptTotp(tx, tenantId, userId, input.code)
           : await this.acceptRecoveryCode(tx, userId, input.recoveryCode ?? '');
-      if (!accepted) return { kind: 'invalid', field: input.code !== undefined ? 'code' : 'recoveryCode' };
+      if (!accepted) {
+        // Falha contada na MESMA transação (com o lock), e auditada junto.
+        const failure = await this.attempts.recordMfaFailure(tx, tenantId, userId, counter, client);
+        await this.audit.record(
+          {
+            tenantId,
+            action: 'auth.mfa_failed',
+            outcome: 'failure',
+            actorUserId: userId,
+            actorSessionId: auth.session.id,
+            entityType: 'user',
+            entityId: userId,
+            entityLabel: auth.user.name,
+            changes: { method },
+            client,
+          },
+          tx,
+        );
+        return failure.locked
+          ? { kind: 'locked', retryAfterSeconds: failure.retryAfterSeconds }
+          : { kind: 'invalid', field: input.code !== undefined ? 'code' : 'recoveryCode' };
+      }
 
       await this.attempts.reset(tx, userId);
       const state = await this.state.load(tx, tenantId, userId);
@@ -102,31 +129,8 @@ export class MfaService {
 
     if (outcome.kind === 'ok') return outcome.result;
     if (outcome.kind === 'locked') throw accountLocked(outcome.retryAfterSeconds);
-
-    // Falha: conta para o bloqueio da conta (mesma contagem do login) e vai para a auditoria,
-    // numa transação própria (a da verificação não gravou nada).
-    const failure = await this.db.runAs({ tenantId, userId }, async (tx) => {
-      const result = await this.attempts.recordMfaFailure(tx, tenantId, userId, client);
-      await this.audit.record(
-        {
-          tenantId,
-          action: 'auth.mfa_failed',
-          outcome: 'failure',
-          actorUserId: userId,
-          actorSessionId: auth.session.id,
-          entityType: 'user',
-          entityId: userId,
-          entityLabel: auth.user.name,
-          changes: { method: outcome.field === 'code' ? 'totp' : 'recovery_code' },
-          client,
-        },
-        tx,
-      );
-      return result;
-    });
-    if (failure.locked) throw accountLocked(failure.retryAfterSeconds);
     throw new ProblemException('auth.mfa_invalid', {
-      errors: [{ path: outcome.field, message: 'Código inválido. Confira o aplicativo autenticador e tente de novo.' }],
+      errors: [{ path: outcome.field, message: INVALID_CODE_MESSAGE }],
     });
   }
 
@@ -213,8 +217,9 @@ export class MfaService {
       });
 
       if (auth.session.authStep === null) {
-        // MFA opcional ativado numa sessão completa: mudança de privilégio → token novo.
-        const session = await this.sessions.rotate(tx, auth.session.id);
+        // MFA opcional ativado numa sessão completa: mudança de privilégio → token novo, e o
+        // MFA fica registrado como cumprido nesta sessão.
+        const session = await this.sessions.rotate(tx, auth.session.id, { mfaVerified: true });
         return { status: 'authenticated' as const, session, recoveryCodes, ...deviceDirectives };
       }
       const state = await this.state.load(tx, tenantId, userId);

@@ -15,7 +15,8 @@ import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import { type ClientInfo, ipHint } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
-import { AuthService } from '../auth/auth.service.js';
+import { accountLocked, AuthService } from '../auth/auth.service.js';
+import { LoginAttemptsService } from '../auth/login-attempts.service.js';
 
 /**
  * Meu perfil (M01 4.2): contexto da sessão, unidade ativa, troca de senha, sessões e
@@ -31,6 +32,7 @@ export class MeService {
     private readonly devices: TrustedDeviceService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
+    private readonly attempts: LoginAttemptsService,
   ) {}
 
   /** `SessionContext` da sessão completa (permissões efetivas da unidade ativa). */
@@ -100,6 +102,10 @@ export class MeService {
   /**
    * Troca de senha pelo próprio usuário: confere a atual, aplica a política, encerra as outras
    * sessões, revoga TODOS os dispositivos confiáveis e renova o token da sessão atual.
+   *
+   * A senha atual é uma credencial: usa a MESMA contagem e o MESMO bloqueio do login (2.4.6) —
+   * reserva antes de conferir, atraso progressivo, 423 enquanto houver bloqueio (até com a senha
+   * certa) e, na 10ª falha, bloqueio da conta e encerramento da sessão usada nas tentativas.
    */
   async changePassword(
     auth: RequestAuth,
@@ -108,32 +114,45 @@ export class MeService {
   ): Promise<CookieDirectives> {
     const { tenantId } = auth.session;
     const userId = auth.user.id;
+    const failureEvent = (reason: string) => ({
+      tenantId,
+      action: 'auth.password_changed' as const,
+      outcome: 'failure' as const,
+      actorUserId: userId,
+      actorSessionId: auth.session.id,
+      entityType: 'user' as const,
+      entityId: userId,
+      entityLabel: auth.user.name,
+      changes: { reason },
+      client,
+    });
+
+    const reservation = await this.attempts.reserveAccount(tenantId, userId);
+    if (reservation.kind === 'locked') {
+      await this.audit.record(failureEvent('account_locked'));
+      throw accountLocked(reservation.retryAfterSeconds);
+    }
+    await this.clock.sleep(reservation.delayMs);
+
     const user = await this.db.run((tx) =>
       tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true, passwordHash: true } }),
     );
     if (!(await verifyPassword(user.passwordHash, input.currentPassword))) {
-      await this.audit.record({
-        tenantId,
-        action: 'auth.password_changed',
-        outcome: 'failure',
-        actorUserId: userId,
-        actorSessionId: auth.session.id,
-        entityType: 'user',
-        entityId: userId,
-        entityLabel: user.name,
-        changes: { reason: 'current_password_invalid' },
-        client,
+      const failure = await this.attempts.failAccount(tenantId, userId, client, async (tx, outcome) => {
+        await this.audit.record(failureEvent(outcome.locked ? 'account_locked' : 'current_password_invalid'), tx);
+        // Bloqueou agora: a sessão usada nas tentativas é encerrada.
+        if (outcome.lockedNow) await this.sessions.revoke(tx, auth.session.id, 'account_locked');
       });
+      if (failure.locked) throw accountLocked(failure.retryAfterSeconds);
       throw new ProblemException('auth.current_password_invalid');
     }
-    await this.auth.assertAcceptablePassword(input.newPassword, { user });
+    // Senha atual certa: zera a contagem (sem apagar um bloqueio vigente).
+    await this.attempts.succeedAccount(tenantId, userId);
+    await this.auth.assertAcceptablePassword(input.newPassword, { user, tenant: auth.tenant });
     const passwordHash = await hashPassword(input.newPassword);
 
     const session = await this.db.run(async (tx) => {
-      await tx.user.update({
-        where: { id: userId },
-        data: { passwordHash, passwordChangedAt: this.clock.now(), failedAttempts: 0, lockedUntil: null },
-      });
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, passwordChangedAt: this.clock.now() } });
       const sessionsRevoked = await this.sessions.revokeUserSessions(tx, userId, 'password_changed', {
         exceptSessionId: auth.session.id,
       });

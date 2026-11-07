@@ -23,7 +23,9 @@ export type RevokeReason =
   | 'user_disabled'
   | 'temporary_password_expired'
   | 'email_changed'
-  | 'password_reset_by_admin';
+  | 'password_reset_by_admin'
+  | 'mfa_reset'
+  | 'account_locked';
 
 export interface IssuedSession {
   readonly id: string;
@@ -51,6 +53,9 @@ export function preAuthWindow(now: Date): { idleExpiresAt: Date; expiresAt: Date
  * Sessões opacas: token aleatório de 256 bits no cookie, só o HMAC no banco. O token é
  * RENOVADO (novo token, mesma linha) a cada passo do login e em mudança de privilégio — um
  * token conhecido antes da mudança deixa de valer (fixação de sessão).
+ *
+ * `mfa_verified_at` = MFA cumprido NESTA sessão (código, cadastro ou dispositivo confiável):
+ * o SessionGuard recusa sessão completa sem ele quando algum papel do usuário exige MFA.
  */
 @Injectable()
 export class SessionService {
@@ -68,6 +73,8 @@ export class SessionService {
       tenant: TenantSettings;
       activeUnitId: string | null;
       client: ClientInfo;
+      /** MFA já cumprido neste login (dispositivo confiável válido). */
+      mfaVerified?: boolean;
     },
   ): Promise<IssuedSession> {
     const now = this.clock.now();
@@ -80,6 +87,7 @@ export class SessionService {
         tokenHash: issued.hash,
         authStep: input.step,
         activeUnitId: input.step === null ? input.activeUnitId : null,
+        mfaVerifiedAt: input.mfaVerified ? now : null,
         createdAt: now,
         lastSeenAt: now,
         idleExpiresAt: window.idleExpiresAt,
@@ -124,16 +132,23 @@ export class SessionService {
     return { id: sessionId, token: issued.token, ...window };
   }
 
-  /** Token novo para a mesma sessão (mudança de privilégio), mantendo os prazos. */
+  /**
+   * Token novo para a mesma sessão (mudança de privilégio), mantendo os prazos. `mfaVerified`
+   * registra o MFA cumprido agora (cadastro do MFA opcional numa sessão completa).
+   */
   async rotate(
     tx: TenantTransactionClient,
     sessionId: string,
-    data: { activeUnitId?: string } = {},
+    data: { activeUnitId?: string; mfaVerified?: boolean } = {},
   ): Promise<IssuedSession> {
     const issued = this.tokens.issue('session');
     const row = await tx.session.update({
       where: { id: sessionId },
-      data: { tokenHash: issued.hash, ...data },
+      data: {
+        tokenHash: issued.hash,
+        ...(data.activeUnitId === undefined ? {} : { activeUnitId: data.activeUnitId }),
+        ...(data.mfaVerified ? { mfaVerifiedAt: this.clock.now() } : {}),
+      },
       select: { id: true, expiresAt: true, idleExpiresAt: true },
     });
     return { id: row.id, token: issued.token, expiresAt: row.expiresAt, idleExpiresAt: row.idleExpiresAt };

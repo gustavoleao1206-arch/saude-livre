@@ -77,10 +77,13 @@ As permissões de módulos futuros entram no catálogo quando cada módulo for c
    - a partir de 5 falhas, atraso progressivo;
    - com 10 falhas, bloqueio de 15 minutos (`auth.account_locked`, com o horário de liberação) e evento de auditoria;
    - a contagem é feita pelo **e-mail informado**, exista ou não a conta, e a mensagem de erro é sempre genérica (`auth.invalid_credentials`), sem revelar se o e-mail existe;
+   - (revisão da C-02) as mesmas regras e o mesmo armazenamento persistente nos dois casos (`users` para a conta, `login_attempts` global para o e-mail sem conta, só com o HMAC do e-mail); a contagem zera depois de 24 h sem falhas; a tentativa é reservada sob lock de linha antes de conferir a senha (requisições simultâneas não passam de 10 avaliações) e um acerto nunca apaga um bloqueio vigente; toda falha (401/423) responde com o mesmo piso de tempo;
+   - a senha atual errada em `PUT /me/password` e o código de MFA errado contam na mesma contagem da conta; o bloqueio pela troca de senha encerra a sessão usada;
    - `auth.account_disabled` e `auth.temporary_password_expired` só são respondidos **depois** de a senha conferir.
-7. **Sessão:** expira após 30 minutos de inatividade e tem duração máxima de 12 horas (configurável por tenant, com inatividade ≤ duração máxima). É renovada no login e quando há mudança de privilégio. Desativar um usuário, mudar o e-mail dele ou gerar nova senha provisória revoga todas as sessões e dispositivos confiáveis dele.
+7. **Sessão:** expira após 30 minutos de inatividade e tem duração máxima de 12 horas (configurável por tenant, com inatividade ≤ duração máxima). É renovada no login e quando há mudança de privilégio. Desativar um usuário, mudar o e-mail dele, gerar nova senha provisória ou redefinir o MFA dele revoga todas as sessões e dispositivos confiáveis dele (reset de MFA incluído na revisão da C-02: uma sessão aberta — inclusive roubada — não pode cadastrar o novo autenticador no lugar do titular).
 8. **MFA:**
    - obrigatório para papéis com permissão sensível, com cadastro forçado no primeiro acesso;
+   - a exigência é reavaliada a cada requisição: sessão completa sem MFA cumprido nela (`sessions.mfa_verified_at`: código, cadastro ou dispositivo confiável) de quem passou a ter papel sensível volta ao passo do MFA, com token novo e sem as permissões;
    - **dispositivo confiável:** depois de um MFA bem-sucedido, um cookie próprio (`HttpOnly`, token guardado só como hash, preso ao usuário) dispensa o MFA enquanto o usuário não passar mais de `mfaReauthIdleHours` (padrão 4 h) sem acessar naquele dispositivo; janela deslizante renovada a cada acesso; teto absoluto de 7 dias. O usuário pode desmarcar "lembrar este dispositivo" (`rememberDevice: false`) em computador compartilhado. Revogado na troca de senha, na nova senha provisória, no reset de MFA, na mudança de e-mail, na desativação, em "encerrar outras sessões" e pela lista de dispositivos em Meu perfil;
    - 10 códigos de recuperação de uso único, exibidos uma única vez;
    - o segredo TOTP fica **criptografado** no banco;
@@ -117,7 +120,8 @@ Todas as tabelas de tenant têm `tenant_id`, RLS ativo e FKs compostas `(tenant_
 | `tenants` | id, name, slug, status, session_idle_minutes, session_max_hours, mfa_reauth_idle_hours | check `session_idle_minutes <= session_max_hours * 60` |
 | `legal_entities` | tenant_id, id, cnpj (`char(14)`, `[0-9A-Z]{12}[0-9]{2}`), corporate_name, trade_name, status | único (tenant_id, cnpj) |
 | `units` | tenant_id, id, legal_entity_id, name, code, city, uf, timezone, cnes, status | FK (tenant_id, legal_entity_id); único (tenant_id, code) |
-| `users` | tenant_id, id, email (`citext`, único global), name, password_hash, status (`active`/`disabled`), must_change_password, temporary_password_expires_at, failed_attempts, locked_until, password_changed_at | |
+| `users` | tenant_id, id, email (`citext`, único global), name, password_hash, status (`active`/`disabled`), must_change_password, temporary_password_expires_at, failed_attempts, locked_until, last_failed_at, password_changed_at | |
+| `login_attempts` | key_hash (HMAC do e-mail), failed_attempts, locked_until, last_failed_at | **global, sem tenant e sem RLS** (revisão da C-02): falhas de login de e-mail sem conta, com as mesmas regras de `users` |
 | `permissions` | code (PK), description, sensitive, network_only | catálogo global, semeado a partir de `PERMISSION_CATALOG` |
 | `roles` | tenant_id, id, name, scope (`network`/`unit`), is_system, requires_mfa | único (tenant_id, nome normalizado NFC e sem diferenciar maiúsculas) |
 | `role_permissions` | tenant_id, role_id, permission_code | PK (tenant_id, role_id, permission_code); trigger recusa permissão `network_only` em papel `unit` |
@@ -168,12 +172,13 @@ Ordem dos guards: `SessionGuard` → `CsrfGuard` (métodos que alteram estado) �
 
 - Cookie de sessão `__Host-sl_session` e de dispositivo confiável `__Host-sl_mfa_trust`: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, sem `Domain`. Em desenvolvimento e testes, os nomes caem para `sl_session`/`sl_mfa_trust` (sem `Secure`), porque `__Host-` exige HTTPS. (Nome do cookie do dispositivo ajustado na C-02.)
 - **CSRF:** `SameSite`, verificação de `Origin` contra `APP_ORIGIN` e cabeçalho obrigatório `X-SL-Requested-With: fetch` em POST/PUT/PATCH/DELETE (`auth.csrf_failed`).
-- **Limites de taxa** próprios para login, MFA e troca obrigatória de senha (por IP e por e-mail informado), além do limite global (`auth.rate_limited`, com `Retry-After`).
+- **Limites de taxa** próprios para login, MFA e troca obrigatória de senha (por IP e por e-mail informado; verificação do MFA e troca de senha também por sessão), além do limite global (`auth.rate_limited`, com `Retry-After`).
 - **Segredos no `.env`:** `SESSION_PEPPER` (HMAC dos tokens de sessão e de dispositivo confiável) e `DATA_ENCRYPTION_KEY` (segredos TOTP). Gerados pelo `pnpm setup`; em produção, ficam no cofre.
 - **Serialização pelo contrato (impede vazamento):** toda rota declara o esquema de resposta de `@sl/contracts` e a API serializa a saída por ele, com o `StandardSchemaSerializerInterceptor` do `@nestjs/common` registrado globalmente e `@SerializeOptions({ schema })` em cada rota (além de `@ApiOkResponse({ standardSchema })` para o OpenAPI). Os esquemas são `z.object` comuns, que **descartam campos desconhecidos**: um `return { ...linhaDoBanco }` não expõe `password_hash`, `secret_ciphertext`, `failed_attempts` etc. Regras:
   - datas são convertidas para texto ISO antes de retornar (o esquema espera `string`);
   - saída que não valida vira 500 `internal_error`, sem corpo de detalhe, e é registrada em log (sem os dados);
-  - `AuditEvent.changes` é um registro livre: a API mascara explicitamente (lista de campos permitidos por entidade) antes de gravar;
+  - `AuditEvent.changes` é um registro livre: a API mascara explicitamente (lista de campos permitidos por ação, `AUDIT_CHANGE_FIELDS` em `apps/api/src/core/audit/masking.ts`; campo fora da lista e chave sensível viram `[oculto]`, e-mails são mascarados também dentro de texto) antes de gravar;
+  - logs sem query string (só o caminho da URL) e sem chaves sensíveis no primeiro nível;
   - teste automatizado: respostas e logs **nunca** incluem hash de senha, segredo TOTP, token, código de recuperação ou senha provisória (fora das duas respostas que a entregam).
 - **Senha provisória e idempotência:** `POST /users` e `POST /users/:id/reset-password` aceitam `Idempotency-Key`, mas a tabela guarda só o status; uma repetição com a mesma chave responde `conflict.idempotency` em vez de reenviar a senha.
 - **Parâmetros de rota** (`:id`) validados com `UuidSchema` (`@Param('id', { schema: UuidSchema })`). Registro de outro tenant ou de unidade sem acesso responde `resource.not_found` (404), não 403.

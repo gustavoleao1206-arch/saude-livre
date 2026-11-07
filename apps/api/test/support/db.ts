@@ -19,6 +19,8 @@ export const TENANT_TABLES = [
   'idempotency_keys',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
+/** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */
+export const GLOBAL_STATE_TABLES = ['login_attempts'] as const;
 
 function testUrl(name: 'DATABASE_URL' | 'DATABASE_MIGRATION_URL'): string {
   const url = process.env[name];
@@ -36,11 +38,14 @@ export const createAppClient = (max = 4): PrismaClient => createPrismaClient(tes
 export const createOwnerClient = (max = 2): PrismaClient =>
   createPrismaClient(testUrl('DATABASE_MIGRATION_URL'), { max });
 
-/** Apaga todos os dados de tenant (TRUNCATE ignora RLS e gatilhos de linha) e garante o catálogo. */
+/**
+ * Apaga todos os dados de tenant e os contadores globais de login (TRUNCATE ignora RLS e
+ * gatilhos de linha) e garante o catálogo.
+ */
 export async function resetTenantData(owner: PrismaClient): Promise<void> {
   const [row] = await owner.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
   if (!row?.db.endsWith('_test')) throw new Error('resetTenantData só roda em banco de teste');
-  await owner.$executeRawUnsafe(`TRUNCATE ${TENANT_TABLES.join(', ')}`);
+  await owner.$executeRawUnsafe(`TRUNCATE ${[...TENANT_TABLES, ...GLOBAL_STATE_TABLES].join(', ')}`);
   await seedPermissionCatalog(owner);
 }
 

@@ -8,6 +8,6 @@ import { MfaService } from './mfa.service.js';
 @Module({
   controllers: [AuthController],
   providers: [AuthService, MfaService, AuthStateService, LoginAttemptsService],
-  exports: [AuthService],
+  exports: [AuthService, LoginAttemptsService],
 })
 export class AuthModule {}

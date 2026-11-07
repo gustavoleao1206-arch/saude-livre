@@ -182,7 +182,7 @@ export interface paths {
     get?: never;
     /**
      * Troca a própria senha
-     * @description Encerra as outras sessões e revoga todos os dispositivos confiáveis.
+     * @description Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta para o bloqueio da conta (mesma contagem do login): na 10ª falha a conta é bloqueada por 15 minutos e esta sessão é encerrada (`auth.account_locked`).
      */
     put: operations['changePassword'];
     post?: never;
@@ -1049,6 +1049,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.current_password_invalid`, `auth.password_too_common`, `auth.password_reused` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.account_locked` */
+      423: {
         headers: {
           [name: string]: unknown;
         };

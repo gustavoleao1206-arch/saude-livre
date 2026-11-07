@@ -12,6 +12,7 @@ import {
   signIn,
   TestBrowser,
   type TestApp,
+  totpCode,
 } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
@@ -293,7 +294,7 @@ describe('sessões e Meu perfil (sl_test)', () => {
     ['user_disabled', 0, 0],
     ['email_changed', 0, 0],
     ['password_reset_by_admin', 0, 0],
-    ['mfa_reset', 2, 0],
+    ['mfa_reset', 0, 0],
   ] as const)(
     'revogação administrativa (%s): sessões abertas restantes = %i, dispositivos = %i',
     async (reason, sessionsLeft, devicesLeft) => {
@@ -319,4 +320,122 @@ describe('sessões e Meu perfil (sl_test)', () => {
       else expectStatus(await a.get('/me'), 200);
     },
   );
+
+  it('reset de MFA pelo administrador encerra as sessões: a sessão antiga não cadastra outro autenticador', async () => {
+    const holder = new TestBrowser(t);
+    await signIn(holder, t.clock, { email: net.manager.email, password: net.manager.password });
+    // Cookie de sessão completa copiado para outro navegador (sessão roubada).
+    const thief = holder.clone([SESSION]);
+    expectProblem(await thief.post('/auth/mfa/enroll'), 409, 'auth.mfa_already_enrolled');
+
+    // O que a C-03 fará em POST /users/:id/reset-mfa: revoga o acesso e apaga o MFA.
+    const result = await t.app.get(TenantDb).runAs({ tenantId: net.tenantId }, async (tx) => {
+      const revoked = await t.app.get(AccessRevocationService).revoke(tx, net.manager.id, 'mfa_reset');
+      await tx.mfaTotp.deleteMany({ where: { userId: net.manager.id } });
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId: net.manager.id } });
+      return revoked;
+    });
+    expect(result.sessionsRevoked).toBe(1);
+
+    expectProblem(await thief.post('/auth/mfa/enroll'), 401, 'auth.session_expired');
+    expectProblem(await thief.post('/auth/mfa/enroll/confirm', { code: '123456' }), 401, 'auth.unauthenticated');
+    expectProblem(await holder.get('/me'), 401, 'auth.session_expired');
+    const revoked = await inTenant(owner, net.tenantId, (tx) =>
+      tx.session.findMany({ where: { userId: net.manager.id }, select: { revokeReason: true } }),
+    );
+    expect(revoked.map((s) => s.revokeReason)).toEqual(['mfa_reset']);
+
+    // O titular entra de novo e é ele quem cadastra o novo autenticador.
+    const again = new TestBrowser(t);
+    const login = await again.post('/auth/login', { email: net.manager.email, password: net.manager.password });
+    expect(login.body).toEqual({ status: 'mfa_enrollment_required' });
+  });
+
+  describe('exigência de MFA reavaliada na sessão completa', () => {
+    /** Vínculo de rede de administrador concedido por fora (o que a C-03 fará em PUT /users/:id/memberships). */
+    const grantNetworkAdmin = (userId: string) =>
+      inTenant(owner, net.tenantId, async (tx) => {
+        const role = await tx.role.findFirstOrThrow({ where: { systemKey: 'network_admin' }, select: { id: true } });
+        await tx.membership.create({ data: { tenantId: net.tenantId, userId, roleId: role.id, unitId: null } });
+      });
+    const sessionRow = (browser: TestBrowser) =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.session.findMany({
+          where: { userId: net.reception.id, revokedAt: null },
+          select: { id: true, authStep: true, mfaVerifiedAt: true, tokenHash: true },
+        }),
+      ).then((rows) => {
+        expect(browser.cookies.has(SESSION)).toBe(true);
+        return rows;
+      });
+
+    it('papel sensível concedido durante a sessão sem MFA: a sessão volta ao cadastro do MFA (token novo)', async () => {
+      const browser = await loginReception();
+      expectStatus(await browser.get('/me'), 200);
+      const before = browser.cookies.get(SESSION)!;
+
+      await grantNetworkAdmin(net.reception.id);
+      expectProblem(await browser.get('/me'), 403, 'auth.mfa_enrollment_required');
+      expect(browser.cookies.get(SESSION)).not.toBe(before);
+      const stale = new TestBrowser(t);
+      stale.cookies.set(SESSION, before);
+      expectProblem(await stale.get('/me'), 401, 'auth.unauthenticated');
+      expect((await sessionRow(browser)).map((s) => s.authStep)).toEqual(['mfa_enrollment_required']);
+      expectProblem(await browser.get('/me/sessions'), 403, 'auth.mfa_enrollment_required');
+
+      // O cadastro acontece no passo pendente e devolve a sessão completa, agora com MFA cumprido.
+      const enroll = await browser.post('/auth/mfa/enroll');
+      expectStatus(enroll, 200);
+      t.clock.advance(31_000);
+      const confirm = await browser.post('/auth/mfa/enroll/confirm', {
+        code: totpCode((enroll.body as { secret: string }).secret, t.clock),
+        rememberDevice: false,
+      });
+      expect((confirm.body as { status: string }).status).toBe('authenticated');
+      const context = SessionContextSchema.parse((await browser.get('/me')).body);
+      expect(context.user).toMatchObject({ mfaRequired: true, mfaEnrolled: true });
+      expect(context.permissions).toContain('admin.users.manage');
+      expect((await sessionRow(browser))[0]!.mfaVerifiedAt).not.toBeNull();
+    });
+
+    it('MFA opcional ativado numa sessão: ela continua; outra sessão aberta sem MFA vai para mfa_required', async () => {
+      const a = await loginReception();
+      const b = await loginReception(new TestBrowser(t));
+      const enroll = await a.post('/auth/mfa/enroll');
+      expectStatus(enroll, 200);
+      const secret = (enroll.body as { secret: string }).secret;
+      t.clock.advance(31_000);
+      const confirm = await a.post('/auth/mfa/enroll/confirm', {
+        code: totpCode(secret, t.clock),
+        rememberDevice: false,
+      });
+      expect((confirm.body as { status: string }).status).toBe('authenticated');
+
+      await grantNetworkAdmin(net.reception.id);
+      expectStatus(await a.get('/me'), 200);
+      expectProblem(await b.get('/me'), 403, 'auth.mfa_required');
+      t.clock.advance(31_000);
+      const verify = await b.post('/auth/mfa/verify', { code: totpCode(secret, t.clock), rememberDevice: false });
+      expect(verify.body).toEqual({ status: 'authenticated' });
+      expect(SessionContextSchema.parse((await b.get('/me')).body).permissions).toContain('admin.users.manage');
+    });
+
+    it('login pelo dispositivo confiável registra o MFA cumprido na sessão', async () => {
+      const first = new TestBrowser(t);
+      await signIn(first, t.clock, {
+        email: net.admin.email,
+        password: net.admin.temporaryPassword,
+        newPassword: PASSWORDS.adminNew,
+      });
+      await first.post('/auth/logout');
+      const login = await first.post('/auth/login', { email: net.admin.email, password: PASSWORDS.adminNew });
+      expect(login.body).toEqual({ status: 'authenticated' });
+      const sessions = await inTenant(owner, net.tenantId, (tx) =>
+        tx.session.findMany({ where: { userId: net.admin.id, revokedAt: null }, select: { mfaVerifiedAt: true } }),
+      );
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]!.mfaVerifiedAt).not.toBeNull();
+      expectStatus(await first.get('/me'), 200);
+    });
+  });
 });

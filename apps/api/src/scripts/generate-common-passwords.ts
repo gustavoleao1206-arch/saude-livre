@@ -8,7 +8,8 @@
  * - senhas e padrões notoriamente mais usados (listas públicas de vazamentos, de conhecimento
  *   geral), padrões de teclado e sequências;
  * - palavras e nomes comuns em pt-BR (senha, Brasil, times, religião, família, nomes próprios,
- *   cidades do Nordeste, meses) e termos do próprio sistema (saúde, vacina, clínica);
+ *   cidades do Nordeste, meses), palavras-base das senhas-padrão corporativas (mudar, trocar,
+ *   bemvindo, provisoria...) e termos do próprio sistema (saúde, vacina, clínica);
  * - combinações com os sufixos mais frequentes ("senha123456", "flamengo123") e repetições
  *   ("senhasenha").
  * Tudo em minúsculas e sem acento. A política (`password-policy.ts`) normaliza a senha do
@@ -48,6 +49,8 @@ const PT_BR = `
 senha senha1 senha12 senha123 senha1234 senha12345 senha123456 minhasenha minhasenha123 senhasenha
 senhaforte senhasegura senhanova novasenha trocarsenha mudarsenha alterarsenha mudar123 trocar123
 senhadoemail senhadobanco senhapadrao senhateste senhaacesso acesso acessar entrar entrada usuario
+mudar trocar alterar bemvindo bemvinda boasvindas temporaria temporario provisoria provisorio padrao
+inicial senhainicial primeiroacesso novoacesso trocaragora mudaragora
 usuarios administrador administracao gerente gerencia financeiro estoque recepcao recepcionista caixa
 brasil brasileiro brasileira brasil2026 flamengo corinthians palmeiras saopaulo santos vasco vascodagama
 fluminense botafogo gremio internacional cruzeiro atletico atleticomineiro galo bahia esporteclubebahia

@@ -5,6 +5,8 @@
 Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem e-mail, senha provisória de 72 h, MFA com dispositivo confiável de 4 h) e corrigidos após a revisão adversária. Documento de referência: `.ai/architecture/M01-nucleo-administrativo.md` (seções 2.4, 3.6 e 4). Os controllers ainda não existem: o `openapi.json` gerado só ganha estes `paths` na C-02/C-03; até lá, o mapa abaixo é a referência para os mocks da T-0002 e da T-0003.
 
 > **C-02 (06/11/2026):** `/auth/*` e `/me/*` implementados e publicados no `openapi.json` (sem mudança nos esquemas de `@sl/contracts`). Cada rota documenta os códigos de `Problem` que pode devolver; o corpo de erro sai como `application/problem+json` e o documento também o publica como `application/json` (para o `openapi-fetch` tipar o `error`). Cookies: `sl_session`/`sl_mfa_trust` em desenvolvimento, `__Host-sl_session`/`__Host-sl_mfa_trust` em produção.
+>
+> **C-02, revisão 1 (06/11/2026), sem mudança nos esquemas:** `PUT /me/password` passa a documentar `auth.account_locked` (423): a senha atual errada conta para o bloqueio da conta (mesma contagem do login) e, na 10ª falha, a sessão usada é encerrada. Sessão completa sem MFA cumprido de quem passou a ter papel com permissão sensível volta ao passo do MFA: qualquer rota de sessão completa responde 403 `auth.mfa_enrollment_required` ou `auth.mfa_required` (já documentados) e o cookie de sessão é renovado. `POST /users/:id/reset-mfa` (C-03) encerra também as sessões do usuário. `/auth/mfa/verify` e `/me/password` ganham limite por sessão (429 `auth.rate_limited`). Falhas de login (401/423) respondem com piso de tempo (~400 ms).
 
 ### Mapa rota → método → permissão → request → response
 

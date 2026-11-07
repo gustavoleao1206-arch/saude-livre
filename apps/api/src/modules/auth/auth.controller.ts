@@ -74,7 +74,7 @@ export class AuthController {
 
   @Post('mfa/verify')
   @AllowAuthSteps('mfa_required')
-  @AuthRateLimit()
+  @AuthRateLimit({ bySession: true })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'verifyMfa',

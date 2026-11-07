@@ -21,7 +21,10 @@ export interface AuditEntry {
   readonly entityId?: string | null;
   /** Rótulo de exibição do alvo, já sem dado sensível (ex.: nome do usuário, código da unidade). */
   readonly entityLabel?: string | null;
-  /** Antes/depois ou contexto; mascarado antes de gravar (`maskChanges`). */
+  /**
+   * Antes/depois ou contexto; mascarado antes de gravar pela lista de campos permitidos da ação
+   * (`AUDIT_CHANGE_FIELDS` em masking.ts — campo fora da lista vira `[oculto]`).
+   */
   readonly changes?: Record<string, unknown> | null;
   readonly client?: ClientInfo | null;
 }
@@ -48,7 +51,7 @@ export class AuditService {
         const unit = await client.unit.findUnique({ where: { id: entry.unitId }, select: { name: true } });
         unitName = unit?.name ?? null;
       }
-      const changes = maskChanges(entry.changes);
+      const changes = maskChanges(entry.action, entry.changes);
       await client.auditEvent.create({
         data: {
           tenantId: entry.tenantId,

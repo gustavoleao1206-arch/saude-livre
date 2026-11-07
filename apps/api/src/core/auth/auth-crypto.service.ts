@@ -3,8 +3,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import { APP_ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 
-/** Finalidades dos HMACs: separação de domínio (um hash de sessão nunca vale como outro). */
-export type TokenPurpose = 'session' | 'trusted_device' | 'recovery_code';
+/**
+ * Finalidades dos HMACs: separação de domínio (um hash de sessão nunca vale como outro).
+ * `login_email` = chave do contador de falhas de e-mail sem conta (nunca o e-mail em claro).
+ */
+export type TokenPurpose = 'session' | 'trusted_device' | 'recovery_code' | 'login_email';
 
 /** Bytes no formato que o Prisma aceita em colunas `bytea` (cópia própria, sem buffer compartilhado). */
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -34,7 +37,7 @@ export class TokenHasher {
     this.pepper = Buffer.from(env.SESSION_PEPPER, 'base64');
   }
 
-  issue(purpose: Exclude<TokenPurpose, 'recovery_code'>): IssuedToken {
+  issue(purpose: Exclude<TokenPurpose, 'recovery_code' | 'login_email'>): IssuedToken {
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     return { token, hash: this.hash(purpose, token) };
   }

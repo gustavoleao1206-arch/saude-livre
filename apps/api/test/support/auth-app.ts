@@ -20,14 +20,27 @@ import { type Env, getEnv } from '../../src/core/config/env.js';
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 
-/** Relógio controlado pelo teste; `sleep` não espera (registra o atraso pedido). */
+/**
+ * Relógio controlado pelo teste; `sleep` não espera (registra o atraso pedido). O piso de tempo
+ * das respostas (`sleepUntil`) também é só registrado — com o trabalho real já feito até ali —,
+ * a não ser com `waitFloors: true` (o teste que confere a espera de verdade).
+ */
 export class FakeClock extends ClockService {
   private current: number;
   readonly sleeps: number[] = [];
+  readonly floors: { elapsedMs: number; targetMs: number }[] = [];
 
-  constructor(start: Date = new Date()) {
+  constructor(
+    start: Date = new Date(),
+    private readonly options: { waitFloors?: boolean } = {},
+  ) {
     super();
     this.current = start.getTime();
+  }
+
+  override async sleepUntil(startedMs: number, targetMs: number): Promise<void> {
+    this.floors.push({ elapsedMs: this.monotonicMs() - startedMs, targetMs });
+    if (this.options.waitFloors) await super.sleepUntil(startedMs, targetMs);
   }
 
   override now(): Date {

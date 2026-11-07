@@ -1,18 +1,23 @@
 import { createHash } from 'node:crypto';
 import { type ExecutionContext, SetMetadata } from '@nestjs/common';
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
+import { authCookieNames } from '../auth/cookies.js';
+import type { Env } from '../config/env.js';
 
 export const AUTH_RATE_LIMIT = 'sl:auth-rate-limit';
 
 export interface AuthRateLimitOptions {
   /** Também limita pelo e-mail informado no corpo (login). */
   readonly byEmail?: boolean;
+  /** Também limita pela sessão do cookie, de qualquer IP (MFA, senha atual). */
+  readonly bySession?: boolean;
 }
 
 /**
  * Limites próprios das rotas de autenticação (M01 3.4), além do limite global:
  * - `auth`: por IP e por rota (login, MFA, troca de senha);
- * - `auth-email`: por e-mail informado (login), exista ou não a conta.
+ * - `auth-email`: por e-mail informado (login), exista ou não a conta;
+ * - `auth-session`: por sessão (verificação do MFA, troca de senha), mesmo trocando de IP.
  * Estouro → 429 `auth.rate_limited` com `Retry-After` (AppThrottlerGuard).
  */
 export const AuthRateLimit = (options: AuthRateLimitOptions = {}): MethodDecorator & ClassDecorator =>
@@ -29,6 +34,12 @@ export const RATE_LIMITS = {
    * do bloqueio (inclusive para e-mail inexistente).
    */
   authPerEmail: { ttl: 60_000, limit: 20 },
+  /**
+   * Por sessão (cookie), de qualquer IP. Defesa extra: a barreira principal é o bloqueio da conta
+   * (10 falhas, contadas sob lock de linha); sem este limite, uma sessão usada de muitos IPs
+   * só esbarraria no limite por IP.
+   */
+  authPerSession: { ttl: 60_000, limit: 15 },
 } as const;
 
 const optionsOf = (context: ExecutionContext): AuthRateLimitOptions | undefined =>
@@ -41,7 +52,14 @@ function emailTracker(req: Record<string, unknown>): string {
   return `email:${createHash('sha256').update(email).digest('hex')}`;
 }
 
-export function throttlerOptions(): ThrottlerModuleOptions {
+/** Token de sessão do cookie (sem cookie, a rota responde 401 no SessionGuard). */
+function sessionToken(req: Record<string, unknown>, cookieName: string): string | null {
+  const value = (req.cookies as Record<string, unknown> | undefined)?.[cookieName];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+export function throttlerOptions(env: Pick<Env, 'NODE_ENV'>): ThrottlerModuleOptions {
+  const cookieName = authCookieNames(env).session;
   return {
     throttlers: [
       { name: 'default', ...RATE_LIMITS.global },
@@ -51,6 +69,18 @@ export function throttlerOptions(): ThrottlerModuleOptions {
         ...RATE_LIMITS.authPerEmail,
         skipIf: (context) => optionsOf(context)?.byEmail !== true,
         getTracker: emailTracker,
+      },
+      {
+        name: 'auth-session',
+        ...RATE_LIMITS.authPerSession,
+        skipIf: (context) =>
+          optionsOf(context)?.bySession !== true ||
+          sessionToken(context.switchToHttp().getRequest<Record<string, unknown>>(), cookieName) === null,
+        // Hash do token (o armazenamento do limitador nunca guarda o token).
+        getTracker: (req: Record<string, unknown>) =>
+          `session:${createHash('sha256')
+            .update(sessionToken(req, cookieName) ?? '')
+            .digest('hex')}`,
       },
     ],
   };
