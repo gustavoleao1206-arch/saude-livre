@@ -14,11 +14,14 @@ import {
   DialogDescription,
   DialogHeader,
 } from "@/components/ui/dialog";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { login } from "../data";
 import { navigateAuthStatus } from "../navigation";
 import { StepHeading, PasswordInput, Feedback, useFormFeedback } from "./form-parts";
 export function LoginScreen() {
   const router = useRouter();
+  // Até hidratar, o envio seria o nativo do navegador (sem a tela): botão desabilitado.
+  const hydrated = useHydrated();
   const form = useForm<LoginRequest>({
     resolver: zodResolver(LoginRequestSchema),
     defaultValues: { email: "", password: "" },
@@ -38,7 +41,7 @@ export function LoginScreen() {
   return (
     <div className="space-y-6">
       <StepHeading title="Entre na sua conta">Acesse o Saúde Livre para continuar o seu trabalho.</StepHeading>
-      <form className="space-y-5" onSubmit={submit} noValidate aria-busy={form.formState.isSubmitting}>
+      <form method="post" className="space-y-5" onSubmit={submit} noValidate aria-busy={form.formState.isSubmitting}>
         <FormField control={form.control} name="email" label="E-mail">
           {(field, a11y) => (
             <Input {...field} {...a11y} type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} />
@@ -57,7 +60,7 @@ export function LoginScreen() {
           type="submit"
           className="w-full"
           loading={form.formState.isSubmitting}
-          disabled={feedback.remaining > 0}
+          disabled={!hydrated || feedback.remaining > 0}
         >
           Entrar
         </Button>

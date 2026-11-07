@@ -3,8 +3,10 @@ import { ProblemError } from "./problem";
 import { apiCookieNames } from "./cookies";
 
 const store = vi.hoisted(() => new Map<string, string>());
+const incoming = vi.hoisted(() => new Headers());
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (store.has(name) ? { name, value: store.get(name)! } : undefined) }),
+  headers: async () => incoming,
 }));
 const { apiCookieHeader, apiInternalUrl, apiOnlyFetch, serverApi } = await import("./server");
 
@@ -42,22 +44,46 @@ describe("apiCookieHeader", () => {
 });
 
 describe("apiOnlyFetch", () => {
-  const ok = vi.fn<typeof fetch>(async (input) => Response.json({ cookie: (input as Request).headers.get("cookie") }));
+  const ok = vi.fn<typeof fetch>(async (input) => {
+    const headers = (input as Request).headers;
+    return Response.json({
+      cookie: headers.get("cookie"),
+      forwardedFor: headers.get("x-forwarded-for"),
+      realIp: headers.get("x-real-ip"),
+      userAgent: headers.get("user-agent"),
+    });
+  });
+  const forwarded = { cookie: "sl_session=abc", clientIp: "203.0.113.7", userAgent: "Navegador/1.0" };
   beforeEach(() => {
     ok.mockClear();
   });
 
-  it("anexa o cookie só na API interna e descarta cookie vindo de outro lugar", async () => {
-    const send = apiOnlyFetch(API, "sl_session=abc", ok);
-    const response = await send(new Request(`${API.origin}/api/v1/me`, { headers: { cookie: "outro=1" } }));
-    expect(await response.json()).toEqual({ cookie: "sl_session=abc" });
+  it("anexa cookie, IP do cliente e navegador só na API interna, descartando os que vieram de outro lugar", async () => {
+    const send = apiOnlyFetch(API, forwarded, ok);
+    const response = await send(
+      new Request(`${API.origin}/api/v1/me`, {
+        headers: { cookie: "outro=1", "x-forwarded-for": "6.6.6.6", "x-real-ip": "6.6.6.6", "user-agent": "node" },
+      }),
+    );
+    expect(await response.json()).toEqual({
+      cookie: "sl_session=abc",
+      forwardedFor: "203.0.113.7",
+      realIp: null,
+      userAgent: "Navegador/1.0",
+    });
     expect(ok.mock.calls[0]![1]).toEqual({ cache: "no-store" });
+  });
+
+  it("sem IP confiável, não repassa X-Forwarded-For nenhum", async () => {
+    const send = apiOnlyFetch(API, { cookie: "" }, ok);
+    const response = await send(new Request(`${API.origin}/api/v1/me`, { headers: { "x-forwarded-for": "6.6.6.6" } }));
+    expect(await response.json()).toMatchObject({ cookie: null, forwardedFor: null });
   });
 
   it.each(["https://evil.example/api/v1/me", "http://127.0.0.1:9999/api/v1/me", "http://127.0.0.1:3334/outra/rota"])(
     "recusa %s sem enviar nada",
     async (url) => {
-      const send = apiOnlyFetch(API, "sl_session=abc", ok);
+      const send = apiOnlyFetch(API, forwarded, ok);
       await expect(send(new Request(url))).rejects.toThrow(/fora da API interna/);
       expect(ok).not.toHaveBeenCalled();
     },
@@ -68,6 +94,7 @@ describe("serverApi", () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => {
     store.clear();
+    for (const name of [...incoming.keys()]) incoming.delete(name);
     vi.stubEnv("API_INTERNAL_URL", "http://127.0.0.1:3334");
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
@@ -77,9 +104,12 @@ describe("serverApi", () => {
     vi.unstubAllGlobals();
   });
 
-  it("chama a API interna com o cookie de sessão da requisição", async () => {
+  it("chama a API interna com o cookie de sessão, o IP confiável e o navegador da requisição", async () => {
     store.set("sl_session", "tok");
     store.set("sidebar_state", "true");
+    // X-Forwarded-For já normalizado pelo proxy.ts (um único IP).
+    incoming.set("x-forwarded-for", "::ffff:198.51.100.23");
+    incoming.set("user-agent", "Navegador/1.0");
     fetchMock.mockResolvedValue(Response.json({ items: [] }));
     const api = await serverApi();
     const { data } = await api.GET("/api/v1/me/sessions");
@@ -87,6 +117,16 @@ describe("serverApi", () => {
     const request = fetchMock.mock.calls[0]![0] as Request;
     expect(request.url).toBe("http://127.0.0.1:3334/api/v1/me/sessions");
     expect(request.headers.get("cookie")).toBe("sl_session=tok");
+    expect(request.headers.get("x-forwarded-for")).toBe("198.51.100.23");
+    expect(request.headers.get("user-agent")).toBe("Navegador/1.0");
+  });
+
+  it("X-Forwarded-For que não passou pelo proxy.ts (lista) não é repassado", async () => {
+    incoming.set("x-forwarded-for", "6.6.6.6, 198.51.100.23");
+    fetchMock.mockResolvedValue(Response.json({ items: [] }));
+    const api = await serverApi();
+    await api.GET("/api/v1/me/sessions");
+    expect((fetchMock.mock.calls[0]![0] as Request).headers.get("x-forwarded-for")).toBeNull();
   });
 
   it("baseUrl por chamada não leva o cookie para outro host", async () => {

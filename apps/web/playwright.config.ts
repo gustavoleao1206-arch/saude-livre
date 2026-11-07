@@ -1,5 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
-import { API_URL, FULLSTACK, PRODUCTION_BUILD, WEB_ORIGIN, WEB_PORT, profileCookie } from "./e2e/support/env";
+import {
+  API_URL,
+  FULLSTACK,
+  PRODUCTION_BUILD,
+  TRUSTED_PROXY_HOPS,
+  WEB_ORIGIN,
+  WEB_PORT,
+  profileCookie,
+} from "./e2e/support/env";
 
 // WEB_PORT permite rodar os testes de uma worktree (ex.: Codex em 3200) sem colidir com o dev principal.
 // Modos (e2e/support/env.ts): com mocks (padrão, API fictícia) ou E2E_FULLSTACK=1 (API real).
@@ -34,9 +42,9 @@ export default defineConfig({
       ],
   webServer: {
     // No CI testa o build de produção (CSP real); localmente reaproveita o `pnpm dev`.
-    // O build grava o destino do /api/* (rewrites): cada modo compila com a sua API.
+    // API_INTERNAL_URL e WEB_TRUSTED_PROXY_HOPS são lidos em execução (o /api/* é um route handler).
     command: isCI ? `pnpm build && pnpm exec next start --port ${WEB_PORT}` : `pnpm exec next dev --port ${WEB_PORT}`,
-    env: { API_INTERNAL_URL: API_URL },
+    env: { API_INTERNAL_URL: API_URL, WEB_TRUSTED_PROXY_HOPS: TRUSTED_PROXY_HOPS },
     // /login não depende da API nem de sessão.
     url: `${WEB_ORIGIN}/login`,
     reuseExistingServer: !isCI,

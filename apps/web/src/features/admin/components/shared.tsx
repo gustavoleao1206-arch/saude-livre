@@ -161,6 +161,7 @@ export function ContractForm<I extends FieldValues, O extends FieldValues>({
   const [saved, setSaved] = useState(false);
   return (
     <form
+      method="post"
       noValidate
       autoComplete="off"
       className="space-y-5"

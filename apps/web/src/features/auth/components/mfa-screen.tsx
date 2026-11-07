@@ -9,11 +9,13 @@ import { z } from "zod";
 import { FormField } from "@/components/ds/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { verifyMfa } from "../data";
 import { navigateAuthStatus } from "../navigation";
 import { StepHeading, RememberDevice, Feedback, useFormFeedback } from "./form-parts";
 export function MfaScreen() {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [recovery, setRecovery] = useState(false);
   const busy = useRef(false);
   // O default true é explícito; a transformação do contrato ocorre no resolver.
@@ -50,7 +52,7 @@ export function MfaScreen() {
           ? "Informe um código de recuperação ainda não utilizado."
           : "Abra seu aplicativo autenticador e informe o código de 6 dígitos."}
       </StepHeading>
-      <form onSubmit={submit} noValidate className="space-y-5">
+      <form method="post" onSubmit={submit} noValidate className="space-y-5">
         <FormField
           control={form.control}
           name={recovery ? "recoveryCode" : "code"}
@@ -81,7 +83,7 @@ export function MfaScreen() {
         </FormField>
         <RememberDevice checked={rememberDevice ?? true} onChange={(value) => form.setValue("rememberDevice", value)} />
         <Feedback message={feedback.message} />
-        <Button type="submit" className="w-full" loading={form.formState.isSubmitting}>
+        <Button type="submit" className="w-full" loading={form.formState.isSubmitting} disabled={!hydrated}>
           Verificar código
         </Button>
         <Button

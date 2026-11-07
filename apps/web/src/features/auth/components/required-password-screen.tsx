@@ -7,6 +7,7 @@ import { RequiredPasswordChangeRequestSchema } from "@sl/contracts";
 import { z } from "zod";
 import { FormField } from "@/components/ds/form-field";
 import { Button } from "@/components/ui/button";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { changeRequiredPassword } from "../data";
 import { navigateAuthStatus } from "../navigation";
 import { StepHeading, PasswordInput, PasswordRules, Feedback, useFormFeedback } from "./form-parts";
@@ -16,6 +17,7 @@ const schema = RequiredPasswordChangeRequestSchema.extend({ confirmation: z.stri
 );
 export function RequiredPasswordScreen() {
   const router = useRouter();
+  const hydrated = useHydrated();
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: { newPassword: "", confirmation: "" },
@@ -37,7 +39,7 @@ export function RequiredPasswordScreen() {
       <StepHeading title="Crie sua nova senha">
         Para concluir o primeiro acesso, substitua a senha provisória recebida do administrador.
       </StepHeading>
-      <form onSubmit={submit} noValidate className="space-y-5">
+      <form method="post" onSubmit={submit} noValidate className="space-y-5">
         <FormField control={form.control} name="newPassword" label="Nova senha">
           {(field, a11y) => <PasswordInput {...field} {...a11y} autoComplete="new-password" />}
         </FormField>
@@ -46,7 +48,7 @@ export function RequiredPasswordScreen() {
           {(field, a11y) => <PasswordInput {...field} {...a11y} autoComplete="new-password" />}
         </FormField>
         <Feedback message={feedback.message} />
-        <Button type="submit" className="w-full" loading={form.formState.isSubmitting}>
+        <Button type="submit" className="w-full" loading={form.formState.isSubmitting} disabled={!hydrated}>
           Salvar nova senha
         </Button>
       </form>

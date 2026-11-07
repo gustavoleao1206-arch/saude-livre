@@ -1,8 +1,15 @@
-// Sessão do shell com a API fictícia: proteção de rota no proxy, troca de unidade persistida no
-// servidor (PUT /me/active-unit + GET /me) e "Sair" pela API. O mesmo fluxo contra a API real está
-// em fluxo-real.spec.ts.
-import { expect, test } from "@playwright/test";
-import { useProfile } from "./support/env";
+// Sessão do shell com a API fictícia: proteção de rota no proxy, validação da sessão em cada
+// página (não só no layout), troca de unidade persistida no servidor (PUT /me/active-unit + GET /me),
+// "Sair" pela API, falhas de GET /me (sem acesso, API fora, limite) e o que o web repassa à API
+// (IP confiável, navegador e só os cookies da API). O fluxo contra a API real está em fluxo-real.spec.ts.
+import { randomUUID } from "node:crypto";
+import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
+import { problemCodeInfo } from "@sl/contracts";
+import { apiCookieNames } from "../src/lib/api/cookies";
+import { PRODUCTION_BUILD, WEB_ORIGIN, useFailingSession, useProfile } from "./support/env";
+import type { EchoedHeaders } from "./support/fake-api";
+
+const SESSION_COOKIE = apiCookieNames(PRODUCTION_BUILD).session;
 
 test.describe("sem sessão", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -30,4 +37,129 @@ test("troca de unidade vale no servidor e sair encerra a sessão", async ({ page
   expect((await context.cookies()).filter((cookie) => /sl_session$/.test(cookie.name))).toEqual([]);
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
+});
+
+test.describe("navegação RSC parcial (o layout compartilhado não roda de novo)", () => {
+  // Árvore do roteador de quem já está em /dashboard: ao pedir /usuarios, o Next só renderiza o
+  // segmento da página (o layout do grupo (app), que busca GET /me, fica de fora).
+  const fromDashboard = encodeURIComponent(
+    JSON.stringify(["", { children: ["(app)", { children: ["dashboard", { children: ["__PAGE__", {}] }] }] }]),
+  );
+  const rscHeaders = (cookie: string) => ({ rsc: "1", "next-router-state-tree": fromDashboard, cookie });
+
+  /** GET de navegação RSC (o Next 16 responde 307 só para acrescentar o `_rsc`; segue esse passo). */
+  async function rscGet(request: APIRequestContext, path: string, cookie: string): Promise<APIResponse> {
+    const response = await request.get(path, { headers: rscHeaders(cookie), maxRedirects: 0 });
+    const location = response.headers()["location"];
+    if (response.status() !== 307 || !location) return response;
+    const next = new URL(location, WEB_ORIGIN);
+    if (next.pathname !== path || !next.searchParams.has("_rsc")) return response;
+    return request.get(`${next.pathname}${next.search}`, { headers: rscHeaders(cookie), maxRedirects: 0 });
+  }
+
+  test("com cookie de sessão forjado a página não é entregue: ela mesma valida a sessão", async ({ playwright }) => {
+    const anonymous = await playwright.request.newContext({
+      baseURL: WEB_ORIGIN,
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      // Controle: com uma sessão válida, a mesma requisição entrega só o segmento da página.
+      const valid = await rscGet(anonymous, "/usuarios", `${SESSION_COOKIE}=perfil-admin-${randomUUID()}`);
+      expect(valid.status()).toBe(200);
+      expect(valid.headers()["content-type"]).toContain("text/x-component");
+      expect(await valid.text()).not.toContain("NEXT_REDIRECT");
+
+      const forged = await rscGet(anonymous, "/usuarios", `${SESSION_COOKIE}=forjado-${randomUUID()}`);
+      const body = await forged.text();
+      // A página chamou GET /me, recebeu 401 e redirecionou ao login (redirect no payload RSC).
+      expect(body).toContain("NEXT_REDIRECT");
+      expect(body).toContain("/login");
+    } finally {
+      await anonymous.dispose();
+    }
+  });
+
+  test("a navegação atualiza o contexto da sessão no shell", async ({ page, context }) => {
+    await useProfile(context, "admin");
+    await page.goto("/dashboard");
+    await expect(page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" })).toBeVisible();
+    // A unidade muda no servidor por fora da tela (outra aba, por exemplo).
+    const changed = await page.evaluate(async (csrf) => {
+      const response = await fetch("/api/v1/me/active-unit", {
+        method: "PUT",
+        headers: { "content-type": "application/json", "x-sl-requested-with": csrf },
+        body: JSON.stringify({ unitId: "20000000-0000-4000-8000-000000000003" }),
+      });
+      return response.status;
+    }, "fetch");
+    expect(changed).toBe(200);
+    // Navegação no cliente (o layout não roda de novo): a página revalida e o shell acompanha.
+    await page.getByRole("button", { name: "Menu do usuário" }).click();
+    await page.getByRole("menuitem", { name: "Meu perfil" }).click();
+    await expect(page).toHaveURL(/\/meu-perfil$/);
+    await expect(page.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
+  });
+});
+
+test.describe("falhas de GET /me", () => {
+  test("usuário sem unidade acessível (403) vê a tela de sem acesso e consegue sair", async ({ page, context }) => {
+    await useFailingSession(context, "forbidden");
+    for (const path of ["/dashboard", "/meu-perfil"]) {
+      await page.goto(path);
+      await expect(page).toHaveURL(/\/sem-acesso$/);
+    }
+    await expect(page.getByRole("heading", { name: "Sem acesso no momento" })).toBeVisible();
+    await expect(page.getByText(problemCodeInfo("access.forbidden").message)).toBeVisible();
+    const logout = page.waitForResponse((r) => r.url().endsWith("/api/v1/auth/logout"));
+    await page.getByRole("button", { name: "Sair" }).click();
+    expect((await logout).status()).toBe(204);
+    await expect(page).toHaveURL(/\/login$/);
+    expect((await context.cookies()).filter((cookie) => /sl_session$/.test(cookie.name))).toEqual([]);
+  });
+
+  for (const failure of ["internal", "limite"] as const)
+    test(`erro de /me (${failure}) mostra a tela de erro em português, com saída`, async ({ page, context }) => {
+      await useFailingSession(context, failure);
+      await page.goto("/dashboard");
+      await expect(page.getByRole("heading", { name: "Não foi possível carregar esta página" })).toBeVisible();
+      await expect(page.getByText(problemCodeInfo("internal_error").message)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
+      await page.getByRole("button", { name: "Sair" }).click();
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+    });
+});
+
+test.describe("o que o web repassa à API", () => {
+  // Valores forjados pelo navegador: sem proxy de borda confiável (WEB_TRUSTED_PROXY_HOPS=0), o web
+  // os descarta e informa à API o IP de quem conectou.
+  test.use({
+    extraHTTPHeaders: { "X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6", Forwarded: "for=6.6.6.6" },
+  });
+
+  test("IP confiável, navegador original e só os cookies da API, nos dois caminhos", async ({ page, context }) => {
+    await useProfile(context, "admin");
+    await context.addCookies([
+      { name: "sidebar_state", value: "true", domain: "localhost", path: "/" },
+      { name: "outro", value: "1", domain: "localhost", path: "/" },
+    ]);
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    const userAgent = await page.evaluate(() => navigator.userAgent);
+    const echo = await page.evaluate(async () => (await fetch("/api/v1/e2e/echo")).json());
+    const { request, lastMe } = echo as { request: EchoedHeaders; lastMe: EchoedHeaders };
+
+    // Caminho do navegador (/api/* do web → API).
+    expect(request.forwardedFor).toMatch(/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/);
+    expect(request.realIp).toBeNull();
+    expect(request.forwarded).toBeNull();
+    expect(request.userAgent).toBe(userAgent);
+    expect(request.cookieNames).toEqual([SESSION_COOKIE]);
+
+    // Caminho do servidor (GET /me do layout e da página, pelo serverApi).
+    expect(lastMe.forwardedFor).toBe(request.forwardedFor);
+    expect(lastMe.realIp).toBeNull();
+    expect(lastMe.userAgent).toBe(userAgent);
+    expect(lastMe.cookieNames).toEqual([SESSION_COOKIE]);
+  });
 });

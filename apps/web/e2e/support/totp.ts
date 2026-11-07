@@ -30,9 +30,19 @@ export function hotp(secret: Buffer, counter: bigint, digits = 6): string {
   return String(binary % 10 ** digits).padStart(digits, "0");
 }
 
+/** Passo de 30 s do instante informado (o contador do TOTP). */
+export function totpStep(at = Date.now(), period = 30): number {
+  return Math.floor(at / 1000 / period);
+}
+
+/** Código TOTP do segredo (base32) num passo. */
+export function totpAtStep(secretBase32: string, step: number): string {
+  return hotp(base32Decode(secretBase32), BigInt(step));
+}
+
 /** Código TOTP do segredo (base32) no instante informado. */
 export function totp(secretBase32: string, at = Date.now(), period = 30): string {
-  return hotp(base32Decode(secretBase32), BigInt(Math.floor(at / 1000 / period)));
+  return totpAtStep(secretBase32, totpStep(at, period));
 }
 
 /** Segundos até o próximo passo de 30 s (para não enviar um código prestes a vencer). */

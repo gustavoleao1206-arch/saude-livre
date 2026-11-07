@@ -186,7 +186,7 @@ Ordem dos guards: `SessionGuard` → `CsrfGuard` (métodos que alteram estado) �
 
 ### 3.5 Integração com o frontend
 
-- `apps/web/src/proxy.ts` (Claude) redireciona para `/login` quem não tem cookie de sessão nas rotas `(app)`. A validação **real** é sempre a da API; o proxy só melhora a experiência.
+- `apps/web/src/proxy.ts` (Claude) redireciona para `/login` quem não tem cookie de sessão nas rotas `(app)`. A validação **real** é sempre a da API; o proxy só melhora a experiência. *(Revisão da C-04a:)* cada página do grupo `(app)` chama `await requireSession()` (GET `/me`); o layout não protege as páginas, pois não roda de novo numa navegação no cliente. `GET /me` com 403 `access.forbidden` (sem unidade ativa acessível) leva a `/sem-acesso`. O IP do cliente chega à API pelo web (ADR-0005, itens 5 e 7).
 - O `SessionProvider` passa a receber o `SessionContext` de `GET /api/v1/me`, buscado no servidor. Os mocks continuam valendo para os testes de componente.
 - A troca de unidade chama `PUT /api/v1/me/active-unit` e revalida a página.
 - O web trata erros pelo `Problem.code` (catálogo `PROBLEM_CODES`, mensagens pt-BR prontas). Só redireciona para o login em `auth.unauthenticated` e `auth.session_expired`; `errors[].path` (com pontos, ex.: `memberships.0.unitId`) vai para o `setError` do formulário.

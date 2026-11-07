@@ -1,8 +1,9 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { proxy } from "@/proxy";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { config, proxy } from "@/proxy";
 import { requiresSession, SESSION_ROUTE_SEGMENTS } from "./session-gate";
 
 // O Vitest roda a partir de apps/web.
@@ -27,8 +28,79 @@ describe("rotas que exigem sessão", () => {
 });
 
 describe("proxy", () => {
-  const request = (path: string, cookie?: string) =>
-    new NextRequest(`http://localhost:3203${path}`, { headers: cookie ? { cookie } : {} });
+  const request = (path: string, cookie?: string, headers: Record<string, string> = {}) =>
+    new NextRequest(`http://localhost:3203${path}`, { headers: { ...(cookie ? { cookie } : {}), ...headers } });
+  /** Cabeçalho da requisição reescrito pelo proxy (o Next aplica antes de seguir). */
+  const forwardedHeader = (response: Response, name: string) =>
+    response.headers.get("x-middleware-override-headers")?.split(",").includes(name)
+      ? response.headers.get(`x-middleware-request-${name}`)
+      : null;
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["/dashboard", {}],
+    ["/api/v1/auth/login", {}],
+    ["/api/v1/me", {}],
+    ["/usuarios", { "next-router-prefetch": "1", rsc: "1" }],
+    ["/usuarios", { purpose: "prefetch" }],
+  ] as const)("roda em %s %j (inclusive /api e prefetch, por causa do IP do cliente)", (path, headers) => {
+    expect(unstable_doesMiddlewareMatch({ config, url: path, headers })).toBe(true);
+  });
+  it.each(["/_next/static/chunks/x.js", "/_next/image", "/favicon.ico"])("não roda em %s", (path) => {
+    expect(unstable_doesMiddlewareMatch({ config, url: path })).toBe(false);
+  });
+
+  it.each(["/dashboard", "/api/v1/me", "/login"])("%s: X-Forwarded-For forjado é apagado (acesso direto)", (path) => {
+    const response = proxy(
+      request(path, "sl_session=x", { "x-forwarded-for": "6.6.6.6", "x-real-ip": "6.6.6.6", forwarded: "for=6.6.6.6" }),
+    );
+    const overridden = response.headers.get("x-middleware-override-headers")?.split(",") ?? [];
+    expect(overridden).not.toContain("x-forwarded-for");
+    expect(overridden).not.toContain("x-real-ip");
+    expect(overridden).not.toContain("forwarded");
+  });
+
+  it("atrás da borda (WEB_TRUSTED_PROXY_HOPS=1), fica só o IP que ela acrescentou", () => {
+    vi.stubEnv("WEB_TRUSTED_PROXY_HOPS", "1");
+    const response = proxy(request("/api/v1/me", undefined, { "x-forwarded-for": "6.6.6.6, 203.0.113.7" }));
+    expect(forwardedHeader(response, "x-forwarded-for")).toBe("203.0.113.7");
+    expect(response.headers.get("content-security-policy")).toBeNull();
+  });
+
+  it("/api e prefetch não recebem redirecionamento de sessão nem CSP", () => {
+    for (const response of [
+      proxy(request("/api/v1/me")),
+      proxy(request("/usuarios", undefined, { "next-router-prefetch": "1" })),
+    ]) {
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("content-security-policy")).toBeNull();
+    }
+  });
+
+  it("POST nativo de formulário numa página vira 303 para a mesma rota, sem query", () => {
+    const response = proxy(
+      new NextRequest("http://localhost:3203/login?password=x", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "email=a%40b.test&password=x",
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("http://localhost:3203/login");
+  });
+
+  it.each(["/login?email=a%40b.test&password=x", "/login/mfa?code=123456", "/meu-perfil?currentPassword=x"])(
+    "%s volta sem a query",
+    (path) => {
+      const response = proxy(request(path, "sl_session=x"));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`http://localhost:3203${path.split("?")[0]}`);
+    },
+  );
+
+  it("/login?_rsc=… (navegação do Next) não é afetado", () => {
+    expect(proxy(request("/login?_rsc=abc")).headers.get("location")).toBeNull();
+  });
 
   it.each(["/dashboard", "/usuarios?x=1", "/"])("sem cookie de sessão, %s vai para /login sem parâmetro", (path) => {
     const response = proxy(request(path));
@@ -41,7 +113,7 @@ describe("proxy", () => {
     expect(proxy(request("/dashboard", "outra=1")).status).toBe(307);
   });
 
-  it("com cookie de sessão segue com a CSP (a validação real é do layout via /me)", () => {
+  it("com cookie de sessão segue com a CSP (quem valida a sessão é cada página, via /me)", () => {
     const response = proxy(request("/dashboard", "sl_session=qualquer"));
     expect(response.headers.get("location")).toBeNull();
     expect(response.headers.get("content-security-policy")).toMatch(/script-src 'self' 'nonce-/);

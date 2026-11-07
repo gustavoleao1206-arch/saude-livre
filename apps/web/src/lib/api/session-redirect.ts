@@ -7,6 +7,12 @@
 import type { ProblemCode } from "@sl/contracts";
 
 export const LOGIN_PATH = "/login";
+/**
+ * Sessão válida, mas sem contexto de trabalho: GET /me responde 403 `access.forbidden` quando o
+ * usuário não tem nenhuma unidade ativa acessível (ex.: a unidade dele foi desativada). Só o
+ * `getSessionContext` usa este destino — um 403 de outra rota é recusa de ação, não de sessão.
+ */
+export const NO_ACCESS_PATH = "/sem-acesso";
 
 const SESSION_REDIRECTS: Partial<Record<ProblemCode, string>> = {
   "auth.unauthenticated": LOGIN_PATH,

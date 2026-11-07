@@ -1,6 +1,6 @@
 // O TOTP do E2E fullstack (e2e/support/totp.ts) contra os vetores oficiais da RFC 6238 (SHA-1).
 import { expect, it } from "vitest";
-import { base32Decode, hotp, secondsLeftInStep, totp } from "../../e2e/support/totp";
+import { base32Decode, hotp, secondsLeftInStep, totp, totpAtStep, totpStep } from "../../e2e/support/totp";
 
 // "12345678901234567890" em base32: segredo PÚBLICO dos vetores da RFC 6238 (apêndice B).
 const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // gitleaks:allow
@@ -22,4 +22,7 @@ it("decodifica base32 e calcula o tempo restante do passo", () => {
   expect(() => base32Decode("1")).toThrow();
   expect(secondsLeftInStep(59_000)).toBe(1);
   expect(secondsLeftInStep(60_000)).toBe(30);
+  expect(totpStep(59_000)).toBe(1);
+  expect(totpStep(60_000)).toBe(2);
+  expect(totpAtStep(SECRET, totpStep(1234567890_000))).toBe("005924");
 });

@@ -4,8 +4,10 @@
 // lista é pelo primeiro segmento) e a raiz, que leva ao dashboard. O teste
 // `session-gate.test.ts` confere a lista contra as pastas do grupo (rota nova não fica de fora).
 //
-// Isto é só experiência de uso (o proxy evita renderizar a área logada sem cookie); a validação
-// real da sessão é a do layout do grupo, por GET /api/v1/me.
+// Isto é só experiência de uso (o proxy evita renderizar a área logada sem cookie). Quem valida a
+// sessão é a API, por GET /api/v1/me, chamada por CADA página do grupo com `requireSession()`
+// (src/lib/session/server.ts; teste em protected-pages.test.ts). O layout do grupo NÃO protege as
+// páginas: numa navegação RSC parcial ele não roda de novo.
 
 export const SESSION_ROUTE_SEGMENTS = [
   "agendamentos",

@@ -1,0 +1,53 @@
+// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança). O Codex pode IMPORTAR, não editar.
+//
+// Formulários de credencial (login, nova senha, MFA, cadastro do MFA, troca de senha) enviados
+// ANTES de o React assumir a página — JavaScript desligado, lento ou com erro, ou um gerenciador
+// de senhas que chama `form.submit()`. Camadas (revisão da C-04a):
+// 1. todo <form> tem method="post" (teste em forms.test.ts): o envio nativo nunca vira GET com a
+//    senha na URL;
+// 2. o botão de envio só habilita depois da hidratação (`useHydrated`), o que também bloqueia o
+//    envio implícito pelo Enter;
+// 3. o proxy.ts responde 303 (mesma rota, GET) ao POST nativo de uma página — o corpo é descartado
+//    sem ser processado — e descarta a query de /login* e /meu-perfil que traga credenciais
+//    (URL antiga, link ou extensão que ainda gere GET).
+import type { NextRequest } from "next/server";
+
+/** Nomes de campos dos formulários de credencial (os mesmos dos esquemas de @sl/contracts). */
+export const CREDENTIAL_FIELDS = [
+  "email",
+  "password",
+  "currentPassword",
+  "newPassword",
+  "confirmation",
+  "code",
+  "recoveryCode",
+  "rememberDevice",
+] as const;
+
+const fields = new Set<string>(CREDENTIAL_FIELDS);
+
+/** Rotas com formulário de credencial. */
+export function isCredentialFormPath(pathname: string): boolean {
+  return pathname === "/login" || pathname.startsWith("/login/") || pathname === "/meu-perfil";
+}
+
+/**
+ * A URL traz algum campo de credencial na query (só nas rotas com esses formulários; parâmetros
+ * internos do Next, como `_rsc`, não contam).
+ */
+export function hasCredentialQuery(url: URL): boolean {
+  if (!isCredentialFormPath(url.pathname)) return false;
+  for (const key of url.searchParams.keys()) if (fields.has(key)) return true;
+  return false;
+}
+
+/** POST de formulário HTML numa página (não é Server Action, que leva o cabeçalho `next-action`). */
+export function isNativeFormPost(request: Pick<NextRequest, "method" | "headers">): boolean {
+  if (request.method.toUpperCase() !== "POST" || request.headers.has("next-action")) return false;
+  const type = (request.headers.get("content-type") ?? "").toLowerCase();
+  return (
+    type.startsWith("application/x-www-form-urlencoded") ||
+    type.startsWith("multipart/form-data") ||
+    type.startsWith("text/plain")
+  );
+}

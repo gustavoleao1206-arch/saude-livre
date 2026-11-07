@@ -13,8 +13,9 @@ const redirect = vi.hoisted(() =>
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (name === "sl_session" ? { name, value: "tok" } : undefined) }),
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7", "user-agent": "Navegador/1.0" }),
 }));
-const { getSessionContext } = await import("@/lib/session/server");
+const { getSessionContext, requireSession } = await import("@/lib/session/server");
 
 describe("destinos de sessão", () => {
   it.each<AuthStatus>(["mfa_required", "mfa_enrollment_required", "password_change_required"])(
@@ -31,7 +32,7 @@ describe("destinos de sessão", () => {
   });
 });
 
-describe("getSessionContext (layout do grupo (app))", () => {
+describe("getSessionContext / requireSession (layout e páginas do grupo (app))", () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => {
     vi.stubEnv("API_INTERNAL_URL", "http://127.0.0.1:3334");
@@ -56,6 +57,22 @@ describe("getSessionContext (layout do grupo (app))", () => {
     const request = fetchMock.mock.calls[0]![0] as Request;
     expect(request.url).toBe("http://127.0.0.1:3334/api/v1/me");
     expect(request.headers.get("cookie")).toBe("sl_session=tok");
+    expect(request.headers.get("x-forwarded-for")).toBe("203.0.113.7");
+    expect(request.headers.get("user-agent")).toBe("Navegador/1.0");
+  });
+
+  it("requireSession é a mesma checagem (GET /me)", async () => {
+    const session = getMockSession("admin");
+    fetchMock.mockResolvedValue(Response.json(session));
+    await expect(requireSession()).resolves.toEqual(session);
+    fetchMock.mockResolvedValue(fail("auth.session_expired"));
+    await expect(requireSession()).rejects.toMatchObject({ href: "/login" });
+  });
+
+  it("access.forbidden (sem unidade ativa acessível) leva à tela de sem acesso", async () => {
+    fetchMock.mockResolvedValue(fail("access.forbidden"));
+    await expect(getSessionContext()).rejects.toMatchObject({ href: "/sem-acesso" });
+    expect(redirect).toHaveBeenCalledExactlyOnceWith("/sem-acesso");
   });
 
   it.each([
@@ -71,8 +88,10 @@ describe("getSessionContext (layout do grupo (app))", () => {
   });
 
   it("outros erros não viram 'sem sessão' (sobem para o error boundary)", async () => {
-    fetchMock.mockResolvedValue(fail("access.forbidden"));
-    await expect(getSessionContext()).rejects.toMatchObject({ code: "access.forbidden" });
+    fetchMock.mockResolvedValue(fail("auth.rate_limited"));
+    await expect(getSessionContext()).rejects.toMatchObject({ code: "auth.rate_limited" });
+    fetchMock.mockResolvedValue(fail("internal_error"));
+    await expect(getSessionContext()).rejects.toMatchObject({ code: "internal_error" });
     fetchMock.mockRejectedValue(new TypeError("ECONNREFUSED"));
     await expect(getSessionContext()).rejects.toMatchObject({ code: "internal_error" });
     expect(redirect).not.toHaveBeenCalled();

@@ -2,10 +2,15 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ds/page-header";
 import { EmptyState } from "@/components/ds/empty-state";
 import { Button } from "@/components/ui/button";
+import { requireSession } from "@/lib/session/server";
+import { SessionSync } from "@/lib/session/session-provider";
 export const metadata = { title: "Agendamentos" };
-export default function Page() {
+export default async function Page() {
+  // Valida a sessão nesta página (o layout não roda de novo numa navegação no cliente).
+  const session = await requireSession();
   return (
     <>
+      <SessionSync session={session} />
       <PageHeader
         title="Agendamentos"
         breadcrumb={[{ label: "Início", href: "/dashboard" }, { label: "Agendamentos" }]}

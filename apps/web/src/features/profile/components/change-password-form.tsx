@@ -7,12 +7,14 @@ import { z } from "zod";
 import { FormField } from "@/components/ds/form-field";
 import { Button } from "@/components/ui/button";
 import { PasswordInput, PasswordRules, Feedback, useFormFeedback } from "@/features/auth/components/form-parts";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { changePassword } from "../data";
 const schema = ChangePasswordRequestSchema.safeExtend({ confirmation: z.string() }).refine(
   (v) => v.newPassword === v.confirmation,
   { path: ["confirmation"], message: "As senhas não coincidem" },
 );
 export function ChangePasswordForm({ onChanged }: { onChanged: () => Promise<void> }) {
+  const hydrated = useHydrated();
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: { currentPassword: "", newPassword: "", confirmation: "" },
@@ -35,7 +37,7 @@ export function ChangePasswordForm({ onChanged }: { onChanged: () => Promise<voi
     }
   });
   return (
-    <form onSubmit={submit} noValidate className="max-w-lg space-y-5">
+    <form method="post" onSubmit={submit} noValidate className="max-w-lg space-y-5">
       <p className="text-sm text-muted-foreground">
         A troca encerra as outras sessões e remove todos os dispositivos confiáveis.
       </p>
@@ -61,7 +63,7 @@ export function ChangePasswordForm({ onChanged }: { onChanged: () => Promise<voi
       <p role="status" className="text-sm text-success">
         {notice}
       </p>
-      <Button type="submit" loading={form.formState.isSubmitting}>
+      <Button type="submit" loading={form.formState.isSubmitting} disabled={!hydrated}>
         Alterar senha
       </Button>
     </form>

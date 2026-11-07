@@ -172,7 +172,7 @@ export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
         </>
       )}
       {stage === 2 && (
-        <form onSubmit={submit} noValidate className="space-y-5">
+        <form method="post" onSubmit={submit} noValidate className="space-y-5">
           <FormField control={form.control} name="code" label="Código do autenticador">
             {(field, a11y) => (
               <Input

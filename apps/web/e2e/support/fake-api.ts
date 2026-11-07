@@ -6,8 +6,14 @@
 // Sessões:
 // - login com as contas fictícias abaixo (mesmas do mock da T-0002: TOTP `123456`);
 // - cookie `perfil-<perfil>[-<sufixo>]` = sessão completa já aberta no perfil de demonstração
-//   (admin, gerente, auditor, recepcao, aplicador) — é como os testes escolhem o perfil.
+//   (admin, gerente, auditor, recepcao, aplicador) — é como os testes escolhem o perfil;
+// - cookie `falha-<forbidden|internal|limite>-<sufixo>` = GET /me responde 403 `access.forbidden`
+//   (usuário sem unidade ativa acessível), 500 `internal_error` ou 429 `auth.rate_limited`.
 // Estado só em memória, por sessão (testes em paralelo não interferem entre si).
+//
+// Rota só deste servidor (inspeção dos cabeçalhos que chegam à API): GET /api/v1/e2e/echo devolve
+// o que chegou nesta requisição (caminho do navegador, pelo /api/* do web) e no último GET /me da
+// mesma sessão (caminho do servidor, serverApi).
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
@@ -21,7 +27,7 @@ import {
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
-import { PROFILE_TOKEN_PREFIX } from "./env";
+import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 
 const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador"];
 const TOTP = "123456";
@@ -71,6 +77,38 @@ const STEP_PROBLEM: Record<Exclude<AuthStatus, "authenticated">, ProblemCode> = 
 };
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+const FAILURES: Record<string, ProblemCode> = {
+  forbidden: "access.forbidden",
+  internal: "internal_error",
+  limite: "auth.rate_limited",
+};
+
+/** Cabeçalhos que interessam aos testes de encaminhamento (IP, navegador e cookies). */
+export interface EchoedHeaders {
+  forwardedFor: string | null;
+  realIp: string | null;
+  forwarded: string | null;
+  userAgent: string | null;
+  cookieNames: string[];
+}
+
+function echoHeaders(req: IncomingMessage): EchoedHeaders {
+  const one = (name: string) => {
+    const value = req.headers[name];
+    return Array.isArray(value) ? value.join(", ") : (value ?? null);
+  };
+  return {
+    forwardedFor: one("x-forwarded-for"),
+    realIp: one("x-real-ip"),
+    forwarded: one("forwarded"),
+    userAgent: one("user-agent"),
+    cookieNames: (req.headers.cookie ?? "")
+      .split(";")
+      .map((part) => part.trim().split("=")[0]!)
+      .filter(Boolean),
+  };
+}
+
 export interface FakeApiOptions {
   port: number;
   /** Origem do web (verificação de Origin, como a API real). */
@@ -82,6 +120,8 @@ export interface FakeApiOptions {
 export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): Promise<Server> {
   const names = apiCookieNames(production);
   const sessions = new Map<string, FakeSession>();
+  /** Cabeçalhos do último GET /me de cada token de sessão. */
+  const lastMe = new Map<string, EchoedHeaders>();
   const iso = (time = Date.now()) => new Date(time).toISOString();
   const cookieAttributes = `Path=/; HttpOnly; SameSite=Lax${production ? "; Secure" : ""}`;
 
@@ -209,7 +249,23 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       return json({ ...advance(session, true), recoveryCodes });
     }
 
-    if (method === "GET" && path === "/api/v1/me") return json(context(requireStep(req, "authenticated").session));
+    if (method === "GET" && path === "/api/v1/e2e/echo") {
+      const token = readCookie(req, names.session);
+      return json({ request: echoHeaders(req), lastMe: (token && lastMe.get(token)) ?? null });
+    }
+
+    if (method === "GET" && path === "/api/v1/me") {
+      const token = readCookie(req, names.session);
+      if (token) lastMe.set(token, echoHeaders(req));
+      if (token?.startsWith(FAILURE_TOKEN_PREFIX)) {
+        const failure = FAILURES[token.slice(FAILURE_TOKEN_PREFIX.length).split("-")[0]!];
+        if (failure) {
+          if (failure === "auth.rate_limited") res.setHeader("retry-after", "30");
+          throw new Fail(failure);
+        }
+      }
+      return json(context(requireStep(req, "authenticated").session));
+    }
     if (method === "PUT" && path === "/api/v1/me/active-unit") {
       const { session } = requireStep(req, "authenticated");
       const unitId = String(input.unitId ?? "");

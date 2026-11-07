@@ -12,6 +12,9 @@ import type { MockProfile } from "../../src/mocks/session";
 
 /** Prefixo dos tokens de sessão por perfil reconhecidos pela API fictícia. */
 export const PROFILE_TOKEN_PREFIX = "perfil-";
+/** Prefixo dos tokens cujo GET /me falha na API fictícia (`falha-<forbidden|internal|limite>`). */
+export const FAILURE_TOKEN_PREFIX = "falha-";
+export type MeFailure = "forbidden" | "internal" | "limite";
 
 /** Porta do web (WEB_PORT permite rodar várias worktrees sem colisão). */
 export const WEB_PORT = Number(process.env.WEB_PORT ?? 3100);
@@ -25,12 +28,19 @@ export const FAKE_API_PORT = Number(process.env.E2E_FAKE_API_PORT ?? WEB_PORT + 
 export const API_URL = FULLSTACK
   ? (process.env.API_INTERNAL_URL ?? "http://127.0.0.1:3333")
   : `http://127.0.0.1:${FAKE_API_PORT}`;
+/**
+ * Proxies confiáveis na frente do web (WEB_TRUSTED_PROXY_HOPS). No modo fullstack o teste faz o
+ * papel do proxy de borda: cada navegador manda o X-Forwarded-For que a borda gravaria (o IP do
+ * cliente no fim), e a API real roda com TRUST_PROXY=true (confia no salto do web). Assim dá para
+ * ver o IP de cada navegador chegar à API (ipHint em "Sessões ativas"). Com mocks: acesso direto.
+ */
+export const TRUSTED_PROXY_HOPS = FULLSTACK ? "1" : "0";
 
-/** Cookie de sessão da API fictícia já aberta no perfil de demonstração (só no modo com mocks). */
-export function profileCookie(profile: MockProfile, suffix = ""): Cookie {
+/** Cookie de sessão (nome do modo atual: `__Host-` no build de produção) com o valor informado. */
+export function sessionCookie(value: string): Cookie {
   return {
     name: apiCookieNames(PRODUCTION_BUILD).session,
-    value: `${PROFILE_TOKEN_PREFIX}${profile}${suffix ? `-${suffix}` : ""}`,
+    value,
     domain: "localhost",
     path: "/",
     expires: -1,
@@ -38,6 +48,17 @@ export function profileCookie(profile: MockProfile, suffix = ""): Cookie {
     secure: PRODUCTION_BUILD,
     sameSite: "Lax",
   };
+}
+
+/** Cookie de sessão da API fictícia já aberta no perfil de demonstração (só no modo com mocks). */
+export function profileCookie(profile: MockProfile, suffix = ""): Cookie {
+  return sessionCookie(`${PROFILE_TOKEN_PREFIX}${profile}${suffix ? `-${suffix}` : ""}`);
+}
+
+/** Sessão da API fictícia cujo GET /me falha (só no modo com mocks). */
+export async function useFailingSession(context: BrowserContext, failure: MeFailure): Promise<void> {
+  await context.clearCookies();
+  await context.addCookies([sessionCookie(`${FAILURE_TOKEN_PREFIX}${failure}-${randomUUID()}`)]);
 }
 
 /** Troca a sessão do contexto por uma nova, só deste teste, no perfil de demonstração. */
