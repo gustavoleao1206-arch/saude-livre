@@ -9,8 +9,9 @@ import { REQUIRED_PERMISSION, type RequiredPermission } from './require-permissi
 import { resolveRequestUnit } from './request-unit.js';
 
 /**
- * `@RequirePermission(code, { scope })`: confere a permissão nas permissões efetivas da unidade
- * da requisição (M01 3.6.1); `scope: 'network'` exige que venha de vínculo de rede. Recusa →
+ * `@RequirePermission(code | [codes], { scope })`: confere a permissão (ou qualquer uma da lista)
+ * nas permissões efetivas da unidade da requisição (M01 3.6.1); `scope: 'network'` exige que venha
+ * de vínculo de rede. Recusa →
  * 403 `access.forbidden` (ou `access.unit_not_allowed` para `X-Unit-Id` inválido) e evento
  * `auth.access_denied`.
  */
@@ -40,9 +41,9 @@ export class PermissionGuard implements CanActivate {
     }
     const granted =
       required.scope === 'network' ? networkPermissions(auth.grants) : effectivePermissions(auth.grants, unit.unitId);
-    if (!granted.includes(required.code)) {
+    if (!required.codes.some((code) => granted.includes(code))) {
       throw await this.denial.deny(req, auth, 'access.forbidden', {
-        permission: required.code,
+        permission: required.codes.join('|'),
         scope: required.scope,
       });
     }

@@ -7,9 +7,9 @@ export const MASK = '[oculto]';
  * Campos permitidos em `audit_events.changes`, POR AÇÃO (M01 3.4: lista de campos permitidos).
  * Caminhos com ponto descem em objetos (`before.name`) e listas são percorridas item a item
  * (`roles.roleId`). Todo campo fora da lista é gravado como `[oculto]`; ação sem lista tem
- * TODOS os campos ocultos — ao criar uma ação nova (ex.: os PATCH da C-03, com antes/depois),
- * declare aqui só os campos que podem ficar no livro-razão (append-only: não dá para apagar
- * depois). `audit_events` não guarda dado pessoal além do rótulo de exibição do alvo.
+ * TODOS os campos ocultos — ao criar uma ação nova, declare aqui só os campos que podem ficar no
+ * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
+ * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
  */
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
@@ -24,8 +24,63 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'auth.trusted_device_revoked': ['scope', 'devicesRevoked'],
   'auth.password_changed': ['reason', 'sessionsRevoked', 'devicesRevoked'],
   'auth.session_revoked': ['scope', 'sessionsRevoked'],
-  'auth.access_denied': ['reason', 'route', 'permission', 'scope', 'requestedUnitId'],
+  'auth.access_denied': [
+    'reason',
+    'route',
+    'permission',
+    'scope',
+    'requestedUnitId',
+    'rule',
+    'roleId',
+    'unitId',
+    'permissions',
+  ],
   'me.active_unit_changed': ['from', 'to'],
+  // ---------------------------------------------------------------- administração (C-03)
+  // Criação: campos do cadastro. Alteração: `before`/`after` só com os campos que mudaram.
+  'legal_entity.created': ['origin', 'cnpj', 'corporateName', 'tradeName'],
+  'legal_entity.updated': ['before.corporateName', 'before.tradeName', 'after.corporateName', 'after.tradeName'],
+  'legal_entity.deactivated': [],
+  'legal_entity.reactivated': [],
+  'unit.created': ['origin', 'legalEntityId', 'name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'],
+  'unit.updated': [
+    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  ],
+  'unit.deactivated': [],
+  'unit.reactivated': [],
+  // Nunca a senha provisória: o SENSITIVE_KEY oculta qualquer chave com "password" mesmo se listada.
+  'user.created': [
+    'origin',
+    'roles',
+    'name',
+    'memberships.roleId',
+    'memberships.roleName',
+    'memberships.unitId',
+    'memberships.unitName',
+  ],
+  'user.updated': ['before.name', 'after.name'],
+  // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
+  'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
+  'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
+  'user.deactivated': ['sessionsRevoked', 'devicesRevoked'],
+  'user.reactivated': [],
+  'user.mfa_reset': ['hadMfa', 'sessionsRevoked', 'devicesRevoked'],
+  'user.memberships_replaced': [
+    ...['roleId', 'roleName', 'unitId', 'unitName'].flatMap((f) => [`added.${f}`, `removed.${f}`]),
+  ],
+  'role.created': ['name', 'description', 'scope', 'permissions'],
+  'role.updated': [
+    'before.name',
+    'before.description',
+    'after.name',
+    'after.description',
+    'permissionsAdded',
+    'permissionsRemoved',
+  ],
+  'role.deleted': ['name', 'scope', 'permissions'],
+  'settings.security_updated': [
+    ...['sessionIdleMinutes', 'sessionMaxHours', 'mfaReauthIdleHours'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  ],
 };
 
 /**

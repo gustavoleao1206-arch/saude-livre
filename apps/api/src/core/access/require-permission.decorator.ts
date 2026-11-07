@@ -4,7 +4,8 @@ import type { PermissionCode } from '@sl/contracts';
 export const REQUIRED_PERMISSION = 'sl:required-permission';
 
 export interface RequiredPermission {
-  readonly code: PermissionCode;
+  /** Basta UMA destas permissões (ex.: `/lookups/users` aceita gestão de usuários ou auditoria). */
+  readonly codes: readonly PermissionCode[];
   /**
    * `unit` (padrão): a permissão precisa estar entre as efetivas na unidade da requisição
    * (vínculos da unidade sem as `networkOnly` ∪ vínculos de rede).
@@ -13,9 +14,15 @@ export interface RequiredPermission {
   readonly scope: 'unit' | 'network';
 }
 
-/** Exige uma permissão do catálogo (PermissionGuard). Recusa → 403 `access.forbidden` + auditoria. */
+/**
+ * Exige uma permissão do catálogo (PermissionGuard) — ou qualquer uma de uma lista. Recusa →
+ * 403 `access.forbidden` + auditoria.
+ */
 export const RequirePermission = (
-  code: PermissionCode,
+  code: PermissionCode | readonly PermissionCode[],
   options: { scope?: RequiredPermission['scope'] } = {},
 ): MethodDecorator & ClassDecorator =>
-  SetMetadata(REQUIRED_PERMISSION, { code, scope: options.scope ?? 'unit' } satisfies RequiredPermission);
+  SetMetadata(REQUIRED_PERMISSION, {
+    codes: typeof code === 'string' ? [code] : [...code],
+    scope: options.scope ?? 'unit',
+  } satisfies RequiredPermission);

@@ -1,3 +1,4 @@
+import { AUDIT_ACTIONS, type AuditAction } from '@sl/contracts';
 import { describe, expect, it } from 'vitest';
 import { cleanUserAgent, ipHint, normalizeIp } from '../http/client-info.js';
 import { AUDIT_CHANGE_FIELDS, maskChanges, maskEmail, maskWithFields } from './masking.js';
@@ -91,10 +92,46 @@ describe('mascaramento da auditoria', () => {
   });
 
   it('ação sem lista declarada: tudo oculto (a ação nova precisa declarar os campos)', () => {
-    expect(AUDIT_CHANGE_FIELDS['user.updated']).toBeUndefined();
-    expect(maskChanges('user.updated', { name: 'Ana', email: 'ana@exemplo.test' })).toEqual({
+    const future = 'module.future_action' as AuditAction;
+    expect(AUDIT_CHANGE_FIELDS[future]).toBeUndefined();
+    expect(maskChanges(future, { name: 'Ana', email: 'ana@exemplo.test' })).toEqual({
       name: '[oculto]',
       email: '[oculto]',
+    });
+  });
+
+  it('toda ação do catálogo declara a sua lista de campos', () => {
+    expect(AUDIT_ACTIONS.filter((action) => AUDIT_CHANGE_FIELDS[action] === undefined)).toEqual([]);
+  });
+
+  it('administração: antes/depois mascarado; senha provisória e e-mail completo nunca entram', () => {
+    // Valor fictício de baixa entropia (o gitleaks trata texto aleatório como segredo).
+    const fakeTemporary = 'x'.repeat(23);
+    expect(
+      maskChanges('user.email_changed', {
+        before: { email: 'ana.souza@exemplo.test' },
+        after: { email: 'ana.s@outro.test' },
+        sessionsRevoked: 2,
+        temporaryPassword: fakeTemporary,
+      }),
+    ).toEqual({
+      before: { email: 'a***@exemplo.test' },
+      after: { email: 'a***@outro.test' },
+      sessionsRevoked: 2,
+      temporaryPassword: '[oculto]',
+    });
+    expect(
+      maskChanges('user.password_reset_by_admin', {
+        expiresAt: '2026-11-09T12:00:00.000Z',
+        temporaryPassword: fakeTemporary,
+        credentials: { temporaryPassword: 'x' },
+      }),
+    ).toEqual({ expiresAt: '2026-11-09T12:00:00.000Z', temporaryPassword: '[oculto]', credentials: '[oculto]' });
+    expect(
+      maskChanges('unit.updated', { before: { unitCode: 'MCZ-01', code: 'x' }, after: { unitCode: 'MCZ-02' } }),
+    ).toEqual({
+      before: { unitCode: 'MCZ-01', code: '[oculto]' },
+      after: { unitCode: 'MCZ-02' },
     });
   });
 

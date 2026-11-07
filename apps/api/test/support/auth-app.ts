@@ -100,7 +100,7 @@ export interface SendOptions {
   readonly headers?: Record<string, string>;
 }
 
-type Method = 'get' | 'post' | 'put' | 'delete';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 /**
  * Navegador simulado: guarda os cookies recebidos (Set-Cookie), envia-os de volta e manda os
@@ -128,6 +128,10 @@ export class TestBrowser {
 
   put(path: string, body?: object, options: SendOptions = {}): Promise<request.Response> {
     return this.send('put', path, body, options);
+  }
+
+  patch(path: string, body?: object, options: SendOptions = {}): Promise<request.Response> {
+    return this.send('patch', path, body, options);
   }
 
   delete(path: string, options: SendOptions = {}): Promise<request.Response> {

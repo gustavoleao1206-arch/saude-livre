@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { AccessDenialAuditInterceptor } from './core/access/access-denial.interceptor.js';
 import { PermissionGuard } from './core/access/permission.guard.js';
 import { UnitScopeGuard } from './core/access/unit-scope.guard.js';
 import { AuthCoreModule } from './core/auth/auth-core.module.js';
@@ -11,6 +12,7 @@ import { ClockModule } from './core/clock/clock.module.js';
 import { APP_ENV, AppConfigModule } from './core/config/config.module.js';
 import type { Env } from './core/config/env.js';
 import { ProblemFilter } from './core/errors/problem.filter.js';
+import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
 import { buildLoggerParams } from './core/logging/logger.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { ResponseSerializerInterceptor } from './core/serialization/response-serializer.interceptor.js';
@@ -18,9 +20,15 @@ import { TenancyModule } from './core/tenancy/tenancy.module.js';
 import { TenantContextInterceptor } from './core/tenancy/tenant-context.interceptor.js';
 import { AppThrottlerGuard } from './core/throttling/app-throttler.guard.js';
 import { throttlerOptions } from './core/throttling/auth-rate-limit.js';
+import { AccessAdminModule } from './modules/access/access-admin.module.js';
+import { AuditEventsModule } from './modules/audit/audit-events.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { IdentityModule } from './modules/identity/identity.module.js';
+import { LookupsModule } from './modules/lookups/lookups.module.js';
 import { MeModule } from './modules/me/me.module.js';
+import { OrganizationModule } from './modules/organization/organization.module.js';
+import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
   imports: [
@@ -35,9 +43,17 @@ import { MeModule } from './modules/me/me.module.js';
     PrismaModule,
     TenancyModule,
     AuthCoreModule,
+    IdempotencyModule,
     HealthModule,
     AuthModule,
     MeModule,
+    // Administração (C-03)
+    OrganizationModule,
+    IdentityModule,
+    AccessAdminModule,
+    LookupsModule,
+    AuditEventsModule,
+    SettingsModule,
   ],
   providers: [
     // Guards globais — a ORDEM de registro é a ordem de execução:
@@ -47,8 +63,10 @@ import { MeModule } from './modules/me/me.module.js';
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_GUARD, useClass: UnitScopeGuard },
-    // Interceptors: o primeiro envolve o segundo (contexto de tenant → serialização da resposta).
+    // Interceptors: cada um envolve os seguintes (contexto de tenant → auditoria das recusas das
+    // regras de autorização lançadas pelos serviços → serialização da resposta).
     { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: AccessDenialAuditInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResponseSerializerInterceptor },
     { provide: APP_FILTER, useClass: ProblemFilter },
   ],
