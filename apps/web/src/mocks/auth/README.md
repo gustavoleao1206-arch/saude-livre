@@ -1,6 +1,8 @@
 # Autenticação fictícia — T-0002
 
-Todas as chamadas passam por `features/auth/data.ts` ou `features/profile/data.ts`, com latência de 250 ms. Entradas e respostas são validadas pelos contratos 0.2.0. Não há fetch, cookies de autenticação, armazenamento persistente, dados reais ou envio de e-mail. Estado restrito à memória do módulo no navegador; recarregar a página reinicia a demonstração. Navegue pelos botões para preservar o fluxo.
+> **Desde a C-04a**, o app chama a API real (`features/auth/data.ts` e `features/profile/data.ts`). Este mock vale **só para testes** (Vitest): `@/mocks/auth/data` tem os mesmos nomes e assinaturas das camadas reais e é usado diretamente ou por `vi.mock(...)`. Os E2E com mocks usam outra peça, a API fictícia HTTP de `e2e/support/fake-api.ts`.
+
+Todas as chamadas passam por `mocks/auth/data.ts`, com latência de 250 ms. Entradas e respostas são validadas pelos contratos 0.2.0. Não há fetch, cookies de autenticação, armazenamento persistente, dados reais ou envio de e-mail. Estado restrito à memória do módulo no navegador; recarregar a página reinicia a demonstração. Navegue pelos botões para preservar o fluxo.
 
 | E-mail fictício | Senha inicial | Fluxo |
 | --- | --- | --- |
@@ -15,6 +17,6 @@ Todas as chamadas passam por `features/auth/data.ts` ou `features/profile/data.t
 - Nova senha `senha12345678`: `auth.password_too_common`; repetir `Provisoria123!`: `auth.password_reused`. Use, por exemplo, `Minha frase nova 2026!` para concluir.
 - MFA lembrado dispensa nova verificação até **mais de 4 horas** de inatividade, com renovação em chamadas autenticadas e teto de 7 dias. Desmarcar remove a confiança atual. Sem cookies reais, vale somente nesta memória. Os testes controlam o relógio para cobrir os limites.
 - Trocar senha encerra outras sessões e remove todos os dispositivos. Encerrar outras sessões remove também os outros dispositivos confiáveis. Encerrar a atual retorna ao login. Logout remove a sessão atual e preserva o dispositivo confiável.
-- Para ativação opcional sem login prévio, abra `/meu-perfil?profile=recepcao` em desenvolvimento. `getProfile(session)` inicializa a demonstração a partir do SessionProvider existente; com fluxo de login ativo, usa a conta do mock. O shell mantém a identidade fixa da T-0001, pois seus arquivos estão fora de escopo. Claude deve substituir essa ponte por GET /me e integrar a sessão real no shell.
+- Para a ativação opcional do MFA, entre com `opcional@example.test`; `getProfile()` devolve o contexto da conta ativa (a ponte `getProfile(fallback)` da T-0002 foi removida na C-04a).
 - O segredo e os códigos são fixtures públicas de teste, não credenciais utilizáveis. QR gerado localmente; a confirmação usa o código fixo, não TOTP real. Não usar este mock como segurança ou em produção.
 - `resetAuthMock()` reinicia os cenários isoladamente nos testes. Nenhum dado sensível vai ao console, localStorage ou sessionStorage. A área de transferência e o arquivo .txt só recebem códigos por ação explícita.

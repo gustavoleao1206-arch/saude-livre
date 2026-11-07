@@ -1,8 +1,9 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import * as auth from "@/features/auth/data";
-import * as profile from "@/features/profile/data";
+// Comportamento da API FICTÍCIA usada nos testes de componente (a camada real, que chama a API,
+// é testada em tests/api/data-layer.test.ts). Mesmos nomes de features/auth|profile/data.
+import * as auth from "@/mocks/auth/data";
+import * as profile from "@/mocks/auth/data";
 import { authMock, resetAuthMock } from "@/mocks/auth/store";
-import { getMockSession } from "@/mocks/session";
 beforeEach(() => {
   resetAuthMock();
   vi.useFakeTimers();
@@ -132,13 +133,16 @@ describe("mock e contratos", () => {
     await expect(settle(profile.listSessions())).rejects.toMatchObject({ code: "auth.unauthenticated" });
   });
   it("encerrar outras mantém só sessão e confiança atuais; ativa MFA opcional", async () => {
-    await settle(profile.getProfile(getMockSession("recepcao")));
+    expect(await settle(auth.login({ email: "opcional@example.test", password: "AcessoDemo123!" }))).toEqual({
+      status: "authenticated",
+    });
+    expect((await settle(profile.getProfile())).user).toMatchObject({ mfaEnrolled: false, mfaRequired: false });
     await settle(auth.startMfaEnrollment());
     await settle(auth.confirmMfaEnrollment({ code: "123456" }));
     await settle(profile.revokeOtherSessions());
     expect((await settle(profile.listSessions())).items.every((item) => item.current)).toBe(true);
     expect((await settle(profile.listTrustedDevices())).items.every((item) => item.current)).toBe(true);
-    expect((await settle(profile.getProfile(getMockSession("recepcao")))).user.mfaEnrolled).toBe(true);
+    expect((await settle(profile.getProfile())).user.mfaEnrolled).toBe(true);
   });
   it("recusa passos fora de ordem", () => {
     expect(() => authMock.startEnrollment()).toThrow();

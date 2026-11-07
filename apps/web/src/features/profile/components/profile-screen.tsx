@@ -36,7 +36,7 @@ export function ProfileScreen() {
   const alive = useRef(true);
   const refresh = useCallback(async () => {
     try {
-      const nextProfile = await data.getProfile(session);
+      const nextProfile = await data.getProfile();
       const [nextSessions, nextDevices] = await Promise.all([data.listSessions(), data.listTrustedDevices()]);
       if (alive.current) {
         setProfile(nextProfile);
@@ -49,7 +49,7 @@ export function ProfileScreen() {
     } finally {
       if (alive.current) setLoading(false);
     }
-  }, [session]);
+  }, []);
   useEffect(() => {
     alive.current = true;
     const timer = setTimeout(() => void refresh(), 0);
