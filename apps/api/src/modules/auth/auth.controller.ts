@@ -16,6 +16,7 @@ import {
   RequiredPasswordChangeRequestSchema,
 } from '@sl/contracts';
 import type { Request, Response } from 'express';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { AuthCookies } from '../../core/auth/cookies.js';
 import { AllowAuthSteps, CurrentAuth, Public, type RequestAuth } from '../../core/auth/request-auth.js';
 import { clientInfo } from '../../core/http/client-info.js';
@@ -89,6 +90,8 @@ export class AuthController {
     'auth.session_expired',
     'auth.csrf_failed',
     'access.forbidden',
+    'auth.password_change_required',
+    'auth.mfa_enrollment_required',
     'auth.account_locked',
     'auth.rate_limited',
   )
@@ -117,6 +120,7 @@ export class AuthController {
     'auth.csrf_failed',
     'access.forbidden',
     'auth.mfa_required',
+    'auth.mfa_enrollment_required',
     'auth.password_too_common',
     'auth.password_reused',
     'auth.rate_limited',
@@ -139,6 +143,7 @@ export class AuthController {
 
   @Post('mfa/enroll')
   @AllowAuthSteps('mfa_enrollment_required', 'authenticated')
+  @ApiUnitHeader()
   @AuthRateLimit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -152,6 +157,8 @@ export class AuthController {
     'auth.session_expired',
     'auth.csrf_failed',
     'auth.mfa_required',
+    'auth.password_change_required',
+    'access.unit_not_allowed',
     'auth.mfa_already_enrolled',
     'auth.rate_limited',
   )
@@ -161,6 +168,7 @@ export class AuthController {
 
   @Post('mfa/enroll/confirm')
   @AllowAuthSteps('mfa_enrollment_required', 'authenticated')
+  @ApiUnitHeader()
   @AuthRateLimit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -176,6 +184,8 @@ export class AuthController {
     'auth.session_expired',
     'auth.csrf_failed',
     'auth.mfa_required',
+    'auth.password_change_required',
+    'access.unit_not_allowed',
     'auth.mfa_already_enrolled',
     'auth.rate_limited',
   )

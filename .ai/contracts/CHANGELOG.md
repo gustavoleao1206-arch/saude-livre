@@ -17,6 +17,12 @@ Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem
 > - **`/audit-events`:** sem `to` vale o momento atual; sem `from`, os 366 dias anteriores a `to` (erros em `from` quando só ele é informado). `actor.name` vem do cadastro atual; `unitName`/`entityLabel` são os gravados no evento.
 > - **`/lookups/users`:** aceita `admin.users.manage` **ou** `admin.audit.read`; com a auditoria, busca em toda a rede.
 
+> **Suíte de isolamento (06/11/2026), sem mudança nos esquemas de `@sl/contracts`** — só o `openapi.json` e os tipos gerados:
+> - **`X-Unit-Id`** (`UNIT_HEADER`, `x-unit-id`) passa a constar como cabeçalho **opcional** (UUID) em toda operação que aceita sessão completa (44 operações: `/me/*`, administração, lookups e `/auth/mfa/enroll` + `/confirm`). O comportamento não mudou: sem o cabeçalho vale a unidade ativa; unidade sem vínculo, inativa, de outra rede ou valor que não é UUID → 403 `access.unit_not_allowed` (auditado). Rotas públicas e as só de passo do login continuam ignorando o cabeçalho e não o anunciam. No cliente tipado, `params.header` é opcional: chamadas existentes não mudam.
+> - Códigos que as rotas já devolviam e não estavam documentados: `/auth/mfa/verify` → `auth.password_change_required`, `auth.mfa_enrollment_required` (sessão pré-auth em outro passo); `/auth/password/change-required` → `auth.mfa_enrollment_required`; `/auth/mfa/enroll` e `/confirm` → `auth.password_change_required` e `access.unit_not_allowed`.
+> - Comportamentos confirmados e mantidos: para o gerente de unidade, `GET /users/:id` e `GET /users/:id/memberships` mostram **todos** os vínculos do usuário visível, inclusive os de rede e os de unidades que ele não gerencia (a tela pode usá-los para explicar `access.cannot_manage_target`; M01 3.6.6); e-mail de outra rede em `POST /users`/`PATCH /users/:id` responde `identity.email_duplicate` (exceção do ADR-0008, revisão no M15).
+> - A suíte confere, a cada execução, que toda operação de sessão completa documenta o `X-Unit-Id` (e nenhuma outra) e que todo `Problem` devolvido durante a varredura consta da operação, no mesmo status.
+
 ### Mapa rota → método → permissão → request → response
 
 Prefixo `/api/v1`. "Rede" = a permissão precisa vir de vínculo de rede (`networkOnly`). "Contenção" = regras 3.6.2–3.6.7 do M01. Query = esquema de query string (sem `.meta({ id })`).

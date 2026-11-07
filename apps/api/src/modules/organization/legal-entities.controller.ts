@@ -12,6 +12,7 @@ import {
   UuidSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
@@ -25,6 +26,7 @@ import {
 
 /** Pessoas jurídicas (CNPJs), M01 4.3 — `admin.units.manage` de rede. */
 @ApiTags('administração: CNPJs')
+@ApiUnitHeader()
 @Controller({ path: 'legal-entities', version: '1' })
 @RequirePermission('admin.units.manage', { scope: 'network' })
 export class LegalEntitiesController {

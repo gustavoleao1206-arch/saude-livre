@@ -7,6 +7,7 @@ import {
   AuditEventPageSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ADMIN_READ_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
@@ -14,6 +15,7 @@ import { AuditEventsService } from './audit-events.service.js';
 
 /** Consulta da auditoria (M01 4.3) — `admin.audit.read` de rede. */
 @ApiTags('administração: auditoria')
+@ApiUnitHeader()
 @Controller({ path: 'audit-events', version: '1' })
 @RequirePermission('admin.audit.read', { scope: 'network' })
 export class AuditEventsController {

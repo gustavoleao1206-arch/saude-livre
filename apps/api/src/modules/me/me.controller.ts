@@ -16,6 +16,7 @@ import {
 import type { Request, Response } from 'express';
 import { AccessDenial } from '../../core/access/access-denial.js';
 import { canAccessUnit } from '../../core/access/effective-permissions.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { AuthCookies } from '../../core/auth/cookies.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { clientInfo } from '../../core/http/client-info.js';
@@ -35,6 +36,7 @@ const SESSION_PROBLEMS = [
 
 /** Meu perfil (M01 4.2) — só sessão completa. */
 @ApiTags('meu perfil')
+@ApiUnitHeader()
 @Controller({ path: 'me', version: '1' })
 export class MeController {
   constructor(

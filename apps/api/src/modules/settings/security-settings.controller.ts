@@ -7,6 +7,7 @@ import {
   UpdateSecuritySettingsRequestSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
@@ -15,6 +16,7 @@ import { SecuritySettingsService } from './security-settings.service.js';
 
 /** Configurações de segurança (M01 4.3) — `admin.settings.manage` de rede. */
 @ApiTags('administração: configurações')
+@ApiUnitHeader()
 @Controller({ path: 'settings/security', version: '1' })
 @RequirePermission('admin.settings.manage', { scope: 'network' })
 export class SecuritySettingsController {

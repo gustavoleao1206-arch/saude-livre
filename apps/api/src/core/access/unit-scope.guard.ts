@@ -1,4 +1,6 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import { ApiHeader } from '@nestjs/swagger';
+import { UNIT_HEADER } from '@sl/contracts';
 import type { Request } from 'express';
 import { getRequestAuth } from '../auth/request-auth.js';
 import { AccessDenial } from './access-denial.js';
@@ -25,3 +27,21 @@ export class UnitScopeGuard implements CanActivate {
     return true;
   }
 }
+
+/**
+ * Documenta no OpenAPI o cabeçalho opcional `X-Unit-Id` validado pelo `UnitScopeGuard`. Vai em
+ * todo controller (ou rota) que aceita sessão completa; rota pública ou só de passo do login não
+ * o anuncia, porque lá o cabeçalho é ignorado. A suíte de isolamento (`test/isolation`) recusa
+ * operação de sessão completa sem ele e operação pública ou pré-auth com ele.
+ */
+export const ApiUnitHeader = (): MethodDecorator & ClassDecorator =>
+  ApiHeader({
+    name: UNIT_HEADER,
+    required: false,
+    schema: { type: 'string', format: 'uuid' },
+    description:
+      'Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão ' +
+      '(`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, ' +
+      'qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As ' +
+      'permissões de unidade são conferidas nela.',
+  });

@@ -30,6 +30,7 @@ import {
   cadastrarEEntrar,
   criarPapel,
   criarRedeB,
+  documentaCabecalho,
   ehMiddlewareGlobal,
   entrar,
   fotografia,
@@ -38,9 +39,11 @@ import {
   METODOS,
   Navegador,
   novaSenha,
+  operacaoNoDocumento,
   operacoesDoDocumento,
   operacoesDoExpress,
   papelDeUnidadeComPermissoesDeRede,
+  problemasNaoDocumentados,
   rastrosDe,
   recusasAuditadas,
   semSegredos,
@@ -179,7 +182,19 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
         )?.responses ?? {},
       );
       if (rota.acesso.tipo !== 'publica' && !respostas.includes('401')) problemas.push(`${op}: não documenta 401`);
-      if ((rota.acesso.tipo === 'permissao' || metodo !== 'GET') && !respostas.includes('403')) {
+      // X-Unit-Id: o UnitScopeGuard o valida em toda rota que aceita sessão completa (b); rota pública
+      // ou só de passo do login o ignora — e não deve anunciá-lo.
+      const aceitaSessaoCompleta =
+        rota.acesso.tipo === 'sessao' ||
+        rota.acesso.tipo === 'permissao' ||
+        (rota.acesso.tipo === 'passos' && rota.acesso.passos.includes('authenticated'));
+      const documentaUnidade = documentaCabecalho(operacaoNoDocumento(documento, op), UNIT_HEADER);
+      if (aceitaSessaoCompleta && !documentaUnidade) problemas.push(`${op}: não documenta o cabeçalho ${UNIT_HEADER}`);
+      if (!aceitaSessaoCompleta && documentaUnidade) {
+        problemas.push(`${op}: documenta ${UNIT_HEADER}, mas a rota não aceita sessão completa`);
+      }
+      // 403: CSRF (métodos que alteram estado) ou, com sessão completa, permissão e X-Unit-Id recusado.
+      if ((metodo !== 'GET' || aceitaSessaoCompleta) && !respostas.includes('403')) {
         problemas.push(`${op}: não documenta 403`);
       }
     }
@@ -565,6 +580,17 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     }
     concluir(v);
   }, 180_000);
+
+  // ================================================================ contrato × comportamento
+
+  it('documentação: todo Problem que a suíte recebeu está documentado na operação, no mesmo status', () => {
+    // Roda por último (os testes do arquivo são sequenciais): confere as respostas de toda a suíte.
+    const { verificadas, faltando } = problemasNaoDocumentados(Navegador.todos, lerOpenApi());
+    expect(
+      faltando,
+      `códigos de erro devolvidos pela API e ausentes do OpenAPI da operação (${verificadas} respostas de erro conferidas)`,
+    ).toEqual([]);
+  });
 });
 
 // ================================================================== montagem do mundo

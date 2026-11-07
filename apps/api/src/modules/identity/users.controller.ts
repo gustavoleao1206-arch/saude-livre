@@ -20,6 +20,7 @@ import {
   UuidSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
@@ -35,6 +36,7 @@ const TARGET_PROBLEMS = ['resource.not_found', 'access.cannot_manage_target'] as
  * em unidades gerencia os usuários dessas unidades; regras de contenção da seção 3.6).
  */
 @ApiTags('administração: usuários')
+@ApiUnitHeader()
 @Controller({ path: 'users', version: '1' })
 @RequirePermission('admin.users.manage')
 export class UsersController {

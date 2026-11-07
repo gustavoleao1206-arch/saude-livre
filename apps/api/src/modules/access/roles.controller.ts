@@ -12,6 +12,7 @@ import {
   UuidSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
@@ -21,6 +22,7 @@ import { type CreateRoleInput, RolesService, type UpdateRoleInput } from './role
 
 /** Papéis (M01 4.3) — `admin.roles.manage` de rede. */
 @ApiTags('administração: papéis')
+@ApiUnitHeader()
 @Controller({ path: 'roles', version: '1' })
 @RequirePermission('admin.roles.manage', { scope: 'network' })
 export class RolesController {
@@ -123,6 +125,7 @@ export class RolesController {
 
 /** Catálogo de permissões (M01 4.3) — `admin.roles.manage` de rede. */
 @ApiTags('administração: papéis')
+@ApiUnitHeader()
 @Controller({ path: 'permissions', version: '1' })
 @RequirePermission('admin.roles.manage', { scope: 'network' })
 export class PermissionsController {

@@ -11,6 +11,7 @@ import {
   UserOptionsQuerySchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ADMIN_READ_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
@@ -18,6 +19,7 @@ import { LookupsService } from './lookups.service.js';
 
 /** Opções para selects (M01 4.4). As unidades vêm do `SessionContext.units`. */
 @ApiTags('administração: opções')
+@ApiUnitHeader()
 @Controller({ path: 'lookups', version: '1' })
 export class LookupsController {
   constructor(private readonly lookups: LookupsService) {}

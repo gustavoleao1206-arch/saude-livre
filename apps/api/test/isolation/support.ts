@@ -286,6 +286,57 @@ export function semSegredos(navegadores: readonly TestBrowser[]): string[] {
     .map(({ route, res }) => `${route}: ${JSON.stringify(res.body).slice(0, 200)}`);
 }
 
+interface OperacaoDocumentada {
+  readonly parameters?: readonly { readonly in?: string; readonly name?: string }[];
+  readonly responses?: Readonly<Record<string, { readonly description?: string }>>;
+}
+
+/** Operação `MÉTODO /caminho` (formato de `operacoesDoDocumento`) dentro do documento. */
+export function operacaoNoDocumento(documento: DocumentoOpenApi, op: string): OperacaoDocumentada | undefined {
+  const [metodo, caminho] = op.split(' ') as [string, string];
+  return (documento.paths[`${API_PREFIX}${caminho}`] as Record<string, OperacaoDocumentada> | undefined)?.[
+    metodo.toLowerCase()
+  ];
+}
+
+/** A operação documenta o cabeçalho (nome sem diferenciar maiúsculas). */
+export const documentaCabecalho = (operacao: OperacaoDocumentada | undefined, nome: string): boolean =>
+  (operacao?.parameters ?? []).some((p) => p.in === 'header' && p.name?.toLowerCase() === nome.toLowerCase());
+
+/**
+ * Contrato × comportamento: todo `Problem` que a suíte recebeu precisa estar documentado na
+ * operação, no mesmo status (o web trata erros pelo `code`; código fora do documento é contrato
+ * incompleto). Respostas de rota inexistente (404 do roteador) ficam de fora.
+ */
+export function problemasNaoDocumentados(
+  navegadores: readonly TestBrowser[],
+  documento: DocumentoOpenApi,
+): { verificadas: number; faltando: string[] } {
+  const rotas = operacoesDoDocumento(documento).map((op) => {
+    const [metodo, caminho] = op.split(' ') as [string, string];
+    return {
+      op,
+      metodo,
+      padrao: new RegExp(`^${caminho.replace(/\{[^}]+\}/g, '[^/?]+')}(\\?.*)?$`),
+      respostas: operacaoNoDocumento(documento, op)?.responses ?? {},
+    };
+  });
+  const faltando = new Set<string>();
+  let verificadas = 0;
+  for (const { route, res } of navegadores.flatMap((n) => n.responses)) {
+    const code = (res.body as { code?: unknown } | null)?.code;
+    if (res.status < 400 || typeof code !== 'string') continue;
+    const [metodo, caminho = ''] = route.split(' ');
+    const rota = rotas.find((r) => r.metodo === metodo && r.padrao.test(caminho));
+    if (!rota) continue;
+    verificadas += 1;
+    if (!(rota.respostas[String(res.status)]?.description ?? '').includes(`\`${code}\``)) {
+      faltando.add(`${rota.op}: ${res.status} ${code}`);
+    }
+  }
+  return { verificadas, faltando: [...faltando].sort() };
+}
+
 /** Camadas de MIDDLEWARE globais (nestjs-pino, `forRoutes('*')`): aparecem no Express como rotas curinga. */
 export const ehMiddlewareGlobal = (op: string): boolean =>
   /^(GET|POST|PUT|PATCH|DELETE) (\/api)?\{\/\*splat\}$/.test(op);
