@@ -166,7 +166,7 @@ Ordem dos guards: `SessionGuard` → `CsrfGuard` (métodos que alteram estado) �
 
 ### 3.4 Segurança aplicada
 
-- Cookie de sessão `__Host-sl_session` e de dispositivo confiável `__Host-sl_trusted`: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`. Em desenvolvimento, os nomes caem para `sl_session`/`sl_trusted`, porque `__Host-` exige HTTPS.
+- Cookie de sessão `__Host-sl_session` e de dispositivo confiável `__Host-sl_mfa_trust`: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, sem `Domain`. Em desenvolvimento e testes, os nomes caem para `sl_session`/`sl_mfa_trust` (sem `Secure`), porque `__Host-` exige HTTPS. (Nome do cookie do dispositivo ajustado na C-02.)
 - **CSRF:** `SameSite`, verificação de `Origin` contra `APP_ORIGIN` e cabeçalho obrigatório `X-SL-Requested-With: fetch` em POST/PUT/PATCH/DELETE (`auth.csrf_failed`).
 - **Limites de taxa** próprios para login, MFA e troca obrigatória de senha (por IP e por e-mail informado), além do limite global (`auth.rate_limited`, com `Retry-After`).
 - **Segredos no `.env`:** `SESSION_PEPPER` (HMAC dos tokens de sessão e de dispositivo confiável) e `DATA_ENCRYPTION_KEY` (segredos TOTP). Gerados pelo `pnpm setup`; em produção, ficam no cofre.

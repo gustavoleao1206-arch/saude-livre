@@ -1,9 +1,12 @@
-import { StandardSchemaValidationPipe, VersioningType } from '@nestjs/common';
+import { VersioningType } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
+import { ContractValidationPipe } from './core/errors/validation.js';
 import { APP_VERSION } from './version.js';
 
 /** Configuração HTTP compartilhada por main.ts, testes e exportação do OpenAPI. */
@@ -22,9 +25,18 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
       crossOriginResourcePolicy: { policy: 'same-origin' },
     }),
   );
+  // Respostas da API carregam dados da sessão (e, no cadastro do MFA, o segredo): nada de cache.
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  // Cookies de sessão e de dispositivo confiável (sem assinatura: o token é aleatório e o banco
+  // guarda só o HMAC).
+  app.use(cookieParser());
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
-  app.useGlobalPipes(new StandardSchemaValidationPipe());
+  // Esquemas dos contratos (@Body/@Query/@Param({ schema })) → `validation_failed` (Problem).
+  app.useGlobalPipes(new ContractValidationPipe());
   app.enableShutdownHooks();
   // CORS desabilitado de propósito: o frontend acessa a API pela mesma origem (proxy do Next).
   return app;
@@ -36,7 +48,29 @@ export function buildOpenApiDocument(app: NestExpressApplication): OpenAPIObject
     .setDescription('Contrato oficial da API. Gerado a partir do código; não edite manualmente.')
     .setVersion(APP_VERSION)
     .build();
-  return SwaggerModule.createDocument(app, config);
+  return withProblemMediaType(SwaggerModule.createDocument(app, config));
+}
+
+const PROBLEM_REF = '#/components/schemas/Problem';
+
+/**
+ * Respostas de erro (`Problem`) saem como `application/problem+json` (RFC 9457). O documento
+ * publica os dois tipos: o real e `application/json`, que o cliente tipado do web
+ * (openapi-fetch) usa para tipar o `error`.
+ */
+function withProblemMediaType(document: OpenAPIObject): OpenAPIObject {
+  for (const pathItem of Object.values(document.paths)) {
+    for (const operation of Object.values(pathItem as Record<string, unknown>)) {
+      const responses = (operation as { responses?: Record<string, { content?: Record<string, unknown> }> })?.responses;
+      for (const response of Object.values(responses ?? {})) {
+        const json = response.content?.['application/json'] as { schema?: { $ref?: string } } | undefined;
+        if (json?.schema?.$ref === PROBLEM_REF) {
+          response.content = { 'application/problem+json': json, 'application/json': json };
+        }
+      }
+    }
+  }
+  return document;
 }
 
 /** Expõe o documento OpenAPI (JSON) apenas fora de produção. */

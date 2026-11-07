@@ -4,6 +4,8 @@
 
 Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem e-mail, senha provisória de 72 h, MFA com dispositivo confiável de 4 h) e corrigidos após a revisão adversária. Documento de referência: `.ai/architecture/M01-nucleo-administrativo.md` (seções 2.4, 3.6 e 4). Os controllers ainda não existem: o `openapi.json` gerado só ganha estes `paths` na C-02/C-03; até lá, o mapa abaixo é a referência para os mocks da T-0002 e da T-0003.
 
+> **C-02 (06/11/2026):** `/auth/*` e `/me/*` implementados e publicados no `openapi.json` (sem mudança nos esquemas de `@sl/contracts`). Cada rota documenta os códigos de `Problem` que pode devolver; o corpo de erro sai como `application/problem+json` e o documento também o publica como `application/json` (para o `openapi-fetch` tipar o `error`). Cookies: `sl_session`/`sl_mfa_trust` em desenvolvimento, `__Host-sl_session`/`__Host-sl_mfa_trust` em produção.
+
 ### Mapa rota → método → permissão → request → response
 
 Prefixo `/api/v1`. "Rede" = a permissão precisa vir de vínculo de rede (`networkOnly`). "Contenção" = regras 3.6.2–3.6.7 do M01. Query = esquema de query string (sem `.meta({ id })`).

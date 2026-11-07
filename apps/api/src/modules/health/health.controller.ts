@@ -1,25 +1,30 @@
-import { Controller, Get, HttpCode, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { type HealthResponse, HealthResponseSchema } from '@sl/contracts';
+import type { Response } from 'express';
+import { Public } from '../../core/auth/request-auth.js';
+import { ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { HealthService } from './health.service.js';
 
 @ApiTags('sistema')
+@Public()
 @SkipThrottle()
 @Controller({ path: 'health', version: '1' })
 export class HealthController {
   constructor(private readonly health: HealthService) {}
 
   @Get()
-  @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'getHealth', summary: 'Verifica a saúde da API e do banco de dados' })
-  @ApiOkResponse({ description: 'API e banco operacionais', standardSchema: HealthResponseSchema })
-  @ApiServiceUnavailableResponse({ description: 'Banco de dados indisponível', standardSchema: HealthResponseSchema })
-  async get(): Promise<HealthResponse> {
+  @ResponseSchema(HealthResponseSchema, { description: 'API e banco operacionais' })
+  @ResponseSchema(HealthResponseSchema, {
+    status: HttpStatus.SERVICE_UNAVAILABLE,
+    description: 'Banco de dados indisponível',
+  })
+  async get(@Res({ passthrough: true }) res: Response): Promise<HealthResponse> {
     const result = await this.health.check();
-    if (result.status !== 'ok') {
-      throw new ServiceUnavailableException(result);
-    }
+    // 503 com o mesmo corpo do contrato (o filtro global de erros só trata `Problem`).
+    res.status(result.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
     return result;
   }
 }

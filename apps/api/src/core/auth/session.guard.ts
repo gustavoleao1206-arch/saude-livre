@@ -1,0 +1,187 @@
+import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { AuthStatus, ProblemCode } from '@sl/contracts';
+import type { Request, Response } from 'express';
+import { AccessService } from '../access/access.service.js';
+import { ClockService } from '../clock/clock.service.js';
+import { ProblemException } from '../errors/problem.exception.js';
+import { AuthLookupService, type PendingAuthStep } from '../tenancy/auth-lookup.service.js';
+import { TenantDb } from '../tenancy/tenant-db.service.js';
+import { TokenHasher } from './auth-crypto.service.js';
+import { AuthCookies } from './cookies.js';
+import { ALLOWED_AUTH_STEPS, PUBLIC_ROUTE, type RequestAuth, setRequestAuth } from './request-auth.js';
+import { TOUCH_INTERVAL_MS } from './session.service.js';
+import { TrustedDeviceService } from './trusted-device.service.js';
+
+/** Código devolvido quando uma sessão pré-auth tenta uma rota que não é do seu passo. */
+export const STEP_PROBLEM: Readonly<Record<PendingAuthStep, ProblemCode>> = {
+  mfa_required: 'auth.mfa_required',
+  password_change_required: 'auth.password_change_required',
+  mfa_enrollment_required: 'auth.mfa_enrollment_required',
+};
+
+const MINUTE = 60_000;
+
+type LoadResult = { kind: 'ok'; auth: RequestAuth } | { kind: 'invalid' } | { kind: 'disabled' };
+
+/**
+ * Primeiro guard das rotas protegidas (ordem: Throttler → Session → Csrf → Permission → UnitScope).
+ *
+ * 1. Lê o cookie de sessão e localiza a sessão pelo HMAC do token (`auth_find_session`, ADR-0008).
+ * 2. Recusa sessão revogada ou vencida (inatividade ou duração máxima) → `auth.session_expired`;
+ *    sem cookie ou token desconhecido → `auth.unauthenticated`.
+ * 3. Na transação do tenant da sessão: usuário desativado encerra a sessão; sessão completa
+ *    carrega vínculos e unidades, confere a unidade ativa, renova `last_seen_at`/inatividade
+ *    (no máximo 1×/min) e o último uso do dispositivo confiável deste navegador.
+ * 4. Sessão pré-auth só entra nas rotas do seu passo (`@AllowAuthSteps`); nas demais, 403 com
+ *    o código do passo pendente.
+ */
+@Injectable()
+export class SessionGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly lookup: AuthLookupService,
+    private readonly db: TenantDb,
+    private readonly clock: ClockService,
+    private readonly cookies: AuthCookies,
+    private readonly tokens: TokenHasher,
+    private readonly access: AccessService,
+    private readonly devices: TrustedDeviceService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (context.getType() !== 'http') return true;
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE, targets)) return true;
+
+    const http = context.switchToHttp();
+    const req = http.getRequest<Request>();
+    const res = http.getResponse<Response>();
+
+    const token = this.cookies.readSession(req);
+    if (!token) throw new ProblemException('auth.unauthenticated');
+    const found = await this.lookup.findSessionByTokenHash(this.tokens.hash('session', token));
+    if (!found) {
+      this.cookies.clearSession(res);
+      throw new ProblemException('auth.unauthenticated');
+    }
+    const now = this.clock.now();
+    if (found.revokedAt !== null || now >= found.expiresAt || now >= found.idleExpiresAt) {
+      this.cookies.clearSession(res);
+      throw new ProblemException('auth.session_expired');
+    }
+
+    const result = await this.load(found.tenantId, found.userId, found.id, this.cookies.readTrustedDevice(req));
+    if (result.kind !== 'ok') {
+      this.cookies.clearSession(res);
+      throw new ProblemException('auth.session_expired');
+    }
+
+    const allowed = this.reflector.getAllAndOverride<AuthStatus[] | undefined>(ALLOWED_AUTH_STEPS, targets) ?? [
+      'authenticated',
+    ];
+    const step = result.auth.session.authStep;
+    if (!allowed.includes(step ?? 'authenticated')) {
+      throw new ProblemException(step === null ? 'access.forbidden' : STEP_PROBLEM[step]);
+    }
+    setRequestAuth(req, result.auth);
+    return true;
+  }
+
+  private load(tenantId: string, userId: string, sessionId: string, deviceToken: string | null): Promise<LoadResult> {
+    return this.db.runAs({ tenantId, userId }, async (tx): Promise<LoadResult> => {
+      // Consultas em sequência: uma transação usa uma única conexão (sem consultas simultâneas).
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        select: {
+          id: true,
+          tenantId: true,
+          userId: true,
+          authStep: true,
+          activeUnitId: true,
+          createdAt: true,
+          lastSeenAt: true,
+          idleExpiresAt: true,
+          expiresAt: true,
+          mfaVerifiedAt: true,
+          revokedAt: true,
+        },
+      });
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          status: true,
+          mustChangePassword: true,
+          temporaryPasswordExpiresAt: true,
+        },
+      });
+      const tenant = await tx.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, name: true, sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true },
+      });
+      if (!session || !user || !tenant || session.revokedAt !== null) return { kind: 'invalid' };
+      if (user.status !== 'active') {
+        await tx.session.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { revokedAt: this.clock.now(), revokeReason: 'user_disabled' },
+        });
+        return { kind: 'disabled' };
+      }
+
+      const authStep = session.authStep as PendingAuthStep | null;
+      const base = {
+        session: { ...session, authStep },
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          mustChangePassword: user.mustChangePassword,
+          temporaryPasswordExpiresAt: user.temporaryPasswordExpiresAt,
+        },
+        tenant,
+      };
+      if (authStep !== null) {
+        return { kind: 'ok', auth: { ...base, grants: [], units: [], activeUnitId: null, trustedDeviceId: null } };
+      }
+
+      const { grants, units } = await this.access.load(tx, user.id);
+      const activeUnitId =
+        session.activeUnitId !== null && units.some((u) => u.id === session.activeUnitId)
+          ? session.activeUnitId
+          : (units[0]?.id ?? null);
+
+      const now = this.clock.now();
+      let { lastSeenAt, idleExpiresAt } = session;
+      const touch = now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS;
+      if (touch) {
+        const idle = new Date(now.getTime() + tenant.sessionIdleMinutes * MINUTE);
+        lastSeenAt = now;
+        idleExpiresAt = idle < session.expiresAt ? idle : session.expiresAt;
+      }
+      if (touch || activeUnitId !== session.activeUnitId) {
+        await tx.session.update({
+          where: { id: session.id },
+          data: { lastSeenAt, idleExpiresAt, activeUnitId },
+        });
+      }
+
+      const device = await this.devices.findValid(tx, deviceToken, user.id, tenant.mfaReauthIdleHours);
+      if (device) await this.devices.touch(tx, device);
+
+      return {
+        kind: 'ok',
+        auth: {
+          ...base,
+          session: { ...base.session, lastSeenAt, idleExpiresAt, activeUnitId },
+          grants,
+          units,
+          activeUnitId,
+          trustedDeviceId: device?.id ?? null,
+        },
+      };
+    });
+  }
+}
