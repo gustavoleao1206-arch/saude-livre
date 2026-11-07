@@ -128,10 +128,13 @@ export type Problem = z.infer<typeof ProblemSchema>;
 export const ActiveStatusSchema = z.enum(['active', 'inactive'], { error: 'Selecione a situação' });
 export type ActiveStatus = z.infer<typeof ActiveStatusSchema>;
 
-/** Cursor opaco (base64url gerado pela API). */
+/**
+ * Cursor opaco (base64url gerado pela API). Nas listas por nome, o cursor leva a posição
+ * `(nome, id)` cifrada: com nomes de até 200 caracteres acentuados passa de 512 caracteres.
+ */
 export const CursorSchema = z
   .string()
-  .max(512, { message: 'Cursor inválido', abort: true })
+  .max(2048, { message: 'Cursor inválido', abort: true })
   .regex(/^[A-Za-z0-9_-]+$/, 'Cursor inválido');
 
 /**

@@ -11,6 +11,7 @@ import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import { decodeAuditCursor, encodeCursor, pageFrom } from '../../core/pagination/cursor.js';
+import { isUuid } from '../../core/tenancy/tenant-context.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 
 const DAY_MS = 86_400_000;
@@ -80,6 +81,9 @@ export class AuditEventsService {
     const { from, to } = auditPeriod(query, this.clock.now());
     const after = query.cursor ? decodeAuditCursor(query.cursor) : null;
     const tenantId = auth.session.tenantId;
+    // `entity_id` é texto (gravado na forma canônica): um UUID digitado em maiúsculas também acha.
+    const entityId =
+      query.entityId !== undefined && isUuid(query.entityId) ? query.entityId.toLowerCase() : query.entityId;
     // Filtros opcionais como parâmetros (`$n IS NULL OR ...`): consulta fixa, sem SQL montado.
     const rows = await this.db.run(
       (tx) =>
@@ -97,7 +101,7 @@ export class AuditEventsService {
           AND (${query.actorUserId ?? null}::uuid IS NULL OR e.actor_user_id = ${query.actorUserId ?? null}::uuid)
           AND (${query.unitId ?? null}::uuid IS NULL OR e.unit_id = ${query.unitId ?? null}::uuid)
           AND (${query.entityType ?? null}::text IS NULL OR e.entity_type = ${query.entityType ?? null}::text)
-          AND (${query.entityId ?? null}::text IS NULL OR e.entity_id = ${query.entityId ?? null}::text)
+          AND (${entityId ?? null}::text IS NULL OR e.entity_id = ${entityId ?? null}::text)
           AND (${after?.occurredAt ?? null}::timestamptz IS NULL
                OR (e.occurred_at, e.id) < (${after?.occurredAt ?? null}::timestamptz, ${after?.id ?? null}::uuid))
         ORDER BY e.occurred_at DESC, e.id DESC

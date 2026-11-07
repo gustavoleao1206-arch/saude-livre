@@ -18,7 +18,7 @@ import { isUniqueViolation } from '../../core/db/db-errors.js';
 import { ilike } from '../../core/db/search.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
-import { decodeIdCursor, encodeCursor, invalidCursor, pageFrom } from '../../core/pagination/cursor.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 
@@ -76,29 +76,27 @@ export class UnitsService {
   constructor(
     private readonly db: TenantDb,
     private readonly audit: AuditService,
+    private readonly cursors: CursorCodec,
   ) {}
 
-  async list(query: UnitListQueryParsed): Promise<UnitPage> {
+  async list(auth: RequestAuth, query: UnitListQueryParsed): Promise<UnitPage> {
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('units', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
       const filters: Prisma.UnitWhereInput[] = [];
       if (query.status) filters.push({ status: query.status });
       if (query.legalEntityId) filters.push({ legalEntityId: query.legalEntityId });
       if (query.q) filters.push({ OR: [{ name: ilike(query.q) }, { code: ilike(query.q) }, { city: ilike(query.q) }] });
-      if (query.cursor) {
-        const after = await tx.unit.findUnique({
-          where: { id: decodeIdCursor(query.cursor) },
-          select: { id: true, name: true },
-        });
-        if (!after) throw invalidCursor();
-        filters.push({ OR: [{ name: { gt: after.name } }, { name: after.name, id: { gt: after.id } }] });
-      }
+      if (after) filters.push({ OR: [{ name: { gt: after.name } }, { name: after.name, id: { gt: after.id } }] });
       const rows = await tx.unit.findMany({
         where: { AND: filters },
         select: SELECT,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take: query.limit + 1,
       });
-      const page = pageFrom(rows, query.limit, (last) => encodeCursor('id', [last.id]));
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('units', owner, { name: last.name, id: last.id }),
+      );
       return { items: page.items.map(toUnit), nextCursor: page.nextCursor };
     });
   }

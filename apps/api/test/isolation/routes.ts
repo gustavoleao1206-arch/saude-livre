@@ -10,9 +10,11 @@ import {
 } from '@sl/contracts';
 import type request from 'supertest';
 import type { SystemRoleKey } from '../../src/core/access/system-roles.js';
+import { CursorCodec, type NameCursorList } from '../../src/core/pagination/cursor.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
+import { withNetworkAdminLockHeld } from '../support/locks.js';
 import {
   administradoresAtivos,
   cadastrarEEntrar,
@@ -247,7 +249,36 @@ const vazia = (v: Verificador, contexto: string, res: Resposta): void => {
   if (v.status(contexto, res, 200)) v.igual(contexto, idsDaLista(res), []);
 };
 
-const cursorDe = (id: string): string => Buffer.from(JSON.stringify(['id', id])).toString('base64url');
+/**
+ * Cursor VÁLIDO emitido na outra rede (para o administrador dela, na posição de um registro dela).
+ * Na rede do atacante vale o mesmo que um cursor inválido: `validation_failed` em `cursor`.
+ */
+const cursorDe = (m: Mundo, dono: Lado, lista: NameCursorList, id: string): string =>
+  CursorCodec.fromEnv(m.t.env).encodeName(
+    lista,
+    { tenantId: dono.tenantId, userId: dono.adminId },
+    { name: 'Posição na outra rede', id },
+  );
+
+/** Cursor da outra rede: recusado como inválido, igual para um registro dela ou um id qualquer. */
+async function cursorAlheio(
+  m: Mundo,
+  v: Verificador,
+  contexto: string,
+  atk: Lado,
+  vic: Lado,
+  lista: NameCursorList,
+  idDaVitima: string,
+): Promise<void> {
+  const rota = { users: '/users', units: '/units', legal_entities: '/legal-entities' }[lista];
+  const alvo = await comoInexistente(
+    v,
+    contexto,
+    (id) => atk.admin.get(`${rota}?cursor=${cursorDe(m, vic, lista, id)}`),
+    idDaVitima,
+  );
+  v.problema(contexto, alvo, 'validation_failed', 'cursor');
+}
 
 /** Recusas sem efeito: fotografia do tenant (sem colunas voláteis e sem a auditoria) antes e depois. */
 async function semEfeito(m: Mundo, v: Verificador, contexto: string, acao: () => Promise<void>): Promise<void> {
@@ -298,9 +329,11 @@ const novoUsuario = (memberships: { memberships: MembershipInput[] }) => ({
 
 /**
  * Corrida pelo último administrador (2.4.3), na rede B: dois administradores agem um sobre o outro
- * AO MESMO TEMPO. Sem a trava do tenant, os dois passariam pela checagem e a rede ficaria sem
- * administrador. Exatamente uma ação passa; a outra é recusada (`access.last_admin`) ou chega
- * depois da primeira (sessão encerrada pela desativação / sem a permissão retirada).
+ * AO MESMO TEMPO. A sobreposição é garantida: o teste segura a trava do tenant e só a solta
+ * quando as DUAS requisições estão paradas nela (`pg_locks`), depois de passarem pelos guards e
+ * antes de conferirem o conjunto de administradores. Sem a trava, as duas passariam pela
+ * checagem e a rede ficaria sem administrador; com ela, exatamente uma passa e a outra recebe
+ * `access.last_admin`.
  */
 async function corridaPeloUltimoAdministrador(
   m: Mundo,
@@ -315,19 +348,23 @@ async function corridaPeloUltimoAdministrador(
     acao === 'desativar'
       ? nav.post(`/users/${alvo}/deactivate`)
       : nav.put(`/users/${alvo}/memberships`, membros([lado.papeis.cashier, lado.unitId]));
-  const respostas = await Promise.all([enviar(lado.admin, segundo.id), enviar(segundo.nav, lado.adminId)]);
+  const { result: respostas, waited } = await withNetworkAdminLockHeld(
+    m.owner,
+    lado.tenantId,
+    () => Promise.all([enviar(lado.admin, segundo.id), enviar(segundo.nav, lado.adminId)]),
+    { waiters: 2 },
+  );
+  v.igual(`corrida (${acao}): as duas ações esperaram pela trava do tenant`, waited, 2);
   v.igual(
     `corrida (${acao}): exatamente uma das duas ações passa`,
     respostas.filter((r) => r.status === 200).length,
     1,
   );
   const recusada = respostas.find((r) => r.status !== 200);
-  const esperados =
-    acao === 'desativar' ? ['access.last_admin', 'auth.session_expired'] : ['access.last_admin', 'access.forbidden'];
   const code = (recusada?.body as { code?: string } | undefined)?.code;
   v.verdade(
-    `corrida (${acao}): a outra ação é recusada`,
-    code !== undefined && esperados.includes(code),
+    `corrida (${acao}): a outra ação é recusada com access.last_admin`,
+    recusada?.status === 409 && code === 'access.last_admin',
     `${recusada?.status} ${JSON.stringify(recusada?.body)}`,
   );
   const depois = await administradoresAtivos(m.owner, lado.tenantId);
@@ -589,12 +626,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         await atk.admin.get(`/legal-entities?q=${encodeURIComponent(vic.razaoSocial)}`),
       );
       vazia(v, 'busca pelo CNPJ de outro tenant', await atk.admin.get(`/legal-entities?q=${vic.cnpj}`));
-      await comoInexistente(
-        v,
-        'cursor com CNPJ de outro tenant',
-        (id) => atk.admin.get(`/legal-entities?cursor=${cursorDe(id)}`),
-        vic.legalEntityId,
-      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (CNPJs)', atk, vic, 'legal_entities', vic.legalEntityId);
     },
     contencao: na(SEM_ALVO),
   },
@@ -678,12 +710,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       );
       vazia(v, 'filtro legalEntityId de outro tenant', filtro);
       vazia(v, 'busca pelo código de unidade de outro tenant', await atk.admin.get(`/units?q=${vic.unitCode}`));
-      await comoInexistente(
-        v,
-        'cursor com unidade de outro tenant',
-        (id) => atk.admin.get(`/units?cursor=${cursorDe(id)}`),
-        vic.unitId,
-      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (unidades)', atk, vic, 'units', vic.unitId);
     },
     contencao: na(SEM_ALVO),
   },
@@ -760,12 +787,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'busca pelo e-mail de usuário de outro tenant',
         await atk.admin.get(`/users?q=${encodeURIComponent(vic.userEmail)}`),
       );
-      await comoInexistente(
-        v,
-        'cursor com usuário de outro tenant',
-        (id) => atk.admin.get(`/users?cursor=${cursorDe(id)}`),
-        vic.userId,
-      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (usuários)', atk, vic, 'users', vic.userId);
     },
     contencao: async (m, v) => {
       const doGerente = await usuariosComVinculoEm(m.owner, m.A.tenantId, [m.un.MCZ, m.un.REC]);

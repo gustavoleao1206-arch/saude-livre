@@ -1,12 +1,17 @@
 import {
+  AuditEventPageSchema,
+  CreateUserRequestSchema,
   CreateUserResponseSchema,
   MembershipListSchema,
+  SessionContextSchema,
   TemporaryPasswordSchema,
   type User,
   UserPageSchema,
   UserSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { requestHash } from '../../src/core/idempotency/idempotency.service.js';
+import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import {
   createTestApp,
@@ -29,6 +34,9 @@ import {
 } from '../support/admin.js';
 import { createAppClient, createOwnerClient } from '../support/db.js';
 import { createTenantFixture } from '../support/fixtures.js';
+import { withNetworkAdminLockHeld } from '../support/locks.js';
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const IDEM = 'Idempotency-Key';
 const TEMP_PASSWORD = /^[A-HJ-NP-Za-km-z2-9]{5}(-[A-HJ-NP-Za-km-z2-9]{5}){3}$/;
@@ -336,6 +344,223 @@ describe('administração: usuários e vínculos (sl_test)', () => {
     });
   });
 
+  describe('ids (UUID) em maiúsculas', () => {
+    const mfaCount = (userId: string) => inTenant(owner, net.tenantId, (tx) => tx.mfaTotp.count({ where: { userId } }));
+
+    it('o próprio id em maiúsculas não contorna a regra da própria conta em nenhuma escrita (3.6.3)', async () => {
+      const manager = await signInWith(t, net.manager.email, net.manager.password);
+      const self = net.manager.id.toUpperCase();
+      expectProblem(
+        await manager.patch(`/users/${self}`, { name: 'Gil Renomeado' }),
+        403,
+        'access.cannot_manage_target',
+      );
+      expectProblem(await manager.post(`/users/${self}/reset-password`), 403, 'access.cannot_manage_target');
+      expectProblem(await manager.post(`/users/${self}/reset-mfa`), 403, 'access.cannot_manage_target');
+      expectProblem(await manager.post(`/users/${self}/deactivate`), 403, 'access.cannot_manage_target');
+      expectProblem(await manager.post(`/users/${self}/reactivate`), 403, 'access.cannot_manage_target');
+      expectProblem(
+        await manager.put(`/users/${self}/memberships`, { memberships: [{ roleId: roles.unit_manager, unitId: MCZ }] }),
+        403,
+        'access.cannot_edit_own_memberships',
+      );
+
+      expect(await userRow(net.manager.id)).toMatchObject({
+        name: 'Gil Gerente Fictício',
+        status: 'active',
+        mustChangePassword: false,
+      });
+      expect(
+        await inTenant(owner, net.tenantId, (tx) => tx.membership.count({ where: { userId: net.manager.id } })),
+      ).toBe(2);
+      expect(await mfaCount(net.manager.id)).toBe(1);
+      expectStatus(await manager.get('/me'), 200);
+      // As recusas são auditadas com o id canônico (o filtro da auditoria compara texto).
+      const denied = await audit('auth.access_denied');
+      expect(denied.map((e) => [(e.changes as { rule?: string }).rule, e.entityId])).toEqual(
+        Array.from({ length: 6 }, () => ['self', net.manager.id]),
+      );
+    });
+
+    it('o único administrador não redefine o próprio MFA com o id em maiúsculas (3.6.3 e 2.4.3)', async () => {
+      expect(await mfaCount(net.admin.id)).toBe(1);
+      expectProblem(
+        await admin.post(`/users/${net.admin.id.toUpperCase()}/reset-mfa`),
+        403,
+        'access.cannot_manage_target',
+      );
+      expect(await mfaCount(net.admin.id)).toBe(1);
+      expectStatus(await admin.get('/me'), 200);
+    });
+
+    it('sessão roubada: nova senha + reset de MFA simultâneos na própria conta não tomam a conta', async () => {
+      const manager = await signInWith(t, net.manager.email, net.manager.password);
+      const before = await userRow(net.manager.id);
+      const self = net.manager.id.toUpperCase();
+      const [password, mfa] = await Promise.all([
+        manager.post(`/users/${self}/reset-password`),
+        manager.post(`/users/${self}/reset-mfa`),
+      ]);
+      expectProblem(password, 403, 'access.cannot_manage_target');
+      expectProblem(mfa, 403, 'access.cannot_manage_target');
+      const after = await userRow(net.manager.id);
+      expect(after.passwordHash).toBe(before.passwordHash);
+      expect(after.mustChangePassword).toBe(false);
+      expect(await mfaCount(net.manager.id)).toBe(1);
+      expectStatus(await manager.get('/me'), 200);
+    });
+
+    it('sobre outro usuário: age no registro certo, normaliza corpo, query e X-Unit-Id e audita o id canônico', async () => {
+      const RECEPTION = net.reception.id.toUpperCase();
+      let res = await admin.patch(`/users/${RECEPTION}`, { name: 'Rita Caixa Alta' });
+      expect(UserSchema.parse(res.body)).toMatchObject({ id: net.reception.id, name: 'Rita Caixa Alta' });
+      const [updated] = await audit('user.updated');
+      expect(updated!.entityId).toBe(net.reception.id);
+      for (const entityId of [net.reception.id, RECEPTION]) {
+        const page = AuditEventPageSchema.parse(
+          (await admin.get(`/audit-events?action=user.updated&entityId=${entityId}`)).body,
+        );
+        expect(page.items.map((e) => e.entityId)).toEqual([net.reception.id]);
+      }
+
+      // Vínculos com ids em maiúsculas: o atual é mantido (mesmo id) e só o novo entra.
+      const [current] = MembershipListSchema.parse((await admin.get(`/users/${RECEPTION}/memberships`)).body).items;
+      res = await admin.put(`/users/${RECEPTION}/memberships`, {
+        memberships: [
+          { roleId: roles.reception.toUpperCase(), unitId: MCZ.toUpperCase() },
+          { roleId: roles.cashier.toUpperCase(), unitId: REC.toUpperCase() },
+        ],
+      });
+      expectStatus(res, 200);
+      const items = MembershipListSchema.parse(res.body).items;
+      expect(items.map((m) => [m.roleId, m.unitId])).toEqual([
+        [roles.reception, MCZ],
+        [roles.cashier, REC],
+      ]);
+      expect(items.find((m) => m.roleId === roles.reception)!.id).toBe(current!.id);
+      const [replaced] = await audit('user.memberships_replaced');
+      expect(replaced!.entityId).toBe(net.reception.id);
+      expect(replaced!.changes).toEqual({
+        added: [{ roleId: roles.cashier, roleName: 'Caixa', unitId: REC, unitName: 'Demo Recife - Boa Viagem' }],
+        removed: [],
+      });
+      // Vínculo repetido que só difere na caixa: recusado como o contrato recusa o repetido.
+      res = await admin.put(`/users/${RECEPTION}/memberships`, {
+        memberships: [
+          { roleId: roles.cashier, unitId: REC },
+          { roleId: roles.cashier.toUpperCase(), unitId: REC.toUpperCase() },
+        ],
+      });
+      expect(expectProblem(res, 400, 'validation_failed').errors).toEqual([
+        { path: 'memberships', message: 'Vínculo repetido' },
+      ]);
+
+      // Filtros da lista, cabeçalho X-Unit-Id e troca da unidade ativa.
+      const names = UserPageSchema.parse(
+        (await admin.get(`/users?roleId=${roles.unit_manager.toUpperCase()}`)).body,
+      ).items.map((u) => u.name);
+      expect(names).toEqual(['Gil Gerente Fictício']);
+      const manager = await signInWith(t, net.manager.email, net.manager.password);
+      expectStatus(await manager.get('/users', { headers: { 'x-unit-id': REC.toUpperCase() } }), 200);
+      res = await manager.put('/me/active-unit', { unitId: REC.toUpperCase() });
+      expectStatus(res, 200);
+      expect(SessionContextSchema.parse(res.body).activeUnitId).toBe(REC);
+    });
+  });
+
+  describe('Idempotency-Key com requisições simultâneas', () => {
+    const EMAIL = 'em.andamento@rede-demo.test';
+    const bodyFor = () => ({
+      name: 'Pessoa Em Andamento',
+      email: EMAIL,
+      memberships: [{ roleId: roles.cashier, unitId: MCZ }],
+    });
+    const keyRow = (key: string) => {
+      const now = t.clock.now();
+      return {
+        tenantId: net.tenantId,
+        userId: net.admin.id,
+        key,
+        method: 'POST',
+        path: '/api/v1/users',
+        requestHash: requestHash('POST', '/api/v1/users', CreateUserRequestSchema.parse(bodyFor())),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + 24 * HOUR),
+      };
+    };
+    const usersWithEmail = () => inTenant(owner, net.tenantId, (tx) => tx.user.count({ where: { email: EMAIL } }));
+
+    it('repetição enquanto a primeira ainda roda → conflict.idempotency "em andamento", sem cadastrar', async () => {
+      const key = 'chave-em-andamento-0001';
+      await inTenant(owner, net.tenantId, (tx) => tx.idempotencyKey.create({ data: keyRow(key) }));
+      const res = await admin.post('/users', bodyFor(), { headers: { [IDEM]: key } });
+      expect(expectProblem(res, 409, 'conflict.idempotency').detail).toBe(
+        'A solicitação com esta chave ainda está em andamento.',
+      );
+      expect(await usersWithEmail()).toBe(0);
+    });
+
+    it('corrida na reserva da chave (violação de unicidade) → conflict.idempotency, não 500', async () => {
+      const key = 'chave-corrida-reserva-0001';
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let signalXid!: (xid: string) => void;
+      const xid = new Promise<string>((resolve) => (signalXid = resolve));
+      // A "outra requisição" reserva a mesma chave numa transação ainda não confirmada.
+      const holder = runInTenantTransaction(
+        owner,
+        { tenantId: net.tenantId },
+        async (tx) => {
+          await tx.idempotencyKey.create({ data: keyRow(key) });
+          const [row] = await tx.$queryRaw<{ xid: string }[]>`
+            SELECT transactionid::text AS xid FROM pg_locks
+            WHERE pid = pg_backend_pid() AND locktype = 'transactionid' AND granted`;
+          signalXid(row!.xid);
+          await released;
+        },
+        { timeout: 60_000 },
+      );
+      const ownXid = await xid;
+      const pending = admin.post('/users', bodyFor(), { headers: { [IDEM]: key } });
+      // A reserva da API fica parada no índice único, esperando a transação do teste.
+      let waiting = 0;
+      try {
+        for (let i = 0; i < 250 && waiting === 0; i += 1) {
+          const [row] = await owner.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_locks
+            WHERE locktype = 'transactionid' AND NOT granted AND transactionid::text = ${ownXid}`;
+          waiting = row?.n ?? 0;
+          if (waiting === 0) await pause(20);
+        }
+      } finally {
+        release();
+        await holder;
+      }
+      expect(waiting).toBe(1);
+      const res = await pending;
+      expect(expectProblem(res, 409, 'conflict.idempotency').detail).toBe(
+        'A solicitação com esta chave ainda está em andamento.',
+      );
+      expect(await usersWithEmail()).toBe(0);
+    });
+
+    it('duplo clique: dois POST /users iguais ao mesmo tempo → um 201 e um 409, um usuário e uma chave', async () => {
+      const headers = { [IDEM]: 'chave-duplo-clique-0001' };
+      const responses = await Promise.all([
+        admin.post('/users', bodyFor(), { headers }),
+        admin.post('/users', bodyFor(), { headers }),
+      ]);
+      expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+      expectProblem(
+        responses.find((r) => r.status === 409)!,
+        409,
+        'conflict.idempotency',
+      );
+      expect(await usersWithEmail()).toBe(1);
+      expect(await inTenant(owner, net.tenantId, (tx) => tx.idempotencyKey.count())).toBe(1);
+    });
+  });
+
   describe('ações sobre o usuário', () => {
     it('PATCH: nome audita user.updated; mudar o e-mail derruba as sessões e audita o e-mail mascarado', async () => {
       const reception = await signInWith(t, net.reception.email, net.reception.password);
@@ -512,6 +737,49 @@ describe('administração: usuários e vínculos (sl_test)', () => {
       expect(MembershipListSchema.parse(res.body).items.map((m) => m.roleName)).toEqual(['Aplicador (enfermagem)']);
     });
 
+    it('vínculos: mantém o de unidade desativada ao editar os demais; vínculo novo nela continua recusado', async () => {
+      const { created } = await createUser(t, admin, {
+        memberships: [
+          { roleId: roles.cashier, unitId: MCZ },
+          { roleId: roles.cashier, unitId: SSA },
+        ],
+      });
+      const id = created.user.id;
+      expectStatus(await admin.post(`/units/${SSA}/deactivate`), 200);
+      const current = MembershipListSchema.parse((await admin.get(`/users/${id}/memberships`)).body).items;
+      expect(current.map((m) => m.unitId).sort()).toEqual([MCZ, SSA].sort());
+      const asInput = current.map((m) => ({ roleId: m.roleId, unitId: m.unitId }));
+
+      // GET → PUT sem mudança: nada a gravar.
+      expectStatus(await admin.put(`/users/${id}/memberships`, { memberships: asInput }), 200);
+      // Mantém os dois e acrescenta Recepção@REC.
+      let res = await admin.put(`/users/${id}/memberships`, {
+        memberships: [...asInput, { roleId: roles.reception, unitId: REC }],
+      });
+      expectStatus(res, 200);
+      const items = MembershipListSchema.parse(res.body).items;
+      expect(items).toHaveLength(3);
+      expect(items.find((m) => m.unitId === SSA)).toEqual(current.find((m) => m.unitId === SSA));
+      // Vínculo NOVO em unidade desativada: recusado.
+      res = await admin.put(`/users/${id}/memberships`, {
+        memberships: [...asInput, { roleId: roles.reception, unitId: SSA }],
+      });
+      expect(expectProblem(res, 403, 'access.unit_not_allowed').errors).toEqual([
+        { path: 'memberships.2.unitId', message: 'A unidade está desativada' },
+      ]);
+      // Reativada a unidade, o vínculo continua lá.
+      expectStatus(await admin.post(`/units/${SSA}/reactivate`), 200);
+      const after = MembershipListSchema.parse((await admin.get(`/users/${id}/memberships`)).body).items;
+      expect(after.map((m) => m.id).sort()).toEqual(items.map((m) => m.id).sort());
+      const events = await audit('user.memberships_replaced');
+      expect(events.map((e) => e.changes)).toEqual([
+        {
+          added: [{ roleId: roles.reception, roleName: 'Recepção', unitId: REC, unitName: 'Demo Recife - Boa Viagem' }],
+          removed: [],
+        },
+      ]);
+    });
+
     it('último administrador: dois administradores não desativam um ao outro ao mesmo tempo (2.4.3)', async () => {
       const second = await createUser(
         t,
@@ -521,15 +789,21 @@ describe('administração: usuários e vínculos (sl_test)', () => {
       );
       const admin2 = second.browser!;
       const admin2Id = second.created.user.id;
-      const [a, b] = await Promise.all([
-        admin.post(`/users/${admin2Id}/deactivate`),
-        admin2.post(`/users/${net.admin.id}/deactivate`),
-      ]);
-      const statuses = [a.status, b.status].sort();
-      expect(statuses[0]).toBe(200);
-      expect([401, 409]).toContain(statuses[1]);
-      const loser = a.status === 200 ? b : a;
-      if (loser.status === 409) expectProblem(loser, 409, 'access.last_admin');
+      // Sobreposição garantida: as duas requisições ficam paradas na trava do tenant antes de
+      // qualquer uma conferir o conjunto de administradores (sem a trava, as duas passariam).
+      const {
+        result: [a, b],
+        waited,
+      } = await withNetworkAdminLockHeld(
+        owner,
+        net.tenantId,
+        () =>
+          Promise.all([admin.post(`/users/${admin2Id}/deactivate`), admin2.post(`/users/${net.admin.id}/deactivate`)]),
+        { waiters: 2 },
+      );
+      expect(waited).toBe(2);
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      expectProblem(a.status === 200 ? b : a, 409, 'access.last_admin');
       const active = await inTenant(owner, net.tenantId, (tx) =>
         tx.user.count({ where: { id: { in: [net.admin.id, admin2Id] }, status: 'active' } }),
       );
@@ -576,6 +850,64 @@ describe('administração: usuários e vínculos (sl_test)', () => {
       expectStatus(await admin.post(`/users/${net.reception.id}/deactivate`), 200);
       expect(await names$('status=disabled')).toEqual(['Rita Recepção Fictícia']);
       expectProblem(await admin.get('/users?status=inactive'), 400, 'validation_failed');
+    });
+
+    const rest = async (browser: TestBrowser, cursor: string | null, limit = 2): Promise<string[]> => {
+      const names: string[] = [];
+      while (cursor) {
+        const res = await browser.get(`/users?limit=${limit}&cursor=${cursor}`);
+        expectStatus(res, 200);
+        const page = UserPageSchema.parse(res.body);
+        names.push(...page.items.map((u) => u.name));
+        cursor = page.nextCursor;
+      }
+      return names;
+    };
+
+    it('cursor: renomear o último item da página não pula nem repete os demais', async () => {
+      // Para um nome posterior: os seguintes continuam aparecendo (o renomeado reaparece no fim).
+      let first = UserPageSchema.parse((await admin.get('/users?limit=1')).body);
+      expect(first.items.map((u) => u.name)).toEqual(['Gil Gerente Fictício']);
+      expectStatus(await admin.patch(`/users/${net.manager.id}`, { name: 'Zuleica Gerente Fictícia' }), 200);
+      expect(await rest(admin, first.nextCursor)).toEqual([
+        'Luis Thiago Leão Amorim',
+        'Rita Recepção Fictícia',
+        'Zuleica Gerente Fictícia',
+      ]);
+      // Para um nome anterior: nada da página já vista se repete.
+      first = UserPageSchema.parse((await admin.get('/users?limit=2')).body);
+      expect(first.items.map((u) => u.name)).toEqual(['Luis Thiago Leão Amorim', 'Rita Recepção Fictícia']);
+      expectStatus(await admin.patch(`/users/${net.reception.id}`, { name: 'Aaron Recepção Fictício' }), 200);
+      expect(await rest(admin, first.nextCursor)).toEqual(['Zuleica Gerente Fictícia']);
+    });
+
+    it('cursor do gerente continua valendo se o usuário da posição sai do alcance dele', async () => {
+      for (const [name, unit] of [
+        ['Ana Paginação', MCZ],
+        ['Bruno Paginação', REC],
+      ] as const) {
+        await createUser(t, admin, { name, memberships: [{ roleId: roles.cashier, unitId: unit }] });
+      }
+      const bruno = UserPageSchema.parse((await admin.get('/users?q=Bruno')).body).items[0]!;
+      const manager = await signInWith(t, net.manager.email, net.manager.password);
+      const first = UserPageSchema.parse((await manager.get('/users?limit=2')).body);
+      expect(first.items.map((u) => u.name)).toEqual(['Ana Paginação', 'Bruno Paginação']);
+      // O administrador leva o Bruno para a SSA (fora do alcance do gerente).
+      expectStatus(
+        await admin.put(`/users/${bruno.id}/memberships`, { memberships: [{ roleId: roles.cashier, unitId: SSA }] }),
+        200,
+      );
+      expect(await rest(manager, first.nextCursor)).toEqual(['Gil Gerente Fictício', 'Rita Recepção Fictícia']);
+      // O cursor é opaco, preso a quem o recebeu e à lista: não vale para outra pessoa nem lista.
+      const cursor = first.nextCursor!;
+      expect(cursor).not.toMatch(/Bruno|Paginação/);
+      expect(Buffer.from(cursor, 'base64url').toString('latin1')).not.toContain('Bruno');
+      expectProblem(await admin.get(`/users?cursor=${cursor}`), 400, 'validation_failed');
+      const adminCursor = UserPageSchema.parse((await admin.get('/users?limit=1')).body).nextCursor!;
+      expectStatus(await admin.get(`/users?cursor=${adminCursor}`), 200);
+      expectProblem(await admin.get(`/units?cursor=${adminCursor}`), 400, 'validation_failed');
+      const tampered = `${cursor.slice(0, -2)}${cursor.endsWith('AA') ? 'BB' : 'AA'}`;
+      expectProblem(await manager.get(`/users?cursor=${tampered}`), 400, 'validation_failed');
     });
 
     it('sem admin.users.manage → 403; id inválido → 400; inexistente → 404', async () => {

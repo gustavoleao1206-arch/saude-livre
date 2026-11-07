@@ -23,6 +23,11 @@ Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem
 > - Comportamentos confirmados e mantidos: para o gerente de unidade, `GET /users/:id` e `GET /users/:id/memberships` mostram **todos** os vínculos do usuário visível, inclusive os de rede e os de unidades que ele não gerencia (a tela pode usá-los para explicar `access.cannot_manage_target`; M01 3.6.6); e-mail de outra rede em `POST /users`/`PATCH /users/:id` responde `identity.email_duplicate` (exceção do ADR-0008, revisão no M15).
 > - A suíte confere, a cada execução, que toda operação de sessão completa documenta o `X-Unit-Id` (e nenhuma outra) e que todo `Problem` devolvido durante a varredura consta da operação, no mesmo status.
 
+> **Revisão da M01-final, rodada 1 (07/11/2026) — uma mudança compatível no esquema:**
+> - **`CursorSchema`** aceita até **2048** caracteres (antes 512); só afrouxa o limite. Nas listas por nome (`/users`, `/units`, `/legal-entities`) o cursor passa a guardar a posição `(nome, id)` do último item, **cifrada** (AES-256-GCM, chave derivada do `DATA_ENCRYPTION_KEY`) e presa à lista, à rede e ao usuário que o recebeu: renomear o último item (ou tirá-lo do alcance do gerente) entre as páginas não faz a lista saltar, repetir os demais nem responder 400. O nome não aparece no cursor. Cursor de outra lista, rede ou pessoa → `validation_failed` em `cursor`. O cursor da auditoria não mudou.
+> - **UUIDs** de rota, corpo, query e `X-Unit-Id` são aceitos em qualquer caixa e normalizados para minúsculas pela API antes de qualquer regra (antes, `/users/<PRÓPRIO-ID-EM-MAIÚSCULAS>` contornava a regra da própria conta). Vínculos que só diferem na caixa contam como repetidos (`validation_failed` em `memberships`, "Vínculo repetido"). O filtro `entityId` da auditoria acha o UUID em qualquer caixa.
+> - **`PUT /users/:id/memberships`:** um vínculo que já existe em unidade desativada pode ser mantido (o `GET → editar → PUT` da tela funciona); `access.unit_not_allowed` em `memberships.N.unitId` vale só para vínculo **novo** em unidade inativa.
+
 ### Mapa rota → método → permissão → request → response
 
 Prefixo `/api/v1`. "Rede" = a permissão precisa vir de vínculo de rede (`networkOnly`). "Contenção" = regras 3.6.2–3.6.7 do M01. Query = esquema de query string (sem `.meta({ id })`).

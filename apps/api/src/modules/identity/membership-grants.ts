@@ -18,9 +18,15 @@ export const membershipKey = (m: { roleId: string; unitId: string | null }): str
 
 /**
  * Confere os vínculos pedidos (`POST /users`, `PUT /users/:id/memberships`):
+ * 0. ids na forma canônica (minúsculas) e sem repetição → `validation_failed` em `memberships`
+ *    (o contrato recusa o repetido, mas `ABC…` e `abc…` só se igualam depois de normalizados);
  * 1. papel e unidade existem no tenant e o escopo é coerente (papel de rede sem unidade, papel
  *    de unidade com unidade) → `validation_failed` em `memberships.N.roleId|unitId`;
- * 2. a unidade está ativa → `access.unit_not_allowed` em `memberships.N.unitId`;
+ * 2. a unidade de um vínculo NOVO está ativa → `access.unit_not_allowed` em
+ *    `memberships.N.unitId`. Vínculo que já existe (`options.existing`, chaves de
+ *    `membershipKey`) pode ser mantido em unidade desativada: a desativação preserva os vínculos
+ *    e o `GET → editar → PUT` da tela os devolve (manter não concede acesso novo; quem gerencia
+ *    só unidades nem chega aqui com alvo em unidade inativa, regra 3.6.4);
  * 3. o operador pode conceder o papel naquela unidade (3.6.2) → `access.cannot_grant_permission`
  *    em `memberships.N.roleId`.
  * Os papéis ficam sob lock compartilhado até o fim da transação (não são excluídos no meio).
@@ -28,8 +34,13 @@ export const membershipKey = (m: { roleId: string; unitId: string | null }): str
 export async function resolveMemberships(
   tx: TenantTransactionClient,
   scope: OperatorScope,
-  inputs: readonly MembershipInput[],
+  requested: readonly MembershipInput[],
+  options: { existing?: ReadonlySet<string> } = {},
 ): Promise<ResolvedMembership[]> {
+  const inputs = requested.map((m) => ({ roleId: m.roleId.toLowerCase(), unitId: m.unitId?.toLowerCase() ?? null }));
+  if (new Set(inputs.map(membershipKey)).size !== inputs.length) {
+    throw new ProblemException('validation_failed', { errors: [{ path: 'memberships', message: 'Vínculo repetido' }] });
+  }
   const roleIds = [...new Set(inputs.map((m) => m.roleId))];
   const unitIds = [...new Set(inputs.map((m) => m.unitId).filter((id): id is string => id !== null))];
   await tx.$queryRaw`SELECT id FROM roles WHERE id = ANY(${roleIds}::uuid[]) FOR SHARE`;
@@ -71,7 +82,8 @@ export async function resolveMemberships(
     const role = roles.get(input.roleId)!;
     const unit = input.unitId === null ? null : units.get(input.unitId)!;
     const permissions = role.permissions.map((p) => p.permissionCode);
-    if (unit && unit.status !== 'active') {
+    const kept = options.existing?.has(membershipKey({ roleId: role.id, unitId: unit?.id ?? null })) ?? false;
+    if (unit && unit.status !== 'active' && !kept) {
       throw new AccessDeniedProblem(
         'access.unit_not_allowed',
         { details: { rule: 'unit_inactive', roleId: role.id, unitId: unit.id } },
@@ -102,7 +114,7 @@ export async function resolveMemberships(
       roleId: role.id,
       roleName: role.name,
       roleScope: role.scope as RoleScope,
-      unitId: input.unitId,
+      unitId: unit?.id ?? null,
       unitName: unit?.name ?? null,
       permissions,
     };

@@ -39,8 +39,11 @@ export class LegalEntitiesController {
   @ApiOperation({ operationId: 'listLegalEntities', summary: 'Lista os CNPJs (busca por razão social, nome ou CNPJ)' })
   @ResponseSchema(LegalEntityPageSchema, { description: 'Página de CNPJs, em ordem de razão social' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
-  list(@Query({ schema: LegalEntityListQuerySchema }) query: LegalEntityListQueryParsed): Promise<LegalEntityPage> {
-    return this.legalEntities.list(query);
+  list(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: LegalEntityListQuerySchema }) query: LegalEntityListQueryParsed,
+  ): Promise<LegalEntityPage> {
+    return this.legalEntities.list(auth, query);
   }
 
   @Post()

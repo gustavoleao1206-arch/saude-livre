@@ -1325,7 +1325,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 512,
+              "maxLength": 2048,
               "pattern": "^[A-Za-z0-9_-]+$"
             }
           },
@@ -1976,7 +1976,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 512,
+              "maxLength": 2048,
               "pattern": "^[A-Za-z0-9_-]+$"
             }
           },
@@ -2669,7 +2669,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 512,
+              "maxLength": 2048,
               "pattern": "^[A-Za-z0-9_-]+$"
             }
           },
@@ -4644,7 +4644,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "maxLength": 512,
+              "maxLength": 2048,
               "pattern": "^[A-Za-z0-9_-]+$"
             }
           },

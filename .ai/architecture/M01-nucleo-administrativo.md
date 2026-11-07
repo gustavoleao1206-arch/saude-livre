@@ -182,6 +182,8 @@ Ordem dos guards: `SessionGuard` → `CsrfGuard` (métodos que alteram estado) �
   - teste automatizado: respostas e logs **nunca** incluem hash de senha, segredo TOTP, token, código de recuperação ou senha provisória (fora das duas respostas que a entregam).
 - **Senha provisória e idempotência:** `POST /users` e `POST /users/:id/reset-password` aceitam `Idempotency-Key`, mas a tabela guarda só o status; uma repetição com a mesma chave responde `conflict.idempotency` em vez de reenviar a senha.
 - **Parâmetros de rota** (`:id`) validados com `UuidSchema` (`@Param('id', { schema: UuidSchema })`). Registro de outro tenant ou de unidade sem acesso responde `resource.not_found` (404), não 403.
+- **UUIDs na forma canônica** (revisão da M01-final): o pipe de validação converte para minúsculas todo campo declarado como UUID no esquema (rota, corpo, query), e o `X-Unit-Id` também; as regras comparam e gravam o id vindo do banco. Sem isso, `/users/<PRÓPRIO-ID-EM-MAIÚSCULAS>` contornava as regras 3.6.3 e 2.4.3 (o Postgres acha a linha em qualquer caixa, mas a regra compara texto).
+- **Cursores das listas por nome** (revisão da M01-final): guardam a posição `(nome, id)` cifrada com AES-256-GCM (chave derivada do `DATA_ENCRYPTION_KEY` por HKDF) e presa à lista, ao tenant e ao usuário — o nome (dado pessoal) não vai em claro para a URL, o cursor não é forjável e renomear um item entre as páginas não faz a lista saltar registros.
 - **Filtros de texto** (`q`, `entityId`) rejeitam caracteres de controle no contrato; o backend escapa `%` e `_` do ILIKE.
 
 ### 3.5 Integração com o frontend

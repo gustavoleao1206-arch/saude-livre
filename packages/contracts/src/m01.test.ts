@@ -420,6 +420,9 @@ describe('Queries de lista', () => {
     expect(UnitListQuerySchema.safeParse({ q: 'centro%_' }).success).toBe(true);
     expect(CursorQuerySchema.safeParse({ cursor: '\u0000'.repeat(10) }).success).toBe(false);
     expect(CursorQuerySchema.safeParse({ cursor: 'eyJpZCI6MX0_-' }).success).toBe(true);
+    // Cursor cifrado com a posição (nome, id): até 2048 caracteres.
+    expect(CursorQuerySchema.safeParse({ cursor: 'A'.repeat(2048) }).success).toBe(true);
+    expect(CursorQuerySchema.safeParse({ cursor: 'A'.repeat(2049) }).success).toBe(false);
     expect(AuditEventListQuerySchema.safeParse({ entityId: "x'; --\u0000" }).success).toBe(false);
     expect(AuditEventListQuerySchema.safeParse({ entityType: 'tabela_qualquer' }).success).toBe(false);
     expect(AuditEventListQuerySchema.safeParse({ entityType: 'trusted_device' }).success).toBe(true);

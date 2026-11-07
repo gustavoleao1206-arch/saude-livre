@@ -161,6 +161,28 @@ describe('administração: CNPJs e unidades (sl_test)', () => {
       }
     });
 
+    it('cursor: renomear a razão social do último item da página não pula nem repete os demais', async () => {
+      for (const [i, name] of ['Alfa Saúde', 'Beta Saúde'].entries()) {
+        expectStatus(
+          await admin.post('/legal-entities', { cnpj: cnpjFrom(`5566677700${i}1`), corporateName: name }),
+          201,
+        );
+      }
+      const all = LegalEntityPageSchema.parse((await admin.get('/legal-entities?limit=100')).body).items;
+      const names = all.map((e) => e.corporateName);
+      expect(names.slice(0, 2)).toEqual(['Alfa Saúde', 'Beta Saúde']);
+      const first = LegalEntityPageSchema.parse((await admin.get('/legal-entities?limit=2')).body);
+      expectStatus(await admin.patch(`/legal-entities/${all[1]!.id}`, { corporateName: 'Zz Beta Renomeada' }), 200);
+      const rest: string[] = [];
+      let cursor = first.nextCursor;
+      while (cursor) {
+        const page = LegalEntityPageSchema.parse((await admin.get(`/legal-entities?limit=2&cursor=${cursor}`)).body);
+        rest.push(...page.items.map((e) => e.corporateName));
+        cursor = page.nextCursor;
+      }
+      expect(rest).toEqual([...names.slice(2), 'Zz Beta Renomeada']);
+    });
+
     it('id inexistente → 404; id inválido → 400 no parâmetro', async () => {
       const missing = '019a0000-0000-7000-8000-000000000999';
       expectProblem(await admin.get(`/legal-entities/${missing}`), 404, 'resource.not_found');
@@ -278,9 +300,33 @@ describe('administração: CNPJs e unidades (sl_test)', () => {
       } while (cursor);
       expect(pages.map((p) => p.length)).toEqual([3, 1]);
       expect(pages.flat().map((u) => u.code)).toEqual(['FOR-01', 'MCZ-01', 'REC-01', 'SSA-01']);
-      // Cursor de outra lista (id que não é unidade) → inválido.
-      const leCursor = Buffer.from(JSON.stringify(['id', legalEntityId])).toString('base64url');
+      // Cursor de outra lista → inválido.
+      const leCursor = LegalEntityPageSchema.parse((await admin.get('/legal-entities?limit=1')).body).nextCursor!;
       expectProblem(await admin.get(`/units?cursor=${leCursor}`), 400, 'validation_failed');
+      const forged = Buffer.from(JSON.stringify(['id', legalEntityId])).toString('base64url');
+      expectProblem(await admin.get(`/units?cursor=${forged}`), 400, 'validation_failed');
+    });
+
+    it('cursor: renomear o último item da página não pula nem repete os demais', async () => {
+      const codes = async (cursor: string | null): Promise<string[]> => {
+        const seen: string[] = [];
+        while (cursor) {
+          const page = UnitPageSchema.parse((await admin.get(`/units?limit=2&cursor=${cursor}`)).body);
+          seen.push(...page.items.map((u) => u.code));
+          cursor = page.nextCursor;
+        }
+        return seen;
+      };
+      // Para um nome posterior: as seguintes continuam aparecendo (a renomeada reaparece no fim).
+      let first = UnitPageSchema.parse((await admin.get('/units?limit=2')).body);
+      expect(first.items.map((u) => u.code)).toEqual(['FOR-01', 'MCZ-01']);
+      expectStatus(await admin.patch(`/units/${unitId(net, 'MCZ-01')}`, { name: 'Zz Unidade Renomeada' }), 200);
+      expect(await codes(first.nextCursor)).toEqual(['REC-01', 'SSA-01', 'MCZ-01']);
+      // Para um nome anterior: nada da página já vista se repete.
+      first = UnitPageSchema.parse((await admin.get('/units?limit=2')).body);
+      expect(first.items.map((u) => u.code)).toEqual(['FOR-01', 'REC-01']);
+      expectStatus(await admin.patch(`/units/${unitId(net, 'REC-01')}`, { name: 'Aa Unidade Renomeada' }), 200);
+      expect(await codes(first.nextCursor)).toEqual(['SSA-01', 'MCZ-01']);
     });
   });
 

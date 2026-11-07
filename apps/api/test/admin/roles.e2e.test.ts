@@ -7,6 +7,7 @@ import {
   RoleSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { activeNetworkAdmins } from '../../src/core/access/last-admin.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
@@ -20,6 +21,7 @@ import {
   unitId,
 } from '../support/admin.js';
 import { createOwnerClient } from '../support/db.js';
+import { withNetworkAdminLockHeld } from '../support/locks.js';
 
 const ALL_CODES = PERMISSION_CATALOG.map((p) => p.code);
 
@@ -198,6 +200,43 @@ describe('administração: papéis e permissões (sl_test)', () => {
     });
     await createUser(t, admin, { memberships: [{ roleId: backup.id, unitId: null }] });
     expectStatus(await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }), 200);
+  });
+
+  it('último administrador: dois administradores tirando a gestão de usuários um do papel do outro ao mesmo tempo (2.4.3)', async () => {
+    const reserve = await createRole({
+      name: 'Administração reserva',
+      scope: 'network',
+      permissions: ['admin.users.manage', 'admin.roles.manage'],
+    });
+    const { browser } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: reserve.id, unitId: null }] },
+      { login: true },
+    );
+    const admin2 = browser!;
+    const adminCodes = (await getRole(roles.network_admin)).permissions;
+    // Cada mudança, sozinha, deixa um administrador; as duas juntas, nenhum. Sobreposição
+    // garantida: as duas requisições ficam paradas na trava do tenant até o teste soltá-la.
+    const {
+      result: [a, b],
+      waited,
+    } = await withNetworkAdminLockHeld(
+      owner,
+      net.tenantId,
+      () =>
+        Promise.all([
+          admin.patch(`/roles/${reserve.id}`, { permissions: ['admin.roles.manage'] }),
+          admin2.patch(`/roles/${roles.network_admin}`, {
+            permissions: adminCodes.filter((code) => code !== 'admin.users.manage'),
+          }),
+        ]),
+      { waiters: 2 },
+    );
+    expect(waited).toBe(2);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expectProblem(a.status === 200 ? b : a, 409, 'access.last_admin');
+    expect(await inTenant(owner, net.tenantId, (tx) => activeNetworkAdmins(tx))).toHaveLength(1);
   });
 
   it('quem gerencia papéis só inclui permissões que tem em vínculo de rede (sem autoescalada)', async () => {

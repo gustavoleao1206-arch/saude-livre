@@ -1,9 +1,17 @@
 import { NotFoundException, PayloadTooLargeException } from '@nestjs/common';
-import { LoginRequestSchema, ProblemSchema, UuidSchema } from '@sl/contracts';
+import {
+  AuditEventListQuerySchema,
+  ChangeActiveUnitRequestSchema,
+  CreateUserRequestSchema,
+  LoginRequestSchema,
+  ProblemSchema,
+  UserListQuerySchema,
+  UuidSchema,
+} from '@sl/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ProblemException } from './problem.exception.js';
-import { ContractValidationPipe } from './validation.js';
+import { canonicalUuids, ContractValidationPipe } from './validation.js';
 
 describe('ProblemException', () => {
   it('usa status e mensagem do catálogo e preenche o campo padrão', () => {
@@ -67,5 +75,76 @@ describe('ContractValidationPipe', () => {
       schema: LoginRequestSchema,
     } as never);
     expect(value).toEqual({ email: 'ana@exemplo.test', password: 'x' });
+  });
+
+  describe('UUIDs da entrada saem na forma canônica (minúsculas)', () => {
+    const UPPER = '0199A6A2-7B3C-7D4E-8F90-0123456789AB';
+    const lower = UPPER.toLowerCase();
+
+    it('parâmetro de rota', async () => {
+      expect(await pipe.transform(UPPER, { type: 'param', data: 'id', schema: UuidSchema } as never)).toBe(lower);
+    });
+
+    it('corpo (listas, campos anuláveis) e query (opcionais), sem tocar em texto que não é UUID', async () => {
+      const body = await pipe.transform(
+        {
+          name: UPPER,
+          email: 'pessoa@rede-demo.test',
+          memberships: [
+            { roleId: UPPER, unitId: UPPER },
+            { roleId: UPPER, unitId: null },
+          ],
+        },
+        { type: 'body', schema: CreateUserRequestSchema } as never,
+      );
+      expect(body).toEqual({
+        // `name` é texto livre: continua como foi digitado, mesmo parecendo um UUID.
+        name: UPPER,
+        email: 'pessoa@rede-demo.test',
+        memberships: [
+          { roleId: lower, unitId: lower },
+          { roleId: lower, unitId: null },
+        ],
+      });
+      const query = await pipe.transform({ unitId: UPPER, roleId: UPPER, q: UPPER }, {
+        type: 'query',
+        schema: UserListQuerySchema,
+      } as never);
+      expect(query).toEqual({ unitId: lower, roleId: lower, q: UPPER, limit: 25 });
+      const audit = await pipe.transform({ actorUserId: UPPER, unitId: UPPER }, {
+        type: 'query',
+        schema: AuditEventListQuerySchema,
+      } as never);
+      expect(audit).toMatchObject({ actorUserId: lower, unitId: lower });
+      expect(
+        await pipe.transform({ unitId: UPPER }, { type: 'body', schema: ChangeActiveUnitRequestSchema } as never),
+      ).toEqual({ unitId: lower });
+    });
+
+    it('sem esquema (decorators próprios), o valor passa intacto', async () => {
+      const value = { id: UPPER };
+      expect(await pipe.transform(value, { type: 'custom' } as never)).toBe(value);
+    });
+  });
+});
+
+describe('canonicalUuids', () => {
+  it('percorre opcionais, padrões, pipes e arrays; transforms arbitrários ficam como estão', () => {
+    const UPPER = 'ABCDEF01-2345-4678-89AB-CDEF01234567';
+    const schema = z.object({
+      a: UuidSchema.optional(),
+      b: z.array(UuidSchema.nullable()).default([]),
+      c: z.preprocess((v) => v, UuidSchema),
+      d: UuidSchema.transform((v) => `x-${v}`),
+      e: z.string(),
+    });
+    const out = canonicalUuids(schema, { a: UPPER, b: [UPPER, null], c: UPPER, d: `x-${UPPER}`, e: UPPER });
+    expect(out).toEqual({
+      a: UPPER.toLowerCase(),
+      b: [UPPER.toLowerCase(), null],
+      c: UPPER.toLowerCase(),
+      d: `x-${UPPER}`,
+      e: UPPER,
+    });
   });
 });

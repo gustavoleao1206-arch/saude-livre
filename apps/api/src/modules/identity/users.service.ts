@@ -31,7 +31,7 @@ import { isUniqueViolation } from '../../core/db/db-errors.js';
 import { ilike } from '../../core/db/search.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
-import { decodeIdCursor, encodeCursor, invalidCursor, pageFrom } from '../../core/pagination/cursor.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { membershipKey, resolveMemberships } from './membership-grants.js';
@@ -64,10 +64,15 @@ export class UsersService {
     private readonly clock: ClockService,
     private readonly audit: AuditService,
     private readonly revocation: AccessRevocationService,
+    private readonly cursors: CursorCodec,
   ) {}
 
   async list(auth: RequestAuth, query: UserListQueryParsed): Promise<UserPage> {
     const scope = operatorScope(auth);
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    // Posição (nome, id) guardada no cursor cifrado: não relê o registro (que pode ter sido
+    // renomeado ou saído do alcance do gerente entre as páginas).
+    const after = query.cursor ? this.cursors.decodeName('users', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
       const filters: Prisma.UserWhereInput[] = [];
       const visible = visibleUsersWhere(scope);
@@ -77,22 +82,16 @@ export class UsersService {
       if (query.unitId) filters.push({ memberships: { some: { OR: [{ unitId: query.unitId }, { unitId: null }] } } });
       if (query.roleId) filters.push({ memberships: { some: { roleId: query.roleId } } });
       if (query.q) filters.push({ OR: [{ name: ilike(query.q) }, { email: ilike(query.q) }] });
-      if (query.cursor) {
-        // Só um usuário visível serve de posição (o cursor não confirma a existência de outros).
-        const after = await tx.user.findFirst({
-          where: { id: decodeIdCursor(query.cursor), ...visible },
-          select: { id: true, name: true },
-        });
-        if (!after) throw invalidCursor();
-        filters.push({ OR: [{ name: { gt: after.name } }, { name: after.name, id: { gt: after.id } }] });
-      }
+      if (after) filters.push({ OR: [{ name: { gt: after.name } }, { name: after.name, id: { gt: after.id } }] });
       const rows = await tx.user.findMany({
         where: { AND: filters },
         select: USER_SELECT,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take: query.limit + 1,
       });
-      const page = pageFrom(rows, query.limit, (last) => encodeCursor('id', [last.id]));
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('users', owner, { name: last.name, id: last.id }),
+      );
       return { items: await this.views(tx, page.items), nextCursor: page.nextCursor };
     });
   }
@@ -184,7 +183,7 @@ export class UsersService {
       if (!nameChanged && !emailChanged) return this.view(tx, target);
       try {
         await tx.user.update({
-          where: { id },
+          where: { id: target.id },
           data: { ...(nameChanged ? { name: input.name } : {}), ...(emailChanged ? { email: input.email } : {}) },
         });
       } catch (error) {
@@ -198,7 +197,7 @@ export class UsersService {
             ...actorOf(auth, client),
             action: 'user.updated',
             entityType: 'user',
-            entityId: id,
+            entityId: target.id,
             entityLabel: label,
             changes: { before: { name: target.name }, after: { name: input.name } },
           },
@@ -206,20 +205,20 @@ export class UsersService {
         );
       }
       if (emailChanged) {
-        const revoked = await this.revocation.revoke(tx, id, 'email_changed');
+        const revoked = await this.revocation.revoke(tx, target.id, 'email_changed');
         await this.audit.record(
           {
             ...actorOf(auth, client),
             action: 'user.email_changed',
             entityType: 'user',
-            entityId: id,
+            entityId: target.id,
             entityLabel: label,
             changes: { before: { email: target.email }, after: { email: input.email }, ...revoked },
           },
           tx,
         );
       }
-      return this.view(tx, await this.load(tx, id));
+      return this.view(tx, await this.load(tx, target.id));
     });
   }
 
@@ -236,7 +235,7 @@ export class UsersService {
     await this.db.run(async (tx) => {
       const target = await this.lockManageable(tx, scope, id);
       await tx.user.update({
-        where: { id },
+        where: { id: target.id },
         data: {
           passwordHash,
           mustChangePassword: true,
@@ -247,13 +246,13 @@ export class UsersService {
           lastFailedAt: null,
         },
       });
-      const revoked = await this.revocation.revoke(tx, id, 'password_reset_by_admin');
+      const revoked = await this.revocation.revoke(tx, target.id, 'password_reset_by_admin');
       await this.audit.record(
         {
           ...actorOf(auth, client),
           action: 'user.password_reset_by_admin',
           entityType: 'user',
-          entityId: id,
+          entityId: target.id,
           entityLabel: target.name,
           changes: { expiresAt: expiresAt.toISOString(), ...revoked },
         },
@@ -274,23 +273,23 @@ export class UsersService {
       const target = await this.lockManageable(tx, scope, id);
       await lockNetworkAdmins(tx, auth.session.tenantId);
       const admins = await activeNetworkAdmins(tx);
-      if (admins.length === 1 && admins[0] === id) throw this.lastAdmin(target);
-      const hadMfa = (await mfaEnrolledIds(tx, [id])).has(id);
-      await tx.mfaRecoveryCode.deleteMany({ where: { userId: id } });
-      await tx.mfaTotp.deleteMany({ where: { userId: id } });
-      const revoked = await this.revocation.revoke(tx, id, 'mfa_reset');
+      if (admins.length === 1 && admins[0] === target.id) throw this.lastAdmin(target);
+      const hadMfa = (await mfaEnrolledIds(tx, [target.id])).has(target.id);
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId: target.id } });
+      await tx.mfaTotp.deleteMany({ where: { userId: target.id } });
+      const revoked = await this.revocation.revoke(tx, target.id, 'mfa_reset');
       await this.audit.record(
         {
           ...actorOf(auth, client),
           action: 'user.mfa_reset',
           entityType: 'user',
-          entityId: id,
+          entityId: target.id,
           entityLabel: target.name,
           changes: { hadMfa, ...revoked },
         },
         tx,
       );
-      return this.view(tx, await this.load(tx, id));
+      return this.view(tx, await this.load(tx, target.id));
     });
   }
 
@@ -301,33 +300,35 @@ export class UsersService {
       const target = await this.lockManageable(tx, scope, id);
       if (target.status === status) return this.view(tx, target);
       if (status === 'active') {
-        await tx.user.update({ where: { id }, data: { status } });
+        await tx.user.update({ where: { id: target.id }, data: { status } });
         await this.audit.record(
           {
             ...actorOf(auth, client),
             action: 'user.reactivated',
             entityType: 'user',
-            entityId: id,
+            entityId: target.id,
             entityLabel: target.name,
           },
           tx,
         );
-        return this.view(tx, await this.load(tx, id));
+        return this.view(tx, await this.load(tx, target.id));
       }
-      await this.keepingNetworkAdmin(tx, auth, target, () => tx.user.update({ where: { id }, data: { status } }));
-      const revoked = await this.revocation.revoke(tx, id, 'user_disabled');
+      await this.keepingNetworkAdmin(tx, auth, target, () =>
+        tx.user.update({ where: { id: target.id }, data: { status } }),
+      );
+      const revoked = await this.revocation.revoke(tx, target.id, 'user_disabled');
       await this.audit.record(
         {
           ...actorOf(auth, client),
           action: 'user.deactivated',
           entityType: 'user',
-          entityId: id,
+          entityId: target.id,
           entityLabel: target.name,
           changes: revoked,
         },
         tx,
       );
-      return this.view(tx, await this.load(tx, id));
+      return this.view(tx, await this.load(tx, target.id));
     });
   }
 
@@ -341,11 +342,13 @@ export class UsersService {
     const scope = operatorScope(auth);
     const row = await this.db.run(async (tx) => {
       const target = await this.lockManageable(tx, scope, id, { ownMemberships: true });
-      const wanted = await resolveMemberships(tx, scope, inputs);
-      const wantedKeys = new Set(wanted.map(membershipKey));
       const currentKeys = new Set(
         target.memberships.map((m) => membershipKey({ roleId: m.role.id, unitId: m.unitId })),
       );
+      // Vínculo que já existe (inclusive em unidade desativada) pode ser mantido; só os novos
+      // passam pela recusa de unidade inativa.
+      const wanted = await resolveMemberships(tx, scope, inputs, { existing: currentKeys });
+      const wantedKeys = new Set(wanted.map(membershipKey));
       const removed = target.memberships.filter(
         (m) => !wantedKeys.has(membershipKey({ roleId: m.role.id, unitId: m.unitId })),
       );
@@ -358,7 +361,7 @@ export class UsersService {
           await tx.membership.createMany({
             data: added.map((m) => ({
               tenantId: auth.session.tenantId,
-              userId: id,
+              userId: target.id,
               roleId: m.roleId,
               unitId: m.unitId,
             })),
@@ -370,7 +373,7 @@ export class UsersService {
           ...actorOf(auth, client),
           action: 'user.memberships_replaced',
           entityType: 'membership',
-          entityId: id,
+          entityId: target.id,
           entityLabel: target.name,
           changes: {
             added: added.map((m) => ({
@@ -389,7 +392,7 @@ export class UsersService {
         },
         tx,
       );
-      return this.load(tx, id);
+      return this.load(tx, target.id);
     });
     return { items: toMemberships(row.memberships) };
   }
@@ -424,6 +427,10 @@ export class UsersService {
    * Trava a linha do alvo e aplica as regras de escrita: visível (404), não é a própria conta
    * (`access.cannot_edit_own_memberships` nos vínculos, `access.cannot_manage_target` no resto)
    * e contido no alcance do operador (`access.cannot_manage_target`).
+   *
+   * As regras e quem chama usam SEMPRE `target.id`, o id canônico vindo do banco: o Postgres acha
+   * a linha com o UUID em qualquer caixa, mas a regra da própria conta compara texto
+   * (`/users/<PRÓPRIO-ID-EM-MAIÚSCULAS>` não pode passar por outra pessoa).
    */
   private async lockManageable(
     tx: TenantTransactionClient,
@@ -436,11 +443,11 @@ export class UsersService {
     // administradores agindo um sobre o outro ao mesmo tempo entrariam em deadlock.
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
     const target = await this.findVisible(tx, scope, id);
-    const entity = { type: 'user' as const, id, label: target.name };
-    if (options.ownMemberships && id === scope.userId) {
+    const entity = { type: 'user' as const, id: target.id, label: target.name };
+    if (options.ownMemberships && target.id === scope.userId) {
       throw new AccessDeniedProblem('access.cannot_edit_own_memberships', { details: { rule: 'self' }, entity });
     }
-    const refusal = manageRefusal(scope, id, grantsOf(target.memberships));
+    const refusal = manageRefusal(scope, target.id, grantsOf(target.memberships));
     if (refusal) throw new AccessDeniedProblem('access.cannot_manage_target', { details: { rule: refusal }, entity });
     return target;
   }

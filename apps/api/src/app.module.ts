@@ -14,6 +14,7 @@ import type { Env } from './core/config/env.js';
 import { ProblemFilter } from './core/errors/problem.filter.js';
 import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
 import { buildLoggerParams } from './core/logging/logger.js';
+import { PaginationModule } from './core/pagination/pagination.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { ResponseSerializerInterceptor } from './core/serialization/response-serializer.interceptor.js';
 import { TenancyModule } from './core/tenancy/tenancy.module.js';
@@ -44,6 +45,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     TenancyModule,
     AuthCoreModule,
     IdempotencyModule,
+    PaginationModule,
     HealthModule,
     AuthModule,
     MeModule,

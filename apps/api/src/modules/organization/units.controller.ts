@@ -35,8 +35,11 @@ export class UnitsController {
   @ApiOperation({ operationId: 'listUnits', summary: 'Lista as unidades (busca por nome, código ou cidade)' })
   @ResponseSchema(UnitPageSchema, { description: 'Página de unidades, em ordem de nome' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
-  list(@Query({ schema: UnitListQuerySchema }) query: UnitListQueryParsed): Promise<UnitPage> {
-    return this.units.list(query);
+  list(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: UnitListQuerySchema }) query: UnitListQueryParsed,
+  ): Promise<UnitPage> {
+    return this.units.list(auth, query);
   }
 
   @Post()
