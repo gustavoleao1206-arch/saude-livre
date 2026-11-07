@@ -40,6 +40,20 @@ pnpm db:restore <arquivo.dump>
 
 Documento OpenAPI (somente fora de produção): <http://localhost:3333/api/openapi.json>.
 
+## Testes E2E (Playwright)
+
+O web sempre roda o caminho real de integração: `proxy.ts` (área logada sem cookie de sessão → `/login`), layout do grupo `(app)` com `GET /api/v1/me` no servidor e cliente do navegador com CSRF. Muda só a API do outro lado:
+
+| Modo | Comando | API | Specs |
+|---|---|---|---|
+| Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos `fluxo-real` |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` | só `e2e/fluxo-real.spec.ts` |
+
+- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada e roda o Playwright com `E2E_FULLSTACK=1`. Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
+- Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
+- Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. O destino do `/api/*` (rewrites do Next) é gravado no **build**: cada modo compila com a sua API (a CI roda os dois passes).
+- Perfis de demonstração nos E2E com mocks: a API fictícia aceita o cookie de sessão `perfil-<admin|gerente|auditor|recepcao|aplicador>` (helper `useProfile` em `e2e/support/env.ts`). O parâmetro `?profile=` da URL não vale mais.
+
 ## Primeiro acesso
 
 Não há cadastro público. Com o banco migrado e vazio, um comando local cria a rede (tenant), o primeiro CNPJ, a primeira unidade, os 7 papéis do sistema e o **administrador da rede**:

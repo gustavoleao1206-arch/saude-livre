@@ -1,0 +1,327 @@
+// API FICTÍCIA para os E2E com mocks (somente testes). Fala HTTP como a API real (mesmas rotas,
+// cookies HttpOnly, CSRF, Problem do catálogo), para o web rodar o caminho REAL de integração
+// (proxy → layout com GET /me no servidor → cliente do navegador) sem banco nem API.
+// O fluxo completo contra a API de verdade está em e2e/fluxo-real.spec.ts (E2E_FULLSTACK=1).
+//
+// Sessões:
+// - login com as contas fictícias abaixo (mesmas do mock da T-0002: TOTP `123456`);
+// - cookie `perfil-<perfil>[-<sufixo>]` = sessão completa já aberta no perfil de demonstração
+//   (admin, gerente, auditor, recepcao, aplicador) — é como os testes escolhem o perfil.
+// Estado só em memória, por sessão (testes em paralelo não interferem entre si).
+import { randomBytes, randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  CSRF_HEADER,
+  CSRF_HEADER_VALUE,
+  problemCodeInfo,
+  SessionContextSchema,
+  type AuthStatus,
+  type ProblemCode,
+  type SessionContext,
+} from "@sl/contracts";
+import { apiCookieNames } from "../../src/lib/api/cookies";
+import { getMockSession, type MockProfile } from "../../src/mocks/session";
+import { PROFILE_TOKEN_PREFIX } from "./env";
+
+const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador"];
+const TOTP = "123456";
+const HOUR = 3_600_000;
+
+interface Account {
+  email: string;
+  password: string;
+  profile: MockProfile;
+  enrolled: boolean;
+  required: boolean;
+  temporary: boolean;
+  disabled: boolean;
+}
+
+const ACCOUNTS: readonly Account[] = [
+  { email: "mfa@example.test", password: "AcessoDemo123!", profile: "admin", enrolled: true, required: true },
+  { email: "novo@example.test", password: "Provisoria123!", profile: "admin", required: true, temporary: true },
+  { email: "opcional@example.test", password: "AcessoDemo123!", profile: "recepcao" },
+  { email: "desativado@example.test", password: "AcessoDemo123!", profile: "recepcao", disabled: true },
+].map((a) => ({ enrolled: false, required: false, temporary: false, disabled: false, ...a }) as Account);
+
+interface FakeSession {
+  id: string;
+  createdAt: string;
+  account: Account | null;
+  profile: MockProfile;
+  step: AuthStatus;
+  activeUnitId: string | null;
+  enrolling: boolean;
+  trusted: boolean;
+}
+
+class Fail extends Error {
+  constructor(
+    readonly code: ProblemCode,
+    readonly clearSession = false,
+  ) {
+    super(code);
+  }
+}
+
+const STEP_PROBLEM: Record<Exclude<AuthStatus, "authenticated">, ProblemCode> = {
+  mfa_required: "auth.mfa_required",
+  password_change_required: "auth.password_change_required",
+  mfa_enrollment_required: "auth.mfa_enrollment_required",
+};
+const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export interface FakeApiOptions {
+  port: number;
+  /** Origem do web (verificação de Origin, como a API real). */
+  appOrigin: string;
+  /** Web em build de produção: cookies `__Host-` com `Secure`, como a API real. */
+  production: boolean;
+}
+
+export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): Promise<Server> {
+  const names = apiCookieNames(production);
+  const sessions = new Map<string, FakeSession>();
+  const iso = (time = Date.now()) => new Date(time).toISOString();
+  const cookieAttributes = `Path=/; HttpOnly; SameSite=Lax${production ? "; Secure" : ""}`;
+
+  function nextStep(account: Account, verified: boolean): AuthStatus {
+    if (account.enrolled && !verified) return "mfa_required";
+    if (account.temporary) return "password_change_required";
+    if (account.required && !account.enrolled) return "mfa_enrollment_required";
+    return "authenticated";
+  }
+
+  function newSession(token: string, profile: MockProfile, account: Account | null): FakeSession {
+    const session: FakeSession = {
+      id: randomUUID(),
+      createdAt: iso(),
+      account,
+      profile,
+      step: account ? nextStep(account, false) : "authenticated",
+      activeUnitId: null,
+      enrolling: false,
+      trusted: false,
+    };
+    sessions.set(token, session);
+    return session;
+  }
+
+  function current(req: IncomingMessage): { token: string; session: FakeSession } | null {
+    const token = readCookie(req, names.session);
+    if (!token) return null;
+    let session = sessions.get(token);
+    if (!session && token.startsWith(PROFILE_TOKEN_PREFIX)) {
+      const profile = token.slice(PROFILE_TOKEN_PREFIX.length).split("-")[0] as MockProfile;
+      if (PROFILES.includes(profile)) session = newSession(token, profile, null);
+    }
+    return session ? { token, session } : null;
+  }
+
+  function requireStep(req: IncomingMessage, ...allowed: AuthStatus[]): { token: string; session: FakeSession } {
+    const found = current(req);
+    if (!found) throw new Fail("auth.unauthenticated", true);
+    const { step } = found.session;
+    if (!allowed.includes(step)) throw new Fail(step === "authenticated" ? "access.forbidden" : STEP_PROBLEM[step]);
+    return found;
+  }
+
+  function context(session: FakeSession): SessionContext {
+    const base = getMockSession(session.profile);
+    const account = session.account;
+    return SessionContextSchema.parse({
+      ...base,
+      activeUnitId: session.activeUnitId ?? base.activeUnitId,
+      user: account
+        ? {
+            ...base.user,
+            email: account.email,
+            mfaEnrolled: account.enrolled,
+            mfaRequired: account.required,
+            mustChangePassword: false,
+          }
+        : base.user,
+    });
+  }
+
+  function advance(session: FakeSession, verified: boolean) {
+    session.step = nextStep(session.account!, verified);
+    return { status: session.step };
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse, method: string, path: string, body: unknown) {
+    const input = (body ?? {}) as Record<string, unknown>;
+    const json = (value: unknown, status = 200) => send(res, status, value);
+    const noContent = () => send(res, 204);
+
+    if (method === "GET" && path === "/api/v1/health")
+      return json({ status: "ok", service: "sl-api", version: "e2e-fake", time: iso(), checks: { database: "up" } });
+
+    if (method === "POST" && path === "/api/v1/auth/login") {
+      const email = String(input.email ?? "")
+        .trim()
+        .toLowerCase();
+      const fixture = ACCOUNTS.find((a) => a.email === email);
+      if (!fixture || fixture.password !== input.password) throw new Fail("auth.invalid_credentials");
+      if (fixture.disabled) throw new Fail("auth.account_disabled");
+      const token = randomBytes(24).toString("base64url");
+      const session = newSession(token, fixture.profile, { ...fixture });
+      res.setHeader("set-cookie", `${names.session}=${token}; ${cookieAttributes}`);
+      return json({ status: session.step });
+    }
+    if (method === "POST" && path === "/api/v1/auth/logout") {
+      const found = current(req);
+      if (found) sessions.delete(found.token);
+      res.setHeader("set-cookie", `${names.session}=; ${cookieAttributes}; Max-Age=0`);
+      return noContent();
+    }
+    if (method === "POST" && path === "/api/v1/auth/mfa/verify") {
+      const { session } = requireStep(req, "mfa_required");
+      const ok = input.code === TOTP || input.recoveryCode === "ABCDE-12345";
+      if (!ok) throw new Fail("auth.mfa_invalid");
+      session.trusted = input.rememberDevice !== false;
+      return json(advance(session, true));
+    }
+    if (method === "POST" && path === "/api/v1/auth/password/change-required") {
+      const { session } = requireStep(req, "password_change_required");
+      const password = String(input.newPassword ?? "");
+      if (password.toLowerCase() === "senha12345678") throw new Fail("auth.password_too_common");
+      if (password === session.account!.password) throw new Fail("auth.password_reused");
+      Object.assign(session.account!, { password, temporary: false });
+      return json(advance(session, true));
+    }
+    if (method === "POST" && path === "/api/v1/auth/mfa/enroll") {
+      const { session } = requireStep(req, "mfa_enrollment_required", "authenticated");
+      if (session.account?.enrolled ?? true) throw new Fail("auth.mfa_already_enrolled");
+      session.enrolling = true;
+      return json({
+        secret: "JBSWY3DPEHPK3PXP",
+        otpauthUri: "otpauth://totp/SaudeLivre:demo?secret=JBSWY3DPEHPK3PXP&issuer=SaudeLivre",
+      });
+    }
+    if (method === "POST" && path === "/api/v1/auth/mfa/enroll/confirm") {
+      const { session } = requireStep(req, "mfa_enrollment_required", "authenticated");
+      if (session.account?.enrolled ?? true) throw new Fail("auth.mfa_already_enrolled");
+      if (!session.enrolling || input.code !== TOTP) throw new Fail("auth.mfa_invalid");
+      session.account!.enrolled = true;
+      session.trusted = input.rememberDevice !== false;
+      const recoveryCodes = Array.from({ length: 10 }, (_, i) => `DEMO${i}-12345`);
+      return json({ ...advance(session, true), recoveryCodes });
+    }
+
+    if (method === "GET" && path === "/api/v1/me") return json(context(requireStep(req, "authenticated").session));
+    if (method === "PUT" && path === "/api/v1/me/active-unit") {
+      const { session } = requireStep(req, "authenticated");
+      const unitId = String(input.unitId ?? "");
+      if (!context(session).units.some((u) => u.id === unitId)) throw new Fail("access.unit_not_allowed");
+      session.activeUnitId = unitId;
+      return json(context(session));
+    }
+    if (method === "PUT" && path === "/api/v1/me/password") {
+      const { session } = requireStep(req, "authenticated");
+      const currentPassword = session.account?.password ?? "AcessoDemo123!";
+      if (input.currentPassword !== currentPassword) throw new Fail("auth.current_password_invalid");
+      if (session.account) session.account.password = String(input.newPassword ?? "");
+      return noContent();
+    }
+    if (method === "GET" && path === "/api/v1/me/sessions") {
+      const { session } = requireStep(req, "authenticated");
+      const item = { createdAt: session.createdAt, lastSeenAt: iso(), expiresAt: iso(Date.now() + 12 * HOUR) };
+      return json({
+        items: [
+          { ...item, id: session.id, current: true, ipHint: "192.0.x.x", userAgent: "Chrome · computador atual" },
+          {
+            ...item,
+            id: "50000000-0000-4000-8000-000000000002",
+            current: false,
+            ipHint: "198.51.x.x",
+            userAgent: "Firefox · computador de demonstração",
+          },
+        ],
+      });
+    }
+    if (method === "GET" && path === "/api/v1/me/trusted-devices") {
+      const { session } = requireStep(req, "authenticated");
+      const device = {
+        id: session.id,
+        current: true,
+        createdAt: session.createdAt,
+        lastUsedAt: iso(),
+        expiresAt: iso(Date.now() + 4 * HOUR),
+        userAgent: "Chrome · computador atual",
+      };
+      return json({ items: session.trusted ? [device] : [] });
+    }
+    const revoke = /^\/api\/v1\/me\/(sessions|trusted-devices)(?:\/([0-9a-f-]{36}))?$/.exec(path);
+    if (method === "DELETE" && revoke) {
+      const { token, session } = requireStep(req, "authenticated");
+      if (revoke[1] === "sessions" && revoke[2] === session.id) {
+        sessions.delete(token);
+        res.setHeader("set-cookie", `${names.session}=; ${cookieAttributes}; Max-Age=0`);
+      }
+      if (revoke[1] === "trusted-devices" && (!revoke[2] || revoke[2] === session.id)) session.trusted = false;
+      return noContent();
+    }
+    throw new Fail("resource.not_found");
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const method = (req.method ?? "GET").toUpperCase();
+    const path = new URL(req.url ?? "/", "http://fake-api").pathname;
+    try {
+      if (UNSAFE.has(method)) {
+        // Mesma regra da API real (CsrfGuard): cabeçalho obrigatório e Origin do app.
+        const origin = req.headers.origin;
+        if (req.headers[CSRF_HEADER] !== CSRF_HEADER_VALUE || (origin !== undefined && origin !== appOrigin))
+          throw new Fail("auth.csrf_failed");
+      }
+      const body = UNSAFE.has(method) ? await readJson(req) : undefined;
+      await route(req, res, method, path, body);
+    } catch (error) {
+      const code = error instanceof Fail ? error.code : "internal_error";
+      if (error instanceof Fail && error.clearSession)
+        res.setHeader("set-cookie", `${names.session}=; ${cookieAttributes}; Max-Age=0`);
+      const info = problemCodeInfo(code);
+      send(
+        res,
+        info.status,
+        { type: "about:blank", title: info.message, status: info.status, code },
+        "application/problem+json",
+      );
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const server = createServer((req, res) => void handle(req, res));
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => resolve(server));
+  });
+}
+
+function readCookie(req: IncomingMessage, name: string): string | null {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=") || null;
+  }
+  return null;
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  const text = Buffer.concat(chunks).toString("utf8");
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Fail("validation_failed");
+  }
+}
+
+function send(res: ServerResponse, status: number, body?: unknown, contentType = "application/json") {
+  res.statusCode = status;
+  res.setHeader("cache-control", "no-store");
+  if (body === undefined) return void res.end();
+  res.setHeader("content-type", contentType);
+  res.end(JSON.stringify(body));
+}

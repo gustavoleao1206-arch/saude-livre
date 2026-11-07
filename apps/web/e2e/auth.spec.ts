@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+// Login de verdade (pela API fictícia): começa sem a sessão padrão dos outros specs.
+test.use({ storageState: { cookies: [], origins: [] } });
 async function audit(page: Page) {
   // Espera transições/animações terminarem: o axe não deve amostrar cores intermediárias
   // (ex.: botão voltando do estado "enviando"), o que tornava o teste instável sob carga.
@@ -44,9 +46,9 @@ for (const width of [375, 768, 1440])
         await page.getByRole("checkbox", { name: "Guardei os códigos em local seguro" }).check();
         await page.getByRole("button", { name: "Continuar" }).click();
         await expect(page).toHaveURL(/\/dashboard$/);
-        // Navegação cliente preserva o mock em memória; acesso direto ao perfil usa a sessão demo do shell.
+        // Acesso direto: o layout busca GET /me no servidor com o cookie emitido no login.
         await page.goto("/meu-perfil");
-        await expect(page.getByText("marina@example.test", { exact: true })).toBeVisible();
+        await expect(page.getByText("novo@example.test", { exact: true })).toBeVisible();
         await audit(page);
       });
       test("login com MFA, autoenvio, erro e dispositivo compartilhado", async ({ page }) => {

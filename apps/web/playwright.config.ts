@@ -1,8 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
+import { API_URL, FULLSTACK, PRODUCTION_BUILD, WEB_ORIGIN, WEB_PORT, profileCookie } from "./e2e/support/env";
 
 // WEB_PORT permite rodar os testes de uma worktree (ex.: Codex em 3200) sem colidir com o dev principal.
-const PORT = Number(process.env.WEB_PORT ?? 3100);
-const isCI = Boolean(process.env.CI);
+// Modos (e2e/support/env.ts): com mocks (padrão, API fictícia) ou E2E_FULLSTACK=1 (API real).
+const isCI = PRODUCTION_BUILD;
+const FULLSTACK_SPEC = /fluxo-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -11,18 +13,32 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   reporter: isCI ? [["github"], ["html", { open: "never" }]] : [["list"]],
+  // A API fictícia só existe no modo com mocks.
+  globalSetup: FULLSTACK ? undefined : "./e2e/support/global-setup.ts",
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: WEB_ORIGIN,
     locale: "pt-BR",
     timezoneId: "America/Recife",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: FULLSTACK
+    ? [{ name: "fullstack", testMatch: FULLSTACK_SPEC, use: { ...devices["Desktop Chrome"] } }]
+    : [
+        {
+          name: "chromium",
+          testIgnore: FULLSTACK_SPEC,
+          // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
+          use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
+        },
+      ],
   webServer: {
     // No CI testa o build de produção (CSP real); localmente reaproveita o `pnpm dev`.
-    command: isCI ? `pnpm build && pnpm exec next start --port ${PORT}` : `pnpm exec next dev --port ${PORT}`,
-    url: `http://localhost:${PORT}`,
+    // O build grava o destino do /api/* (rewrites): cada modo compila com a sua API.
+    command: isCI ? `pnpm build && pnpm exec next start --port ${WEB_PORT}` : `pnpm exec next dev --port ${WEB_PORT}`,
+    env: { API_INTERNAL_URL: API_URL },
+    // /login não depende da API nem de sessão.
+    url: `${WEB_ORIGIN}/login`,
     reuseExistingServer: !isCI,
     timeout: 180_000,
   },
