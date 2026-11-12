@@ -20,6 +20,9 @@ const READS_BY_UNIT = [
   'suppliers.read',
 ];
 
+/** M02 (decisão 5): Recepção e Gerente cadastram e mostram o CPF completo; o Auditor só lê. */
+const PATIENT_WRITES = ['patients.identifiers.reveal', 'patients.write'];
+
 describe('papéis do sistema (M01, seção 2.3)', () => {
   it('são 7, com chaves e nomes únicos', () => {
     expect(SYSTEM_ROLES).toHaveLength(7);
@@ -29,9 +32,13 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
 
   it('permissões padrão com o catálogo atual', () => {
     expect(byKey.network_admin).toEqual(sorted(PERMISSION_CATALOG.map((p) => p.code)));
-    expect(byKey.unit_manager).toEqual(sorted(['dashboard.view', 'admin.users.manage', ...READS_BY_UNIT]));
+    expect(byKey.unit_manager).toEqual(
+      sorted(['dashboard.view', 'admin.users.manage', ...READS_BY_UNIT, ...PATIENT_WRITES]),
+    );
     expect(byKey.finance).toEqual(['dashboard.view', 'finance.read', 'reports.read']);
-    expect(byKey.reception).toEqual(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read']);
+    expect(byKey.reception).toEqual(
+      sorted(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read', ...PATIENT_WRITES]),
+    );
     expect(byKey.cashier).toEqual(['dashboard.view', 'sales.read']);
     expect(byKey.vaccinator).toEqual(['applications.read', 'appointments.read', 'dashboard.view', 'stock.read']);
     expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', ...READS_BY_UNIT]));
@@ -60,6 +67,11 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     }
   });
 
+  it('Gerente contém a Recepção (contenção do M01, 3.6): continua criando e gerindo recepcionistas', () => {
+    const manager = new Set(byKey.unit_manager);
+    expect(byKey.reception?.filter((code) => !manager.has(code))).toEqual([]);
+  });
+
   it('MFA obrigatório para administrador, gerente, financeiro e auditor; opcional para os demais', () => {
     const mfa = SYSTEM_ROLES.filter((r) => requiresMfa(systemRolePermissions(r))).map((r) => r.key);
     expect(mfa.sort()).toEqual(['auditor', 'finance', 'network_admin', 'unit_manager']);
@@ -69,11 +81,11 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     const catalog = [
       ...PERMISSION_CATALOG,
       { code: 'sales.refund', module: 'sales', sensitive: true, networkOnly: false },
-      { code: 'patients.write', module: 'patients', sensitive: false, networkOnly: false },
+      { code: 'patients.merge', module: 'patients', sensitive: false, networkOnly: false },
     ];
     const reception = SYSTEM_ROLES.find((r) => r.key === 'reception')!;
     const cashier = SYSTEM_ROLES.find((r) => r.key === 'cashier')!;
-    expect(systemRolePermissions(reception, catalog)).toContain('patients.write');
+    expect(systemRolePermissions(reception, catalog)).toContain('patients.merge');
     expect(systemRolePermissions(reception, catalog)).not.toContain('sales.refund');
     expect(systemRolePermissions(cashier, catalog)).not.toContain('sales.refund');
   });

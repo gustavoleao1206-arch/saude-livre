@@ -8,7 +8,7 @@ _Atualizado em 12/11/2026 pelo Claude._
 |---|---|---|
 | Início autorizado | ✅ Proprietário (12/11/2026) | — |
 | Fases A–C (análise, arquitetura, contratos 0.3.0) | ✅ Aprovadas pelo proprietário (12/11/2026), com dois ajustes: CPF obrigatório também para menores (exceção "ainda sem CPF") e unidades com CNPJs diferentes do mesmo grupo | `.ai/architecture/M02-pacientes-clientes.md` (seção 5), ADR-0009 (aceito) |
-| C-05 (contratos 0.3.0 em código, migração, cifragem, índice cego, permissões novas, idempotência sem dado pessoal, limites de uso, "MFA para todos") | 🔄 Em andamento | — |
+| C-05 (contratos 0.3.0 em código, migração, cifragem, índice cego, permissões novas, idempotência sem dado pessoal, limites de uso, "MFA para todos") | ✅ Concluída em 12/11/2026 | `packages/contracts` 0.3.0 (`patients.ts`, `consents.ts`, `.ai/contracts/CHANGELOG.md`); migração `20261112150000_m02_pacientes_clientes`; `apps/api/src/core/crypto`, `core/usage`, `core/maintenance`; testes `test/tenancy/m02-schema.test.ts`, `test/access/permission-rollout.test.ts`, `test/usage` |
 | C-06 (APIs, regras, isolamento, concorrência, vazamento) | ⏳ Depois do C-05 | — |
 | T-0005 / T-0006 (telas, Codex) | ⏳ Depois dos contratos 0.3.0 | — |
 | C-07 (integração e E2E), revisão independente, homologação | ⏳ | — |
@@ -49,9 +49,11 @@ _Atualizado em 12/11/2026 pelo Claude._
 - Decisões de negócio listadas em `ROADMAP.md`.
 - Ambiente de homologação/produção ainda não definido (local, provedor e topologia do proxy, que define o `TRUST_PROXY`). Necessário antes de qualquer uso com dados reais.
 - A pasta do projeto fica na Mesa, sincronizada pelo iCloud, que cria cópias de conflito ("… 2"). Em 12/11/2026, três pastas vazias "… 2" em `apps/api/prisma/migrations` faziam o Prisma acusar migrações pendentes; foram removidas, e o `pnpm setup` agora recusa seguir se encontrar cópias assim nas migrações. As cópias com conteúdo (arquivos "… 2.ts", "… 2.json") ficam fora do Git pelo `.gitignore`.
+- **Deploy (M02):** depois das migrações, rodar `pnpm --filter @sl/api db:seed`. É ele que concede `patients.write` e `patients.identifiers.reveal` aos papéis do sistema das redes existentes (uma vez, auditado). A `BLIND_INDEX_KEY` precisa estar no cofre antes de a API subir.
+- O iCloud também cria cópias "… 2" dentro de `apps/web/.next` (pasta gerada), e elas quebram o `typecheck` do web. Em 12/11/2026, 43 cópias foram movidas para fora do projeto.
 - Limpeza futura (migração de contração): colunas legadas `users.failed_attempts`, `locked_until` e `last_failed_at`, sem uso desde a revisão final do M01.
 - Incidente sem impacto (11/11/2026): um agente de correção zerou o `sl_dev` (só dados fictícios, já zerado a cada `pnpm test:e2e:fullstack`). O `pnpm db:reset:dev` agora faz backup antes de apagar.
 
 ## Próxima etapa
 
-C-05 do M02 (seção 6 de `.ai/architecture/M02-pacientes-clientes.md`); em seguida, C-06 em paralelo com T-0005/T-0006 (Codex).
+C-06 do M02 (APIs de pacientes, responsáveis e consentimentos), em paralelo com a T-0005 do Codex (telas de pacientes sobre os contratos 0.3.0 e mocks). Seção 6 de `.ai/architecture/M02-pacientes-clientes.md`.

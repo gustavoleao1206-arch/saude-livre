@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { TokenHasher } from '../auth/auth-crypto.service.js';
 import type { RequestAuth } from '../auth/request-auth.js';
 import { ClockService } from '../clock/clock.service.js';
 import { isUniqueViolation } from '../db/db-errors.js';
@@ -21,15 +21,27 @@ export interface IdempotentRequest {
   readonly method: 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Caminho concreto, sem query string (ex.: `/api/v1/users/<id>/reset-password`). */
   readonly path: string;
-  /** Corpo já validado pelo contrato (entra no hash que identifica a requisição). */
+  /** Corpo já validado pelo contrato (entra no HMAC que identifica a requisição). */
   readonly body: unknown;
   readonly statusCode: number;
   /**
    * Guarda a resposta para repetir numa nova tentativa. `false` nas respostas com senha
    * provisória (M01 3.4): a tabela guarda só o status, e a repetição responde
-   * `conflict.idempotency` em vez de reenviar a senha.
+   * `conflict.idempotency` em vez de reenviar a senha. Nas rotas de dados pessoais (M02), use
+   * `replayById` (a tabela guarda só o id criado).
    */
   readonly storeResponse: boolean;
+  /** (M02) Sem o cabeçalho → `validation_failed` em `Idempotency-Key`. */
+  readonly required?: boolean;
+}
+
+/**
+ * (M02 3.5) Repetição sem guardar a resposta: a tabela guarda só o id do registro criado, e a
+ * repetição o relê (`reload`), já com os dados atuais e as regras de acesso de agora.
+ */
+export interface ReplayById<T> {
+  readonly idOf: (result: T) => string;
+  readonly reload: (id: string) => Promise<T>;
 }
 
 /** JSON com chaves ordenadas: o mesmo corpo sempre gera o mesmo hash. */
@@ -45,23 +57,30 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
-export const requestHash = (method: string, path: string, body: unknown): Uint8Array<ArrayBuffer> =>
-  new Uint8Array(
-    createHash('sha256')
-      .update(JSON.stringify(canonical({ method, path, body: body ?? null })))
-      .digest(),
-  );
+/**
+ * Texto canônico da requisição (método, rota e corpo com chaves ordenadas): o mesmo corpo sempre
+ * gera o mesmo texto. Vai para o HMAC; nunca é gravado.
+ */
+export const canonicalRequest = (method: string, path: string, body: unknown): string =>
+  JSON.stringify(canonical({ method, path, body: body ?? null }));
 
-type Reservation =
-  | { kind: 'reserved'; id: string }
-  | {
-      kind: 'existing';
-      row: { method: string; path: string; requestHash: Uint8Array; statusCode: number | null; response: unknown };
-    };
+interface StoredKey {
+  method: string;
+  path: string;
+  requestHash: Uint8Array;
+  statusCode: number | null;
+  response: unknown;
+  createdId: string | null;
+}
+
+type Reservation = { kind: 'reserved'; id: string } | { kind: 'existing'; row: StoredKey };
 
 /**
- * `Idempotency-Key` nos POSTs de criação (usuário, CNPJ, unidade, papel) e na nova senha
- * provisória (M01 3.4/3.6). A chave é por usuário e vale 24 h:
+ * `Idempotency-Key` nos POSTs de criação (usuário, CNPJ, unidade, papel, paciente, vínculo,
+ * consentimento) e na nova senha provisória (M01 3.4/3.6, M02 3.5). A chave é por usuário e vale 24 h:
+ * - o corpo é identificado por HMAC com chave fora do banco (`SESSION_PEPPER`, finalidade
+ *   `idempotency_request`): até o M01 era SHA-256 sem chave, e um corpo com CPF seria recuperável
+ *   por força bruta a partir da tabela;
  * - primeira vez: a chave é reservada (linha "em andamento"), a operação roda e o resultado é
  *   gravado (status e, quando permitido, a resposta);
  * - repetição com o mesmo corpo depois de concluída: devolve a resposta gravada sem repetir a
@@ -77,18 +96,29 @@ export class IdempotencyService {
   constructor(
     private readonly db: TenantDb,
     private readonly clock: ClockService,
+    private readonly hasher: TokenHasher,
   ) {}
 
-  async run<T>(request: IdempotentRequest, work: () => Promise<T>): Promise<T> {
-    if (request.key === undefined) return work();
+  /** HMAC da requisição (32 bytes): o que a tabela guarda para reconhecer a repetição. */
+  requestHash(method: string, path: string, body: unknown): Uint8Array<ArrayBuffer> {
+    return this.hasher.hash('idempotency_request', canonicalRequest(method, path, body));
+  }
+
+  async run<T>(request: IdempotentRequest, work: () => Promise<T>, replayById?: ReplayById<T>): Promise<T> {
+    if (request.key === undefined) {
+      if (!request.required) return work();
+      throw new ProblemException('validation_failed', {
+        errors: [{ path: 'Idempotency-Key', message: 'Envie o cabeçalho Idempotency-Key' }],
+      });
+    }
     if (!KEY_PATTERN.test(request.key)) {
       throw new ProblemException('validation_failed', {
         errors: [{ path: 'Idempotency-Key', message: 'Use de 8 a 255 caracteres visíveis (sem espaços nem acentos)' }],
       });
     }
-    const hash = requestHash(request.method, request.path, request.body);
+    const hash = this.requestHash(request.method, request.path, request.body);
     const reservation = await this.reserve(request, request.key, hash);
-    if (reservation.kind === 'existing') return this.replay<T>(request, hash, reservation.row);
+    if (reservation.kind === 'existing') return this.replay<T>(request, hash, reservation.row, replayById);
 
     let result: T;
     try {
@@ -103,7 +133,11 @@ export class IdempotencyService {
           where: { id: reservation.id },
           data: {
             statusCode: request.statusCode,
-            ...(request.storeResponse ? { response: result as Prisma.InputJsonValue } : {}),
+            ...(replayById
+              ? { createdId: replayById.idOf(result) }
+              : request.storeResponse
+                ? { response: result as Prisma.InputJsonValue }
+                : {}),
           },
         }),
       );
@@ -125,6 +159,7 @@ export class IdempotencyService {
       requestHash: true,
       statusCode: true,
       response: true,
+      createdId: true,
       expiresAt: true,
     };
     try {
@@ -158,11 +193,12 @@ export class IdempotencyService {
     }
   }
 
-  private replay<T>(
+  private async replay<T>(
     request: IdempotentRequest,
     hash: Uint8Array,
-    row: { method: string; path: string; requestHash: Uint8Array; statusCode: number | null; response: unknown },
-  ): T {
+    row: StoredKey,
+    replayById: ReplayById<T> | undefined,
+  ): Promise<T> {
     const sameRequest =
       row.method === request.method &&
       row.path === request.path &&
@@ -177,6 +213,7 @@ export class IdempotencyService {
         detail: 'A solicitação com esta chave ainda está em andamento.',
       });
     }
+    if (replayById && row.createdId !== null) return replayById.reload(row.createdId);
     if (row.response === null) {
       throw new ProblemException('conflict.idempotency', {
         detail: 'Esta solicitação já foi concluída. A senha provisória não é exibida de novo.',

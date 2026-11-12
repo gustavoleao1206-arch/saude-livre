@@ -1,6 +1,7 @@
 export * from './locale.js';
 export * from './problems.js';
 export * from './common.js';
+export * from './problem.js';
 export * from './br.js';
 export * from './permissions.js';
 export * from './session.js';
@@ -13,3 +14,5 @@ export * from './identity.js';
 export * from './lookups.js';
 export * from './audit.js';
 export * from './settings.js';
+export * from './patients.js';
+export * from './consents.js';

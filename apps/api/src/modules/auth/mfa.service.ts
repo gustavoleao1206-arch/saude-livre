@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { type MfaEnrollRequest, type MfaEnrollResponse, MFA_ENROLL_PASSWORD_WINDOW_MINUTES } from '@sl/contracts';
 import { AuditService } from '../../core/audit/audit.service.js';
-import { SecretBox, TokenHasher } from '../../core/auth/auth-crypto.service.js';
+import { TokenHasher } from '../../core/auth/auth-crypto.service.js';
+import { SecretBox } from '../../core/crypto/secret-box.js';
 import { generateRecoveryCodes } from '../../core/auth/recovery-codes.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { SessionService } from '../../core/auth/session.service.js';

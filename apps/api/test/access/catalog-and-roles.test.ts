@@ -56,6 +56,7 @@ describe('catálogo de permissões e papéis do sistema', () => {
         unchanged: PERMISSION_CATALOG.length,
         stale: [],
         flagsChanged: [],
+        granted: [],
       });
       const rows = await app.permission.findMany({ orderBy: { code: 'asc' } });
       expect(

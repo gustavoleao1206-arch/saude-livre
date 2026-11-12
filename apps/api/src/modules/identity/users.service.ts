@@ -420,7 +420,10 @@ export class UsersService {
     const now = this.clock.now();
     const enrolled = await mfaEnrolledIds(tx, ids);
     const originLocks = await originLocksOf(tx, ids, now);
-    return rows.map((row) => toUser(row, enrolled.has(row.id), now, originLocks.get(row.id) ?? null));
+    // RLS: a única linha visível de `tenants` é a da rede da transação.
+    const tenant = await tx.tenant.findFirst({ select: { mfaRequiredForAll: true } });
+    const forAll = tenant?.mfaRequiredForAll ?? false;
+    return rows.map((row) => toUser(row, enrolled.has(row.id), now, originLocks.get(row.id) ?? null, forAll));
   }
 
   /** Usuário visível ao operador (3.6.6); inexistente, de outro tenant ou fora do alcance → 404. */

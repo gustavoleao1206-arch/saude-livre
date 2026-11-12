@@ -3,7 +3,25 @@ import type { Params } from 'nestjs-pino';
 import type { Env } from '../config/env.js';
 
 /** Chaves sensíveis ocultadas no primeiro nível do objeto logado e um nível abaixo (`*.chave`). */
-const SENSITIVE_LOG_KEYS = ['password', 'senha', 'token', 'cpf', 'documento', 'email', 'telefone', 'phone'];
+const SENSITIVE_LOG_KEYS = [
+  'password',
+  'senha',
+  'token',
+  'cpf',
+  'documento',
+  'email',
+  'telefone',
+  'phone',
+  // M02 (3.4): identificadores, nomes, nascimento, termo de busca e observações de pacientes.
+  'cns',
+  'foreignDocument',
+  'fullName',
+  'socialName',
+  'motherName',
+  'birthDate',
+  'query',
+  'notes',
+];
 
 /**
  * Caminhos que NUNCA podem aparecer em logs (credenciais, sessão e dados pessoais).

@@ -7,6 +7,7 @@ const base = (extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv
   DATABASE_URL: 'postgresql://sl_app:x@127.0.0.1:5433/sl_test',
   SESSION_PEPPER: randomBytes(32).toString('base64'),
   DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  BLIND_INDEX_KEY: randomBytes(32).toString('base64'),
   ...extra,
 });
 

@@ -54,6 +54,8 @@ export interface AuthTenantState {
   readonly sessionIdleMinutes: number;
   readonly sessionMaxHours: number;
   readonly mfaReauthIdleHours: number;
+  /** (M02, decisão 8) A rede exige MFA de todos os usuários. */
+  readonly mfaRequiredForAll: boolean;
 }
 
 /**

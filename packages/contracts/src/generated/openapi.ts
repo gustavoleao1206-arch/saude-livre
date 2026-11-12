@@ -789,7 +789,20 @@ export interface components {
         | 'identity.email_duplicate'
         | 'role.name_duplicate'
         | 'role.in_use'
-        | 'role.system_immutable';
+        | 'role.system_immutable'
+        | 'resource.version_conflict'
+        | 'patient.cpf_duplicate'
+        | 'patient.cns_duplicate'
+        | 'patient.foreign_document_duplicate'
+        | 'patient.possible_duplicate'
+        | 'patient.guardian_required'
+        | 'patient.guardian_invalid'
+        | 'patient.last_legal_guardian'
+        | 'patient.inactive'
+        | 'patient.invalid_duplicate_target'
+        | 'patient.usage_limit_reached'
+        | 'consent.guardian_required'
+        | 'consent.term_invalid';
       detail?: string;
       instance?: string;
       retryAfterSeconds?: number;
@@ -797,6 +810,22 @@ export interface components {
         path: string;
         message: string;
       }[];
+      /** Format: uuid */
+      existingId?: string;
+      duplicates?: components['schemas']['PatientDuplicateCandidate'][];
+    };
+    PatientDuplicateCandidate: {
+      /** Format: uuid */
+      id: string;
+      displayName: string;
+      /** Format: date */
+      birthDate: string | null;
+      cpfHint: string | null;
+      registeredUnitName: string | null;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      /** @enum {string} */
+      reason: 'cpf' | 'cns' | 'foreign_document' | 'name_and_birth_date' | 'birth_date_and_mother';
     };
     MfaVerifyRequest: {
       code?: string;
@@ -850,6 +879,8 @@ export interface components {
       permissions: (
         | 'dashboard.view'
         | 'patients.read'
+        | 'patients.write'
+        | 'patients.identifiers.reveal'
         | 'appointments.read'
         | 'applications.read'
         | 'sales.read'
@@ -1243,6 +1274,8 @@ export interface components {
       permissions: (
         | 'dashboard.view'
         | 'patients.read'
+        | 'patients.write'
+        | 'patients.identifiers.reveal'
         | 'appointments.read'
         | 'applications.read'
         | 'sales.read'
@@ -1274,6 +1307,8 @@ export interface components {
       permissions: (
         | 'dashboard.view'
         | 'patients.read'
+        | 'patients.write'
+        | 'patients.identifiers.reveal'
         | 'appointments.read'
         | 'applications.read'
         | 'sales.read'
@@ -1298,6 +1333,8 @@ export interface components {
       permissions?: (
         | 'dashboard.view'
         | 'patients.read'
+        | 'patients.write'
+        | 'patients.identifiers.reveal'
         | 'appointments.read'
         | 'applications.read'
         | 'sales.read'
@@ -1324,6 +1361,8 @@ export interface components {
       code:
         | 'dashboard.view'
         | 'patients.read'
+        | 'patients.write'
+        | 'patients.identifiers.reveal'
         | 'appointments.read'
         | 'applications.read'
         | 'sales.read'
@@ -1417,7 +1456,23 @@ export interface components {
         | 'role.created'
         | 'role.updated'
         | 'role.deleted'
-        | 'settings.security_updated';
+        | 'settings.security_updated'
+        | 'patient.searched'
+        | 'patient.created'
+        | 'patient.updated'
+        | 'patient.viewed'
+        | 'patient.identifiers_revealed'
+        | 'patient.duplicate_acknowledged'
+        | 'patient.inactivated'
+        | 'patient.marked_duplicate'
+        | 'patient.reactivated'
+        | 'patient.guardian_linked'
+        | 'patient.guardian_updated'
+        | 'patient.guardian_ended'
+        | 'patient.consent_recorded'
+        | 'patient.usage_limit_reached'
+        | 'consent_term.drafted'
+        | 'consent_term.published';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -1430,7 +1485,18 @@ export interface components {
       unitName: string | null;
       /** @enum {string|null} */
       entityType:
-        'legal_entity' | 'unit' | 'user' | 'role' | 'membership' | 'session' | 'settings' | 'trusted_device' | null;
+        | 'legal_entity'
+        | 'unit'
+        | 'user'
+        | 'role'
+        | 'membership'
+        | 'session'
+        | 'settings'
+        | 'trusted_device'
+        | 'patient'
+        | 'patient_guardian'
+        | 'consent_term'
+        | null;
       entityId: string | null;
       entityLabel: string | null;
       ipHint: string | null;
@@ -1443,11 +1509,23 @@ export interface components {
       sessionIdleMinutes: number;
       sessionMaxHours: number;
       mfaReauthIdleHours: number;
+      mfaRequiredForAll: boolean;
+      patientSearchesPerHour: number;
+      patientIdentifierMissesPerDay: number;
+      patientViewsPerDay: number;
+      identifierRevealsPerHour: number;
+      identifierRevealsPerDay: number;
     };
     UpdateSecuritySettingsRequest: {
       sessionIdleMinutes?: number;
       sessionMaxHours?: number;
       mfaReauthIdleHours?: number;
+      mfaRequiredForAll?: boolean;
+      patientSearchesPerHour?: number;
+      patientIdentifierMissesPerDay?: number;
+      patientViewsPerDay?: number;
+      identifierRevealsPerHour?: number;
+      identifierRevealsPerDay?: number;
     };
   };
   responses: never;
@@ -4482,12 +4560,38 @@ export interface operations {
           | 'role.created'
           | 'role.updated'
           | 'role.deleted'
-          | 'settings.security_updated';
+          | 'settings.security_updated'
+          | 'patient.searched'
+          | 'patient.created'
+          | 'patient.updated'
+          | 'patient.viewed'
+          | 'patient.identifiers_revealed'
+          | 'patient.duplicate_acknowledged'
+          | 'patient.inactivated'
+          | 'patient.marked_duplicate'
+          | 'patient.reactivated'
+          | 'patient.guardian_linked'
+          | 'patient.guardian_updated'
+          | 'patient.guardian_ended'
+          | 'patient.consent_recorded'
+          | 'patient.usage_limit_reached'
+          | 'consent_term.drafted'
+          | 'consent_term.published';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
         entityType?:
-          'legal_entity' | 'unit' | 'user' | 'role' | 'membership' | 'session' | 'settings' | 'trusted_device';
+          | 'legal_entity'
+          | 'unit'
+          | 'user'
+          | 'role'
+          | 'membership'
+          | 'session'
+          | 'settings'
+          | 'trusted_device'
+          | 'patient'
+          | 'patient_guardian'
+          | 'consent_term';
         entityId?: string;
         from?: string;
         to?: string;

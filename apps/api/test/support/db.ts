@@ -17,6 +17,14 @@ export const TENANT_TABLES = [
   'mfa_recovery_codes',
   'audit_events',
   'idempotency_keys',
+  // M02
+  'patients',
+  'patient_guardians',
+  'consent_terms',
+  'consent_events',
+  'patient_recent_views',
+  'usage_counters',
+  'usage_subjects',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

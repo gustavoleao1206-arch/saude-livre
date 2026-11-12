@@ -33,17 +33,25 @@ datasource db {
 
 /// Rede (cliente do sistema). Configurações de segurança por tenant (M01, seção 2.4.7).
 model Tenant {
-  id                 String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name               String
+  id                            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name                          String
   /// Identificador curto e estável (minúsculas, dígitos e hífen). Único no sistema.
-  slug               String   @unique
+  slug                          String   @unique
   /// active | inactive
-  status             String   @default("active")
-  sessionIdleMinutes Int      @default(30) @map("session_idle_minutes")
-  sessionMaxHours    Int      @default(12) @map("session_max_hours")
-  mfaReauthIdleHours Int      @default(4) @map("mfa_reauth_idle_hours")
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status                        String   @default("active")
+  sessionIdleMinutes            Int      @default(30) @map("session_idle_minutes")
+  sessionMaxHours               Int      @default(12) @map("session_max_hours")
+  mfaReauthIdleHours            Int      @default(4) @map("mfa_reauth_idle_hours")
+  /// (M02, decisão 8) MFA exigido de todos os usuários, além dos papéis sensíveis.
+  mfaRequiredForAll             Boolean  @default(false) @map("mfa_required_for_all")
+  /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
+  patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
+  patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")
+  patientViewsPerDay            Int      @default(300) @map("patient_views_per_day")
+  identifierRevealsPerHour      Int      @default(30) @map("identifier_reveals_per_hour")
+  identifierRevealsPerDay       Int      @default(100) @map("identifier_reveals_per_day")
+  createdAt                     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   legalEntities    LegalEntity[]
   units            Unit[]
@@ -57,6 +65,13 @@ model Tenant {
   mfaRecoveryCodes MfaRecoveryCode[]
   auditEvents      AuditEvent[]
   idempotencyKeys  IdempotencyKey[]
+  patients         Patient[]
+  patientGuardians PatientGuardian[]
+  consentTerms     ConsentTerm[]
+  consentEvents    ConsentEvent[]
+  recentViews      PatientRecentView[]
+  usageCounters    UsageCounter[]
+  usageSubjects    UsageSubject[]
 
   @@map("tenants")
 }
@@ -101,11 +116,13 @@ model Unit {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  legalEntity LegalEntity  @relation(fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  memberships Membership[]
-  sessions    Session[]
-  auditEvents AuditEvent[]
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  legalEntity   LegalEntity    @relation(fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  memberships   Membership[]
+  sessions      Session[]
+  auditEvents   AuditEvent[]
+  patients      Patient[]
+  consentEvents ConsentEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -147,14 +164,25 @@ model User {
   createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  memberships      Membership[]
-  sessions         Session[]
-  trustedDevices   TrustedDevice[]
-  mfaTotp          MfaTotp?
-  mfaRecoveryCodes MfaRecoveryCode[]
-  auditEvents      AuditEvent[]
-  idempotencyKeys  IdempotencyKey[]
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  memberships           Membership[]
+  sessions              Session[]
+  trustedDevices        TrustedDevice[]
+  mfaTotp               MfaTotp?
+  mfaRecoveryCodes      MfaRecoveryCode[]
+  auditEvents           AuditEvent[]
+  idempotencyKeys       IdempotencyKey[]
+  patientsCreated       Patient[]           @relation("PatientCreatedBy")
+  patientsUpdated       Patient[]           @relation("PatientUpdatedBy")
+  patientsInactivated   Patient[]           @relation("PatientInactivatedBy")
+  guardianLinksCreated  PatientGuardian[]   @relation("GuardianCreatedBy")
+  guardianLinksEnded    PatientGuardian[]   @relation("GuardianEndedBy")
+  consentTermsCreated   ConsentTerm[]       @relation("ConsentTermCreatedBy")
+  consentTermsPublished ConsentTerm[]       @relation("ConsentTermPublishedBy")
+  consentEventsRecorded ConsentEvent[]
+  recentPatientViews    PatientRecentView[]
+  usageCounters         UsageCounter[]
+  usageSubjects         UsageSubject[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, name])
@@ -185,13 +213,16 @@ model LoginAttempt {
 /// Catálogo GLOBAL de permissões (sem tenant e sem RLS), semeado a partir de PERMISSION_CATALOG.
 /// O papel da aplicação só tem SELECT.
 model Permission {
-  code        String   @id
-  module      String
-  description String
-  sensitive   Boolean
-  networkOnly Boolean  @map("network_only")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  code         String   @id
+  module       String
+  description  String
+  sensitive    Boolean
+  networkOnly  Boolean  @map("network_only")
+  /// (M02 3.6) Quando o seed inseriu o código e o concedeu, uma única vez, aos papéis do sistema
+  /// dos tenants existentes. Código já introduzido nunca é concedido de novo.
+  introducedAt DateTime @default(now()) @map("introduced_at") @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   rolePermissions RolePermission[]
 
@@ -399,7 +430,8 @@ model AuditEvent {
 }
 
 /// Chave de idempotência (cabeçalho Idempotency-Key) por usuário. status_code nulo = em
-/// andamento. Respostas com senha provisória NÃO são guardadas (response nulo).
+/// andamento. Respostas com senha provisória NÃO são guardadas (response nulo); nas rotas de
+/// paciente (M02) só o id criado (`created_id`), e a repetição relê o cadastro.
 model IdempotencyKey {
   tenantId    String   @map("tenant_id") @db.Uuid
   id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -407,10 +439,13 @@ model IdempotencyKey {
   key         String
   method      String
   path        String
-  /// SHA-256 do corpo normalizado (32 bytes).
+  /// HMAC-SHA256 (SESSION_PEPPER, finalidade idempotency_request) do corpo normalizado (32 bytes).
+  /// Até o M01 era SHA-256 sem chave: o corpo com CPF seria recuperável por força bruta.
   requestHash Bytes    @map("request_hash")
   statusCode  Int?     @map("status_code")
   response    Json?
+  /// (M02) Id do registro criado, nas rotas que não guardam a resposta (dados pessoais).
+  createdId   String?  @map("created_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
 
@@ -421,4 +456,236 @@ model IdempotencyKey {
   @@unique([tenantId, userId, key])
   @@index([expiresAt])
   @@map("idempotency_keys")
+}
+
+// ---------------------------------------------------------------- Pessoas (M02)
+
+/// Pessoa física da rede (M02): paciente, responsável e/ou pagador. Cadastro ÚNICO por tenant
+/// (decisão 1). Identificadores cifrados por campo (ADR-0009) com índice cego para busca exata e
+/// unicidade; nada do número fica em claro. Sem exclusão: inativação com motivo. Sem dado clínico.
+model Patient {
+  tenantId             String    @map("tenant_id") @db.Uuid
+  /// Gerado na API (UUIDv7) ANTES de cifrar: o id entra nos dados associados da cifragem.
+  id                   String    @id @db.Uuid
+  isPatient            Boolean   @default(true) @map("is_patient")
+  fullName             String    @map("full_name")
+  socialName           String?   @map("social_name")
+  /// Nome civil normalizado (sem acento, minúsculas) — duplicidade por nome e nascimento.
+  nameKey              String    @map("name_key")
+  /// Nome civil + social normalizados, com índice trigram (busca por nome).
+  searchName           String    @map("search_name")
+  birthDate            DateTime? @map("birth_date") @db.Date
+  /// female | male | not_informed
+  sex                  String?
+  motherName           String?   @map("mother_name")
+  motherUndeclared     Boolean   @default(false) @map("mother_undeclared")
+  /// Nome da mãe normalizado — duplicidade por nascimento + mãe.
+  motherKey            String?   @map("mother_key")
+  cpfCiphertext        Bytes?    @map("cpf_ciphertext")
+  cpfIndex             Bytes?    @map("cpf_index")
+  /// "Ainda sem CPF": só para menor (decisão 4), gera pendência.
+  cpfPending           Boolean   @default(false) @map("cpf_pending")
+  cnsCiphertext        Bytes?    @map("cns_ciphertext")
+  cnsIndex             Bytes?    @map("cns_index")
+  /// passport | rnm | other
+  foreignDocType       String?   @map("foreign_doc_type")
+  foreignDocCountry    String?   @map("foreign_doc_country") @db.Char(2)
+  foreignDocCiphertext Bytes?    @map("foreign_doc_ciphertext")
+  foreignDocIndex      Bytes?    @map("foreign_doc_index")
+  /// E.164 (+5582987654321).
+  phone1               String?   @map("phone_1")
+  phone1Whatsapp       Boolean   @default(false) @map("phone_1_whatsapp")
+  phone2               String?   @map("phone_2")
+  phone2Whatsapp       Boolean   @default(false) @map("phone_2_whatsapp")
+  email                String?   @db.Citext
+  postalCode           String?   @map("postal_code") @db.Char(8)
+  street               String?
+  number               String?
+  complement           String?
+  district             String?
+  city                 String?
+  uf                   String?   @db.Char(2)
+  /// Observações ADMINISTRATIVAS (até 500 caracteres); nunca dado de saúde.
+  notes                String?
+  /// Unidade onde a pessoa foi cadastrada (só informação: o cadastro é da rede).
+  registeredUnitId     String    @map("registered_unit_id") @db.Uuid
+  /// active | inactive
+  status               String    @default("active")
+  /// duplicate | deceased | titular_request | other
+  inactivationReason   String?   @map("inactivation_reason")
+  inactivationNote     String?   @map("inactivation_note")
+  deceasedOn           DateTime? @map("deceased_on") @db.Date
+  duplicateOfId        String?   @map("duplicate_of_id") @db.Uuid
+  inactivatedAt        DateTime? @map("inactivated_at") @db.Timestamptz(6)
+  inactivatedBy        String?   @map("inactivated_by") @db.Uuid
+  /// Trava otimista (resource.version_conflict).
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy            String?   @map("created_by") @db.Uuid
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy            String?   @map("updated_by") @db.Uuid
+
+  tenant            Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  registeredUnit    Unit                @relation(fields: [tenantId, registeredUnitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  duplicateOf       Patient?            @relation("PatientDuplicateOf", fields: [tenantId, duplicateOfId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  duplicates        Patient[]           @relation("PatientDuplicateOf")
+  createdByUser     User?               @relation("PatientCreatedBy", fields: [tenantId, createdBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  updatedByUser     User?               @relation("PatientUpdatedBy", fields: [tenantId, updatedBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  inactivatedByUser User?               @relation("PatientInactivatedBy", fields: [tenantId, inactivatedBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  guardianLinks     PatientGuardian[]   @relation("GuardianLinkPatient")
+  dependentLinks    PatientGuardian[]   @relation("GuardianLinkGuardian")
+  consentEvents     ConsentEvent[]      @relation("ConsentEventPatient")
+  consentsGiven     ConsentEvent[]      @relation("ConsentEventGivenBy")
+  recentViews       PatientRecentView[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, birthDate])
+  @@index([tenantId, nameKey])
+  @@index([tenantId, phone1])
+  @@index([tenantId, phone2])
+  @@index([tenantId, duplicateOfId])
+  @@map("patients")
+}
+
+/// Vínculo de responsável (2.4.4): legal (mãe, pai, tutor, guardião judicial de menor; curador de
+/// adulto) e/ou financeiro. Encerrar = preencher `ended_at` (nunca apagar). Um vínculo ativo por par.
+model PatientGuardian {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  patientId    String    @map("patient_id") @db.Uuid
+  guardianId   String    @map("guardian_id") @db.Uuid
+  /// mother | father | tutor | judicial_guardian | curator | grandparent | sibling | other
+  relationship String
+  isLegal      Boolean   @map("is_legal")
+  isFinancial  Boolean   @map("is_financial")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?   @map("created_by") @db.Uuid
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy      String?   @map("ended_by") @db.Uuid
+  endReason    String?   @map("end_reason")
+
+  tenant        Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  patient       Patient @relation("GuardianLinkPatient", fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  guardian      Patient @relation("GuardianLinkGuardian", fields: [tenantId, guardianId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdByUser User?   @relation("GuardianCreatedBy", fields: [tenantId, createdBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  endedByUser   User?   @relation("GuardianEndedBy", fields: [tenantId, endedBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId])
+  @@index([tenantId, guardianId])
+  @@map("patient_guardians")
+}
+
+/// Texto de consentimento por finalidade, com versão e situação (rascunho → publicado). Livro-razão:
+/// só INSERT e a publicação (gatilho). `controllers` = CNPJs do grupo gravados na publicação (decisão 9).
+model ConsentTerm {
+  tenantId    String    @map("tenant_id") @db.Uuid
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// vaccination_reminders | promotions
+  purpose     String
+  version     Int
+  /// draft | published
+  status      String    @default("draft")
+  body        String
+  controllers Json      @default("[]")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  publishedBy String?   @map("published_by") @db.Uuid
+
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdByUser   User?          @relation("ConsentTermCreatedBy", fields: [tenantId, createdBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  publishedByUser User?          @relation("ConsentTermPublishedBy", fields: [tenantId, publishedBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  events          ConsentEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, purpose, version])
+  @@unique([tenantId, id, purpose])
+  @@map("consent_terms")
+}
+
+/// Consentimento de comunicação (livro-razão, 2.4.5): cada registro traz o conjunto COMPLETO de
+/// canais autorizados da finalidade depois dele; o estado atual é o último registro. Imutável.
+model ConsentEvent {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  patientId         String   @map("patient_id") @db.Uuid
+  purpose           String
+  channels          String[]
+  termId            String?  @map("term_id") @db.Uuid
+  /// self | guardian
+  givenBy           String   @map("given_by")
+  givenByGuardianId String?  @map("given_by_guardian_id") @db.Uuid
+  /// verbal_in_person | signed_form | digital
+  method            String
+  /// recorded (registro na tela) | duplicate_merge (interseção na unificação de duplicados)
+  origin            String   @default("recorded")
+  recordedBy        String?  @map("recorded_by") @db.Uuid
+  unitId            String?  @map("unit_id") @db.Uuid
+  recordedAt        DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  patient         Patient      @relation("ConsentEventPatient", fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  givenByGuardian Patient?     @relation("ConsentEventGivenBy", fields: [tenantId, givenByGuardianId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  term            ConsentTerm? @relation(fields: [tenantId, termId, purpose], references: [tenantId, id, purpose], onDelete: Restrict, onUpdate: Restrict)
+  recordedByUser  User?        @relation(fields: [tenantId, recordedBy], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  unit            Unit?        @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId, purpose, recordedAt(sort: Desc), id(sort: Desc)])
+  @@map("consent_events")
+}
+
+/// "Últimos cadastros abertos" da tela inicial (até 20 por usuário). Não é trilha: a trilha de
+/// quem abriu cada cadastro fica em `audit_events` (`patient.viewed`).
+model PatientRecentView {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  patientId String   @map("patient_id") @db.Uuid
+  viewedAt  DateTime @default(now()) @map("viewed_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  patient Patient @relation(fields: [tenantId, patientId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, userId, patientId])
+  @@index([tenantId, userId, viewedAt(sort: Desc)])
+  @@map("patient_recent_views")
+}
+
+/// Contadores de uso por usuário em janelas de 1 hora (M02 2.4.9): o limite por dia soma as 24
+/// janelas mais recentes. Gravados no banco: valem em todas as sessões e sobrevivem ao reinício.
+model UsageCounter {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// patient_search | identifier_miss | identifier_reveal
+  bucket      String
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  count       Int      @default(0)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, userId, bucket, windowStart])
+  @@index([windowStart])
+  @@map("usage_counters")
+}
+
+/// Itens DISTINTOS contados por usuário nas últimas 24 h (ex.: cadastros diferentes abertos).
+/// Reabrir o mesmo cadastro dentro da janela não conta de novo.
+model UsageSubject {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// patient_view
+  bucket    String
+  subjectId String   @map("subject_id") @db.Uuid
+  countedAt DateTime @default(now()) @map("counted_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, userId, bucket, subjectId])
+  @@index([tenantId, userId, bucket, countedAt])
+  @@index([countedAt])
+  @@map("usage_subjects")
 }

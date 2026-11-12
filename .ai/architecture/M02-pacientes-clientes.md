@@ -4,7 +4,7 @@
 > - **CPF obrigatório para todos**, inclusive menores (decisão 4). O menor sem o número em mãos só é cadastrado marcando "ainda sem CPF", e o cadastro fica com pendência.
 > - **As unidades são dos mesmos donos, mas com CNPJs diferentes** (decisão 9). Cada CNPJ é controlador, e o cadastro único é uso compartilhado entre controladores do mesmo grupo (2.5).
 >
-> Execução: C-05 em andamento (seção 6).
+> Execução: C-05 concluída em 12/11/2026; próximas, C-06 e T-0005 (seção 6).
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados foram incorporados:
 > - máscara do CPF reduzida, porque junto com a busca revelava o número;
@@ -511,7 +511,7 @@ Sem dependência nova: cifragem, subchaves e índice cego usam `node:crypto`; `p
 
 | Tarefa | Responsável | Conteúdo | Depende de |
 |---|---|---|---|
-| C-05 | Claude | Contratos 0.3.0 (código), migração (tabelas de 3.1, `pg_trgm`, RLS, `REVOKE` do `sl_readonly`, livros-razão com gatilho), concessão das permissões novas pelo seed (3.6), `BLIND_INDEX_KEY` no `setup`/`env`, `core/crypto` (subchaves HKDF, índice cego), idempotência sem dado pessoal e limpeza das chaves vencidas, `core/usage`, "MFA para todos" nas configurações, escopo do Codex (`features/*/data.ts`) | aprovação |
+| C-05 ✅ 12/11/2026 | Claude | Contratos 0.3.0 (código), migração (tabelas de 3.1, `pg_trgm`, RLS, `REVOKE` do `sl_readonly`, livros-razão com gatilho), concessão das permissões novas pelo seed (3.6), `BLIND_INDEX_KEY` no `setup`/`env`, `core/crypto` (subchaves HKDF, índice cego), idempotência sem dado pessoal e limpeza das chaves vencidas, `core/usage`, "MFA para todos" nas configurações, escopo do Codex (`features/*/data.ts`) | aprovação |
 | C-06 | Claude | APIs de 4.1–4.3, regras de 2.4, unificação simples, "pode contatar?", auditoria, suíte de isolamento (inclusive entre pessoas), testes de concorrência, cifragem e vazamento; pessoas fictícias no `admin:bootstrap --demo` (CPFs gerados pelo script, sem lista externa); medição da busca com 100 mil pessoas | C-05 |
 | T-0005 | Codex | Telas de pacientes sobre os contratos, com mocks: busca e últimos abertos, cadastro e edição (papéis, máscaras, responsável para menor, provável duplicidade, pendências), detalhe (dados, responsáveis e dependentes, inativação e marcação de duplicado, mostrar identificadores), busca global | contratos 0.3.0 |
 | T-0006 | Codex | Consentimentos no cadastro (quadro por finalidade e canal, registro, histórico) e Configurações (termos, limites de uso, MFA para todos) | T-0005 |

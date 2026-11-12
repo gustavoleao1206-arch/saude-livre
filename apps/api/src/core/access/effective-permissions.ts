@@ -30,9 +30,12 @@ export function networkPermissions(grants: readonly AccessGrant[]): PermissionCo
   );
 }
 
-/** Algum papel do usuário (em qualquer unidade ou na rede) tem permissão sensível. */
-export function userRequiresMfa(grants: readonly AccessGrant[]): boolean {
-  return grants.some((grant) => requiresMfa(grant.permissions));
+/**
+ * O usuário precisa de MFA: a rede exige de todos ("MFA para todos", M02 decisão 8) ou algum papel
+ * dele (em qualquer unidade ou na rede) tem permissão sensível.
+ */
+export function userRequiresMfa(grants: readonly AccessGrant[], mfaRequiredForAll = false): boolean {
+  return mfaRequiredForAll || grants.some((grant) => requiresMfa(grant.permissions));
 }
 
 /** Papéis que valem na unidade (de rede + da unidade), para o rótulo do shell. */

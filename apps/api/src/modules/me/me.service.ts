@@ -54,7 +54,7 @@ export class MeService {
         avatarUrl: null,
         roleLabel: roleLabel(auth.grants, activeUnitId) || 'Usuário',
         mfaEnrolled: (totp?.confirmedAt ?? null) !== null,
-        mfaRequired: userRequiresMfa(auth.grants),
+        mfaRequired: userRequiresMfa(auth.grants, auth.tenant.mfaRequiredForAll),
         mustChangePassword: auth.user.mustChangePassword,
       },
       tenant: { id: auth.tenant.id, name: auth.tenant.name },

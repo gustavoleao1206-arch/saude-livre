@@ -540,11 +540,18 @@ describe('Configurações de segurança', () => {
       sessionIdleMinutes: 30,
       sessionMaxHours: 12,
       mfaReauthIdleHours: 4,
+      // 0.3.0 (M02, decisões 7 e 8)
+      mfaRequiredForAll: false,
+      patientSearchesPerHour: 300,
+      patientIdentifierMissesPerDay: 30,
+      patientViewsPerDay: 300,
+      identifierRevealsPerHour: 30,
+      identifierRevealsPerDay: 100,
     });
   });
 
   it('inatividade não pode passar da duração máxima da sessão', () => {
-    const bad = { sessionIdleMinutes: 240, sessionMaxHours: 1, mfaReauthIdleHours: 4 };
+    const bad = { ...DEFAULT_SECURITY_SETTINGS, sessionIdleMinutes: 240, sessionMaxHours: 1 };
     expect(messagesOf(SecuritySettingsSchema.safeParse(bad))).toEqual([
       { path: 'sessionIdleMinutes', message: 'A inatividade não pode passar da duração máxima da sessão' },
     ]);

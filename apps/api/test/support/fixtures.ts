@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUIDv7 } from 'node:crypto';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 
@@ -24,6 +24,12 @@ export interface TenantFixture {
   recoveryCodeId: string;
   auditEventId: string;
   idempotencyKeyId: string;
+  /** M02: pessoa (sem identificador) e o responsável dela, com vínculo, termo e consentimento. */
+  patientId: string;
+  guardianPatientId: string;
+  guardianLinkId: string;
+  consentTermId: string;
+  consentEventId: string;
 }
 
 const HOUR = 3_600_000;
@@ -137,6 +143,69 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       },
     });
 
+    // M02: uma linha em cada tabela nova (dados sintéticos, sem identificador cifrado).
+    const person = (fullName: string, key: string) => ({
+      tenantId,
+      id: randomUUIDv7(),
+      fullName,
+      nameKey: key,
+      searchName: key,
+      registeredUnitId: unit.id,
+      createdBy: user.id,
+      updatedBy: user.id,
+    });
+    const guardian = await tx.patient.create({
+      data: { ...person(`Responsável ${label}`, `responsavel ${label}`), isPatient: false },
+    });
+    const patient = await tx.patient.create({
+      data: {
+        ...person(`Paciente ${label}`, `paciente ${label}`),
+        cpfPending: true,
+        birthDate: new Date('2024-01-10'),
+      },
+    });
+    const guardianLink = await tx.patientGuardian.create({
+      data: {
+        tenantId,
+        patientId: patient.id,
+        guardianId: guardian.id,
+        relationship: 'mother',
+        isLegal: true,
+        isFinancial: true,
+        createdBy: user.id,
+      },
+    });
+    const consentTerm = await tx.consentTerm.create({
+      data: {
+        tenantId,
+        purpose: 'vaccination_reminders',
+        version: 1,
+        body: `Termo sintético de lembretes ${label}.`,
+        createdBy: user.id,
+      },
+    });
+    const consentEvent = await tx.consentEvent.create({
+      data: {
+        tenantId,
+        patientId: patient.id,
+        purpose: 'vaccination_reminders',
+        channels: [],
+        givenBy: 'guardian',
+        givenByGuardianId: guardian.id,
+        method: 'verbal_in_person',
+        recordedBy: user.id,
+        unitId: unit.id,
+      },
+    });
+    await tx.patientRecentView.create({ data: { tenantId, userId: user.id, patientId: patient.id } });
+    const hour = new Date(Math.floor(now / HOUR) * HOUR);
+    await tx.usageCounter.create({
+      data: { tenantId, userId: user.id, bucket: 'patient_search', windowStart: hour, count: 1 },
+    });
+    await tx.usageSubject.create({
+      data: { tenantId, userId: user.id, bucket: 'patient_view', subjectId: patient.id },
+    });
+
     return {
       label,
       tenantId,
@@ -155,6 +224,11 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       recoveryCodeId: recoveryCode.id,
       auditEventId: auditEvent.id,
       idempotencyKeyId: idempotencyKey.id,
+      patientId: patient.id,
+      guardianPatientId: guardian.id,
+      guardianLinkId: guardianLink.id,
+      consentTermId: consentTerm.id,
+      consentEventId: consentEvent.id,
     };
   });
 }

@@ -60,7 +60,14 @@ export class AuthStateService {
     });
     const tenant = await tx.tenant.findUniqueOrThrow({
       where: { id: tenantId },
-      select: { id: true, name: true, sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true },
+      select: {
+        id: true,
+        name: true,
+        sessionIdleMinutes: true,
+        sessionMaxHours: true,
+        mfaReauthIdleHours: true,
+        mfaRequiredForAll: true,
+      },
     });
     const totp = await tx.mfaTotp.findUnique({
       where: { tenantId_userId: { tenantId, userId } },
@@ -71,7 +78,7 @@ export class AuthStateService {
       user,
       tenant,
       mfaEnrolled: (totp?.confirmedAt ?? null) !== null,
-      mfaRequired: userRequiresMfa(access.grants),
+      mfaRequired: userRequiresMfa(access.grants, tenant.mfaRequiredForAll),
       defaultUnitId: access.units[0]?.id ?? null,
     };
   }

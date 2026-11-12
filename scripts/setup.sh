@@ -23,7 +23,7 @@ if [ ! -f .env ]; then
   say "Criando .env com senhas aleatórias (o arquivo não vai para o Git)"
   gen() { openssl rand -hex 24; }
   su_pw="$(gen)"; owner_pw="$(gen)"; app_pw="$(gen)"; ro_pw="$(gen)"
-  pepper="$(openssl rand -base64 32)"; dek="$(openssl rand -base64 32)"
+  pepper="$(openssl rand -base64 32)"; dek="$(openssl rand -base64 32)"; bik="$(openssl rand -base64 32)"
   sed \
     -e "s|^POSTGRES_SUPERUSER_PASSWORD=.*|POSTGRES_SUPERUSER_PASSWORD=${su_pw}|" \
     -e "s|^SL_OWNER_PASSWORD=.*|SL_OWNER_PASSWORD=${owner_pw}|" \
@@ -33,10 +33,18 @@ if [ ! -f .env ]; then
     -e "s|sl_owner:troque-me@|sl_owner:${owner_pw}@|g" \
     -e "s|^SESSION_PEPPER=.*|SESSION_PEPPER=${pepper}|" \
     -e "s|^DATA_ENCRYPTION_KEY=.*|DATA_ENCRYPTION_KEY=${dek}|" \
+    -e "s|^BLIND_INDEX_KEY=.*|BLIND_INDEX_KEY=${bik}|" \
     .env.example > .env
   chmod 600 .env
 else
   say ".env já existe — mantido"
+fi
+
+# Chaves acrescentadas depois do primeiro setup (o .env existente não é regravado).
+if ! grep -q '^BLIND_INDEX_KEY=' .env; then
+  say "Acrescentando BLIND_INDEX_KEY ao .env (índice cego dos identificadores, M02)"
+  printf '\n# HMAC dos índices cegos de CPF, CNS e documento estrangeiro (M02, ADR-0009)\nBLIND_INDEX_KEY=%s\n' \
+    "$(openssl rand -base64 32)" >> .env
 fi
 
 say "Instalando dependências (pnpm)"

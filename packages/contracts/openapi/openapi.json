@@ -4823,7 +4823,23 @@
                 "role.created",
                 "role.updated",
                 "role.deleted",
-                "settings.security_updated"
+                "settings.security_updated",
+                "patient.searched",
+                "patient.created",
+                "patient.updated",
+                "patient.viewed",
+                "patient.identifiers_revealed",
+                "patient.duplicate_acknowledged",
+                "patient.inactivated",
+                "patient.marked_duplicate",
+                "patient.reactivated",
+                "patient.guardian_linked",
+                "patient.guardian_updated",
+                "patient.guardian_ended",
+                "patient.consent_recorded",
+                "patient.usage_limit_reached",
+                "consent_term.drafted",
+                "consent_term.published"
               ]
             }
           },
@@ -4874,7 +4890,10 @@
                 "membership",
                 "session",
                 "settings",
-                "trusted_device"
+                "trusted_device",
+                "patient",
+                "patient_guardian",
+                "consent_term"
               ]
             }
           },
@@ -5272,7 +5291,20 @@
               "identity.email_duplicate",
               "role.name_duplicate",
               "role.in_use",
-              "role.system_immutable"
+              "role.system_immutable",
+              "resource.version_conflict",
+              "patient.cpf_duplicate",
+              "patient.cns_duplicate",
+              "patient.foreign_document_duplicate",
+              "patient.possible_duplicate",
+              "patient.guardian_required",
+              "patient.guardian_invalid",
+              "patient.last_legal_guardian",
+              "patient.inactive",
+              "patient.invalid_duplicate_target",
+              "patient.usage_limit_reached",
+              "consent.guardian_required",
+              "consent.term_invalid"
             ]
           },
           "detail": {
@@ -5304,6 +5336,17 @@
               ],
               "additionalProperties": false
             }
+          },
+          "existingId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "duplicates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatientDuplicateCandidate"
+            }
           }
         },
         "required": [
@@ -5311,6 +5354,60 @@
           "title",
           "status",
           "code"
+        ],
+        "additionalProperties": false
+      },
+      "PatientDuplicateCandidate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "birthDate": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "cpfHint": {
+            "nullable": true,
+            "type": "string"
+          },
+          "registeredUnitName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "cpf",
+              "cns",
+              "foreign_document",
+              "name_and_birth_date",
+              "birth_date_and_mother"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "birthDate",
+          "cpfHint",
+          "registeredUnitName",
+          "status",
+          "reason"
         ],
         "additionalProperties": false
       },
@@ -5509,6 +5606,8 @@
               "enum": [
                 "dashboard.view",
                 "patients.read",
+                "patients.write",
+                "patients.identifiers.reveal",
                 "appointments.read",
                 "applications.read",
                 "sales.read",
@@ -6535,6 +6634,8 @@
               "enum": [
                 "dashboard.view",
                 "patients.read",
+                "patients.write",
+                "patients.identifiers.reveal",
                 "appointments.read",
                 "applications.read",
                 "sales.read",
@@ -6614,6 +6715,8 @@
               "enum": [
                 "dashboard.view",
                 "patients.read",
+                "patients.write",
+                "patients.identifiers.reveal",
                 "appointments.read",
                 "applications.read",
                 "sales.read",
@@ -6663,6 +6766,8 @@
               "enum": [
                 "dashboard.view",
                 "patients.read",
+                "patients.write",
+                "patients.identifiers.reveal",
                 "appointments.read",
                 "applications.read",
                 "sales.read",
@@ -6707,6 +6812,8 @@
             "enum": [
               "dashboard.view",
               "patients.read",
+              "patients.write",
+              "patients.identifiers.reveal",
               "appointments.read",
               "applications.read",
               "sales.read",
@@ -6929,7 +7036,23 @@
               "role.created",
               "role.updated",
               "role.deleted",
-              "settings.security_updated"
+              "settings.security_updated",
+              "patient.searched",
+              "patient.created",
+              "patient.updated",
+              "patient.viewed",
+              "patient.identifiers_revealed",
+              "patient.duplicate_acknowledged",
+              "patient.inactivated",
+              "patient.marked_duplicate",
+              "patient.reactivated",
+              "patient.guardian_linked",
+              "patient.guardian_updated",
+              "patient.guardian_ended",
+              "patient.consent_recorded",
+              "patient.usage_limit_reached",
+              "consent_term.drafted",
+              "consent_term.published"
             ]
           },
           "outcome": {
@@ -6980,7 +7103,10 @@
               "membership",
               "session",
               "settings",
-              "trusted_device"
+              "trusted_device",
+              "patient",
+              "patient_guardian",
+              "consent_term"
             ]
           },
           "entityId": {
@@ -7039,12 +7165,46 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 24
+          },
+          "mfaRequiredForAll": {
+            "type": "boolean"
+          },
+          "patientSearchesPerHour": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 5000
+          },
+          "patientIdentifierMissesPerDay": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 500
+          },
+          "patientViewsPerDay": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 5000
+          },
+          "identifierRevealsPerHour": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 500
+          },
+          "identifierRevealsPerDay": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 2000
           }
         },
         "required": [
           "sessionIdleMinutes",
           "sessionMaxHours",
-          "mfaReauthIdleHours"
+          "mfaReauthIdleHours",
+          "mfaRequiredForAll",
+          "patientSearchesPerHour",
+          "patientIdentifierMissesPerDay",
+          "patientViewsPerDay",
+          "identifierRevealsPerHour",
+          "identifierRevealsPerDay"
         ],
         "additionalProperties": false
       },
@@ -7065,6 +7225,34 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 24
+          },
+          "mfaRequiredForAll": {
+            "type": "boolean"
+          },
+          "patientSearchesPerHour": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 5000
+          },
+          "patientIdentifierMissesPerDay": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 500
+          },
+          "patientViewsPerDay": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 5000
+          },
+          "identifierRevealsPerHour": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 500
+          },
+          "identifierRevealsPerDay": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 2000
           }
         }
       }

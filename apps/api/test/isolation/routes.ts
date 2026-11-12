@@ -1924,7 +1924,17 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       const ler = async (lado: Lado): Promise<SecuritySettings> => {
         const valores = await m.owner.tenant.findFirstOrThrow({
           where: { id: lado.tenantId },
-          select: { sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true },
+          select: {
+            sessionIdleMinutes: true,
+            sessionMaxHours: true,
+            mfaReauthIdleHours: true,
+            mfaRequiredForAll: true,
+            patientSearchesPerHour: true,
+            patientIdentifierMissesPerDay: true,
+            patientViewsPerDay: true,
+            identifierRevealsPerHour: true,
+            identifierRevealsPerDay: true,
+          },
         });
         return valores;
       };
