@@ -119,3 +119,118 @@ it("erro no termo inicial aponta o campo aninhado e não deixa cadastro parcial"
   });
   expect(getPatientStore().people).toHaveLength(before);
 });
+it("revogação parcial exige termo e autor originais; troca de autor é nova autorização", async () => {
+  const a = api();
+  await a.recordConsent(patientId(3), input);
+  const draft = await a.draftConsentTerm({
+    purpose: input.purpose,
+    body: "Outra versão fictícia do termo de autorização.",
+  });
+  await a.publishConsentTerm(draft.id);
+  await expect(
+    a.recordConsent(patientId(3), { ...input, channels: ["whatsapp"], termId: draft.id }),
+  ).rejects.toMatchObject({ code: "consent.term_invalid" });
+  getPatientStore().people[0]!.status = "inactive";
+  getPatientStore().people[1]!.status = "inactive";
+  await expect(
+    a.recordConsent(patientId(3), { ...input, channels: ["whatsapp"], givenBy: "self", givenByGuardianId: undefined }),
+  ).rejects.toMatchObject({ code: "consent.guardian_required" });
+  const before = (await a.consents(patientId(3))).history.length;
+  await a.recordConsent(patientId(3), { ...input, channels: ["whatsapp"] });
+  const result = await a.consents(patientId(3));
+  expect(result.history).toHaveLength(before + 1);
+  expect(result.history[0]).toMatchObject({
+    givenBy: "guardian",
+    givenByGuardian: { id: patientId(1) },
+    term: { id: patientId(200) },
+  });
+  expect(result.current.find((s) => s.authorized)?.blockedBy).toBe("giver_no_longer_valid");
+  getPatientStore().people[2]!.birthDate = "2000-01-01";
+  expect((await a.consents(patientId(3))).current.every((s) => !s.canContact)).toBe(true);
+});
+it("novo titular com menos canais é autorização: exige ativo e termo publicado", async () => {
+  const a = api();
+  await a.recordConsent(patientId(3), input);
+  const db = getPatientStore();
+  db.people[2]!.birthDate = "2000-01-01";
+  const self = {
+    ...input,
+    channels: ["whatsapp"] as C.ConsentChannel[],
+    givenBy: "self" as const,
+    givenByGuardianId: undefined,
+  };
+  db.people[2]!.status = "inactive";
+  await expect(a.recordConsent(patientId(3), self)).rejects.toMatchObject({ code: "patient.inactive" });
+  db.people[2]!.status = "active";
+  await expect(a.recordConsent(patientId(3), { ...self, termId: patientId(201) })).rejects.toMatchObject({
+    code: "consent.term_invalid",
+  });
+  await a.recordConsent(patientId(3), self);
+  expect((await a.consents(patientId(3))).history[0]!.givenBy).toBe("self");
+});
+it("trocar para outro responsável efetivo com menos canais exige termo publicado e registra novo autor", async () => {
+  const a = api();
+  await a.recordConsent(patientId(3), input);
+  const draft = await a.draftConsentTerm({
+    purpose: input.purpose,
+    body: "Termo fictício ainda em rascunho para nova autorização.",
+  });
+  const other = {
+    ...input,
+    channels: ["sms"] as C.ConsentChannel[],
+    givenByGuardianId: patientId(2),
+    termId: draft.id,
+  };
+  await expect(a.recordConsent(patientId(3), other)).rejects.toMatchObject({ code: "consent.term_invalid" });
+  await a.publishConsentTerm(draft.id);
+  await a.recordConsent(patientId(3), other);
+  expect((await a.consents(patientId(3))).history[0]).toMatchObject({
+    givenByGuardian: { id: patientId(2) },
+    term: { id: draft.id },
+  });
+});
+it("blockedBy prioriza inativo sobre não autorizado, autor sem efeito e contato ausente", async () => {
+  const db = getPatientStore();
+  db.people[2]!.birthDate = "2000-01-01";
+  db.people[2]!.status = "inactive";
+  expect((await api().consents(patientId(3))).current.every((s) => s.blockedBy === "inactive")).toBe(true);
+  db.people[2]!.status = "active";
+  const current = (await api().consents(patientId(3))).current;
+  expect(current.filter((s) => !s.authorized).every((s) => s.blockedBy === "not_authorized")).toBe(true);
+  expect(current.find((s) => s.authorized)?.blockedBy).toBe("giver_no_longer_valid");
+});
+it("publicar de novo recalcula desatualização sem mudar snapshot, autor ou data", async () => {
+  const a = api(),
+    db = getPatientStore();
+  const active = structuredClone(db.controllers);
+  db.controllers = active.slice(0, 1);
+  const draft = await a.draftConsentTerm({
+    purpose: "promotions",
+    body: "Termo fictício para testar publicação idempotente.",
+  });
+  const published = await a.publishConsentTerm(draft.id);
+  db.controllers = active;
+  expect(await a.publishConsentTerm(draft.id)).toEqual({ ...published, controllersOutdated: true });
+  db.controllers = active.slice(0, 1);
+  expect(await a.publishConsentTerm(draft.id)).toEqual(published);
+});
+it("ordena CNPJs pela razão social e desempata pelo CNPJ na prévia e publicação", async () => {
+  const db = getPatientStore(),
+    a = api();
+  const [first, second] = db.controllers;
+  db.controllers = [
+    { ...first!, corporateName: "Zeta Fictícia" },
+    { ...second!, corporateName: "Alfa Fictícia" },
+  ];
+  const draft = await a.draftConsentTerm({
+    purpose: "promotions",
+    body: "Texto fictício para conferir a ordem dos controladores.",
+  });
+  expect(draft.controllers.map((c) => c.corporateName)).toEqual(["Alfa Fictícia", "Zeta Fictícia"]);
+  db.controllers = db.controllers
+    .map((c) => ({ ...c, corporateName: "Mesmo Nome Fictício" }))
+    .sort((a, b) => b.cnpj.localeCompare(a.cnpj));
+  const preview = (await a.consentTerms()).items.find((t) => t.id === draft.id)!;
+  expect(preview.controllers.map((c) => c.cnpj)).toEqual(db.controllers.map((c) => c.cnpj).sort());
+  expect((await a.publishConsentTerm(draft.id)).controllers).toEqual(preview.controllers);
+});

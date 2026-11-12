@@ -58,6 +58,7 @@ it("MFA exige confirmação, cancelar mantém desligado e salvar persiste", asyn
   const toggle = await screen.findByRole("switch", { name: "Exigir MFA de todos os usuários" });
   await user.click(toggle);
   expect(screen.getByRole("dialog", { name: "Exigir MFA de todos?" })).toBeVisible();
+  expect(screen.getByRole("dialog")).toHaveTextContent("inclusive o próprio administrador");
   await user.click(screen.getByRole("button", { name: "Cancelar" }));
   expect(toggle).not.toBeChecked();
   await user.click(toggle);
@@ -120,4 +121,51 @@ it("destaca controllersOutdated por versão publicada", async () => {
   getPatientStore().terms[0]!.controllers = [];
   mount();
   expect(await screen.findByText("Há CNPJ ativo que não está nesta versão. Publique uma nova versão")).toBeVisible();
+});
+it("desligar MFA exige confirmação, cancelar preserva proteção e salvar confirma desligamento", async () => {
+  adminStore.settings.mfaRequiredForAll = true;
+  mount();
+  const user = userEvent.setup();
+  const toggle = await screen.findByRole("switch", { name: "Exigir MFA de todos os usuários" });
+  await user.click(toggle);
+  expect(screen.getByRole("dialog", { name: "Desligar MFA para todos?" })).toHaveTextContent(
+    "Desligar reduz a proteção dos dados de pacientes",
+  );
+  expect(toggle).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(toggle).toBeChecked();
+  await user.click(toggle);
+  await user.click(screen.getByRole("button", { name: "Confirmar desligamento de MFA" }));
+  expect(toggle).not.toBeChecked();
+  expect(calls.update).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await screen.findByText("Alterações salvas.");
+  expect(adminStore.settings.mfaRequiredForAll).toBe(false);
+});
+it("publicação sem controladores fica bloqueada com explicação", async () => {
+  mount();
+  const user = userEvent.setup();
+  await screen.findByRole("article", { name: "Lembretes de vacinação, versão 1" });
+  // A administração sincroniza a massa no primeiro render; altere a prévia antes da nova consulta.
+  getPatientStore().controllers = [];
+  await user.click(screen.getByRole("button", { name: "Nova versão" }));
+  await user.type(screen.getByLabelText("Texto do termo *"), "Termo fictício sem nenhum CNPJ controlador ativo.");
+  await user.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+  const draft = await screen.findByRole("article", { name: "Lembretes de vacinação, versão 2" });
+  await user.click(within(draft).getByRole("button", { name: "Publicar" }));
+  expect(screen.getByRole("button", { name: "Confirmar publicação" })).toBeDisabled();
+  expect(screen.getByText(/Não é possível publicar sem CNPJ controlador ativo/)).toBeVisible();
+});
+it("contador do termo está associado ao campo e regiões de status existem antes das mensagens", async () => {
+  mount();
+  const user = userEvent.setup();
+  await screen.findByRole("switch", { name: "Exigir MFA de todos os usuários" });
+  const statuses = screen.getAllByRole("status");
+  expect(statuses.filter((s) => !s.textContent)).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Nova versão" }));
+  const field = screen.getByLabelText("Texto do termo *");
+  const counter = screen.getByText("0/20.000 caracteres");
+  expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(counter.id);
+  await user.type(field, "Texto fictício para verificar o contador acessível.");
+  expect(counter).toHaveTextContent("/20.000 caracteres");
 });

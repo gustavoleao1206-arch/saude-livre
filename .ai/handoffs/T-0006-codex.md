@@ -113,3 +113,57 @@ O único desvio de validação é o E2E não executado por restrição de abertu
 - **LGPD:** consentimento autorizado pode estar impedido de contato. A tela exibe `canContact`/`blockedBy` da fachada; não calcula autorização de envio nem envia comunicações. Histórico e textos publicados são somente leitura.
 - **Segurança:** visibilidade por permissão é UX; autorização efetiva continua na API. Formulários mantêm `method="post"`; componentes novos não chamam `fetch`, não persistem dados pessoais no navegador e não registram dados pessoais no console. CSP e sessão não foram alteradas.
 - **Controladores:** a lista no diálogo de publicação é prévia. A publicação deve gravar os CNPJs ativos no momento da operação (API/mock); mudanças concorrentes na rede podem alterar essa lista entre leitura e confirmação.
+
+## Rodada 2
+
+Data: 12/11/2026. Correções aplicadas sobre o checkpoint da T-0006, na mesma worktree e branch, sem commits, rede ou dependências novas. Esta seção substitui as descrições anteriores do diálogo único e da revogação parcial com `self`: esse comportamento foi removido.
+
+### Correções por item da revisão
+
+1. **Ações separadas por finalidade.** `AuthorizeConsent` inicia com todos os canais desmarcados, termo publicado mais recente, forma vazia e autor pré-selecionado apenas quando há exatamente uma opção válida. Menores só oferecem responsáveis legais efetivos; adultos oferecem o titular e curadores efetivos. A ação só aparece para pessoa ativa e, no caso de menor, com legal efetivo. `WithdrawConsent` mostra somente os canais do último evento, todos inicialmente marcados, com atalho “Retirar todos”. Autor, data e versão original aparecem como texto. Na retirada parcial, o envio preserva exatamente `givenBy`, `givenByGuardianId` e `termId`; na total, envia `channels: []`, `termId: null` e identifica quem solicitou entre titular e responsáveis atuais/anteriores. Para menor, o padrão é o responsável do último evento. A forma começa vazia em ambos os formulários. A retirada permanece acessível para inativo e menor sem legal efetivo. O aviso de autorização sem efeito usa também o histórico, a idade atual no fuso da unidade e os vínculos, inclusive quando `blockedBy` é `inactive`; “Autorizar” recebe destaque quando disponível.
+2. **Consentimento inicial.** Forma obrigatória sem valor inicial, validada antes do `create`. O estado do formulário permite a forma ainda não escolhida; o envio é validado pelo contrato. Pré-seleção de responsável restrita à existência de exatamente um legal no formulário. A seleção de pessoa já cadastrada guarda seu nome exibido por ID no estado local e o mostra na escolha do autor, sem rótulo genérico “Responsável N”.
+3. **Mock alinhado à regra dos três registros.** Revogação total aceita inativo/menor sem legal, exigindo vínculo atual ou histórico se o solicitante for responsável. Parcial exige mesmo autor e termo do último evento, sem reativar canais sem efeito. Troca de autor ou canal novo aplica as regras de autorização, mesmo com menos canais. Ordem de bloqueio: `inactive`, `not_authorized`, `giver_no_longer_valid`, `no_contact`. Republicar recalcula `controllersOutdated` sem mudar snapshot, autor ou data da publicação. Controladores ordenados por razão social e CNPJ na prévia, listagem e publicação. README e testes de dados atualizados.
+4. **Configurações.** MFA exige confirmação tanto para ligar como para desligar; desligar informa “Desligar reduz a proteção dos dados de pacientes”. Ligar avisa que o próprio administrador sem autenticador também será levado ao cadastro na próxima ação após salvar. Cancelar preserva o valor anterior. A confirmação de publicação fica desabilitada quando a prévia não contém CNPJ controlador, com explicação para cadastrar/ativar CNPJ e atualizar a prévia.
+5. **Robustez e acessibilidade.** Retirada parcial e total independem do carregamento dos termos. Select de responsável não aparece quando não há opções legais. Contador do texto ligado ao campo por `aria-describedby`, preservando ajuda e erros existentes. Regiões de status dos consentimentos, configurações e avisos de responsável/formulário ficam montadas antes das mensagens. Histórico de revogação total usa “Quem solicitou”.
+
+### Arquivos alterados nesta rodada
+
+- `apps/web/src/features/patients/consents.tsx`
+- `apps/web/src/features/patients/consent-fields.tsx`
+- `apps/web/src/features/patients/initial-consents.tsx`
+- `apps/web/src/features/patients/fields.tsx`
+- `apps/web/src/features/patients/form.tsx`
+- `apps/web/src/features/admin/settings/security.tsx`
+- `apps/web/src/features/admin/settings/terms.tsx`
+- `apps/web/src/mocks/patients/data.ts`
+- `apps/web/src/mocks/patients/README.md`
+- `apps/web/tests/patients/consents.test.tsx`
+- `apps/web/tests/patients/consents-data.test.ts`
+- `apps/web/tests/admin/settings.test.tsx`
+- `apps/web/e2e/patients-consents.spec.ts`
+- `.ai/handoffs/T-0006-codex.md`
+
+### Testes e resultados
+
+Regressões cobertas: jovem que fez 18 anos retira SMS preservando mãe/termo e mantém todos os canais sem contato; autorização seguinte começa desmarcada e grava `self`; menor sem legal retira canais mesmo com falha nos termos; antigo responsável e titular podem solicitar revogação total; troca de autor com menos canais exige nova autorização válida; troca de termo em parcial é recusada; inativo tem prioridade no bloqueio e mantém o aviso de perda de efeito; forma inicial ausente impede cadastro; múltiplos legais exigem escolha; nome vindo da busca aparece no consentimento; MFA liga/desliga com confirmação; publicação sem controladores é bloqueada; contador acessível e regiões de status presentes antes das mensagens. A spec Playwright foi adaptada às duas ações e à escolha obrigatória da forma.
+
+Resultados da última execução dos comandos:
+
+| Comando | Resultado | Nº de testes |
+|---|---|---|
+| `pnpm --filter @sl/web lint` | Aprovado, código 0; sem erros/avisos ESLint | — |
+| `pnpm --filter @sl/web typecheck` | Aprovado, código 0; Next typegen e TypeScript | — |
+| `pnpm --filter @sl/web test` | Aprovado, código 0; 44 arquivos; 16,71 s | **572 aprovados** |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.ts"` | Aprovado, código 0 | — |
+| `WEB_PORT=3206 pnpm --filter @sl/web test:e2e` | **Bloqueado pelo sandbox**, código 1: `listen EPERM: operation not permitted 0.0.0.0:3206` ao iniciar o Next | **0 executados** |
+| `pnpm --filter @sl/web exec playwright test --list` | Aprovado, código 0; descoberta das specs | 130 listados em 9 arquivos, não executados |
+| `node scripts/scope-guard.mjs` | Aprovado, código 0; escopo específico T-0006 | 20 arquivos da entrega acumulada no escopo |
+| `git diff --check` | Aprovado, código 0 | — |
+
+Os três arquivos de testes TSX/TS de consentimentos e configurações também passaram isoladamente (42 testes). Os TSX alterados foram formatados explicitamente, além do glob obrigatório. Uma primeira execução de tipos apontou a opção `exact` incompatível com Testing Library em dois seletores novos; removida, a verificação de tipos passou. As falhas intermediárias de seletores/expectativas dos testes foram corrigidas antes da execução completa final.
+
+### Pendências, limites e solicitações ao Claude
+
+- Executar `WEB_PORT=3206 pnpm --filter @sl/web test:e2e` fora do sandbox e conferir os dois formulários nos temas/larguras previstos. Nenhum resultado de axe ou validação visual em navegador é declarado como aprovado nesta rodada.
+- Nenhum desvio de escopo ou solicitação de dependência, design system, fachada ou contrato. Fachadas, backend, autenticação, autorização, segurança e dependências não foram alterados.
+- A permissão exibida na tela continua sendo UX; as regras efetivas pertencem à API. A tela não envia comunicações nem usa dados reais. Os CNPJs no diálogo continuam sendo uma prévia: a publicação captura os ativos no momento da operação.

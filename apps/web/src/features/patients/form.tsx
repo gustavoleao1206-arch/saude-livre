@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ds/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
-import { InitialConsents } from "./initial-consents";
+import { InitialConsents, type InitialConsentFormValues } from "./initial-consents";
 import {
   DuplicateDialog,
   duplicateCheckInput,
@@ -25,7 +25,7 @@ import {
   usePatients,
 } from "./shared";
 
-type Values = C.PatientCreateRequest & { version?: number };
+type Values = InitialConsentFormValues & { version?: number };
 const guardianDefault = (): C.GuardianInput => ({
   relationship: "mother",
   isLegal: true,
@@ -79,6 +79,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
     );
   const automaticGuardian = useRef(false);
   const needsGuardian = missingGuardian && (!patient || birthDate !== patient.birthDate);
+  const [guardianNames, setGuardianNames] = useState<Record<string, string>>({});
   const [role, setRole] = useState("patient");
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<{
@@ -140,7 +141,10 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             }),
           );
         saved = await api.update(patient.id, validated.data);
-      } else saved = await api.create({ ...values, acknowledgedDuplicateIds: acknowledged });
+      } else
+        saved = await api.create(
+          C.PatientCreateRequestSchema.parse({ ...values, acknowledgedDuplicateIds: acknowledged }),
+        );
       setPending(undefined);
       form.reset();
       router.push(`/pacientes/${saved.id}`);
@@ -224,11 +228,18 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             <TextField name="address.uf" label="UF" options={Object.fromEntries(C.UF_CODES.map((uf) => [uf, uf]))} />
           </div>
         </section>
-        {patient && missingGuardian && !needsGuardian && (
-          <p role="status" className="rounded-lg bg-warning-soft p-4 text-sm text-warning">
-            {C.PATIENT_PENDING_ISSUE_LABELS.legal_guardian_missing}. Você pode salvar as outras alterações do cadastro.
-          </p>
-        )}
+        <p
+          role="status"
+          className={
+            patient && missingGuardian && !needsGuardian
+              ? "rounded-lg bg-warning-soft p-4 text-sm text-warning"
+              : undefined
+          }
+        >
+          {patient && missingGuardian && !needsGuardian
+            ? `${C.PATIENT_PENDING_ISSUE_LABELS.legal_guardian_missing}. Você pode salvar as outras alterações do cadastro.`
+            : ""}
+        </p>
         {(needsGuardian || guardians.length > 0) && (
           <section className="surface space-y-5 p-4 sm:p-6">
             <h2 className="text-lg font-semibold">
@@ -240,7 +251,12 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             {guardians.map((g, i) => (
               <fieldset key={g.id} className="space-y-4 rounded-lg border p-4">
                 <legend className="px-2 font-medium">Responsável {i + 1}</legend>
-                <GuardianFields prefix={`guardians.${i}.`} dependentIsMinor={minor} excludeId={patient?.id} />
+                <GuardianFields
+                  prefix={`guardians.${i}.`}
+                  dependentIsMinor={minor}
+                  excludeId={patient?.id}
+                  onSelect={(p) => setGuardianNames((names) => ({ ...names, [p.id]: p.displayName }))}
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -276,7 +292,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             Adicionar responsável
           </Button>
         )}
-        {!patient && <InitialConsents minor={minor} />}
+        {!patient && <InitialConsents minor={minor} guardianNames={guardianNames} />}
         <section className="surface space-y-4 p-4 sm:p-6">
           <FormField
             control={form.control}

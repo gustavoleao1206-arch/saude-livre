@@ -34,16 +34,18 @@ export function ChannelChoices({
   channels,
   onChange,
   disabled,
+  options = C.CONSENT_CHANNELS,
 }: {
   channels: C.ConsentChannel[];
   onChange: (channels: C.ConsentChannel[]) => void;
   disabled?: (channel: C.ConsentChannel) => boolean;
+  options?: readonly C.ConsentChannel[];
 }) {
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Canais autorizados</legend>
       <div className="grid gap-2 sm:grid-cols-2">
-        {C.CONSENT_CHANNELS.map((channel) => (
+        {options.map((channel) => (
           <label key={channel} className="flex min-h-11 items-center gap-3 rounded-lg border px-3 text-sm">
             <input
               type="checkbox"

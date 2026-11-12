@@ -77,7 +77,7 @@ export function SecurityForm({ defaults }: { defaults: C.SecuritySettings }) {
     resolver: zodResolver(C.SecuritySettingsSchema),
     defaultValues: defaults,
   });
-  const [confirm, setConfirm] = useState(false),
+  const [confirm, setConfirm] = useState<boolean>(),
     [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>();
   return (
@@ -134,16 +134,7 @@ export function SecurityForm({ defaults }: { defaults: C.SecuritySettings }) {
           label="Exigir MFA de todos os usuários"
           help="Quando ligado, quem ainda não cadastrou o aplicativo autenticador precisa cadastrá-lo na próxima ação"
         >
-          {(f, a) => (
-            <Switch
-              {...a}
-              checked={!!f.value}
-              onCheckedChange={(v) => {
-                if (v) setConfirm(true);
-                else f.onChange(false);
-              }}
-            />
-          )}
+          {(f, a) => <Switch {...a} checked={!!f.value} onCheckedChange={setConfirm} />}
         </FormField>
         <p className="mt-3 text-sm font-medium">Ligue antes de usar dados reais de pacientes</p>
       </div>
@@ -177,28 +168,32 @@ export function SecurityForm({ defaults }: { defaults: C.SecuritySettings }) {
         ))}
       </div>
       <PatientError error={error} />
-      {saved && <p role="status">Alterações salvas.</p>}
+      <p role="status">{saved ? "Alterações salvas." : ""}</p>
       <Button type="submit" loading={form.formState.isSubmitting}>
         Salvar
       </Button>
-      {confirm && (
+      {confirm !== undefined && (
         <PatientDialog
-          title="Exigir MFA de todos?"
-          description="Quem ainda não cadastrou o aplicativo autenticador precisará cadastrá-lo na próxima ação após salvar as configurações."
-          onClose={() => setConfirm(false)}
+          title={confirm ? "Exigir MFA de todos?" : "Desligar MFA para todos?"}
+          description={
+            confirm
+              ? "Quem ainda não cadastrou o aplicativo autenticador, inclusive o próprio administrador, será levado ao cadastro na próxima ação após salvar as configurações."
+              : "Desligar reduz a proteção dos dados de pacientes. A alteração entra em vigor após salvar as configurações."
+          }
+          onClose={() => setConfirm(undefined)}
         >
-          <Button type="button" variant="outline" onClick={() => setConfirm(false)}>
+          <Button type="button" variant="outline" onClick={() => setConfirm(undefined)}>
             Cancelar
           </Button>
           <Button
             type="button"
             onClick={() => {
-              form.setValue("mfaRequiredForAll", true, { shouldDirty: true });
-              setConfirm(false);
+              form.setValue("mfaRequiredForAll", confirm, { shouldDirty: true });
+              setConfirm(undefined);
               setSaved(false);
             }}
           >
-            Confirmar exigência de MFA
+            {confirm ? "Confirmar exigência de MFA" : "Confirmar desligamento de MFA"}
           </Button>
         </PatientDialog>
       )}

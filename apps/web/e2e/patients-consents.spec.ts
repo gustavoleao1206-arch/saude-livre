@@ -8,20 +8,24 @@ test.beforeEach(async ({ context }) => {
 test("registra, revoga parcialmente e revoga todos os canais", async ({ page }) => {
   await page.goto(`/pacientes/${patientId(1)}`);
   const section = page.getByRole("region", { name: "Consentimentos de comunicação", exact: true });
-  await section.getByRole("button", { name: "Alterar lembretes de vacinação" }).click();
-  let dialog = page.getByRole("dialog", { name: "Registrar consentimento" });
+  await section.getByRole("button", { name: "Autorizar — lembretes de vacinação" }).click();
+  let dialog = page.getByRole("dialog", { name: "Autorizar", exact: true });
+  await dialog.getByLabel("WhatsApp", { exact: true }).check();
   await dialog.getByLabel("SMS", { exact: true }).check();
+  await dialog.getByLabel("Forma *").selectOption("digital");
   await dialog.getByRole("button", { name: "Salvar registro" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(section.getByText("Canais: WhatsApp, SMS", { exact: true })).toBeVisible();
-  await section.getByRole("button", { name: "Alterar lembretes de vacinação" }).click();
-  dialog = page.getByRole("dialog", { name: "Registrar consentimento" });
+  await section.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }).click();
+  dialog = page.getByRole("dialog", { name: "Retirar canais" });
   await dialog.getByLabel("SMS", { exact: true }).uncheck();
+  await dialog.getByLabel("Forma *").selectOption("digital");
   await dialog.getByRole("button", { name: "Salvar registro" }).click();
   await expect(dialog).toHaveCount(0);
-  await section.getByRole("button", { name: "Alterar lembretes de vacinação" }).click();
+  await section.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }).click();
   await dialog.getByLabel("WhatsApp", { exact: true }).uncheck();
   await expect(dialog.getByLabel("Versão do termo *")).toHaveCount(0);
+  await dialog.getByLabel("Forma *").selectOption("digital");
   await dialog.getByRole("button", { name: "Salvar registro" }).click();
   await expect(section.getByText("Canais: Nenhum — revogação total")).toBeVisible();
 });
@@ -48,7 +52,7 @@ for (const width of [375, 768, 1440])
         expect(axe.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
       }
       await page.goto(`/pacientes/${patientId(3)}`);
-      await page.getByRole("button", { name: "Alterar lembretes de vacinação" }).click();
+      await page.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }).click();
       const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
       expect(axe.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
     });

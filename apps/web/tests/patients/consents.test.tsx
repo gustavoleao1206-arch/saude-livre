@@ -2,6 +2,8 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { FormProvider, useForm } from "react-hook-form";
+import { InitialConsents, type InitialConsentFormValues } from "@/features/patients/initial-consents";
 import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession } from "@/mocks/session";
@@ -13,7 +15,7 @@ import {
   patientMockControls,
   resetPatientsStore,
 } from "@/mocks/patients/store";
-import { ConsentBoard, ConsentHistory, PatientConsents, RecordConsent } from "@/features/patients/consents";
+import { ConsentBoard, ConsentHistory, PatientConsents, AuthorizeConsent } from "@/features/patients/consents";
 import { PatientFormPage } from "@/features/patients/form";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
@@ -21,6 +23,7 @@ const calls = vi.hoisted(() => ({
   push: vi.fn(),
   create: vi.fn(),
   record: vi.fn(),
+  termsError: false,
   error: undefined as C.ProblemCode | undefined,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: calls.push }) }));
@@ -31,6 +34,8 @@ vi.mock("@/features/patients/data", async () => {
       const api = createPatientsMock(s);
       return {
         ...api,
+        consentTerms: () =>
+          calls.termsError ? Promise.reject(new Error("Falha ao carregar termos")) : api.consentTerms(),
         create: (v: C.PatientCreateRequest) => {
           calls.create(v);
           return api.create(v);
@@ -50,18 +55,17 @@ beforeEach(() => {
   patientMockControls.latencyMs = 0;
   vi.clearAllMocks();
   calls.error = undefined;
+  calls.termsError = false;
 });
 const api = () => createPatientsMock(getMockSession());
 const mount = (node: ReactNode) => render(<SessionProvider session={getMockSession()}>{node}</SessionProvider>);
 async function editor(id = patientId(1), terms?: C.ConsentTerm[]) {
-  const patient = await api().get(id),
-    current = (await api().consents(id)).current;
+  const patient = await api().get(id);
   const done = vi.fn();
   mount(
-    <RecordConsent
+    <AuthorizeConsent
       patient={patient}
       purpose="vaccination_reminders"
-      current={current}
       terms={terms ?? (await api().consentTerms()).items}
       onDone={done}
     />,
@@ -97,70 +101,87 @@ it("salva revogação parcial e total com o conjunto completo e recarrega histó
   });
   mount(<PatientConsents patient={await api().get(patientId(1))} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Alterar lembretes de vacinação" }));
+  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
   expect(screen.getByRole("checkbox", { name: "SMS" })).toBeChecked();
   await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(calls.record).toHaveBeenLastCalledWith(expect.objectContaining({ channels: ["whatsapp"] }));
-  await user.click(await screen.findByRole("button", { name: "Alterar lembretes de vacinação" }));
+  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
   await user.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
   expect(screen.queryByLabelText("Versão do termo *")).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   expect(await screen.findByText("Canais: Nenhum — revogação total")).toBeVisible();
   expect(calls.record).toHaveBeenLastCalledWith(expect.objectContaining({ channels: [], termId: null }));
 });
 it("menor só oferece os responsáveis legais efetivos", async () => {
   const { user, done } = await editor(patientId(3));
-  expect(screen.getByLabelText("Quem autorizou")).toBeDisabled();
-  const legal = screen.getByLabelText("Responsável legal");
+  const legal = screen.getByLabelText("Quem autorizou *");
+  expect(legal).toHaveValue("");
   expect(within(legal).getByRole("option", { name: "Ana Família Exemplo" })).toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(legal, patientId(1));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(calls.record).toHaveBeenCalledWith(
     expect.objectContaining({ givenBy: "guardian", givenByGuardianId: patientId(1) }),
   );
 });
-it("sem responsável efetivo bloqueia novos canais e permite revogar", async () => {
+it("sem responsável efetivo não oferece autorização e permite retirar todos, mesmo sem termos", async () => {
   getPatientStore().people[0]!.status = "inactive";
   getPatientStore().people[1]!.status = "inactive";
-  const { user, done } = await editor(patientId(3));
-  expect(screen.getByRole("checkbox", { name: "SMS" })).toBeDisabled();
-  expect(screen.getByText(/A revogação continua permitida/)).toBeVisible();
-  await user.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
+  calls.termsError = true;
+  mount(<PatientConsents patient={await api().get(patientId(3))} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  expect(screen.queryByRole("button", { name: /^Autorizar/ })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Quem autorizou *")).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: "SMS" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Retirar todos" }));
+  expect(screen.getByLabelText("Quem solicitou *")).toHaveValue(patientId(1));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
-  await waitFor(() => expect(done).toHaveBeenCalled());
+  await screen.findByText("Canais: Nenhum — revogação total");
+  expect(calls.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({ channels: [], termId: null, givenBy: "guardian", givenByGuardianId: patientId(1) }),
+  );
 });
+
 it("termo obrigatório com canal; nenhuma versão em rascunho é oferecida", async () => {
   const terms = (await api().consentTerms()).items.map((t) => ({ ...t, status: "draft" as const }));
   const { user } = await editor(patientId(1), terms);
+  await user.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   expect(await screen.findByText("Escolha a versão do termo apresentada")).toBeVisible();
   expect(screen.getByLabelText("Versão do termo *")).toHaveAttribute("aria-invalid", "true");
   expect(calls.record).not.toHaveBeenCalled();
 });
 it.each([
-  ["consent.guardian_required", "Responsável legal"],
+  ["consent.guardian_required", "Quem autorizou *"],
   ["consent.term_invalid", "Versão do termo *"],
 ] as const)("erro %s fica no campo", async (code, label) => {
   const { user } = await editor(patientId(3));
   calls.error = code;
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Quem autorizou *"), patientId(1));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   await waitFor(() => expect(screen.getByLabelText(label)).toHaveAttribute("aria-invalid", "true"));
 });
-it("erro de pessoa inativa preserva o formulário e a revogação", async () => {
+it("erro de pessoa inativa preserva a nova autorização para correção", async () => {
   const { user } = await editor();
   calls.error = "patient.inactive";
   await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(C.problemCodeInfo("patient.inactive").message);
-  calls.error = undefined;
-  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
-  await user.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
-  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
-  await waitFor(() => expect(calls.record).toHaveBeenLastCalledWith(expect.objectContaining({ channels: [] })));
+  expect(screen.getByRole("checkbox", { name: "SMS" })).toBeChecked();
 });
+
 it("histórico destaca unificação e não oferece edição/exclusão", async () => {
   const event = (await api().consents(patientId(1))).history[0]!;
   mount(<ConsentHistory history={[{ ...event, origin: "duplicate_merge" }]} />);
@@ -183,6 +204,11 @@ it("criança e mãe novas enviam consentimento inicial no mesmo create", async (
   const consent = within(await screen.findByRole("group", { name: "Lembretes de vacinação" }));
   await user.click(consent.getByLabelText("WhatsApp"));
   expect(consent.getByLabelText("Quem autorizou *")).toHaveValue("0");
+  expect(consent.getByLabelText("Forma *")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(consent.getByLabelText("Forma *")).toHaveAttribute("aria-invalid", "true"));
+  expect(calls.create).not.toHaveBeenCalled();
+  await user.selectOptions(consent.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
   await waitFor(() => expect(calls.push).toHaveBeenCalled());
   expect(calls.create).toHaveBeenCalledTimes(1);
@@ -213,7 +239,7 @@ it("leitor sem patients.write vê apenas quadro e histórico", async () => {
     </SessionProvider>,
   );
   await screen.findByText("Histórico de consentimentos");
-  expect(screen.queryByRole("button", { name: /Alterar/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Autorizar|Retirar canais/ })).not.toBeInTheDocument();
 });
 it("sugere versão publicada mais recente e abre texto com todos os CNPJs", async () => {
   const draft = await api().draftConsentTerm({
@@ -228,4 +254,144 @@ it("sugere versão publicada mais recente e abre texto com todos os CNPJs", asyn
   expect(within(dialog).getByText(draft.body)).toBeVisible();
   for (const c of draft.controllers)
     expect(within(dialog).getByText(`${c.corporateName} · ${C.formatCnpj(c.cnpj)}`)).toBeVisible();
+});
+it("aos 18 retirar SMS preserva mãe e termo sem reativar contato; autorizar exige canais novos explícitos", async () => {
+  await api().recordConsent(patientId(3), {
+    purpose: "vaccination_reminders",
+    channels: ["whatsapp", "sms", "email"],
+    termId: patientId(200),
+    givenBy: "guardian",
+    givenByGuardianId: patientId(1),
+    method: "digital",
+  });
+  getPatientStore().people[2]!.birthDate = "2000-01-01";
+  const draft = await api().draftConsentTerm({
+    purpose: "vaccination_reminders",
+    body: "Nova versão fictícia para comprovar que não troca o termo.",
+  });
+  await api().publishConsentTerm(draft.id);
+  mount(<PatientConsents patient={await api().get(patientId(3))} />);
+  const user = userEvent.setup();
+  expect(await screen.findByText(/A autorização dada por Ana Família Exemplo perdeu efeito/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  expect(screen.getByText(/Autorização registrada por Ana Família Exemplo.*termo versão 1/)).toBeVisible();
+  expect(screen.queryByRole("checkbox", { name: "Ligação" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Versão do termo *")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  expect(screen.getByLabelText("Forma *")).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  expect(calls.record).not.toHaveBeenCalled();
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      channels: ["whatsapp", "email"],
+      givenBy: "guardian",
+      givenByGuardianId: patientId(1),
+      termId: patientId(200),
+    }),
+  );
+  expect((await api().consents(patientId(3))).current.every((s) => !s.canContact)).toBe(true);
+  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
+  expect(screen.getByLabelText("Quem autorizou *")).toHaveValue("self");
+  expect(screen.getByLabelText("Forma *")).toHaveValue("");
+  await user.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "signed_form");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      channels: ["whatsapp"],
+      givenBy: "self",
+      givenByGuardianId: undefined,
+      termId: draft.id,
+    }),
+  );
+});
+it("pessoa inativa mostra perda de efeito pelo histórico apesar de blockedBy inactive", async () => {
+  getPatientStore().people[2]!.birthDate = "2000-01-01";
+  getPatientStore().people[2]!.status = "inactive";
+  mount(<PatientConsents patient={await api().get(patientId(3))} />);
+  expect(await screen.findByText(/A autorização dada por Ana Família Exemplo perdeu efeito/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Autorizar/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retirar canais — lembretes de vacinação" })).toBeEnabled();
+});
+it("revogação parcial não depende dos termos; revogação total permite antigo responsável ou titular", async () => {
+  await api().recordConsent(patientId(3), {
+    purpose: "vaccination_reminders",
+    channels: ["sms", "whatsapp"],
+    termId: patientId(200),
+    givenBy: "guardian",
+    givenByGuardianId: patientId(1),
+    method: "digital",
+  });
+  getPatientStore().links.find((l) => l.patientId === patientId(3) && l.guardianId === patientId(1))!.endedAt =
+    new Date().toISOString();
+  getPatientStore().people[1]!.status = "inactive";
+  calls.termsError = true;
+  mount(<PatientConsents patient={await api().get(patientId(3))} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({ channels: ["whatsapp"], givenByGuardianId: patientId(1), termId: patientId(200) }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await user.click(screen.getByRole("button", { name: "Retirar todos" }));
+  expect(screen.getByLabelText("Quem solicitou *")).toHaveValue(patientId(1));
+  await user.selectOptions(screen.getByLabelText("Quem solicitou *"), "self");
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  expect(await screen.findByText("Quem solicitou: O próprio titular")).toBeVisible();
+});
+
+function InitialForm({ guardians }: { guardians: C.GuardianInput[] }) {
+  const form = useForm<InitialConsentFormValues>({ defaultValues: { guardians } });
+  return (
+    <FormProvider {...form}>
+      <InitialConsents
+        minor
+        guardianNames={{ [patientId(1)]: "Ana Família Exemplo", [patientId(2)]: "Bruno Família Exemplo" }}
+      />
+    </FormProvider>
+  );
+}
+it("consentimento inicial com vários legais exige escolha e mostra nomes", async () => {
+  mount(
+    <InitialForm
+      guardians={[
+        { guardianId: patientId(1), relationship: "mother", isLegal: true, isFinancial: true },
+        { guardianId: patientId(2), relationship: "father", isLegal: true, isFinancial: true },
+      ]}
+    />,
+  );
+  const user = userEvent.setup();
+  const consent = within(await screen.findByRole("group", { name: "Lembretes de vacinação" }));
+  await user.click(consent.getByLabelText("WhatsApp"));
+  expect(consent.getByLabelText("Quem autorizou *")).toHaveValue("");
+  expect(consent.getByLabelText("Forma *")).toHaveValue("");
+  expect(
+    within(consent.getByLabelText("Quem autorizou *")).getByRole("option", { name: "Ana Família Exemplo" }),
+  ).toBeVisible();
+});
+it("cadastro guarda o nome exibido do responsável escolhido na busca para o consentimento inicial", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "2020-01-01" } });
+  await screen.findByText("Responsável legal obrigatório");
+  await user.click(screen.getByRole("button", { name: "Escolher pessoa cadastrada" }));
+  await user.type(screen.getByLabelText("Buscar pessoa"), "Ana Família Exemplo");
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  await user.click(await screen.findByRole("button", { name: "Ana Família Exemplo" }));
+  const consent = within(await screen.findByRole("group", { name: "Lembretes de vacinação" }));
+  await user.click(consent.getByLabelText("WhatsApp"));
+  const giver = consent.getByLabelText("Quem autorizou *");
+  expect(giver).toHaveValue("0");
+  expect(within(giver).getByRole("option", { name: "Ana Família Exemplo" })).toBeVisible();
+  expect(within(giver).queryByRole("option", { name: "Responsável 1" })).not.toBeInTheDocument();
 });

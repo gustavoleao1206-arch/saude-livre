@@ -7,15 +7,32 @@ import { LoadState, useLoad } from "@/features/admin/components/shared";
 import { selectClass, usePatients } from "./shared";
 import { ChannelChoices, publishedTerms, TermSelect } from "./consent-fields";
 
-export function InitialConsents({ minor }: { minor: boolean }) {
+export type InitialConsentFormValues = Omit<C.PatientCreateRequest, "initialConsents"> & {
+  initialConsents?: (Omit<C.InitialConsentInput, "method"> & { method?: C.ConsentMethod })[];
+};
+export function InitialConsents({
+  minor,
+  guardianNames = {},
+}: {
+  minor: boolean;
+  guardianNames?: Record<string, string>;
+}) {
   const api = usePatients();
   const terms = useLoad(useCallback(() => api.consentTerms(), [api]));
-  const form = useFormContext<C.PatientCreateRequest>();
+  const form = useFormContext<InitialConsentFormValues>();
   const consents = useWatch({ control: form.control, name: "initialConsents" }) ?? [];
   const guardians = useWatch({ control: form.control, name: "guardians" });
   const legal = (guardians ?? []).flatMap((g, index) =>
     g.isLegal && C.isLegalRelationshipValidFor(g.relationship, minor)
-      ? [{ index, label: g.newGuardian?.fullName || `Responsável ${index + 1}` }]
+      ? [
+          {
+            index,
+            label:
+              g.newGuardian?.fullName ||
+              (g.guardianId ? guardianNames[g.guardianId] : undefined) ||
+              "Selecione uma pessoa na busca",
+          },
+        ]
       : [],
   );
   useEffect(() => {
@@ -63,7 +80,6 @@ export function InitialConsents({ minor }: { minor: boolean }) {
                       purpose,
                       channels,
                       termId: available[0]?.id,
-                      method: "verbal_in_person",
                       givenBy: minor ? "guardian" : "self",
                       ...(minor && legal.length === 1 ? { givenByGuardianIndex: legal[0]!.index } : {}),
                     });
@@ -86,7 +102,7 @@ export function InitialConsents({ minor }: { minor: boolean }) {
                       />
                     )}
                   </FormField>
-                  {minor ? (
+                  {minor && legal.length > 0 ? (
                     <FormField
                       control={form.control}
                       name={`initialConsents.${index}.givenByGuardianIndex`}
@@ -108,12 +124,13 @@ export function InitialConsents({ minor }: { minor: boolean }) {
                         </select>
                       )}
                     </FormField>
-                  ) : (
+                  ) : !minor ? (
                     <p className="text-sm">Quem autorizou: O próprio titular</p>
-                  )}
-                  <FormField control={form.control} name={`initialConsents.${index}.method`} label="Forma">
+                  ) : null}
+                  <FormField control={form.control} name={`initialConsents.${index}.method`} label="Forma *">
                     {(f, a) => (
-                      <select {...f} {...a} value={String(f.value)} className={selectClass}>
+                      <select {...f} {...a} value={String(f.value ?? "")} className={selectClass}>
+                        <option value="">Selecione a forma</option>
                         {C.CONSENT_METHODS.map((m) => (
                           <option key={m} value={m}>
                             {C.CONSENT_METHOD_LABELS[m]}

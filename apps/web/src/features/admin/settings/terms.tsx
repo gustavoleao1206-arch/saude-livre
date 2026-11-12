@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { useForm, useWatch, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as C from "@sl/contracts";
@@ -16,6 +16,7 @@ function DraftForm({ onDone }: { onDone: () => void }) {
     resolver: zodResolver(C.ConsentTermDraftRequestSchema),
     defaultValues: { purpose: "vaccination_reminders", body: "" },
   });
+  const counterId = useId();
   const body = useWatch({ control: form.control, name: "body" });
   const [error, setError] = useState<unknown>();
   return (
@@ -56,9 +57,17 @@ function DraftForm({ onDone }: { onDone: () => void }) {
         label="Texto do termo *"
         help={`De 20 a ${C.CONSENT_TERM_BODY_MAX.toLocaleString("pt-BR")} caracteres.`}
       >
-        {(f, a) => <Textarea {...f} {...a} rows={9} maxLength={C.CONSENT_TERM_BODY_MAX} />}
+        {(f, a) => (
+          <Textarea
+            {...f}
+            {...a}
+            aria-describedby={[a["aria-describedby"], counterId].filter(Boolean).join(" ")}
+            rows={9}
+            maxLength={C.CONSENT_TERM_BODY_MAX}
+          />
+        )}
       </FormField>
-      <p className="text-right text-xs text-muted-foreground">
+      <p id={counterId} className="text-right text-xs text-muted-foreground">
         {body.length.toLocaleString("pt-BR")}/{C.CONSENT_TERM_BODY_MAX.toLocaleString("pt-BR")} caracteres
       </p>
       <PatientError error={error} />
@@ -81,12 +90,18 @@ function PublishTerm({ term, onDone, onClose }: { term: C.ConsentTerm; onDone: (
       }}
     >
       <TermText term={term} />
+      {!term.controllers.length && (
+        <p className="text-sm text-warning">
+          Não é possível publicar sem CNPJ controlador ativo. Cadastre ou ative um CNPJ e atualize a prévia.
+        </p>
+      )}
       <PatientError error={error} />
       <Button variant="outline" disabled={busy} onClick={onClose}>
         Cancelar
       </Button>
       <Button
         loading={busy}
+        disabled={!term.controllers.length}
         onClick={async () => {
           setBusy(true);
           setError(undefined);
@@ -121,7 +136,7 @@ export function ConsentTerms() {
         Cada finalidade tem suas próprias versões. Textos publicados são imutáveis e nomeiam os CNPJs controladores da
         rede.
       </p>
-      {message && <p role="status">{message}</p>}
+      <p role="status">{message}</p>
       <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
       {!result.loading &&
         !result.error &&
