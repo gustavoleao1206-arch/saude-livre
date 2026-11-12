@@ -14,7 +14,7 @@ import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AccessDeniedProblem } from '../../core/access/access-denial.js';
 import { permissionsAt } from '../../core/access/admin-scope.js';
-import { activeNetworkAdmins, lockNetworkAdmins } from '../../core/access/last-admin.js';
+import { activeNetworkAdmins, lockNetworkAdmins, networkAdminPermissions } from '../../core/access/last-admin.js';
 import { requiresMfa } from '../../core/access/system-roles.js';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
@@ -43,6 +43,7 @@ const SELECT = {
 type Row = Prisma.RoleGetPayload<{ select: typeof SELECT }>;
 
 const CATALOG_ORDER = new Map<string, number>(PERMISSION_CATALOG.map((p, i) => [p.code, i]));
+const CATALOG_DESCRIPTION = new Map<string, string>(PERMISSION_CATALOG.map((p) => [p.code, p.description]));
 /** Só códigos do catálogo atual, na ordem do catálogo (agrupados por módulo). */
 const catalogCodes = (codes: readonly string[]): PermissionCode[] =>
   codes
@@ -71,11 +72,14 @@ const toRole = (row: Row, memberCount: number): Role => ({
  * - papel de unidade não tem permissão `networkOnly` (3.6.1): o contrato recusa na criação, o
  *   PATCH confere com o escopo GRAVADO e o banco tem a mesma trava → `access.network_only_permission`;
  * - quem edita papéis só acrescenta permissões que ele mesmo tem na rede (sem isso, quem tem só
- *   `admin.roles.manage` poderia dar a si mesmo, pelo próprio papel, qualquer permissão) →
+ *   `admin.roles.manage` poderia dar a si mesmo, pelo próprio papel, qualquer permissão) e só
+ *   mexe (acrescentando OU retirando) nas permissões de papel cujas permissões atuais ele tem
+ *   todas na rede (contenção 3.6.4: sem isso, rebaixaria quem tem mais) →
  *   `access.cannot_grant_permission` em `permissions`;
  * - papéis do sistema: só as permissões mudam (`role.system_immutable`); papel em uso não é
  *   excluído (`role.in_use`); nome único sem diferenciar maiúsculas (`role.name_duplicate`);
- * - mudar permissões não pode deixar a rede sem administrador ativo (2.4.3, `access.last_admin`).
+ * - mudar permissões não pode deixar a rede sem administrador ativo (2.4.3) nem tirar de todos
+ *   os administradores ativos uma permissão que algum deles tinha (`access.last_admin`).
  */
 @Injectable()
 export class RolesService {
@@ -167,6 +171,8 @@ export class RolesService {
       if (input.permissions !== undefined) {
         this.assertScopeAllows(current.scope as RoleScope, input.permissions, current);
         this.assertCanGrant(auth, added, current);
+        // Retirar também é mexer no acesso de quem tem o papel (contenção 3.6.4 pelo caminho dos papéis).
+        if (added.length > 0 || removed.length > 0) this.assertCoversRole(auth, current);
       }
       if (!nameChanged && !descriptionChanged && added.length === 0 && removed.length === 0) {
         return toRole(current, (await this.memberCounts(tx, id)).get(id) ?? 0);
@@ -302,6 +308,30 @@ export class RolesService {
     );
   }
 
+  /**
+   * Só altera as permissões de um papel quem tem na rede TODAS as permissões atuais dele. Sem isso,
+   * quem gerencia papéis com menos permissões esvaziaria o papel de quem tem mais (ex.: o do
+   * administrador) e depois o desativaria pela 3.6.4, ou tiraria `admin.audit.read` de todos.
+   */
+  private assertCoversRole(auth: RequestAuth, role: Row): void {
+    const own = new Set(permissionsAt(auth.grants, null));
+    const missing = catalogCodes(codesOf(role).filter((code) => !own.has(code)));
+    if (missing.length === 0) return;
+    throw new AccessDeniedProblem(
+      'access.cannot_grant_permission',
+      {
+        details: { rule: 'role_exceeds_operator', permissions: missing },
+        entity: { type: 'role', id: role.id, label: role.name },
+      },
+      { errors: [{ path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' }] },
+    );
+  }
+
+  /**
+   * Sob a trava do tenant: a mudança não pode deixar a rede sem administrador ativo (2.4.3) nem
+   * tirar de todos os administradores ativos uma permissão que algum deles tinha — só quem tem a
+   * permissão na rede a inclui num papel ou concede (3.6.2), então ela não voltaria pelo painel.
+   */
   private async keepingNetworkAdmin(
     tx: TenantTransactionClient,
     auth: RequestAuth,
@@ -310,13 +340,27 @@ export class RolesService {
   ): Promise<void> {
     await lockNetworkAdmins(tx, auth.session.tenantId);
     const before = await activeNetworkAdmins(tx);
+    const heldBefore = await networkAdminPermissions(tx, before);
     await change();
-    if (before.length > 0 && (await activeNetworkAdmins(tx)).length === 0) {
-      throw new AccessDeniedProblem('access.last_admin', {
-        details: { rule: 'last_admin' },
-        entity: { type: 'role', id: role.id, label: role.name },
-      });
+    const after = await activeNetworkAdmins(tx);
+    const entity = { type: 'role' as const, id: role.id, label: role.name };
+    if (before.length > 0 && after.length === 0) {
+      throw new AccessDeniedProblem('access.last_admin', { details: { rule: 'last_admin' }, entity });
     }
+    const heldAfter = await networkAdminPermissions(tx, after);
+    const orphaned = catalogCodes([...heldBefore].filter((code) => !heldAfter.has(code)));
+    if (orphaned.length === 0) return;
+    const names = orphaned.map((code) => CATALOG_DESCRIPTION.get(code) ?? code).join(', ');
+    throw new AccessDeniedProblem(
+      'access.last_admin',
+      { details: { rule: 'last_admin_permission', permissions: orphaned }, entity },
+      {
+        detail:
+          'Só quem tem uma permissão na rede consegue incluí-la num papel ou concedê-la. Deixe outro ' +
+          'administrador da rede com ela antes de retirá-la deste papel.',
+        errors: [{ path: 'permissions', message: `Nenhum administrador ativo da rede ficaria com: ${names}` }],
+      },
+    );
   }
 
   private mapWriteError(error: unknown): unknown {

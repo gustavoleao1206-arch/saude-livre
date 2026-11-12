@@ -172,6 +172,40 @@ describe('proteção do login (sl_test)', () => {
     );
   });
 
+  it('novo login com a senha certa não zera as falhas de MFA: a 10ª falha no total bloqueia (2.4.6)', async () => {
+    const first = new TestBrowser(t);
+    await signIn(first, t.clock, {
+      email: net.admin.email,
+      password: net.admin.temporaryPassword,
+      newPassword: PASSWORDS.adminNew,
+      rememberDevice: false,
+    });
+    await first.post('/auth/logout');
+    const login = async () => {
+      const browser = new TestBrowser(t);
+      const res = await browser.post('/auth/login', { email: net.admin.email, password: PASSWORDS.adminNew });
+      expect(res.body).toEqual({ status: 'mfa_required' });
+      return browser;
+    };
+
+    let browser = await login();
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expectProblem(await browser.post('/auth/mfa/verify', { code: '000000' }), 401, 'auth.mfa_invalid');
+    }
+    // Quem sabe a senha entra de novo: a contagem continua (só o código certo a zera).
+    browser = await login();
+    expect((await rowOf(net.admin.id)).failedAttempts).toBe(5);
+    for (let attempt = 6; attempt <= 9; attempt += 1) {
+      expectProblem(await browser.post('/auth/mfa/verify', { code: '000000' }), 401, 'auth.mfa_invalid');
+    }
+    expectProblem(await browser.post('/auth/mfa/verify', { code: '000000' }), 423, 'auth.account_locked');
+    const row = await rowOf(net.admin.id);
+    expect(row.failedAttempts).toBe(10);
+    expect(row.lockedUntil).not.toBeNull();
+    expect(await countEvents('auth.account_locked')).toBe(1);
+    expect(await countEvents('auth.mfa_failed')).toBe(10);
+  });
+
   describe('tentativas simultâneas (contagem atômica sob lock de linha)', () => {
     it('MFA: códigos simultâneos em várias sessões não passam de 10 avaliações', async () => {
       const first = new TestBrowser(t);

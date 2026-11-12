@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { SYSTEM_ROLES, systemRolePermissions } from '../../src/core/access/system-roles.js';
 import { verifyPassword } from '../../src/core/auth/passwords.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -193,6 +194,27 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
       'user.password_reset_by_admin',
       'user.reactivated',
     ]);
+  });
+
+  it('devolve ao papel de administrador TODO o padrão dele (permissão que ninguém mais conseguiria conceder)', async () => {
+    const removed = ['admin.audit.read', 'admin.settings.manage', 'admin.units.manage'];
+    await runInTenantTransaction(owner, { tenantId: tenantId() }, (tx) =>
+      tx.rolePermission.deleteMany({
+        where: { role: { systemKey: 'network_admin' }, permissionCode: { in: removed } },
+      }),
+    );
+
+    const result = await runAdminRecovery(owner, { email: ADMIN_EMAIL });
+    const state = await adminState();
+
+    expect(result.actions.permissionsRestored).toEqual(removed);
+    expect([...state.adminRolePermissions].sort()).toEqual(
+      systemRolePermissions(SYSTEM_ROLES.find((r) => r.key === 'network_admin')!),
+    );
+    const [event] = state.audit.filter(
+      (e) => e.action === 'role.updated' && (e.changes as { origin?: string } | null)?.origin === 'admin:recover',
+    );
+    expect(event!.changes).toEqual({ origin: 'admin:recover', permissionsAdded: removed });
   });
 
   it('usuário de rede sem papéis do sistema (rede antiga): cria os papéis e o vínculo de administrador', async () => {

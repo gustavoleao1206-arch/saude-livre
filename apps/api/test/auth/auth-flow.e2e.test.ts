@@ -408,4 +408,47 @@ describe('autenticação ponta a ponta (sl_test)', () => {
     const res = await shared.post('/auth/login', { email: net.reception.email, password: net.reception.password });
     expect(res.body).toEqual({ status: 'mfa_required' });
   });
+
+  it('código de recuperação é preso ao titular: o de outro usuário do mesmo tenant não cumpre o MFA', async () => {
+    // O hash do código não leva o usuário: a barreira é o filtro pelo titular da sessão.
+    const admin = await signIn(new TestBrowser(t), t.clock, {
+      email: net.admin.email,
+      password: net.admin.temporaryPassword,
+      newPassword: PASSWORDS.adminNew,
+    });
+    const manager = await signIn(new TestBrowser(t), t.clock, {
+      email: net.manager.email,
+      password: net.manager.password,
+    });
+    expect(admin.recoveryCodes).toHaveLength(10);
+    expect(manager.recoveryCodes).toHaveLength(10);
+
+    // Quem sabe a senha do gerente tenta passar pelo MFA dele com um código do administrador.
+    const browser = new TestBrowser(t);
+    const login = await browser.post('/auth/login', { email: net.manager.email, password: net.manager.password });
+    expect(login.body).toEqual({ status: 'mfa_required' });
+    for (const recoveryCode of [admin.recoveryCodes![0]!, admin.recoveryCodes![1]!.toLowerCase()]) {
+      const problem = expectProblem(await browser.post('/auth/mfa/verify', { recoveryCode }), 401, 'auth.mfa_invalid');
+      expect(problem.errors?.[0]?.path).toBe('recoveryCode');
+    }
+    expectProblem(await browser.get('/me'), 403, 'auth.mfa_required');
+    const state = await inTenant(owner, net.tenantId, async (tx) => ({
+      adminUnused: await tx.mfaRecoveryCode.count({ where: { userId: net.admin.id, usedAt: null } }),
+      managerUnused: await tx.mfaRecoveryCode.count({ where: { userId: net.manager.id, usedAt: null } }),
+      failedAttempts: Object.fromEntries(
+        (
+          await tx.user.findMany({
+            where: { id: { in: [net.admin.id, net.manager.id] } },
+            select: { id: true, failedAttempts: true },
+          })
+        ).map((u) => [u.id === net.admin.id ? 'admin' : 'manager', u.failedAttempts]),
+      ),
+    }));
+    // Os códigos do administrador continuam intactos e as falhas contam para o titular da sessão.
+    expect(state).toEqual({ adminUnused: 10, managerUnused: 10, failedAttempts: { admin: 0, manager: 2 } });
+
+    // Controle positivo: o código do próprio gerente passa.
+    const ok = await browser.post('/auth/mfa/verify', { recoveryCode: manager.recoveryCodes![0] });
+    expect(ok.body).toEqual({ status: 'authenticated' });
+  });
 });

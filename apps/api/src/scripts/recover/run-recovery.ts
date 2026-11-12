@@ -1,5 +1,10 @@
 import { EmailSchema, type UserStatus } from '@sl/contracts';
-import { type SystemRoleKey, syncSystemRoles } from '../../core/access/system-roles.js';
+import {
+  SYSTEM_ROLES,
+  type SystemRoleKey,
+  syncSystemRoles,
+  systemRolePermissions,
+} from '../../core/access/system-roles.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
 import { findAuthUserByEmail } from '../../core/tenancy/auth-lookup.service.js';
 import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -16,11 +21,14 @@ export class RecoveryRefusedError extends Error {
 }
 
 /**
- * Permissões que definem o administrador da rede na regra 2.4.3 (lock-out): quem as tem em
- * vínculo de rede consegue reorganizar todo o resto pelo painel. A recuperação só devolve
- * estas ao papel `network_admin`; outros ajustes feitos pelo administrador ficam como estão.
+ * Permissões padrão do papel `network_admin` (o catálogo inteiro), devolvidas pela recuperação.
+ * Não bastam as duas da regra 2.4.3 (`admin.users.manage` e `admin.roles.manage`): só quem tem
+ * uma permissão na rede a inclui num papel ou concede (3.6.2), e só altera um papel quem tem todas
+ * as permissões dele. Uma permissão que tenha saído do papel (dado antigo, código novo do catálogo)
+ * não voltaria pelo painel. A recuperação só ACRESCENTA: nada é retirado do papel.
  */
-export const LOCKOUT_CRITICAL_PERMISSIONS = ['admin.roles.manage', 'admin.users.manage'] as const;
+export const networkAdminDefaultPermissions = (): string[] =>
+  systemRolePermissions(SYSTEM_ROLES.find((role) => role.key === 'network_admin')!);
 
 const ORIGIN = 'admin:recover';
 const REVOKE_REASON = 'admin_recover';
@@ -43,7 +51,7 @@ export interface RecoveryActions {
   membershipCreated: boolean;
   /** Papéis do sistema que não existiam no tenant e foram criados. */
   systemRolesCreated: SystemRoleKey[];
-  /** Permissões críticas devolvidas ao papel `network_admin`. */
+  /** Permissões padrão que faltavam e foram devolvidas ao papel `network_admin`. */
   permissionsRestored: string[];
   mfaRemoved: boolean;
   recoveryCodesRemoved: number;
@@ -121,7 +129,7 @@ export async function findRecoveryTarget(owner: PrismaClient, rawEmail: string):
  * - nova senha provisória de 72 h (troca obrigatória), conta reativada e desbloqueada;
  * - MFA apagado (TOTP e códigos de recuperação): o cadastro é refeito no próximo acesso;
  * - sessões e dispositivos confiáveis revogados;
- * - vínculo de rede no papel `network_admin` garantido, com as permissões críticas;
+ * - vínculo de rede no papel `network_admin` garantido, com todas as permissões padrão dele;
  * - eventos de auditoria sem ator, com `changes.origin = 'admin:recover'`.
  *
  * `expectedUserId` amarra a execução à conta mostrada na confirmação.
@@ -173,7 +181,11 @@ export async function runAdminRecovery(
           (p) => p.permissionCode,
         ),
       );
-      const permissionsRestored = LOCKOUT_CRITICAL_PERMISSIONS.filter((code) => !granted.has(code)).sort();
+      // Só códigos já semeados no banco (`db:seed`): um catálogo desatualizado não impede a recuperação.
+      const seeded = new Set((await tx.permission.findMany({ select: { code: true } })).map((p) => p.code));
+      const permissionsRestored = networkAdminDefaultPermissions().filter(
+        (code) => seeded.has(code) && !granted.has(code),
+      );
       if (permissionsRestored.length > 0) {
         await tx.rolePermission.createMany({
           data: permissionsRestored.map((permissionCode) => ({ tenantId, roleId: adminRole.id, permissionCode })),

@@ -50,9 +50,22 @@ export async function entrar(
   newPassword?: string,
   secret?: string,
 ): Promise<Navegador> {
+  return (await entrarComMfa(t, email, password, { newPassword, secret })).nav;
+}
+
+/**
+ * Login completo que devolve também o segredo TOTP (o cadastrado agora ou o informado). Com MFA,
+ * marca "lembrar este dispositivo": cada login sem o cookie cria um dispositivo confiável novo.
+ */
+export async function entrarComMfa(
+  t: TestApp,
+  email: string,
+  password: string,
+  opcoes: { newPassword?: string; secret?: string } = {},
+): Promise<{ nav: Navegador; segredo: string | undefined }> {
   const nav = new Navegador(t);
-  await signIn(nav, t.clock, { email, password, newPassword, secret });
-  return nav;
+  const { secret } = await signIn(nav, t.clock, { email, password, ...opcoes, rememberDevice: true });
+  return { nav, segredo: secret };
 }
 
 let sequencia = 0;
@@ -453,6 +466,14 @@ export async function administradoresAtivos(owner: PrismaClient, tenantId: strin
                AND rp.permission_code IN ('admin.users.manage', 'admin.roles.manage')) = 2`,
   );
   return rows.map((r) => r.id).sort();
+}
+
+/** Dispositivo confiável existente e não revogado (vale como alvo de verdade para uma prova). */
+export async function dispositivoVivo(owner: PrismaClient, tenantId: string, deviceId: string): Promise<boolean> {
+  const device = await runInTenantTransaction(owner, { tenantId }, (tx) =>
+    tx.trustedDevice.findFirst({ where: { tenantId, id: deviceId }, select: { revokedAt: true } }),
+  );
+  return device !== null && device.revokedAt === null;
 }
 
 /** Eventos `auth.access_denied` do tenant (para conferir que toda recusa foi auditada). */

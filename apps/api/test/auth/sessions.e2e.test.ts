@@ -290,6 +290,47 @@ describe('sessões e Meu perfil (sl_test)', () => {
     expect(actions.map((e) => (e.changes as { scope: string }).scope).sort()).toEqual(['all', 'others', 'single']);
   });
 
+  it('dispositivos confiáveis e sessões de outro usuário do MESMO tenant não aparecem nem são revogados (filtro por usuário)', async () => {
+    // O RLS só separa tenants: dentro da rede, a barreira é o filtro pelo usuário da sessão.
+    const admin = new TestBrowser(t);
+    await signIn(admin, t.clock, {
+      email: net.admin.email,
+      password: net.admin.temporaryPassword,
+      newPassword: PASSWORDS.adminNew,
+    });
+    const manager = new TestBrowser(t);
+    await signIn(manager, t.clock, { email: net.manager.email, password: net.manager.password });
+    const managerDevice = TrustedDeviceListSchema.parse((await manager.get('/me/trusted-devices')).body).items.find(
+      (d) => d.current,
+    )!;
+    expect(managerDevice).toBeDefined();
+    const rows = await inTenant(owner, net.tenantId, async (tx) => ({
+      adminDevices: await tx.trustedDevice.findMany({ where: { userId: net.admin.id, revokedAt: null } }),
+      managerSessions: await tx.session.findMany({ where: { userId: net.manager.id, revokedAt: null } }),
+    }));
+    expect(rows.adminDevices.length).toBeGreaterThan(0);
+    expect(rows.managerSessions.length).toBeGreaterThan(0);
+
+    // A lista traz exatamente os dispositivos do próprio usuário (nenhum do gerente).
+    const listed = TrustedDeviceListSchema.parse((await admin.get('/me/trusted-devices')).body).items.map((d) => d.id);
+    expect([...listed].sort()).toEqual(rows.adminDevices.map((d) => d.id).sort());
+    const sessions = SessionListSchema.parse((await admin.get('/me/sessions')).body).items.map((s) => s.id);
+    expect(sessions.length).toBeGreaterThan(0);
+    expect(sessions.filter((id) => rows.managerSessions.some((s) => s.id === id))).toEqual([]);
+
+    // Revogar o dispositivo do gerente responde como id inexistente e não grava nada.
+    expectProblem(await admin.delete(`/me/trusted-devices/${managerDevice.id}`), 404, 'resource.not_found');
+    const after = await inTenant(owner, net.tenantId, (tx) =>
+      tx.trustedDevice.findUniqueOrThrow({ where: { id: managerDevice.id }, select: { revokedAt: true } }),
+    );
+    expect(after.revokedAt).toBeNull();
+    // O dispositivo do gerente continua dispensando o MFA dele.
+    await manager.post('/auth/logout');
+    expect(
+      (await manager.post('/auth/login', { email: net.manager.email, password: net.manager.password })).body,
+    ).toEqual({ status: 'authenticated' });
+  });
+
   it.each([
     ['user_disabled', 0, 0],
     ['email_changed', 0, 0],

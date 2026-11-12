@@ -192,22 +192,82 @@ describe('administração: papéis e permissões (sl_test)', () => {
     const res = await admin.patch(`/roles/${roles.network_admin}`, { permissions: without });
     expectProblem(res, 409, 'access.last_admin');
     expect((await getRole(roles.network_admin)).permissions).toEqual(ALL_CODES);
-    // Com outro administrador por outro papel de rede, a mudança passa.
+    // Outro administrador só com as duas permissões: as demais ficariam sem administrador que as tenha.
     const backup = await createRole({
       name: 'Administração reserva',
       scope: 'network',
       permissions: ['admin.users.manage', 'admin.roles.manage'],
     });
     await createUser(t, admin, { memberships: [{ roleId: backup.id, unitId: null }] });
+    const orphaned = ALL_CODES.filter((c) => !['admin.users.manage', 'admin.roles.manage'].includes(c));
+    const problem = expectProblem(
+      await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }),
+      409,
+      'access.last_admin',
+    );
+    expect(problem.errors?.map((e) => e.path)).toEqual(['permissions']);
+    expect(problem.errors?.[0]?.message).toContain('Gerenciar configurações de segurança');
+    const [denied] = (await audit('auth.access_denied')).filter(
+      (e) => (e.changes as { rule?: string }).rule === 'last_admin_permission',
+    );
+    expect(denied!.changes).toMatchObject({ permissions: orphaned });
+    // Com outro administrador que tem todas as permissões, a mudança passa.
+    const full = await createRole({ name: 'Administração completa', scope: 'network', permissions: ALL_CODES });
+    await createUser(t, admin, { memberships: [{ roleId: full.id, unitId: null }] });
     expectStatus(await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }), 200);
   });
 
-  it('último administrador: dois administradores tirando a gestão de usuários um do papel do outro ao mesmo tempo (2.4.3)', async () => {
-    const reserve = await createRole({
-      name: 'Administração reserva',
+  it('permissão que nenhum outro administrador tem não sai do papel do administrador (sem catraca)', async () => {
+    const without = ALL_CODES.filter((c) => c !== 'admin.settings.manage');
+    const problem = expectProblem(
+      await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }),
+      409,
+      'access.last_admin',
+    );
+    expect(problem.errors).toEqual([
+      {
+        path: 'permissions',
+        message: 'Nenhum administrador ativo da rede ficaria com: Gerenciar configurações de segurança',
+      },
+    ]);
+    expect(problem.detail).toBeDefined();
+    expect((await getRole(roles.network_admin)).permissions).toEqual(ALL_CODES);
+    expectStatus(await admin.get('/settings/security'), 200);
+
+    // Quem a tem sem gerenciar usuários não é administrador (2.4.3): não conta.
+    const settingsAndRoles = await createRole({
+      name: 'Configurações e papéis',
       scope: 'network',
-      permissions: ['admin.users.manage', 'admin.roles.manage'],
+      permissions: ['admin.settings.manage', 'admin.roles.manage'],
     });
+    await createUser(t, admin, { memberships: [{ roleId: settingsAndRoles.id, unitId: null }] });
+    expectProblem(
+      await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }),
+      409,
+      'access.last_admin',
+    );
+    // Mesmo papel do sistema para dois administradores: tirar dele tira dos dois.
+    await createUser(t, admin, { memberships: [{ roleId: roles.network_admin, unitId: null }] });
+    expectProblem(
+      await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }),
+      409,
+      'access.last_admin',
+    );
+
+    // Um administrador por outro papel que também a tem: a retirada passa.
+    const other = await createRole({
+      name: 'Administração com configurações',
+      scope: 'network',
+      permissions: ['admin.settings.manage', 'admin.roles.manage', 'admin.users.manage'],
+    });
+    await createUser(t, admin, { memberships: [{ roleId: other.id, unitId: null }] });
+    expectStatus(await admin.patch(`/roles/${roles.network_admin}`, { permissions: without }), 200);
+    expectProblem(await admin.get('/settings/security'), 403, 'access.forbidden');
+  });
+
+  it('último administrador: dois administradores tirando a gestão de usuários um do papel do outro ao mesmo tempo (2.4.3)', async () => {
+    // Completo: quem altera um papel precisa ter na rede todas as permissões dele.
+    const reserve = await createRole({ name: 'Administração reserva', scope: 'network', permissions: ALL_CODES });
     const { browser } = await createUser(
       t,
       admin,
@@ -269,20 +329,76 @@ describe('administração: papéis e permissões (sl_test)', () => {
     });
     expectProblem(res, 403, 'access.cannot_grant_permission');
     expect((await getRole(managerRole.id)).permissions).toEqual(['dashboard.view', 'admin.roles.manage']);
-    // Contido: cria; e retirar permissões de outro papel é permitido.
+    // Contido: cria e altera papel cujas permissões ele tem na rede (inclusive retirando).
     expectStatus(
       await gestor.post('/roles', { name: 'Só painel', scope: 'unit', permissions: ['dashboard.view'] }),
       201,
     );
-    expectStatus(await gestor.patch(`/roles/${roles.cashier}`, { permissions: ['dashboard.view'] }), 200);
+    const covered = await createRole({
+      name: 'Painel e papéis',
+      scope: 'network',
+      permissions: ['dashboard.view', 'admin.roles.manage'],
+    });
+    res = await gestor.patch(`/roles/${covered.id}`, { permissions: ['dashboard.view'] });
+    expect(RoleSchema.parse(res.body).permissions).toEqual(['dashboard.view']);
+    // Papel com permissões além das dele: nem retirar (o caixa tem sales.read, que ele não tem).
+    res = await gestor.patch(`/roles/${roles.cashier}`, { permissions: ['dashboard.view'] });
+    expect(expectProblem(res, 403, 'access.cannot_grant_permission').errors).toEqual([
+      { path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' },
+    ]);
+    expect((await getRole(roles.cashier)).permissions).toEqual(['dashboard.view', 'sales.read']);
 
     const denied = await audit('auth.access_denied');
     expect(denied.map((e) => (e.changes as { reason: string }).reason)).toEqual([
       'access.cannot_grant_permission',
       'access.cannot_grant_permission',
+      'access.cannot_grant_permission',
     ]);
     expect(denied[1]).toMatchObject({ entityType: 'role', entityId: managerRole.id });
     expect(denied[1]!.changes).toMatchObject({ permissions: ['admin.users.manage'] });
+    expect(denied[2]).toMatchObject({ entityType: 'role', entityId: roles.cashier });
+    expect(denied[2]!.changes).toMatchObject({ rule: 'role_exceeds_operator', permissions: ['sales.read'] });
+  });
+
+  it('gestor de papéis menos privilegiado não esvazia o papel de quem tem mais (contenção 3.6.4 também por /roles)', async () => {
+    const partialRole = await createRole({
+      name: 'Gestão parcial',
+      scope: 'network',
+      permissions: ['admin.roles.manage', 'admin.users.manage', 'dashboard.view'],
+    });
+    const { browser } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: partialRole.id, unitId: null }] },
+      { login: true },
+    );
+    const partial = browser!;
+    // Pelo caminho dos usuários a 3.6.4 já barra.
+    expectProblem(await partial.post(`/users/${net.admin.id}/deactivate`), 403, 'access.cannot_manage_target');
+
+    // Pelo caminho dos papéis: rebaixar o administrador (ou cegar a auditoria) também é recusado.
+    const attempts: [string, string[]][] = [
+      [roles.network_admin, ALL_CODES.filter((code) => code !== 'admin.users.manage')],
+      [roles.network_admin, ['dashboard.view']],
+      [roles.network_admin, ALL_CODES.filter((code) => code !== 'admin.audit.read')],
+      [roles.auditor, (await getRole(roles.auditor)).permissions.filter((code) => code !== 'admin.audit.read')],
+    ];
+    for (const [roleId, permissions] of attempts) {
+      const res = await partial.patch(`/roles/${roleId}`, { permissions });
+      expectProblem(res, 403, 'access.cannot_grant_permission');
+    }
+    expect((await getRole(roles.network_admin)).permissions).toEqual(ALL_CODES);
+    expect((await getRole(roles.auditor)).permissions).toContain('admin.audit.read');
+    expect(await inTenant(owner, net.tenantId, (tx) => activeNetworkAdmins(tx))).toContain(net.admin.id);
+    expectProblem(await partial.post(`/users/${net.admin.id}/deactivate`), 403, 'access.cannot_manage_target');
+    expectStatus(await admin.get('/audit-events'), 200);
+
+    const denied = (await audit('auth.access_denied')).filter((e) => e.entityType === 'role');
+    expect(denied).toHaveLength(attempts.length);
+    expect(denied[0]!.changes).toMatchObject({
+      reason: 'access.cannot_grant_permission',
+      rule: 'role_exceeds_operator',
+    });
   });
 
   it('exclui só papel personalizado sem vínculos (inclusive de usuário desativado)', async () => {

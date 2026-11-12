@@ -81,7 +81,10 @@ export class RolesController {
     summary: 'Altera nome, descrição e/ou permissões de um papel',
     description:
       'Papéis do sistema aceitam só ajuste de permissões. A regra das permissões só de rede é conferida com o ' +
-      'escopo gravado. Não pode deixar a rede sem administrador ativo.',
+      'escopo gravado. Para mudar as permissões (incluir ou retirar), o operador precisa ter na rede todas as ' +
+      'permissões atuais do papel e as incluídas (`access.cannot_grant_permission`). Não pode deixar a rede sem ' +
+      'administrador ativo nem tirar de todos os administradores ativos uma permissão que algum deles tinha ' +
+      '(`access.last_admin`).',
   })
   @ResponseSchema(RoleSchema, { description: 'Papel alterado' })
   @ApiProblems(

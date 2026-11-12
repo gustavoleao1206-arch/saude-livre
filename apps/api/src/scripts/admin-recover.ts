@@ -34,8 +34,8 @@ bloqueada ou desativada. Numa única transação:
   - apaga o MFA (app autenticador e códigos de recuperação): o cadastro é refeito no acesso;
   - revoga todas as sessões e dispositivos confiáveis da conta;
   - reativa e desbloqueia a conta;
-  - garante o vínculo de rede no papel "Administrador da rede", com admin.users.manage e
-    admin.roles.manage (uma conta que não era administradora PASSA A SER);
+  - garante o vínculo de rede no papel "Administrador da rede" e devolve a esse papel todas as
+    permissões padrão dele que faltarem (uma conta que não era administradora PASSA A SER);
   - registra tudo na auditoria, sem ator, com origem admin:recover.
 Conecta com DATABASE_MIGRATION_URL (papel de migração). Num terminal, mostra a conta e pede
 confirmação; fora dele (ou com --non-interactive), exige --yes. Saída 2 = e-mail sem usuário.

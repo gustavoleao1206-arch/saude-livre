@@ -88,7 +88,7 @@ pnpm --filter @sl/api admin:recover --email <e-mail>   # mostra a conta e pede c
 pnpm --filter @sl/api admin:recover --help             # todas as opções
 ```
 
-- Numa única transação: gera **nova senha provisória** (72 h, troca obrigatória), **apaga o MFA** (o cadastro é refeito no próximo acesso), **revoga** todas as sessões e dispositivos confiáveis, reativa e desbloqueia a conta e garante o vínculo de rede no papel **Administrador da rede** (com `admin.users.manage` e `admin.roles.manage`). Uma conta que não era administradora **passa a ser**: confira a conta exibida antes de confirmar.
+- Numa única transação: gera **nova senha provisória** (72 h, troca obrigatória), **apaga o MFA** (o cadastro é refeito no próximo acesso), **revoga** todas as sessões e dispositivos confiáveis, reativa e desbloqueia a conta e garante o vínculo de rede no papel **Administrador da rede**, devolvendo a esse papel **todas as permissões padrão** dele que faltarem (só acrescenta; quem tem uma permissão na rede é quem consegue incluí-la num papel ou concedê-la). Uma conta que não era administradora **passa a ser**: confira a conta exibida antes de confirmar.
 - Tudo vai para a auditoria, sem ator, com `changes.origin = "admin:recover"`.
 - Conecta com `DATABASE_MIGRATION_URL` (papel `sl_owner`). Fora de um terminal exige `--yes` e, para a senha, `--credentials-file` ou `--print-password` (mesma regra do bootstrap). E-mail sem usuário sai com código 2, sem gravar nada.
 

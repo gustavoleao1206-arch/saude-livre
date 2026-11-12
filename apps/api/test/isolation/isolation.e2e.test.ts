@@ -16,6 +16,7 @@ import { inTenant, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import {
   concedePelaRegra,
+  dispositivoNovo,
   ehNa,
   type Lado,
   type Mundo,
@@ -33,6 +34,7 @@ import {
   documentaCabecalho,
   ehMiddlewareGlobal,
   entrar,
+  entrarComMfa,
   fotografia,
   lerOpenApi,
   type Metodo,
@@ -545,6 +547,8 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       [m.A, m.B],
     ];
     for (const [atacante, vitima] of sentidos) {
+      // Alvo válido para as provas de dispositivo confiável (fora da fotografia: criado antes dela).
+      vitima.trustedDeviceId = await dispositivoNovo(m, vitima);
       const antes = await fotografia(owner, vitima.tenantId);
       for (const op of OPERACOES) {
         const rota = rotaDe(v, op);
@@ -612,7 +616,9 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     FOR: unitId(net, 'FOR-01'),
   };
 
-  const admin = await entrar(t, net.admin.email, net.admin.temporaryPassword, PASSWORDS.adminNew);
+  const { nav: admin, segredo: segredoA } = await entrarComMfa(t, net.admin.email, net.admin.temporaryPassword, {
+    newPassword: PASSWORDS.adminNew,
+  });
   const gerente = await entrar(t, net.manager.email, net.manager.password);
   const recepcao = await entrar(t, net.reception.email, net.reception.password);
 
@@ -708,7 +714,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const inaId = (ina.body as { id: string }).id;
   expectStatus(await admin.post(`/units/${inaId}/deactivate`), 200);
 
-  const adminB = await entrar(t, redeB.admin.email, SENHAS_B.admin);
+  const { nav: adminB, segredo: segredoB } = await entrarComMfa(t, redeB.admin.email, SENHAS_B.admin);
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -718,6 +724,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     tenantId: tenantA,
     admin,
     adminSenha: PASSWORDS.adminNew,
+    adminSegredo: segredoA!,
     adminId: net.admin.id,
     adminNome: adminANome,
     adminEmail: net.admin.email,
@@ -739,6 +746,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     tenantId: redeB.tenantId,
     admin: adminB,
     adminSenha: SENHAS_B.admin,
+    adminSegredo: segredoB!,
     adminId: redeB.admin.id,
     adminNome: redeB.admin.nome,
     adminEmail: redeB.admin.email,

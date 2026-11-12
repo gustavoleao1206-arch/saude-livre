@@ -18,6 +18,8 @@ import { withNetworkAdminLockHeld } from '../support/locks.js';
 import {
   administradoresAtivos,
   cadastrarEEntrar,
+  dispositivoVivo,
+  entrarComMfa,
   fotografia,
   idsDaLista,
   idsDe,
@@ -42,6 +44,8 @@ export interface Lado {
   /** Navegador do administrador da rede (o atacante mais privilegiado do tenant). */
   admin: Navegador;
   adminSenha: string;
+  /** Segredo TOTP do administrador (para abrir outros logins dele com MFA). */
+  readonly adminSegredo: string;
   adminId: string;
   readonly adminNome: string;
   readonly adminEmail: string;
@@ -58,6 +62,7 @@ export interface Lado {
   readonly papelEmUso: { readonly id: string; readonly nome: string };
   readonly papelSemUso: string;
   sessionId: string;
+  /** Dispositivo confiável VÁLIDO do administrador (renovado no começo de cada sentido de (a)). */
   trustedDeviceId: string;
   auditEventId: string;
 }
@@ -243,6 +248,22 @@ async function soDoProprio(
     if (!proprios.has(id)) v.falha(contexto, `item ${id} não pertence ao tenant ${atacante.nome}`);
     if (alheios.has(id)) v.falha(contexto, `item ${id} pertence ao tenant ${vitima.nome}`);
   }
+}
+
+/**
+ * Novo login do administrador do lado, com MFA e "lembrar este dispositivo": devolve o id do
+ * dispositivo confiável criado. As provas de (a) sobre dispositivos precisam de um alvo válido dos
+ * dois lados — os anteriores são revogados pelos controles de (b) e pelas próprias provas de (a)
+ * (`DELETE /me/trusted-devices`, `PUT /me/password`).
+ */
+export async function dispositivoNovo(m: Mundo, lado: Lado): Promise<string> {
+  const { nav } = await entrarComMfa(m.t, lado.adminEmail, lado.adminSenha, { secret: lado.adminSegredo });
+  const atual = itens(await nav.get('/me/trusted-devices')).find((d) => d.current === true);
+  if (!atual) throw new Error(`login do administrador ${lado.nome} não criou dispositivo confiável`);
+  if (!(await dispositivoVivo(m.owner, lado.tenantId, atual.id))) {
+    throw new Error(`dispositivo confiável do administrador ${lado.nome} não está válido no banco`);
+  }
+  return atual.id;
 }
 
 const vazia = (v: Verificador, contexto: string, res: Resposta): void => {
@@ -573,8 +594,16 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     acesso: { tipo: 'sessao' },
     inocua: () => ({ caminho: '/me/trusted-devices', status: [200] }),
     tenant: async (m, v, atk, vic) => {
+      v.verdade(
+        'pré-condição: o dispositivo confiável da vítima está válido',
+        await dispositivoVivo(m.owner, vic.tenantId, vic.trustedDeviceId),
+      );
+      // O atacante também precisa de dispositivo válido (o `DELETE /me/trusted-devices` dele já rodou):
+      // com a lista vazia, a prova não distinguiria isolamento de lista vazia.
+      const proprio = await dispositivoNovo(m, atk);
       const res = await atk.admin.get('/me/trusted-devices');
-      await soDoProprio(m, v, 'GET /me/trusted-devices', res, atk, vic, 'trusted_devices', { podeSerVazia: true });
+      await soDoProprio(m, v, 'GET /me/trusted-devices', res, atk, vic, 'trusted_devices');
+      v.verdade('GET /me/trusted-devices traz o dispositivo do próprio atacante', idsDaLista(res).includes(proprio));
       v.verdade('GET /me/trusted-devices sem o dispositivo da vítima', !idsDaLista(res).includes(vic.trustedDeviceId));
     },
     contencao: na(SEM_ALVO),
@@ -594,15 +623,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   'DELETE /me/trusted-devices/{id}': {
     acesso: { tipo: 'sessao' },
     inocua: () => ({ caminho: `/me/trusted-devices/${rnd()}`, status: [404] }),
-    tenant: (_m, v, atk, vic) =>
-      semRastro(
+    tenant: async (m, v, atk, vic) => {
+      // Alvo VÁLIDO: um dispositivo já revogado também responderia 404, sem provar o isolamento.
+      v.verdade(
+        'pré-condição: o dispositivo confiável da vítima está válido',
+        await dispositivoVivo(m.owner, vic.tenantId, vic.trustedDeviceId),
+      );
+      await semRastro(
         v,
         'DELETE /me/trusted-devices/:id',
         atk.admin,
         'delete',
         (id) => `/me/trusted-devices/${id}`,
         vic.trustedDeviceId,
-      ),
+      );
+      v.verdade(
+        'o dispositivo confiável da vítima continua válido',
+        await dispositivoVivo(m.owner, vic.tenantId, vic.trustedDeviceId),
+      );
+    },
     contencao: na(SEM_ALVO),
   },
 
@@ -1523,6 +1562,19 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
           'access.cannot_grant_permission',
           'permissions',
         );
+        // Retirar também é contido: quem tem menos não rebaixa o papel de quem tem mais (3.6.4).
+        for (const [nome, papel, permissions] of [
+          ['administrador da rede', m.papel.network_admin, ['admin.roles.manage', 'admin.users.manage']],
+          ['auditor (cegar a auditoria)', m.papel.auditor, ['dashboard.view']],
+        ] as const) {
+          recusa(
+            v,
+            `só papéis retira permissões do papel ${nome}, que tem permissões além das dele`,
+            await m.nav.soPapeis.patch(`/roles/${papel}`, { permissions }),
+            'access.cannot_grant_permission',
+            'permissions',
+          );
+        }
         for (const tirar of ['admin.roles.manage', 'admin.users.manage']) {
           recusa(
             v,
