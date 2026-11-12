@@ -56,8 +56,6 @@ describe('funções de login (SECURITY DEFINER)', () => {
         tenantId: a.tenantId,
         passwordHash: FAKE_PASSWORD_HASH,
         status: 'active',
-        lockedUntil: null,
-        failedAttempts: 0,
       });
       const other = await findAuthUserByEmail(app, b.email);
       expect(other).toMatchObject({ id: b.userId, tenantId: b.tenantId });

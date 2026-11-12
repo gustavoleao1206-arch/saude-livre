@@ -62,6 +62,11 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
         (p) => p.permissionCode,
       ),
       audit: await tx.auditEvent.findMany({ orderBy: { occurredAt: 'asc' } }),
+      loginAttempts: Number(
+        (
+          await tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM login_attempts WHERE user_id = ${userId}::uuid`
+        )[0]!.n,
+      ),
     }));
 
   /** Simula o lock-out: MFA perdido, senha provisória vencida, conta bloqueada e sessões vivas. */
@@ -74,10 +79,15 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
         data: {
           mustChangePassword: true,
           temporaryPasswordExpiresAt: new Date(now - HOUR),
-          failedAttempts: 10,
-          lockedUntil: new Date(now + 0.25 * HOUR),
+          // MFA (S8): falhas seguidas no teto e janela de bloqueio vigente.
+          mfaFailedAttempts: 50,
+          mfaLockedUntil: new Date(now + 0.25 * HOUR),
         },
       });
+      // Login (S1): bloqueio por origem da conta, na tabela global (só HMACs + user_id).
+      await tx.$executeRaw`
+        INSERT INTO login_attempts (key_hash, user_id, failed_attempts, locked_until, last_failed_at)
+        VALUES (${randomBytes(32)}, ${userId}::uuid, 10, ${new Date(now + 0.2 * HOUR)}, ${new Date(now)})`;
       await tx.mfaTotp.create({
         data: { tenantId: tid, userId, secretCiphertext: randomBytes(48), confirmedAt: new Date(now - 48 * HOUR) },
       });
@@ -124,13 +134,15 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
     expect(state.user).toMatchObject({
       status: 'active',
       mustChangePassword: true,
-      failedAttempts: 0,
-      lockedUntil: null,
+      mfaFailedAttempts: 0,
+      mfaLockedUntil: null,
       passwordChangedAt: now,
       temporaryPasswordExpiresAt: result.credentials.expiresAt,
     });
     expect(await verifyPassword(state.user.passwordHash, result.credentials.temporaryPassword)).toBe(true);
     expect(await verifyPassword(state.user.passwordHash, boot.credentials.temporaryPassword)).toBe(false);
+    // Os bloqueios do login por origem também saem.
+    expect(state.loginAttempts).toBe(0);
 
     expect(state.totp).toHaveLength(0);
     expect(state.recoveryCodes).toHaveLength(0);
@@ -269,7 +281,8 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
       mfaEnrolled: true,
       activeSessions: 2,
       activeTrustedDevices: 1,
-      lockedUntil: before.user.lockedUntil,
+      // O bloqueio mais longo: a janela do MFA (0,25 h) vence depois do bloqueio por origem (0,2 h).
+      lockedUntil: before.user.mfaLockedUntil,
     });
     expect(await adminState()).toEqual(before);
     await expect(findRecoveryTarget(owner, 'ninguem@exemplo.test')).rejects.toBeInstanceOf(RecoveryRefusedError);
@@ -339,7 +352,8 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
       expect(saved).toHaveLength(1);
       const state = await adminState();
       expect(await verifyPassword(state.user.passwordHash, saved![0])).toBe(true);
-      expect(state.user.lockedUntil).toBeNull();
+      expect(state.user.mfaLockedUntil).toBeNull();
+      expect(state.loginAttempts).toBe(0);
       expect(state.totp).toHaveLength(0);
 
       const otherPath = join(dir, 'inexistente.txt');

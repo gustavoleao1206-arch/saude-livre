@@ -32,7 +32,7 @@ export interface paths {
     put?: never;
     /**
      * Entra com e-mail e senha
-     * @description Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`).
+     * @description Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem (`auth.account_locked`); de todas as origens, só atraso progressivo.
      */
     post: operations['login'];
     delete?: never;
@@ -52,7 +52,7 @@ export interface paths {
     put?: never;
     /**
      * Confere o código do aplicativo autenticador ou um código de recuperação
-     * @description Com `rememberDevice` (padrão), grava o cookie de dispositivo confiável.
+     * @description Com `rememberDevice` (padrão), grava o cookie de dispositivo confiável. Códigos errados SEGUIDOS: a cada 10, bloqueio que dobra (15, 30, 60, 120 min, `auth.account_locked`); na 50ª, `auth.mfa_locked` até o administrador redefinir o MFA.
      */
     post: operations['verifyMfa'];
     delete?: never;
@@ -89,7 +89,7 @@ export interface paths {
     put?: never;
     /**
      * Inicia o cadastro do aplicativo autenticador
-     * @description O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`.
+     * @description O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`. Exige `currentPassword`, exceto na sessão pré-autenticação do primeiro acesso com a senha conferida há até 10 minutos (`auth.password_confirmation_required` sem ela). Senha atual errada conta na sessão: na 10ª, a sessão é encerrada (`auth.session_expired`).
      */
     post: operations['enrollMfa'];
     delete?: never;
@@ -109,7 +109,7 @@ export interface paths {
     put?: never;
     /**
      * Confirma o cadastro do MFA com um código e gera os códigos de recuperação
-     * @description Os 10 códigos de recuperação são exibidos UMA vez.
+     * @description Os 10 códigos de recuperação são exibidos UMA vez. Só a sessão que iniciou o cadastro confirma; a confirmação encerra as outras sessões e revoga os dispositivos confiáveis anteriores do usuário.
      */
     post: operations['confirmMfaEnrollment'];
     delete?: never;
@@ -182,7 +182,7 @@ export interface paths {
     get?: never;
     /**
      * Troca a própria senha
-     * @description Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta para o bloqueio da conta (mesma contagem do login): na 10ª falha a conta é bloqueada por 15 minutos e esta sessão é encerrada (`auth.account_locked`).
+     * @description Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta nesta sessão (não no bloqueio do login): na 10ª falha a sessão é encerrada (`auth.session_expired`).
      */
     put: operations['changePassword'];
     post?: never;
@@ -199,7 +199,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Sessões ativas do próprio usuário */
+    /**
+     * Sessões ativas do próprio usuário
+     * @description Inclui as sessões que aguardam um passo do login (`pendingStep`, ex.: `mfa_required`): a senha foi conferida, então o titular pode encerrá-las se não as reconhecer.
+     */
     get: operations['listSessions'];
     put?: never;
     post?: never;
@@ -666,7 +669,7 @@ export interface paths {
     };
     /**
      * Usuários para selects e filtros (busca por nome ou e-mail)
-     * @description Devolve só `{ id, name }`. Com `admin.audit.read`, busca em toda a rede; só com `admin.users.manage`, entre os usuários que o operador gerencia.
+     * @description Devolve só `{ id, name }`. Com `admin.audit.read`, busca em toda a rede; só com `admin.users.manage`, entre os usuários que o operador gerencia. A busca por e-mail vale só entre os usuários que o operador gerencia: quem só tem `admin.audit.read` busca pelo nome.
      */
     get: operations['listUserOptions'];
     put?: never;
@@ -771,6 +774,8 @@ export interface components {
         | 'auth.temporary_password_expired'
         | 'auth.csrf_failed'
         | 'auth.rate_limited'
+        | 'auth.password_confirmation_required'
+        | 'auth.mfa_locked'
         | 'access.forbidden'
         | 'access.unit_not_allowed'
         | 'access.cannot_manage_target'
@@ -801,6 +806,9 @@ export interface components {
     };
     RequiredPasswordChangeRequest: {
       newPassword: string;
+    };
+    MfaEnrollRequest: {
+      currentPassword?: string;
     };
     MfaEnrollResponse: {
       /** Format: starts_with */
@@ -910,6 +918,8 @@ export interface components {
       /** Format: uuid */
       id: string;
       current: boolean;
+      /** @enum {string|null} */
+      pendingStep: 'mfa_required' | 'mfa_enrollment_required' | 'password_change_required' | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -1374,7 +1384,9 @@ export interface components {
       action:
         | 'auth.login_succeeded'
         | 'auth.login_failed'
+        | 'auth.password_verified'
         | 'auth.account_locked'
+        | 'auth.mfa_locked'
         | 'auth.logout'
         | 'auth.mfa_enrolled'
         | 'auth.mfa_verified'
@@ -1601,7 +1613,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `auth.account_locked` */
+      /** @description Problem (application/problem+json): `auth.account_locked`, `auth.mfa_locked` */
       423: {
         headers: {
           [name: string]: unknown;
@@ -1707,7 +1719,11 @@ export interface operations {
       path?: never;
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['MfaEnrollRequest'];
+      };
+    };
     responses: {
       /** @description Segredo TOTP e URI para o QR */
       200: {
@@ -1716,6 +1732,16 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['MfaEnrollResponse'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
         };
       };
       /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
@@ -1728,7 +1754,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `auth.csrf_failed`, `auth.mfa_required`, `auth.password_change_required`, `access.unit_not_allowed` */
+      /** @description Problem (application/problem+json): `auth.csrf_failed`, `auth.mfa_required`, `auth.password_change_required`, `access.unit_not_allowed`, `auth.password_confirmation_required` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1740,6 +1766,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.mfa_already_enrolled` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.current_password_invalid` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -2020,16 +2056,6 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.current_password_invalid`, `auth.password_too_common`, `auth.password_reused` */
       422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Problem (application/problem+json): `auth.account_locked` */
-      423: {
         headers: {
           [name: string]: unknown;
         };
@@ -4423,7 +4449,9 @@ export interface operations {
         action?:
           | 'auth.login_succeeded'
           | 'auth.login_failed'
+          | 'auth.password_verified'
           | 'auth.account_locked'
+          | 'auth.mfa_locked'
           | 'auth.logout'
           | 'auth.mfa_enrolled'
           | 'auth.mfa_verified'

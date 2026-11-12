@@ -45,18 +45,18 @@ model Tenant {
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  legalEntities     LegalEntity[]
-  units             Unit[]
-  users             User[]
-  roles             Role[]
-  rolePermissions   RolePermission[]
-  memberships       Membership[]
-  sessions          Session[]
-  trustedDevices    TrustedDevice[]
-  mfaTotps          MfaTotp[]
-  mfaRecoveryCodes  MfaRecoveryCode[]
-  auditEvents       AuditEvent[]
-  idempotencyKeys   IdempotencyKey[]
+  legalEntities    LegalEntity[]
+  units            Unit[]
+  users            User[]
+  roles            Role[]
+  rolePermissions  RolePermission[]
+  memberships      Membership[]
+  sessions         Session[]
+  trustedDevices   TrustedDevice[]
+  mfaTotps         MfaTotp[]
+  mfaRecoveryCodes MfaRecoveryCode[]
+  auditEvents      AuditEvent[]
+  idempotencyKeys  IdempotencyKey[]
 
   @@map("tenants")
 }
@@ -130,11 +130,18 @@ model User {
   mustChangePassword         Boolean   @default(true) @map("must_change_password")
   /// Validade da senha provisória (72 h); obrigatória enquanto must_change_password.
   temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at") @db.Timestamptz(6)
-  /// Falhas de senha, de MFA e de senha atual (M01 2.4.6), contadas sob lock de linha.
+  /// LEGADO: contagem global da conta até a revisão final do M01 (sem uso; remover depois).
   failedAttempts             Int       @default(0) @map("failed_attempts")
+  /// LEGADO: bloqueio global da conta até a revisão final do M01 (sem uso; remover depois).
   lockedUntil                DateTime? @map("locked_until") @db.Timestamptz(6)
-  /// Última falha contada: a contagem zera depois de 24 h sem falhas.
+  /// LEGADO (sem uso; remover depois).
   lastFailedAt               DateTime? @map("last_failed_at") @db.Timestamptz(6)
+  /// Códigos de MFA errados SEGUIDOS (revisão final do M01, S8), contados sob lock de linha: zera
+  /// só com um código certo ou o reset do MFA. As falhas de SENHA ficam em `login_attempts`.
+  mfaFailedAttempts          Int       @default(0) @map("mfa_failed_attempts")
+  /// Fim do bloqueio temporário do MFA (dobra a cada 10 falhas seguidas).
+  mfaLockedUntil             DateTime? @map("mfa_locked_until") @db.Timestamptz(6)
+  mfaLastFailedAt            DateTime? @map("mfa_last_failed_at") @db.Timestamptz(6)
   passwordChangedAt          DateTime  @default(now()) @map("password_changed_at") @db.Timestamptz(6)
   lastLoginAt                DateTime? @map("last_login_at") @db.Timestamptz(6)
   createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -154,15 +161,20 @@ model User {
   @@map("users")
 }
 
-/// Falhas de login por E-MAIL SEM CONTA (M01 2.4.6). GLOBAL, sem tenant e sem RLS (não há
-/// tenant onde gravar). A chave é o HMAC-SHA256 do e-mail normalizado — nenhum dado pessoal em
-/// claro. Mesmas regras de `users.failed_attempts` (contagem, bloqueio, expiração em 24 h), para
-/// que atraso e bloqueio não revelem se a conta existe.
+/// Falhas de login (M01 2.4.6, revisão final S1). GLOBAL, sem tenant e sem RLS. Dois tipos de
+/// linha, as mesmas para conta real e e-mail sem conta (atraso e bloqueio não revelam se a conta
+/// existe): por e-mail (chave = HMAC do e-mail; só atraso progressivo) e por e-mail × origem
+/// (chave = HMAC do e-mail + IP/prefixo /64 ou dispositivo confiável; bloqueio de 15 min).
+/// Nenhum dado pessoal em claro; `userId` (sem FK) só para liberar os bloqueios de uma conta.
 model LoginAttempt {
   keyHash        Bytes     @id @map("key_hash")
   failedAttempts Int       @default(0) @map("failed_attempts")
   lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(6)
   lastFailedAt   DateTime? @map("last_failed_at") @db.Timestamptz(6)
+  /// Conta real a que a linha pertence (nulo para e-mail sem conta).
+  userId         String?   @map("user_id") @db.Uuid
+  /// Recusas na janela de bloqueio atual (S7: só a primeira é auditada).
+  lockRefusals   Int       @default(0) @map("lock_refusals")
 
   @@index([lastFailedAt])
   @@map("login_attempts")
@@ -253,24 +265,28 @@ model Membership {
 
 /// Sessão opaca. Só o HMAC do token é gravado. auth_step nulo = sessão completa.
 model Session {
-  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tenantId      String    @map("tenant_id") @db.Uuid
-  userId        String    @map("user_id") @db.Uuid
+  id                     String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId               String    @map("tenant_id") @db.Uuid
+  userId                 String    @map("user_id") @db.Uuid
   /// HMAC-SHA256 do token (32 bytes).
-  tokenHash     Bytes     @unique @map("token_hash")
+  tokenHash              Bytes     @unique @map("token_hash")
   /// Passo pendente do login: mfa_required | password_change_required | mfa_enrollment_required.
-  authStep      String?   @map("auth_step")
-  activeUnitId  String?   @map("active_unit_id") @db.Uuid
-  mfaVerifiedAt DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
-  idleExpiresAt DateTime  @map("idle_expires_at") @db.Timestamptz(6)
-  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
-  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  authStep               String?   @map("auth_step")
+  activeUnitId           String?   @map("active_unit_id") @db.Uuid
+  mfaVerifiedAt          DateTime? @map("mfa_verified_at") @db.Timestamptz(6)
+  /// Senha conferida nesta sessão (S2): login, troca de senha, senha atual confirmada.
+  passwordVerifiedAt     DateTime? @map("password_verified_at") @db.Timestamptz(6)
+  /// Senhas atuais erradas nesta sessão (troca de senha, cadastro do MFA): na 10ª, encerrada.
+  passwordFailedAttempts Int       @default(0) @map("password_failed_attempts")
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt             DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  idleExpiresAt          DateTime  @map("idle_expires_at") @db.Timestamptz(6)
+  expiresAt              DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt              DateTime? @map("revoked_at") @db.Timestamptz(6)
   /// Motivo do encerramento (ex.: logout, password_changed, user_disabled).
-  revokeReason  String?   @map("revoke_reason")
-  ip            String?   @db.Inet
-  userAgent     String?   @map("user_agent")
+  revokeReason           String?   @map("revoke_reason")
+  ip                     String?   @db.Inet
+  userAgent              String?   @map("user_agent")
 
   tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   user       User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -307,14 +323,16 @@ model TrustedDevice {
 /// Segredo TOTP do usuário, criptografado (AES-256-GCM com DATA_ENCRYPTION_KEY).
 /// confirmed_at nulo = cadastro iniciado e ainda não confirmado.
 model MfaTotp {
-  tenantId         String    @map("tenant_id") @db.Uuid
-  userId           String    @map("user_id") @db.Uuid
-  secretCiphertext Bytes     @map("secret_ciphertext")
-  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  tenantId           String    @map("tenant_id") @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  secretCiphertext   Bytes     @map("secret_ciphertext")
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(6)
   /// Último passo de tempo (RFC 6238) aceito: impede reutilizar o mesmo código.
-  lastUsedStep     BigInt?   @map("last_used_step")
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  lastUsedStep       BigInt?   @map("last_used_step")
+  /// Sessão que iniciou o cadastro não confirmado (S2): só ela confirma.
+  enrollingSessionId String?   @map("enrolling_session_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   user   User   @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)

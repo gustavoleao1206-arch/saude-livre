@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
-import { ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiNoContentResponse, ApiOperation, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import {
   type AuthStatusResponse,
   AuthStatusResponseSchema,
@@ -7,6 +7,8 @@ import {
   LoginRequestSchema,
   type MfaEnrollConfirmResponse,
   MfaEnrollConfirmRequestSchema,
+  type MfaEnrollRequest,
+  MfaEnrollRequestSchema,
   MfaEnrollConfirmResponseSchema,
   type MfaEnrollResponse,
   MfaEnrollResponseSchema,
@@ -41,14 +43,16 @@ export class AuthController {
 
   @Post('login')
   @Public()
-  @AuthRateLimit({ byEmail: true })
+  @AuthRateLimit()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'login',
     summary: 'Entra com e-mail e senha',
     description:
       'Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). ' +
-      'E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`).',
+      'E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × ' +
+      'origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem ' +
+      '(`auth.account_locked`); de todas as origens, só atraso progressivo.',
   })
   @ResponseSchema(AuthStatusResponseSchema, { description: 'Senha conferida; `status` é o próximo passo' })
   @ApiProblems(
@@ -80,7 +84,10 @@ export class AuthController {
   @ApiOperation({
     operationId: 'verifyMfa',
     summary: 'Confere o código do aplicativo autenticador ou um código de recuperação',
-    description: 'Com `rememberDevice` (padrão), grava o cookie de dispositivo confiável.',
+    description:
+      'Com `rememberDevice` (padrão), grava o cookie de dispositivo confiável. Códigos errados SEGUIDOS: a cada ' +
+      '10, bloqueio que dobra (15, 30, 60, 120 min, `auth.account_locked`); na 50ª, `auth.mfa_locked` até o ' +
+      'administrador redefinir o MFA.',
   })
   @ResponseSchema(AuthStatusResponseSchema, { description: 'MFA conferido; `status` é o próximo passo' })
   @ApiProblems(
@@ -93,6 +100,7 @@ export class AuthController {
     'auth.password_change_required',
     'auth.mfa_enrollment_required',
     'auth.account_locked',
+    'auth.mfa_locked',
     'auth.rate_limited',
   )
   async verifyMfa(
@@ -149,21 +157,34 @@ export class AuthController {
   @ApiOperation({
     operationId: 'enrollMfa',
     summary: 'Inicia o cadastro do aplicativo autenticador',
-    description: 'O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`.',
+    description:
+      'O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`. Exige `currentPassword`, exceto na ' +
+      'sessão pré-autenticação do primeiro acesso com a senha conferida há até 10 minutos ' +
+      '(`auth.password_confirmation_required` sem ela). Senha atual errada conta na sessão: na 10ª, a sessão é ' +
+      'encerrada (`auth.session_expired`).',
   })
+  @ApiBody({ required: false, schema: { $ref: getSchemaPath('MfaEnrollRequest') } })
   @ResponseSchema(MfaEnrollResponseSchema, { description: 'Segredo TOTP e URI para o QR' })
   @ApiProblems(
+    'validation_failed',
     'auth.unauthenticated',
     'auth.session_expired',
     'auth.csrf_failed',
     'auth.mfa_required',
     'auth.password_change_required',
     'access.unit_not_allowed',
+    'auth.password_confirmation_required',
+    'auth.current_password_invalid',
     'auth.mfa_already_enrolled',
     'auth.rate_limited',
   )
-  enrollMfa(@CurrentAuth() auth: RequestAuth): Promise<MfaEnrollResponse> {
-    return this.mfa.enroll(auth);
+  enrollMfa(
+    // Corpo opcional: sem ele vale `{}` (o primeiro acesso dentro da janela não precisa da senha).
+    @Body({ schema: MfaEnrollRequestSchema.optional() }) body: MfaEnrollRequest | undefined,
+    @CurrentAuth() auth: RequestAuth,
+    @Req() req: Request,
+  ): Promise<MfaEnrollResponse> {
+    return this.mfa.enroll(auth, body ?? {}, clientInfo(req));
   }
 
   @Post('mfa/enroll/confirm')
@@ -174,7 +195,9 @@ export class AuthController {
   @ApiOperation({
     operationId: 'confirmMfaEnrollment',
     summary: 'Confirma o cadastro do MFA com um código e gera os códigos de recuperação',
-    description: 'Os 10 códigos de recuperação são exibidos UMA vez.',
+    description:
+      'Os 10 códigos de recuperação são exibidos UMA vez. Só a sessão que iniciou o cadastro confirma; a ' +
+      'confirmação encerra as outras sessões e revoga os dispositivos confiáveis anteriores do usuário.',
   })
   @ResponseSchema(MfaEnrollConfirmResponseSchema, { description: 'MFA ativado' })
   @ApiProblems(

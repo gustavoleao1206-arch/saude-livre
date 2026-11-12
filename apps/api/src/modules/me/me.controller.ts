@@ -78,9 +78,8 @@ export class MeController {
     operationId: 'changePassword',
     summary: 'Troca a própria senha',
     description:
-      'Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta ' +
-      'para o bloqueio da conta (mesma contagem do login): na 10ª falha a conta é bloqueada por 15 minutos ' +
-      'e esta sessão é encerrada (`auth.account_locked`).',
+      'Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta nesta ' +
+      'sessão (não no bloqueio do login): na 10ª falha a sessão é encerrada (`auth.session_expired`).',
   })
   @ApiNoContentResponse({ description: 'Senha trocada' })
   @ApiProblems(
@@ -90,7 +89,6 @@ export class MeController {
     'auth.current_password_invalid',
     'auth.password_too_common',
     'auth.password_reused',
-    'auth.account_locked',
     'auth.rate_limited',
   )
   async changePassword(
@@ -103,7 +101,13 @@ export class MeController {
   }
 
   @Get('sessions')
-  @ApiOperation({ operationId: 'listSessions', summary: 'Sessões ativas do próprio usuário' })
+  @ApiOperation({
+    operationId: 'listSessions',
+    summary: 'Sessões ativas do próprio usuário',
+    description:
+      'Inclui as sessões que aguardam um passo do login (`pendingStep`, ex.: `mfa_required`): a senha foi ' +
+      'conferida, então o titular pode encerrá-las se não as reconhecer.',
+  })
   @ResponseSchema(SessionListSchema, { description: 'Sessões ativas' })
   @ApiProblems(...SESSION_PROBLEMS)
   listSessions(@CurrentAuth() auth: RequestAuth): Promise<SessionList> {

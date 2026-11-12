@@ -8,18 +8,20 @@ import { ipRateKey } from '../http/client-info.js';
 export const AUTH_RATE_LIMIT = 'sl:auth-rate-limit';
 
 export interface AuthRateLimitOptions {
-  /** Também limita pelo e-mail informado no corpo (login). */
-  readonly byEmail?: boolean;
   /** Também limita pela sessão do cookie, de qualquer IP (MFA, senha atual). */
   readonly bySession?: boolean;
 }
 
 /**
  * Limites próprios das rotas de autenticação (M01 3.4), além do limite global:
- * - `auth`: por IP e por rota (login, MFA, troca de senha);
- * - `auth-email`: por e-mail informado (login), exista ou não a conta;
+ * - `auth`: por IP (IPv6 pelo /64) e por rota (login, MFA, troca de senha);
  * - `auth-session`: por sessão (verificação do MFA, troca de senha), mesmo trocando de IP.
  * Estouro → 429 `auth.rate_limited` com `Retry-After` (AppThrottlerGuard).
+ *
+ * Revisão final do M01 (S1): saiu o limite por E-MAIL de qualquer IP (20/min). Como o bloqueio
+ * global da conta, ele deixava qualquer um, só com o e-mail, manter o login do titular recusado
+ * (~20 requisições por minuto de dois IPs bastavam). A força bruta distribuída é contida pelo
+ * bloqueio por e-mail × origem e pelo atraso progressivo da contagem por e-mail.
  */
 export const AuthRateLimit = (options: AuthRateLimitOptions = {}): MethodDecorator & ClassDecorator =>
   SetMetadata(AUTH_RATE_LIMIT, options);
@@ -30,28 +32,15 @@ export const RATE_LIMITS = {
   /** Por IP e rota de autenticação: uma recepção atrás do mesmo IP ainda consegue entrar. */
   authPerIp: { ttl: 60_000, limit: 20 },
   /**
-   * Por e-mail no login, de qualquer IP. Acima do bloqueio da conta (10 falhas), que é a barreira
-   * principal e responde com o horário de liberação; este limite só contém a insistência depois
-   * do bloqueio (inclusive para e-mail inexistente).
-   */
-  authPerEmail: { ttl: 60_000, limit: 20 },
-  /**
-   * Por sessão (cookie), de qualquer IP. Defesa extra: a barreira principal é o bloqueio da conta
-   * (10 falhas, contadas sob lock de linha); sem este limite, uma sessão usada de muitos IPs
-   * só esbarraria no limite por IP.
+   * Por sessão (cookie), de qualquer IP. Defesa extra: as barreiras principais são o bloqueio do
+   * MFA e a contagem da senha atual na sessão (contados sob lock de linha); sem este limite, uma
+   * sessão usada de muitos IPs só esbarraria no limite por IP.
    */
   authPerSession: { ttl: 60_000, limit: 15 },
 } as const;
 
 const optionsOf = (context: ExecutionContext): AuthRateLimitOptions | undefined =>
   Reflect.getMetadata(AUTH_RATE_LIMIT, context.getHandler()) as AuthRateLimitOptions | undefined;
-
-/** E-mail do corpo, normalizado e em hash (o armazenamento do limitador nunca guarda o e-mail). */
-function emailTracker(req: Record<string, unknown>): string {
-  const body = req.body as { email?: unknown } | undefined;
-  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-  return `email:${createHash('sha256').update(email).digest('hex')}`;
-}
 
 /** Token de sessão do cookie (sem cookie, a rota responde 401 no SessionGuard). */
 function sessionToken(req: Record<string, unknown>, cookieName: string): string | null {
@@ -68,12 +57,6 @@ export function throttlerOptions(env: Pick<Env, 'NODE_ENV' | 'APP_ORIGIN'>): Thr
     throttlers: [
       { name: 'default', ...RATE_LIMITS.global },
       { name: 'auth', ...RATE_LIMITS.authPerIp, skipIf: (context) => optionsOf(context) === undefined },
-      {
-        name: 'auth-email',
-        ...RATE_LIMITS.authPerEmail,
-        skipIf: (context) => optionsOf(context)?.byEmail !== true,
-        getTracker: emailTracker,
-      },
       {
         name: 'auth-session',
         ...RATE_LIMITS.authPerSession,

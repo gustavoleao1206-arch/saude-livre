@@ -25,7 +25,11 @@ export type RevokeReason =
   | 'email_changed'
   | 'password_reset_by_admin'
   | 'mfa_reset'
-  | 'account_locked';
+  | 'account_locked'
+  /** 10 senhas atuais erradas nesta sessão (troca de senha, cadastro do MFA). */
+  | 'too_many_attempts'
+  /** Cadastro do MFA confirmado em outra sessão do usuário. */
+  | 'mfa_enrolled';
 
 export interface IssuedSession {
   readonly id: string;
@@ -57,6 +61,10 @@ export function preAuthWindow(now: Date): { idleExpiresAt: Date; expiresAt: Date
  *
  * `mfa_verified_at` = MFA cumprido NESTA sessão (código, cadastro ou dispositivo confiável):
  * o SessionGuard recusa sessão completa sem ele quando algum papel do usuário exige MFA.
+ *
+ * `password_verified_at` = senha conferida NESTA sessão (login, troca de senha, senha atual
+ * confirmada). Decide se o cadastro do MFA precisa da senha atual (revisão final do M01, S2) e é
+ * limpo no rebaixamento: a sessão rebaixada precisa provar a senha de novo.
  */
 @Injectable()
 export class SessionService {
@@ -89,6 +97,8 @@ export class SessionService {
         authStep: input.step,
         activeUnitId: input.step === null ? input.activeUnitId : null,
         mfaVerifiedAt: input.mfaVerified ? now : null,
+        // Toda sessão nasce de um login com a senha conferida.
+        passwordVerifiedAt: now,
         createdAt: now,
         lastSeenAt: now,
         idleExpiresAt: window.idleExpiresAt,
@@ -113,6 +123,8 @@ export class SessionService {
       tenant: TenantSettings;
       activeUnitId?: string | null;
       mfaVerified?: boolean;
+      /** Senha conferida agora (troca da senha provisória). */
+      passwordVerified?: boolean;
     },
   ): Promise<IssuedSession> {
     const now = this.clock.now();
@@ -128,6 +140,7 @@ export class SessionService {
         expiresAt: window.expiresAt,
         ...(input.activeUnitId === undefined ? {} : { activeUnitId: input.activeUnitId }),
         ...(input.mfaVerified ? { mfaVerifiedAt: now } : {}),
+        ...(input.passwordVerified ? { passwordVerifiedAt: now } : {}),
       },
     });
     return { id: sessionId, token: issued.token, ...window };
@@ -144,13 +157,17 @@ export class SessionService {
    * cairia no login. Manter o token não abre brecha: o privilégio só DESCE (quem conhecia o token
    * passa a poder menos), e o token é trocado quando o privilégio volta a subir, ao cumprir o passo
    * (`advance`).
+   *
+   * A senha conferida no login deixa de valer (`password_verified_at` nulo): o cadastro do MFA na
+   * sessão rebaixada exige a senha atual (revisão final do M01, S2) — senão uma sessão antiga, ou
+   * roubada, herdaria o privilégio novo cadastrando o autenticador sem a senha.
    */
   async demote(
     tx: TenantTransactionClient,
     sessionId: string,
     current: { readonly expiresAt: Date; readonly idleExpiresAt: Date },
     step: PendingAuthStep,
-  ): Promise<{ idleExpiresAt: Date; expiresAt: Date; lastSeenAt: Date }> {
+  ): Promise<{ idleExpiresAt: Date; expiresAt: Date; lastSeenAt: Date; passwordVerifiedAt: null }> {
     const now = this.clock.now();
     const window = preAuthWindow(now);
     const earliest = (a: Date, b: Date) => (a < b ? a : b);
@@ -158,9 +175,9 @@ export class SessionService {
     const idleExpiresAt = earliest(window.idleExpiresAt, earliest(current.idleExpiresAt, expiresAt));
     await tx.session.update({
       where: { id: sessionId },
-      data: { authStep: step, lastSeenAt: now, idleExpiresAt, expiresAt },
+      data: { authStep: step, lastSeenAt: now, idleExpiresAt, expiresAt, passwordVerifiedAt: null },
     });
-    return { idleExpiresAt, expiresAt, lastSeenAt: now };
+    return { idleExpiresAt, expiresAt, lastSeenAt: now, passwordVerifiedAt: null };
   }
 
   /**
@@ -170,7 +187,7 @@ export class SessionService {
   async rotate(
     tx: TenantTransactionClient,
     sessionId: string,
-    data: { activeUnitId?: string; mfaVerified?: boolean } = {},
+    data: { activeUnitId?: string; mfaVerified?: boolean; passwordVerified?: boolean } = {},
   ): Promise<IssuedSession> {
     const issued = this.tokens.issue('session');
     const row = await tx.session.update({
@@ -179,6 +196,7 @@ export class SessionService {
         tokenHash: issued.hash,
         ...(data.activeUnitId === undefined ? {} : { activeUnitId: data.activeUnitId }),
         ...(data.mfaVerified ? { mfaVerifiedAt: this.clock.now() } : {}),
+        ...(data.passwordVerified ? { passwordVerifiedAt: this.clock.now() } : {}),
       },
       select: { id: true, expiresAt: true, idleExpiresAt: true },
     });

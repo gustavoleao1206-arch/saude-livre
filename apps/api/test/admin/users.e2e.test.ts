@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   AuditEventPageSchema,
   CreateUserRequestSchema,
@@ -605,13 +606,20 @@ describe('administração: usuários e vínculos (sl_test)', () => {
 
     it('nova senha provisória: a anterior deixa de valer, sessões revogadas e bloqueio liberado', async () => {
       const reception = await signInWith(t, net.reception.email, net.reception.password);
-      await inTenant(owner, net.tenantId, (tx) =>
-        tx.user.update({
+      // Bloqueios vigentes: a janela do MFA (S8) e o login de uma origem (S1).
+      await inTenant(owner, net.tenantId, async (tx) => {
+        await tx.user.update({
           where: { id: net.reception.id },
-          data: { failedAttempts: 10, lockedUntil: new Date(t.clock.now().getTime() + 15 * MINUTE) },
-        }),
+          data: { mfaFailedAttempts: 10, mfaLockedUntil: new Date(t.clock.now().getTime() + 15 * MINUTE) },
+        });
+        await tx.$executeRaw`
+          INSERT INTO login_attempts (key_hash, user_id, failed_attempts, locked_until, last_failed_at)
+          VALUES (${randomBytes(32)}, ${net.reception.id}::uuid, 10,
+                  ${new Date(t.clock.now().getTime() + 20 * MINUTE)}, ${t.clock.now()})`;
+      });
+      expect((await getUser(admin, net.reception.id)).lockedUntil).toBe(
+        new Date(t.clock.now().getTime() + 20 * MINUTE).toISOString(),
       );
-      expect((await getUser(admin, net.reception.id)).lockedUntil).not.toBeNull();
 
       const headers = { [IDEM]: 'reset-senha-recepcao-0001' };
       const res = await admin.post(`/users/${net.reception.id}/reset-password`, undefined, { headers });
@@ -641,6 +649,14 @@ describe('administração: usuários e vínculos (sl_test)', () => {
 
       const user = await getUser(admin, net.reception.id);
       expect(user).toMatchObject({ mustChangePassword: true, lockedUntil: null });
+      // Os bloqueios do login saem; as falhas SEGUIDAS do MFA continuam (o teto só sai com o reset do MFA).
+      const counters = await inTenant(owner, net.tenantId, async (tx) => ({
+        mfa: await tx.user.findUniqueOrThrow({ where: { id: net.reception.id }, select: { mfaFailedAttempts: true } }),
+        login: await tx.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM login_attempts WHERE user_id = ${net.reception.id}::uuid AND locked_until IS NOT NULL`,
+      }));
+      expect(counters.mfa.mfaFailedAttempts).toBe(10);
+      expect(Number(counters.login[0]!.n)).toBe(0);
       const [event] = await audit('user.password_reset_by_admin');
       expect(event!.changes).toEqual({ expiresAt: credentials.expiresAt, sessionsRevoked: 1, devicesRevoked: 0 });
       expect(await allAuditText()).not.toContain(credentials.temporaryPassword);

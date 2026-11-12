@@ -19,7 +19,7 @@ export const USER_SELECT = {
   email: true,
   status: true,
   mustChangePassword: true,
-  lockedUntil: true,
+  mfaLockedUntil: true,
   lastLoginAt: true,
   createdAt: true,
   updatedAt: true,
@@ -67,8 +67,14 @@ export async function mfaEnrolledIds(tx: TenantTransactionClient, ids: readonly 
   return new Set(rows.map((r) => r.userId));
 }
 
-/** `User` do contrato. O bloqueio só aparece enquanto vigente. */
-export function toUser(row: UserRow, mfaEnrolled: boolean, now: Date): User {
+/**
+ * `User` do contrato. `lockedUntil` = o bloqueio por tentativas mais longo ainda vigente: a janela
+ * do MFA ou um bloqueio do login por origem (`originLockedUntil`) — vale só para aquela origem, mas
+ * avisa o administrador (a nova senha provisória libera os dois).
+ */
+export function toUser(row: UserRow, mfaEnrolled: boolean, now: Date, originLockedUntil: Date | null = null): User {
+  const locks = [row.mfaLockedUntil, originLockedUntil].filter((d): d is Date => d !== null && d > now);
+  const lockedUntil = locks.length === 0 ? null : new Date(Math.max(...locks.map((d) => d.getTime())));
   return {
     id: row.id,
     name: row.name,
@@ -77,7 +83,7 @@ export function toUser(row: UserRow, mfaEnrolled: boolean, now: Date): User {
     mustChangePassword: row.mustChangePassword,
     mfaEnrolled,
     mfaRequired: row.memberships.some((m) => requiresMfa(m.role.permissions.map((p) => p.permissionCode))),
-    lockedUntil: row.lockedUntil !== null && row.lockedUntil > now ? row.lockedUntil.toISOString() : null,
+    lockedUntil: lockedUntil?.toISOString() ?? null,
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
     memberships: toMemberships(row.memberships),
     createdAt: row.createdAt.toISOString(),

@@ -7,7 +7,7 @@ import { SecretBox, TokenHasher } from './auth-crypto.service.js';
 import { AuthCookies } from './cookies.js';
 import { SessionService } from './session.service.js';
 import { TrustedDeviceService } from './trusted-device.service.js';
-import { UnknownEmailAttempts } from './unknown-email-attempts.service.js';
+import { LoginAttemptStore } from './login-attempt-store.service.js';
 
 /**
  * Núcleo de autenticação, autorização e auditoria compartilhado pelos módulos (os guards e
@@ -25,7 +25,7 @@ import { UnknownEmailAttempts } from './unknown-email-attempts.service.js';
     AccessDenial,
     AuditService,
     AccessRevocationService,
-    UnknownEmailAttempts,
+    LoginAttemptStore,
   ],
   exports: [
     TokenHasher,
@@ -37,7 +37,7 @@ import { UnknownEmailAttempts } from './unknown-email-attempts.service.js';
     AccessDenial,
     AuditService,
     AccessRevocationService,
-    UnknownEmailAttempts,
+    LoginAttemptStore,
   ],
 })
 export class AuthCoreModule {}

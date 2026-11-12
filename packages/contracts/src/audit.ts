@@ -5,7 +5,9 @@ import { CursorQuerySchema, IsoDateTimeSchema, pageOf, searchText, UuidSchema } 
 export const AUDIT_ACTIONS = [
   'auth.login_succeeded',
   'auth.login_failed',
+  'auth.password_verified',
   'auth.account_locked',
+  'auth.mfa_locked',
   'auth.logout',
   'auth.mfa_enrolled',
   'auth.mfa_verified',
@@ -62,7 +64,9 @@ export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'auth.login_succeeded': 'Login realizado',
   'auth.login_failed': 'Falha de login',
+  'auth.password_verified': 'Senha conferida (login com passo pendente)',
   'auth.account_locked': 'Acesso bloqueado por tentativas',
+  'auth.mfa_locked': 'MFA bloqueado (redefinição pelo administrador)',
   'auth.logout': 'Logout',
   'auth.mfa_enrolled': 'MFA cadastrado',
   'auth.mfa_verified': 'MFA verificado',

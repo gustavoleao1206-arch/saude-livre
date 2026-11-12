@@ -1,44 +1,72 @@
 import { Injectable } from '@nestjs/common';
-import { AuditService } from '../../core/audit/audit.service.js';
+import { type AuditEntry, AuditService } from '../../core/audit/audit.service.js';
 import {
-  type AttemptState,
+  countEmailFailure,
   currentAttempts,
+  emailDelayMs,
+  EMPTY_ATTEMPTS,
   failAttempt,
   type FailureOutcome,
   LOCK_MINUTES,
   releaseAttempt,
-  type Reservation,
   reserveAttempt,
   succeedAttempt,
 } from '../../core/auth/attempt-counter.js';
-import { UnknownEmailAttempts } from '../../core/auth/unknown-email-attempts.service.js';
+import {
+  deviceOrigin,
+  ipOrigin,
+  LoginAttemptStore,
+  type LoginOrigin,
+} from '../../core/auth/login-attempt-store.service.js';
+import { mfaAttemptGate, mfaFailure, type MfaFailureOutcome, type MfaGate } from '../../core/auth/mfa-attempts.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import type { AuthUserLookup } from '../../core/tenancy/auth-lookup.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 
-/** Contador da conta lido sob lock de linha (com o nome, para a auditoria). */
-export interface AccountAttempts extends AttemptState {
+/** Resultado da reserva de uma tentativa de login. */
+export type LoginReservation =
+  | {
+      readonly kind: 'reserved';
+      readonly delayMs: number;
+      readonly origin: LoginOrigin;
+      /** Dispositivo confiável válido enquanto o IP desta tentativa está bloqueado (auditado). */
+      readonly ipLockBypassed: boolean;
+    }
+  | { readonly kind: 'locked'; readonly retryAfterSeconds: number };
+
+/** Contador do MFA lido sob lock de linha (com o nome, para a auditoria). */
+export interface MfaCounter {
+  readonly failedAttempts: number;
+  readonly lockedUntil: Date | null;
   readonly name: string;
 }
 
-interface UserCounterRow {
-  failed_attempts: number;
-  locked_until: Date | null;
-  last_failed_at: Date | null;
+interface MfaCounterRow {
+  mfa_failed_attempts: number;
+  mfa_locked_until: Date | null;
   name: string;
 }
 
 /**
- * Contagem de falhas de credencial (M01 2.4.6; regras em `core/auth/attempt-counter.ts`). A
- * contagem do login é pelo E-MAIL INFORMADO, exista ou não a conta, com as mesmas regras e o
- * mesmo armazenamento persistente nos dois casos — a resposta nunca revela se o e-mail existe:
- * - conta existente: `users.failed_attempts`/`locked_until`/`last_failed_at`;
- * - e-mail sem conta: tabela global `login_attempts` (HMAC do e-mail).
- * Toda leitura do contador é feita SOB LOCK DE LINHA, na mesma transação que grava o próximo
- * estado: tentativas simultâneas não passam do limite. A mesma contagem vale para o MFA e para a
- * senha atual em `PUT /me/password`.
+ * Contagem de falhas de credencial (M01 2.4.6; revisão final do M01, S1/S7/S8; regras em
+ * `core/auth/attempt-counter.ts` e `core/auth/mfa-attempts.ts`).
+ *
+ * SENHA no login — pelo E-MAIL INFORMADO, exista ou não a conta (a resposta nunca revela se o
+ * e-mail existe), em `login_attempts`:
+ * - por e-mail × ORIGEM: bloqueio de 15 min na 10ª falha, só daquela origem. A origem é o
+ *   dispositivo confiável VÁLIDO do titular (cookie secreto, preso ao usuário) ou, sem ele, o IP
+ *   (IPv6 pelo /64). Quem só sabe o e-mail tranca a própria origem, nunca o titular: o
+ *   dispositivo confiável válido + a senha certa entram mesmo com o IP bloqueado (auditado);
+ * - por e-mail (todas as origens): só atraso progressivo, sem bloqueio duro;
+ * - só a PRIMEIRA recusa de cada janela de bloqueio é auditada (S7: a trilha é imutável).
+ *
+ * MFA — falhas SEGUIDAS da conta (`users.mfa_*`), sob lock de linha: bloqueio que dobra a cada 10
+ * e teto que exige o reset do MFA pelo administrador (S8).
+ *
+ * A senha atual em sessão já aberta (troca de senha, cadastro do MFA) conta na própria sessão
+ * (`CurrentPasswordService`): o bloqueio do login nunca recusa uma sessão autenticada.
  */
 @Injectable()
 export class LoginAttemptsService {
@@ -46,183 +74,204 @@ export class LoginAttemptsService {
     private readonly db: TenantDb,
     private readonly clock: ClockService,
     private readonly audit: AuditService,
-    private readonly unknown: UnknownEmailAttempts,
+    private readonly store: LoginAttemptStore,
   ) {}
 
-  // ------------------------------------------------------------------ login (e-mail informado)
+  // ------------------------------------------------------------------ senha no login
 
-  /** Antes de conferir a senha: reserva a tentativa ou recusa (bloqueio). Audita o bloqueio da conta. */
-  async reserveLogin(email: string, account: AuthUserLookup | null, client: ClientInfo): Promise<Reservation> {
-    if (!account) return this.unknown.update(email, (state) => reserveAttempt(state, this.clock.now()));
-    return this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
-      const counter = await this.lockAccount(tx, account.id);
-      const { next, result } = reserveAttempt(counter, this.clock.now());
-      await this.save(tx, account.id, next);
-      if (result.kind === 'locked') {
-        await this.audit.record(
-          {
-            tenantId: account.tenantId,
+  /**
+   * Antes de conferir a senha: reserva a tentativa da origem ou recusa (bloqueio). Devolve o atraso
+   * (o maior entre o da origem e o do e-mail; com dispositivo confiável válido, só o da origem).
+   */
+  async reserveLogin(
+    email: string,
+    account: AuthUserLookup | null,
+    client: ClientInfo,
+    trustedDeviceId: string | null,
+  ): Promise<LoginReservation> {
+    const now = this.clock.now();
+    const origin = trustedDeviceId ? deviceOrigin(trustedDeviceId) : ipOrigin(client.ip);
+    const result = await this.store.update(this.store.originKey(email, origin), account?.id ?? null, (state) =>
+      reserveAttempt(state, now),
+    );
+    if (result.kind === 'locked') {
+      if (account) {
+        // S7: um anônimo insistindo contra a origem bloqueada não enche a auditoria.
+        const events: Omit<AuditEntry, 'tenantId' | 'entityType' | 'entityId' | 'client'>[] = [];
+        if (result.firstRefusal) {
+          events.push({
             action: 'auth.login_failed',
             outcome: 'failure',
-            entityType: 'user',
-            entityId: account.id,
-            entityLabel: counter.name,
-            changes: { reason: 'account_locked' },
-            client,
-          },
-          tx,
-        );
-        if (result.lockedNow) await this.auditLock(tx, account.tenantId, account.id, counter.name, client);
+            changes: { reason: 'account_locked', scope: origin.kind },
+          });
+        }
+        if (result.lockedNow) events.push(this.lockEvent(origin));
+        await this.auditAccount(account, client, events);
       }
-      return result;
-    });
+      return { kind: 'locked', retryAfterSeconds: result.retryAfterSeconds };
+    }
+    if (origin.kind === 'device') {
+      const ipState = await this.store.read(this.store.originKey(email, ipOrigin(client.ip)));
+      const ipLockBypassed = ipState !== null && currentAttempts(ipState, now).lockedUntil !== null;
+      return { kind: 'reserved', delayMs: result.delayMs, origin, ipLockBypassed };
+    }
+    const emailState = (await this.store.read(this.store.emailKey(email))) ?? EMPTY_ATTEMPTS;
+    return {
+      kind: 'reserved',
+      delayMs: Math.max(result.delayMs, emailDelayMs(emailState, now)),
+      origin,
+      ipLockBypassed: false,
+    };
   }
 
   /** Senha errada ou e-mail sem conta (a tentativa já foi contada na reserva); audita quando há conta. */
-  async failLogin(email: string, account: AuthUserLookup | null, client: ClientInfo): Promise<FailureOutcome> {
-    if (!account) return this.unknown.update(email, (state) => failAttempt(state, this.clock.now(), true));
-    return this.failAccount(account.tenantId, account.id, client, async (tx, outcome, name) => {
-      await this.audit.record(
+  async failLogin(
+    email: string,
+    account: AuthUserLookup | null,
+    client: ClientInfo,
+    origin: LoginOrigin,
+  ): Promise<FailureOutcome> {
+    const now = this.clock.now();
+    const userId = account?.id ?? null;
+    const failure = await this.store.update(this.store.originKey(email, origin), userId, (state) =>
+      failAttempt(state, now, true),
+    );
+    await this.store.update(this.store.emailKey(email), userId, (state) => ({
+      next: countEmailFailure(state, now),
+      result: null,
+    }));
+    if (account) {
+      await this.auditAccount(account, client, [
         {
-          tenantId: account.tenantId,
           action: 'auth.login_failed',
           outcome: 'failure',
-          entityType: 'user',
-          entityId: account.id,
-          entityLabel: name,
-          changes: { reason: 'invalid_credentials', failedAttempts: outcome.failures },
-          client,
+          changes: { reason: 'invalid_credentials', failedAttempts: failure.failures, scope: origin.kind },
         },
-        tx,
-      );
-    });
+        ...(failure.lockedNow ? [this.lockEvent(origin)] : []),
+      ]);
+    }
+    return failure;
   }
 
-  // ------------------------------------------------------------------ conta (na transação dada)
-
-  /**
-   * Senha certa sem concluir o acesso agora (MFA pendente, conta desativada, senha provisória
-   * vencida): desfaz a reserva — não conta como falha nem zera a contagem.
-   */
-  async release(tx: TenantTransactionClient, userId: string): Promise<void> {
-    const counter = await this.lockAccount(tx, userId);
-    await this.save(tx, userId, releaseAttempt(counter, this.clock.now()));
-  }
-
-  /** Sucesso (senha, código ou senha atual certos): zera, sem apagar um bloqueio vigente. */
-  async reset(tx: TenantTransactionClient, userId: string): Promise<void> {
-    const counter = await this.lockAccount(tx, userId);
-    await this.save(tx, userId, succeedAttempt(counter, this.clock.now()));
-  }
-
-  /**
-   * Bloqueio vigente da conta, em segundos (nulo se não houver), lido sob lock de linha: a
-   * verificação do MFA segura o lock até contar a falha, na mesma transação.
-   */
-  async lockForVerification(
-    tx: TenantTransactionClient,
-    userId: string,
-  ): Promise<{ counter: AccountAttempts; retryAfterSeconds: number | null }> {
-    const counter = await this.lockAccount(tx, userId);
+  /** Senha certa e acesso concedido (ou passo pendente): zera a origem e o e-mail. */
+  async succeedLogin(email: string, userId: string, origin: LoginOrigin): Promise<void> {
     const now = this.clock.now();
-    const { lockedUntil } = currentAttempts(counter, now);
-    const retryAfterSeconds =
-      lockedUntil === null ? null : Math.max(1, Math.ceil((lockedUntil.getTime() - now.getTime()) / 1000));
-    return { counter, retryAfterSeconds };
+    await this.store.update(this.store.originKey(email, origin), userId, (state) => ({
+      next: succeedAttempt(state, now),
+      result: null,
+    }));
+    await this.store.update(this.store.emailKey(email), userId, (state) => ({
+      next: state.failedAttempts === 0 && state.lastFailedAt === null ? null : EMPTY_ATTEMPTS,
+      result: null,
+    }));
   }
 
-  /** Falha de MFA, contada na transação da verificação (que já tem o lock da linha). */
+  /**
+   * Senha certa sem concluir o acesso (conta desativada, senha provisória vencida): desfaz a
+   * reserva da origem — não conta como falha nem zera.
+   */
+  async releaseLogin(email: string, userId: string, origin: LoginOrigin): Promise<void> {
+    const now = this.clock.now();
+    await this.store.update(this.store.originKey(email, origin), userId, (state) => ({
+      next: releaseAttempt(state, now),
+      result: null,
+    }));
+  }
+
+  // ------------------------------------------------------------------ MFA (na transação dada)
+
+  /**
+   * Contador do MFA lido sob lock de linha e a decisão (aberto, bloqueado ou no teto): a
+   * verificação segura o lock até contar a falha, na mesma transação.
+   */
+  async lockMfa(tx: TenantTransactionClient, userId: string): Promise<{ counter: MfaCounter; gate: MfaGate }> {
+    const rows = await tx.$queryRaw<MfaCounterRow[]>`
+      SELECT mfa_failed_attempts, mfa_locked_until, name FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+    const row = rows[0];
+    const counter: MfaCounter = row
+      ? { failedAttempts: row.mfa_failed_attempts, lockedUntil: row.mfa_locked_until, name: row.name }
+      : { failedAttempts: 0, lockedUntil: null, name: '' };
+    return { counter, gate: mfaAttemptGate(counter, this.clock.now()) };
+  }
+
+  /** Código de MFA errado (depois do `lockMfa`): conta e audita a janela de bloqueio ou o teto. */
   async recordMfaFailure(
     tx: TenantTransactionClient,
     tenantId: string,
     userId: string,
-    counter: AccountAttempts,
+    counter: MfaCounter,
     client: ClientInfo,
-  ): Promise<FailureOutcome> {
-    const { next, result } = failAttempt(counter, this.clock.now(), false);
-    await this.save(tx, userId, next);
-    if (result.lockedNow) await this.auditLock(tx, tenantId, userId, counter.name, client);
+  ): Promise<MfaFailureOutcome> {
+    const { next, result } = mfaFailure(counter, this.clock.now());
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        mfaFailedAttempts: next.failedAttempts,
+        mfaLockedUntil: next.lockedUntil,
+        mfaLastFailedAt: next.lastFailedAt,
+      },
+    });
+    const target = { tenantId, entityType: 'user' as const, entityId: userId, entityLabel: counter.name, client };
+    if (result.lockedNow) {
+      await this.audit.record(
+        {
+          ...target,
+          action: 'auth.account_locked',
+          outcome: 'success',
+          changes: { lockedMinutes: result.lockMinutes, scope: 'mfa', failedAttempts: result.failures },
+        },
+        tx,
+      );
+    }
+    if (result.suspendedNow) {
+      await this.audit.record(
+        { ...target, action: 'auth.mfa_locked', outcome: 'success', changes: { failedAttempts: result.failures } },
+        tx,
+      );
+    }
     return result;
   }
 
-  // ------------------------------------------------------------------ conta (transação própria)
-
-  /** Reserva uma tentativa da conta (ex.: senha atual em `PUT /me/password`). */
-  async reserveAccount(tenantId: string, userId: string): Promise<Reservation> {
-    return this.db.runAs({ tenantId, userId }, async (tx) => {
-      const { next, result } = reserveAttempt(await this.lockAccount(tx, userId), this.clock.now());
-      await this.save(tx, userId, next);
-      return result;
+  /** Código de MFA certo: zera as falhas seguidas. */
+  async resetMfa(tx: TenantTransactionClient, userId: string): Promise<void> {
+    await tx.user.updateMany({
+      where: { id: userId, OR: [{ mfaFailedAttempts: { gt: 0 } }, { mfaLockedUntil: { not: null } }] },
+      data: { mfaFailedAttempts: 0, mfaLockedUntil: null },
     });
-  }
-
-  /**
-   * Falha de uma tentativa reservada da conta; `record` grava, na mesma transação, a auditoria
-   * e o que mais a falha exigir (ex.: encerrar a sessão quando bloqueia).
-   */
-  async failAccount(
-    tenantId: string,
-    userId: string,
-    client: ClientInfo,
-    record: (tx: TenantTransactionClient, outcome: FailureOutcome, name: string) => Promise<void>,
-  ): Promise<FailureOutcome> {
-    return this.db.runAs({ tenantId, userId }, async (tx) => {
-      const counter = await this.lockAccount(tx, userId);
-      const { next, result } = failAttempt(counter, this.clock.now(), true);
-      await this.save(tx, userId, next);
-      await record(tx, result, counter.name);
-      if (result.lockedNow) await this.auditLock(tx, tenantId, userId, counter.name, client);
-      return result;
-    });
-  }
-
-  /** Sucesso de uma tentativa reservada da conta, em transação própria. */
-  async succeedAccount(tenantId: string, userId: string): Promise<void> {
-    await this.db.runAs({ tenantId, userId }, (tx) => this.reset(tx, userId));
   }
 
   // ------------------------------------------------------------------ internos
 
-  private async lockAccount(tx: TenantTransactionClient, userId: string): Promise<AccountAttempts> {
-    const rows = await tx.$queryRaw<UserCounterRow[]>`
-      SELECT failed_attempts, locked_until, last_failed_at, name FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
-    const row = rows[0];
-    if (!row) return { failedAttempts: 0, lockedUntil: null, lastFailedAt: null, name: '' };
+  private lockEvent(origin: LoginOrigin): Omit<AuditEntry, 'tenantId'> {
     return {
-      failedAttempts: row.failed_attempts,
-      lockedUntil: row.locked_until,
-      lastFailedAt: row.last_failed_at,
-      name: row.name,
+      action: 'auth.account_locked',
+      outcome: 'success',
+      changes: { lockedMinutes: LOCK_MINUTES, scope: origin.kind },
     };
   }
 
-  private async save(tx: TenantTransactionClient, userId: string, next: AttemptState | null): Promise<void> {
-    if (!next) return;
-    await tx.user.update({
-      where: { id: userId },
-      data: { failedAttempts: next.failedAttempts, lockedUntil: next.lockedUntil, lastFailedAt: next.lastFailedAt },
-    });
-  }
-
-  private auditLock(
-    tx: TenantTransactionClient,
-    tenantId: string,
-    userId: string,
-    name: string,
+  /** Eventos sobre a conta, numa transação do tenant, com o nome como rótulo do alvo. */
+  private async auditAccount(
+    account: AuthUserLookup,
     client: ClientInfo,
+    events: readonly Omit<AuditEntry, 'tenantId'>[],
   ): Promise<void> {
-    return this.audit.record(
-      {
-        tenantId,
-        action: 'auth.account_locked',
-        outcome: 'success',
-        entityType: 'user',
-        entityId: userId,
-        entityLabel: name,
-        changes: { lockedMinutes: LOCK_MINUTES },
-        client,
-      },
-      tx,
-    );
+    if (events.length === 0) return;
+    await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: account.id }, select: { name: true } });
+      for (const event of events) {
+        await this.audit.record(
+          {
+            ...event,
+            tenantId: account.tenantId,
+            entityType: 'user',
+            entityId: account.id,
+            entityLabel: user?.name ?? null,
+            client,
+          },
+          tx,
+        );
+      }
+    });
   }
 }

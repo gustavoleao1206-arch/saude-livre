@@ -5,6 +5,7 @@ import {
   syncSystemRoles,
   systemRolePermissions,
 } from '../../core/access/system-roles.js';
+import { clearLoginAttemptsOf, originLocksOf } from '../../core/auth/login-attempt-queries.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
 import { findAuthUserByEmail } from '../../core/tenancy/auth-lookup.service.js';
 import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -43,6 +44,7 @@ export interface RecoveryTarget {
   mfaEnrolled: boolean;
   activeSessions: number;
   activeTrustedDevices: number;
+  /** Bloqueio por tentativas mais longo ainda vigente (MFA ou login por origem). */
   lockedUntil: Date | null;
 }
 
@@ -93,8 +95,11 @@ async function readTarget(tx: TenantTransactionClient, tenantId: string, userId:
   const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { id: true, name: true } });
   const user = await tx.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { id: true, name: true, email: true, status: true, lockedUntil: true },
+    select: { id: true, name: true, email: true, status: true, mfaLockedUntil: true },
   });
+  const now = new Date();
+  const originLock = (await originLocksOf(tx, [userId], now)).get(userId) ?? null;
+  const locks = [user.mfaLockedUntil, originLock].filter((d): d is Date => d !== null && d > now);
   const adminMembership = await tx.membership.findFirst({
     where: { userId, unitId: null, role: { systemKey: 'network_admin' } },
     select: { id: true },
@@ -112,7 +117,7 @@ async function readTarget(tx: TenantTransactionClient, tenantId: string, userId:
     activeTrustedDevices: await tx.trustedDevice.count({
       where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
     }),
-    lockedUntil: user.lockedUntil,
+    lockedUntil: locks.length === 0 ? null : new Date(Math.max(...locks.map((d) => d.getTime()))),
   };
 }
 
@@ -209,11 +214,13 @@ export async function runAdminRecovery(
           mustChangePassword: true,
           temporaryPasswordExpiresAt: expiresAt,
           passwordChangedAt: now,
-          failedAttempts: 0,
-          lockedUntil: null,
-          lastFailedAt: null,
+          mfaFailedAttempts: 0,
+          mfaLockedUntil: null,
+          mfaLastFailedAt: null,
         },
       });
+      // Bloqueios do login (todas as origens) e a contagem por e-mail da conta.
+      await clearLoginAttemptsOf(tx, userId);
 
       const totp = await tx.mfaTotp.deleteMany({ where: { userId } });
       const codes = await tx.mfaRecoveryCode.deleteMany({ where: { userId } });

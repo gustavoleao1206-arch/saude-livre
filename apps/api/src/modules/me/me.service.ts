@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { SessionContext, SessionList, TrustedDeviceList } from '@sl/contracts';
+import type { PendingAuthStep, SessionContext, SessionList, TrustedDeviceList } from '@sl/contracts';
 import { effectivePermissions, roleLabel, userRequiresMfa } from '../../core/access/effective-permissions.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { CookieDirectives } from '../../core/auth/cookies.js';
-import { hashPassword, verifyPassword } from '../../core/auth/passwords.js';
+import { hashPassword } from '../../core/auth/passwords.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { SessionService } from '../../core/auth/session.service.js';
 import {
@@ -15,8 +15,8 @@ import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import { type ClientInfo, ipHint } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
-import { accountLocked, AuthService } from '../auth/auth.service.js';
-import { LoginAttemptsService } from '../auth/login-attempts.service.js';
+import { AuthService } from '../auth/auth.service.js';
+import { CurrentPasswordService } from '../auth/current-password.service.js';
 
 /**
  * Meu perfil (M01 4.2): contexto da sessão, unidade ativa, troca de senha, sessões e
@@ -32,7 +32,7 @@ export class MeService {
     private readonly devices: TrustedDeviceService,
     private readonly audit: AuditService,
     private readonly auth: AuthService,
-    private readonly attempts: LoginAttemptsService,
+    private readonly currentPassword: CurrentPasswordService,
   ) {}
 
   /** `SessionContext` da sessão completa (permissões efetivas da unidade ativa). */
@@ -103,9 +103,9 @@ export class MeService {
    * Troca de senha pelo próprio usuário: confere a atual, aplica a política, encerra as outras
    * sessões, revoga TODOS os dispositivos confiáveis e renova o token da sessão atual.
    *
-   * A senha atual é uma credencial: usa a MESMA contagem e o MESMO bloqueio do login (2.4.6) —
-   * reserva antes de conferir, atraso progressivo, 423 enquanto houver bloqueio (até com a senha
-   * certa) e, na 10ª falha, bloqueio da conta e encerramento da sessão usada nas tentativas.
+   * A senha atual conta NA SESSÃO (`CurrentPasswordService`; revisão final do M01, S1): reserva
+   * antes de conferir, atraso progressivo e, na 10ª falha, a sessão é encerrada. O bloqueio do
+   * login (por origem) nunca recusa esta operação de uma sessão já autenticada.
    */
   async changePassword(
     auth: RequestAuth,
@@ -114,40 +114,22 @@ export class MeService {
   ): Promise<CookieDirectives> {
     const { tenantId } = auth.session;
     const userId = auth.user.id;
-    const failureEvent = (reason: string) => ({
+    await this.currentPassword.verify(auth, input.currentPassword, (reason) => ({
       tenantId,
-      action: 'auth.password_changed' as const,
-      outcome: 'failure' as const,
+      action: 'auth.password_changed',
+      outcome: 'failure',
       actorUserId: userId,
       actorSessionId: auth.session.id,
-      entityType: 'user' as const,
+      entityType: 'user',
       entityId: userId,
       entityLabel: auth.user.name,
       changes: { reason },
       client,
-    });
-
-    const reservation = await this.attempts.reserveAccount(tenantId, userId);
-    if (reservation.kind === 'locked') {
-      await this.audit.record(failureEvent('account_locked'));
-      throw accountLocked(reservation.retryAfterSeconds);
-    }
-    await this.clock.sleep(reservation.delayMs);
+    }));
 
     const user = await this.db.run((tx) =>
       tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true, passwordHash: true } }),
     );
-    if (!(await verifyPassword(user.passwordHash, input.currentPassword))) {
-      const failure = await this.attempts.failAccount(tenantId, userId, client, async (tx, outcome) => {
-        await this.audit.record(failureEvent(outcome.locked ? 'account_locked' : 'current_password_invalid'), tx);
-        // Bloqueou agora: a sessão usada nas tentativas é encerrada.
-        if (outcome.lockedNow) await this.sessions.revoke(tx, auth.session.id, 'account_locked');
-      });
-      if (failure.locked) throw accountLocked(failure.retryAfterSeconds);
-      throw new ProblemException('auth.current_password_invalid');
-    }
-    // Senha atual certa: zera a contagem (sem apagar um bloqueio vigente).
-    await this.attempts.succeedAccount(tenantId, userId);
     await this.auth.assertAcceptablePassword(input.newPassword, { user, tenant: auth.tenant });
     const passwordHash = await hashPassword(input.newPassword);
 
@@ -172,11 +154,16 @@ export class MeService {
         },
         tx,
       );
-      return this.sessions.rotate(tx, auth.session.id);
+      return this.sessions.rotate(tx, auth.session.id, { passwordVerified: true });
     });
     return { session, clearDevice: true };
   }
 
+  /**
+   * Sessões abertas do próprio usuário, inclusive as que aguardam um passo do login
+   * (`pendingStep`, revisão final do M01, S5): a senha certa com o MFA pendente é sinal de que
+   * alguém sabe a senha — o titular vê e encerra.
+   */
   async listSessions(auth: RequestAuth): Promise<SessionList> {
     const now = this.clock.now();
     const rows = await this.db.run((tx) =>
@@ -184,11 +171,18 @@ export class MeService {
         where: {
           userId: auth.user.id,
           revokedAt: null,
-          authStep: null,
           expiresAt: { gt: now },
           idleExpiresAt: { gt: now },
         },
-        select: { id: true, createdAt: true, lastSeenAt: true, expiresAt: true, ip: true, userAgent: true },
+        select: {
+          id: true,
+          authStep: true,
+          createdAt: true,
+          lastSeenAt: true,
+          expiresAt: true,
+          ip: true,
+          userAgent: true,
+        },
         orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
       }),
     );
@@ -196,6 +190,7 @@ export class MeService {
       items: rows.map((s) => ({
         id: s.id,
         current: s.id === auth.session.id,
+        pendingStep: s.authStep as PendingAuthStep | null,
         createdAt: s.createdAt.toISOString(),
         lastSeenAt: s.lastSeenAt.toISOString(),
         expiresAt: s.expiresAt.toISOString(),

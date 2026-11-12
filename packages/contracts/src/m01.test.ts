@@ -589,3 +589,45 @@ describe('OpenAPI (Standard JSON Schema)', () => {
     expect(new RegExp(String(input(CreateUnitRequestSchema.shape.code).pattern)).test('mcz-01')).toBe(true);
   });
 });
+
+describe('Revisão final de segurança do M01 (0.2.2)', () => {
+  it('cadastro do MFA aceita corpo vazio ou a senha atual (S2)', () => {
+    expect(contracts.MfaEnrollRequestSchema.parse({})).toEqual({});
+    expect(contracts.MfaEnrollRequestSchema.parse({ currentPassword: 'x' })).toEqual({ currentPassword: 'x' });
+    const empty = contracts.MfaEnrollRequestSchema.safeParse({ currentPassword: '' });
+    expect(empty.success).toBe(false);
+    expect(empty.error?.issues[0]?.path).toEqual(['currentPassword']);
+    expect(contracts.MfaEnrollRequestSchema.safeParse({ currentPassword: 'x'.repeat(257) }).success).toBe(false);
+  });
+
+  it('códigos novos: confirmação de senha (403, campo currentPassword) e MFA bloqueado (423)', () => {
+    const confirmation = contracts.problemCodeInfo('auth.password_confirmation_required');
+    expect(confirmation).toMatchObject({ status: 403, field: 'currentPassword' });
+    expect(contracts.problemCodeInfo('auth.mfa_locked').status).toBe(423);
+  });
+
+  it('auditoria: senha conferida com passo pendente e MFA bloqueado, com rótulos (S5, S8)', () => {
+    for (const action of ['auth.password_verified', 'auth.mfa_locked'] as const) {
+      expect(contracts.AuditActionSchema.parse(action)).toBe(action);
+      expect(contracts.AUDIT_ACTION_LABELS[action].length).toBeGreaterThan(5);
+    }
+  });
+
+  it('sessões de Meu perfil trazem o passo pendente (sessão aguardando MFA, S5)', () => {
+    const base = {
+      id: '50000000-0000-4000-8000-000000000001',
+      current: false,
+      createdAt: '2026-11-11T10:00:00.000Z',
+      lastSeenAt: '2026-11-11T10:00:00.000Z',
+      expiresAt: '2026-11-11T10:15:00.000Z',
+      ipHint: '203.0.x.x',
+      userAgent: null,
+    };
+    expect(contracts.SessionSummarySchema.parse({ ...base, pendingStep: 'mfa_required' }).pendingStep).toBe(
+      'mfa_required',
+    );
+    expect(contracts.SessionSummarySchema.parse({ ...base, pendingStep: null }).pendingStep).toBeNull();
+    expect(contracts.SessionSummarySchema.safeParse({ ...base, pendingStep: 'authenticated' }).success).toBe(false);
+    expect(contracts.SessionSummarySchema.safeParse(base).success).toBe(false);
+  });
+});

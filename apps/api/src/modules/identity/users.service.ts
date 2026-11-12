@@ -24,6 +24,7 @@ import { activeNetworkAdmins, lockNetworkAdmins } from '../../core/access/last-a
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { AccessRevocationService } from '../../core/auth/access-revocation.service.js';
+import { clearLoginAttemptsOf, originLocksOf } from '../../core/auth/login-attempt-queries.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
@@ -224,7 +225,9 @@ export class UsersService {
 
   /**
    * Nova senha provisória (72 h, troca obrigatória): revoga sessões e dispositivos confiáveis e
-   * libera um bloqueio por tentativas (a senha anterior deixa de valer).
+   * libera os bloqueios por tentativas — os do login, de todas as origens (a senha anterior deixa
+   * de valer), e a janela temporária do MFA. As falhas SEGUIDAS do MFA continuam contando: o teto
+   * (`auth.mfa_locked`) só sai com o reset do MFA.
    */
   async resetPassword(auth: RequestAuth, client: ClientInfo, id: string): Promise<TemporaryPassword> {
     const scope = operatorScope(auth);
@@ -241,11 +244,10 @@ export class UsersService {
           mustChangePassword: true,
           temporaryPasswordExpiresAt: expiresAt,
           passwordChangedAt: now,
-          failedAttempts: 0,
-          lockedUntil: null,
-          lastFailedAt: null,
+          mfaLockedUntil: null,
         },
       });
+      await clearLoginAttemptsOf(tx, target.id);
       const revoked = await this.revocation.revoke(tx, target.id, 'password_reset_by_admin');
       await this.audit.record(
         {
@@ -277,6 +279,11 @@ export class UsersService {
       const hadMfa = (await mfaEnrolledIds(tx, [target.id])).has(target.id);
       await tx.mfaRecoveryCode.deleteMany({ where: { userId: target.id } });
       await tx.mfaTotp.deleteMany({ where: { userId: target.id } });
+      // O teto de códigos errados (S8) só sai daqui: o cadastro novo recomeça a contagem.
+      await tx.user.update({
+        where: { id: target.id },
+        data: { mfaFailedAttempts: 0, mfaLockedUntil: null, mfaLastFailedAt: null },
+      });
       const revoked = await this.revocation.revoke(tx, target.id, 'mfa_reset');
       await this.audit.record(
         {
@@ -404,16 +411,16 @@ export class UsersService {
   }
 
   private async view(tx: TenantTransactionClient, row: UserRow): Promise<User> {
-    return toUser(row, (await mfaEnrolledIds(tx, [row.id])).has(row.id), this.clock.now());
+    const [user] = await this.views(tx, [row]);
+    return user!;
   }
 
   private async views(tx: TenantTransactionClient, rows: readonly UserRow[]): Promise<User[]> {
-    const enrolled = await mfaEnrolledIds(
-      tx,
-      rows.map((r) => r.id),
-    );
+    const ids = rows.map((r) => r.id);
     const now = this.clock.now();
-    return rows.map((row) => toUser(row, enrolled.has(row.id), now));
+    const enrolled = await mfaEnrolledIds(tx, ids);
+    const originLocks = await originLocksOf(tx, ids, now);
+    return rows.map((row) => toUser(row, enrolled.has(row.id), now, originLocks.get(row.id) ?? null));
   }
 
   /** Usuário visível ao operador (3.6.6); inexistente, de outro tenant ou fora do alcance → 404. */

@@ -12,7 +12,7 @@ import { TrustedDeviceService } from '../../core/auth/trusted-device.service.js'
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
-import { AuthLookupService } from '../../core/tenancy/auth-lookup.service.js';
+import { AuthLookupService, type AuthUserLookup } from '../../core/tenancy/auth-lookup.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { AuthStateService } from './auth-state.service.js';
@@ -75,9 +75,11 @@ export class AuthService implements OnModuleInit {
   ): Promise<AuthStepResult> {
     const started = this.clock.monotonicMs();
     const account = await this.lookup.findUserByEmail(input.email);
+    // Dispositivo confiável VÁLIDO do titular: é a origem desta tentativa (S1), em vez do IP.
+    const trustedDeviceId = account ? await this.validTrustedDevice(account, cookies.deviceToken) : null;
 
-    // A tentativa é reservada (contada) sob lock de linha ANTES de conferir a senha.
-    const reservation = await this.attempts.reserveLogin(input.email, account, client);
+    // A tentativa da origem é reservada (contada) sob lock de linha ANTES de conferir a senha.
+    const reservation = await this.attempts.reserveLogin(input.email, account, client, trustedDeviceId);
     if (reservation.kind === 'locked') {
       throw await this.failSlowly(started, 0, accountLocked(reservation.retryAfterSeconds));
     }
@@ -86,7 +88,7 @@ export class AuthService implements OnModuleInit {
     // Sempre um argon2id: e-mail inexistente custa o mesmo que senha errada.
     const passwordOk = await verifyPassword(account?.passwordHash ?? (await this.getDummyHash()), input.password);
     if (!account || !passwordOk) {
-      const failure = await this.attempts.failLogin(input.email, account, client);
+      const failure = await this.attempts.failLogin(input.email, account, client, reservation.origin);
       const error = failure.locked
         ? accountLocked(failure.retryAfterSeconds)
         : new ProblemException('auth.invalid_credentials');
@@ -95,19 +97,14 @@ export class AuthService implements OnModuleInit {
 
     // Daqui em diante a senha conferiu: só agora as respostas específicas (2.4.6).
     if (account.status !== 'active') {
-      await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
-        await this.attempts.release(tx, account.id);
-        await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client, tx);
-      });
+      await this.attempts.releaseLogin(input.email, account.id, reservation.origin);
+      await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client);
       throw new ProblemException('auth.account_disabled');
     }
 
     const outcome = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
       const state = await this.state.load(tx, account.tenantId, account.id);
-      if (this.state.temporaryPasswordExpired(state)) {
-        await this.attempts.release(tx, account.id);
-        return { expired: true as const };
-      }
+      if (this.state.temporaryPasswordExpired(state)) return { expired: true as const };
 
       const device = state.mfaEnrolled
         ? await this.devices.findValid(tx, cookies.deviceToken, account.id, state.tenant.mfaReauthIdleHours)
@@ -118,9 +115,6 @@ export class AuthService implements OnModuleInit {
         mustChangePassword: state.user.mustChangePassword,
         mfaRequired: state.mfaRequired,
       });
-      // Com MFA pendente a contagem continua (a reserva é desfeita; zera só depois do código certo).
-      if (status === 'mfa_required') await this.attempts.release(tx, account.id);
-      else await this.attempts.reset(tx, account.id);
 
       const session = await this.sessions.create(tx, {
         tenantId: account.tenantId,
@@ -143,6 +137,8 @@ export class AuthService implements OnModuleInit {
             entityType: 'trusted_device',
             entityId: device.id,
             entityLabel: state.user.name,
+            // O IP desta tentativa estava bloqueado: o dispositivo confiável válido passou (S1).
+            changes: reservation.ipLockBypassed ? { ipLocked: true } : null,
             client,
           },
           tx,
@@ -150,16 +146,51 @@ export class AuthService implements OnModuleInit {
       }
       if (status === 'authenticated') {
         await this.state.completeLogin(tx, state, session.id, client, device ? 'trusted_device' : 'password');
+      } else {
+        // S5: senha certa com passo pendente (ex.: MFA) também deixa rastro — se não foi o titular,
+        // alguém sabe a senha. A sessão aparece em Meu perfil para ele encerrar.
+        await this.audit.record(
+          {
+            tenantId: account.tenantId,
+            action: 'auth.password_verified',
+            outcome: 'success',
+            actorUserId: account.id,
+            actorSessionId: session.id,
+            entityType: 'user',
+            entityId: account.id,
+            entityLabel: state.user.name,
+            changes: { pendingStep: status },
+            client,
+          },
+          tx,
+        );
       }
       return { expired: false as const, status, session };
     });
 
     if (outcome.expired) {
+      await this.attempts.releaseLogin(input.email, account.id, reservation.origin);
       await this.auditLoginFailure(account.tenantId, account.id, 'temporary_password_expired', client);
       throw new ProblemException('auth.temporary_password_expired');
     }
+    // Senha certa: zera a origem e o e-mail (sem apagar um bloqueio vigente). As falhas do MFA têm
+    // contagem própria (seguidas), que só o código certo zera.
+    await this.attempts.succeedLogin(input.email, account.id, reservation.origin);
     await this.endPreviousSession(cookies.sessionToken, outcome.session.id);
     return { status: outcome.status, session: outcome.session };
+  }
+
+  /** Dispositivo confiável do cookie, se for deste usuário e ainda válido (prazo do tenant). */
+  private async validTrustedDevice(account: AuthUserLookup, token: string | null): Promise<string | null> {
+    if (!token) return null;
+    return this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+      const tenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: account.tenantId },
+        select: { mfaReauthIdleHours: true },
+      });
+      const device = await this.devices.findValid(tx, token, account.id, tenant.mfaReauthIdleHours);
+      return device?.id ?? null;
+    });
   }
 
   /**
@@ -206,8 +237,6 @@ export class AuthService implements OnModuleInit {
         where: { id: userId },
         data: { passwordHash, mustChangePassword: false, temporaryPasswordExpiresAt: null, passwordChangedAt: now },
       });
-      // Senha provisória (e MFA, se cadastrado) conferida neste login: zera sem apagar bloqueio vigente.
-      await this.attempts.reset(tx, userId);
       const keep = await this.devices.findValid(tx, deviceToken, userId, before.tenant.mfaReauthIdleHours);
       const sessionsRevoked = await this.sessions.revokeUserSessions(tx, userId, 'password_changed', {
         exceptSessionId: auth.session.id,
@@ -234,6 +263,7 @@ export class AuthService implements OnModuleInit {
         state: before,
         mfaSatisfied: true,
         mustChangePassword: false,
+        passwordVerified: true,
         client,
         via: 'password_change',
       });

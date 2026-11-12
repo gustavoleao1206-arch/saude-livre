@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NewPasswordSchema } from './auth.js';
+import { NewPasswordSchema, PendingAuthStepSchema } from './auth.js';
 import { IsoDateTimeSchema, UuidSchema } from './common.js';
 
 export const ChangeActiveUnitRequestSchema = z.object({ unitId: UuidSchema }).meta({ id: 'ChangeActiveUnitRequest' });
@@ -24,11 +24,16 @@ export const ChangePasswordRequestSchema = z
   .meta({ id: 'ChangePasswordRequest' });
 export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequestSchema>;
 
-/** Sessão ativa do próprio usuário. O IP é exibido parcialmente (ex.: "177.12.x.x"). */
+/**
+ * Sessão ativa do próprio usuário. O IP é exibido parcialmente (ex.: "177.12.x.x").
+ * `pendingStep` (0.2.2): sessão pré-autenticação — a senha foi conferida e falta um passo do login
+ * (ex.: `mfa_required`). Aparece para o titular encerrá-la: se não foi ele, alguém sabe a senha.
+ */
 export const SessionSummarySchema = z
   .object({
     id: UuidSchema,
     current: z.boolean(),
+    pendingStep: PendingAuthStepSchema.nullable(),
     createdAt: IsoDateTimeSchema,
     lastSeenAt: IsoDateTimeSchema,
     expiresAt: IsoDateTimeSchema,
