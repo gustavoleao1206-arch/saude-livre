@@ -36,7 +36,7 @@ beforeEach(() => {
   router.push.mockClear();
   router.search.mockClear();
 });
-it("espera digitação, pesquisa pessoa por nome social e Enter abre apenas o id", async () => {
+it("espera Enter, pesquisa pessoa por nome social e navega apenas pelo id", async () => {
   render(
     <SessionProvider session={getMockSession()}>
       <GlobalSearch />
@@ -45,6 +45,8 @@ it("espera digitação, pesquisa pessoa por nome social e Enter abre apenas o id
   const user = userEvent.setup();
   await user.keyboard("{Control>}k{/Control}");
   await user.type(screen.getByRole("combobox"), "Alex");
+  expect(router.search).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
   expect(await screen.findByRole("option", { name: /Alex Exemplo/ })).toBeVisible();
   expect(screen.queryByText("Gabi Exemplo")).not.toBeInTheDocument();
   await user.keyboard("{ArrowDown}{Enter}");
@@ -105,4 +107,65 @@ it("números parciais e CPF completo aguardam Enter sem consumir buscas automát
   expect(router.push).not.toHaveBeenCalled();
   await user.keyboard("{ArrowDown}{Enter}");
   await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/pacientes/${patientId(1)}`));
+});
+
+it("digitar Configurações filtra navegação sem chamar search; item explícito busca pessoas", async () => {
+  render(
+    <SessionProvider session={getMockSession()}>
+      <GlobalSearch />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Pesquisa global" }));
+  await user.type(screen.getByRole("combobox"), "Configurações");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+  expect(screen.getByRole("option", { name: "Configurações" })).toBeVisible();
+  expect(router.search).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("option", { name: /Buscar pessoas por/ }));
+  await waitFor(() => expect(router.search).toHaveBeenCalledExactlyOnceWith({ query: "Configurações" }));
+});
+it("palavras de uma letra mostram o aviso do contrato sem buscar", async () => {
+  const { PATIENT_QUERY_HINT } = await import("@sl/contracts");
+  render(
+    <SessionProvider session={getMockSession()}>
+      <GlobalSearch />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Pesquisa global" }));
+  await user.type(screen.getByRole("combobox"), "a a a{Enter}");
+  expect(screen.getByText(PATIENT_QUERY_HINT)).toBeVisible();
+  expect(router.search).not.toHaveBeenCalled();
+});
+
+it("Enter em página selecionada navega sem consumir busca de pessoas", async () => {
+  render(
+    <SessionProvider session={getMockSession()}>
+      <GlobalSearch />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Pesquisa global" }));
+  await user.type(screen.getByRole("combobox"), "Configurações");
+  await user.hover(screen.getByRole("option", { name: "Configurações" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/configuracoes"));
+  expect(router.search).not.toHaveBeenCalled();
+});
+it("resultado global mostra idade de bebê em meses e Menor", async () => {
+  const today = new Date();
+  getPatientStore().people[2]!.birthDate = new Date(Date.UTC(today.getFullYear(), today.getMonth() - 8, 1))
+    .toISOString()
+    .slice(0, 10);
+  const name = getPatientStore().people[2]!.socialName || getPatientStore().people[2]!.fullName;
+  render(
+    <SessionProvider session={getMockSession()}>
+      <GlobalSearch />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Pesquisa global" }));
+  await user.type(screen.getByRole("combobox"), name);
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("option", { name: /8 meses.*Menor/ })).toBeVisible();
 });

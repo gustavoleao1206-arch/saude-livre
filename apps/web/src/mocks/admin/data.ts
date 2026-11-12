@@ -506,6 +506,14 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
                   (!q.from || Date.parse(e.occurredAt) >= Date.parse(q.from)) &&
                   (!q.to || Date.parse(e.occurredAt) <= Date.parse(q.to)),
               )
+              .map((e) => {
+                if (e.entityType !== "patient") return e;
+                const p =
+                  q.entityId && session.permissions.includes("patients.read")
+                    ? getPatientStore(session.tenant.id).people.find((p) => p.id === e.entityId)
+                    : undefined;
+                return { ...e, entityLabel: p ? p.socialName || p.fullName : "Paciente" };
+              })
               .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
             q,
           ),

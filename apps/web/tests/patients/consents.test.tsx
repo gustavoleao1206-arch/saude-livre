@@ -121,8 +121,8 @@ it("menor só oferece os responsáveis legais efetivos", async () => {
   const legal = screen.getByLabelText("Quem autorizou *");
   expect(legal).toHaveValue("");
   expect(within(legal).getByRole("option", { name: "Ana Família Exemplo" })).toBeInTheDocument();
-  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(legal, patientId(1));
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   await waitFor(() => expect(done).toHaveBeenCalled());
@@ -166,8 +166,8 @@ it.each([
 ] as const)("erro %s fica no campo", async (code, label) => {
   const { user } = await editor(patientId(3));
   calls.error = code;
-  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(screen.getByLabelText("Quem autorizou *"), patientId(1));
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   await waitFor(() => expect(screen.getByLabelText(label)).toHaveAttribute("aria-invalid", "true"));
@@ -394,4 +394,155 @@ it("cadastro guarda o nome exibido do responsável escolhido na busca para o con
   expect(giver).toHaveValue("0");
   expect(within(giver).getByRole("option", { name: "Ana Família Exemplo" })).toBeVisible();
   expect(within(giver).queryByRole("option", { name: "Responsável 1" })).not.toBeInTheDocument();
+});
+
+it("autorizar pelo mesmo titular preserva WhatsApp ao acrescentar SMS", async () => {
+  mount(<PatientConsents patient={await api().get(patientId(1))} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  expect(screen.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() =>
+    expect(calls.record).toHaveBeenCalledWith(expect.objectContaining({ channels: ["whatsapp", "sms"] })),
+  );
+});
+it("trocar o autor limpa os canais, inclusive ao voltar ao autor original", async () => {
+  mount(<PatientConsents patient={await api().get(patientId(3))} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  expect(screen.getByLabelText("Quem autorizou *")).toHaveValue(patientId(1));
+  expect(screen.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
+  await user.selectOptions(screen.getByLabelText("Quem autorizou *"), patientId(2));
+  for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
+  expect(screen.getByText("Outra pessoa autorizando: marque os canais que ela autoriza agora")).toBeVisible();
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Quem autorizou *"), patientId(1));
+  for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
+});
+it("autorização bloqueada por giver_no_longer_valid não pré-marca canais", async () => {
+  const p = await api().get(patientId(1));
+  const consents = await api().consents(p.id);
+  mount(
+    <AuthorizeConsent
+      patient={p}
+      purpose="vaccination_reminders"
+      terms={(await api().consentTerms()).items}
+      previous={consents.history[0]}
+      current={consents.current.map((s) => ({ ...s, blockedBy: "giver_no_longer_valid" }))}
+      onDone={vi.fn()}
+    />,
+  );
+  for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
+});
+it("titular sem nascimento recebe orientação e link para editar antes de autorizar", async () => {
+  getPatientStore().people[0]!.birthDate = null;
+  await editor();
+  expect(screen.getByText(/Informe a data de nascimento no cadastro antes/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Editar cadastro" })).toHaveAttribute(
+    "href",
+    `/pacientes/${patientId(1)}/editar`,
+  );
+  expect(screen.getByRole("button", { name: "Salvar registro" })).toBeDisabled();
+});
+it("recusa de nascimento em givenBy é associada ao campo de autor", async () => {
+  const { user } = await editor();
+  getPatientStore().people[0]!.birthDate = null;
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.getByLabelText("Quem autorizou *")).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.getByLabelText("Quem autorizou *")).toHaveAccessibleDescription(/Informe a data de nascimento/);
+});
+it("termos completos precedem desatualizados e recusa do CNPJ aparece em termId", async () => {
+  const terms = (await api().consentTerms()).items;
+  const old = {
+    ...terms.find((t) => t.purpose === "vaccination_reminders")!,
+    id: patientId(980),
+    version: 9,
+    controllers: [],
+    controllersOutdated: true,
+  };
+  getPatientStore().terms.push(old);
+  const { user } = await editor(patientId(1), [...terms, old]);
+  expect(screen.getByLabelText("Versão do termo *")).toHaveValue(patientId(200));
+  await user.selectOptions(screen.getByLabelText("Versão do termo *"), old.id);
+  expect(screen.getByText(/Esta versão não nomeia todos os CNPJs ativos/)).toBeVisible();
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.getByLabelText("Versão do termo *")).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.getByLabelText("Versão do termo *")).toHaveAccessibleDescription(
+    /Esta versão do termo não nomeia o CNPJ desta unidade/,
+  );
+});
+
+it.each([0, 2])("Autorizar prioriza versões publicadas pelo CNPJ da unidade ativa %s", async (unitIndex) => {
+  const session = getMockSession();
+  session.activeUnitId = session.units[unitIndex]!.id;
+  const cnpj = session.units[unitIndex]!.legalEntityCnpj;
+  const otherCnpj = session.units[unitIndex === 0 ? 2 : 0]!.legalEntityCnpj;
+  const db = getPatientStore();
+  const base = db.terms.find((t) => t.id === patientId(200))!;
+  const covered = {
+    ...base,
+    id: patientId(980),
+    version: 3,
+    controllersOutdated: true,
+    controllers: [{ cnpj, corporateName: "Controlador da unidade" }],
+  };
+  const newerCovered = { ...covered, id: patientId(981), version: 4 };
+  const uncovered = {
+    ...base,
+    id: patientId(982),
+    version: 8,
+    controllersOutdated: true,
+    controllers: [{ cnpj: otherCnpj, corporateName: "Outro controlador" }],
+  };
+  const draft = { ...covered, id: patientId(983), version: 9, status: "draft" as const };
+  const otherPurpose = { ...covered, id: patientId(984), purpose: "promotions" as const, version: 10 };
+  db.terms = [uncovered, draft, covered, otherPurpose, newerCovered];
+  const patient = await api().get(patientId(20));
+  render(
+    <SessionProvider session={session}>
+      <PatientConsents patient={patient} />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  const select = screen.getByLabelText("Versão do termo *");
+  expect(select).toHaveValue(newerCovered.id);
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value),
+  ).toEqual(["", newerCovered.id, covered.id, uncovered.id]);
+  expect(within(select).getByRole("option", { name: /não nomeia o CNPJ desta unidade/ })).toHaveValue(uncovered.id);
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.record).toHaveBeenCalledWith(expect.objectContaining({ termId: newerCovered.id }));
+});
+
+it("Autorizar não sugere termo sem CNPJ da unidade mesmo sem controllersOutdated", async () => {
+  const base = (await api().consentTerms()).items.find((t) => t.id === patientId(200))!;
+  const { user } = await editor(patientId(20), [{ ...base, controllers: [], controllersOutdated: false }]);
+  const select = screen.getByLabelText("Versão do termo *");
+  expect(select).toHaveValue("");
+  expect(within(select).getByRole("option", { name: /não nomeia o CNPJ desta unidade/ })).toHaveValue(base.id);
+  await user.selectOptions(select, base.id);
+  expect(screen.getByText(/Esta versão não nomeia o CNPJ desta unidade/)).toBeVisible();
+});
+
+it("cadastro inicial não pré-seleciona termo que não nomeia a unidade", async () => {
+  getPatientStore().terms.forEach((term) => {
+    term.controllers = [];
+  });
+  mount(<PatientFormPage />);
+  const group = within(await screen.findByRole("group", { name: "Lembretes de vacinação" }));
+  await userEvent.setup().click(group.getByRole("checkbox", { name: "SMS" }));
+  expect(group.getByLabelText("Versão do termo *")).toHaveValue("");
+  expect(group.getByRole("option", { name: /não nomeia o CNPJ desta unidade/ })).toBeInTheDocument();
 });

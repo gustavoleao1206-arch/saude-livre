@@ -14,7 +14,10 @@ import { PatientSearch } from "./search";
 import { PatientConsents } from "./consents";
 import {
   dateLabel,
+  ageLabel,
+  unitToday,
   DuplicateDialog,
+  type DuplicateChoice,
   duplicateCheckInput,
   patientFieldErrors,
   LoadingPatient,
@@ -169,8 +172,8 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
   const form = useForm<C.GuardianLinkRequest, unknown, C.GuardianLinkRequestParsed>({
     resolver: zodResolver(C.GuardianLinkRequestSchema),
     defaultValues: {
-      relationship: patient.isMinor ? "mother" : "curator",
-      isLegal: true,
+      relationship: patient.isMinor ? "mother" : "other",
+      isLegal: patient.isMinor,
       isFinancial: true,
       newGuardian: { fullName: "", isPatient: false, phones: [{ number: "", whatsapp: true }] },
     },
@@ -178,10 +181,11 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<{
     values: C.GuardianLinkRequest;
-    candidates: C.PatientDuplicateCandidate[];
+    candidates: DuplicateChoice[];
     exact: boolean;
   }>();
   const [busy, setBusy] = useState(false);
+  const [selectedName, setSelectedName] = useState<string>();
   async function save(values: C.GuardianLinkRequest) {
     setBusy(true);
     setError(undefined);
@@ -196,6 +200,12 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
           type: e instanceof ProblemError && e.problem.existingId ? `existing:${e.problem.existingId}` : "server",
         }),
       );
+      if (e instanceof ProblemError && e.problem.existingId && values.newGuardian)
+        setPending({
+          values,
+          exact: true,
+          candidates: [{ id: e.problem.existingId, displayName: "Cadastro existente" }],
+        });
       if (e instanceof ProblemError && e.code === "patient.possible_duplicate")
         setPending({ values, candidates: e.problem.duplicates ?? [], exact: false });
     } finally {
@@ -225,7 +235,12 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
           }
         })}
       >
-        <GuardianFields prefix="" dependentIsMinor={patient.isMinor} excludeId={patient.id} />
+        <GuardianFields
+          selectedName={selectedName}
+          prefix=""
+          dependentIsMinor={patient.isMinor}
+          excludeId={patient.id}
+        />
         <PatientError error={error} />
         <Button type="submit" loading={busy || form.formState.isSubmitting}>
           Vincular responsável
@@ -237,6 +252,14 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
           exact={pending.exact}
           busy={busy}
           onClose={() => setPending(undefined)}
+          onUse={(candidate) => {
+            setSelectedName(candidate.displayName);
+            form.setValue("newGuardian", undefined);
+            form.setValue("guardianId", candidate.id);
+            form.clearErrors();
+            setError(undefined);
+            setPending(undefined);
+          }}
           onConfirm={() =>
             void save({ ...pending.values, acknowledgedDuplicateIds: pending.candidates.map((p) => p.id) })
           }
@@ -244,6 +267,14 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
       )}
     </FormProvider>
   );
+}
+export function guardianEffectLabel(
+  g: Pick<C.GuardianLink, "relationship" | "isLegal" | "isFinancial" | "legalEffective">,
+  minor: boolean,
+) {
+  if (!minor && ["mother", "father", "tutor", "judicial_guardian"].includes(g.relationship))
+    return g.isFinancial ? "Maior de idade: vínculo só financeiro" : "Maior de idade";
+  return `${g.legalEffective ? "Legal efetivo" : g.isLegal ? "Legal sem efeito hoje" : "Sem vínculo legal"}${g.isFinancial ? " · Financeiro" : ""}`;
 }
 function Info({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -273,6 +304,9 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
     session = useSession();
   const write = session.permissions.includes("patients.write"),
     reveal = session.permissions.includes("patients.identifiers.reveal");
+  const canReactivate = ["deceased", "duplicate"].includes(p.inactivation?.reason ?? "")
+    ? session.networkPermissions.includes("patients.write")
+    : write;
   const [identifiers, setIdentifiers] = useState<C.PatientIdentifiers>();
   const [revealing, setRevealing] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -295,10 +329,14 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
         <div className="min-w-0">
           <h2 className="break-words text-xl font-semibold">{p.displayName}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {p.isMinor ? "Menor de idade" : p.age !== null ? `${p.age} anos` : "Idade não informada"} ·{" "}
-            {p.registeredUnitName}
+            {ageLabel(p, unitToday(session))} · {p.registeredUnitName}
           </p>
-          <div className="mt-3">
+          <div className="mt-3 flex gap-2">
+            {p.isMinor && (
+              <span className="inline-flex items-center rounded-full bg-info-soft px-2 py-1 text-xs font-medium text-info">
+                Menor
+              </span>
+            )}
             <StatusBadge status={p.status === "active" ? "Ativo" : "Desativado"} />
           </div>
         </div>
@@ -313,14 +351,22 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
                   Inativar
                 </Button>
               </>
-            ) : (
+            ) : canReactivate ? (
               <Button variant="outline" onClick={() => setAction("reactivate")}>
                 Reativar
               </Button>
-            )}
+            ) : null}
           </div>
         )}
       </div>
+      {session.permissions.includes("admin.audit.read") && (
+        <Link
+          className="inline-block text-sm text-link underline"
+          href={`/auditoria?entityType=patient&entityId=${p.id}`}
+        >
+          Quem abriu este cadastro
+        </Link>
+      )}
       {p.pendingIssues.length > 0 && (
         <section
           className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-warning"
@@ -433,9 +479,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
                   {g.guardian.displayName}
                 </Link>
                 <p className="mt-1 text-sm">
-                  {C.GUARDIAN_RELATIONSHIP_LABELS[g.relationship]} ·{" "}
-                  {g.legalEffective ? "Legal efetivo" : g.isLegal ? "Legal sem efeito hoje" : "Sem vínculo legal"}
-                  {g.isFinancial && " · Financeiro"}
+                  {C.GUARDIAN_RELATIONSHIP_LABELS[g.relationship]} · {guardianEffectLabel(g, p.isMinor)}
                 </p>
                 {g.guardian.isMinor && <p className="text-sm text-warning">Responsável menor de 18 anos</p>}
               </div>
@@ -477,9 +521,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
                   {l.dependent.displayName}
                 </Link>
                 <p className="text-sm text-muted-foreground">
-                  {C.GUARDIAN_RELATIONSHIP_LABELS[l.relationship]} ·{" "}
-                  {l.legalEffective ? "Legal efetivo" : "Sem efeito legal"}
-                  {l.isFinancial && " · Financeiro"}
+                  {C.GUARDIAN_RELATIONSHIP_LABELS[l.relationship]} · {guardianEffectLabel(l, l.dependent.isMinor)}
                 </p>
               </li>
             ))}
@@ -521,13 +563,22 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
             <ActionForm
               schema={C.PatientReactivateRequestSchema}
               forbiddenMessage={
-                p.inactivation?.reason === "deceased" ? "Só a administração da rede reverte um óbito" : undefined
+                p.inactivation?.reason === "duplicate"
+                  ? "Só a administração da rede reativa um cadastro duplicado"
+                  : p.inactivation?.reason === "deceased"
+                    ? "Só a administração da rede reverte um óbito"
+                    : undefined
               }
               defaults={{ version: p.version }}
               submit={(v) => api.reactivate(p.id, v)}
               onDone={done}
             >
               <p className="text-sm">O cadastro voltará a aparecer nas buscas.</p>
+              {p.inactivation?.reason === "duplicate" && (
+                <p className="text-sm">
+                  Os consentimentos deste cadastro serão revogados; os vigentes estão no cadastro correto
+                </p>
+              )}
             </ActionForm>
           )}
         </PatientDialog>

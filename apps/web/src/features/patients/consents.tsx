@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { useForm, useWatch, type FieldPath, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { CheckCircle2, CircleX } from "lucide-react";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
@@ -10,7 +11,7 @@ import { FormField } from "@/components/ds/form-field";
 import { Button } from "@/components/ui/button";
 import { useLoad, LoadState } from "@/features/admin/components/shared";
 import { PatientDialog, PatientError, selectClass, unitToday, usePatients } from "./shared";
-import { ChannelChoices, consentDateTime, publishedTerms, TermSelect } from "./consent-fields";
+import { ChannelChoices, consentDateTime, publishedTerms, termNamesUnit, TermSelect } from "./consent-fields";
 
 export function ConsentBoard({ current }: { current: C.ConsentStatus[] }) {
   return (
@@ -128,10 +129,12 @@ function GiverField({
   form,
   options,
   label,
+  onGiverChange,
 }: {
   form: UseFormReturn<C.ConsentRecordRequest>;
   options: { id: string; name: string }[];
   label: string;
+  onGiverChange?: (id: string) => void;
 }) {
   const givenBy = useWatch({ control: form.control, name: "givenBy" });
   if (!options.length) return null;
@@ -145,6 +148,7 @@ function GiverField({
           className={selectClass}
           value={givenBy === "self" ? "self" : String(f.value ?? "")}
           onChange={(e) => {
+            onGiverChange?.(e.target.value);
             form.setValue("givenBy", e.target.value === "self" ? "self" : "guardian");
             f.onChange(e.target.value === "self" ? undefined : e.target.value || undefined);
           }}
@@ -174,7 +178,10 @@ function useConsentSubmit(patient: C.Patient, form: UseFormReturn<C.ConsentRecor
     } catch (e) {
       setError(e);
       problemFieldErrors(e).forEach((f) =>
-        form.setError(f.path as FieldPath<C.ConsentRecordRequest>, { message: f.message }),
+        form.setError(
+          (f.path === "givenBy" ? "givenByGuardianId" : f.path || "root") as FieldPath<C.ConsentRecordRequest>,
+          { message: f.message },
+        ),
       );
     }
   };
@@ -184,32 +191,51 @@ export function AuthorizeConsent({
   patient,
   purpose,
   terms,
+  previous,
+  current = [],
   onDone,
 }: {
   patient: C.Patient;
   purpose: C.ConsentPurpose;
   terms: C.ConsentTerm[];
+  previous?: C.ConsentEvent;
+  current?: C.ConsentStatus[];
   onDone: () => void;
 }) {
-  const available = publishedTerms(terms, purpose);
+  const session = useSession();
+  const unitCnpj = session.units.find((unit) => unit.id === session.activeUnitId)?.legalEntityCnpj;
+  const available = publishedTerms(terms, purpose, unitCnpj);
   const options = [
     ...(!patient.isMinor ? [selfOption] : []),
     ...patient.guardians
       .filter((g) => g.legalEffective)
       .map((g) => ({ id: g.guardian.id, name: g.guardian.displayName })),
   ];
-  const only = options.length === 1 ? options[0] : undefined;
+  const previousId = previous?.givenBy === "self" ? "self" : previous?.givenByGuardian?.id;
+  const only = options.find((o) => o.id === previousId) ?? (options.length === 1 ? options[0] : undefined);
+  const previousValid =
+    previous?.purpose === purpose &&
+    !!options.find((o) => o.id === previousId) &&
+    !current.some((s) => s.purpose === purpose && s.blockedBy === "giver_no_longer_valid");
+  const [giverChanged, setGiverChanged] = useState(false);
   const form = useForm<C.ConsentRecordRequest>({
     resolver: zodResolver(C.ConsentRecordRequestSchema),
     defaultValues: {
       purpose,
-      channels: [],
-      termId: available[0]?.id,
+      channels:
+        previousValid && only?.id === previousId
+          ? current
+              .filter((s) => s.purpose === purpose && s.authorized && s.blockedBy !== "giver_no_longer_valid")
+              .map((s) => s.channel)
+          : [],
+      termId: available.find((term) => termNamesUnit(term, unitCnpj))?.id,
       givenBy: only?.id === "self" ? "self" : "guardian",
       givenByGuardianId: only?.id !== "self" ? only?.id : undefined,
     },
   });
   const channels = useWatch({ control: form.control, name: "channels" });
+  const givenBy = useWatch({ control: form.control, name: "givenBy" });
+  const birthMissing = givenBy === "self" && !patient.birthDate;
   const { error, submit } = useConsentSubmit(patient, form, onDone);
   return (
     <form
@@ -221,7 +247,7 @@ export function AuthorizeConsent({
           form.setError("channels", { message: "Marque ao menos um canal para autorizar" });
           return;
         }
-        if (patient.status !== "active" || !options.length) return;
+        if (patient.status !== "active" || !options.length || birthMissing) return;
         await submit(v);
       })}
     >
@@ -230,6 +256,19 @@ export function AuthorizeConsent({
         Marque todos os canais que a pessoa autoriza agora. Este registro substitui a autorização anterior desta
         finalidade.
       </p>
+      {giverChanged && (
+        <p role="status" className="text-sm">
+          Outra pessoa autorizando: marque os canais que ela autoriza agora
+        </p>
+      )}
+      {birthMissing && (
+        <p className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
+          Informe a data de nascimento no cadastro antes de registrar a autorização do próprio titular.{" "}
+          <Link className="underline" href={`/pacientes/${patient.id}/editar`}>
+            Editar cadastro
+          </Link>
+        </p>
+      )}
       <ChannelChoices
         channels={channels}
         onChange={(v) => {
@@ -243,14 +282,38 @@ export function AuthorizeConsent({
         </p>
       )}
       <FormField control={form.control} name="termId" label="Versão do termo *">
-        {(f, a) => <TermSelect {...a} terms={available} value={f.value as string | undefined} onChange={f.onChange} />}
+        {(f, a) => (
+          <TermSelect
+            {...a}
+            unitCnpj={unitCnpj}
+            terms={available}
+            value={f.value as string | undefined}
+            onChange={f.onChange}
+          />
+        )}
       </FormField>
-      <GiverField form={form} options={options} label="Quem autorizou *" />
+      <GiverField
+        form={form}
+        options={options}
+        label="Quem autorizou *"
+        onGiverChange={(id) => {
+          const selected = form.getValues("givenBy") === "self" ? "self" : form.getValues("givenByGuardianId");
+          if (id !== selected) {
+            form.setValue("channels", []);
+            setGiverChanged(true);
+          }
+        }}
+      />
+      {form.formState.errors.givenBy && (
+        <p role="alert" className="text-sm text-danger">
+          {form.formState.errors.givenBy.message}
+        </p>
+      )}
       <MethodField form={form} />
       <PatientError error={error} />
       <Button
         type="submit"
-        disabled={patient.status !== "active" || !options.length}
+        disabled={patient.status !== "active" || !options.length || birthMissing}
         loading={form.formState.isSubmitting}
       >
         Salvar registro
@@ -458,6 +521,8 @@ export function PatientConsents({ patient }: { patient: C.Patient }) {
                 <AuthorizeConsent
                   patient={{ ...patient, isMinor: minorToday }}
                   purpose={action.purpose}
+                  previous={previous}
+                  current={result.data.current}
                   terms={terms.data?.items ?? []}
                   onDone={onDone}
                 />

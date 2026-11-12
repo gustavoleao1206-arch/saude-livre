@@ -3,6 +3,7 @@
 // apps/api/src/core/audit/masking.ts — ganham rótulo; `before`/`after` viram "antes → depois";
 // objetos e listas vazios somem. Chave ou valor desconhecido (ação nova) aparece como veio.
 import { PERMISSION_CATALOG, PROBLEM_CODES, problemCodeInfo, type ProblemCode } from "@sl/contracts";
+import * as C from "@sl/contracts";
 import { formatNumber } from "@/lib/format";
 
 export interface ChangeRow {
@@ -18,6 +19,66 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  kind: "Tipo de busca",
+  results: "Resultados",
+  truncated: "Resultados limitados",
+  includeInactive: "Incluir inativos",
+  dateFilter: "Filtro de nascimento",
+  fields: "Campos alterados",
+  identifiers: "Identificadores",
+  guardians: "Responsáveis",
+  consents: "Consentimentos",
+  acknowledgedDuplicates: "Duplicidades confirmadas",
+  candidates: "Candidatos",
+  reasons: "Motivos",
+  duplicateOfId: "Cadastro correto",
+  moved: "Dados transferidos",
+  dependents: "Dependentes",
+  previousReason: "Motivo anterior",
+  patientId: "Pessoa",
+  guardianId: "Responsável",
+  relationship: "Parentesco",
+  isLegal: "Responsável legal",
+  isFinancial: "Responsável financeiro",
+  newGuardian: "Novo responsável",
+  purpose: "Finalidade",
+  channels: "Canais",
+  givenBy: "Quem autorizou",
+  termVersion: "Versão do termo",
+  bucket: "Limite de uso",
+  limit: "Limite",
+  windowHours: "Janela (horas)",
+  version: "Versão",
+  controllers: "CNPJs controladores",
+  fullName: "Nome civil",
+  socialName: "Nome social",
+  birthDate: "Data de nascimento",
+  sex: "Sexo",
+  motherName: "Nome da mãe",
+  motherUndeclared: "Mãe não declarada",
+  isPatient: "Também é paciente",
+  cpf: "CPF",
+  cpfPending: "Ainda sem CPF",
+  cns: "CNS",
+  foreignDocument: "Documento estrangeiro",
+  phones: "Telefones",
+  number: "Número",
+  whatsapp: "WhatsApp",
+  address: "Endereço",
+  postalCode: "CEP",
+  street: "Logradouro",
+  complement: "Complemento",
+  district: "Bairro",
+  notes: "Observações administrativas",
+  deceasedOn: "Data do óbito",
+  inactivationReason: "Motivo da inativação",
+  inactivationNote: "Detalhes da inativação",
+  registeredUnitId: "Unidade de cadastro",
+  termId: "Termo",
+  givenByGuardianId: "Responsável que autorizou",
+  endReason: "Motivo do encerramento",
+  initialConsents: "Consentimentos iniciais",
+  acknowledgedDuplicateIds: "Cadastros com duplicidade confirmada",
   via: "Forma de acesso",
   reason: "Motivo",
   failedAttempts: "Tentativas com falha",
@@ -75,7 +136,37 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  kind: {
+    name: "Nome",
+    cpf: "CPF",
+    cpf_or_phone: "CPF ou telefone",
+    cns: "CNS",
+    foreign_document: "Documento estrangeiro",
+    phone: "Telefone",
+    duplicate_check: "Conferência de duplicidade",
+  },
+  relationship: C.GUARDIAN_RELATIONSHIP_LABELS,
+  purpose: C.CONSENT_PURPOSE_LABELS,
+  channels: C.CONSENT_CHANNEL_LABELS,
+  givenBy: C.CONSENT_GIVEN_BY_LABELS,
+  previousReason: C.INACTIVATION_REASON_LABELS,
+  reasons: C.DUPLICATE_REASON_LABELS,
+  bucket: {
+    patient_search: "Buscas",
+    patient_view: "Cadastros abertos",
+    identifier_reveal: "Mostrar documentos",
+    searches: "Buscas",
+    identifier_misses: "Documentos sem resultado",
+    views: "Cadastros abertos",
+    reveals: "Mostrar documentos",
+    search: "Buscas",
+    identifier_miss: "Documentos sem resultado",
+    view: "Cadastros abertos",
+    reveal: "Mostrar documentos",
+  },
   reason: {
+    ...C.INACTIVATION_REASON_LABELS,
+    ...C.DUPLICATE_REASON_LABELS,
     account_locked: "Acesso bloqueado por excesso de tentativas",
     invalid_credentials: "E-mail ou senha incorretos",
     account_disabled: "Usuário desativado",
@@ -93,7 +184,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     recovery_code: "Código de recuperação",
     mfa_enrollment: "Cadastro do MFA",
   },
-  method: { totp: "Aplicativo autenticador", recovery_code: "Código de recuperação" },
+  method: { ...C.CONSENT_METHOD_LABELS, totp: "Aplicativo autenticador", recovery_code: "Código de recuperação" },
   stage: { enrollment: "Cadastro do MFA" },
   scope: {
     current: "A atual",
@@ -112,6 +203,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     mfa_enrollment_required: "Cadastro do MFA",
   },
   origin: {
+    ...C.CONSENT_ORIGIN_LABELS,
     "admin:bootstrap": "Comando de primeiro acesso (admin:bootstrap)",
     "admin:recover": "Comando de recuperação de acesso (admin:recover)",
   },
@@ -153,7 +245,11 @@ const isPair = (value: unknown): value is { before?: unknown; after?: unknown } 
   Object.keys(value).length > 0 &&
   Object.keys(value).every((key) => key === "before" || key === "after");
 
-export const labelOf = (key: string) => KEY_LABELS[key] ?? key;
+export const labelOf = (key: string): string =>
+  key
+    .split(".")
+    .map((part) => KEY_LABELS[part] ?? part)
+    .join(" › ");
 
 function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -163,6 +259,7 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
   if (typeof value !== "string") return JSON.stringify(value);
   const known = VALUE_LABELS[key]?.[value];
   if (known) return known;
+  if (key === "fields" || key === "identifiers") return value.split(".").map(labelOf).join(" › ");
   if (key === "reason" && PROBLEM_CODE_SET.has(value)) return problemCodeInfo(value as ProblemCode).message;
   if (PERMISSION_KEYS.has(key)) return PERMISSION_LABELS.get(value) ?? value;
   if (UNIT_KEYS.has(key)) return ctx.units?.find((unit) => unit.id === value)?.name ?? value;

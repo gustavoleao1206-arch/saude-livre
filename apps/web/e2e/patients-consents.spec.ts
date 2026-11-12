@@ -10,7 +10,7 @@ test("registra, revoga parcialmente e revoga todos os canais", async ({ page }) 
   const section = page.getByRole("region", { name: "Consentimentos de comunicação", exact: true });
   await section.getByRole("button", { name: "Autorizar — lembretes de vacinação" }).click();
   let dialog = page.getByRole("dialog", { name: "Autorizar", exact: true });
-  await dialog.getByLabel("WhatsApp", { exact: true }).check();
+  await expect(dialog.getByLabel("WhatsApp", { exact: true })).toBeChecked();
   await dialog.getByLabel("SMS", { exact: true }).check();
   await dialog.getByLabel("Forma *").selectOption("digital");
   await dialog.getByRole("button", { name: "Salvar registro" }).click();
@@ -57,3 +57,20 @@ for (const width of [375, 768, 1440])
       expect(axe.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
     });
   }
+
+test("trocar responsável na autorização exige remarcar os canais", async ({ page }) => {
+  await page.goto(`/pacientes/${patientId(3)}`);
+  await page.getByRole("button", { name: "Autorizar — lembretes de vacinação" }).click();
+  const dialog = page.getByRole("dialog", { name: "Autorizar", exact: true });
+  await expect(dialog.getByLabel("WhatsApp", { exact: true })).toBeChecked();
+  await dialog.getByLabel("Quem autorizou *").selectOption(patientId(2));
+  await expect(dialog.getByLabel("WhatsApp", { exact: true })).not.toBeChecked();
+  await expect(dialog.getByText("Outra pessoa autorizando: marque os canais que ela autoriza agora")).toBeVisible();
+  const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
+  await dialog.getByLabel("SMS", { exact: true }).check();
+  await dialog.getByLabel("Forma *").selectOption("digital");
+  await dialog.getByRole("button", { name: "Salvar registro" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Canais: SMS", { exact: true })).toBeVisible();
+});

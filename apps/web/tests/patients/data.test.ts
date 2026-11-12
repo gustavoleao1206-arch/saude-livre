@@ -587,9 +587,13 @@ describe("Regressões da revisão — rodada 2", () => {
       (await api().create({ ...adult(), guardians: [{ ...link, isLegal: false }] })).guardians[0]?.isFinancial,
     ).toBe(true);
   });
-  it("reativação de ativo é idempotente e ainda confere versão", async () => {
+  it("reativação de ativo recusa sem alterar o cadastro e ainda confere versão", async () => {
     const before = await api().get(patientId(20));
-    expect(await api().reactivate(before.id, { version: before.version })).toEqual(before);
+    await expect(api().reactivate(before.id, { version: before.version })).rejects.toMatchObject({
+      code: "validation_failed",
+      problem: { errors: [{ path: "", message: "O cadastro já está ativo" }] },
+    });
+    expect(await api().get(before.id)).toEqual(before);
     await expect(api().reactivate(before.id, { version: 99 })).rejects.toMatchObject(code("resource.version_conflict"));
   });
   it("perfil define rede independentemente do rótulo e mantém rascunhos restritos", async () => {
