@@ -3,6 +3,7 @@ import { type SecuritySettings, SecuritySettingsSchema, type UpdateSecuritySetti
 import { actorOf, diffFields } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
 import { validationProblem } from '../../core/errors/validation.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
@@ -12,14 +13,17 @@ const SELECT = { sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleH
 
 /**
  * Configurações de segurança do tenant (M01 2.4.7/2.4.8) — `admin.settings.manage` de rede.
- * Valem para as sessões e dispositivos confiáveis a partir da próxima renovação (as durações
- * máximas já emitidas não mudam).
+ * Reduzir a duração máxima ou a inatividade vale JÁ para as sessões abertas (revisão final do
+ * M01, S6): `expires_at` cai para `created_at + novo máximo` e `idle_expires_at` para
+ * `last_seen_at + nova inatividade`, quando ficam menores. Aumentar só vale para as próximas
+ * renovações. A janela do dispositivo confiável já é calculada com o valor atual a cada uso.
  */
 @Injectable()
 export class SecuritySettingsService {
   constructor(
     private readonly db: TenantDb,
     private readonly audit: AuditService,
+    private readonly clock: ClockService,
   ) {}
 
   async get(auth: RequestAuth): Promise<SecuritySettings> {
@@ -42,6 +46,7 @@ export class SecuritySettingsService {
       const diff = diffFields(current, merged.data);
       if (!diff) return current;
       await tx.tenant.update({ where: { id: tenantId }, data: merged.data });
+      const sessionsShortened = await this.shortenOpenSessions(tx, merged.data);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -49,12 +54,29 @@ export class SecuritySettingsService {
           entityType: 'settings',
           entityId: tenantId,
           entityLabel: 'Segurança da rede',
-          changes: diff,
+          changes: { ...diff, sessionsShortened },
         },
         tx,
       );
       return merged.data;
     });
+  }
+
+  /** Sessões completas abertas do tenant (RLS) além dos novos prazos: encurta e devolve quantas. */
+  private shortenOpenSessions(tx: TenantTransactionClient, settings: SecuritySettings): Promise<number> {
+    const now = this.clock.now();
+    const maxHours = settings.sessionMaxHours;
+    const idleMinutes = settings.sessionIdleMinutes;
+    return tx.$executeRaw`
+      UPDATE sessions SET
+        expires_at = LEAST(expires_at, created_at + make_interval(hours => ${maxHours}::int)),
+        idle_expires_at = LEAST(
+          idle_expires_at,
+          last_seen_at + make_interval(mins => ${idleMinutes}::int),
+          created_at + make_interval(hours => ${maxHours}::int))
+      WHERE revoked_at IS NULL AND auth_step IS NULL AND expires_at > ${now}
+        AND (expires_at > created_at + make_interval(hours => ${maxHours}::int)
+          OR idle_expires_at > last_seen_at + make_interval(mins => ${idleMinutes}::int))`;
   }
 
   private async read(tx: TenantTransactionClient, tenantId: string): Promise<SecuritySettings> {

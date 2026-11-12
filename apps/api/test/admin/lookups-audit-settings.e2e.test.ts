@@ -183,6 +183,13 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
         'Luis Thiago Leão Amorim',
         'Rita Recepção Fictícia',
       ]);
+      // S3: quem só tem `admin.audit.read` busca só pelo nome — pedaços de e-mail não remontam
+      // os endereços da rede (o administrador, que gerencia usuários, ainda busca por e-mail).
+      expect(await userNames(auditor, '?q=rita')).toEqual(['Rita Recepção Fictícia']);
+      for (const fragment of ['recepcao%40rede', 'recepcao', '%40rede-demo.test', 'gerente%40']) {
+        expect(await userNames(auditor, `?q=${fragment}`), fragment).toEqual([]);
+      }
+      expect(await userNames(manager, '?q=recepcao%40rede')).toEqual(['Rita Recepção Fictícia']);
       // O auditor não gerencia usuários.
       expectProblem(await auditor.get('/users'), 403, 'access.forbidden');
       const reception = await signInWith(t, net.reception.email, net.reception.password);
@@ -353,7 +360,38 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
         entityId: net.tenantId,
         entityLabel: 'Segurança da rede',
       });
-      expect(events[0]!.changes).toEqual({ before: { sessionMaxHours: 12 }, after: { sessionMaxHours: 1 } });
+      // A sessão do próprio administrador (12 h) foi encurtada para 1 h (S6).
+      expect(events[0]!.changes).toEqual({
+        before: { sessionMaxHours: 12 },
+        after: { sessionMaxHours: 1 },
+        sessionsShortened: 1,
+      });
+    });
+
+    it('reduzir a duração máxima e a inatividade encurta as sessões JÁ abertas (S6)', async () => {
+      const reception = await signInWith(t, net.reception.email, net.reception.password);
+      const openedAt = t.clock.now().getTime();
+      t.clock.advance(20 * MINUTE);
+      expectStatus(await reception.get('/me'), 200);
+      const seenAt = t.clock.now().getTime();
+
+      // Duração máxima 12 h → 1 h: a sessão aberta passa a vencer 1 h depois de criada.
+      expectStatus(await admin.patch('/settings/security', { sessionMaxHours: 1 }), 200);
+      let context = SessionContextSchema.parse((await reception.get('/me')).body);
+      expect(new Date(context.session.expiresAt).getTime()).toBe(openedAt + 60 * MINUTE);
+      expect(new Date(context.session.idleExpiresAt).getTime()).toBeLessThanOrEqual(openedAt + 60 * MINUTE);
+
+      // Inatividade 30 min → 10 min: conta do último acesso registrado.
+      expectStatus(await admin.patch('/settings/security', { sessionIdleMinutes: 10 }), 200);
+      context = SessionContextSchema.parse((await reception.get('/me')).body);
+      expect(new Date(context.session.idleExpiresAt).getTime()).toBe(seenAt + 10 * MINUTE);
+      t.clock.advance(10 * MINUTE);
+      expectProblem(await reception.get('/me'), 401, 'auth.session_expired');
+
+      const [event] = await inTenant(owner, net.tenantId, (tx) =>
+        tx.auditEvent.findMany({ where: { action: 'settings.security_updated' }, orderBy: { id: 'asc' } }),
+      );
+      expect(event!.changes).toMatchObject({ sessionsShortened: 2 });
     });
 
     it('a nova inatividade vale para as sessões seguintes; só de rede', async () => {

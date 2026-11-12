@@ -80,6 +80,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'role.deleted': ['name', 'scope', 'permissions'],
   'settings.security_updated': [
     ...['sessionIdleMinutes', 'sessionMaxHours', 'mfaReauthIdleHours'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    'sessionsShortened',
   ],
 };
 
