@@ -12,7 +12,10 @@ import {
 // WEB_PORT permite rodar os testes de uma worktree (ex.: Codex em 3200) sem colidir com o dev principal.
 // Modos (e2e/support/env.ts): com mocks (padrão, API fictícia) ou E2E_FULLSTACK=1 (API real).
 const isCI = PRODUCTION_BUILD;
-const FULLSTACK_SPEC = /fluxo-real\.spec\.ts$/;
+// Specs de ponta a ponta, sobre a mesma rede semeada: o fluxo-real faz o primeiro acesso do
+// administrador e entrega a conta ao admin-real (e2e/support/fullstack-state.ts), que só roda depois.
+const FLUXO_REAL_SPEC = /fluxo-real\.spec\.ts$/;
+const ADMIN_REAL_SPEC = /admin-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -31,11 +34,19 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: FULLSTACK
-    ? [{ name: "fullstack", testMatch: FULLSTACK_SPEC, use: { ...devices["Desktop Chrome"] } }]
+    ? [
+        { name: "fullstack", testMatch: FLUXO_REAL_SPEC, use: { ...devices["Desktop Chrome"] } },
+        {
+          name: "fullstack-admin",
+          testMatch: ADMIN_REAL_SPEC,
+          dependencies: ["fullstack"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+      ]
     : [
         {
           name: "chromium",
-          testIgnore: FULLSTACK_SPEC,
+          testIgnore: [FLUXO_REAL_SPEC, ADMIN_REAL_SPEC],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
         },
