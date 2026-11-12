@@ -132,7 +132,12 @@ test("filtra e pagina a auditoria, consulta detalhe e recusa período excessivo"
   await page.getByLabel("Ação", { exact: true }).selectOption("auth.login_succeeded");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await page.getByRole("button", { name: "Login realizado", exact: true }).first().click();
-  await expect(page.getByRole("dialog", { name: "Detalhes do evento" })).toBeVisible();
+  const details = page.getByRole("dialog", { name: "Detalhes do evento" });
+  await expect(details).toBeVisible();
+  // Detalhes em português (o `{"via":"password"}` gravado pela API), sem JSON técnico.
+  await expect(details.getByText("Forma de acesso", { exact: true })).toBeVisible();
+  await expect(details.getByText("Senha", { exact: true })).toBeVisible();
+  await expect(details).not.toContainText(/"via"|\{/);
   await page.keyboard.press("Escape");
   await page.getByLabel("De", { exact: true }).fill("2020-01-01");
   await page.getByLabel("Até", { exact: true }).fill("2026-01-01");

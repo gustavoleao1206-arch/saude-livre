@@ -141,7 +141,7 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         entityLabel: label,
         ipHint: "192.0.x.x",
         requestId: crypto.randomUUID(),
-        changes: { resultado: "Alteração administrativa realizada" },
+        changes: null,
       }),
     );
   }

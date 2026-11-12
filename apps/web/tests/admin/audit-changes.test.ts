@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { problemCodeInfo } from "@sl/contracts";
+import { describeChanges } from "@/features/admin/audit-changes";
+
+// Formatos reais gravados pela API (campos permitidos por ação em apps/api/src/core/audit/masking.ts).
+describe("detalhes da auditoria em português", () => {
+  it("motivo e forma de acesso com rótulos, sem o código técnico em inglês", () => {
+    expect(describeChanges({ reason: "account_locked" })).toEqual([
+      { label: "Motivo", value: "Acesso bloqueado por excesso de tentativas" },
+    ]);
+    expect(describeChanges({ via: "mfa_enrollment" })).toEqual([
+      { label: "Forma de acesso", value: "Cadastro do MFA" },
+    ]);
+    expect(describeChanges({ reason: "invalid_credentials", failedAttempts: 3 })).toEqual([
+      { label: "Motivo", value: "E-mail ou senha incorretos" },
+      { label: "Tentativas com falha", value: "3" },
+    ]);
+  });
+
+  it("papel alterado: before/after vazios somem e as permissões aparecem pela descrição", () => {
+    expect(
+      describeChanges({ before: {}, after: {}, permissionsAdded: ["reports.read"], permissionsRemoved: [] }),
+    ).toEqual([{ label: "Permissões incluídas", value: "Consultar relatórios" }]);
+    expect(describeChanges({ before: {}, after: {} })).toEqual([]);
+    expect(describeChanges(null)).toEqual([]);
+  });
+
+  it("alteração de cadastro vira 'antes → depois' por campo", () => {
+    expect(
+      describeChanges({
+        before: { name: "Ana", unitCode: "MCZ-01" },
+        after: { name: "Ana Souza", unitCode: "MCZ-02" },
+      }),
+    ).toEqual([
+      { label: "Nome", value: "Ana → Ana Souza" },
+      { label: "Código da unidade", value: "MCZ-01 → MCZ-02" },
+    ]);
+    // Recuperação de acesso: situação aninhada com antes/depois.
+    expect(describeChanges({ origin: "admin:recover", status: { before: "disabled", after: "active" } })).toEqual([
+      { label: "Origem", value: "Comando de recuperação de acesso (admin:recover)" },
+      { label: "Situação", value: "Desativado → Ativo" },
+    ]);
+  });
+
+  it("acesso negado: código do catálogo, regra e unidade pelo nome", () => {
+    const units = [{ id: "20000000-0000-4000-8000-000000000001", name: "Ponta Verde" }];
+    expect(
+      describeChanges(
+        {
+          reason: "access.cannot_manage_target",
+          route: "PATCH /users/:id",
+          rule: "network_target",
+          unitId: units[0]!.id,
+        },
+        { units },
+      ),
+    ).toEqual([
+      { label: "Motivo", value: problemCodeInfo("access.cannot_manage_target").message },
+      { label: "Rota", value: "PATCH /users/:id" },
+      { label: "Regra", value: "Usuário com vínculo de rede" },
+      { label: "Unidade", value: "Ponta Verde" },
+    ]);
+  });
+
+  it("vínculos, sim/não, campos ocultos e chaves desconhecidas", () => {
+    expect(
+      describeChanges({
+        added: [{ roleId: "x", roleName: "Recepção", unitId: "y", unitName: "Ponta Verde" }],
+        removed: [{ roleId: "z", roleName: "Auditor", unitId: null, unitName: null }],
+        hadMfa: true,
+        temporaryPassword: "[oculto]",
+        novidade: "valor",
+      }),
+    ).toEqual([
+      { label: "Vínculos incluídos", value: "Recepção (Ponta Verde)" },
+      { label: "Vínculos removidos", value: "Auditor (rede inteira)" },
+      { label: "Tinha MFA cadastrado", value: "Sim" },
+      { label: "temporaryPassword", value: "(oculto)" },
+      { label: "novidade", value: "valor" },
+    ]);
+  });
+});
