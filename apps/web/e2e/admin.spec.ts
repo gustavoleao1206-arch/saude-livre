@@ -87,12 +87,17 @@ test("cria usuário, entrega senha uma vez, edita vínculos e redefine senha", a
   await password.getByRole("button", { name: "Concluir" }).click();
   await expect(password).not.toBeVisible();
   await page.getByLabel("Buscar usuários").fill("Pessoa Exemplo E2E");
+  // Recepção não exige MFA: o selo é "MFA opcional", nunca "MFA pendente".
+  const row = page.getByRole("row").filter({ hasText: "Pessoa Exemplo E2E" });
+  await expect(row.getByText("MFA opcional", { exact: true })).toBeVisible();
+  await expect(row.getByText("MFA pendente", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Pessoa Exemplo E2E", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Pessoa Exemplo E2E", exact: true })).toBeVisible();
   await page.getByLabel("Papel do vínculo 1").selectOption({ label: "Auditor" });
   await expect(page.getByLabel("Unidade do vínculo 1")).toHaveCount(0);
   await page.getByRole("button", { name: "Salvar vínculos" }).click();
   await expect(page.getByText("MFA obrigatório", { exact: true })).toBeVisible();
+  await expect(page.getByText("MFA pendente", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Redefinir senha", exact: true }).click();
   await page.getByRole("dialog", { name: "Redefinir senha" }).getByRole("button", { name: "Confirmar" }).click();
   await expect(password).toBeVisible();

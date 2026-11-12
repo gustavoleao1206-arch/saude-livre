@@ -15,6 +15,7 @@ export const statusTones = {
   "Troca de senha pendente": "warning",
   "MFA ativo": "success",
   "MFA pendente": "warning",
+  "MFA opcional": "neutral",
   "MFA obrigatório": "info",
 } as const satisfies Record<string, StatusTone>;
 export type DomainStatus = keyof typeof statusTones;
