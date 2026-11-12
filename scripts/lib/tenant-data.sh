@@ -1,0 +1,54 @@
+# Funções compartilhadas por scripts/e2e-seed.sh e scripts/db-reset-dev.sh (carregue com `.`).
+# Nenhuma delas imprime a URL do banco (ela tem a senha do papel sl_owner).
+
+# Carrega o .env da raiz quando DATABASE_MIGRATION_URL não veio do ambiente.
+#   sl_load_env <raiz-do-repositório>
+sl_load_env() {
+  if [ -z "${DATABASE_MIGRATION_URL:-}" ] && [ -f "$1/.env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "$1/.env"
+    set +a
+  fi
+  if [ -z "${DATABASE_MIGRATION_URL:-}" ]; then
+    echo "DATABASE_MIGRATION_URL ausente (configure o .env da raiz com 'pnpm setup')." >&2
+    exit 1
+  fi
+}
+
+# Parte da URL de conexão, sem a senha: name (banco), host ou port.
+#   sl_db_url_part <url> <name|host|port>
+sl_db_url_part() {
+  node -e '
+    const url = new URL(process.argv[1]);
+    const part = process.argv[2];
+    const value =
+      part === "name" ? decodeURIComponent(url.pathname.slice(1))
+      : part === "host" ? url.hostname.replace(/^\[|\]$/g, "")
+      : url.port || "5432";
+    console.log(value);
+  ' "$1" "$2"
+}
+
+# APAGA todos os dados de tenant e os contadores de login do banco de DATABASE_MIGRATION_URL
+# (TRUNCATE ignora RLS; papel dono das tabelas). O catálogo `permissions` e o histórico de
+# migrações ficam. Mesmas tabelas de apps/api/test/support/db.ts; uma tabela nova fora da lista
+# gera um aviso (inclua-a aqui e lá).
+#   sl_wipe_tenant_data <raiz-do-repositório>
+sl_wipe_tenant_data() {
+  (cd "$1/apps/api" && node --input-type=module -e '
+    import pg from "pg";
+    const TABLES = ["tenants", "legal_entities", "units", "users", "roles", "role_permissions", "memberships",
+      "sessions", "trusted_devices", "mfa_totp", "mfa_recovery_codes", "audit_events", "idempotency_keys",
+      "login_attempts"];
+    const KEPT = ["permissions", "_prisma_migrations"];
+    const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
+    await client.connect();
+    const { rows } = await client.query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()");
+    const unknown = rows.map((r) => r.tablename).filter((t) => !TABLES.includes(t) && !KEPT.includes(t));
+    if (unknown.length)
+      console.error(`AVISO: tabela(s) fora da lista, não apagada(s): ${unknown.join(", ")} (scripts/lib/tenant-data.sh)`);
+    await client.query(`TRUNCATE ${TABLES.join(", ")}`);
+    await client.end();
+  ')
+}

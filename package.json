@@ -24,6 +24,7 @@
     "db:down": "docker compose --env-file .env -f infra/docker/compose.dev.yml down",
     "db:backup": "bash scripts/db-backup.sh",
     "db:restore": "bash scripts/db-restore.sh",
+    "db:reset:dev": "bash scripts/db-reset-dev.sh",
     "contracts:openapi": "pnpm --filter @sl/api openapi:export && pnpm --filter @sl/contracts openapi:types && pnpm --filter @sl/contracts build",
     "scope-guard": "node scripts/scope-guard.mjs",
     "codex:task": "bash scripts/codex-task.sh",
