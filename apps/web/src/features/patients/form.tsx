@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ds/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
+import { InitialConsents } from "./initial-consents";
 import {
   DuplicateDialog,
   duplicateCheckInput,
@@ -240,7 +241,26 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
               <fieldset key={g.id} className="space-y-4 rounded-lg border p-4">
                 <legend className="px-2 font-medium">Responsável {i + 1}</legend>
                 <GuardianFields prefix={`guardians.${i}.`} dependentIsMinor={minor} excludeId={patient?.id} />
-                <Button type="button" variant="outline" onClick={() => remove(i)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const consents = form.getValues("initialConsents") ?? [];
+                    form.setValue(
+                      "initialConsents",
+                      consents.map((c) => ({
+                        ...c,
+                        givenByGuardianIndex:
+                          c.givenByGuardianIndex === i
+                            ? undefined
+                            : c.givenByGuardianIndex !== undefined && c.givenByGuardianIndex > i
+                              ? c.givenByGuardianIndex - 1
+                              : c.givenByGuardianIndex,
+                      })),
+                    );
+                    remove(i);
+                  }}
+                >
                   Remover responsável {i + 1}
                 </Button>
               </fieldset>
@@ -256,6 +276,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             Adicionar responsável
           </Button>
         )}
+        {!patient && <InitialConsents minor={minor} />}
         <section className="surface space-y-4 p-4 sm:p-6">
           <FormField
             control={form.control}
