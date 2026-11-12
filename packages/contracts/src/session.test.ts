@@ -11,6 +11,7 @@ const unitA = {
   timezone: 'America/Recife',
   legalEntityId: '0195f3a0-0000-7000-8000-0000000000a1',
   legalEntityName: 'Clínica Exemplo Ltda',
+  legalEntityCnpj: '11222333000181',
 };
 
 const validSession = {
@@ -28,6 +29,7 @@ const validSession = {
   units: [unitA],
   activeUnitId: unitA.id,
   permissions: ['dashboard.view', 'stock.read'],
+  networkPermissions: [],
   session: { expiresAt: '2026-11-06T23:00:00Z', idleExpiresAt: '2026-11-06T12:30:00Z' },
 };
 
