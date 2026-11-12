@@ -1,6 +1,6 @@
 # ADR-0009 — Identificadores pessoais cifrados com índice cego
 
-- **Status:** proposto (12/11/2026, junto com o M02 — `.ai/architecture/M02-pacientes-clientes.md`, seções 2.4.8, 3.2 e 3.5; revisado após a revisão independente da proposta).
+- **Status:** aceito (12/11/2026, com a aprovação das fases A–C do M02 pelo proprietário — `.ai/architecture/M02-pacientes-clientes.md`, seções 2.4.8, 3.2 e 3.5; revisado após a revisão independente da proposta).
 - **Contexto:** o M02 grava CPF, CNS (Cartão Nacional de Saúde) e documentos estrangeiros de pacientes, que são dados pessoais ligados à saúde (LGPD art. 11). O diagnóstico inicial já previa o CPF cifrado na aplicação, com índice cego para busca e unicidade. Três exigências:
   - a recepção precisa achar a pessoa pelo número completo;
   - o banco precisa impedir dois cadastros com o mesmo número na rede;

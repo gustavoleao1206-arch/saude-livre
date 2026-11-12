@@ -1,6 +1,10 @@
 # Módulo 02 — Pacientes e clientes
 
-> **Fases A (análise), B (arquitetura) e C (contratos) — PROPOSTA, aguardando aprovação do proprietário.** Nenhum código do M02 antes do aval. As perguntas estão na seção 5, cada uma com a recomendação do Claude.
+> **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 12/11/2026**, com as 9 decisões da seção 5. Dois ajustes em relação à proposta:
+> - **CPF obrigatório para todos**, inclusive menores (decisão 4). O menor sem o número em mãos só é cadastrado marcando "ainda sem CPF", e o cadastro fica com pendência.
+> - **As unidades são dos mesmos donos, mas com CNPJs diferentes** (decisão 9). Cada CNPJ é controlador, e o cadastro único é uso compartilhado entre controladores do mesmo grupo (2.5).
+>
+> Execução: C-05 em andamento (seção 6).
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados foram incorporados:
 > - máscara do CPF reduzida, porque junto com a busca revelava o número;
@@ -46,7 +50,7 @@ Agendamentos (M07), vendas (M05), aplicações (M08), pacotes (M09) e o CRM (M11
 ### 2.2 Fora do escopo
 
 - **Qualquer dado clínico**: alergias, anamnese, histórico de vacinas, contraindicações e termo de consentimento do procedimento ficam no M08, com permissões clínicas próprias. O campo de observações é só administrativo, e a tela avisa para não registrar informação de saúde.
-- **Empresas (pessoa jurídica) como clientes**, como vacinação in company (decisão 2).
+- **Empresas (pessoa jurídica) como clientes**, como vacinação in company. A rede atende empresas; elas entram com vendas (M05), junto com contrato, preço e faturamento (decisão 2). Os funcionários vacinados já entram no cadastro de pessoas do M02.
 - **Envio de mensagens:** o M02 só **registra** o que foi autorizado e responde "pode contatar?". O envio é do M07 (lembretes) e do M11 (CRM).
   - **Comunicações do serviço** (confirmação e remarcação de agendamento) não dependem de consentimento; o M07 as define, com direito de oposição.
 - **Unificação completa** (com vendas, aplicações e pacotes): cada módulo estende a operação de 2.1.4; a versão final sai antes da migração do SuaERPWeb (`ROADMAP.md`).
@@ -92,7 +96,7 @@ Papéis do sistema (a regra de cada papel decide os códigos novos):
      - **paciente**: quem é atendido (marcado no cadastro);
      - **responsável legal**: tem vínculo legal ativo com um menor ou com um adulto curatelado;
      - **pagador**: só vínculo financeiro.
-   - **Quando as exigências valem:** **ao cadastrar** e **quando o campo é alterado**. O que falta num cadastro antigo vira **pendência** visível na tela (por exemplo, "maior de idade sem CPF"), sem bloquear outras alterações. Assim, o menor sem CPF que faz 18 anos continua editável. O banco guarda só as restrições que nunca podem ser violadas (nome, unicidade e coerência), o que deixa espaço para a importação do ERP (★) entrar com pendências.
+   - **Quando as exigências valem:** **ao cadastrar** e **quando o campo é alterado**. O que falta num cadastro antigo vira **pendência** visível na tela (por exemplo, "maior de idade sem CPF"), sem bloquear outras alterações. Assim, o menor marcado "ainda sem CPF" que faz 18 anos continua editável. O banco guarda só as restrições que nunca podem ser violadas (nome, unicidade e coerência), o que deixa espaço para a importação do ERP (★) entrar com pendências.
 
    | Campo | Regra | Exigido de |
    |---|---|---|
@@ -101,15 +105,15 @@ Papéis do sistema (a regra de cada papel decide os códigos novos):
    | Data de nascimento | não pode ser futura nem anterior a 1900 | paciente; responsável legal |
    | Sexo | feminino, masculino ou não informado (vale para calendários vacinais e para a RNDS) | paciente |
    | Nome da mãe | recomendado (identifica a pessoa na deduplicação e na RNDS); opção "mãe não declarada" | — |
-   | CPF | dígitos verificadores válidos, sem sequências repetidas (`111.111.111-11`) | paciente adulto e responsável legal, exceto estrangeiro com documento (decisão 4) |
+   | CPF | dígitos verificadores válidos, sem sequências repetidas (`111.111.111-11`) | **todos** (decisão 4), exceto estrangeiro com documento. **Menor** sem o número em mãos: marcar "ainda sem CPF", o que gera a pendência "menor sem CPF" até o número ser informado; a marcação não vale para maior de idade |
    | CNS | 15 dígitos com a validação oficial (iniciados em 1 ou 2 — definitivo — ou em 7, 8 e 9 — provisório) | — |
    | Documento estrangeiro | tipo (passaporte, RNM/CRNM, outro), número e país | quem não tem CPF |
-   | Telefones | até dois, com DDD (ou internacional com `+`), marcando qual tem WhatsApp | paciente adulto e responsável legal (decisão 4); o menor usa o do responsável |
+   | Telefones | até dois, com DDD (ou internacional com `+`), marcando qual tem WhatsApp | todo maior de idade (decisão 4); o menor usa o do responsável |
    | E-mail | opcional | — |
    | Endereço | opcional no M02 (CEP, logradouro, número, complemento, bairro, cidade, UF) | — |
    | Observações | até 500 caracteres, **administrativas**; a tela avisa: "não registre informações de saúde aqui" | — |
 
-   - **Pagador só financeiro:** basta o nome e um telefone ou CPF no M02. O M13 vai definir o que a nota fiscal exige.
+   - **Pagador só financeiro:** segue a mesma regra de CPF e telefone (decisão 4). O M13 vai definir o que mais a nota fiscal exige (endereço).
 
 3. **Provável duplicidade** (pessoa sem identificador, ou com identificadores diferentes):
    - **critérios:**
@@ -234,8 +238,13 @@ Papéis do sistema (a regra de cada papel decide os códigos novos):
 - Dados de crianças e adolescentes podem ser tratados com essas mesmas bases, desde que no seu melhor interesse (LGPD art. 14 e Enunciado CD/ANPD nº 1/2023).
 - **Ofertas e promoções** exigem consentimento específico, destacado e revogável. **Lembretes de vacinação** poderiam ter outra base (continuidade do cuidado), mas a proposta os trata também como consentimento, que é o caminho mais seguro até a assessoria opinar.
 - **Nome social:** respeitado em todo o atendimento (Carta dos Direitos dos Usuários da Saúde, Portaria MS nº 1.820/2009). Não é certo que o Decreto nº 8.727/2016 obrigue uma clínica privada, mas a regra é desta proposta.
-- **Vários CNPJs:** se as unidades pertencem a CNPJs diferentes (por exemplo, franquias), o cadastro único da rede pode ser uso compartilhado de dados entre controladores. Então os termos precisam nomear os controladores, e o aviso de privacidade, citar o compartilhamento (decisão 9). Cada consentimento já registra a unidade (e, por ela, o CNPJ).
-- Antes da produção continuam pendentes: RIPD, encarregado (DPO), textos finais dos termos, política de retenção e fluxo dos direitos do titular (já listados no `ROADMAP.md`).
+- **Vários CNPJs do mesmo grupo (decisão 9):** as unidades têm os mesmos donos, mas CNPJs diferentes. O M01 já modela isso: cada unidade pertence a um CNPJ (`legal_entities`) do tenant. Para a LGPD:
+  - **cada CNPJ é controlador**, e o cadastro único da rede é **uso compartilhado de dados entre controladores do mesmo grupo** (controladoria conjunta);
+  - **os termos de consentimento nomeiam todos os CNPJs:** ao publicar uma versão, o sistema grava nela a lista dos CNPJs ativos do tenant (razão social e CNPJ). Se um CNPJ ativo não estiver na versão publicada (uma unidade nova, por exemplo), a tela de termos avisa que é preciso publicar uma nova versão;
+  - **cada consentimento registra a unidade** e, por ela, o CNPJ que coletou;
+  - o **aviso de privacidade** cita o compartilhamento entre os CNPJs do grupo, e um **acordo entre os CNPJs** define as responsabilidades de cada um. Os dois são documentos da assessoria jurídica, pendentes antes da produção;
+  - **dado de saúde entre os CNPJs** (LGPD art. 11, § 4º): o compartilhamento só vale para prestar o serviço de saúde em benefício do titular, como o histórico de vacinas visto em qualquer unidade (M08). Nunca para obter vantagem econômica, como segmentar promoções pelo histórico de vacinas. A regra fica registrada para o M08 e o M11.
+- Antes da produção continuam pendentes: RIPD, encarregado (DPO), textos finais dos termos, aviso de privacidade, acordo entre os CNPJs do grupo, política de retenção e fluxo dos direitos do titular (listados no `ROADMAP.md`).
 
 ## 3. Fase B — Arquitetura
 
@@ -245,9 +254,9 @@ Todas as tabelas de tenant têm `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURIT
 
 | Tabela | Campos principais | Observações |
 |---|---|---|
-| `patients` | tenant_id, id, is_patient, full_name, social_name, search_name, birth_date, sex, mother_name, mother_undeclared, cpf_ciphertext, cpf_index, cns_ciphertext, cns_index, foreign_doc_type, foreign_doc_country, foreign_doc_ciphertext, foreign_doc_index, phone_1, phone_1_whatsapp, phone_2, phone_2_whatsapp, email (`citext`), postal_code, street, number, complement, district, city, uf, notes, registered_unit_id, status, inactivation_reason, inactivation_note, deceased_on, duplicate_of_id, inactivated_at/by, version, created_at/by, updated_at/by | únicos parciais `(tenant_id, cpf_index)`, `(tenant_id, cns_index)` e `(tenant_id, foreign_doc_index)` onde não nulos (inclui inativos); `search_name` = nome civil + nome social normalizados, com índice trigram (`pg_trgm`); índices em `birth_date` e nos telefones; checks de coerência (óbito ⇒ `deceased_on`; duplicado ⇒ `duplicate_of_id` ≠ id); só `full_name` é `NOT NULL` entre os campos pessoais (2.4.2) |
+| `patients` | tenant_id, id, is_patient, full_name, social_name, search_name, birth_date, sex, mother_name, mother_undeclared, cpf_ciphertext, cpf_index, cpf_pending ("ainda sem CPF", só menor), cns_ciphertext, cns_index, foreign_doc_type, foreign_doc_country, foreign_doc_ciphertext, foreign_doc_index, phone_1, phone_1_whatsapp, phone_2, phone_2_whatsapp, email (`citext`), postal_code, street, number, complement, district, city, uf, notes, registered_unit_id, status, inactivation_reason, inactivation_note, deceased_on, duplicate_of_id, inactivated_at/by, version, created_at/by, updated_at/by | únicos parciais `(tenant_id, cpf_index)`, `(tenant_id, cns_index)` e `(tenant_id, foreign_doc_index)` onde não nulos (inclui inativos); `search_name` = nome civil + nome social normalizados, com índice trigram (`pg_trgm`); índices em `birth_date` e nos telefones; checks de coerência (óbito ⇒ `deceased_on`; duplicado ⇒ `duplicate_of_id` ≠ id; `cpf_pending` ⇒ sem CPF); só `full_name` é `NOT NULL` entre os campos pessoais (2.4.2) |
 | `patient_guardians` | tenant_id, id, patient_id, guardian_id, relationship, is_legal, is_financial, created_at/by, ended_at/by, end_reason | único `(tenant_id, patient_id, guardian_id)` onde `ended_at` é nulo; checks `patient_id <> guardian_id` e `is_legal OR is_financial`; `is_legal` só com os parentescos de 2.4.4; encerrar = preencher `ended_at` (nunca apagar) |
-| `consent_terms` | tenant_id, id, purpose, version, status, body, published_at/by | único `(tenant_id, purpose, version)` e `(tenant_id, id, purpose)` (alvo da FK dos consentimentos); só passa de rascunho a publicado |
+| `consent_terms` | tenant_id, id, purpose, version, status, body, controllers (`jsonb`: CNPJ e razão social dos CNPJs ativos no momento da publicação, decisão 9), published_at/by | único `(tenant_id, purpose, version)` e `(tenant_id, id, purpose)` (alvo da FK dos consentimentos); só passa de rascunho a publicado |
 | `consent_events` | tenant_id, id, patient_id, purpose, channels (`text[]`, conjunto completo depois do registro), term_id, given_by (`self`/`guardian`), given_by_guardian_id, method, recorded_by, unit_id, recorded_at | **livro-razão**; FK `(tenant_id, term_id, purpose)` garante o termo da mesma finalidade |
 | `patient_recent_views` | tenant_id, user_id, patient_id, viewed_at | "últimos abertos" da tela inicial (até 20 por usuário, os mais antigos são podados); não é trilha: a trilha fica em `audit_events` |
 | `usage_counters` | tenant_id, user_id, bucket, window_start, count | limites de 2.4.9 e do "mostrar completo"; incremento atômico com lock de linha, no padrão de `login_attempts` |
@@ -258,7 +267,7 @@ Todas as tabelas de tenant têm `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURIT
 - **Ids gerados na API** (UUIDv7) antes de cifrar, porque o id entra nos dados associados da cifragem (3.2).
 - Nenhuma coluna de dado clínico em tabela do M02.
 
-### 3.2 Identificadores cifrados e índice cego (ADR-0009, proposto)
+### 3.2 Identificadores cifrados e índice cego (ADR-0009, aceito)
 
 - **Cifragem:** CPF, CNS e número do documento estrangeiro com AES-256-GCM pelo `SecretBox` (versão da chave no primeiro byte).
   - A chave é uma **subchave própria para dados pessoais**, derivada da `DATA_ENCRYPTION_KEY` por HKDF (finalidade `pii`), separada da usada no segredo do MFA.
@@ -370,7 +379,7 @@ apps/api/src/modules/
   - "Limites de uso" (2.4.9);
   - "MFA para todos" (decisão 8).
 
-## 4. Fase C — Contratos de API (`@sl/contracts` 0.3.0, proposta)
+## 4. Fase C — Contratos de API (`@sl/contracts` 0.3.0, aprovados)
 
 Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas exigem sessão completa, `X-Unit-Id` e o cabeçalho anti-CSRF (3.5); permissões na unidade ativa.
 
@@ -422,7 +431,7 @@ Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas
 - **`PatientListItem`:** id, `displayName`, birthDate, age, isMinor, `cpfHint` (máscara curta), registeredUnitName, status, hasPendingIssues. **Sem o nome civil.**
 - **`Patient`:**
   - tudo de `PatientListItem`;
-  - fullName, socialName, isPatient, sex, motherName, motherUndeclared, `cnsHint`;
+  - fullName, socialName, isPatient, sex, motherName, motherUndeclared, `cpfPending` ("ainda sem CPF"), `cnsHint`;
   - foreignDocument (tipo, país, 2 últimos caracteres);
   - phones (número, WhatsApp), email, address, notes;
   - inactivation: motivo, data, observação, `duplicateOfId`, `deceasedOn`;
@@ -438,6 +447,7 @@ Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas
   - O `errors[].path` aponta o campo certo também nas pessoas aninhadas (ex.: `guardians.0.newGuardian.cpf`).
 - **Validadores novos em `br.ts`:** `CpfSchema` (aceita máscara e normaliza para 11 dígitos), `CnsSchema`, `BrPhoneSchema` (E.164) e `CepSchema`.
 - **Catálogos com rótulos pt-BR:** `PATIENT_SEX`, `GUARDIAN_RELATIONSHIPS` (com os parentescos que podem ser legais), `CONSENT_PURPOSES`, `CONSENT_CHANNELS`, `CONSENT_METHODS`, `INACTIVATION_REASONS` e `FOREIGN_DOCUMENT_TYPES`.
+- **`ConsentTerm`:** id, purpose, version, status, body, `controllers` (CNPJ e razão social gravados na publicação) e `controllersOutdated` (há CNPJ ativo fora da versão publicada; decisão 9).
 - **`SecuritySettings`** ganha `mfaRequiredForAll` e os limites de uso de 2.4.9.
 
 ### 4.5 Códigos de erro novos
@@ -481,19 +491,19 @@ Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas
 - **Rótulos e campos:** todas as ações com rótulos em `AUDIT_ACTION_LABELS` e campos permitidos em `AUDIT_CHANGE_FIELDS`.
 - **Sem nome:** `entity_label` fica vazio para pacientes (2.4.11).
 
-## 5. Decisões do proprietário
+## 5. Decisões do proprietário (aprovadas em 12/11/2026)
 
-| # | Pergunta | Recomendação do Claude |
-|---|---|---|
-| 1 | O cadastro de pacientes é **único na rede** (achado e atendido em qualquer unidade)? | **Sim.** É o que permite vender em uma unidade e aplicar em outra (M10) e impede o mesmo CPF duas vezes. |
-| 2 | **Empresas** (vacinação in company, convênios) entram como clientes? | **Fora do M02.** Se a rede atende empresas, elas entram junto com vendas (M05), onde há contrato e faturamento. Diga se esse atendimento existe. |
-| 3 | Menor de 18 anos **exige responsável legal** cadastrado (mãe, pai, tutor ou guardião judicial)? | **Sim**, pelo menos um, informado no próprio cadastro. Avó ou outro parente entra só como responsável financeiro; mãe adolescente gera só aviso. |
-| 4 | Campos exigidos de **paciente adulto** e de **responsável legal**: CPF e telefone? | **Sim para os dois.** CPF dispensado só para estrangeiro com documento. Menor pode ficar sem CPF e usa o telefone do responsável. Pagador só financeiro precisa só de nome e telefone ou CPF. Endereço opcional até a nota fiscal (M13). |
-| 5 | O **Gerente** edita pacientes e pode mostrar o CPF completo? | **Sim.** Além de corrigir cadastros, é necessário para ele continuar criando e gerindo recepcionistas (regra de contenção do M01). Caixa e Aplicador ficam **sem acesso** no M02 e recebem a consulta com vendas (M05) e aplicações (M08). |
-| 6 | Consentimentos: as duas finalidades (lembretes de vacinação; ofertas e promoções) sempre por autorização expressa? A autorização dada pelo responsável **perde efeito aos 18 anos**? | **Sim às duas.** Os textos dos termos nascem como rascunho e precisam da assessoria jurídica antes de serem publicados. |
-| 7 | A busca **exige um termo**, mostra até 50 resultados e tem limites diários por usuário? | **Sim.** Dificulta copiar a base inteira por uma conta invadida; listas completas ficam para os relatórios (M12), com permissão própria. Os limites são ajustáveis em Configurações. |
-| 8 | Criar a opção **"MFA para todos os usuários"** e ligá-la quando? | **Criar no M02 e ligar antes do primeiro uso com dados reais.** Com dados de pacientes, a Recepção passa a ter acesso a dados pessoais de saúde. Hoje ela entra só com senha (decisão da homologação do M01). |
-| 9 | As unidades são todas do **mesmo CNPJ** (ou do mesmo dono), ou há unidades de donos diferentes (franquias)? | **Informação para a LGPD.** Com donos diferentes, o cadastro único vira compartilhamento de dados entre empresas, e os termos e o aviso de privacidade precisam dizer isso (assessoria jurídica). |
+| # | Pergunta | Recomendação do Claude | Decisão do proprietário |
+|---|---|---|---|
+| 1 | O cadastro de pacientes é **único na rede** (achado e atendido em qualquer unidade)? | **Sim.** É o que permite vender em uma unidade e aplicar em outra (M10) e impede o mesmo CPF duas vezes. | ✅ Sim |
+| 2 | **Empresas** (vacinação in company, convênios) entram como clientes? | **Fora do M02.** Se a rede atende empresas, elas entram junto com vendas (M05), onde há contrato e faturamento. | ✅ **A rede atende empresas**; entram com vendas (M05). Registrado no `ROADMAP.md` |
+| 3 | Menor de 18 anos **exige responsável legal** cadastrado (mãe, pai, tutor ou guardião judicial)? | **Sim**, pelo menos um, informado no próprio cadastro. Avó ou outro parente entra só como responsável financeiro; mãe adolescente gera só aviso. | ✅ Sim |
+| 4 | Campos exigidos: CPF e telefone? | **Sim** para paciente adulto e responsável legal; menor sem CPF. | ✅ **CPF obrigatório para todos**, inclusive menores. Exceções: estrangeiro com documento, e menor sem o número em mãos marcado "ainda sem CPF" (gera pendência). Telefone obrigatório para todo maior de idade (2.4.2) |
+| 5 | O **Gerente** edita pacientes e pode mostrar o CPF completo? | **Sim.** Além de corrigir cadastros, é necessário para ele continuar criando e gerindo recepcionistas (regra de contenção do M01). Caixa e Aplicador ficam **sem acesso** no M02 e recebem a consulta com vendas (M05) e aplicações (M08). | ✅ Sim |
+| 6 | Consentimentos: as duas finalidades (lembretes de vacinação; ofertas e promoções) sempre por autorização expressa? A autorização dada pelo responsável **perde efeito aos 18 anos**? | **Sim às duas.** Os textos dos termos nascem como rascunho e precisam da assessoria jurídica antes de serem publicados. | ✅ Sim |
+| 7 | A busca **exige um termo**, mostra até 50 resultados e tem limites diários por usuário? | **Sim.** Dificulta copiar a base inteira por uma conta invadida; listas completas ficam para os relatórios (M12), com permissão própria. Os limites são ajustáveis em Configurações. | ✅ Sim |
+| 8 | Criar a opção **"MFA para todos os usuários"** e ligá-la quando? | **Criar no M02 e ligar antes do primeiro uso com dados reais.** Com dados de pacientes, a Recepção passa a ter acesso a dados pessoais de saúde. Hoje ela entra só com senha (decisão da homologação do M01). | ✅ Sim |
+| 9 | As unidades são todas do **mesmo CNPJ** (ou do mesmo dono), ou há unidades de donos diferentes (franquias)? | **Informação para a LGPD.** | ✅ **Mesmos donos, CNPJs diferentes.** Cada CNPJ é controlador; os termos nomeiam todos os CNPJs; aviso de privacidade e acordo entre os CNPJs pela assessoria jurídica (2.5) |
 
 Sem dependência nova: cifragem, subchaves e índice cego usam `node:crypto`; `pg_trgm` vem com o PostgreSQL. Sem serviço pago.
 
@@ -518,7 +528,7 @@ T-0005 corre em paralelo com C-05 e C-06 (o Codex trabalha sobre os contratos e 
 | Vazamento do banco expor CPFs | Cifragem por campo com subchave própria; índice cego com chave fora do banco; nada derivado do CPF sem chave (idempotência incluída); `sl_readonly` sem acesso; cifragem em disco e backups cifrados em produção |
 | Cópia em massa da base por conta comprometida | Termo obrigatório, 50 resultados sem paginação, limites por usuário no banco, auditoria das buscas e de quem abriu cada cadastro, máscara curta, "MFA para todos" antes da produção |
 | Descobrir CPF pela busca (testar números) | Máscara sem os dígitos-base, limite diário de buscas por identificador sem resultado, auditoria por tipo de busca |
-| Duplicidade de crianças sem CPF | Aviso por nome + nascimento + mãe, confirmação auditada, unificação simples; unificação completa antes da migração do ERP |
+| Duplicidade de crianças marcadas "ainda sem CPF" | Aviso por nome + nascimento + mãe, confirmação auditada, unificação simples; unificação completa antes da migração do ERP |
 | Menor sem responsável legal por caminho lateral | Regra aplicada em todas as operações de 2.4.4, travas das duas pessoas em ordem fixa, pendência visível no caso de óbito do responsável |
 | Dado clínico digitado em observações | Aviso fixo na tela, limite de 500 caracteres, campo fora das buscas; dado clínico só no M08, com permissão clínica |
 | Textos de consentimento sem validade jurídica | Termos nascem como rascunho; só versão publicada recebe consentimento; pendência de assessoria registrada antes da produção |

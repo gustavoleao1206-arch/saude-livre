@@ -2,12 +2,16 @@
 
 _Atualizado em 12/11/2026 pelo Claude._
 
-## Etapa 2 — M02 Pacientes e clientes · fases A–C propostas; aguardando aprovação do proprietário
+## Etapa 2 — M02 Pacientes e clientes · em desenvolvimento
 
 | Item | Status | Evidência |
 |---|---|---|
 | Início autorizado | ✅ Proprietário (12/11/2026) | — |
-| Fases A–C (análise, arquitetura, contratos 0.3.0 propostos) | ⏳ Aguardando aprovação | `.ai/architecture/M02-pacientes-clientes.md`, ADR-0009 (proposto) |
+| Fases A–C (análise, arquitetura, contratos 0.3.0) | ✅ Aprovadas pelo proprietário (12/11/2026), com dois ajustes: CPF obrigatório também para menores (exceção "ainda sem CPF") e unidades com CNPJs diferentes do mesmo grupo | `.ai/architecture/M02-pacientes-clientes.md` (seção 5), ADR-0009 (aceito) |
+| C-05 (contratos 0.3.0 em código, migração, cifragem, índice cego, permissões novas, idempotência sem dado pessoal, limites de uso, "MFA para todos") | 🔄 Em andamento | — |
+| C-06 (APIs, regras, isolamento, concorrência, vazamento) | ⏳ Depois do C-05 | — |
+| T-0005 / T-0006 (telas, Codex) | ⏳ Depois dos contratos 0.3.0 | — |
+| C-07 (integração e E2E), revisão independente, homologação | ⏳ | — |
 
 ## Etapa 1 — M01 Núcleo administrativo · ✅ homologada pelo proprietário em 12/11/2026 (`develop` → `main`)
 
@@ -50,4 +54,4 @@ _Atualizado em 12/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-Aprovação das fases A–C do M02 (7 decisões na seção 5 de `.ai/architecture/M02-pacientes-clientes.md`). **Nenhum código do M02 antes do aval.**
+C-05 do M02 (seção 6 de `.ai/architecture/M02-pacientes-clientes.md`); em seguida, C-06 em paralelo com T-0005/T-0006 (Codex).
