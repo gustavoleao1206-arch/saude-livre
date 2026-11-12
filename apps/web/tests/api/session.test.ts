@@ -26,6 +26,10 @@ describe("destinos de sessão", () => {
       expect(sessionRedirectFor(`auth.${status}` as ProblemCode)).toBe(replace.mock.calls[0]![0]);
     },
   );
+  it("sessão expirada leva ao login com um parâmetro booleano fixo (sem rota de retorno)", () => {
+    expect(sessionRedirectFor("auth.session_expired")).toBe("/login?expirada=1");
+    expect(sessionRedirectFor("auth.unauthenticated")).toBe("/login");
+  });
   it("outros erros não redirecionam", () => {
     expect(sessionRedirectFor("access.forbidden")).toBeNull();
     expect(sessionRedirectFor("internal_error")).toBeNull();
@@ -66,7 +70,7 @@ describe("getSessionContext / requireSession (layout e páginas do grupo (app))"
     fetchMock.mockResolvedValue(Response.json(session));
     await expect(requireSession()).resolves.toEqual(session);
     fetchMock.mockResolvedValue(fail("auth.session_expired"));
-    await expect(requireSession()).rejects.toMatchObject({ href: "/login" });
+    await expect(requireSession()).rejects.toMatchObject({ href: "/login?expirada=1" });
   });
 
   it("access.forbidden (sem unidade ativa acessível) leva à tela de sem acesso", async () => {
@@ -77,7 +81,7 @@ describe("getSessionContext / requireSession (layout e páginas do grupo (app))"
 
   it.each([
     ["auth.unauthenticated", "/login"],
-    ["auth.session_expired", "/login"],
+    ["auth.session_expired", "/login?expirada=1"],
     ["auth.mfa_required", "/login/mfa"],
     ["auth.mfa_enrollment_required", "/login/mfa/cadastro"],
     ["auth.password_change_required", "/login/nova-senha"],

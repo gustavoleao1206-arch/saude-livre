@@ -128,11 +128,24 @@ export function createAdminStore() {
       };
     }),
   );
+  // `changes` no formato que a API grava (campos permitidos por ação em
+  // apps/api/src/core/audit/masking.ts); as demais ações ficam sem detalhes.
+  const sampleChanges: Partial<Record<C.AuditAction, Record<string, unknown>>> = {
+    "auth.login_succeeded": { via: "password" },
+    "auth.login_failed": { reason: "invalid_credentials", failedAttempts: 3 },
+    "auth.account_locked": { lockedMinutes: 15 },
+    "auth.mfa_verified": { method: "totp" },
+    "auth.session_revoked": { scope: "others", sessionsRevoked: 2 },
+    "me.active_unit_changed": { from: units[0]!.id, to: units[1]!.id },
+    "user.updated": { before: { name: "Ana Exemplo" }, after: { name: "Ana Exemplo Souza" } },
+    "role.updated": { before: {}, after: {}, permissionsAdded: ["reports.read"], permissionsRemoved: [] },
+  };
   const events = C.AuditEventSchema.array().parse(
     Array.from({ length: 60 }, (_, i) => ({
       id: mockId(6, i + 1),
       occurredAt: new Date(Date.parse(timestamp) - i * 3600000).toISOString(),
       action: C.AUDIT_ACTIONS[i % C.AUDIT_ACTIONS.length],
+      changes: sampleChanges[C.AUDIT_ACTIONS[i % C.AUDIT_ACTIONS.length]!] ?? null,
       outcome: i % 9 === 0 ? "denied" : i % 7 === 0 ? "failure" : "success",
       actor: { userId: users[i % 25]!.id, name: users[i % 25]!.name },
       unitId: units[i % 5]!.id,
@@ -142,7 +155,6 @@ export function createAdminStore() {
       entityLabel: users[i % 25]!.name,
       ipHint: "192.0.x.x",
       requestId: `demo-${i + 1}`,
-      changes: { situacao: { antes: "Pendente", depois: "Ativo" } },
     })),
   );
   return { entities, units, roles, users, events, settings: { ...C.DEFAULT_SECURITY_SETTINGS } };

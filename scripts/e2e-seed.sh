@@ -6,31 +6,23 @@
 #   bash scripts/e2e-seed.sh <arquivo-de-credenciais>
 #
 # Usa DATABASE_MIGRATION_URL (ambiente ou .env da raiz). Só aceita bancos *_dev ou *_test.
+# Para só zerar o banco de desenvolvimento (sem a rede de demonstração): pnpm db:reset:dev.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CREDENTIALS="${1:?Uso: bash scripts/e2e-seed.sh <arquivo-de-credenciais> (arquivo novo)}"
+# shellcheck source=lib/tenant-data.sh
+. "$ROOT/scripts/lib/tenant-data.sh"
 
-if [ -z "${DATABASE_MIGRATION_URL:-}" ] && [ -f "$ROOT/.env" ]; then
-  set -a; . "$ROOT/.env"; set +a
-fi
-: "${DATABASE_MIGRATION_URL:?DATABASE_MIGRATION_URL ausente}"
+sl_load_env "$ROOT"
 
-DB="$(node -e 'console.log(decodeURIComponent(new URL(process.argv[1]).pathname.slice(1)))' "$DATABASE_MIGRATION_URL")"
+DB="$(sl_db_url_part "$DATABASE_MIGRATION_URL" name)"
 case "$DB" in
   *_dev | *_test) ;;
   *) echo "Recusado: '$DB' não é banco de desenvolvimento/teste (*_dev ou *_test)." >&2; exit 1 ;;
 esac
 
 echo "==> Zerando os dados de tenant de '$DB' (dados fictícios)"
-# Mesmas tabelas de apps/api/test/support/db.ts (TRUNCATE ignora RLS; papel dono das tabelas).
-(cd "$ROOT/apps/api" && node --input-type=module -e '
-  import pg from "pg";
-  const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
-  await client.connect();
-  await client.query(`TRUNCATE tenants, legal_entities, units, users, roles, role_permissions, memberships,
-    sessions, trusted_devices, mfa_totp, mfa_recovery_codes, audit_events, idempotency_keys, login_attempts`);
-  await client.end();
-')
+sl_wipe_tenant_data "$ROOT"
 
 echo "==> Catálogo de permissões"
 pnpm --dir "$ROOT" --filter @sl/api db:seed

@@ -74,17 +74,45 @@ test("sidebar restaura cookie após recarregar", async ({ page }) => {
   await page.reload();
   await expect(page.locator('[data-slot="sidebar"]').first()).toHaveAttribute("data-state", "collapsed");
 });
-test("estados de demonstração do dashboard", async ({ page }) => {
-  test.skip(!!process.env.CI, "Controles de demonstração são desativados em produção.");
-  for (const state of ["loading", "empty", "error"]) {
-    await page.goto(`/dashboard?state=${state}`);
-    if (state === "loading") await expect(page.getByLabel("Carregando dashboard")).toBeVisible();
-    if (state === "empty") await expect(page.getByText("Seu dia começa aqui")).toBeVisible();
-    if (state === "error") {
-      await page.getByRole("button", { name: "Tentar novamente" }).click();
-      await expect(page.getByRole("heading", { name: "Vendas do dia" })).toBeVisible();
-    }
-  }
+test("dashboard e shell sem dados fictícios: blocos honestos, sessão real, sino vazio, busca sem pacientes", async ({
+  page,
+}) => {
+  await page.goto("/dashboard");
+  const main = page.getByRole("main");
+  for (const name of [
+    "Vendas e caixa (M05)",
+    "Registro de aplicações (M08)",
+    "Agendamentos (M07)",
+    "Estoque de vacinas (M04)",
+  ])
+    await expect(main.getByText(`Disponível quando o módulo de ${name} for implantado.`)).toBeVisible();
+  // Dados da sessão (GET /me da API fictícia), não números inventados.
+  const access = main.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Seu acesso" }) });
+  await expect(access.getByText("Rede Saúde Livre · Demo", { exact: true })).toBeVisible();
+  await expect(access.getByText("Administradora", { exact: true })).toBeVisible();
+  await expect(access.getByText("Ponta Verde · Maceió/AL", { exact: true })).toBeVisible();
+  await expect(main).not.toContainText(/R\$|\(demo\)|DEMO-0/);
+
+  const nav = page.getByRole("navigation", { name: "Navegação principal" });
+  await expect(nav.getByRole("link", { name: "Agendamentos" })).not.toContainText(/\d/);
+
+  await page.getByRole("button", { name: "Notificações" }).click();
+  await expect(page.getByText("Nenhuma notificação")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Pesquisa global" }).click();
+  const search = page.getByRole("dialog", { name: "Pesquisa global" });
+  await expect(search.getByRole("group", { name: "Navegação" })).toBeVisible();
+  await expect(search.getByRole("group", { name: "Pacientes" })).toHaveCount(0);
+  await expect(search).not.toContainText(/\(demo\)|\*{3}\./);
+});
+test("dashboard de outro perfil: MFA opcional e atalhos conforme as permissões", async ({ page, context }) => {
+  await useProfile(context, "recepcao");
+  await page.goto("/dashboard");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Opcional — não ativada (ative em Meu perfil)")).toBeVisible();
+  const shortcuts = main.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Atalhos" }) });
+  await expect(shortcuts.getByRole("link")).toHaveText(["Meu perfil"]);
 });
 test("menu segue as permissões da sessão (recepção e aplicador)", async ({ page, context }) => {
   // O perfil vem da sessão (GET /me na API fictícia), não mais da URL.

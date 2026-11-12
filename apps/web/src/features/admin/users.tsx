@@ -27,12 +27,17 @@ const userFields = [
   { name: "name" as const, label: "Nome completo" },
   { name: "email" as const, label: "E-mail", type: "email" },
 ];
-function UserBadges({ user }: { user: C.User }) {
+/** Situação do MFA: "pendente" só quando algum papel o exige e ele ainda não foi cadastrado. */
+export function mfaStatus(user: Pick<C.User, "mfaEnrolled" | "mfaRequired">) {
+  if (user.mfaEnrolled) return "MFA ativo" as const;
+  return user.mfaRequired ? ("MFA pendente" as const) : ("MFA opcional" as const);
+}
+export function UserBadges({ user }: { user: C.User }) {
   return (
     <div className="flex max-w-72 flex-wrap gap-1 whitespace-normal">
       <StatusBadge status={user.status === "active" ? "Ativo" : "Desativado"} />
       {user.mustChangePassword && <StatusBadge status="Troca de senha pendente" />}
-      <StatusBadge status={user.mfaEnrolled ? "MFA ativo" : "MFA pendente"} />
+      <StatusBadge status={mfaStatus(user)} />
       {user.mfaRequired && <StatusBadge status="MFA obrigatório" />}
       {user.lockedUntil && (
         <span className="inline-flex flex-wrap items-center gap-1 text-xs">

@@ -36,4 +36,9 @@ describe("páginas da área logada", () => {
     expect(call).toBeGreaterThan(-1);
     expect(call).toBeLessThan(body.search(/\breturn\b/));
   });
+
+  // Título da aba do navegador ("Usuários · SAÚDE LIVRE CRM"): sem ele, todas as abas ficam iguais.
+  it.each(found)("%s define o título da aba (metadata.title)", (_path, source) => {
+    expect(source).toMatch(/export\s+const\s+metadata\s*=\s*\{\s*title:\s*"[^"]+"/);
+  });
 });

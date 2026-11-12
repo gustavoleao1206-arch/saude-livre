@@ -87,12 +87,17 @@ test("cria usuário, entrega senha uma vez, edita vínculos e redefine senha", a
   await password.getByRole("button", { name: "Concluir" }).click();
   await expect(password).not.toBeVisible();
   await page.getByLabel("Buscar usuários").fill("Pessoa Exemplo E2E");
+  // Recepção não exige MFA: o selo é "MFA opcional", nunca "MFA pendente".
+  const row = page.getByRole("row").filter({ hasText: "Pessoa Exemplo E2E" });
+  await expect(row.getByText("MFA opcional", { exact: true })).toBeVisible();
+  await expect(row.getByText("MFA pendente", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Pessoa Exemplo E2E", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Pessoa Exemplo E2E", exact: true })).toBeVisible();
   await page.getByLabel("Papel do vínculo 1").selectOption({ label: "Auditor" });
   await expect(page.getByLabel("Unidade do vínculo 1")).toHaveCount(0);
   await page.getByRole("button", { name: "Salvar vínculos" }).click();
   await expect(page.getByText("MFA obrigatório", { exact: true })).toBeVisible();
+  await expect(page.getByText("MFA pendente", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Redefinir senha", exact: true }).click();
   await page.getByRole("dialog", { name: "Redefinir senha" }).getByRole("button", { name: "Confirmar" }).click();
   await expect(password).toBeVisible();
@@ -127,7 +132,12 @@ test("filtra e pagina a auditoria, consulta detalhe e recusa período excessivo"
   await page.getByLabel("Ação", { exact: true }).selectOption("auth.login_succeeded");
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await page.getByRole("button", { name: "Login realizado", exact: true }).first().click();
-  await expect(page.getByRole("dialog", { name: "Detalhes do evento" })).toBeVisible();
+  const details = page.getByRole("dialog", { name: "Detalhes do evento" });
+  await expect(details).toBeVisible();
+  // Detalhes em português (o `{"via":"password"}` gravado pela API), sem JSON técnico.
+  await expect(details.getByText("Forma de acesso", { exact: true })).toBeVisible();
+  await expect(details.getByText("Senha", { exact: true })).toBeVisible();
+  await expect(details).not.toContainText(/"via"|\{/);
   await page.keyboard.press("Escape");
   await page.getByLabel("De", { exact: true }).fill("2020-01-01");
   await page.getByLabel("Até", { exact: true }).fill("2026-01-01");

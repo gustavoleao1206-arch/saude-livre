@@ -8,7 +8,7 @@ import { getMockSession, type MockProfile } from "@/mocks/session";
 import { adminStore as db, mockId, resetAdminStore } from "@/mocks/admin/store";
 import { createAdminData } from "@/mocks/admin/data";
 import { OrganizationPage } from "@/features/admin/organization";
-import { UsersPage, UserDetailPage } from "@/features/admin/users";
+import { UserBadges, UsersPage, UserDetailPage } from "@/features/admin/users";
 import { RolesPage } from "@/features/admin/roles";
 import { AuditPage } from "@/features/admin/audit";
 import { SettingsPage } from "@/features/admin/settings";
@@ -108,6 +108,18 @@ describe("Componentes administrativos", () => {
 });
 
 describe("Regras apresentadas na interface", () => {
+  it.each([
+    [{ mfaEnrolled: true, mfaRequired: true }, "MFA ativo", "success", true],
+    [{ mfaEnrolled: true, mfaRequired: false }, "MFA ativo", "success", false],
+    [{ mfaEnrolled: false, mfaRequired: true }, "MFA pendente", "warning", true],
+    // Papel sem permissão sensível (ex.: Recepção): o MFA é opcional, nunca "pendente".
+    [{ mfaEnrolled: false, mfaRequired: false }, "MFA opcional", "neutral", false],
+  ] as const)("selo de MFA de %o: %s", (mfa, label, tone, required) => {
+    render(<UserBadges user={{ ...db.users[0]!, ...mfa }} />);
+    expect(screen.getByText(label)).toHaveAttribute("data-tone", tone);
+    expect(!!screen.queryByText("MFA obrigatório")).toBe(required);
+    if (!mfa.mfaRequired) expect(screen.queryByText("MFA pendente")).not.toBeInTheDocument();
+  });
   it("mostra CNPJ duplicado no campo e preserva máscara alfanumérica", async () => {
     const user = userEvent.setup();
     mount(<OrganizationPage />);

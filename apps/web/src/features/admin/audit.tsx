@@ -18,7 +18,33 @@ import {
   useCursor,
   useLoad,
 } from "./components/shared";
+import { describeChanges } from "./audit-changes";
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
+/** Detalhes gravados com o evento, com rótulos em português (dados sensíveis já mascarados pela API). */
+function AuditChanges({ changes }: { changes: C.AuditEvent["changes"] }) {
+  const { units } = useSession();
+  const rows = describeChanges(changes, { units });
+  return (
+    <section aria-labelledby="audit-changes" className="space-y-3">
+      <h3 id="audit-changes" className="font-semibold">
+        Detalhes registrados
+      </h3>
+      {rows.length ? (
+        <dl className="grid gap-3 rounded-lg bg-muted p-4 text-sm">
+          {rows.map((row, index) => (
+            <div key={`${row.label}-${index}`}>
+              <dt className="text-muted-foreground">{row.label}</dt>
+              <dd className="break-words font-medium">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-sm text-muted-foreground">Nenhum detalhe registrado.</p>
+      )}
+      <p className="text-xs text-muted-foreground">Senhas, códigos e e-mails nunca aparecem por inteiro.</p>
+    </section>
+  );
+}
 export function AuditPage() {
   return (
     <AdminPage
@@ -241,10 +267,7 @@ function AuditResults({ query }: { query: C.AuditEventListQuery }) {
               </div>
             ))}
           </dl>
-          <h3 className="font-semibold">Alterações (dados mascarados)</h3>
-          <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-4 text-xs">
-            {selected.changes ? JSON.stringify(selected.changes, null, 2) : "Nenhuma alteração registrada."}
-          </pre>
+          <AuditChanges changes={selected.changes} />
         </EditorSheet>
       )}
     </>

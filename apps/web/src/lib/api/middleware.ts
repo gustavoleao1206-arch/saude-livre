@@ -41,7 +41,8 @@ export function problemMiddleware(options: ProblemMiddlewareOptions = {}): Middl
       if (response.ok) return undefined;
       const error = toProblemError(await readErrorBody(response), response.status);
       const target = sessionRedirectFor(error.code);
-      if (target && options.navigate && options.currentPath?.() !== target) options.navigate(target);
+      // Compara só o caminho: `/login?expirada=1` vale como a própria tela de login.
+      if (target && options.navigate && options.currentPath?.() !== target.split("?")[0]) options.navigate(target);
       throw error;
     },
     onError({ error }) {

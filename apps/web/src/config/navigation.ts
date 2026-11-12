@@ -25,9 +25,12 @@ export type NavigationItem = {
   icon: LucideIcon;
   permission?: PermissionCode;
   status: "available" | "soon";
+  /** Contador ao lado do item. Só com número real vindo da API (nenhum item tem no M01). */
   badge?: number;
 };
 export type NavigationGroup = { label: string; items: NavigationItem[] };
+/** Grupo das telas do Módulo 01 (atalhos do painel). */
+export const ADMIN_GROUP_LABEL = "Administração";
 export const navigation: NavigationGroup[] = [
   {
     label: "Visão geral",
@@ -60,7 +63,6 @@ export const navigation: NavigationGroup[] = [
         icon: CalendarDays,
         permission: "appointments.read",
         status: "available",
-        badge: 24,
       },
       {
         id: "applications",
@@ -146,7 +148,7 @@ export const navigation: NavigationGroup[] = [
     ],
   },
   {
-    label: "Administração",
+    label: ADMIN_GROUP_LABEL,
     items: [
       {
         id: "units",

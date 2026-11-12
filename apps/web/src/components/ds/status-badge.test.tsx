@@ -16,6 +16,7 @@ it.each<[DomainStatus, string]>([
   ["Troca de senha pendente", "warning"],
   ["MFA ativo", "success"],
   ["MFA pendente", "warning"],
+  ["MFA opcional", "neutral"],
   ["MFA obrigatório", "info"],
 ])("mapeia %s para %s com rótulo além da cor", (status, tone) => {
   render(<StatusBadge status={status} />);
