@@ -2,7 +2,7 @@
 
 _Atualizado em 12/11/2026 pelo Claude._
 
-## Etapa 2 — M02 Pacientes e clientes · em desenvolvimento
+## Etapa 2 — M02 Pacientes e clientes · aguardando homologação do proprietário
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -13,7 +13,9 @@ _Atualizado em 12/11/2026 pelo Claude._
 | T-0005 (telas de pacientes, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0005-review.md`; `apps/web/src/features/patients`, `src/mocks/patients`, rotas `/pacientes/**`, busca global; 526 testes do web e 118 E2E (axe claro e escuro) |
 | T-0006 (consentimentos e configurações, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0006-review.md`; quadro, "Autorizar" e "Retirar canais", histórico, consentimentos iniciais; Configurações (MFA para todos, limites, termos); a revisão achou e corrigiu na API a revogação parcial que virava autorização de outra pessoa (contratos 0.3.2) |
 | C-07 (integração e E2E) | ✅ Concluída em 12/11/2026 | Fachada `features/patients/data.ts` na API real (`tests/api/patients-data-layer.test.ts`); rotas de paciente na API fictícia dos E2E; `e2e/patients-real.spec.ts` (9 testes contra a API real: busca no corpo, mostrar completo `no-store`, criança com a mãe, consentimento e revogação parcial, CPF repetido, provável duplicidade, edição simultânea, limite de buscas, nada na URL); roteiro de homologação no README |
-| Revisão independente final e homologação | ⏳ | — |
+| Revisão independente final (segurança/LGPD e funcional) | ✅ Corrigida em 12/11/2026 | **Segurança S1–S10:** <br>• conferência de duplicidade com limite e auditoria; <br>• nenhuma leitura de cadastro fora do limite; <br>• nome do paciente na auditoria só ao filtrar um cadastro; <br>• teto diário de buscas; <br>• unificação sem perder o responsável legal; <br>• revogação no duplicado vale no correto; <br>• termo com o CNPJ da unidade; <br>• nascimento para a autorização do próprio titular; <br>• papéis de pacientes com a consulta. <br>Contratos 0.3.3 e 0.3.4. <br>**Funcional F1–F15:** "quem abriu este cadastro", busca global sem gastar o limite, família e responsável existente, auditoria legível, idade e maioridade, roteiro do README corrigido (T-0007 e commit `e0218c5`) |
+| Homologação pelo proprietário | ⏳ | Roteiro "Testar o Módulo 02 sozinho" no `README.md` |
+| T-0007 (ajustes de tela da revisão final, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0007-review.md` |
 
 ## Etapa 1 — M01 Núcleo administrativo · ✅ homologada pelo proprietário em 12/11/2026 (`develop` → `main`)
 
@@ -58,4 +60,4 @@ _Atualizado em 12/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-Revisão independente final do M02 (segurança/LGPD e funcional, como no M01) e homologação pelo proprietário, pelo roteiro "Testar o Módulo 02 sozinho" do README. Seção 6 de `.ai/architecture/M02-pacientes-clientes.md`.
+**Homologação do M02 pelo proprietário**, pelo roteiro "Testar o Módulo 02 sozinho" do `README.md`. Depois dela, `develop` → `main` (release do M02). Antes de dados reais: os documentos jurídicos da LGPD e ligar "Exigir MFA de todos os usuários" (ROADMAP). Seção 6 de `.ai/architecture/M02-pacientes-clientes.md`.

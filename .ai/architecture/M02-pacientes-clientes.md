@@ -4,7 +4,7 @@
 > - **CPF obrigatório para todos**, inclusive menores (decisão 4). O menor sem o número em mãos só é cadastrado marcando "ainda sem CPF", e o cadastro fica com pendência.
 > - **As unidades são dos mesmos donos, mas com CNPJs diferentes** (decisão 9). Cada CNPJ é controlador, e o cadastro único é uso compartilhado entre controladores do mesmo grupo (2.5).
 >
-> Execução: C-05, C-06, T-0005, T-0006 e C-07 concluídas em 12/11/2026; próximas, a revisão independente final e a homologação (seção 6).
+> Execução: C-05, C-06, T-0005, T-0006, C-07, a revisão independente final (S1–S10, F1–F15) e a T-0007 concluídas em 12/11/2026; falta a homologação pelo proprietário (seção 6).
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados foram incorporados:
 > - máscara do CPF reduzida, porque junto com a busca revelava o número;
@@ -389,6 +389,9 @@ Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas
   - **0.3.1:** `PATCH` com `guardians`, para a data de nascimento que torna a pessoa menor;
   - **0.3.2:** a revogação parcial mantém quem autorizou e o termo;
   - **0.3.3:** busca por nome com ao menos uma palavra de 3 letras; papéis com escrita ou "mostrar documentos" exigem a consulta.
+- **Decisões da revisão final:**
+  - **Unificação de duplicados** pode deixar o cadastro correto com mais de 4 responsáveis. É raro, e o limite vale para os vínculos novos.
+  - **`sl_readonly`** continua lendo `audit_events` (decisão do M01, para diagnóstico). Os eventos de paciente têm só ids, nunca nome nem documento.
 - **Decisão da revisão final, `X-Unit-Id`:** sem o cabeçalho, vale a unidade ativa da sessão, que o servidor já valida contra os vínculos, como em todo o M01. O web sempre envia o cabeçalho; exigir o envio não acrescentaria proteção.
 
 ### 4.1 Pessoas
@@ -524,7 +527,7 @@ Sem dependência nova: cifragem, subchaves e índice cego usam `node:crypto`; `p
 | T-0005 ✅ 12/11/2026 | Codex | Telas de pacientes sobre os contratos, com mocks: busca e últimos abertos, cadastro e edição (papéis, máscaras, responsável para menor, provável duplicidade, pendências), detalhe (dados, responsáveis e dependentes, inativação e marcação de duplicado, mostrar identificadores), busca global | contratos 0.3.0 |
 | T-0006 ✅ 12/11/2026 | Codex | Consentimentos no cadastro (quadro por finalidade e canal, registro, histórico) e Configurações (termos, limites de uso, MFA para todos) | T-0005 |
 | C-07 ✅ 12/11/2026 | Claude | Fachada `features/patients/data.ts` e integração com a API real. E2E de ponta a ponta: cadastro de criança com a mãe, CPF repetido, provável duplicidade, consentimento pelo responsável e revogação parcial, edição simultânea, limite de busca, busca sem dado na URL. Atualização do roteiro de teste do README | C-06, T-0005, T-0006 |
-| Revisão | Claude + revisão independente | Segurança/LGPD e funcional, como no M01 | C-07 |
+| Revisão ✅ 12/11/2026 | Claude + revisão independente | Segurança/LGPD e funcional, como no M01 | C-07 |
 | J | Proprietário | Homologação do M02 | Revisão |
 
 T-0005 corre em paralelo com C-05 e C-06 (o Codex trabalha sobre os contratos e mocks, o Claude sobre a API), sem conflito de arquivos.
