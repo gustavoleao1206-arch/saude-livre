@@ -45,6 +45,12 @@ pnpm install --frozen-lockfile
 say "Subindo PostgreSQL 18 (Docker, 127.0.0.1:5433)"
 pnpm db:up
 
+say "Procurando cópias de conflito do iCloud nas migrações"
+icloud_copies="$(find apps/api/prisma/migrations -mindepth 1 -maxdepth 1 -name '* 2*' -print)"
+[ -z "$icloud_copies" ] || fail "Cópias do iCloud encontradas em apps/api/prisma/migrations (o Prisma as trata como migrações novas):
+$icloud_copies
+Confira o conteúdo e apague essas cópias antes de rodar o setup de novo."
+
 say "Aplicando migrações nos bancos de desenvolvimento e de teste"
 pnpm --filter @sl/api db:deploy
 set -a; . ./.env; set +a

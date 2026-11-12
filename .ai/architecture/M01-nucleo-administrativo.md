@@ -338,6 +338,20 @@ Decisões tomadas pelo Claude na implementação da C-03 que estavam só no cód
 | 4 | O papel **Financeiro** do sistema é de **rede** (financeiro central). Financeiro **por unidade** exige um **papel personalizado** de unidade com as mesmas permissões (`finance.*` não são só de rede). | Um papel tem um escopo só (`roles.scope`); a rede de demonstração e a operação descrita têm financeiro central. A seção 2.3 previa "rede ou unidade": as duas formas existem, uma como papel do sistema e outra como papel personalizado. | `system-roles.ts` |
 | 5 | O filtro `unitId` de `GET /users` **inclui quem tem vínculo de rede** (vale em todas as unidades). | Quem tem vínculo de rede trabalha em qualquer unidade: a lista "quem atua na unidade X" ficaria incompleta sem essas pessoas. | `users.service.ts`; `test/admin/users.e2e.test.ts` |
 
+### 5.2 Homologação (12/11/2026)
+
+O proprietário homologou o M01 em 12/11/2026, depois da revisão independente final (contratos 0.2.2). As decisões levadas à homologação ficam **valendo como implementadas** e podem ser revistas a qualquer momento:
+
+| # | Decisão | Como ficou |
+|---|---|---|
+| 1 | MFA obrigatório ligado às permissões dos papéis | O MFA é obrigatório para quem tiver qualquer permissão sensível (`SENSITIVE_PERMISSION_CODES`), em qualquer papel, inclusive personalizado. Nos papéis do sistema isso vale hoje para administrador, gerente, financeiro e auditor. Se as permissões sensíveis forem retiradas de um papel, o MFA de quem só tem esse papel deixa de ser obrigatório. |
+| 2 | Gerente | Lê tudo da unidade, inclusive financeiro e fiscal; cria outros gerentes e redefine senha e MFA na própria unidade. |
+| 3 | Bloqueio do login por local (regra 2.4.6) | 10 senhas erradas bloqueiam por 15 minutos só o local de origem (IP, ou dispositivo confiável). Sem limite por e-mail: ninguém tranca a conta de outra pessoa. Recepção, Caixa e Aplicador entram só com senha (MFA opcional). |
+| 4 | Limite do MFA | Bloqueios de 15, 30, 60 e 120 minutos a cada 10 códigos errados seguidos; com 50, só o reset do MFA pelo administrador libera (último administrador: `admin:recover`). |
+| 5 | Decisões técnicas da C-03 (seção 5.1) | Mantidas como estão. |
+| 6 | Avisos de demonstração | O rodapé "Ambiente de demonstração" e os blocos "Disponível quando o módulo… for implantado" ficam até os módulos existirem. |
+| 7 | Ambiente de homologação/produção | **Em aberto.** Definir antes de qualquer uso com dados reais (local, provedor e topologia do proxy, que define o `TRUST_PROXY`). |
+
 ## 6. Plano de execução (fases D–J)
 
 | Tarefa | Responsável | Conteúdo | Depende de |
@@ -348,7 +362,7 @@ Decisões tomadas pelo Claude na implementação da C-03 que estavam só no cód
 | T-0002 | Codex | Telas de autenticação sobre os contratos, com mocks: login (com `PASSWORD_HELP_MESSAGE`), troca obrigatória da senha provisória, verificação de MFA (com "lembrar este dispositivo"), cadastro de MFA com QR e códigos de recuperação; Meu perfil (dados, troca de senha, ativar MFA opcional, sessões e dispositivos confiáveis) | contratos 0.2.0 |
 | T-0003 | Codex | Administração: CNPJs, unidades, usuários (criação com senha provisória exibida uma vez, edição, nova senha provisória, reset de MFA, desativação) e vínculos (selects por `/lookups`), papéis (editor que respeita `networkOnly`), auditoria (filtros com `/lookups/users` e `SessionContext.units`), configurações de segurança | contratos 0.2.0 |
 | C-04 | Claude | Integração web ↔ API: sessão real no shell, proteção de rotas no `proxy.ts`, E2E do fluxo completo (criação pelo administrador → primeiro acesso com troca de senha → cadastro de MFA → novo login com dispositivo confiável → troca de unidade → acesso negado) | C-03, T-0002, T-0003 |
-| H | Proprietário | Homologação do M01 | C-04 |
+| H | Proprietário | Homologação do M01 (✅ 12/11/2026) | C-04 |
 
 T-0002 e T-0003 podem correr em paralelo com C-01 a C-03, sem conflito de arquivos: o Codex trabalha sobre os contratos e mocks, e o Claude sobre a API.
 

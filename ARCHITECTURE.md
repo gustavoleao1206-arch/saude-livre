@@ -67,7 +67,7 @@ scripts/        setup, check, scope guard, codex-task, backup, hooks
 Detalhes em ADR-0004 e ADR-0005. Resumo:
 - Web: CSP com nonce por requisição (`script-src 'self' 'nonce-…' 'strict-dynamic'`), todas as rotas dinâmicas, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS em produção, sem `X-Powered-By`.
 - API: helmet com CSP `default-src 'none'`, throttling global, validação Standard Schema, logs sem corpo de requisição e com redação de credenciais/dados pessoais, CORS desligado.
-- Implementado no M01 (aguardando homologação): sessões opacas em cookie `__Host-` (hash no banco), argon2id, MFA TOTP obrigatório para administrador, gerente, financeiro e auditor (dispositivo confiável de 4 h), CSRF (SameSite + Origin + cabeçalho), auditoria append-only, testes de isolamento entre tenants.
+- Implementado no M01 (homologado em 12/11/2026): sessões opacas em cookie `__Host-` (hash no banco), argon2id, MFA TOTP obrigatório para administrador, gerente, financeiro e auditor (dispositivo confiável de 4 h), CSRF (SameSite + Origin + cabeçalho), auditoria append-only, testes de isolamento entre tenants.
 - Cadeia de suprimentos: idade mínima de 14 dias para pacotes, política de confiança (`trustPolicy: no-downgrade`), scripts de instalação bloqueados salvo revisão, lockfile congelado no CI, gitleaks, `pnpm audit`.
 
 ## 7. Ambientes
