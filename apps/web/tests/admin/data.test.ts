@@ -1,6 +1,8 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
-import { createAdminData } from "@/features/admin/data";
+// Comportamento da fachada FICTÍCIA (testes de componente e API fictícia dos E2E). A camada real,
+// que chama a API, é testada em tests/api/admin-data-layer.test.ts. Mesmos nomes de features/admin/data.
+import { createAdminData } from "@/mocks/admin/data";
 import { getMockSession } from "@/mocks/session";
 import { adminStore as db, mockId, resetAdminStore } from "@/mocks/admin/store";
 import { ProblemError } from "@/lib/api/problem";

@@ -1,3 +1,5 @@
+// Massa FICTÍCIA da administração, SOMENTE para testes: o mock `@/mocks/admin/data` (Vitest) e a API
+// fictícia dos E2E (`e2e/support/fake-api.ts`, uma massa por sessão). Nunca é importada pelo app.
 import * as C from "@sl/contracts";
 import { getMockSession, profilePermissions } from "@/mocks/session";
 
@@ -13,7 +15,8 @@ function validCnpj(base: string) {
   }
   throw new Error("Base fictícia inválida");
 }
-function seed() {
+/** Massa inicial nova (cada chamada devolve cópias independentes). */
+export function createAdminStore() {
   const session = getMockSession();
   const entities = C.LegalEntitySchema.array().parse([
     {
@@ -144,8 +147,10 @@ function seed() {
   );
   return { entities, units, roles, users, events, settings: { ...C.DEFAULT_SECURITY_SETTINGS } };
 }
-export let adminStore = seed();
-/** Apenas para isolamento dos testes. O aplicativo mantém dados somente em memória. */
+export type AdminStore = ReturnType<typeof createAdminStore>;
+/** Massa padrão dos testes de componente (o mock usa esta quando não recebe outra). */
+export let adminStore: AdminStore = createAdminStore();
+/** Isolamento dos testes: recomeça a massa padrão. */
 export function resetAdminStore() {
-  adminStore = seed();
+  adminStore = createAdminStore();
 }

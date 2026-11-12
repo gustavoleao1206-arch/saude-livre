@@ -14,11 +14,14 @@
 // 5. Meu perfil: encerrar as outras sessões (o segundo navegador volta ao login), remover o
 //    dispositivo confiável (o próximo login pede MFA) e trocar a senha (gira o token, encerra as
 //    outras sessões e revoga os dispositivos).
+// No fim, a conta (senha atual, segredo e último passo TOTP) segue para o admin-real.spec.ts
+// (support/fullstack-state.ts).
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { problemCodeInfo } from "@sl/contracts";
 import { WEB_ORIGIN, sessionCookie } from "./support/env";
+import { writeAdminState } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
@@ -73,6 +76,9 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   await main?.close();
   await other?.close();
+  // O projeto `fullstack-admin` (admin-real.spec.ts) continua com esta conta.
+  if (state.secret)
+    writeAdminState({ password: state.password, secret: state.secret, lastTotpStep: state.lastTotpStep });
 });
 
 async function login(target: Page, password: string) {

@@ -98,10 +98,12 @@ jobs:
         run: pnpm audit --prod --audit-level high
 
       # Dois passes, cada um com o seu build do web:
-      # 1. com mocks: o web fala com a API fictícia de apps/web/e2e/support (todos os specs, menos o fluxo-real);
+      # 1. com mocks: o web fala com a API fictícia de apps/web/e2e/support (todos os specs, menos
+      #    fluxo-real e admin-real);
       # 2. de ponta a ponta (E2E_FULLSTACK=1): API real em produção + sl_test semeado com o
-      #    `admin:bootstrap --demo` (dados fictícios). A senha provisória do administrador fica num
-      #    arquivo temporário do runner (0600), nunca no log.
+      #    `admin:bootstrap --demo` (dados fictícios); fluxo-real e, depois dele, admin-real
+      #    (administração). A senha provisória do administrador e o estado da conta passado entre os
+      #    dois specs ficam em arquivos temporários do runner (0600), nunca no log.
       - name: E2E (build de produção + axe; com mocks e de ponta a ponta)
         run: |
           pnpm --filter @sl/web exec playwright install --with-deps chromium

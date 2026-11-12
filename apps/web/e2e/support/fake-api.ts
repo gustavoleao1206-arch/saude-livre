@@ -11,6 +11,9 @@
 //   (usuário sem unidade ativa acessível), 500 `internal_error` ou 429 `auth.rate_limited`.
 // Estado só em memória, por sessão (testes em paralelo não interferem entre si).
 //
+// Administração (C-04b): as rotas de e2e/support/fake-admin-api.ts, com uma massa fictícia por
+// sessão (o mock src/mocks/admin/data.ts por trás do HTTP). Exigem sessão completa, como a API real.
+//
 // Rota só deste servidor (inspeção dos cabeçalhos que chegam à API): GET /api/v1/e2e/echo devolve
 // o que chegou nesta requisição (caminho do navegador, pelo /api/* do web) e no último GET /me da
 // mesma sessão (caminho do servidor, serverApi).
@@ -22,12 +25,16 @@ import {
   problemCodeInfo,
   SessionContextSchema,
   type AuthStatus,
+  type Problem,
   type ProblemCode,
   type SessionContext,
+  UNIT_HEADER,
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
+import { ProblemError } from "../../src/lib/api/problem";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
+import { createFakeAdminApi } from "./fake-admin-api";
 
 const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador"];
 const TOTP = "123456";
@@ -124,6 +131,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   const lastMe = new Map<string, EchoedHeaders>();
   const iso = (time = Date.now()) => new Date(time).toISOString();
   const cookieAttributes = `Path=/; HttpOnly; SameSite=Lax${production ? "; Secure" : ""}`;
+  const admin = createFakeAdminApi((code) => {
+    throw new Fail(code);
+  });
 
   function nextStep(account: Account, verified: boolean): AuthStatus {
     if (account.enrolled && !verified) return "mfa_required";
@@ -189,7 +199,14 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     return { status: session.step };
   }
 
-  async function route(req: IncomingMessage, res: ServerResponse, method: string, path: string, body: unknown) {
+  async function route(
+    req: IncomingMessage,
+    res: ServerResponse,
+    method: string,
+    path: string,
+    search: URLSearchParams,
+    body: unknown,
+  ) {
     const input = (body ?? {}) as Record<string, unknown>;
     const json = (value: unknown, status = 200) => send(res, status, value);
     const noContent = () => send(res, 204);
@@ -318,12 +335,25 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       if (revoke[1] === "trusted-devices" && (!revoke[2] || revoke[2] === session.id)) session.trusted = false;
       return noContent();
     }
+    if (admin.matches(path)) {
+      const { token, session } = requireStep(req, "authenticated");
+      const result = await admin.handle(token, context(session), {
+        method,
+        path,
+        search,
+        body,
+        unitHeader: header(req, UNIT_HEADER),
+        idempotencyKey: header(req, "idempotency-key"),
+      });
+      if (result) return send(res, result.status, result.body);
+    }
     throw new Fail("resource.not_found");
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const method = (req.method ?? "GET").toUpperCase();
-    const path = new URL(req.url ?? "/", "http://fake-api").pathname;
+    const url = new URL(req.url ?? "/", "http://fake-api");
+    const path = url.pathname;
     try {
       if (UNSAFE.has(method)) {
         // Mesma regra da API real (CsrfGuard): cabeçalho obrigatório e Origin do app.
@@ -332,18 +362,15 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
           throw new Fail("auth.csrf_failed");
       }
       const body = UNSAFE.has(method) ? await readJson(req) : undefined;
-      await route(req, res, method, path, body);
+      await route(req, res, method, path, url.searchParams, body);
     } catch (error) {
+      // Regras do mock da administração: o Problem completo (com errors[] por campo).
+      if (error instanceof ProblemError) return problem(res, error.problem);
       const code = error instanceof Fail ? error.code : "internal_error";
       if (error instanceof Fail && error.clearSession)
         res.setHeader("set-cookie", `${names.session}=; ${cookieAttributes}; Max-Age=0`);
       const info = problemCodeInfo(code);
-      send(
-        res,
-        info.status,
-        { type: "about:blank", title: info.message, status: info.status, code },
-        "application/problem+json",
-      );
+      problem(res, { type: "about:blank", title: info.message, status: info.status, code });
     }
   }
 
@@ -352,6 +379,15 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve(server));
   });
+}
+
+function problem(res: ServerResponse, body: Problem) {
+  send(res, body.status, body, "application/problem+json");
+}
+
+function header(req: IncomingMessage, name: string): string | null {
+  const value = req.headers[name];
+  return (Array.isArray(value) ? value[0] : value) ?? null;
 }
 
 function readCookie(req: IncomingMessage, name: string): string | null {

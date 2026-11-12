@@ -1,10 +1,12 @@
 # Mock administrativo — M01 / T-0003
 
-A interface usa exclusivamente `createAdminData(session)` em `src/features/admin/data.ts`. Substitua essa fachada pela API real na integração; os componentes não usam `fetch`. Cada função é assíncrona, tipada com `@sl/contracts` 0.2.0, valida requests e respostas e responde depois de 250 ms. Falhas de entrada e regras de negócio usam `ProblemError(problemFromCode(...))`; erros Zod são convertidos em `validation_failed` com caminhos dos campos.
+> **Desde a C-04b**, o app chama a API real: `createAdminData(session)` em `src/features/admin/data.ts` usa o cliente do navegador (`browserApi`) nas rotas de administração. Este mock vale **só para testes**: `@/mocks/admin/data` tem os mesmos nomes e assinaturas e é usado pelos testes de componente (diretamente ou por `vi.mock("@/features/admin/data", ...)`) e, por trás do HTTP, pela API fictícia dos E2E com mocks (`e2e/support/fake-admin-api.ts`, uma massa por sessão). Nunca é importado pelo app.
+
+Os componentes não usam `fetch`: tudo passa pela fachada. Cada função do mock é assíncrona, tipada com `@sl/contracts` 0.2.0, valida requests e respostas e responde depois de 250 ms (`latencyMs`; a API fictícia usa 0). Falhas de entrada e regras de negócio usam `ProblemError(problemFromCode(...))`; erros Zod são convertidos em `validation_failed` com caminhos dos campos.
 
 ## Armazenamento e massa
 
-`store.ts` mantém somente memória do módulo, compartilhada durante a navegação cliente. Recarregar a página restaura a massa; não há storage, cookies, rede nem persistência. `resetAdminStore` existe para isolamento dos testes.
+`store.ts` mantém somente memória do módulo. `createAdminStore()` devolve uma massa nova (a API fictícia guarda uma por sessão); sem a opção `store`, o mock usa a massa compartilhada `adminStore`, que `resetAdminStore` recomeça para isolar os testes de componente. Não há storage, cookies nem persistência.
 
 - 2 CNPJs fictícios, um numérico e um alfanumérico, gerados por busca dos DVs e validados com `isValidCnpj`.
 - 5 unidades: Maceió, Arapiraca, Recife, João Pessoa e Natal; ids coerentes com `SessionContext`.

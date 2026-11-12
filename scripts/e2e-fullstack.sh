@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # E2E de ponta a ponta local: banco semeado do zero (dados fictícios) + API real + web + Playwright
-# (só o e2e/fluxo-real.spec.ts). APAGA os dados de tenant do banco do .env (sl_dev).
+# (e2e/fluxo-real.spec.ts e, depois dele, e2e/admin-real.spec.ts, que continua com a conta do
+# administrador — o estado vai num arquivo 0600 na mesma pasta temporária das credenciais).
+# APAGA os dados de tenant do banco do .env (sl_dev).
 #
 #   pnpm test:e2e:fullstack                    → web :3190, API :3390
 #   WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack

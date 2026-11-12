@@ -66,7 +66,7 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
   return (
     <div className="space-y-5 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Cadastros da rede · dados demonstrativos</p>
+        <p className="text-sm text-muted-foreground">Cadastros da rede</p>
         <Button onClick={() => setEditing("new")}>{kind === "units" ? "Nova unidade" : "Novo CNPJ"}</Button>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepara o banco para o E2E de ponta a ponta (e2e/fluxo-real.spec.ts) com dados FICTÍCIOS:
+# Prepara o banco para o E2E de ponta a ponta (e2e/fluxo-real.spec.ts + e2e/admin-real.spec.ts) com dados FICTÍCIOS:
 # APAGA todos os dados de tenant e os contadores de login, grava o catálogo de permissões e roda
 # o `admin:bootstrap --demo`, com a senha provisória do administrador num arquivo NOVO (0600).
 #

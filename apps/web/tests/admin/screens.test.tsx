@@ -6,7 +6,7 @@ import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession, type MockProfile } from "@/mocks/session";
 import { adminStore as db, mockId, resetAdminStore } from "@/mocks/admin/store";
-import { createAdminData } from "@/features/admin/data";
+import { createAdminData } from "@/mocks/admin/data";
 import { OrganizationPage } from "@/features/admin/organization";
 import { UsersPage, UserDetailPage } from "@/features/admin/users";
 import { RolesPage } from "@/features/admin/roles";
@@ -25,6 +25,8 @@ vi.mock("next/navigation", () => ({
 }));
 // A sessão do shell vem do servidor (GET /me); aqui, a sessão fictícia do perfil do teste.
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
+// As telas usam a fachada FICTÍCIA (mesmas assinaturas da camada real, que chama a API).
+vi.mock("@/features/admin/data", () => import("@/mocks/admin/data"));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   resetAdminStore();
