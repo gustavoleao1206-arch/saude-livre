@@ -392,3 +392,142 @@ it("busca anuncia resultado vazio em status", async () => {
   await user.click(screen.getByRole("button", { name: "Buscar" }));
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Nenhum cadastro encontrado"));
 });
+
+it("adulto recebe Outro financeiro nos dois formulários; curador exige escolha explícita", async () => {
+  const mounted = mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Adicionar responsável" }));
+  expect(screen.getByLabelText("Parentesco")).toHaveValue("other");
+  expect(screen.getByLabelText("Responsável legal")).not.toBeChecked();
+  expect(screen.getByLabelText("Responsável financeiro")).toBeChecked();
+  await user.selectOptions(screen.getByLabelText("Parentesco"), "curator");
+  expect(screen.getByText("Curador é responsável legal: só para adulto sob curatela")).toBeVisible();
+  mounted.unmount();
+  mount(<PatientDetailPage id={patientId(20)} />);
+  await user.click(await screen.findByRole("button", { name: "Vincular responsável" }));
+  expect(screen.getByLabelText("Parentesco")).toHaveValue("other");
+  expect(screen.getByLabelText("Responsável legal")).not.toBeChecked();
+  expect(screen.getByLabelText("Responsável financeiro")).toBeChecked();
+});
+it.each(["exact", "possible", "server"])(
+  "reutiliza responsável (%s) e preserva formulário da criança",
+  async (kind) => {
+    routing.skipPreflight = kind === "server";
+    if (kind === "server") patientMockControls.limits.viewsPerDay = 0;
+    mount(<PatientFormPage />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/^Nome civil/), "Criança Reutilização Exemplo");
+    fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "2020-01-01" } });
+    await screen.findByText("Responsável legal obrigatório");
+    await user.selectOptions(screen.getAllByLabelText(/^Sexo/)[0]!, "female");
+    await user.click(screen.getByLabelText("Ainda sem CPF"));
+    await user.type(screen.getByLabelText("Observações administrativas"), "Preservar esta nota");
+    const guardian = within(screen.getByRole("group", { name: "Responsável 1" }));
+    await user.type(guardian.getByLabelText(/^Nome civil/), "Ana Família Exemplo");
+    fireEvent.change(guardian.getByLabelText(/^Data de nascimento/), { target: { value: "1980-03-12" } });
+    await user.type(guardian.getByLabelText(/^CPF/), generatedCpf(kind === "possible" ? 100 : 1));
+    await user.type(guardian.getByLabelText(/^Telefone 1 \*/), "82999998888");
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    await user.click(await screen.findByRole("button", { name: "Usar este cadastro como responsável" }));
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Criança Reutilização Exemplo");
+    expect(screen.getByLabelText("Observações administrativas")).toHaveValue("Preservar esta nota");
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    await waitFor(() => expect(routing.push).toHaveBeenCalled());
+    const child = getPatientStore().people.find((p) => p.fullName === "Criança Reutilização Exemplo")!;
+    expect(getPatientStore().links.find((l) => l.patientId === child.id)?.guardianId).toBe(patientId(1));
+    expect(getPatientStore().people).toHaveLength(41);
+  },
+);
+it("responsável novo também paciente exige nascimento e sexo", async () => {
+  mount(<PatientDetailPage id={patientId(20)} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Vincular responsável" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByLabelText(/^Nome civil/), "Responsável Paciente Exemplo");
+  await user.type(dialog.getByLabelText(/^CPF/), generatedCpf(100));
+  await user.type(dialog.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.click(dialog.getByLabelText("Também é paciente"));
+  await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
+  await waitFor(() => expect(dialog.getByLabelText(/^Data de nascimento/)).toHaveAttribute("aria-invalid", "true"));
+  fireEvent.change(dialog.getByLabelText(/^Data de nascimento/), { target: { value: "1990-01-01" } });
+  await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
+  await waitFor(() => expect(dialog.getByLabelText(/^Sexo/)).toHaveAttribute("aria-invalid", "true"));
+  await user.selectOptions(dialog.getByLabelText(/^Sexo/), "female");
+  await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(getPatientStore().people.find((p) => p.fullName === "Responsável Paciente Exemplo")?.isPatient).toBe(true);
+});
+it("link de auditoria depende da permissão e contém apenas tipo e UUID", async () => {
+  const mounted = mount(<PatientDetailPage id={patientId(1)} />);
+  expect(await screen.findByRole("link", { name: "Quem abriu este cadastro" })).toHaveAttribute(
+    "href",
+    `/auditoria?entityType=patient&entityId=${patientId(1)}`,
+  );
+  expect(screen.queryByRole("button", { name: "Reativar" })).not.toBeInTheDocument();
+  mounted.unmount();
+  mount(<PatientDetailPage id={patientId(1)} />, "recepcao");
+  await screen.findByRole("heading", { name: "Ana Família Exemplo" });
+  expect(screen.queryByRole("link", { name: "Quem abriu este cadastro" })).not.toBeInTheDocument();
+});
+it("duplicado só oferece reativação com indício de vínculo de rede e avisa revogação", async () => {
+  const p = await api().get(patientId(20));
+  await api().inactivate(p.id, { version: p.version, reason: "duplicate", duplicateOfId: patientId(1) });
+  const mounted = mount(<PatientDetailPage id={p.id} />, "recepcao");
+  await screen.findByRole("link", { name: "Abrir cadastro correto" });
+  expect(screen.queryByRole("button", { name: "Reativar" })).not.toBeInTheDocument();
+  mounted.unmount();
+  mount(<PatientDetailPage id={p.id} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Reativar" }));
+  expect(
+    screen.getByText("Os consentimentos deste cadastro serão revogados; os vigentes estão no cadastro correto"),
+  ).toBeVisible();
+});
+it("edição mostra pendências no topo e recusa apagar nascimento com legal ativo no campo", async () => {
+  const p = await api().get(patientId(4));
+  mount(<PatientForm patient={{ ...p, isPatient: false, cpfPending: false }} />);
+  expect(screen.getByRole("region", { name: "Pendências" })).toHaveTextContent("Pendências do cadastro");
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "" } });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  await waitFor(() => expect(screen.getByLabelText(/^Data de nascimento/)).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.getByLabelText(/^Data de nascimento/)).toHaveAccessibleDescription(
+    /Não é possível apagar a data de nascimento/,
+  );
+});
+it("PATCH vazio não é enviado e mostra mensagem de nenhuma alteração", async () => {
+  mount(<PatientForm patient={await api().get(patientId(1))} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  expect(await screen.findByText("Nenhuma alteração para salvar.")).toBeVisible();
+  expect(getPatientStore().people[0]!.version).toBe(1);
+});
+
+it("recusa de reativação de duplicado mostra mensagem específica", async () => {
+  await api().inactivate(patientId(20), { version: 1, reason: "duplicate", duplicateOfId: patientId(1) });
+  const session = getMockSession("recepcao");
+  // Uma permissão exclusiva comprova vínculo de rede, mas não a origem de patients.write.
+  session.permissions.push("admin.audit.read");
+  render(
+    <SessionProvider session={session}>
+      <PatientDetailPage id={patientId(20)} />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Reativar" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByText("Só a administração da rede reativa um cadastro duplicado")).toBeVisible();
+});
+it("lista e cabeçalho mostram idade do bebê e selo Menor", async () => {
+  const today = new Date();
+  const birth = new Date(Date.UTC(today.getFullYear(), today.getMonth() - 8, 1)).toISOString().slice(0, 10);
+  getPatientStore().people[2]!.birthDate = birth;
+  await api().get(patientId(3));
+  const mounted = mount(<PatientsPage />);
+  expect(await screen.findByText(/8 meses/)).toBeVisible();
+  expect(screen.getByText("Menor", { exact: true })).toBeVisible();
+  mounted.unmount();
+  mount(<PatientDetailPage id={patientId(3)} />);
+  expect(await screen.findByText(/8 meses/)).toBeVisible();
+  expect(screen.getByText("Menor", { exact: true })).toBeVisible();
+});

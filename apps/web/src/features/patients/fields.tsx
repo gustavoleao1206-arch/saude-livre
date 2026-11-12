@@ -281,15 +281,19 @@ export function GuardianFields({
   dependentIsMinor,
   excludeId,
   onSelect,
+  selectedName,
 }: {
   prefix: string;
   dependentIsMinor: boolean;
   excludeId?: string;
   onSelect?: (patient: C.PatientListItem) => void;
+  selectedName?: string;
 }) {
   const form = useFormContext(),
     session = useSession();
-  const [mode, setMode] = useState<"existing" | "new">("new");
+  const guardianId = useWatch({ control: form.control, name: prefix + "guardianId" }) as string | undefined;
+  const [chosenMode, setMode] = useState<"existing" | "new">("new");
+  const mode = guardianId ? "existing" : chosenMode;
   const [selected, setSelected] = useState<C.PatientListItem>();
   const birthDate = useWatch({ control: form.control, name: prefix + "newGuardian.birthDate" }) as string | null;
   const isLegal = !!useWatch({ control: form.control, name: prefix + "isLegal" });
@@ -324,7 +328,10 @@ export function GuardianFields({
         </Button>
       </div>
       {mode === "new" ? (
-        <PersonFields prefix={prefix + "newGuardian."} legal={isLegal} />
+        <>
+          <CheckField name={prefix + "newGuardian.isPatient"} label="Também é paciente" />
+          <PersonFields prefix={prefix + "newGuardian."} legal={isLegal} />
+        </>
       ) : (
         <>
           <PatientSearch
@@ -337,7 +344,16 @@ export function GuardianFields({
             }}
           />
           <FormField control={form.control} name={prefix + "guardianId"} label="Responsável selecionado">
-            {(_, a11y) => <Input {...a11y} readOnly value={selected?.displayName ?? "Selecione uma pessoa na busca"} />}
+            {(_, a11y) => (
+              <Input
+                {...a11y}
+                readOnly
+                value={
+                  selected?.displayName ??
+                  (guardianId ? (selectedName ?? "Cadastro existente selecionado") : "Selecione uma pessoa na busca")
+                }
+              />
+            )}
           </FormField>
         </>
       )}
@@ -384,6 +400,9 @@ export function RelationshipFields({ prefix = "", dependentIsMinor }: { prefix?:
           </select>
         )}
       </FormField>
+      {relationship === "curator" && (
+        <p className="text-sm text-warning">Curador é responsável legal: só para adulto sob curatela</p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <CheckField
           name={prefix + "isLegal"}

@@ -54,6 +54,7 @@ test("busca e abre; revela, oculta, edita; nenhum termo ou CPF em URLs", async (
   await expect(page.getByText("Contato conferido na recepção", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox").fill("Alex Exemplo");
+  await page.getByRole("option", { name: /Buscar pessoas por/ }).click();
   await page.getByRole("option", { name: /Alex Exemplo/ }).click();
   await expect(page).toHaveURL(new RegExp(`/pacientes/${patientId(7)}$`));
   expect(
@@ -100,4 +101,44 @@ test("provável duplicidade e cadastrar mesmo assim", async ({ page }) => {
   await page.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }).click();
   await expect(page.getByRole("heading", { name: "Detalhes do cadastro", exact: true })).toBeVisible();
   await expect(page).not.toHaveURL(new RegExp(patientId(1)));
+});
+
+test("navegação global não busca pessoas ao digitar Configurações", async ({ page }) => {
+  const searches: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/patients/search")) searches.push(request.url());
+  });
+  await page.goto("/pacientes");
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").fill("Configurações");
+  await expect(page.getByRole("option", { name: "Configurações", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "Configurações", exact: true }).click();
+  await expect(page).toHaveURL(/\/configuracoes$/);
+  expect(searches).toEqual([]);
+});
+test("reutiliza mãe já cadastrada e abre auditoria pelo UUID da criança", async ({ page }) => {
+  await page.goto("/pacientes/novo");
+  await page.getByLabel(/^Nome civil/).fill("Criança Sintética Reutilização");
+  await page.getByLabel(/^Data de nascimento/).fill("2020-01-01");
+  await page.getByLabel(/^Sexo/).first().selectOption("female");
+  await page.getByLabel("Ainda sem CPF").check();
+  await page.getByLabel("Observações administrativas").fill("Nota preservada ao escolher responsável");
+  const mother = page.getByRole("group", { name: "Responsável 1", exact: true });
+  await mother.getByLabel(/^Nome civil/).fill("Ana Família Exemplo");
+  await mother.getByLabel(/^Data de nascimento/).fill("1980-03-12");
+  await mother.getByLabel(/^CPF/).fill(generatedCpf(1));
+  await mother.getByLabel(/^Telefone 1 \*/).fill("82999998888");
+  await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
+  await page.getByRole("button", { name: "Usar este cadastro como responsável" }).click();
+  await expect(page.getByLabel(/^Nome civil/)).toHaveValue("Criança Sintética Reutilização");
+  await expect(page.getByLabel("Observações administrativas")).toHaveValue("Nota preservada ao escolher responsável");
+  await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
+  await expect(page.getByRole("link", { name: "Ana Família Exemplo", exact: true })).toHaveAttribute(
+    "href",
+    `/pacientes/${patientId(1)}`,
+  );
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+  await page.getByRole("link", { name: "Quem abriu este cadastro" }).click();
+  await expect(page.getByLabel("Registro", { exact: true })).toHaveValue(id);
+  await expect(page.getByLabel("Tipo de entidade")).toHaveValue("patient");
 });

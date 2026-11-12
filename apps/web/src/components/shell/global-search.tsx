@@ -2,9 +2,9 @@
 // Termos ficam apenas no estado; navegação de pessoas usa somente o UUID.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { classifyPatientQuery, type PatientSearchResult } from "@sl/contracts";
+import { classifyPatientQuery, PATIENT_QUERY_HINT, type PatientSearchResult } from "@sl/contracts";
 import { createPatientsData } from "@/features/patients/data";
-import { errorLabel } from "@/features/patients/shared";
+import { ageLabel, errorLabel, unitToday } from "@/features/patients/shared";
 import { Search } from "lucide-react";
 import { useSession } from "@/lib/session/session-provider";
 import { quickActions, visibleNavigation } from "@/config/navigation";
@@ -34,24 +34,21 @@ export function GlobalSearch() {
   const kind = classifyPatientQuery(query).kind;
   const canSearch = open && permissions.includes("patients.read") && kind !== "invalid";
   const [requested, setRequested] = useState<{ query: string; api: typeof api }>();
-  const shouldSearch = canSearch && (kind === "name" || (requested?.query === query && requested.api === api));
+  const shouldSearch = canSearch && requested?.query === query && requested.api === api;
   const current = result?.query === query && result.api === api ? result : undefined;
   useEffect(() => {
     if (!shouldSearch) return;
     let live = true;
-    const timer = setTimeout(
-      () => {
-        api.search({ query }).then(
-          (data) => {
-            if (live) setResult({ query, api, data });
-          },
-          (error) => {
-            if (live) setResult({ query, api, error });
-          },
-        );
-      },
-      kind === "name" ? 350 : 0,
-    );
+    const timer = setTimeout(() => {
+      api.search({ query }).then(
+        (data) => {
+          if (live) setResult({ query, api, data });
+        },
+        (error) => {
+          if (live) setResult({ query, api, error });
+        },
+      );
+    }, 0);
     return () => {
       live = false;
       clearTimeout(timer);
@@ -59,6 +56,7 @@ export function GlobalSearch() {
   }, [api, query, shouldSearch, kind, requested]);
   const router = useRouter();
   const trigger = useRef<HTMLButtonElement>(null);
+  const command = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -110,7 +108,7 @@ export function GlobalSearch() {
           if (!value) trigger.current?.focus();
         }}
       >
-        <Command label="Pesquisar páginas, ações ou pessoas" shouldFilter={false}>
+        <Command ref={command} label="Pesquisar páginas, ações ou pessoas" shouldFilter={false}>
           <CommandInput
             autoFocus
             value={query}
@@ -119,7 +117,12 @@ export function GlobalSearch() {
               setRequested(undefined);
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && canSearch && kind !== "name" && !current?.data) {
+              if (
+                event.key === "Enter" &&
+                canSearch &&
+                !current?.data &&
+                !command.current?.querySelector('[aria-selected="true"][data-navigation="true"]')
+              ) {
                 event.preventDefault();
                 event.stopPropagation();
                 setRequested({ query, api });
@@ -129,13 +132,23 @@ export function GlobalSearch() {
             aria-label="Pesquisar páginas, ações ou pessoas"
           />
           <CommandList>
+            {query && permissions.includes("patients.read") && kind === "invalid" && (
+              <p role="status" className="px-3 py-2 text-sm">
+                {PATIENT_QUERY_HINT}
+              </p>
+            )}
             {!canSearch && <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>}
             <CommandGroup heading="Navegação">
               {visibleNavigation(permissions)
                 .flatMap((group) => group.items)
                 .filter((item) => item.label.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")))
                 .map((item) => (
-                  <CommandItem key={item.id} disabled={item.status === "soon"} onSelect={() => navigate(item.href)}>
+                  <CommandItem
+                    data-navigation="true"
+                    key={item.id}
+                    disabled={item.status === "soon"}
+                    onSelect={() => navigate(item.href)}
+                  >
                     <item.icon />
                     {item.label}
                     {item.status === "soon" && <span className="ml-auto text-xs">Em breve</span>}
@@ -150,7 +163,7 @@ export function GlobalSearch() {
                     item.label.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")),
                 )
                 .map((item) => (
-                  <CommandItem key={item.id} onSelect={() => navigate(item.href)}>
+                  <CommandItem data-navigation="true" key={item.id} onSelect={() => navigate(item.href)}>
                     <item.icon />
                     {item.label}
                   </CommandItem>
@@ -158,6 +171,11 @@ export function GlobalSearch() {
             </CommandGroup>
             {canSearch && (
               <CommandGroup heading="Pessoas">
+                {!shouldSearch && (
+                  <CommandItem value="search-people" onSelect={() => setRequested({ query, api })}>
+                    Buscar pessoas por “{query}”
+                  </CommandItem>
+                )}
                 {!current && (
                   <p role="status" className="px-3 py-2 text-sm">
                     {shouldSearch ? "Buscando pessoas…" : "Pressione Enter para buscar pessoas."}
@@ -173,8 +191,8 @@ export function GlobalSearch() {
                     <div className="min-w-0">
                       <p className="break-words">{p.displayName}</p>
                       <p className="text-xs text-muted-foreground">
-                        {p.isMinor ? "Menor" : p.age === null ? "Idade não informada" : `${p.age} anos`} ·{" "}
-                        {p.cpfHint ?? "Sem CPF"}
+                        {ageLabel(p, unitToday(session))}
+                        {p.isMinor && " · Menor"} · {p.cpfHint ?? "Sem CPF"}
                       </p>
                     </div>
                   </CommandItem>

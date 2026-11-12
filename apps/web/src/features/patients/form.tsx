@@ -14,11 +14,13 @@ import { GuardianFields, PersonFields, TextField } from "./fields";
 import { InitialConsents, type InitialConsentFormValues } from "./initial-consents";
 import {
   DuplicateDialog,
+  type DuplicateChoice,
   duplicateCheckInput,
   patientFieldErrors,
   LoadingPatient,
   PatientError,
   PatientPage,
+  PendingIssues,
   selectClass,
   unitToday,
   usePatient,
@@ -26,9 +28,9 @@ import {
 } from "./shared";
 
 type Values = InitialConsentFormValues & { version?: number };
-const guardianDefault = (): C.GuardianInput => ({
-  relationship: "mother",
-  isLegal: true,
+const guardianDefault = (minor: boolean): C.GuardianInput => ({
+  relationship: minor ? "mother" : "other",
+  isLegal: minor,
   isFinancial: true,
   newGuardian: { fullName: "", isPatient: false, phones: [{ number: "", whatsapp: true }] },
 });
@@ -84,13 +86,14 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<{
     values: Values;
-    candidates: C.PatientDuplicateCandidate[];
+    candidates: DuplicateChoice[];
     exact: boolean;
+    guardianIndex?: number;
   }>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (needsGuardian && form.getValues("guardians")?.length === 0) {
-      form.setValue("guardians", [guardianDefault()], { shouldDirty: true });
+      form.setValue("guardians", [guardianDefault(true)], { shouldDirty: true });
       automaticGuardian.current = true;
     } else if (patient && birthDate === patient.birthDate && automaticGuardian.current) {
       // Reverter a data também retira o vínculo exigido automaticamente pelo PATCH.
@@ -102,15 +105,45 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
     if (!minor && form.getValues("cpfPending") && !patient?.cpfPending)
       form.setValue("cpfPending", false, { shouldDirty: true });
   }, [minor, form, patient?.cpfPending]);
-  function showError(e: unknown, values: Values) {
+  async function showError(e: unknown, values: Values) {
     setError(e);
     for (const issue of patientFieldErrors(e))
       form.setError(issue.path as FieldPath<Values>, {
         message: issue.message,
         type: e instanceof ProblemError && e.problem.existingId ? `existing:${e.problem.existingId}` : "server",
       });
-    if (e instanceof ProblemError && e.code === "patient.possible_duplicate")
+    if (e instanceof ProblemError && e.problem.existingId) {
+      const path = e.problem.errors?.find((i) => /^guardians\.\d+\.newGuardian\./.test(i.path))?.path;
+      const index = path ? Number(path.split(".")[1]) : undefined;
+      if (index !== undefined) {
+        const g = values.guardians?.[index]?.newGuardian;
+        if (g)
+          setPending({
+            values,
+            exact: true,
+            guardianIndex: index,
+            candidates: [{ id: e.problem.existingId, displayName: "Cadastro existente" }],
+          });
+      }
+    }
+    if (e instanceof ProblemError && e.code === "patient.possible_duplicate") {
+      // A recusa pode ter surgido depois da conferência inicial. Relaciona cada candidato
+      // à pessoa nova antes de permitir substituir um responsável.
+      for (const [index, g] of (values.guardians ?? []).entries()) {
+        if (!g.newGuardian) continue;
+        try {
+          const result = await api.duplicateCheck(duplicateCheckInput(g.newGuardian));
+          const candidates = result.possible.filter((c) => e.problem.duplicates?.some((d) => d.id === c.id));
+          if (candidates.length) {
+            setPending({ values, exact: false, candidates, guardianIndex: index });
+            return;
+          }
+        } catch {
+          /* Mantém a recusa original se a nova conferência falhar. */
+        }
+      }
       setPending({ values, exact: false, candidates: e.problem.duplicates ?? [] });
+    }
   }
   async function save(values: Values, acknowledged: string[] = []) {
     setBusy(true);
@@ -149,12 +182,13 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
       form.reset();
       router.push(`/pacientes/${saved.id}`);
     } catch (e) {
-      showError(e, { ...values, acknowledgedDuplicateIds: acknowledged });
+      await showError(e, { ...values, acknowledgedDuplicateIds: acknowledged });
     } finally {
       setBusy(false);
     }
   }
   async function check(values: Values) {
+    setBusy(true);
     setError(undefined);
     try {
       if (role === "guardian" && !values.birthDate) {
@@ -172,7 +206,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
           g.newGuardian ? [{ input: g.newGuardian, prefix: `guardians.${i}.newGuardian.` }] : [],
         ),
       ];
-      const candidates = new Map<string, C.PatientDuplicateCandidate>();
+
       for (const { input, prefix } of checks) {
         const result = await api.duplicateCheck(duplicateCheckInput(input));
         if (result.exact) {
@@ -182,20 +216,36 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             message: "Este identificador já está cadastrado na rede.",
             type: `existing:${result.exact.id}`,
           });
-          setPending({ values, exact: true, candidates: [result.exact] });
+          setPending({
+            values,
+            exact: true,
+            candidates: [result.exact],
+            guardianIndex: prefix ? Number(prefix.split(".")[1]) : undefined,
+          });
           return;
         }
-        result.possible.forEach((c) => candidates.set(c.id, c));
+        const possible = result.possible.filter((c) => !values.acknowledgedDuplicateIds?.includes(c.id));
+        if (possible.length) {
+          setPending({
+            values,
+            candidates: possible,
+            exact: false,
+            guardianIndex: prefix ? Number(prefix.split(".")[1]) : undefined,
+          });
+          return;
+        }
       }
-      if (candidates.size) setPending({ values, candidates: [...candidates.values()], exact: false });
-      else await save(values);
+      await save(values);
     } catch (e) {
-      showError(e, values);
+      await showError(e, values);
+    } finally {
+      setBusy(false);
     }
   }
   return (
     <FormProvider {...form}>
       <form method="post" noValidate autoComplete="off" className="space-y-6" onSubmit={form.handleSubmit(check)}>
+        {patient && <PendingIssues issues={patient.pendingIssues} />}
         <p className="text-sm text-muted-foreground">Campos com * são obrigatórios. Use apenas dados cadastrais.</p>
         <section className="surface space-y-5 p-4 sm:p-6">
           <h2 className="text-lg font-semibold">Dados pessoais</h2>
@@ -253,6 +303,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
                 <legend className="px-2 font-medium">Responsável {i + 1}</legend>
                 <GuardianFields
                   prefix={`guardians.${i}.`}
+                  selectedName={guardianNames[form.getValues(`guardians.${i}.guardianId`) ?? ""]}
                   dependentIsMinor={minor}
                   excludeId={patient?.id}
                   onSelect={(p) => setGuardianNames((names) => ({ ...names, [p.id]: p.displayName }))}
@@ -284,11 +335,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
           </section>
         )}
         {guardians.length + (patient?.guardians.length ?? 0) < 4 && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => append({ ...guardianDefault(), relationship: minor ? "mother" : "curator" })}
-          >
+          <Button type="button" variant="outline" onClick={() => append(guardianDefault(minor))}>
             Adicionar responsável
           </Button>
         )}
@@ -340,11 +387,29 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
           onClose={() => {
             if (!busy) setPending(undefined);
           }}
+          onUse={
+            pending.guardianIndex === undefined
+              ? undefined
+              : (candidate) => {
+                  const index = pending.guardianIndex!;
+                  form.setValue(`guardians.${index}.newGuardian`, undefined, { shouldDirty: true });
+                  form.setValue(`guardians.${index}.guardianId`, candidate.id, { shouldDirty: true });
+                  form.clearErrors(`guardians.${index}`);
+                  setGuardianNames((names) => ({ ...names, [candidate.id]: candidate.displayName }));
+                  setError(undefined);
+                  setPending(undefined);
+                }
+          }
           onConfirm={() =>
-            void save(
-              pending.values,
-              pending.candidates.map((c) => c.id),
-            )
+            void check({
+              ...pending.values,
+              acknowledgedDuplicateIds: [
+                ...new Set([
+                  ...(pending.values.acknowledgedDuplicateIds ?? []),
+                  ...pending.candidates.map((c) => c.id),
+                ]),
+              ],
+            })
           }
         />
       )}

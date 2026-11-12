@@ -93,12 +93,19 @@ export function TermSelect({
           <option key={t.id} value={t.id}>
             Versão {t.version}
             {t.publishedAt ? ` · ${consentDateTime(t.publishedAt)}` : ""}
+            {t.controllersOutdated ? " · Há CNPJ ativo ausente; confira os controladores" : ""}
           </option>
         ))}
       </select>
       {!terms.length && (
         <p className="text-sm text-muted-foreground">
           Nenhum termo publicado para esta finalidade. Solicite a publicação à administração.
+        </p>
+      )}
+      {term?.controllersOutdated && (
+        <p className="text-sm text-warning">
+          Esta versão não nomeia todos os CNPJs ativos. Confira se o CNPJ desta unidade está no texto; se estiver
+          ausente, publique uma nova versão em Configurações.
         </p>
       )}
       <Button type="button" variant="outline" disabled={!term} onClick={() => setReading(true)}>
@@ -117,4 +124,6 @@ export function TermSelect({
   );
 }
 export const publishedTerms = (terms: C.ConsentTerm[], purpose: C.ConsentPurpose) =>
-  terms.filter((t) => t.purpose === purpose && t.status === "published").sort((a, b) => b.version - a.version);
+  terms
+    .filter((t) => t.purpose === purpose && t.status === "published")
+    .sort((a, b) => Number(a.controllersOutdated) - Number(b.controllersOutdated) || b.version - a.version);

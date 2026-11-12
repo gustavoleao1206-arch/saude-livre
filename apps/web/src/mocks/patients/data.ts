@@ -14,7 +14,13 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = schema.safeParse(input);
   if (!result.success)
     fail("validation_failed", {
-      errors: result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      errors: result.error.issues.map((i) => ({
+        path: i.path.join("."),
+        message:
+          Object.is(schema, C.PatientUpdateRequestSchema) && !i.path.length && i.message === "Informe ao menos um campo"
+            ? "Nenhuma alteração para salvar"
+            : i.message,
+      })),
     });
   return result.data;
 }
@@ -340,6 +346,19 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       (partial ? c.termId !== previous?.term?.id : !term || term.status !== "published" || term.purpose !== c.purpose)
     )
       fieldFail("consent.term_invalid", `${base}termId`);
+    if (!total && !partial && c.givenBy === "self" && !p.birthDate)
+      fieldFail(
+        "validation_failed",
+        `${base}givenBy`,
+        "Informe a data de nascimento no cadastro antes de registrar a autorização do próprio titular",
+      );
+    const cnpj = db.entityCnpjs[unit.legalEntityId];
+    if (!total && !partial && (!cnpj || !term?.controllers.some((controller) => controller.cnpj === cnpj)))
+      fieldFail(
+        "consent.term_invalid",
+        `${base}termId`,
+        "Esta versão do termo não nomeia o CNPJ desta unidade. Publique uma nova versão em Configurações",
+      );
     const legal = activeLinks(p.id).some((l) => l.guardianId === c.givenByGuardianId && effective(l));
     const knownGuardian = db.links.some((l) => l.patientId === p.id && l.guardianId === c.givenByGuardianId);
     if (
@@ -457,6 +476,14 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         version(p, v.version);
         active(p);
         const { guardians, acknowledgedDuplicateIds, ...changes } = v;
+        if (!Object.keys(changes).some((key) => key !== "version") && !guardians?.length)
+          fieldFail("validation_failed", "", "Nenhuma alteração para salvar");
+        if (v.birthDate === null && hasLegal(p))
+          fieldFail(
+            "validation_failed",
+            "birthDate",
+            "Não é possível apagar a data de nascimento de quem tem responsável legal ativo",
+          );
         const merged = {
           ...p,
           ...changes,
@@ -635,8 +662,26 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       const v = parse(C.PatientReactivateRequestSchema, input),
         p = person(id);
       version(p, v.version);
-      if (p.status === "active") return view(p);
-      if (p.inactivation?.reason === "deceased" && !network) fail("access.forbidden");
+      if (p.status === "active") fieldFail("validation_failed", "", "O cadastro já está ativo");
+      if (["deceased", "duplicate"].includes(p.inactivation?.reason ?? "") && !network) fail("access.forbidden");
+      if (p.inactivation?.reason === "duplicate") {
+        for (const purpose of C.CONSENT_PURPOSES) {
+          const previous = latest(p.id, purpose);
+          if (!previous?.channels.length) continue;
+          db.events.push({
+            patientId: p.id,
+            event: {
+              ...structuredClone(previous),
+              id: crypto.randomUUID(),
+              channels: [],
+              term: null,
+              recordedAt: new Date().toISOString(),
+              recordedBy: actor,
+              unitName: unit.name,
+            },
+          });
+        }
+      }
       p.status = "active";
       p.inactivation = null;
       touch(p);

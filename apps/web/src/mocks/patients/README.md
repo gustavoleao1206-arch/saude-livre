@@ -1,4 +1,4 @@
-# Mock de pacientes — T-0005 / T-0006
+# Mock de pacientes — T-0005 / T-0006 / T-0007
 
 Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão aleatória de 200 a 400 ms por operação.
 
@@ -8,7 +8,7 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 
 - Permissão específica em cada operação — `access.forbidden`.
 - Corpo validado pelo esquema do contrato antes das regras de negócio; caminhos Zod com pontos, inclusive pessoas aninhadas — `validation_failed`.
-- Nome com três letras ou identificador completo, conforme `classifyPatientQuery`; documento estrangeiro em campo próprio — `validation_failed` em `query`.
+- Nome com ao menos uma palavra de três letras (palavras de uma letra são ignoradas) ou identificador completo, conforme `classifyPatientQuery`; documento estrangeiro em campo próprio — `validation_failed` em `query`.
 - Busca normalizada por todas as palavras do nome civil/social, CPF e telefone juntos quando ambíguos, CNS e documento tipo/país/número — sem erro no resultado vazio.
 - Busca filtra nascimento e inativos, ordena prefixo/nome exibido e retorna até 50 com `truncated` — sem paginação.
 - Até 300 buscas por hora e 30 buscas de identificador sem resultado por dia; prazo de liberação — `patient.usage_limit_reached` com `retryAfterSeconds`.
@@ -43,8 +43,8 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 - Destino de duplicado deve ser outra pessoa ativa e sem relação de responsável/dependente, inclusive indireta — `patient.invalid_duplicate_target`.
 - Unificação transfere identificadores ausentes e vínculos ativos; vínculos coincidentes são consolidados, podendo ultrapassar quatro responsáveis no destino — sucesso atômico.
 - Unificação registra a interseção dos canais quando ambos têm consentimento e o estado do correto muda — `origin: duplicate_merge`.
-- Reativar cadastro já ativo devolve o estado atual sem alterar versão/data, após conferir a versão enviada — sucesso idempotente ou `resource.version_conflict`.
-- Reativar óbito exige vínculo de rede (`admin`) — `access.forbidden` para os demais.
+- Reativar cadastro já ativo é recusado com `validation_failed` (caminho vazio, “O cadastro já está ativo”), sem alterar versão/data; versão divergente continua `resource.version_conflict`.
+- Reativar óbito ou duplicado exige vínculo de rede (`admin`) — `access.forbidden` para os demais. Reativar duplicado acrescenta revogações dos canais remanescentes ao histórico, sem alterar os consentimentos do cadastro correto.
 - Revogação total (`channels: []`) é aceita para inativo e menor sem legal efetivo, sem termo. Se solicitada por responsável, exige vínculo atual ou histórico com a pessoa — `consent.guardian_required` para responsável alheio.
 - Revogação parcial mantém canais contidos no último registro da finalidade, o mesmo `givenBy` e `givenByGuardianId` e exatamente o mesmo `termId` — outro termo devolve `consent.term_invalid`. Não restabelece a eficácia perdida dos canais restantes.
 - Qualquer canal novo ou troca de autor é autorização, mesmo com menos canais: exige pessoa ativa (`patient.inactive`), termo publicado da finalidade (`consent.term_invalid`) e, para menor, responsável legal efetivo; adulto pode autorizar por si ou por curador legal efetivo (`consent.guardian_required`).
@@ -56,3 +56,14 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 - Erros em consentimentos iniciais apontam `initialConsents.N.termId` ou `initialConsents.N.givenByGuardianIndex`; cadastro e consentimentos continuam atômicos.
 
 Os termos e seus controladores são fictícios, sem valor jurídico. Telas de consentimento e de termos foram acrescentadas na T-0006. A implementação real, persistência, auditoria e segurança pertencem à integração do Claude.
+
+## Revisão T-0007
+
+- `PATCH` apenas com versão e/ou confirmações de duplicidade é recusado: `validation_failed`, caminho vazio, “Nenhuma alteração para salvar”.
+- Não é possível apagar nascimento de quem tem responsável legal ativo: `validation_failed` em `birthDate`.
+- Autorização do próprio titular exige nascimento: `validation_failed` em `givenBy` (ou `initialConsents.N.givenBy`). Revogações totais e parciais continuam permitidas.
+- Nova autorização exige que `controllers` do termo inclua o CNPJ da unidade ativa: `consent.term_invalid` em `termId`. `entityCnpjs` guarda a relação fictícia entre entidade e CNPJ por tenant; alterações administrativas a sincronizam junto dos controladores. A validação não impede revogar.
+- O mock administrativo apresenta “Paciente” nas listas gerais. Nome exibido só na consulta por `entityId` com `patients.read`.
+- A busca global só consulta pessoas com Enter ou a ação explícita. Esse comportamento é da tela; o mock mantém os contadores por chamada.
+
+Limitação do contrato atual para a tela: a sessão não fornece CNPJ da unidade nem a origem de `patients.write`. A preferência por termos sem `controllersOutdated` é conservadora e não identifica qual CNPJ está ausente. A regra precisa na API/mock está coberta; os dados adicionais necessários à UX estão no relatório T-0007.
