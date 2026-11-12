@@ -101,6 +101,8 @@ type Outcome<T> = { readonly ok: T } | { readonly limited: number };
 
 const END_REASON_MERGE = 'Unificação de cadastro duplicado';
 const VIEW_AUDIT_INTERVAL_MS = 15 * 60_000;
+/** Teto diário de buscas = limite por hora × 8 horas de atendimento (S4). */
+const SEARCH_DAY_HOURS = 8;
 
 /** Ordem do "tipo de busca" na auditoria (nunca o termo). */
 const SEARCH_KIND: Record<string, PatientSearchKind> = {
@@ -213,24 +215,13 @@ export class PatientsService {
     const queryClass = input.foreignDocument ? null : classifyPatientQuery(input.query ?? '');
     if (queryClass?.kind === 'invalid') throw validation([fieldError('query', 'Termo de busca inválido')]);
     const kind: PatientSearchKind = queryClass ? SEARCH_KIND[queryClass.kind]! : 'foreign_document';
-    const byIdentifier = kind === 'cpf' || kind === 'cns' || kind === 'foreign_document';
+    // Telefone também conta como consulta por identificador (S4): testar números sem resultado
+    // tem o mesmo limite diário do CPF.
+    const byIdentifier = kind !== 'name';
 
     const outcome = await this.db.run(async (tx): Promise<Outcome<PatientSearchResult>> => {
-      const limits = await this.limits(tx, tenantId);
-      const searches = await this.usage.consume(tx, ref, 'patient_search', [
-        { windowHours: 1, max: limits.patientSearchesPerHour },
-      ]);
-      if (!searches.allowed) return this.limitReached(tx, auth, client, 'patient_search', searches);
-      if (byIdentifier) {
-        const misses = await this.usage.consume(
-          tx,
-          ref,
-          'identifier_miss',
-          [{ windowHours: 24, max: limits.patientIdentifierMissesPerDay }],
-          { count: false },
-        );
-        if (!misses.allowed) return this.limitReached(tx, auth, client, 'identifier_miss', misses);
-      }
+      const refused = await this.consumeLookup(tx, auth, client, byIdentifier);
+      if (refused) return refused;
 
       const filters: Sql[] = [];
       if (!input.includeInactive) filters.push(sql`p.status = 'active'`);
@@ -362,6 +353,29 @@ export class PatientsService {
     return unwrap(outcome);
   }
 
+  /**
+   * Leituras do cadastro fora do `GET /patients/:id` (consentimentos) também contam no limite de
+   * cadastros diferentes abertos por dia (S10). Não grava "últimos abertos" nem `patient.viewed`.
+   */
+  async countView(auth: RequestAuth, client: ClientInfo, id: string): Promise<void> {
+    const tenantId = auth.session.tenantId;
+    const outcome = await this.db.run(async (tx): Promise<Outcome<true>> => {
+      const exists = await tx.patient.findUnique({ where: { id }, select: { id: true } });
+      if (!exists) throw new ProblemException('resource.not_found');
+      const limits = await this.limits(tx, tenantId);
+      const views = await this.usage.consumeDistinct(
+        tx,
+        { tenantId, userId: auth.user.id },
+        'patient_view',
+        id,
+        limits.patientViewsPerDay,
+      );
+      if (!views.allowed) return this.limitReached(tx, auth, client, 'patient_view', views);
+      return { ok: true };
+    });
+    unwrap(outcome);
+  }
+
   /** Releitura sem efeitos (repetição idempotente e respostas das escritas). */
   async load(auth: RequestAuth, id: string): Promise<Patient> {
     const today = this.store.today(auth);
@@ -377,15 +391,22 @@ export class PatientsService {
     });
   }
 
-  /** Mesmo identificador (bloqueio) e provável duplicidade (confirmação), antes de salvar. */
-  async duplicateCheck(auth: RequestAuth, parsed: DuplicateCheckInput): Promise<PatientDuplicateCheckResult> {
-    return this.db.run(async (tx) => {
-      const exact = await this.store.exactCandidate(
-        tx,
-        auth.session.tenantId,
-        { cpf: parsed.cpf ?? null, cns: parsed.cns ?? null, foreignDocument: parsed.foreignDocument ?? null },
-        parsed.excludeId,
-      );
+  /**
+   * Mesmo identificador (bloqueio) e provável duplicidade (confirmação), antes de salvar. Conta
+   * como busca (limite por hora e por dia) e, com identificador sem resultado, no limite diário de
+   * identificadores; auditada como `patient.searched` (`duplicate_check`), nunca com o termo (S1).
+   */
+  async duplicateCheck(
+    auth: RequestAuth,
+    client: ClientInfo,
+    parsed: DuplicateCheckInput,
+  ): Promise<PatientDuplicateCheckResult> {
+    const ids = { cpf: parsed.cpf ?? null, cns: parsed.cns ?? null, foreignDocument: parsed.foreignDocument ?? null };
+    const byIdentifier = Boolean(ids.cpf || ids.cns || ids.foreignDocument);
+    const outcome = await this.db.run(async (tx): Promise<Outcome<PatientDuplicateCheckResult>> => {
+      const refused = await this.consumeLookup(tx, auth, client, byIdentifier);
+      if (refused) return refused;
+      const exact = await this.store.exactCandidate(tx, auth.session.tenantId, ids, parsed.excludeId);
       const probe = {
         ...nameColumns({ fullName: parsed.fullName, socialName: null, motherName: parsed.motherName ?? null }),
         birthDate: parsed.birthDate ?? null,
@@ -393,8 +414,28 @@ export class PatientsService {
       const possible = (
         await this.store.possibleDuplicates(tx, probe, parsed.excludeId ? [parsed.excludeId] : [])
       ).filter((c) => c.id !== exact?.id);
-      return { exact, possible };
+      if (byIdentifier && !exact) {
+        await this.usage.record(tx, { tenantId: auth.session.tenantId, userId: auth.user.id }, 'identifier_miss');
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.searched',
+          entityType: 'patient',
+          entityLabel: null,
+          changes: {
+            kind: 'duplicate_check',
+            results: possible.length + (exact ? 1 : 0),
+            truncated: false,
+            includeInactive: true,
+            dateFilter: parsed.birthDate !== undefined && parsed.birthDate !== null,
+          },
+        },
+        tx,
+      );
+      return { ok: { exact, possible } };
     });
+    return unwrap(outcome);
   }
 
   /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */
@@ -479,9 +520,7 @@ export class PatientsService {
 
     try {
       return await this.db.run(async (tx) => {
-        // 3. Identificador já cadastrado na rede.
-        await this.store.assertIdentifiersFree(tx, tenantId, probes);
-        // 4. Responsáveis (travados em ordem fixa).
+        // 3. Responsáveis (travados em ordem fixa).
         const existing = plans.filter((p) => !p.newGuardian).map((p) => p.guardianId);
         await this.store.lock(tx, existing);
         const minor = ageFacts(input.birthDate ?? null, today).isMinor;
@@ -489,6 +528,9 @@ export class PatientsService {
           throw new ProblemException('patient.guardian_required');
         }
         await this.checkLinks(tx, { id: mainId, birthDate: input.birthDate ?? null }, plans, [], today);
+        // 4. Identificador já cadastrado na rede, só depois das regras baratas: um cadastro que
+        // falharia por outro motivo não serve de consulta de CPF (S1).
+        await this.store.assertIdentifiersFree(tx, tenantId, probes);
         // 5. Provável duplicidade das pessoas novas do corpo.
         const acknowledged = await this.assertNoUnacknowledgedDuplicates(
           tx,
@@ -571,6 +613,17 @@ export class PatientsService {
         ];
         if (errors.length > 0) throw validation(errors);
 
+        if (changed.has('birthDate') && merged.birthDate === null) {
+          const legalLinks = await tx.patientGuardian.count({ where: { patientId: id, endedAt: null, isLegal: true } });
+          if (legalLinks > 0) {
+            throw validation([
+              fieldError(
+                'birthDate',
+                'Quem tem responsável legal precisa da data de nascimento (regra de menor de idade)',
+              ),
+            ]);
+          }
+        }
         const idsChanged = {
           cpf: changed.has('cpf') ? patch.cpf : undefined,
           cns: changed.has('cns') ? patch.cns : undefined,
@@ -618,6 +671,11 @@ export class PatientsService {
           [id, ...links.map((l) => l.guardianId)],
         );
 
+        // Nada a gravar: recusa sem devolver o cadastro (uma "alteração" vazia não pode servir de
+        // leitura fora do limite de cadastros abertos e de "quem abriu", S2).
+        if (changed.size === 0 && plans.length === 0) {
+          throw validation([fieldError('', 'Nenhuma alteração para salvar')]);
+        }
         if (changed.size > 0) {
           const columns = personColumns(Object.fromEntries([...changed].map((f) => [f, patch[f]])));
           await tx.patient.update({
@@ -668,17 +726,23 @@ export class PatientsService {
     input: PatientInactivateRequest,
   ): Promise<Patient> {
     const today = this.store.today(auth);
+    if (input.deceasedOn && input.deceasedOn > today) {
+      throw validation([fieldError('deceasedOn', 'A data do óbito não pode ser futura')]);
+    }
     return this.db.run(async (tx) => {
-      const related = await tx.patientGuardian.findMany({
-        where: { OR: [{ patientId: id }, { guardianId: id }], endedAt: null },
-        select: { patientId: true, guardianId: true },
-      });
       const targetId = input.reason === 'duplicate' ? (input.duplicateOfId ?? null) : null;
-      await this.store.lock(tx, [
-        id,
-        ...(targetId ? [targetId] : []),
-        ...related.flatMap((l) => [l.patientId, l.guardianId]),
-      ]);
+      const people = [id, ...(targetId ? [targetId] : [])];
+      const relatedOf = async () =>
+        (
+          await tx.patientGuardian.findMany({
+            where: { OR: [{ patientId: { in: people } }, { guardianId: { in: people } }], endedAt: null },
+            select: { patientId: true, guardianId: true },
+          })
+        ).flatMap((l) => [l.patientId, l.guardianId]);
+      const locked = await this.store.lock(tx, [...people, ...(await relatedOf())]);
+      // Vínculo criado entre a leitura e a trava (S10): trava também quem entrou nesse intervalo.
+      const late = (await relatedOf()).filter((pid) => !locked.has(pid));
+      if (late.length > 0) await this.store.lock(tx, late);
       const row = await this.store.requireRow(tx, id);
       assertVersion(row, input.version);
       if (row.status !== 'active') throw new ProblemException('patient.inactive');
@@ -803,50 +867,68 @@ export class PatientsService {
     }
 
     const end = { endedAt: now, endedBy: auth.user.id, endReason: END_REASON_MERGE };
+    const cycle = () =>
+      new ProblemException('patient.invalid_duplicate_target', {
+        errors: [
+          {
+            path: 'duplicateOfId',
+            message: 'Os dois cadastros têm vínculos cruzados (um é responsável de alguém que responde pelo outro)',
+          },
+        ],
+      });
+    /**
+     * Leva um vínculo do duplicado para o correto (S5): se o par já existe no correto, soma os
+     * papéis (o legal não se perde); senão, cria. Recusa o que criaria ciclo.
+     */
+    const carry = async (link: LinkRow, patientId: string, guardianId: string): Promise<boolean> => {
+      const reverse = await tx.patientGuardian.count({
+        where: { patientId: guardianId, guardianId: patientId, endedAt: null },
+      });
+      if (reverse > 0) throw cycle();
+      const existing = await tx.patientGuardian.findFirst({
+        where: { patientId, guardianId, endedAt: null },
+        select: { id: true, relationship: true, isLegal: true, isFinancial: true },
+      });
+      if (existing) {
+        const isLegal = existing.isLegal || link.isLegal;
+        const relationship = link.isLegal && !existing.isLegal ? link.relationship : existing.relationship;
+        if (isLegal !== existing.isLegal || existing.isFinancial !== (existing.isFinancial || link.isFinancial)) {
+          await tx.patientGuardian.update({
+            where: { id: existing.id },
+            data: { isLegal, isFinancial: existing.isFinancial || link.isFinancial, relationship },
+          });
+        }
+        return false;
+      }
+      await tx.patientGuardian.create({
+        data: {
+          tenantId,
+          patientId,
+          guardianId,
+          relationship: link.relationship,
+          isLegal: link.isLegal,
+          isFinancial: link.isFinancial,
+          createdAt: now,
+          createdBy: auth.user.id,
+        },
+      });
+      return true;
+    };
     let movedGuardians = 0;
     for (const link of await this.store.activeGuardianLinks(tx, row.id)) {
       await tx.patientGuardian.update({ where: { id: link.id }, data: end });
-      const already = await tx.patientGuardian.count({
-        where: { patientId: targetId, guardianId: link.guardianId, endedAt: null },
-      });
-      if (already === 0 && link.guardianId !== targetId) {
-        await tx.patientGuardian.create({
-          data: {
-            tenantId,
-            patientId: targetId,
-            guardianId: link.guardianId,
-            relationship: link.relationship,
-            isLegal: link.isLegal,
-            isFinancial: link.isFinancial,
-            createdAt: now,
-            createdBy: auth.user.id,
-          },
-        });
-        movedGuardians += 1;
-      }
+      if (link.guardianId !== targetId && (await carry(link, targetId, link.guardianId))) movedGuardians += 1;
     }
     let movedDependents = 0;
+    const dependents: string[] = [];
     for (const link of await this.store.activeDependentLinks(tx, row.id)) {
       await tx.patientGuardian.update({ where: { id: link.id }, data: end });
-      const already = await tx.patientGuardian.count({
-        where: { patientId: link.patientId, guardianId: targetId, endedAt: null },
-      });
-      if (already === 0 && link.patientId !== targetId) {
-        await tx.patientGuardian.create({
-          data: {
-            tenantId,
-            patientId: link.patientId,
-            guardianId: targetId,
-            relationship: link.relationship,
-            isLegal: link.isLegal,
-            isFinancial: link.isFinancial,
-            createdAt: now,
-            createdBy: auth.user.id,
-          },
-        });
-        movedDependents += 1;
-      }
+      if (link.patientId === targetId) continue;
+      dependents.push(link.patientId);
+      if (await carry(link, link.patientId, targetId)) movedDependents += 1;
     }
+    // Consentimentos que o duplicado deu como responsável passam a valer pelo correto (mesma pessoa).
+    const reassigned = await this.consents.reassignGiver(tx, auth, client, dependents, row.id, targetId);
     const movedConsents = await this.consents.mergeIntoTarget(tx, auth, client, row.id, targetId);
     await this.audit.record(
       {
@@ -861,7 +943,7 @@ export class PatientsService {
             identifiers: movedIdentifiers,
             guardians: movedGuardians,
             dependents: movedDependents,
-            consents: movedConsents,
+            consents: movedConsents + reassigned,
           },
         },
       },
@@ -881,12 +963,17 @@ export class PatientsService {
       await this.store.lock(tx, [id]);
       const row = await this.store.requireRow(tx, id);
       assertVersion(row, input.version);
-      if (row.status === 'active') return this.store.view(tx, id, today);
-      // Óbito só se reverte com `patients.write` em vínculo de rede (2.4.7).
-      if (row.inactivationReason === 'deceased' && !networkPermissions(auth.grants).includes('patients.write')) {
+      // Já ativo: recusa sem devolver o cadastro (S2).
+      if (row.status === 'active') throw validation([fieldError('', 'O cadastro já está ativo')]);
+      // Óbito e duplicado só se revertem com `patients.write` em vínculo de rede (2.4.7, S6).
+      const networkOnly = row.inactivationReason === 'deceased' || row.inactivationReason === 'duplicate';
+      if (networkOnly && !networkPermissions(auth.grants).includes('patients.write')) {
         throw new ProblemException('access.forbidden');
       }
       const now = this.clock.now();
+      // O duplicado reativado não volta a ser contatável: os consentimentos vigentes estão no
+      // cadastro correto (uma revogação feita lá nunca se perde, S6).
+      if (row.inactivationReason === 'duplicate') await this.consents.revokeAll(tx, auth, client, id);
       await tx.patient.update({
         where: { id },
         data: {
@@ -1011,6 +1098,11 @@ export class PatientsService {
           errors: [fieldError('relationship', legalRelationshipMessage(next.relationship, minor))],
         });
       }
+      if (next.isLegal && !link.isLegal && !link.guardian.birthDate) {
+        throw new ProblemException('patient.guardian_invalid', {
+          errors: [fieldError('isLegal', 'Informe antes a data de nascimento deste responsável legal')],
+        });
+      }
       const links = await this.store.activeGuardianLinks(tx, id);
       const stillEffective = next.isLegal && isLegalRelationshipValidFor(next.relationship, minor);
       // Só recusa quem TIRA o último legal efetivo: depois do óbito do responsável (exceção aceita),
@@ -1111,6 +1203,38 @@ export class PatientsService {
         identifierRevealsPerDay: true,
       },
     });
+  }
+
+  /**
+   * Cota de consulta (busca e conferência de duplicidade): buscas por hora e por dia (teto diário =
+   * 8 horas no limite, S4) e, nas consultas por identificador, o limite diário sem resultado. `null`
+   * = pode seguir; senão, a recusa já auditada.
+   */
+  private async consumeLookup(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    byIdentifier: boolean,
+  ): Promise<{ limited: number } | null> {
+    const tenantId = auth.session.tenantId;
+    const ref = { tenantId, userId: auth.user.id };
+    const limits = await this.limits(tx, tenantId);
+    const searches = await this.usage.consume(tx, ref, 'patient_search', [
+      { windowHours: 1, max: limits.patientSearchesPerHour },
+      { windowHours: 24, max: limits.patientSearchesPerHour * SEARCH_DAY_HOURS },
+    ]);
+    if (!searches.allowed) return this.limitReached(tx, auth, client, 'patient_search', searches);
+    if (byIdentifier) {
+      const misses = await this.usage.consume(
+        tx,
+        ref,
+        'identifier_miss',
+        [{ windowHours: 24, max: limits.patientIdentifierMissesPerDay }],
+        { count: false },
+      );
+      if (!misses.allowed) return this.limitReached(tx, auth, client, 'identifier_miss', misses);
+    }
+    return null;
   }
 
   /**

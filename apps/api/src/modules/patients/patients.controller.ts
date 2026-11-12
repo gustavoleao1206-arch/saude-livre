@@ -118,15 +118,17 @@ export class PatientsController {
     summary: 'Confere identificador repetido e provável duplicidade antes de salvar',
     description:
       '`exact`: mesmo CPF, CNS ou documento estrangeiro (cadastro bloqueado). `possible`: mesmo nome e nascimento, ' +
-      'ou mesma data, mesma mãe e nome parecido (exige confirmação em `acknowledgedDuplicateIds`).',
+      'ou mesma data, mesma mãe e nome parecido (exige confirmação em `acknowledgedDuplicateIds`). Conta nos ' +
+      'limites de busca (e, com identificador sem resultado, no limite diário de identificadores) e é auditada.',
   })
   @ResponseSchema(PatientDuplicateCheckResultSchema, { description: 'Candidatos' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS)
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'patient.usage_limit_reached')
   duplicateCheck(
     @Body({ schema: PatientDuplicateCheckRequestSchema }) body: DuplicateCheckInput,
     @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
   ): Promise<PatientDuplicateCheckResult> {
-    return this.patients.duplicateCheck(auth, body);
+    return this.patients.duplicateCheck(auth, meta.client, body);
   }
 
   @Post()
@@ -369,11 +371,13 @@ export class PatientsController {
     summary: 'Estado atual por finalidade e canal ("pode contatar?") e histórico',
   })
   @ResponseSchema(PatientConsentsSchema, { description: 'Consentimentos' })
-  @ApiProblems(...READ_PROBLEMS, 'validation_failed', 'resource.not_found')
-  listConsents(
+  @ApiProblems(...READ_PROBLEMS, 'validation_failed', 'resource.not_found', 'patient.usage_limit_reached')
+  async listConsents(
     @Param('id', { schema: UuidSchema }) id: string,
     @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
   ): Promise<PatientConsents> {
+    await this.patients.countView(auth, meta.client, id);
     return this.consents.list(auth, id);
   }
 

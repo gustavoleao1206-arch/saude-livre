@@ -180,12 +180,20 @@ export class ConsentsService {
   ): Promise<ConsentEvent> {
     const today = this.store.today(auth);
     return this.db.run(async (tx) => {
-      await this.store.lock(tx, [patientId]);
+      const first = await this.store.requireRow(tx, patientId);
+      await this.store.lock(tx, [patientId, ...(first.duplicateOfId ? [first.duplicateOfId] : [])]);
       const row = await this.store.requireRow(tx, patientId);
+      const before = (await this.latestByPurpose(tx, patientId)).get(input.purpose);
       const id = await this.insert(tx, auth, client, patientId, row.status === 'active', today, {
         ...input,
         givenByGuardianId: input.givenByGuardianId ?? null,
       });
+      // Revogação num cadastro marcado como duplicado vale também no cadastro correto (S6): os
+      // canais retirados aqui saem de lá também, com a autoria e o termo de lá.
+      if (row.inactivationReason === 'duplicate' && row.duplicateOfId && before) {
+        const removed = before.channels.filter((c) => !input.channels.includes(c));
+        if (removed.length > 0) await this.withdraw(tx, auth, client, row.duplicateOfId, input.purpose, removed);
+      }
       return this.event(tx, id);
     });
   }
@@ -271,10 +279,25 @@ export class ConsentsService {
     if (termId) {
       const found = await tx.consentTerm.findUnique({
         where: { id: termId },
-        select: { id: true, version: true, purpose: true, status: true },
+        select: { id: true, version: true, purpose: true, status: true, controllers: true },
       });
       if (!found || found.status !== 'published' || found.purpose !== input.purpose) {
         throw termError('Escolha uma versão publicada do termo desta finalidade');
+      }
+      // Autorização nova só num termo que nomeia o CNPJ da unidade que coleta (decisão 9, S7).
+      if (kind === 'authorization') {
+        const unitId = auth.requestUnitId ?? auth.activeUnitId;
+        const unit = unitId
+          ? await tx.unit.findUnique({ where: { id: unitId }, select: { legalEntity: { select: { cnpj: true } } } })
+          : null;
+        const named = Array.isArray(found.controllers)
+          ? (found.controllers as { cnpj?: unknown }[]).some((c) => c.cnpj === unit?.legalEntity.cnpj)
+          : false;
+        if (!named) {
+          throw termError(
+            'Esta versão do termo não nomeia o CNPJ desta unidade. Publique uma nova versão em Configurações',
+          );
+        }
       }
       term = { id: found.id, version: found.version };
     }
@@ -298,6 +321,19 @@ export class ConsentsService {
         if (!giverId || !facts.effectiveLegalGuardianIds.has(giverId)) throw guardianError();
       } else if (facts.isMinor) {
         throw guardianError();
+      } else {
+        // Sem data de nascimento não há como saber se é maior de idade (LGPD art. 14, S8).
+        const person = await tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: { birthDate: true } });
+        if (!person.birthDate) {
+          throw new ProblemException('validation_failed', {
+            errors: [
+              {
+                path: `${base}givenBy`,
+                message: 'Informe a data de nascimento no cadastro antes de registrar a autorização do próprio titular',
+              },
+            ],
+          });
+        }
       }
     }
 
@@ -389,6 +425,101 @@ export class ConsentsService {
     return recorded;
   }
 
+  /**
+   * Retira canais do último registro de uma finalidade, mantendo autoria e termo (revogação parcial
+   * ou total). Usado na revogação feita num cadastro duplicado (S6).
+   */
+  private async withdraw(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    patientId: string,
+    purpose: ConsentPurpose,
+    removed: readonly ConsentChannel[],
+  ): Promise<void> {
+    const latest = (await this.latestByPurpose(tx, patientId)).get(purpose);
+    if (!latest || !latest.channels.some((c) => removed.includes(c))) return;
+    const channels = orderedChannels(latest.channels.filter((c) => !removed.includes(c)));
+    await this.systemEvent(tx, auth, client, patientId, purpose, channels, latest, latest.givenByGuardianId);
+  }
+
+  /** Reativação de um duplicado (S6): revoga tudo o que ele ainda tinha (os vigentes estão no correto). */
+  async revokeAll(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    patientId: string,
+  ): Promise<void> {
+    for (const [purpose, latest] of await this.latestByPurpose(tx, patientId)) {
+      if (latest.channels.length === 0) continue;
+      await this.systemEvent(tx, auth, client, patientId, purpose, [], latest, latest.givenByGuardianId);
+    }
+  }
+
+  /**
+   * Unificação (S5): os consentimentos que o duplicado deu como responsável legal dos dependentes
+   * passam a valer pelo cadastro correto (é a mesma pessoa). Devolve quantos registros gravou.
+   */
+  async reassignGiver(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    dependentIds: readonly string[],
+    fromGuardianId: string,
+    toGuardianId: string,
+  ): Promise<number> {
+    let recorded = 0;
+    for (const dependentId of dependentIds) {
+      for (const [purpose, latest] of await this.latestByPurpose(tx, dependentId)) {
+        if (latest.givenBy !== 'guardian' || latest.givenByGuardianId !== fromGuardianId) continue;
+        if (latest.channels.length === 0) continue;
+        await this.systemEvent(tx, auth, client, dependentId, purpose, [...latest.channels], latest, toGuardianId);
+        recorded += 1;
+      }
+    }
+    return recorded;
+  }
+
+  /** Registro gravado pelo sistema na unificação de duplicados (origem `duplicate_merge`). */
+  private async systemEvent(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    patientId: string,
+    purpose: ConsentPurpose,
+    channels: ConsentChannel[],
+    latest: LatestConsent,
+    guardianId: string | null,
+  ): Promise<void> {
+    await tx.consentEvent.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        patientId,
+        purpose,
+        channels,
+        termId: channels.length > 0 ? (latest.termId ?? null) : null,
+        givenBy: latest.givenBy,
+        givenByGuardianId: latest.givenBy === 'guardian' ? guardianId : null,
+        method: latest.method ?? 'verbal_in_person',
+        origin: 'duplicate_merge',
+        recordedBy: auth.user.id,
+        unitId: auth.requestUnitId ?? auth.activeUnitId,
+        recordedAt: this.clock.now(),
+      },
+    });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.consent_recorded',
+        entityType: 'patient',
+        entityId: patientId,
+        entityLabel: null,
+        changes: { purpose, channels, givenBy: latest.givenBy, method: latest.method, origin: 'duplicate_merge' },
+      },
+      tx,
+    );
+  }
+
   /** Releitura de um registro desta pessoa (repetição idempotente). */
   async loadEvent(auth: RequestAuth, patientId: string, eventId: string): Promise<ConsentEvent> {
     void auth;
@@ -415,7 +546,13 @@ export class ConsentsService {
         select: TERM_SELECT,
         orderBy: [{ purpose: 'asc' }, { version: 'desc' }],
       });
-      return { items: rows.map((r) => toTerm(r, controllers)) };
+      const currentVersion = new Map<string, number>();
+      for (const r of rows) {
+        if (r.status === 'published' && r.version > (currentVersion.get(r.purpose) ?? 0)) {
+          currentVersion.set(r.purpose, r.version);
+        }
+      }
+      return { items: rows.map((r) => toTerm(r, controllers, currentVersion.get(r.purpose) === r.version)) };
     });
   }
 
@@ -459,7 +596,7 @@ export class ConsentsService {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM consent_terms WHERE id = ${id}::uuid FOR UPDATE`;
       if (rows.length === 0) throw new ProblemException('resource.not_found');
       const term = await tx.consentTerm.findUniqueOrThrow({ where: { id }, select: TERM_SELECT });
-      if (term.status === 'published') return toTerm(term, await activeControllers(tx));
+      if (term.status === 'published') return this.term(tx, id);
       const controllers = await activeControllers(tx);
       const now = this.clock.now();
       await tx.consentTerm.update({
@@ -488,7 +625,11 @@ export class ConsentsService {
 
   private async term(tx: TenantTransactionClient, id: string): Promise<ConsentTerm> {
     const row = await tx.consentTerm.findUniqueOrThrow({ where: { id }, select: TERM_SELECT });
-    return toTerm(row, await activeControllers(tx));
+    const latest = await tx.consentTerm.aggregate({
+      where: { purpose: row.purpose, status: 'published' },
+      _max: { version: true },
+    });
+    return toTerm(row, await activeControllers(tx), latest._max.version === row.version);
   }
 }
 
@@ -584,7 +725,7 @@ async function activeControllers(tx: TenantTransactionClient): Promise<ConsentTe
   return rows.map((r) => ({ cnpj: r.cnpj, corporateName: r.corporateName }));
 }
 
-function toTerm(row: TermRow, active: readonly ConsentTermController[]): ConsentTerm {
+function toTerm(row: TermRow, active: readonly ConsentTermController[], current: boolean): ConsentTerm {
   const published = row.status === 'published';
   const stored = Array.isArray(row.controllers) ? (row.controllers as ConsentTermController[]) : [];
   const controllers = published ? stored : [...active];
@@ -596,7 +737,8 @@ function toTerm(row: TermRow, active: readonly ConsentTermController[]): Consent
     status: row.status as ConsentTerm['status'],
     body: row.body,
     controllers,
-    controllersOutdated: published && active.some((c) => !named.has(c.cnpj)),
+    // Só a versão vigente (a publicada mais recente da finalidade) pede uma nova publicação (F11).
+    controllersOutdated: published && current && active.some((c) => !named.has(c.cnpj)),
     createdAt: row.createdAt.toISOString(),
     publishedAt: row.publishedAt?.toISOString() ?? null,
     publishedBy: row.publishedByUser ? { userId: row.publishedByUser.id, name: row.publishedByUser.name } : null,

@@ -6,7 +6,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 |---|---|---|---|
 | 0 | Fundação | Repositório, monorepo, CI, Docker, protocolo `.ai`, esqueletos da API e do web, design system + App Shell (T-0001) | ✅ **Homologada em 06/11/2026** |
 | 1 | Núcleo | 01 Núcleo administrativo (+ base de 10 Multiunidade): tenants, CNPJs, unidades, usuários, papéis/permissões, login + MFA, sessões, auditoria, seletor de unidade | ✅ **Homologada em 12/11/2026** (`.ai/architecture/M01-nucleo-administrativo.md`; roteiro de teste no `README.md`, "Testar o Módulo 01 sozinho") |
-| 2 | Pessoas | 02 Pacientes e clientes (responsável legal, deduplicação por CPF, consentimentos) | **Em desenvolvimento** — fases A–C aprovadas em 12/11/2026 (`.ai/architecture/M02-pacientes-clientes.md`, ADR-0009) |
+| 2 | Pessoas | 02 Pacientes e clientes (responsável legal, deduplicação por CPF, consentimentos) | **Em revisão final** — fases A–C aprovadas em 12/11/2026; C-05 a C-07, T-0005 e T-0006 concluídas; revisão independente final em correção (`.ai/architecture/M02-pacientes-clientes.md`, ADR-0009; roteiro de teste no `README.md`, "Testar o Módulo 02 sozinho") |
 | 3 | Suprimentos | 03 Fornecedores e compras + 04 Estoque de vacinas (NF, recebimento, lotes/validade, FEFO, perdas, bloqueios) | — |
 | 4 | Comercial | 05 Vendas e frente de caixa + 06 Financeiro (base), com **empresas clientes** (vacinação in company: contrato, preço e faturamento; decisão 2 do M02) | — |
 | 5 | Clínico | 07 Agendamentos + 08 Registro de aplicações | — |
@@ -27,7 +27,9 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 - Documentos da assessoria jurídica para a LGPD — antes de qualquer uso com dados reais:
   - textos dos termos de consentimento;
   - aviso de privacidade;
-  - acordo entre os CNPJs do grupo, que são controladores do cadastro único (decisão 9 do M02).
+  - acordo entre os CNPJs do grupo, que são controladores do cadastro único (decisão 9 do M02);
+  - encarregado (DPO), RIPD, política de retenção e fluxo dos direitos do titular (exportação, anonimização; LGPD art. 18).
+- Ligar o **"Exigir MFA de todos os usuários"** em Configurações (decisão 8 do M02) — antes de qualquer uso com dados reais de pacientes.
 - Exportações e portabilidade de dados do fornecedor do SuaERPWeb — antes do marco ★.
 - Medir de novo a busca de pacientes por nome com o tamanho real da base do SuaERPWeb; acima de ~500 mil pessoas, aplicar o plano B da seção 3.3 do M02 — antes do marco ★.
 - Unificação completa de cadastros duplicados (com vendas, aplicações e pacotes; o M02 traz a versão simples) — antes do marco ★.

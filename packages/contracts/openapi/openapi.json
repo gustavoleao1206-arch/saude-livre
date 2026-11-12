@@ -5309,7 +5309,7 @@
     },
     "/api/v1/patients/duplicate-check": {
       "post": {
-        "description": "`exact`: mesmo CPF, CNS ou documento estrangeiro (cadastro bloqueado). `possible`: mesmo nome e nascimento, ou mesma data, mesma mãe e nome parecido (exige confirmação em `acknowledgedDuplicateIds`).",
+        "description": "`exact`: mesmo CPF, CNS ou documento estrangeiro (cadastro bloqueado). `possible`: mesmo nome e nascimento, ou mesma data, mesma mãe e nome parecido (exige confirmação em `acknowledgedDuplicateIds`). Conta nos limites de busca (e, com identificador sem resultado, no limite diário de identificadores) e é auditada.",
         "operationId": "checkPatientDuplicates",
         "parameters": [
           {
@@ -5376,6 +5376,21 @@
           },
           "403": {
             "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `patient.usage_limit_reached`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6704,6 +6719,21 @@
           },
           "404": {
             "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `patient.usage_limit_reached`",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -557,6 +557,89 @@ describe('pacientes: cadastro, busca e leitura (sl_test)', () => {
     expect(doAuditor.every((e) => e.entityLabel === 'Paciente')).toBe(true);
     const gravado = await auditoria('patient.created');
     expect(gravado.every((e) => e.entityLabel === null)).toBe(true);
+    // S3: na lista geral (sem filtrar um cadastro), nem quem tem patients.read vê os nomes.
+    const geral = (await admin.get('/audit-events?action=patient.created')).body as {
+      items: { entityLabel: string | null }[];
+    };
+    expect(geral.items.length).toBeGreaterThan(0);
+    expect(geral.items.every((e) => e.entityLabel === 'Paciente')).toBe(true);
+  });
+
+  it('revisão final (S1, S2, S4, S8, S9): consultas sem atalho em volta dos limites e da auditoria', async () => {
+    await limites({ patientSearchesPerHour: 10, patientIdentifierMissesPerDay: 5 });
+    // S1: a conferência de duplicidade conta como busca e, sem resultado, no limite de identificadores.
+    for (let i = 0; i < 5; i += 1) {
+      expectStatus(
+        await recepcao.post('/patients/duplicate-check', { fullName: 'Pessoa Qualquer', cpf: cpfValido() }),
+        200,
+      );
+    }
+    expectProblem(
+      await recepcao.post('/patients/duplicate-check', { fullName: 'Pessoa Qualquer', cpf: cpfValido() }),
+      429,
+      'patient.usage_limit_reached',
+    );
+    const kinds = (await auditoria('patient.searched')).map((e) => (e.changes as { kind: string }).kind);
+    expect(kinds.filter((k) => k === 'duplicate_check')).toHaveLength(5);
+    // S1: cadastro que falharia por outra regra não revela se o CPF existe.
+    const existente = await criar(admin, adulto(hoje));
+    const { cpf } = (await admin.post(`/patients/${existente.id}/reveal-identifiers`)).body as { cpf: string };
+    expectProblem(
+      await admin.post('/patients', { ...criancaComMae(hoje, 5), guardians: [], cpfPending: false, cpf }, chave()),
+      422,
+      'patient.guardian_required',
+    );
+    // S2: alteração vazia e reativação de ativo não devolvem o cadastro.
+    const semMudanca = await admin.patch(`/patients/${existente.id}`, { isPatient: existente.isPatient, version: 1 });
+    expect(expectProblem(semMudanca, 400, 'validation_failed').errors?.[0]?.message).toBe(
+      'Nenhuma alteração para salvar',
+    );
+    expect(JSON.stringify(semMudanca.body)).not.toContain(existente.fullName);
+    expectProblem(await admin.post(`/patients/${existente.id}/reactivate`, { version: 1 }), 400, 'validation_failed');
+    // S4: "a a a" não é busca por nome; telefone sem resultado conta como identificador.
+    expectProblem(await admin.post('/patients/search', { query: 'a a a' }), 400, 'validation_failed');
+    expectStatus(await admin.post('/patients/search', { query: '82 3456-7890' }), 200);
+    const misses = await inTenant(owner, net.tenantId, (tx) =>
+      tx.usageCounter.findMany({ where: { bucket: 'identifier_miss' } }),
+    );
+    expect(misses.reduce((acc, r) => acc + r.count, 0)).toBe(6);
+    // S9: papel com "cadastrar" ou "mostrar documentos" sem "consultar" é recusado.
+    expectProblem(
+      await admin.post('/roles', {
+        name: 'Só mostra documentos',
+        scope: 'unit',
+        permissions: ['patients.identifiers.reveal'],
+      }),
+      400,
+      'validation_failed',
+    );
+  });
+
+  it('revisão final (S8): autorização do próprio titular exige nascimento; quem tem responsável legal não perde a data', async () => {
+    const pagador = await criar(recepcao, { ...adulto(hoje), isPatient: false, birthDate: null, sex: null });
+    const publicar = async () => {
+      const draft = await admin.post('/consent-terms', {
+        purpose: 'promotions',
+        body: 'Texto fictício de promoções para o teste.',
+      });
+      return ((await admin.post(`/consent-terms/${(draft.body as { id: string }).id}/publish`)).body as { id: string })
+        .id;
+    };
+    const termId = await publicar();
+    const res = await recepcao.post(
+      `/patients/${pagador.id}/consents`,
+      { purpose: 'promotions', channels: ['sms'], termId, givenBy: 'self', method: 'verbal_in_person' },
+      chave(),
+    );
+    expect(expectProblem(res, 400, 'validation_failed').errors?.[0]?.path).toBe('givenBy');
+    const filho = await criar(recepcao, criancaComMae(hoje, 9));
+    expect(
+      expectProblem(
+        await recepcao.patch(`/patients/${filho.id}`, { birthDate: null, version: 1 }),
+        400,
+        'validation_failed',
+      ).errors?.map((e) => e.path),
+    ).toContain('birthDate');
   });
 
   it('cadastro é da rede: a gerente da REC encontra e abre a pessoa cadastrada na MCZ', async () => {

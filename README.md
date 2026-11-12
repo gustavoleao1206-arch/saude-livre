@@ -108,7 +108,7 @@ pnpm db:reset:dev
 ```
 
 - O comando mostra o banco que vai apagar e pede para você **digitar o nome dele** (`sl_dev`). Qualquer outra resposta cancela, e nada é apagado.
-- Antes de apagar, salva um **backup** automático em `~/Backups/saude-livre-crm`. Depois apaga redes, CNPJs, unidades, usuários, papéis, sessões, MFA e auditoria, e grava de novo o catálogo de permissões. O banco fica como logo depois do `pnpm setup`.
+- Antes de apagar, salva um **backup** automático em `~/Backups/saude-livre-crm`. Depois apaga redes, CNPJs, unidades, usuários, papéis, sessões, MFA, auditoria e, desde o Módulo 02, pessoas, responsáveis, consentimentos e termos, e grava de novo o catálogo de permissões. O banco fica como logo depois do `pnpm setup`.
 - Use quando quiser refazer o teste do início, quando o passo 4 disser que **já existe uma rede**, ou depois de `pnpm test:e2e:fullstack` (esse teste automático deixa no banco uma rede de demonstração cuja senha já foi descartada).
 - Proteções: só aceita banco cujo nome termina em `_dev`, no PostgreSQL do Docker do projeto (`127.0.0.1:5433`). Nunca toca o `sl_test` (banco dos testes automáticos) nem o PostgreSQL do Homebrew (porta 5432). A opção `--yes` pula a pergunta e existe **só para automação documentada**: não use no dia a dia.
 - Pode deixar o `pnpm dev` ligado. Se o navegador estava logado, ele volta para o login.
@@ -184,38 +184,40 @@ Roteiro para homologar o Módulo 02 (pacientes e clientes) no mesmo computador d
 
 ### 1. Rede de demonstração com pessoas
 
-Zere o banco (passo 3 do Módulo 01) e crie a rede de demonstração:
+Zere o banco (passo 3 do Módulo 01). O comando também apaga pessoas, responsáveis, consentimentos e termos. Depois, crie a rede de demonstração:
 
 ```bash
 pnpm --filter @sl/api admin:bootstrap --demo
 ```
 
-- O comando termina com "Pessoas fictícias: 19 · vínculos: 7 · consentimentos: 10".
-- Os CPFs são gerados pelo próprio comando, com dígitos verificadores válidos, e não pertencem a ninguém. Os termos de consentimento já nascem publicados.
-- Numa rede real (sem `--demo`), os termos nascem como **rascunho**: só a assessoria jurídica libera a publicação.
+- **Saída:** antes da senha provisória, o comando mostra "Pessoas fictícias: 19 · vínculos: 7 · consentimentos: 10".
+- **CPFs:** são gerados pelo próprio comando, com dígitos verificadores válidos, e não pertencem a ninguém.
+- **Termos de consentimento:** já nascem publicados. Numa rede real (sem `--demo`), nascem como **rascunho**: só a assessoria jurídica libera a publicação.
 
 Entre como administrador (passo 5 do Módulo 01).
 
 ### 2. Buscar e abrir cadastros
 
 1. Menu **Atendimento → Pacientes**. Antes de buscar, a tela mostra só os **últimos cadastros que você abriu**, porque não existe "listar todos".
-2. Busque por `Cavalcanti Moura`: aparecem Juliana e os dois filhos. Teste também `ceça`: acha a pessoa pelo nome social, sem acento.
-3. Abra Juliana:
+2. Busque por `Cavalcanti Moura`: aparecem Juliana e os dois filhos.
+3. Teste também:
+   - `clara`: acha a pessoa pelo **nome social** (Clara Feitosa);
+   - `lucia`: acha Lucía Fernández, sem o acento.
+4. Abra Juliana:
    - o CPF aparece como `•••.•••.•••-NN`;
    - **Mostrar completo** exibe o número, que some ao clicar em **Ocultar** ou ao sair da página;
    - os filhos aparecem em **Dependentes**.
-4. Confira a barra de endereço: nem o termo da busca nem o CPF aparecem nela.
+5. Confira a barra de endereço: nem o termo da busca nem o CPF aparecem nela.
+6. Com o perfil de auditoria, **Quem abriu este cadastro** leva à auditoria filtrada por esta pessoa.
 
 ### 3. Cadastrar uma criança com a mãe
 
-1. **Novo cadastro**. Preencha o nome e uma data de nascimento de criança: a seção **Responsável legal obrigatório** aparece sozinha.
+1. **Novo cadastro**. Preencha o nome, uma data de nascimento de criança e o **Sexo**: a seção **Responsável legal obrigatório** aparece sozinha.
 2. Marque **Ainda sem CPF** (só aparece para menor).
-3. Em "Responsável 1", cadastre a mãe ali mesmo:
-   - nome;
-   - nascimento;
-   - CPF fictício válido, por exemplo `529.982.247-25`;
-   - telefone com DDD.
-4. Em **Consentimentos (opcional)**, autorize os lembretes de vacinação por WhatsApp, dados pela mãe.
+3. Em "Responsável 1", cadastre a mãe ali mesmo: nome, nascimento, CPF fictício válido (por exemplo `529.982.247-25`) e telefone com DDD.
+4. Em **Consentimentos (opcional)**, autorize os lembretes de vacinação por WhatsApp:
+   - dados pela mãe;
+   - escolha a **Forma** (por exemplo, "Termo assinado").
 5. **Cadastrar pessoa**. O detalhe mostra:
    - a mãe como responsável legal;
    - a pendência "Menor ainda sem CPF";
@@ -227,7 +229,10 @@ Entre como administrador (passo 5 do Módulo 01).
 - **Provável duplicidade:** cadastre alguém com o mesmo nome e a mesma data de nascimento de uma pessoa existente, mas com outro CPF. Aparece o aviso **Provável duplicidade**. "É outra pessoa, cadastrar mesmo assim" grava e fica registrado na auditoria.
 - **Último responsável legal:** no cadastro da criança, tente encerrar o vínculo da mãe. O sistema recusa até existir outro responsável legal, por exemplo o pai.
 - **Avó como responsável legal:** não é possível. Avó, irmão e "outro" só entram como responsáveis financeiros.
-- **Edição simultânea:** abra o mesmo cadastro para editar em duas abas e salve nas duas. A segunda avisa que o cadastro foi alterado e oferece **Recarregar**.
+- **Edição simultânea:**
+  1. abra o mesmo cadastro para editar em duas abas;
+  2. **mude um campo em cada uma** (por exemplo, as observações) e salve nas duas;
+  3. a segunda avisa que o cadastro foi alterado e oferece **Recarregar**.
 
 ### 5. Consentimentos
 
@@ -235,29 +240,38 @@ No detalhe de uma pessoa, a seção **Consentimentos de comunicação** mostra, 
 - se está autorizado;
 - se a rede **pode contatar**: o motivo aparece quando não pode. Por exemplo, sem telefone com WhatsApp não há envio por WhatsApp.
 
-Em **Registrar consentimento**:
-1. Marque **todos os canais que continuam autorizados**. Desmarcar um canal revoga só ele; desmarcar todos revoga tudo.
-2. Para menor, quem autoriza é o responsável legal.
-3. O **Histórico de consentimentos** guarda tudo e não pode ser alterado.
+Há duas ações por finalidade:
 
-Inative um cadastro: ele deixa de poder ser contatado, mas a revogação continua aceita.
+- **Autorizar — …:** os canais vigentes de quem já autorizou aparecem marcados. Marque **todos os canais que a pessoa autoriza agora**; este registro substitui o anterior. Para menor, quem autoriza é o responsável legal. A **Forma** é obrigatória.
+- **Retirar canais — …:** só deixa **desmarcar** canais (ou "Retirar todos"). Quem autorizou e o termo continuam os do registro anterior.
+
+O **Histórico de consentimentos** guarda tudo e não pode ser alterado.
+
+Inative um cadastro sem dependentes, por exemplo **Ana Luiza Holanda Prado** ("A pedido do titular"): ela deixa de poder ser contatada, mas "Retirar canais" continua aceito.
 
 ### 6. Configurações
 
 Em **Administração → Configurações**:
 
-- **Exigir MFA de todos os usuários:** pede confirmação. Ligado, a Recepção também passa a cadastrar o autenticador na próxima ação. **Ligue antes de usar dados reais de pacientes.**
-- **Limites de uso por usuário:** coloque "buscas de pacientes por hora" em **10** e faça 10 buscas. A seguinte é recusada, com o horário de liberação, e o evento vai para a auditoria. Volte para **300** ao terminar.
+- **Exigir MFA de todos os usuários:**
+  - pede confirmação; depois, clique em **Salvar**;
+  - ligado, a Recepção também passa a cadastrar o autenticador na próxima ação;
+  - **ligue antes de usar dados reais de pacientes**.
+- **Limites de uso por usuário:**
+  1. coloque "buscas de pacientes por hora" em **10** e salve;
+  2. faça buscas até ser recusado: as buscas desta hora já contam, inclusive as dos passos anteriores e a conferência de duplicidade do cadastro;
+  3. a recusa mostra o horário de liberação, e o evento vai para a auditoria;
+  4. volte para **300** ao terminar.
 - **Termos de consentimento:**
   - **Nova versão** cria um rascunho;
   - **Publicar** grava os CNPJs da rede como controladores;
-  - se um CNPJ novo for cadastrado depois, a tela avisa que é preciso publicar outra versão.
+  - se um CNPJ novo for cadastrado depois, a versão vigente avisa que é preciso publicar outra.
 
 ### 7. Auditoria
 
 Em **Administração → Auditoria**, filtre por "Busca de pacientes", "Cadastro de paciente aberto" ou "Documentos completos exibidos".
 - Os eventos mostram o tipo de busca e a quantidade de resultados, **nunca o termo buscado**.
-- O nome do paciente só aparece para quem tem acesso a pacientes.
+- Na lista geral, a pessoa aparece só como "Paciente". O nome só aparece ao filtrar um cadastro específico (**Quem abriu este cadastro**), e só para quem tem acesso a pacientes.
 
 ## Primeiro acesso (referência técnica)
 

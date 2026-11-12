@@ -109,7 +109,12 @@ export class AuditEventsService {
         LIMIT ${query.limit + 1}`,
     );
     const page = pageFrom(rows, query.limit, (last) => encodeCursor('audit', [last.cursor_at, last.id]));
-    const patientLabel = await this.patientLabels(auth, page.items);
+    // O nome exibido só na consulta de UM cadastro ("quem abriu este cadastro"); nas listas gerais,
+    // "Paciente" (a auditoria não pode virar uma listagem dos nomes da base, S3).
+    const patientLabel =
+      entityId !== undefined && query.entityType === 'patient'
+        ? await this.patientLabels(auth, page.items)
+        : (id: string | null) => (id ? 'Paciente' : null);
     return {
       items: page.items.map((row) => ({
         id: row.id,

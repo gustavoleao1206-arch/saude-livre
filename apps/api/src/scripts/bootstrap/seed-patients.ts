@@ -218,12 +218,14 @@ const PEOPLE: readonly DemoPerson[] = [
     unit: 3,
   },
   { key: 'antonio', fullName: 'Antônio Gusmão', birth: [60, 5], sex: 'male', cpf: true, unit: 0 },
+  // Duplicado já unificado: o CNS foi levado para o cadastro correto (2.4.7); o duplicado ficou sem documento.
   {
     key: 'mariajose',
     fullName: 'Maria José da Silva',
     birth: [45, 210],
     sex: 'female',
     cpf: true,
+    cns: true,
     phone: '82 98555-8008',
     unit: 0,
   },
@@ -232,7 +234,6 @@ const PEOPLE: readonly DemoPerson[] = [
     fullName: 'Maria Jose da Silva',
     birth: [45, 210],
     sex: 'female',
-    cns: true,
     cpfPending: false,
     phone: '82 98555-8008',
     unit: 1,
