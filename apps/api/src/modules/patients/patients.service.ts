@@ -1013,9 +1013,12 @@ export class PatientsService {
       }
       const links = await this.store.activeGuardianLinks(tx, id);
       const stillEffective = next.isLegal && isLegalRelationshipValidFor(next.relationship, minor);
+      // Só recusa quem TIRA o último legal efetivo: depois do óbito do responsável (exceção aceita),
+      // o vínculo só financeiro da avó continua editável.
       if (
         dependent.status === 'active' &&
         minor &&
+        this.store.hasEffectiveLegal([link], birthDate, today) &&
         !stillEffective &&
         !this.store.hasEffectiveLegal(links, birthDate, today, (l) => l.id === linkId)
       ) {
@@ -1173,8 +1176,12 @@ export class PatientsService {
     const rows =
       existingIds.length === 0
         ? []
-        : await tx.patient.findMany({ where: { id: { in: existingIds } }, select: { id: true, status: true } });
+        : await tx.patient.findMany({
+            where: { id: { in: existingIds } },
+            select: { id: true, status: true, birthDate: true },
+          });
     const status = new Map(rows.map((r) => [r.id, r.status]));
+    const hasBirthDate = new Map(rows.map((r) => [r.id, r.birthDate !== null]));
     for (const plan of plans) {
       if (!plan.newGuardian) {
         const path = `${plan.base}guardianId`;
@@ -1187,6 +1194,10 @@ export class PatientsService {
           where: { patientId: plan.guardianId, guardianId: dependent.id, endedAt: null },
         });
         if (cycle > 0) throw invalid(path, 'Esta pessoa é dependente de quem está sendo cadastrado');
+        // 2.4.2: responsável legal precisa da data de nascimento (o cadastro dele é corrigido antes).
+        if (plan.isLegal && !hasBirthDate.get(plan.guardianId)) {
+          throw invalid(path, 'Informe antes a data de nascimento deste responsável legal');
+        }
       }
       if (plan.isLegal && !isLegalRelationshipValidFor(plan.relationship, minor)) {
         throw invalid(`${plan.base}relationship`, legalRelationshipMessage(plan.relationship, minor));

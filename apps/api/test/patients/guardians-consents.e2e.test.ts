@@ -146,6 +146,15 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
       404,
       'resource.not_found',
     );
+    // Responsável legal já cadastrado sem data de nascimento: corrigir o cadastro dele antes (2.4.2).
+    const semData = await criar(adulto(hoje, { isPatient: false, birthDate: null }));
+    const semDataRes = await vincular(outro.id, {
+      guardianId: semData.id,
+      relationship: 'tutor',
+      isLegal: true,
+      isFinancial: false,
+    });
+    expect(expectProblem(semDataRes, 422, 'patient.guardian_invalid').errors?.[0]?.path).toBe('guardianId');
     // Inativo não recebe vínculo novo.
     const inativo = await criar(adulto(hoje));
     expectStatus(
@@ -230,6 +239,22 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     const depois = await abrir(filho.id);
     expect(depois.pendingIssues.map((p) => p.code)).toContain('legal_guardian_missing');
     expect(depois.guardians[0]!.legalEffective).toBe(false);
+
+    // O vínculo só financeiro da avó continua editável e encerrável (o menor já estava sem legal efetivo).
+    const avo = await criar(adulto(hoje, { isPatient: false }));
+    const linkAvo = GuardianLinkSchema.parse(
+      (await vincular(filho.id, { guardianId: avo.id, relationship: 'grandparent', isLegal: false, isFinancial: true }))
+        .body,
+    );
+    expectStatus(await recepcao.patch(`/patients/${filho.id}/guardians/${linkAvo.id}`, { relationship: 'other' }), 200);
+    expectStatus(
+      await recepcao.post(`/patients/${filho.id}/guardians/${filho.guardians[0]!.id}/end`, { reason: 'Óbito da mãe' }),
+      200,
+    );
+    expectStatus(
+      await recepcao.post(`/patients/${filho.id}/guardians/${linkAvo.id}/end`, { reason: 'Avó mudou' }),
+      200,
+    );
 
     const atual = await abrir(mae.id);
     expectProblem(
