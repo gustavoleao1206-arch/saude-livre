@@ -1,0 +1,356 @@
+"use client";
+import { useCallback, useState } from "react";
+import * as C from "@sl/contracts";
+import { DataTable } from "@/components/ds/data-table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { StatusBadge } from "@/components/ds/status-badge";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useSession } from "@/lib/session/session-provider";
+import {
+  AdminPage,
+  ConfirmAction,
+  ContractForm,
+  EditorSheet,
+  FilterSelect,
+  LoadState,
+  useAdmin,
+  useCursor,
+  useLoad,
+} from "./components/shared";
+const situation = [
+  { value: "active", label: "Ativo" },
+  { value: "inactive", label: "Desativado" },
+];
+export function OrganizationPage() {
+  return (
+    <AdminPage
+      title="Unidades e CNPJs"
+      description="Organize as pessoas jurídicas e os locais de atendimento da rede."
+      permission="admin.units.manage"
+    >
+      <Tabs defaultValue="units">
+        <TabsList className="h-auto flex-wrap">
+          <TabsTrigger value="units">Unidades</TabsTrigger>
+          <TabsTrigger value="entities">Pessoas jurídicas (CNPJ)</TabsTrigger>
+        </TabsList>
+        <TabsContent value="units">
+          <OrganizationList kind="units" />
+        </TabsContent>
+        <TabsContent value="entities">
+          <OrganizationList kind="entities" />
+        </TabsContent>
+      </Tabs>
+    </AdminPage>
+  );
+}
+function OrganizationList({ kind }: { kind: "units" | "entities" }) {
+  const [revision, setRevision] = useState(0);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [entity, setEntity] = useState("");
+  const [editing, setEditing] = useState<C.Unit | C.LegalEntity | "new">();
+  const api = useAdmin();
+  const options = useLoad(
+    useCallback(async () => {
+      const items: C.LegalEntity[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.listLegalEntities({ limit: 100, cursor });
+        items.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return items;
+    }, [api]),
+  );
+  return (
+    <div className="space-y-5 pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">Cadastros da rede</p>
+        <Button onClick={() => setEditing("new")}>{kind === "units" ? "Nova unidade" : "Novo CNPJ"}</Button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="space-y-2 text-sm">
+          <span>Buscar cadastros</span>
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={
+              kind === "units" ? "Buscar unidade por nome ou código" : "Buscar pessoa jurídica por nome ou CNPJ"
+            }
+          />
+        </label>
+        <FilterSelect label="Situação" value={status} onChange={setStatus} options={situation} />
+        {kind === "units" && (
+          <FilterSelect
+            label="Pessoa jurídica"
+            value={entity}
+            onChange={setEntity}
+            options={(options.data ?? []).map((e) => ({ value: e.id, label: e.tradeName ?? e.corporateName }))}
+          />
+        )}
+      </div>
+      <OrganizationResults
+        key={`${q}|${status}|${entity}|${revision}`}
+        kind={kind}
+        q={q}
+        status={status as C.ActiveStatus | ""}
+        entity={entity}
+        onEdit={setEditing}
+      />
+      {editing && (
+        <EditorSheet
+          title={
+            kind === "units"
+              ? editing === "new"
+                ? "Nova unidade"
+                : "Editar unidade"
+              : editing === "new"
+                ? "Novo CNPJ"
+                : "Editar CNPJ"
+          }
+          onClose={() => setEditing(undefined)}
+        >
+          {kind === "units" ? (
+            <UnitForm
+              unit={editing === "new" ? undefined : (editing as C.Unit)}
+              entities={options.data ?? []}
+              onDone={() => {
+                setEditing(undefined);
+                setRevision((v) => v + 1);
+                options.refresh();
+              }}
+            />
+          ) : (
+            <EntityForm
+              entity={editing === "new" ? undefined : (editing as C.LegalEntity)}
+              onDone={() => {
+                setEditing(undefined);
+                setRevision((v) => v + 1);
+                options.refresh();
+              }}
+            />
+          )}
+        </EditorSheet>
+      )}
+      {/* A conclusão remonta a consulta sem armazenar dados na URL. */}
+    </div>
+  );
+}
+function OrganizationResults({
+  kind,
+  q,
+  status,
+  entity,
+  onEdit,
+}: {
+  kind: "units" | "entities";
+  q: string;
+  status: C.ActiveStatus | "";
+  entity: string;
+  onEdit: (value: C.Unit | C.LegalEntity) => void;
+}) {
+  const api = useAdmin();
+  const load = useCallback(
+    async (cursor?: string) =>
+      kind === "units"
+        ? api.listUnits({ q, status: status || undefined, legalEntityId: entity || undefined, cursor, limit: 10 })
+        : api.listLegalEntities({ q, status: status || undefined, cursor, limit: 10 }),
+    [api, kind, q, status, entity],
+  );
+  const result = useCursor<C.Unit | C.LegalEntity>(load);
+  return (
+    <>
+      <LoadState loading={result.loading && !result.data} error={result.error} retry={result.refresh} />
+      {result.data && (
+        <>
+          <DataTable
+            caption={kind === "units" ? "Unidades cadastradas" : "Pessoas jurídicas cadastradas"}
+            data={result.data.items}
+            search={false}
+            loading={result.loading}
+            pagination={{
+              mode: "cursor",
+              hasNext: !!result.data.nextCursor,
+              onNext: result.next,
+              hasPrevious: result.hasPrevious,
+              onPrevious: result.previous,
+              pageLabel: `Página ${result.page}`,
+            }}
+            columns={[
+              {
+                id: "name",
+                header: "Nome",
+                accessorFn: (row) => ("name" in row ? row.name : row.corporateName),
+                cell: ({ row }) => (
+                  <div>
+                    <p className="font-medium">
+                      {"name" in row.original ? row.original.name : row.original.corporateName}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {"city" in row.original ? `${row.original.city} / ${row.original.uf}` : row.original.tradeName}
+                    </p>
+                  </div>
+                ),
+              },
+              {
+                id: "document",
+                header: kind === "units" ? "Código / CNPJ" : "CNPJ",
+                accessorFn: (row) => ("code" in row ? row.code : C.formatCnpj(row.cnpj)),
+                cell: ({ row }) =>
+                  "code" in row.original ? (
+                    <div>
+                      {row.original.code}
+                      <p className="max-w-64 truncate text-xs text-muted-foreground">{row.original.legalEntityName}</p>
+                    </div>
+                  ) : (
+                    C.formatCnpj(row.original.cnpj)
+                  ),
+              },
+              ...(kind === "entities"
+                ? [
+                    {
+                      id: "count",
+                      header: "Unidades",
+                      accessorFn: (row: C.Unit | C.LegalEntity) => ("unitCount" in row ? row.unitCount : 0),
+                    },
+                  ]
+                : []),
+              {
+                accessorKey: "status",
+                header: "Situação",
+                cell: ({ row }) => <StatusBadge status={row.original.status === "active" ? "Ativo" : "Desativado"} />,
+              },
+              {
+                id: "actions",
+                header: "Ações",
+                cell: ({ row }) => (
+                  <div className="flex gap-2">
+                    <Button variant="ghost" onClick={() => onEdit(row.original)}>
+                      Editar
+                    </Button>
+                    <ConfirmAction
+                      label={row.original.status === "active" ? "Desativar" : "Reativar"}
+                      description={`Confirme a alteração de situação de ${"name" in row.original ? row.original.name : row.original.corporateName}.`}
+                      action={() =>
+                        kind === "units"
+                          ? api.setUnitStatus(row.original.id, row.original.status === "active" ? "inactive" : "active")
+                          : api.setLegalEntityStatus(
+                              row.original.id,
+                              row.original.status === "active" ? "inactive" : "active",
+                            )
+                      }
+                      onDone={result.refresh}
+                    />
+                  </div>
+                ),
+              },
+            ]}
+          />
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                result.first();
+                result.refresh();
+              }}
+            >
+              Atualizar lista
+            </Button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+function EntityForm({ entity, onDone }: { entity?: C.LegalEntity; onDone: () => void }) {
+  const api = useAdmin();
+  const fields = [
+    {
+      name: "cnpj" as const,
+      label: "CNPJ",
+      help: "Aceita números e letras. Não pode ser alterado após o cadastro.",
+      disabled: !!entity,
+      format: C.formatCnpj,
+    },
+    { name: "corporateName" as const, label: "Razão social" },
+    { name: "tradeName" as const, label: "Nome fantasia (opcional)" },
+  ];
+  return entity ? (
+    <>
+      <p className="rounded-lg bg-muted p-3 text-sm">CNPJ: {C.formatCnpj(entity.cnpj)} · não editável</p>
+      <ContractForm
+        schema={C.UpdateLegalEntityRequestSchema}
+        defaults={{ corporateName: entity.corporateName, tradeName: entity.tradeName ?? "" }}
+        fields={[
+          { name: "corporateName", label: "Razão social" },
+          { name: "tradeName", label: "Nome fantasia (opcional)" },
+        ]}
+        submit={(value) => api.updateLegalEntity(entity.id, value)}
+        onSuccess={onDone}
+      />
+    </>
+  ) : (
+    <ContractForm
+      schema={C.CreateLegalEntityRequestSchema}
+      defaults={{ cnpj: "", corporateName: "", tradeName: "" }}
+      fields={fields}
+      submit={api.createLegalEntity}
+      onSuccess={onDone}
+    />
+  );
+}
+function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.LegalEntity[]; onDone: () => void }) {
+  const api = useAdmin();
+  const session = useSession();
+  const fields = [
+    { name: "name" as const, label: "Nome da unidade" },
+    { name: "code" as const, label: "Código" },
+    { name: "city" as const, label: "Cidade" },
+    { name: "uf" as const, label: "UF", options: C.UF_CODES.map((value) => ({ value, label: value })) },
+    {
+      name: "timezone" as const,
+      label: "Fuso horário",
+      options: C.BR_TIMEZONES.map((value) => ({ value, label: value })),
+    },
+    { name: "cnes" as const, label: "CNES (opcional)" },
+  ];
+  return unit ? (
+    <>
+      <p className="rounded-lg bg-muted p-3 text-sm">CNPJ: {unit.legalEntityName} · não editável</p>
+      <ContractForm
+        schema={C.UpdateUnitRequestSchema}
+        defaults={unit}
+        fields={fields}
+        submit={(value) => api.updateUnit(unit.id, value)}
+        onSuccess={onDone}
+      />
+    </>
+  ) : (
+    <ContractForm
+      schema={C.CreateUnitRequestSchema}
+      defaults={{
+        name: "",
+        code: "",
+        city: "",
+        uf: C.UfSchema.parse(session.units[0]?.uf ?? "AL"),
+        timezone: "America/Maceio",
+        legalEntityId: "",
+        cnes: "",
+      }}
+      fields={[
+        {
+          name: "legalEntityId",
+          label: "Pessoa jurídica (CNPJ)",
+          options: entities.map((e) => ({
+            value: e.id,
+            label: `${C.formatCnpj(e.cnpj)} · ${e.tradeName ?? e.corporateName}${e.status === "inactive" ? " (desativado)" : ""}`,
+          })),
+        },
+        ...fields,
+      ]}
+      submit={api.createUnit}
+      onSuccess={onDone}
+    />
+  );
+}

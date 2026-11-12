@@ -1,0 +1,25 @@
+{
+  "$comment": "T-0003 (administração). Roda em paralelo com a T-0002: os caminhos não se sobrepõem.",
+  "allowed": [
+    "apps/web/src/app/(app)/unidades/**",
+    "apps/web/src/app/(app)/usuarios/**",
+    "apps/web/src/app/(app)/papeis/**",
+    "apps/web/src/app/(app)/auditoria/**",
+    "apps/web/src/app/(app)/configuracoes/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/admin*.spec.ts",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/auth/**",
+    "apps/web/src/features/profile/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/app/login/**",
+    "apps/web/src/app/(auth)/**"
+  ]
+}

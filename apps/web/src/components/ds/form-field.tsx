@@ -8,19 +8,24 @@ import {
   type ControllerRenderProps,
 } from "react-hook-form";
 import { Field, FieldLabel, FieldDescription, FieldError } from "@/components/ui/field";
-export function FormField<T extends FieldValues>({
+export function FormField<
+  T extends FieldValues,
+  TContext = unknown,
+  TTransformedValues = T,
+  TName extends FieldPath<T> = FieldPath<T>,
+>({
   control,
   name,
   label,
   help,
   children,
 }: {
-  control: Control<T>;
-  name: FieldPath<T>;
+  control: Control<T, TContext, TTransformedValues>;
+  name: TName;
   label: string;
   help?: string;
   children: (
-    field: ControllerRenderProps<T>,
+    field: ControllerRenderProps<T, TName>,
     accessibility: { id: string; "aria-describedby": string | undefined; "aria-invalid": boolean },
   ) => React.ReactNode;
 }) {

@@ -13,7 +13,8 @@ Navegador ──► apps/web (Next.js 16, :3100) ──/api/*──► apps/api 
                  └──────────── @sl/contracts ─────────────┘  Prisma 7 (adapter pg), papel sl_app + RLS
 ```
 
-- O navegador fala **apenas** com a origem do frontend; o Next repassa `/api/*` para a API (cookies first-party, sem CORS).
+- O navegador fala **apenas** com a origem do frontend; o route handler `src/app/api/[...path]/route.ts` repassa `/api/*` para a API (cookies first-party, sem CORS), levando só os cookies da API e o **IP confiável do cliente** (`WEB_TRUSTED_PROXY_HOPS`, ver ADR-0005). Em produção: proxy de borda → web → API, com a API alcançável só pelo web.
+- A área logada é validada **em cada página** (`await requireSession()`, GET `/api/v1/me`): o layout do grupo `(app)` não protege as páginas, porque não roda de novo numa navegação no cliente.
 - `@sl/contracts` é a fonte única de esquemas (Zod) e tipos. A API valida entradas com eles e gera o OpenAPI (`packages/contracts/openapi/openapi.json`), do qual saem os tipos do cliente do frontend (`@sl/contracts/openapi`).
 
 ## 2. Stack (versões fixadas)
@@ -66,7 +67,7 @@ scripts/        setup, check, scope guard, codex-task, backup, hooks
 Detalhes em ADR-0004 e ADR-0005. Resumo:
 - Web: CSP com nonce por requisição (`script-src 'self' 'nonce-…' 'strict-dynamic'`), todas as rotas dinâmicas, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS em produção, sem `X-Powered-By`.
 - API: helmet com CSP `default-src 'none'`, throttling global, validação Standard Schema, logs sem corpo de requisição e com redação de credenciais/dados pessoais, CORS desligado.
-- Planejado no M01: sessões opacas em cookie `__Host-` (hash no banco), argon2id, MFA TOTP para admin/financeiro, CSRF (SameSite + Origin + cabeçalho), auditoria append-only, testes de isolamento entre tenants.
+- Implementado no M01 (aguardando homologação): sessões opacas em cookie `__Host-` (hash no banco), argon2id, MFA TOTP obrigatório para administrador, gerente, financeiro e auditor (dispositivo confiável de 4 h), CSRF (SameSite + Origin + cabeçalho), auditoria append-only, testes de isolamento entre tenants.
 - Cadeia de suprimentos: idade mínima de 14 dias para pacotes, política de confiança (`trustPolicy: no-downgrade`), scripts de instalação bloqueados salvo revisão, lockfile congelado no CI, gitleaks, `pnpm audit`.
 
 ## 7. Ambientes

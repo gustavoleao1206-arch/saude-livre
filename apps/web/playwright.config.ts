@@ -1,8 +1,21 @@
 import { defineConfig, devices } from "@playwright/test";
+import {
+  API_URL,
+  FULLSTACK,
+  PRODUCTION_BUILD,
+  TRUSTED_PROXY_HOPS,
+  WEB_ORIGIN,
+  WEB_PORT,
+  profileCookie,
+} from "./e2e/support/env";
 
 // WEB_PORT permite rodar os testes de uma worktree (ex.: Codex em 3200) sem colidir com o dev principal.
-const PORT = Number(process.env.WEB_PORT ?? 3100);
-const isCI = Boolean(process.env.CI);
+// Modos (e2e/support/env.ts): com mocks (padrão, API fictícia) ou E2E_FULLSTACK=1 (API real).
+const isCI = PRODUCTION_BUILD;
+// Specs de ponta a ponta, sobre a mesma rede semeada: o fluxo-real faz o primeiro acesso do
+// administrador e entrega a conta ao admin-real (e2e/support/fullstack-state.ts), que só roda depois.
+const FLUXO_REAL_SPEC = /fluxo-real\.spec\.ts$/;
+const ADMIN_REAL_SPEC = /admin-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -11,18 +24,40 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   reporter: isCI ? [["github"], ["html", { open: "never" }]] : [["list"]],
+  // A API fictícia só existe no modo com mocks.
+  globalSetup: FULLSTACK ? undefined : "./e2e/support/global-setup.ts",
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: WEB_ORIGIN,
     locale: "pt-BR",
     timezoneId: "America/Recife",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: FULLSTACK
+    ? [
+        { name: "fullstack", testMatch: FLUXO_REAL_SPEC, use: { ...devices["Desktop Chrome"] } },
+        {
+          name: "fullstack-admin",
+          testMatch: ADMIN_REAL_SPEC,
+          dependencies: ["fullstack"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+      ]
+    : [
+        {
+          name: "chromium",
+          testIgnore: [FLUXO_REAL_SPEC, ADMIN_REAL_SPEC],
+          // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
+          use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
+        },
+      ],
   webServer: {
     // No CI testa o build de produção (CSP real); localmente reaproveita o `pnpm dev`.
-    command: isCI ? `pnpm build && pnpm exec next start --port ${PORT}` : `pnpm exec next dev --port ${PORT}`,
-    url: `http://localhost:${PORT}`,
+    // API_INTERNAL_URL e WEB_TRUSTED_PROXY_HOPS são lidos em execução (o /api/* é um route handler).
+    command: isCI ? `pnpm build && pnpm exec next start --port ${WEB_PORT}` : `pnpm exec next dev --port ${WEB_PORT}`,
+    env: { API_INTERNAL_URL: API_URL, WEB_TRUSTED_PROXY_HOPS: TRUSTED_PROXY_HOPS },
+    // /login não depende da API nem de sessão.
+    url: `${WEB_ORIGIN}/login`,
     reuseExistingServer: !isCI,
     timeout: 180_000,
   },

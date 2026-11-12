@@ -6,6 +6,7 @@
   "compilerOptions": {
     "builder": "tsc",
     "tsConfigPath": "tsconfig.build.json",
-    "deleteOutDir": true
+    "deleteOutDir": true,
+    "assets": [{ "include": "core/auth/data/*.txt", "outDir": "dist" }]
   }
 }

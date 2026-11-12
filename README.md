@@ -25,7 +25,7 @@ cd saude-livre-crm
 pnpm setup
 ```
 
-O `pnpm setup` (arquivo `scripts/setup.sh`): verifica as ferramentas, cria o `.env` com **senhas aleatórias locais**, instala as dependências com o lockfile congelado, sobe o PostgreSQL 18 no Docker (porta 5433, só localhost), aplica migrações em `sl_dev` e `sl_test`, compila os contratos, instala os hooks do Git e o navegador do Playwright.
+O `pnpm setup` (arquivo `scripts/setup.sh`): verifica as ferramentas, cria o `.env` com **senhas aleatórias locais**, instala as dependências com o lockfile congelado, sobe o PostgreSQL 18 no Docker (porta 5433, só localhost), aplica migrações em `sl_dev` e `sl_test`, compila os contratos, semeia o catálogo de permissões, instala os hooks do Git e o navegador do Playwright. Depois, siga [Testar o Módulo 01 sozinho](#testar-o-módulo-01-sozinho) (ligar o sistema, criar a rede e entrar).
 
 ## Uso diário
 
@@ -36,9 +36,165 @@ pnpm check --e2e    # idem + E2E (Playwright, com acessibilidade)
 pnpm db:up | db:down
 pnpm db:backup      # backup de sl_dev em ~/Backups/saude-livre-crm (fora do Git)
 pnpm db:restore <arquivo.dump>
+pnpm db:reset:dev   # zera o sl_dev (pede o nome do banco; backup antes) para refazer o primeiro acesso
 ```
 
 Documento OpenAPI (somente fora de produção): <http://localhost:3333/api/openapi.json>.
+
+## Testes E2E (Playwright)
+
+O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; área logada sem cookie de sessão → `/login`), cada página do grupo `(app)` validando a sessão com `GET /api/v1/me` no servidor (`requireSession()`), o repasse `/api/*` (route handler) e o cliente do navegador com CSRF. Muda só a API do outro lado:
+
+| Modo | Comando | API | Specs |
+|---|---|---|---|
+| Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos `fluxo-real` e `admin-real` |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts` e, depois dele, `e2e/admin-real.spec.ts` |
+
+- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
+- Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
+- `admin-real.spec.ts` (projeto `fullstack-admin`, dependente do `fullstack`) continua com a conta do administrador que o `fluxo-real` preparou: a senha atual, o segredo TOTP e o último passo usado vão num arquivo 0600 ao lado do arquivo de credenciais (`<E2E_CREDENTIALS_FILE>.estado.json`, ou `E2E_STATE_FILE`; `e2e/support/fullstack-state.ts`). Cobre CNPJ e unidade, usuário de Recepção com a senha provisória exibida uma vez (primeiro acesso, menu sem Administração, `/usuarios` sem acesso), nova senha provisória e desativação, papel de unidade (permissões só de rede bloqueadas), configurações de segurança e a auditoria dessas ações.
+- Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
+- Perfis de demonstração nos E2E com mocks: a API fictícia aceita o cookie de sessão `perfil-<admin|gerente|auditor|recepcao|aplicador>` (helper `useProfile` em `e2e/support/env.ts`). As rotas de administração da API fictícia (`e2e/support/fake-admin-api.ts`) usam o mock `src/mocks/admin/data.ts` com uma massa fictícia **por sessão**: cada teste que precisa de massa limpa abre a própria sessão (`useProfile`). O parâmetro `?profile=` da URL não vale mais. O cookie `falha-<forbidden|internal|limite>` faz o `GET /me` responder 403/500/429 (helper `useFailingSession`), e `GET /api/v1/e2e/echo` (só na API fictícia) mostra os cabeçalhos que chegaram à API.
+
+## IP do cliente (borda → web → API)
+
+A API identifica o cliente por `req.ip` (limites por IP, `sessions.ip`, `ipHint` da auditoria e de "Sessões ativas"), e todo o tráfego chega a ela vindo do web. Por isso o web informa à API **um único IP confiável** (`apps/web/src/lib/api/forwarding.ts`):
+
+- `WEB_TRUSTED_PROXY_HOPS` (web): quantos proxies confiáveis há **na frente** do web. `0` (padrão) = acesso direto: o `proxy.ts` descarta o `X-Forwarded-For` do navegador e vale o IP do socket. `1` = um proxy de borda que **acrescenta** o IP do cliente ao `X-Forwarded-For` (Traefik/Coolify): vale a última entrada; o que o cliente escreveu à esquerda é descartado. Com valor > 0, o web não pode ser alcançável sem passar pela borda.
+- `X-Real-IP` e `Forwarded` nunca seguem para a API; o `/api/*` e o `serverApi` (chamadas do servidor, como o `GET /me` das páginas) repassam o mesmo IP e o `User-Agent` do navegador.
+- `TRUST_PROXY` (API): em quem a API confia para ler o `X-Forwarded-For` (`app.set('trust proxy', …)` do Express, validado em `apps/api/src/core/config/env.ts`; valor inválido impede a API de subir). Aceita:
+  - `false` (padrão): nenhum proxy; vale o IP do socket — desenvolvimento com acesso direto;
+  - número de saltos (`0` a `10`, ex.: `1`): confia nos N saltos mais próximos, **venham de onde vierem** — só é seguro se nada além do web alcança a API;
+  - lista separada por vírgulas de `loopback`, `linklocal`, `uniquelocal`, IPs ou CIDRs (ex.: `loopback` ou `10.0.1.0/24`): confia só em quem conecta a partir delas — **o recomendado**, porque um cliente que chegasse à API por outro caminho não conseguiria escolher o próprio IP;
+  - `true`: confia na cadeia inteira (`req.ip` passa a ser a entrada mais à esquerda, que o cliente escreve). Mantido por compatibilidade; **não use em produção**.
+
+### Configuração de produção (Coolify/Traefik)
+
+```
+navegador ──► Traefik (borda do Coolify) ──► web (Next) ──► API (NestJS)
+              acrescenta o IP do cliente      WEB_TRUSTED_PROXY_HOPS=1    TRUST_PROXY=loopback
+              ao X-Forwarded-For              reduz o XFF a um único IP   (ou o IP/CIDR do web)
+```
+
+1. **Borda → web:** só o Traefik publica a porta do web (sem porta do container exposta no host). O web roda com `WEB_TRUSTED_PROXY_HOPS=1`: vale a última entrada do `X-Forwarded-For`, a que o Traefik grava; o que o cliente escreveu à esquerda é descartado.
+2. **Web → API:** a API **não tem domínio nem rota no Traefik** e não publica porta; só o web a alcança, por `API_INTERNAL_URL`.
+   - web e API no mesmo container/host: `API_HOST=127.0.0.1`, `API_INTERNAL_URL=http://127.0.0.1:3333` e `TRUST_PROXY=loopback`;
+   - containers separados na rede interna do Coolify: `API_HOST=0.0.0.0` (só na rede interna), `API_INTERNAL_URL=http://<serviço-da-api>:3333` e `TRUST_PROXY` com o IP ou a sub-rede do container do web (ex.: `TRUST_PROXY=10.0.1.0/24`). `uniquelocal` também funciona se a rede for exclusiva dos dois; `TRUST_PROXY=1` só se nada além do web alcançar a API.
+3. **Conferência após o deploy:** em "Meu perfil" → "Sessões ativas", a sessão atual mostra o início do IP público de quem acessou (não o do Traefik nem o do web). Com um IP errado, os limites por IP de toda a rede caem num balde só (ou ficam forjáveis).
+
+Testes: `apps/api/src/core/config/env.test.ts` (valores aceitos e recusados) e `apps/api/test/http/trust-proxy.e2e.test.ts` (IP gravado na sessão e baldes do limite por IP: clientes diferentes atrás do web têm baldes separados; `X-Forwarded-For` forjado sem proxy confiável não separa baldes). O `pnpm test:e2e:fullstack` e a CI sobem a API com `TRUST_PROXY=loopback`.
+
+## Testar o Módulo 01 sozinho
+
+Roteiro para o proprietário homologar o Módulo 01 (núcleo administrativo) no próprio computador, sem ajuda de um programador. Os comandos vão no aplicativo **Terminal**, dentro da pasta do projeto (`cd` até a pasta `saude-livre-crm`). Use só **dados fictícios** (nomes, e-mails e CNPJs de teste).
+
+### 1. Preparar o computador (uma vez)
+
+1. Abra o **Docker Desktop** e espere aparecer "Engine running".
+2. No Terminal: `pnpm setup`. Ele instala tudo, cria o banco e termina com "Pronto!". Pode rodar de novo quando quiser: não apaga nada.
+
+### 2. Ligar o sistema
+
+```bash
+pnpm dev
+```
+
+Deixe **esse Terminal aberto**: é o sistema funcionando (para desligar, `Ctrl+C`). Quando aparecer `Ready`, o endereço de acesso é <http://localhost:3100/login>. Para os próximos comandos, abra **outra aba** do Terminal (`Cmd+T`) na mesma pasta.
+
+### 3. Zerar o banco para começar do zero
+
+```bash
+pnpm db:reset:dev
+```
+
+- O comando mostra o banco que vai apagar e pede para você **digitar o nome dele** (`sl_dev`). Qualquer outra resposta cancela, e nada é apagado.
+- Antes de apagar, salva um **backup** automático em `~/Backups/saude-livre-crm`. Depois apaga redes, CNPJs, unidades, usuários, papéis, sessões, MFA e auditoria, e grava de novo o catálogo de permissões. O banco fica como logo depois do `pnpm setup`.
+- Use quando quiser refazer o teste do início, quando o passo 4 disser que **já existe uma rede**, ou depois de `pnpm test:e2e:fullstack` (esse teste automático deixa no banco uma rede de demonstração cuja senha já foi descartada).
+- Proteções: só aceita banco cujo nome termina em `_dev`, no PostgreSQL do Docker do projeto (`127.0.0.1:5433`). Nunca toca o `sl_test` (banco dos testes automáticos) nem o PostgreSQL do Homebrew (porta 5432). A opção `--yes` pula a pergunta e existe **só para automação documentada**: não use no dia a dia.
+- Pode deixar o `pnpm dev` ligado. Se o navegador estava logado, ele volta para o login.
+
+### 4. Criar a rede e o administrador (primeiro acesso)
+
+```bash
+pnpm --filter @sl/api admin:bootstrap
+```
+
+O comando faz perguntas, uma por vez: nome da rede, CNPJ, razão social, nome fantasia (opcional), dados da primeira unidade (nome, código como `MCZ-01`, cidade, UF, fuso horário sugerido pela UF, CNES opcional), **nome do administrador** e e-mail. No nome do administrador, o padrão já é **Luis Thiago Leão Amorim**: basta apertar `Enter`. Para testar, use um CNPJ fictício válido, por exemplo `11.222.333/0001-81`. No fim, ele mostra o resumo e pergunta `Criar a rede com estes dados? [s/N]`: responda `s`.
+
+Em seguida, aparece a **senha provisória**, uma única vez. Anote-a: vale 72 horas.
+
+- **Atalho com dados prontos:** `pnpm --filter @sl/api admin:bootstrap --demo` cria uma rede de demonstração (2 CNPJs e 4 unidades no Nordeste) sem perguntar os dados, só a confirmação. O e-mail do administrador é fixo: **`admin@rede-demo.test`**. Para outro e-mail: `pnpm --filter @sl/api admin:bootstrap --demo --admin-email voce@exemplo.test`. O nome continua sendo Luis Thiago Leão Amorim.
+- Se já existir uma rede, o comando recusa e não grava nada. Ele termina com erro: o `pnpm` mostra `Command failed with exit code 2`, mas o código de saída final do comando é 1. Zere o banco (passo 3) e repita.
+
+### 5. Entrar pela primeira vez
+
+1. Abra <http://localhost:3100/login> e entre com o e-mail e a senha provisória.
+2. **Nova senha:** escolha uma senha com pelo menos 12 caracteres, diferente da provisória (vale uma frase longa).
+3. **Cadastro do MFA (verificação em duas etapas):** instale no celular um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, 1Password ou outro). No aplicativo, leia o QR code da tela e digite o código de 6 dígitos que ele mostrar.
+4. **Códigos de recuperação:** aparecem uma única vez. Guarde-os: cada um substitui o celular uma vez.
+5. Pronto: você está no **Dashboard**. Os blocos de vendas, aplicações, agendamentos e estoque dizem "Disponível quando o módulo … for implantado": esses números só existirão nos próximos módulos. O cartão "Seu acesso" mostra a rede, a unidade ativa, o seu papel, o MFA e até quando a sessão vale.
+
+Com "Lembrar este dispositivo" marcado (padrão), este navegador não pede o código de novo enquanto você voltar antes de 4 horas sem uso.
+
+### 6. Criar usuários de outros papéis e testá-los
+
+1. No menu **Administração → Usuários**, clique em **Novo usuário**. Preencha nome, e-mail fictício (ex.: `recepcao@exemplo.test`), papel e unidade. Papéis de unidade (Gerente, Recepção, Caixa, Aplicador) pedem a unidade. Papéis de rede (Administrador, Financeiro, Auditor) valem para a rede inteira.
+2. Ao salvar, aparece a **senha provisória** dessa pessoa, uma única vez. Anote, marque "Anotei a senha" e clique em **Concluir**.
+3. Para entrar como essa pessoa **sem sair da sua conta**, abra uma **janela anônima** (Chrome: `Cmd+Shift+N`; Safari: Arquivo → Nova Janela Privada) e acesse <http://localhost:3100/login> com o e-mail e a senha provisória dela.
+   - Todas as janelas anônimas abertas ao mesmo tempo compartilham o mesmo login. Para testar outra pessoa, **feche todas as janelas anônimas** antes ou use outro navegador.
+   - Administrador, Gerente, Financeiro e Auditor têm **MFA obrigatório**: no primeiro acesso cadastram o autenticador. Recepção, Caixa e Aplicador têm **MFA opcional**: entram direto e podem ativá-lo em "Meu perfil" (o sistema pede a senha atual antes de mostrar o QR code).
+4. O que conferir: o menu mostra só o que o papel permite (a Recepção não vê "Administração"). Abrir um endereço proibido direto, como <http://localhost:3100/usuarios>, mostra "Você não tem acesso a esta área". O Gerente só gerencia usuários da própria unidade. O Auditor vê a **Auditoria**, onde ficam registradas as ações (criação de usuários, logins, falhas, bloqueios). Na lista de usuários, o selo "MFA pendente" só aparece para quem tem MFA obrigatório e ainda não cadastrou. Quem tem MFA opcional aparece como "MFA opcional".
+
+### 7. Testar o MFA e a regra das 4 horas sem esperar
+
+O código do autenticador é pedido de novo quando o login acontece num navegador que não está "lembrado", ou depois de **4 horas sem uso** naquele navegador. Para ver isso sem esperar 4 horas, escolha um destes jeitos:
+
+- **Janela anônima:** ela nunca está "lembrada", então o login sempre pede o código.
+- **Remover o dispositivo:** em **Meu perfil → Dispositivos confiáveis**, clique em **Remover** (este dispositivo). Saia pelo menu do usuário e entre de novo: o código é pedido.
+- **Desmarcar "Lembrar este dispositivo"** ao digitar o código: no próximo login, ele é pedido de novo.
+- **Encurtar o prazo:** em **Administração → Configurações**, mude "Pedir o MFA de novo após X horas sem uso" para **1** e salve. A regra vale na hora, também para navegadores já lembrados: basta ficar **1 hora** sem usar o sistema naquele navegador, em vez de 4 (o mínimo permitido é 1 hora; para ver na hora, use um dos jeitos acima). Volte para **4** ao terminar.
+
+Também dá para testar:
+
+- **Código de recuperação:** na tela do código, clique em "Usar código de recuperação" e digite um dos códigos guardados. Cada código só funciona uma vez.
+- **Sessão por inatividade:** em Configurações, ponha "Inatividade da sessão" em **5** minutos e salve. A regra vale na hora, também para as sessões já abertas (as mais longas que o novo prazo são encurtadas). Fique mais de 5 minutos sem usar e clique em qualquer coisa: o sistema volta ao login com o aviso "Sua sessão expirou. Entre novamente." Volte para **30** ao terminar.
+- **Bloqueio por tentativas (senha):** errar a senha 10 vezes seguidas **do mesmo lugar** (mesmo endereço de internet) bloqueia novas tentativas daquele lugar por 15 minutos. A mensagem mostra o horário de liberação e uma contagem regressiva. O titular continua entrando de um navegador **lembrado** (dispositivo confiável) com a senha certa: assim, quem só sabe o e-mail não consegue trancar a conta de ninguém. No teste local todas as janelas saem do mesmo endereço (o próprio computador), então o bloqueio vale para todas, menos para a lembrada. Para liberar antes, o administrador gera uma nova senha provisória para a pessoa (Usuários → a pessoa); para o administrador, use o passo 8.
+- **Bloqueio do MFA:** errar o código do autenticador 10 vezes bloqueia o MFA por 15 minutos; cada nova série de 10 erros dobra o tempo (30, 60, 120 minutos). Com **50 erros seguidos**, o MFA fica bloqueado até o administrador **redefinir o MFA** da pessoa (Usuários → a pessoa); para o administrador, o passo 8.
+
+### 8. Perdeu o acesso do administrador? (`admin:recover`)
+
+Sem e-mail e com a regra do último administrador (ninguém redefine pelo painel o MFA do único administrador), a volta é por um comando local. Ele serve para senha esquecida, senha provisória vencida (72 h), celular do autenticador e códigos de recuperação perdidos, ou conta bloqueada ou desativada:
+
+```bash
+pnpm --filter @sl/api admin:recover --email <e-mail do administrador>
+pnpm --filter @sl/api admin:recover --help             # todas as opções
+```
+
+O comando mostra a conta (nome, situação, se é administrador) e pergunta `Recuperar esta conta? [s/N]`. Responda `s`. Aparece uma **nova senha provisória**, uma única vez. Entre de novo no passo 5: troque a senha e cadastre o autenticador outra vez.
+
+Detalhes técnicos:
+
+- Numa única transação: gera **nova senha provisória** (72 h, troca obrigatória), **apaga o MFA** (o cadastro é refeito no próximo acesso), **revoga** todas as sessões e dispositivos confiáveis, reativa e desbloqueia a conta. Também garante o vínculo de rede no papel **Administrador da rede**, devolvendo a esse papel **todas as permissões padrão** dele que faltarem: só acrescenta, porque quem tem uma permissão na rede é quem consegue incluí-la num papel ou concedê-la. Uma conta que não era administradora **passa a ser**: confira a conta exibida antes de confirmar.
+- Tudo vai para a auditoria, sem ator, com `changes.origin = "admin:recover"` (na tela: "Comando de recuperação de acesso").
+- Conecta com `DATABASE_MIGRATION_URL` (papel `sl_owner`). Fora de um terminal, exige `--yes` e, para a senha, `--credentials-file` ou `--print-password` (mesma regra do bootstrap). Se o e-mail não tiver usuário, termina com erro sem gravar nada: o script sai com código 2 (o `pnpm` mostra `Command failed with exit code 2`), mas o código de saída final do `pnpm` é 1, porque ele repassa qualquer falha como 1.
+
+## Primeiro acesso (referência técnica)
+
+Não há cadastro público. Com o banco migrado e vazio, `admin:bootstrap` cria a rede (tenant), o primeiro CNPJ, a primeira unidade, os 7 papéis do sistema e o **administrador da rede**. O passo a passo está em [Testar o Módulo 01 sozinho](#testar-o-módulo-01-sozinho).
+
+```bash
+pnpm --filter @sl/api admin:bootstrap          # pergunta os dados no terminal
+pnpm --filter @sl/api admin:bootstrap --demo   # rede de DEMONSTRAÇÃO (dados fictícios: 2 CNPJs, 4 unidades no Nordeste)
+pnpm --filter @sl/api admin:bootstrap --help   # todas as opções
+```
+
+- Nome padrão do administrador: **Luis Thiago Leão Amorim** (`--admin-name` muda). No modo interativo, o e-mail é digitado na execução e não fica no repositório. Com `--demo`, o e-mail é **`admin@rede-demo.test`**, salvo `--admin-email`.
+- O sistema gera uma **senha provisória**, exibida **uma única vez** no terminal (válida por 72 h). No primeiro acesso, a troca da senha e o cadastro do MFA (aplicativo autenticador) são obrigatórios.
+- O comando recusa rodar se já existir uma rede e não grava nada nesse caso. O script sai com código 2 (o `pnpm` mostra `Command failed with exit code 2`), mas o código de saída final do `pnpm` é 1, porque ele repassa qualquer falha como 1: uma automação que chame pelo `pnpm` vê 1. Para voltar ao banco vazio: `pnpm db:reset:dev`.
+- Conecta com `DATABASE_MIGRATION_URL` (papel `sl_owner`). Para automação, use `--non-interactive` com as opções `--tenant-name`, `--cnpj`, `--corporate-name`, `--unit-name`, `--unit-code`, `--unit-city`, `--unit-uf`, `--admin-email` (ou as variáveis `SL_BOOTSTRAP_*` listadas no `--help`).
+- **Fora de um terminal** (pipeline, CI, comando avulso no servidor), a senha **não** é impressa, porque a saída costuma ir para log. Informe `--credentials-file <caminho>` (arquivo novo, permissão 0600, só com a senha e a validade; entregue a senha e apague o arquivo) ou, conscientemente, `--print-password` (imprime mesmo assim, com aviso). Sem uma das duas, o comando recusa antes de gravar qualquer coisa.
+- O catálogo de permissões é semeado por `pnpm --filter @sl/api db:seed`. É idempotente, e o `pnpm setup`, a CI, o próprio bootstrap e o `pnpm db:reset:dev` já o executam.
+- `pnpm db:reset:dev` (`scripts/db-reset-dev.sh`) apaga as mesmas tabelas do `scripts/e2e-seed.sh` (lista única em `scripts/lib/tenant-data.sh`, igual à de `apps/api/test/support/db.ts`). Automação: `pnpm db:reset:dev --yes`, só em script que já confirmou o banco por conta própria.
 
 ## Git
 

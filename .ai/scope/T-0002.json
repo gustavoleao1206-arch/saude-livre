@@ -1,0 +1,20 @@
+{
+  "$comment": "T-0002 (telas de autenticação e 'Meu perfil'). Roda em paralelo com a T-0003: os caminhos não se sobrepõem.",
+  "allowed": [
+    "apps/web/src/app/(auth)/**",
+    "apps/web/src/app/login/**",
+    "apps/web/src/app/(app)/meu-perfil/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/features/profile/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/e2e/auth*.spec.ts",
+    "apps/web/tests/auth/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/admin/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/mocks/session.ts"
+  ]
+}

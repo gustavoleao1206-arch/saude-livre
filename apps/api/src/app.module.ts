@@ -1,12 +1,35 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { AccessDenialAuditInterceptor } from './core/access/access-denial.interceptor.js';
+import { PermissionGuard } from './core/access/permission.guard.js';
+import { UnitScopeGuard } from './core/access/unit-scope.guard.js';
+import { AuthCoreModule } from './core/auth/auth-core.module.js';
+import { CsrfGuard } from './core/auth/csrf.guard.js';
+import { SessionGuard } from './core/auth/session.guard.js';
+import { ClockModule } from './core/clock/clock.module.js';
 import { APP_ENV, AppConfigModule } from './core/config/config.module.js';
 import type { Env } from './core/config/env.js';
+import { ProblemFilter } from './core/errors/problem.filter.js';
+import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
 import { buildLoggerParams } from './core/logging/logger.js';
+import { PaginationModule } from './core/pagination/pagination.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
+import { ResponseSerializerInterceptor } from './core/serialization/response-serializer.interceptor.js';
+import { TenancyModule } from './core/tenancy/tenancy.module.js';
+import { TenantContextInterceptor } from './core/tenancy/tenant-context.interceptor.js';
+import { AppThrottlerGuard } from './core/throttling/app-throttler.guard.js';
+import { throttlerOptions } from './core/throttling/auth-rate-limit.js';
+import { AccessAdminModule } from './modules/access/access-admin.module.js';
+import { AuditEventsModule } from './modules/audit/audit-events.module.js';
+import { AuthModule } from './modules/auth/auth.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { IdentityModule } from './modules/identity/identity.module.js';
+import { LookupsModule } from './modules/lookups/lookups.module.js';
+import { MeModule } from './modules/me/me.module.js';
+import { OrganizationModule } from './modules/organization/organization.module.js';
+import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
   imports: [
@@ -15,11 +38,39 @@ import { HealthModule } from './modules/health/health.module.js';
       inject: [APP_ENV],
       useFactory: (env: Env) => buildLoggerParams(env),
     }),
-    // Limite global conservador; rotas sensíveis (login etc.) terão limites próprios no Módulo 01.
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
+    // Limite global + limites próprios das rotas de autenticação (@AuthRateLimit).
+    ThrottlerModule.forRootAsync({ inject: [APP_ENV], useFactory: (env: Env) => throttlerOptions(env) }),
+    ClockModule,
     PrismaModule,
+    TenancyModule,
+    AuthCoreModule,
+    IdempotencyModule,
+    PaginationModule,
     HealthModule,
+    AuthModule,
+    MeModule,
+    // Administração (C-03)
+    OrganizationModule,
+    IdentityModule,
+    AccessAdminModule,
+    LookupsModule,
+    AuditEventsModule,
+    SettingsModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    // Guards globais — a ORDEM de registro é a ordem de execução:
+    // limite de taxa → sessão → CSRF → permissão → unidade (M01 3.3).
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
+    { provide: APP_GUARD, useClass: SessionGuard },
+    { provide: APP_GUARD, useClass: CsrfGuard },
+    { provide: APP_GUARD, useClass: PermissionGuard },
+    { provide: APP_GUARD, useClass: UnitScopeGuard },
+    // Interceptors: cada um envolve os seguintes (contexto de tenant → auditoria das recusas das
+    // regras de autorização lançadas pelos serviços → serialização da resposta).
+    { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: AccessDenialAuditInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: ResponseSerializerInterceptor },
+    { provide: APP_FILTER, useClass: ProblemFilter },
+  ],
 })
 export class AppModule {}

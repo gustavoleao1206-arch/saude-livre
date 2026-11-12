@@ -1,0 +1,228 @@
+import type { AuditAction } from '@sl/contracts';
+
+/** Valor que substitui dados sensíveis na auditoria. */
+export const MASK = '[oculto]';
+
+/**
+ * Campos permitidos em `audit_events.changes`, POR AÇÃO (M01 3.4: lista de campos permitidos).
+ * Caminhos com ponto descem em objetos (`before.name`) e listas são percorridas item a item
+ * (`roles.roleId`). Todo campo fora da lista é gravado como `[oculto]`; ação sem lista tem
+ * TODOS os campos ocultos — ao criar uma ação nova, declare aqui só os campos que podem ficar no
+ * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
+ * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
+ */
+export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
+  'auth.login_succeeded': ['via'],
+  // `scope` (revisão final do M01): origem do bloqueio — `ip`, `device` (dispositivo confiável) ou `mfa`.
+  'auth.login_failed': ['reason', 'failedAttempts', 'scope'],
+  'auth.password_verified': ['pendingStep'],
+  'auth.account_locked': ['lockedMinutes', 'scope', 'failedAttempts'],
+  'auth.mfa_locked': ['failedAttempts'],
+  'auth.logout': [],
+  'auth.mfa_enrolled': ['reason', 'sessionsRevoked', 'devicesRevoked'],
+  'auth.mfa_verified': ['method'],
+  'auth.mfa_failed': ['method', 'stage'],
+  'auth.recovery_code_used': ['remaining'],
+  'auth.mfa_trusted_device_used': ['ipLocked'],
+  'auth.trusted_device_revoked': ['scope', 'devicesRevoked'],
+  'auth.password_changed': ['reason', 'sessionsRevoked', 'devicesRevoked'],
+  'auth.session_revoked': ['scope', 'sessionsRevoked'],
+  'auth.access_denied': [
+    'reason',
+    'route',
+    'permission',
+    'scope',
+    'requestedUnitId',
+    'rule',
+    'roleId',
+    'unitId',
+    'permissions',
+  ],
+  'me.active_unit_changed': ['from', 'to'],
+  // ---------------------------------------------------------------- administração (C-03)
+  // Criação: campos do cadastro. Alteração: `before`/`after` só com os campos que mudaram.
+  'legal_entity.created': ['origin', 'cnpj', 'corporateName', 'tradeName'],
+  'legal_entity.updated': ['before.corporateName', 'before.tradeName', 'after.corporateName', 'after.tradeName'],
+  'legal_entity.deactivated': [],
+  'legal_entity.reactivated': [],
+  'unit.created': ['origin', 'legalEntityId', 'name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'],
+  'unit.updated': [
+    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  ],
+  'unit.deactivated': [],
+  'unit.reactivated': [],
+  // Nunca a senha provisória: o SENSITIVE_KEY oculta qualquer chave com "password" mesmo se listada.
+  'user.created': [
+    'origin',
+    'roles',
+    'name',
+    'memberships.roleId',
+    'memberships.roleName',
+    'memberships.unitId',
+    'memberships.unitName',
+  ],
+  'user.updated': ['before.name', 'after.name'],
+  // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
+  'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
+  'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
+  'user.deactivated': ['sessionsRevoked', 'devicesRevoked'],
+  'user.reactivated': [],
+  'user.mfa_reset': ['hadMfa', 'sessionsRevoked', 'devicesRevoked'],
+  'user.memberships_replaced': [
+    ...['roleId', 'roleName', 'unitId', 'unitName'].flatMap((f) => [`added.${f}`, `removed.${f}`]),
+  ],
+  'role.created': ['name', 'description', 'scope', 'permissions'],
+  'role.updated': [
+    'before.name',
+    'before.description',
+    'after.name',
+    'after.description',
+    'permissionsAdded',
+    'permissionsRemoved',
+  ],
+  'role.deleted': ['name', 'scope', 'permissions'],
+  'settings.security_updated': [
+    ...['sessionIdleMinutes', 'sessionMaxHours', 'mfaReauthIdleHours'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    'sessionsShortened',
+  ],
+};
+
+/**
+ * Segunda barreira: chaves cujo valor NUNCA vai para `changes`, mesmo que alguém as declare na
+ * lista (senha, token, segredo TOTP, código de MFA ou de recuperação, hash, cookie, documentos,
+ * contato e endereço). A comparação ignora maiúsculas. `code` sozinho é tratado como código de
+ * verificação; códigos de cadastro têm nome próprio (ex.: `unitCode`).
+ */
+const SENSITIVE_KEY = new RegExp(
+  [
+    'pass(word)?',
+    'senha',
+    'token',
+    'secret',
+    'segredo',
+    'hash',
+    'recovery',
+    'otp',
+    'cookie',
+    'pepper',
+    'ciphertext',
+    '^code$',
+    '^codigo$',
+    'mfa_?code',
+    'verification',
+    '^pin$',
+    'pin_?code',
+    'api_?key',
+    'private_?key',
+    'authorization',
+    'cpf',
+    '^cns$',
+    '^rg$',
+    'documento',
+    'telefone',
+    'phone',
+    'celular',
+    'whats',
+    'birth',
+    'nascimento',
+    'endereco',
+    'address',
+    '^cep$',
+  ].join('|'),
+  'i',
+);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;
+/** E-mail dentro de texto livre ("Fulano <fulano@exemplo.test>"). */
+const EMAIL_IN_TEXT_RE = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+/g;
+const MAX_STRING = 200;
+const MAX_DEPTH = 4;
+const MAX_ITEMS = 50;
+
+/** E-mail mascarado para exibição (`a***@exemplo.test`). */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return MASK;
+  return `${email[0]}***@${email.slice(at + 1)}`;
+}
+
+function maskString(value: string): string {
+  if (EMAIL_RE.test(value)) return maskEmail(value);
+  const masked = value.replace(EMAIL_IN_TEXT_RE, (match) => maskEmail(match));
+  return masked.length > MAX_STRING ? `${masked.slice(0, MAX_STRING)}…` : masked;
+}
+
+/** Valor de um campo permitido: tudo dentro dele passa, salvo chaves sensíveis e e-mails. */
+function maskValue(value: unknown, depth: number): unknown {
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') return value;
+  if (typeof value === 'string') return maskString(value);
+  if (value instanceof Date) return value.toISOString();
+  if (depth >= MAX_DEPTH) return MASK;
+  if (Array.isArray(value)) return value.slice(0, MAX_ITEMS).map((item) => maskValue(item, depth + 1));
+  if (typeof value === 'object') {
+    const output: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, MAX_ITEMS)) {
+      output[key] = SENSITIVE_KEY.test(key) ? MASK : maskValue(item, depth + 1);
+    }
+    return output;
+  }
+  return MASK;
+}
+
+function maskObject(
+  input: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  prefix: string,
+  depth: number,
+): Record<string, unknown> {
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input).slice(0, MAX_ITEMS)) {
+    output[key] = maskField(value, allowed, prefix === '' ? key : `${prefix}.${key}`, key, depth);
+  }
+  return output;
+}
+
+function maskField(value: unknown, allowed: ReadonlySet<string>, path: string, key: string, depth: number): unknown {
+  if (SENSITIVE_KEY.test(key)) return MASK;
+  if (allowed.has(path)) return maskValue(value, depth);
+  // Só desce se algum campo permitido estiver dentro deste caminho.
+  const descends = [...allowed].some((field) => field.startsWith(`${path}.`));
+  if (!descends || depth >= MAX_DEPTH || value === null || typeof value !== 'object') return MASK;
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, MAX_ITEMS)
+      .map((item) =>
+        item !== null && typeof item === 'object' && !Array.isArray(item)
+          ? maskObject(item as Record<string, unknown>, allowed, path, depth + 1)
+          : MASK,
+      );
+  }
+  return maskObject(value as Record<string, unknown>, allowed, path, depth + 1);
+}
+
+/** `changes` mascarado com uma lista explícita de campos permitidos (testes e scripts). */
+export function maskWithFields(
+  fields: readonly string[],
+  changes: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | null {
+  if (!changes) return null;
+  return maskObject(changes, new Set(fields), '', 0);
+}
+
+/**
+ * `changes` da auditoria já mascarado pela lista da ação (`AUDIT_CHANGE_FIELDS`): campos fora da
+ * lista e chaves sensíveis viram `[oculto]`, e-mails são parcialmente ocultados (inclusive dentro
+ * de texto), textos longos são cortados e a profundidade é limitada.
+ */
+export function maskChanges(
+  action: AuditAction,
+  changes: Record<string, unknown> | null | undefined,
+): Record<string, unknown> | null {
+  return maskWithFields(AUDIT_CHANGE_FIELDS[action] ?? [], changes);
+}
+
+/** Texto curto para colunas de exibição (rótulo do alvo, nome da unidade). */
+export function clip(value: string | null | undefined, max: number): string | null {
+  if (value === null || value === undefined) return null;
+  return value.length > max ? value.slice(0, max) : value;
+}

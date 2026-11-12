@@ -1,0 +1,1997 @@
+import {
+  type AuthStatus,
+  isNetworkOnlyPermission,
+  type MembershipInput,
+  PERMISSION_CATALOG,
+  type PermissionCode,
+  type SecuritySettings,
+  type SessionContext,
+  UNIT_HEADER,
+} from '@sl/contracts';
+import type request from 'supertest';
+import type { SystemRoleKey } from '../../src/core/access/system-roles.js';
+import { CursorCodec, type NameCursorList } from '../../src/core/pagination/cursor.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import type { TestApp } from '../support/auth-app.js';
+import type { TenantTable } from '../support/db.js';
+import { withNetworkAdminLockHeld } from '../support/locks.js';
+import {
+  administradoresAtivos,
+  cadastrarEEntrar,
+  dispositivoVivo,
+  entrarComMfa,
+  fotografia,
+  idsDaLista,
+  idsDe,
+  itens,
+  type Metodo,
+  Navegador,
+  novaSenha,
+  novoEmail,
+  permissoesDoPapel,
+  recusasAuditadas,
+  rnd,
+  usuariosComVinculoEm,
+  type Verificador,
+} from './support.js';
+
+// ================================================================== mundo da suíte
+
+/** Um tenant visto pela suíte de acesso cruzado (a). */
+export interface Lado {
+  readonly nome: 'A' | 'B';
+  readonly tenantId: string;
+  /** Navegador do administrador da rede (o atacante mais privilegiado do tenant). */
+  admin: Navegador;
+  adminSenha: string;
+  /** Segredo TOTP do administrador (para abrir outros logins dele com MFA). */
+  readonly adminSegredo: string;
+  adminId: string;
+  readonly adminNome: string;
+  readonly adminEmail: string;
+  readonly cnpj: string;
+  readonly razaoSocial: string;
+  readonly legalEntityId: string;
+  readonly unitId: string;
+  readonly unitCode: string;
+  /** Usuário comum, sem MFA, com senha definitiva conhecida. */
+  readonly userId: string;
+  readonly userEmail: string;
+  readonly userSenha: string;
+  readonly papeis: Record<SystemRoleKey, string>;
+  readonly papelEmUso: { readonly id: string; readonly nome: string };
+  readonly papelSemUso: string;
+  sessionId: string;
+  /** Dispositivo confiável VÁLIDO do administrador (renovado no começo de cada sentido de (a)). */
+  trustedDeviceId: string;
+  auditEventId: string;
+}
+
+export type PersonaChave =
+  | 'admin'
+  | 'gerente'
+  | 'recepcao'
+  | 'gerenteDividido'
+  | 'gerenteFinanceiro'
+  | 'supervisor'
+  | 'soUnidades'
+  | 'soUsuarios'
+  | 'soPapeis'
+  | 'soAuditoria'
+  | 'soConfig'
+  | 'turbinado'
+  | 'turbinadoGestor';
+
+export type PapelPersonalizado =
+  | 'soUnidades'
+  | 'soUsuarios'
+  | 'soPapeis'
+  | 'soAuditoria'
+  | 'soConfig'
+  | 'supervisor'
+  | 'soPainel'
+  | 'turbinado'
+  | 'turbinadoGestor';
+
+export interface Mundo {
+  readonly t: TestApp;
+  readonly owner: PrismaClient;
+  readonly A: Lado;
+  readonly B: Lado;
+  /** Unidades da rede A (INA = unidade desativada). */
+  readonly un: {
+    readonly MCZ: string;
+    readonly REC: string;
+    readonly SSA: string;
+    readonly FOR: string;
+    readonly INA: string;
+  };
+  readonly papel: Readonly<Record<SystemRoleKey | PapelPersonalizado, string>>;
+  readonly nav: Readonly<Record<PersonaChave, Navegador>>;
+  readonly id: Readonly<Record<PersonaChave, string>>;
+  /**
+   * Alvos da contenção (rede A), sem login:
+   * - rede: só vínculo de rede (auditor);
+   * - misto: financeiro (rede) + caixa na MCZ;
+   * - foraDoAlcance: caixa na MCZ e na SSA;
+   * - soSSA: caixa só na SSA;
+   * - livre: caixa na MCZ (o gerente pode gerenciar — controle positivo);
+   * - painel: papel "Só painel" na MCZ (o supervisor pode gerenciar — controle positivo);
+   * - painelSSA: caixa na MCZ + "Só painel" na SSA (permissões contidas nas do gerente dividido em
+   *   cada unidade, mas a SSA não é gerenciada por ele: só a regra 3.6.4 de unidades barra).
+   */
+  readonly alvo: Readonly<
+    Record<'rede' | 'misto' | 'foraDoAlcance' | 'soSSA' | 'livre' | 'painel' | 'painelSSA', string>
+  >;
+  readonly nomeAlvoRede: string;
+  /** Credenciais de um usuário com MFA cadastrado (para abrir sessões no passo `mfa_required`). */
+  readonly credMfa: { readonly email: string; readonly senha: string; readonly segredo: string };
+}
+
+// ================================================================== matriz
+
+export type PassoPendente = Exclude<AuthStatus, 'authenticated'>;
+
+export type Acesso =
+  | { readonly tipo: 'publica' }
+  /** Sessão pré-auth no(s) passo(s) indicado(s); `authenticated` = também sessão completa. */
+  | { readonly tipo: 'passos'; readonly passos: readonly AuthStatus[] }
+  /** Sessão completa, sem permissão do catálogo (dados do próprio usuário). */
+  | { readonly tipo: 'sessao' }
+  /** Sessão completa + UMA das permissões, na unidade da requisição ou só de vínculo de rede. */
+  | { readonly tipo: 'permissao'; readonly codigos: readonly PermissionCode[]; readonly escopo: 'unit' | 'network' };
+
+/**
+ * Chamada que passa pelos guards sem efeito colateral relevante (id aleatório ou corpo inválido):
+ * as checagens genéricas (b, c, d, f, g, h) usam esta chamada; `status` é o resultado esperado
+ * para quem TEM acesso.
+ */
+export interface Inocua {
+  readonly caminho: string;
+  readonly corpo?: object;
+  readonly status: readonly number[];
+}
+
+/** Dimensão que não se aplica à rota, com a justificativa (conferida no teste de cobertura). */
+export interface NaoSeAplica {
+  readonly na: string;
+}
+
+export type ProvaTenant = (m: Mundo, v: Verificador, atacante: Lado, vitima: Lado) => Promise<void>;
+export type Prova = (m: Mundo, v: Verificador) => Promise<void>;
+
+export interface Rota {
+  readonly acesso: Acesso;
+  readonly inocua: (m: Mundo) => Inocua;
+  /** (a) acesso cruzado entre tenants. Roda nos dois sentidos (A → B e B → A). */
+  readonly tenant: ProvaTenant | NaoSeAplica;
+  /** (a) provas que mexem legitimamente em dados da vítima (contagem de falhas de login): fora da fotografia. */
+  readonly tenantForaDaFotografia?: ProvaTenant;
+  /** (b) além da checagem genérica do `X-Unit-Id`. */
+  readonly unidade?: Prova;
+  /** (d) além da checagem genérica das permissões só de rede. */
+  readonly soRede?: Prova;
+  /** (e) contenção do M01 3.6.2–3.6.7. */
+  readonly contencao: Prova | NaoSeAplica;
+}
+
+export const na = (motivo: string): NaoSeAplica => ({ na: motivo });
+export const ehNa = (x: unknown): x is NaoSeAplica => typeof x === 'object' && x !== null && 'na' in x;
+
+const SEM_TENANT_NA_SESSAO =
+  'opera só sobre a sessão do próprio cookie: não recebe id, filtro nem referência a recurso; o tenant vem da ' +
+  'sessão validada no servidor';
+const SEM_ALVO =
+  'sem usuário-alvo nem concessão de papel: as regras 3.6.2–3.6.7 não se aplicam (o acesso à rota é provado ' +
+  'em (c) e (d))';
+
+const permissao = (codigos: PermissionCode | PermissionCode[], escopo: 'unit' | 'network' = 'unit'): Acesso => ({
+  tipo: 'permissao',
+  codigos: typeof codigos === 'string' ? [codigos] : codigos,
+  escopo,
+});
+const UNIDADES_REDE = permissao('admin.units.manage', 'network');
+const USUARIOS = permissao('admin.users.manage');
+const PAPEIS = permissao('admin.roles.manage', 'network');
+
+// ------------------------------------------------------------------ apoio das provas
+
+type Resposta = request.Response;
+
+/** Ação sobre registro de outro tenant ≡ ação sobre id inexistente (404 idêntico). */
+async function semRastro(
+  v: Verificador,
+  contexto: string,
+  nav: Navegador,
+  metodo: Metodo,
+  caminho: (id: string) => string,
+  idDaVitima: string,
+  corpo?: object,
+): Promise<void> {
+  const alvo = await nav.send(metodo, caminho(idDaVitima), corpo);
+  const inexistente = await nav.send(metodo, caminho(rnd()), corpo);
+  v.indistinguivel(contexto, alvo, inexistente);
+}
+
+/** Mesma resposta para o id real do outro tenant e para um id inexistente (filtros e referências). */
+async function comoInexistente(
+  v: Verificador,
+  contexto: string,
+  enviar: (id: string) => Promise<Resposta>,
+  idDaVitima: string,
+): Promise<Resposta> {
+  const alvo = await enviar(idDaVitima);
+  const inexistente = await enviar(rnd());
+  v.mesmaResposta(contexto, alvo, inexistente);
+  return alvo;
+}
+
+/** Itens da lista: todos do tenant do atacante, nenhum do tenant da vítima. */
+async function soDoProprio(
+  m: Mundo,
+  v: Verificador,
+  contexto: string,
+  res: Resposta,
+  atacante: Lado,
+  vitima: Lado,
+  tabela: TenantTable,
+  opcoes: { podeSerVazia?: boolean } = {},
+): Promise<void> {
+  if (!v.status(contexto, res, 200)) return;
+  const [proprios, alheios] = await Promise.all([
+    idsDe(m.owner, atacante.tenantId, tabela),
+    idsDe(m.owner, vitima.tenantId, tabela),
+  ]);
+  const ids = idsDaLista(res);
+  if (!opcoes.podeSerVazia) v.verdade(contexto, ids.length > 0, 'lista vazia: a prova não exercitou nada');
+  for (const id of ids) {
+    if (!proprios.has(id)) v.falha(contexto, `item ${id} não pertence ao tenant ${atacante.nome}`);
+    if (alheios.has(id)) v.falha(contexto, `item ${id} pertence ao tenant ${vitima.nome}`);
+  }
+}
+
+/**
+ * Novo login do administrador do lado, com MFA e "lembrar este dispositivo": devolve o id do
+ * dispositivo confiável criado. As provas de (a) sobre dispositivos precisam de um alvo válido dos
+ * dois lados — os anteriores são revogados pelos controles de (b) e pelas próprias provas de (a)
+ * (`DELETE /me/trusted-devices`, `PUT /me/password`).
+ */
+export async function dispositivoNovo(m: Mundo, lado: Lado): Promise<string> {
+  const { nav } = await entrarComMfa(m.t, lado.adminEmail, lado.adminSenha, { secret: lado.adminSegredo });
+  const atual = itens(await nav.get('/me/trusted-devices')).find((d) => d.current === true);
+  if (!atual) throw new Error(`login do administrador ${lado.nome} não criou dispositivo confiável`);
+  if (!(await dispositivoVivo(m.owner, lado.tenantId, atual.id))) {
+    throw new Error(`dispositivo confiável do administrador ${lado.nome} não está válido no banco`);
+  }
+  return atual.id;
+}
+
+/** Itens de `GET /lookups/assignable-roles/by-unit`: papéis por entrada (`unitId` nulo = rede). */
+const papeisDoLote = (
+  res: Resposta,
+): { unitId: string | null; roles: { id: string; name: string; scope: string }[] }[] =>
+  (res.body as { items?: { unitId: string | null; roles: { id: string; name: string; scope: string }[] }[] } | null)
+    ?.items ?? [];
+
+const vazia = (v: Verificador, contexto: string, res: Resposta): void => {
+  if (v.status(contexto, res, 200)) v.igual(contexto, idsDaLista(res), []);
+};
+
+/**
+ * Cursor VÁLIDO emitido na outra rede (para o administrador dela, na posição de um registro dela).
+ * Na rede do atacante vale o mesmo que um cursor inválido: `validation_failed` em `cursor`.
+ */
+const cursorDe = (m: Mundo, dono: Lado, lista: NameCursorList, id: string): string =>
+  CursorCodec.fromEnv(m.t.env).encodeName(
+    lista,
+    { tenantId: dono.tenantId, userId: dono.adminId },
+    { name: 'Posição na outra rede', id },
+  );
+
+/** Cursor da outra rede: recusado como inválido, igual para um registro dela ou um id qualquer. */
+async function cursorAlheio(
+  m: Mundo,
+  v: Verificador,
+  contexto: string,
+  atk: Lado,
+  vic: Lado,
+  lista: NameCursorList,
+  idDaVitima: string,
+): Promise<void> {
+  const rota = { users: '/users', units: '/units', legal_entities: '/legal-entities' }[lista];
+  const alvo = await comoInexistente(
+    v,
+    contexto,
+    (id) => atk.admin.get(`${rota}?cursor=${cursorDe(m, vic, lista, id)}`),
+    idDaVitima,
+  );
+  v.problema(contexto, alvo, 'validation_failed', 'cursor');
+}
+
+/** Recusas sem efeito: fotografia do tenant (sem colunas voláteis e sem a auditoria) antes e depois. */
+async function semEfeito(m: Mundo, v: Verificador, contexto: string, acao: () => Promise<void>): Promise<void> {
+  const antes = await fotografia(m.owner, m.A.tenantId, { volateis: true, semAuditoria: true });
+  const recusasAntes = await recusasAuditadas(m.owner, m.A.tenantId);
+  const contador = { recusas: 0 };
+  contadorAtual = contador;
+  try {
+    await acao();
+  } finally {
+    contadorAtual = null;
+  }
+  v.igual(
+    `${contexto}: nada gravado pelas tentativas recusadas`,
+    await fotografia(m.owner, m.A.tenantId, { volateis: true, semAuditoria: true }),
+    antes,
+  );
+  v.igual(
+    `${contexto}: toda recusa 403/409 das regras 3.6 é auditada (auth.access_denied)`,
+    (await recusasAuditadas(m.owner, m.A.tenantId)) - recusasAntes,
+    contador.recusas,
+  );
+}
+
+let contadorAtual: { recusas: number } | null = null;
+
+/** Recusa de uma regra 3.6 (contada para conferir a auditoria em `semEfeito`). */
+function recusa(
+  v: Verificador,
+  contexto: string,
+  res: Resposta,
+  code: Parameters<Verificador['problema']>[2],
+  campo?: string,
+) {
+  if (contadorAtual) contadorAtual.recusas += 1;
+  v.problema(contexto, res, code, campo);
+}
+
+const membros = (...pares: [string, string | null][]): { memberships: MembershipInput[] } => ({
+  memberships: pares.map(([roleId, unitId]) => ({ roleId, unitId })),
+});
+
+const novoUsuario = (memberships: { memberships: MembershipInput[] }) => ({
+  name: 'Pessoa Tentativa de Concessão',
+  email: novoEmail('tentativa'),
+  ...memberships,
+});
+
+/**
+ * Corrida pelo último administrador (2.4.3), na rede B: dois administradores agem um sobre o outro
+ * AO MESMO TEMPO. A sobreposição é garantida: o teste segura a trava do tenant e só a solta
+ * quando as DUAS requisições estão paradas nela (`pg_locks`), depois de passarem pelos guards e
+ * antes de conferirem o conjunto de administradores. Sem a trava, as duas passariam pela
+ * checagem e a rede ficaria sem administrador; com ela, exatamente uma passa e a outra recebe
+ * `access.last_admin`.
+ */
+async function corridaPeloUltimoAdministrador(
+  m: Mundo,
+  v: Verificador,
+  acao: 'desativar' | 'trocar vínculos',
+): Promise<void> {
+  const lado = m.B;
+  const segundo = await cadastrarEEntrar(m.t, lado.admin, membros([lado.papeis.network_admin, null]).memberships);
+  const antes = await administradoresAtivos(m.owner, lado.tenantId);
+  v.igual(`corrida (${acao}): pré-condição, dois administradores ativos na rede B`, antes.length, 2);
+  const enviar = (nav: Navegador, alvo: string) =>
+    acao === 'desativar'
+      ? nav.post(`/users/${alvo}/deactivate`)
+      : nav.put(`/users/${alvo}/memberships`, membros([lado.papeis.cashier, lado.unitId]));
+  const { result: respostas, waited } = await withNetworkAdminLockHeld(
+    m.owner,
+    lado.tenantId,
+    () => Promise.all([enviar(lado.admin, segundo.id), enviar(segundo.nav, lado.adminId)]),
+    { waiters: 2 },
+  );
+  v.igual(`corrida (${acao}): as duas ações esperaram pela trava do tenant`, waited, 2);
+  v.igual(
+    `corrida (${acao}): exatamente uma das duas ações passa`,
+    respostas.filter((r) => r.status === 200).length,
+    1,
+  );
+  const recusada = respostas.find((r) => r.status !== 200);
+  const code = (recusada?.body as { code?: string } | undefined)?.code;
+  v.verdade(
+    `corrida (${acao}): a outra ação é recusada com access.last_admin`,
+    recusada?.status === 409 && code === 'access.last_admin',
+    `${recusada?.status} ${JSON.stringify(recusada?.body)}`,
+  );
+  const depois = await administradoresAtivos(m.owner, lado.tenantId);
+  v.igual(`corrida (${acao}): a rede B continua com exatamente um administrador ativo`, depois.length, 1);
+  if (depois[0] === segundo.id) {
+    lado.admin = segundo.nav;
+    lado.adminId = segundo.id;
+  }
+}
+
+// ================================================================== a matriz (uma entrada por operação do OpenAPI)
+
+export const ROTAS: Readonly<Record<string, Rota>> = {
+  // ---------------------------------------------------------------- sistema
+  'GET /health': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/health', status: [200] }),
+    tenant: na('pública: só o estado do serviço e do banco, sem nenhum dado de tenant'),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ---------------------------------------------------------------- autenticação
+  'POST /auth/login': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/login', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      // O corpo não escolhe tenant, unidade nem usuário: campos extras são ignorados (ou recusados).
+      const nav = new Navegador(m.t);
+      const res = await nav.post('/auth/login', {
+        email: atk.userEmail,
+        password: atk.userSenha,
+        tenantId: vic.tenantId,
+        unitId: vic.unitId,
+        userId: vic.adminId,
+      });
+      if (res.status === 400) return;
+      if (!v.status('login com ids do outro tenant no corpo', res, 200)) return;
+      const me = await nav.get('/me');
+      if (v.status('login: GET /me', me, 200)) {
+        const ctx = me.body as SessionContext;
+        v.igual('login: o tenant da sessão vem do servidor', ctx.tenant.id, atk.tenantId);
+        v.igual('login: o usuário da sessão é o das credenciais', ctx.user.id, atk.userId);
+        const unidadesDaVitima = await idsDe(m.owner, vic.tenantId, 'units');
+        v.verdade('login: nenhuma unidade do outro tenant', !ctx.units.some((u) => unidadesDaVitima.has(u.id)));
+      }
+      const cabecalho = await nav.get('/me', { headers: { [UNIT_HEADER]: vic.unitId } });
+      v.problema('login: X-Unit-Id do outro tenant', cabecalho, 'access.unit_not_allowed');
+      v.status('login: logout', await nav.post('/auth/logout'), 204);
+    },
+    tenantForaDaFotografia: async (m, v, _atk, vic) => {
+      // E-mail de outro tenant com senha errada ≡ e-mail inexistente (não revela a conta).
+      const nav = new Navegador(m.t);
+      const senha = 'Senha errada de outra rede 123';
+      const alvo = await nav.post('/auth/login', { email: vic.adminEmail, password: senha });
+      const inexistente = await nav.post('/auth/login', { email: novoEmail('ninguem'), password: senha });
+      v.problema('login com e-mail de outro tenant', alvo, 'auth.invalid_credentials');
+      v.mesmaResposta('login: e-mail de outro tenant ≡ e-mail inexistente', alvo, inexistente);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/mfa/verify': {
+    acesso: { tipo: 'passos', passos: ['mfa_required'] },
+    inocua: () => ({ caminho: '/auth/mfa/verify', corpo: {}, status: [400] }),
+    tenant: na(SEM_TENANT_NA_SESSAO),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/password/change-required': {
+    acesso: { tipo: 'passos', passos: ['password_change_required'] },
+    inocua: () => ({ caminho: '/auth/password/change-required', corpo: {}, status: [400] }),
+    tenant: na(SEM_TENANT_NA_SESSAO),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/mfa/enroll': {
+    acesso: { tipo: 'passos', passos: ['mfa_enrollment_required', 'authenticated'] },
+    // Sem MFA: inicia o cadastro (pendente até a confirmação); com MFA: 409 mfa_already_enrolled.
+    inocua: () => ({ caminho: '/auth/mfa/enroll', status: [200, 409] }),
+    tenant: na(SEM_TENANT_NA_SESSAO),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/mfa/enroll/confirm': {
+    acesso: { tipo: 'passos', passos: ['mfa_enrollment_required', 'authenticated'] },
+    inocua: () => ({ caminho: '/auth/mfa/enroll/confirm', corpo: {}, status: [400] }),
+    tenant: na(SEM_TENANT_NA_SESSAO),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/logout': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/logout', status: [204] }),
+    tenant: na('encerra só a sessão do próprio cookie (idempotente, sem id nem filtro)'),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ---------------------------------------------------------------- meu perfil
+  'GET /me': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/me');
+      if (!v.status('GET /me', res, 200)) return;
+      const ctx = res.body as SessionContext;
+      v.igual('GET /me: tenant', ctx.tenant.id, atk.tenantId);
+      v.igual('GET /me: usuário', ctx.user.id, atk.adminId);
+      const [proprias, alheias] = await Promise.all([
+        idsDe(m.owner, atk.tenantId, 'units'),
+        idsDe(m.owner, vic.tenantId, 'units'),
+      ]);
+      for (const u of ctx.units) {
+        v.verdade('GET /me: unidade do próprio tenant', proprias.has(u.id) && !alheias.has(u.id), u.id);
+      }
+    },
+    soRede: async (m, v) => {
+      // Vínculo de UNIDADE com permissões só de rede (gravado à força): nenhuma delas vale.
+      const gravadas = await permissoesDoPapel(m.owner, m.A.tenantId, m.papel.turbinado);
+      v.verdade(
+        'pré-condição: o papel de unidade tem as permissões só de rede no banco',
+        gravadas.some((c) => isNetworkOnlyPermission(c)),
+      );
+      const res = await m.nav.turbinado.get('/me');
+      if (!v.status('GET /me (vínculo de unidade com permissões só de rede)', res, 200)) return;
+      const permissoes = (res.body as SessionContext).permissions;
+      v.igual(
+        'SessionContext.permissions sem nenhuma permissão só de rede vinda de vínculo de unidade',
+        permissoes.filter((c) => isNetworkOnlyPermission(c)),
+        [],
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /me/active-unit': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me/active-unit', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await atk.admin.put('/me/active-unit', { unitId: vic.unitId });
+      const inexistente = await atk.admin.put('/me/active-unit', { unitId: rnd() });
+      v.indistinguivel('PUT /me/active-unit com unidade de outro tenant', alvo, inexistente, 'access.unit_not_allowed');
+      const cabecalho = await atk.admin.get('/me', { headers: { [UNIT_HEADER]: vic.unitId } });
+      const cabecalhoInexistente = await atk.admin.get('/me', { headers: { [UNIT_HEADER]: rnd() } });
+      v.indistinguivel('X-Unit-Id de outro tenant', cabecalho, cabecalhoInexistente, 'access.unit_not_allowed');
+    },
+    unidade: async (m, v) => {
+      const ativa = async () => ((await m.nav.gerente.get('/me')).body as SessionContext).activeUnitId;
+      const antes = await ativa();
+      v.problema(
+        'gerente troca para unidade sem vínculo (SSA)',
+        await m.nav.gerente.put('/me/active-unit', { unitId: m.un.SSA }),
+        'access.unit_not_allowed',
+      );
+      v.problema(
+        'gerente troca para unidade de outro tenant',
+        await m.nav.gerente.put('/me/active-unit', { unitId: m.B.unitId }),
+        'access.unit_not_allowed',
+      );
+      v.problema(
+        'administrador troca para unidade desativada',
+        await m.nav.admin.put('/me/active-unit', { unitId: m.un.INA }),
+        'access.unit_not_allowed',
+      );
+      v.igual('a unidade ativa do gerente não mudou com as recusas', await ativa(), antes);
+      // Controle positivo: unidade com vínculo.
+      const rec = await m.nav.gerente.put('/me/active-unit', { unitId: m.un.REC });
+      if (v.status('gerente troca para REC (com vínculo)', rec, 200)) {
+        v.igual('unidade ativa REC', (rec.body as SessionContext).activeUnitId, m.un.REC);
+      }
+      v.status('gerente volta para MCZ', await m.nav.gerente.put('/me/active-unit', { unitId: m.un.MCZ }), 200);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /me/password': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me/password', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk) => {
+      // Troca de verdade: afeta só o próprio usuário (a fotografia da vítima confere o resto).
+      const nova = novaSenha();
+      const res = await atk.admin.put('/me/password', { currentPassword: atk.adminSenha, newPassword: nova });
+      if (v.status('PUT /me/password', res, 204)) atk.adminSenha = nova;
+      v.status('a sessão do atacante continua', await atk.admin.get('/me'), 200);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /me/sessions': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me/sessions', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/me/sessions');
+      await soDoProprio(m, v, 'GET /me/sessions', res, atk, vic, 'sessions');
+      v.verdade('GET /me/sessions sem a sessão da vítima', !idsDaLista(res).includes(vic.sessionId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /me/sessions': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me/sessions', status: [204] }),
+    tenant: async (_m, v, atk) => {
+      v.status('DELETE /me/sessions (as outras do próprio usuário)', await atk.admin.delete('/me/sessions'), 204);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /me/sessions/{id}': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: `/me/sessions/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'DELETE /me/sessions/:id', atk.admin, 'delete', (id) => `/me/sessions/${id}`, vic.sessionId),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /me/trusted-devices': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me/trusted-devices', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      v.verdade(
+        'pré-condição: o dispositivo confiável da vítima está válido',
+        await dispositivoVivo(m.owner, vic.tenantId, vic.trustedDeviceId),
+      );
+      // O atacante também precisa de dispositivo válido (o `DELETE /me/trusted-devices` dele já rodou):
+      // com a lista vazia, a prova não distinguiria isolamento de lista vazia.
+      const proprio = await dispositivoNovo(m, atk);
+      const res = await atk.admin.get('/me/trusted-devices');
+      await soDoProprio(m, v, 'GET /me/trusted-devices', res, atk, vic, 'trusted_devices');
+      v.verdade('GET /me/trusted-devices traz o dispositivo do próprio atacante', idsDaLista(res).includes(proprio));
+      v.verdade('GET /me/trusted-devices sem o dispositivo da vítima', !idsDaLista(res).includes(vic.trustedDeviceId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /me/trusted-devices': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/me/trusted-devices', status: [204] }),
+    tenant: async (_m, v, atk) => {
+      v.status(
+        'DELETE /me/trusted-devices (os do próprio usuário)',
+        await atk.admin.delete('/me/trusted-devices'),
+        204,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /me/trusted-devices/{id}': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: `/me/trusted-devices/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      // Alvo VÁLIDO: um dispositivo já revogado também responderia 404, sem provar o isolamento.
+      v.verdade(
+        'pré-condição: o dispositivo confiável da vítima está válido',
+        await dispositivoVivo(m.owner, vic.tenantId, vic.trustedDeviceId),
+      );
+      await semRastro(
+        v,
+        'DELETE /me/trusted-devices/:id',
+        atk.admin,
+        'delete',
+        (id) => `/me/trusted-devices/${id}`,
+        vic.trustedDeviceId,
+      );
+      v.verdade(
+        'o dispositivo confiável da vítima continua válido',
+        await dispositivoVivo(m.owner, vic.tenantId, vic.trustedDeviceId),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+
+  // ---------------------------------------------------------------- CNPJs
+  'GET /legal-entities': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: '/legal-entities', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /legal-entities',
+        await atk.admin.get('/legal-entities?limit=100'),
+        atk,
+        vic,
+        'legal_entities',
+      );
+      vazia(
+        v,
+        'busca pela razão social de outro tenant',
+        await atk.admin.get(`/legal-entities?q=${encodeURIComponent(vic.razaoSocial)}`),
+      );
+      vazia(v, 'busca pelo CNPJ de outro tenant', await atk.admin.get(`/legal-entities?q=${vic.cnpj}`));
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (CNPJs)', atk, vic, 'legal_entities', vic.legalEntityId);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /legal-entities': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: '/legal-entities', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // CNPJ é único POR tenant: o de outra rede não aparece como "duplicado" (não revela a existência).
+      const res = await atk.admin.post('/legal-entities', {
+        cnpj: vic.cnpj,
+        corporateName: `Cruzada ${atk.nome} Ltda`,
+      });
+      v.status('cadastro de CNPJ que existe só em outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /legal-entities/{id}': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/legal-entities/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /legal-entities/:id', atk.admin, 'get', (id) => `/legal-entities/${id}`, vic.legalEntityId),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /legal-entities/{id}': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/legal-entities/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /legal-entities/:id',
+        atk.admin,
+        'patch',
+        (id) => `/legal-entities/${id}`,
+        vic.legalEntityId,
+        {
+          corporateName: 'Invasão Ltda',
+        },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /legal-entities/{id}/deactivate': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/legal-entities/${rnd()}/deactivate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /legal-entities/:id/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/legal-entities/${id}/deactivate`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /legal-entities/{id}/reactivate': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/legal-entities/${rnd()}/reactivate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /legal-entities/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/legal-entities/${id}/reactivate`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ---------------------------------------------------------------- unidades
+  'GET /units': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: '/units', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(m, v, 'GET /units', await atk.admin.get('/units?limit=100'), atk, vic, 'units');
+      const filtro = await comoInexistente(
+        v,
+        'filtro legalEntityId de outro tenant',
+        (id) => atk.admin.get(`/units?legalEntityId=${id}`),
+        vic.legalEntityId,
+      );
+      vazia(v, 'filtro legalEntityId de outro tenant', filtro);
+      vazia(v, 'busca pelo código de unidade de outro tenant', await atk.admin.get(`/units?q=${vic.unitCode}`));
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (unidades)', atk, vic, 'units', vic.unitId);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /units': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: '/units', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const base = { name: 'Unidade Cruzada', city: 'Sobral', uf: 'CE', timezone: 'America/Fortaleza' };
+      const alvo = await comoInexistente(
+        v,
+        'POST /units com CNPJ de outro tenant',
+        (id) => atk.admin.post('/units', { ...base, code: 'CRZ-01', legalEntityId: id }),
+        vic.legalEntityId,
+      );
+      v.problema('POST /units com CNPJ de outro tenant', alvo, 'validation_failed', 'legalEntityId');
+      // Código de unidade é único POR tenant: o de outra rede não aparece como duplicado.
+      const res = await atk.admin.post('/units', { ...base, code: vic.unitCode, legalEntityId: atk.legalEntityId });
+      v.status('cadastro de unidade com código que existe só em outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /units/{id}': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/units/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) => semRastro(v, 'GET /units/:id', atk.admin, 'get', (id) => `/units/${id}`, vic.unitId),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /units/{id}': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/units/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'PATCH /units/:id', atk.admin, 'patch', (id) => `/units/${id}`, vic.unitId, { name: 'Invasão' }),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /units/{id}/deactivate': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/units/${rnd()}/deactivate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'POST /units/:id/deactivate', atk.admin, 'post', (id) => `/units/${id}/deactivate`, vic.unitId),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /units/{id}/reactivate': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/units/${rnd()}/reactivate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'POST /units/:id/reactivate', atk.admin, 'post', (id) => `/units/${id}/reactivate`, vic.unitId),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ---------------------------------------------------------------- usuários
+  'GET /users': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: '/users', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(m, v, 'GET /users', await atk.admin.get('/users?limit=100'), atk, vic, 'users');
+      await comoInexistente(
+        v,
+        'filtro unitId de outro tenant',
+        (id) => atk.admin.get(`/users?unitId=${id}&limit=100`),
+        vic.unitId,
+      );
+      vazia(
+        v,
+        'filtro roleId de outro tenant',
+        await comoInexistente(
+          v,
+          'filtro roleId de outro tenant',
+          (id) => atk.admin.get(`/users?roleId=${id}`),
+          vic.papeis.cashier,
+        ),
+      );
+      vazia(
+        v,
+        'busca pelo e-mail de usuário de outro tenant',
+        await atk.admin.get(`/users?q=${encodeURIComponent(vic.userEmail)}`),
+      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (usuários)', atk, vic, 'users', vic.userId);
+    },
+    contencao: async (m, v) => {
+      const doGerente = await usuariosComVinculoEm(m.owner, m.A.tenantId, [m.un.MCZ, m.un.REC]);
+      const res = await m.nav.gerente.get('/users?limit=100');
+      if (v.status('gerente lista usuários', res, 200)) {
+        const ids = idsDaLista(res);
+        for (const id of ids)
+          v.verdade('gerente só vê quem tem vínculo nas unidades que gerencia (3.6.6)', doGerente.has(id), id);
+        v.verdade('gerente não vê usuário só de rede', !ids.includes(m.alvo.rede));
+        v.verdade('gerente não vê usuário só da SSA', !ids.includes(m.alvo.soSSA));
+        v.verdade('controle: gerente vê o alvo misto (vínculo na MCZ)', ids.includes(m.alvo.misto));
+      }
+      const filtrada = await m.nav.gerente.get(`/users?unitId=${m.un.SSA}&limit=100`);
+      if (v.status('gerente filtra por unidade que não gerencia', filtrada, 200)) {
+        for (const id of idsDaLista(filtrada))
+          v.verdade('filtro unitId não amplia o alcance do gerente', doGerente.has(id), id);
+      }
+      const doSupervisor = await usuariosComVinculoEm(m.owner, m.A.tenantId, [m.un.MCZ]);
+      const sup = await m.nav.supervisor.get('/users?limit=100');
+      if (v.status('supervisor lista usuários', sup, 200)) {
+        for (const id of idsDaLista(sup))
+          v.verdade('supervisor só vê quem tem vínculo na MCZ', doSupervisor.has(id), id);
+      }
+    },
+  },
+  'POST /users': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: '/users', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (roleId: string, unitId: string) => ({
+        name: 'Pessoa Cruzada',
+        email: novoEmail('cruzada'),
+        ...membros([roleId, unitId]),
+      });
+      const papel = await comoInexistente(
+        v,
+        'POST /users com papel de outro tenant',
+        (id) => atk.admin.post('/users', corpo(id, atk.unitId)),
+        vic.papeis.cashier,
+      );
+      v.problema('POST /users com papel de outro tenant', papel, 'validation_failed', 'memberships.0.roleId');
+      const unidade = await comoInexistente(
+        v,
+        'POST /users com unidade de outro tenant',
+        (id) => atk.admin.post('/users', corpo(atk.papeis.cashier, id)),
+        vic.unitId,
+      );
+      v.problema('POST /users com unidade de outro tenant', unidade, 'validation_failed', 'memberships.0.unitId');
+      // Exceção DOCUMENTADA (ADR-0008, M01 2.4.1): o e-mail é único no sistema inteiro, então o
+      // e-mail de um usuário de outra rede responde `identity.email_duplicate` — revela que o e-mail
+      // está em uso em ALGUMA rede (não qual). Aceito enquanto houver uma rede só (revisão no M15).
+      const email = await atk.admin.post('/users', { ...corpo(atk.papeis.cashier, atk.unitId), email: vic.userEmail });
+      v.problema(
+        'POST /users com e-mail de outro tenant (exceção documentada, ADR-0008)',
+        email,
+        'identity.email_duplicate',
+      );
+    },
+    soRede: async (m, v) => {
+      await semEfeito(m, v, 'POST /users por quem tem admin.users.manage só de unidade', async () => {
+        for (const papel of ['finance', 'auditor', 'network_admin'] as const) {
+          recusa(
+            v,
+            `vínculo de unidade (com as só de rede no papel) não concede papel de rede ${papel}`,
+            await m.nav.turbinadoGestor.post('/users', novoUsuario(membros([m.papel[papel], null]))),
+            'access.cannot_grant_permission',
+            'memberships.0.roleId',
+          );
+        }
+      });
+    },
+    contencao: async (m, v) => {
+      await semEfeito(m, v, 'POST /users fora do alcance', async () => {
+        const casos: [string, Navegador, { memberships: MembershipInput[] }, string][] = [
+          ['gerente concede papel de rede', m.nav.gerente, membros([m.papel.finance, null]), 'memberships.0.roleId'],
+          [
+            'gerente com papel de rede concede papel de rede, sem admin.users.manage de rede (3.6.2)',
+            m.nav.gerenteFinanceiro,
+            membros([m.papel.finance, null]),
+            'memberships.0.roleId',
+          ],
+          [
+            'gerente da MCZ concede papel na SSA, onde é só recepção (3.6.2)',
+            m.nav.gerenteDividido,
+            membros([m.papel.soPainel, m.un.SSA]),
+            'memberships.0.roleId',
+          ],
+          [
+            'gerente concede papel em unidade que não gerencia',
+            m.nav.gerente,
+            membros([m.papel.cashier, m.un.SSA]),
+            'memberships.0.roleId',
+          ],
+          [
+            'gerente: um dos vínculos fora do alcance',
+            m.nav.gerente,
+            membros([m.papel.cashier, m.un.MCZ], [m.papel.cashier, m.un.SSA]),
+            'memberships.1.roleId',
+          ],
+          [
+            'supervisor concede papel com permissões que não tem',
+            m.nav.supervisor,
+            membros([m.papel.reception, m.un.MCZ]),
+            'memberships.0.roleId',
+          ],
+          [
+            'só usuários (rede) concede caixa (permissões que não tem)',
+            m.nav.soUsuarios,
+            membros([m.papel.cashier, m.un.MCZ]),
+            'memberships.0.roleId',
+          ],
+          [
+            'só usuários (rede) concede financeiro',
+            m.nav.soUsuarios,
+            membros([m.papel.finance, null]),
+            'memberships.0.roleId',
+          ],
+        ];
+        for (const [contexto, nav, vinculos, campo] of casos) {
+          recusa(v, contexto, await nav.post('/users', novoUsuario(vinculos)), 'access.cannot_grant_permission', campo);
+        }
+      });
+      // Controles positivos: dentro do alcance, o cadastro funciona.
+      v.status(
+        'gerente cadastra caixa na MCZ',
+        await m.nav.gerente.post('/users', novoUsuario(membros([m.papel.cashier, m.un.MCZ]))),
+        201,
+      );
+      v.status(
+        'supervisor cadastra "Só painel" na MCZ',
+        await m.nav.supervisor.post('/users', novoUsuario(membros([m.papel.soPainel, m.un.MCZ]))),
+        201,
+      );
+    },
+  },
+  'GET /users/{id}': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(v, 'GET /users/:id', atk.admin, 'get', (id) => `/users/${id}`, vic.userId);
+      await semRastro(v, 'GET /users/:id (administrador)', atk.admin, 'get', (id) => `/users/${id}`, vic.adminId);
+    },
+    contencao: async (m, v) => {
+      await semRastro(v, 'gerente lê usuário só de rede', m.nav.gerente, 'get', (id) => `/users/${id}`, m.alvo.rede);
+      await semRastro(v, 'gerente lê usuário só da SSA', m.nav.gerente, 'get', (id) => `/users/${id}`, m.alvo.soSSA);
+      await semRastro(
+        v,
+        'supervisor lê usuário só da SSA',
+        m.nav.supervisor,
+        'get',
+        (id) => `/users/${id}`,
+        m.alvo.soSSA,
+      );
+      v.status(
+        'controle: gerente lê o alvo misto (vínculo na MCZ)',
+        await m.nav.gerente.get(`/users/${m.alvo.misto}`),
+        200,
+      );
+    },
+  },
+  'PATCH /users/{id}': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(v, 'PATCH /users/:id', atk.admin, 'patch', (id) => `/users/${id}`, vic.userId, {
+        name: 'Invasão',
+      });
+      // Exceção documentada (ADR-0008): e-mail único no sistema inteiro.
+      v.problema(
+        'PATCH /users/:id com e-mail de outro tenant (exceção documentada, ADR-0008)',
+        await atk.admin.patch(`/users/${atk.userId}`, { email: vic.userEmail }),
+        'identity.email_duplicate',
+      );
+    },
+    contencao: async (m, v) => {
+      const corpo = { name: 'Nome Alterado Indevidamente' };
+      await semEfeito(m, v, 'PATCH /users/:id fora do alcance', async () => {
+        const casos: [string, Navegador, string][] = [
+          ['gerente edita usuário com vínculo de rede (misto)', m.nav.gerente, m.alvo.misto],
+          [
+            'gerente com papel de rede, sem admin.users.manage de rede, sobre usuário de rede (3.6.5)',
+            m.nav.gerenteFinanceiro,
+            m.alvo.misto,
+          ],
+          [
+            'gerente da MCZ, só recepção na SSA, sobre usuário com vínculo na SSA (3.6.4)',
+            m.nav.gerenteDividido,
+            m.alvo.painelSSA,
+          ],
+          ['gerente edita usuário com vínculo em unidade que não gerencia', m.nav.gerente, m.alvo.foraDoAlcance],
+          ['gerente edita o administrador da rede', m.nav.gerente, m.id.admin],
+          ['gerente edita a própria conta', m.nav.gerente, m.id.gerente],
+          ['supervisor edita usuário mais privilegiado (recepção)', m.nav.supervisor, m.id.recepcao],
+          ['só usuários (rede) edita auditor (permissões que não tem)', m.nav.soUsuarios, m.alvo.rede],
+          ['administrador edita a própria conta', m.nav.admin, m.id.admin],
+        ];
+        for (const [contexto, nav, alvo] of casos) {
+          recusa(v, contexto, await nav.patch(`/users/${alvo}`, corpo), 'access.cannot_manage_target');
+        }
+        await semRastro(
+          v,
+          'gerente edita usuário só de rede',
+          m.nav.gerente,
+          'patch',
+          (id) => `/users/${id}`,
+          m.alvo.rede,
+          corpo,
+        );
+      });
+      v.status(
+        'controle: gerente edita caixa da MCZ',
+        await m.nav.gerente.patch(`/users/${m.alvo.livre}`, { name: 'Caixa Livre Renomeado' }),
+        200,
+      );
+      v.status(
+        'controle: gerente com papel de rede edita caixa da MCZ',
+        await m.nav.gerenteFinanceiro.patch(`/users/${m.alvo.livre}`, { name: 'Caixa Livre Outra Vez' }),
+        200,
+      );
+      v.status(
+        'controle: gerente dividido edita caixa da MCZ',
+        await m.nav.gerenteDividido.patch(`/users/${m.alvo.livre}`, { name: 'Caixa Livre De Novo' }),
+        200,
+      );
+      v.status(
+        'controle: supervisor edita "Só painel" da MCZ',
+        await m.nav.supervisor.patch(`/users/${m.alvo.painel}`, { name: 'Painel Renomeado' }),
+        200,
+      );
+    },
+  },
+  'POST /users/{id}/reset-password': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/reset-password`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'POST /users/:id/reset-password',
+        atk.admin,
+        'post',
+        (id) => `/users/${id}/reset-password`,
+        vic.adminId,
+      );
+      await semRastro(
+        v,
+        'POST /users/:id/reset-password (comum)',
+        atk.admin,
+        'post',
+        (id) => `/users/${id}/reset-password`,
+        vic.userId,
+      );
+    },
+    contencao: async (m, v) => {
+      await semEfeito(m, v, 'nova senha provisória fora do alcance', async () => {
+        const casos: [string, Navegador, string][] = [
+          ['gerente gera senha do administrador da rede', m.nav.gerente, m.id.admin],
+          [
+            'gerente com papel de rede, sem admin.users.manage de rede, sobre usuário de rede (3.6.5)',
+            m.nav.gerenteFinanceiro,
+            m.alvo.misto,
+          ],
+          [
+            'gerente da MCZ, só recepção na SSA, sobre usuário com vínculo na SSA (3.6.4)',
+            m.nav.gerenteDividido,
+            m.alvo.painelSSA,
+          ],
+          ['gerente gera senha de usuário com vínculo de rede', m.nav.gerente, m.alvo.misto],
+          ['gerente gera senha de usuário de unidade que não gerencia', m.nav.gerente, m.alvo.foraDoAlcance],
+          ['gerente gera a própria senha', m.nav.gerente, m.id.gerente],
+          ['supervisor gera senha de usuário mais privilegiado', m.nav.supervisor, m.id.recepcao],
+        ];
+        for (const [contexto, nav, alvo] of casos) {
+          recusa(v, contexto, await nav.post(`/users/${alvo}/reset-password`), 'access.cannot_manage_target');
+        }
+        await semRastro(
+          v,
+          'gerente gera senha de usuário só de rede',
+          m.nav.gerente,
+          'post',
+          (id) => `/users/${id}/reset-password`,
+          m.alvo.rede,
+        );
+      });
+      const ok = await m.nav.gerente.post(`/users/${m.alvo.livre}/reset-password`);
+      if (v.status('controle: gerente gera senha do caixa da MCZ', ok, 200)) {
+        v.verdade(
+          'controle: senha provisória devolvida',
+          typeof (ok.body as { temporaryPassword?: unknown }).temporaryPassword === 'string',
+        );
+      }
+    },
+  },
+  'POST /users/{id}/reset-mfa': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/reset-mfa`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'POST /users/:id/reset-mfa', atk.admin, 'post', (id) => `/users/${id}/reset-mfa`, vic.adminId),
+    contencao: async (m, v) => {
+      await semEfeito(m, v, 'reset de MFA fora do alcance', async () => {
+        const casos: [string, Navegador, string][] = [
+          ['gerente redefine o MFA do administrador da rede', m.nav.gerente, m.id.admin],
+          [
+            'gerente com papel de rede, sem admin.users.manage de rede, sobre usuário de rede (3.6.5)',
+            m.nav.gerenteFinanceiro,
+            m.alvo.misto,
+          ],
+          [
+            'gerente da MCZ, só recepção na SSA, sobre usuário com vínculo na SSA (3.6.4)',
+            m.nav.gerenteDividido,
+            m.alvo.painelSSA,
+          ],
+          ['gerente redefine o MFA de usuário com vínculo de rede', m.nav.gerente, m.alvo.misto],
+          ['gerente redefine o próprio MFA', m.nav.gerente, m.id.gerente],
+          ['supervisor redefine o MFA de usuário mais privilegiado', m.nav.supervisor, m.id.recepcao],
+          ['só usuários (rede) redefine o MFA do gerente (permissões que não tem)', m.nav.soUsuarios, m.id.gerente],
+        ];
+        for (const [contexto, nav, alvo] of casos) {
+          recusa(v, contexto, await nav.post(`/users/${alvo}/reset-mfa`), 'access.cannot_manage_target');
+        }
+        await semRastro(
+          v,
+          'gerente redefine MFA de usuário só de rede',
+          m.nav.gerente,
+          'post',
+          (id) => `/users/${id}/reset-mfa`,
+          m.alvo.rede,
+        );
+      });
+      v.status(
+        'controle: gerente redefine o MFA do caixa da MCZ',
+        await m.nav.gerente.post(`/users/${m.alvo.livre}/reset-mfa`),
+        200,
+      );
+    },
+  },
+  'POST /users/{id}/deactivate': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/deactivate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'POST /users/:id/deactivate', atk.admin, 'post', (id) => `/users/${id}/deactivate`, vic.adminId),
+    contencao: async (m, v) => {
+      await semEfeito(m, v, 'desativação fora do alcance', async () => {
+        const casos: [string, Navegador, string][] = [
+          ['gerente desativa o administrador da rede', m.nav.gerente, m.id.admin],
+          [
+            'gerente com papel de rede, sem admin.users.manage de rede, sobre usuário de rede (3.6.5)',
+            m.nav.gerenteFinanceiro,
+            m.alvo.misto,
+          ],
+          [
+            'gerente da MCZ, só recepção na SSA, sobre usuário com vínculo na SSA (3.6.4)',
+            m.nav.gerenteDividido,
+            m.alvo.painelSSA,
+          ],
+          ['gerente desativa usuário com vínculo de rede', m.nav.gerente, m.alvo.misto],
+          ['gerente desativa usuário de unidade que não gerencia', m.nav.gerente, m.alvo.foraDoAlcance],
+          ['gerente desativa a si mesmo', m.nav.gerente, m.id.gerente],
+          ['supervisor desativa usuário mais privilegiado', m.nav.supervisor, m.id.recepcao],
+          ['o administrador (único) desativa a si mesmo', m.nav.admin, m.id.admin],
+        ];
+        for (const [contexto, nav, alvo] of casos) {
+          recusa(v, contexto, await nav.post(`/users/${alvo}/deactivate`), 'access.cannot_manage_target');
+        }
+        await semRastro(
+          v,
+          'gerente desativa usuário só de rede',
+          m.nav.gerente,
+          'post',
+          (id) => `/users/${id}/deactivate`,
+          m.alvo.rede,
+        );
+        await semRastro(
+          v,
+          'gerente desativa usuário só da SSA',
+          m.nav.gerente,
+          'post',
+          (id) => `/users/${id}/deactivate`,
+          m.alvo.soSSA,
+        );
+      });
+      v.status(
+        'controle: gerente desativa o caixa da MCZ',
+        await m.nav.gerente.post(`/users/${m.alvo.livre}/deactivate`),
+        200,
+      );
+      v.status(
+        'controle: gerente reativa o caixa da MCZ',
+        await m.nav.gerente.post(`/users/${m.alvo.livre}/reactivate`),
+        200,
+      );
+      v.igual('a rede A continua com o administrador ativo', await administradoresAtivos(m.owner, m.A.tenantId), [
+        m.id.admin,
+      ]);
+      await corridaPeloUltimoAdministrador(m, v, 'desativar');
+    },
+  },
+  'POST /users/{id}/reactivate': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/reactivate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'POST /users/:id/reactivate', atk.admin, 'post', (id) => `/users/${id}/reactivate`, vic.userId),
+    contencao: async (m, v) => {
+      v.status(
+        'preparação: administrador desativa o alvo misto',
+        await m.nav.admin.post(`/users/${m.alvo.misto}/deactivate`),
+        200,
+      );
+      v.status(
+        'preparação: administrador desativa o alvo fora do alcance',
+        await m.nav.admin.post(`/users/${m.alvo.foraDoAlcance}/deactivate`),
+        200,
+      );
+      await semEfeito(m, v, 'reativação fora do alcance', async () => {
+        recusa(
+          v,
+          'gerente reativa usuário com vínculo de rede',
+          await m.nav.gerente.post(`/users/${m.alvo.misto}/reactivate`),
+          'access.cannot_manage_target',
+        );
+        recusa(
+          v,
+          'gerente reativa usuário de unidade que não gerencia',
+          await m.nav.gerente.post(`/users/${m.alvo.foraDoAlcance}/reactivate`),
+          'access.cannot_manage_target',
+        );
+      });
+      v.status(
+        'limpeza: administrador reativa o alvo misto',
+        await m.nav.admin.post(`/users/${m.alvo.misto}/reactivate`),
+        200,
+      );
+      v.status(
+        'limpeza: administrador reativa o alvo fora do alcance',
+        await m.nav.admin.post(`/users/${m.alvo.foraDoAlcance}/reactivate`),
+        200,
+      );
+    },
+  },
+  'GET /users/{id}/memberships': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/memberships`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /users/:id/memberships', atk.admin, 'get', (id) => `/users/${id}/memberships`, vic.userId),
+    contencao: async (m, v) => {
+      await semRastro(
+        v,
+        'gerente lê vínculos de usuário só de rede',
+        m.nav.gerente,
+        'get',
+        (id) => `/users/${id}/memberships`,
+        m.alvo.rede,
+      );
+      await semRastro(
+        v,
+        'gerente lê vínculos de usuário só da SSA',
+        m.nav.gerente,
+        'get',
+        (id) => `/users/${id}/memberships`,
+        m.alvo.soSSA,
+      );
+      v.status(
+        'controle: gerente lê vínculos do caixa da MCZ',
+        await m.nav.gerente.get(`/users/${m.alvo.livre}/memberships`),
+        200,
+      );
+    },
+  },
+  'PUT /users/{id}/memberships': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/memberships`, corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'PUT /users/:id/memberships',
+        atk.admin,
+        'put',
+        (id) => `/users/${id}/memberships`,
+        vic.userId,
+        membros([atk.papeis.cashier, atk.unitId]),
+      );
+      const papel = await comoInexistente(
+        v,
+        'PUT memberships com papel de outro tenant',
+        (id) => atk.admin.put(`/users/${atk.userId}/memberships`, membros([id, atk.unitId])),
+        vic.papeis.cashier,
+      );
+      v.problema('PUT memberships com papel de outro tenant', papel, 'validation_failed', 'memberships.0.roleId');
+      const unidade = await comoInexistente(
+        v,
+        'PUT memberships com unidade de outro tenant',
+        (id) => atk.admin.put(`/users/${atk.userId}/memberships`, membros([atk.papeis.cashier, id])),
+        vic.unitId,
+      );
+      v.problema('PUT memberships com unidade de outro tenant', unidade, 'validation_failed', 'memberships.0.unitId');
+    },
+    soRede: async (m, v) => {
+      await semEfeito(m, v, 'PUT memberships por quem tem admin.users.manage só de unidade', async () => {
+        recusa(
+          v,
+          'vínculo de unidade (com as só de rede no papel) não concede o papel de administrador da rede',
+          await m.nav.turbinadoGestor.put(
+            `/users/${m.alvo.painel}/memberships`,
+            membros([m.papel.network_admin, null]),
+          ),
+          'access.cannot_grant_permission',
+          'memberships.0.roleId',
+        );
+      });
+    },
+    contencao: async (m, v) => {
+      await semEfeito(m, v, 'troca de vínculos fora do alcance', async () => {
+        recusa(
+          v,
+          'gerente altera os próprios vínculos',
+          await m.nav.gerente.put(
+            `/users/${m.id.gerente}/memberships`,
+            membros([m.papel.unit_manager, m.un.MCZ], [m.papel.unit_manager, m.un.SSA]),
+          ),
+          'access.cannot_edit_own_memberships',
+        );
+        recusa(
+          v,
+          'o administrador (único) tira o próprio papel de administrador',
+          await m.nav.admin.put(`/users/${m.id.admin}/memberships`, membros([m.papel.reception, m.un.MCZ])),
+          'access.cannot_edit_own_memberships',
+        );
+        recusa(
+          v,
+          'supervisor altera os próprios vínculos',
+          await m.nav.supervisor.put(
+            `/users/${m.id.supervisor}/memberships`,
+            membros([m.papel.unit_manager, m.un.MCZ]),
+          ),
+          'access.cannot_edit_own_memberships',
+        );
+        recusa(
+          v,
+          'gerente com papel de rede concede papel de rede, sem admin.users.manage de rede (3.6.2)',
+          await m.nav.gerenteFinanceiro.put(`/users/${m.alvo.livre}/memberships`, membros([m.papel.finance, null])),
+          'access.cannot_grant_permission',
+          'memberships.0.roleId',
+        );
+        recusa(
+          v,
+          'gerente com papel de rede troca os vínculos de usuário de rede (3.6.5)',
+          await m.nav.gerenteFinanceiro.put(`/users/${m.alvo.misto}/memberships`, membros([m.papel.cashier, m.un.MCZ])),
+          'access.cannot_manage_target',
+        );
+        recusa(
+          v,
+          'gerente da MCZ leva usuário para a SSA, onde é só recepção (3.6.2)',
+          await m.nav.gerenteDividido.put(
+            `/users/${m.alvo.painel}/memberships`,
+            membros([m.papel.soPainel, m.un.MCZ], [m.papel.soPainel, m.un.SSA]),
+          ),
+          'access.cannot_grant_permission',
+          'memberships.1.roleId',
+        );
+        recusa(
+          v,
+          'gerente da MCZ troca os vínculos de usuário com vínculo na SSA (3.6.4)',
+          await m.nav.gerenteDividido.put(
+            `/users/${m.alvo.painelSSA}/memberships`,
+            membros([m.papel.soPainel, m.un.MCZ]),
+          ),
+          'access.cannot_manage_target',
+        );
+        recusa(
+          v,
+          'gerente troca os vínculos do administrador da rede',
+          await m.nav.gerente.put(`/users/${m.id.admin}/memberships`, membros([m.papel.cashier, m.un.MCZ])),
+          'access.cannot_manage_target',
+        );
+        recusa(
+          v,
+          'gerente troca os vínculos de usuário com vínculo de rede',
+          await m.nav.gerente.put(`/users/${m.alvo.misto}/memberships`, membros([m.papel.cashier, m.un.MCZ])),
+          'access.cannot_manage_target',
+        );
+        recusa(
+          v,
+          'gerente leva o caixa para unidade que não gerencia',
+          await m.nav.gerente.put(`/users/${m.alvo.livre}/memberships`, membros([m.papel.cashier, m.un.SSA])),
+          'access.cannot_grant_permission',
+          'memberships.0.roleId',
+        );
+        recusa(
+          v,
+          'gerente concede papel de rede ao caixa',
+          await m.nav.gerente.put(`/users/${m.alvo.livre}/memberships`, membros([m.papel.finance, null])),
+          'access.cannot_grant_permission',
+          'memberships.0.roleId',
+        );
+        recusa(
+          v,
+          'supervisor concede papel com permissões que não tem',
+          await m.nav.supervisor.put(`/users/${m.alvo.painel}/memberships`, membros([m.papel.reception, m.un.MCZ])),
+          'access.cannot_grant_permission',
+          'memberships.0.roleId',
+        );
+        await semRastro(
+          v,
+          'gerente troca vínculos de usuário só de rede',
+          m.nav.gerente,
+          'put',
+          (id) => `/users/${id}/memberships`,
+          m.alvo.rede,
+          membros([m.papel.cashier, m.un.MCZ]),
+        );
+      });
+      v.status(
+        'controle: gerente leva o caixa para REC',
+        await m.nav.gerente.put(`/users/${m.alvo.livre}/memberships`, membros([m.papel.cashier, m.un.REC])),
+        200,
+      );
+      v.status(
+        'controle: gerente devolve o caixa para MCZ',
+        await m.nav.gerente.put(`/users/${m.alvo.livre}/memberships`, membros([m.papel.cashier, m.un.MCZ])),
+        200,
+      );
+      v.igual('a rede A continua com o administrador ativo', await administradoresAtivos(m.owner, m.A.tenantId), [
+        m.id.admin,
+      ]);
+      await corridaPeloUltimoAdministrador(m, v, 'trocar vínculos');
+    },
+  },
+
+  // ---------------------------------------------------------------- papéis e permissões
+  'GET /roles': {
+    acesso: PAPEIS,
+    inocua: () => ({ caminho: '/roles', status: [200] }),
+    tenant: async (m, v, atk, vic) => soDoProprio(m, v, 'GET /roles', await atk.admin.get('/roles'), atk, vic, 'roles'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /roles': {
+    acesso: PAPEIS,
+    inocua: () => ({ caminho: '/roles', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // Nome de papel é único POR tenant: o de outra rede não aparece como duplicado.
+      const res = await atk.admin.post('/roles', {
+        name: vic.papelEmUso.nome,
+        scope: 'unit',
+        permissions: ['dashboard.view'],
+      });
+      v.status('cadastro de papel com nome que existe só em outro tenant', res, 201);
+    },
+    soRede: async (m, v) => {
+      await semEfeito(m, v, 'papel de unidade com permissão só de rede', async () => {
+        const res = await m.nav.admin.post('/roles', {
+          name: 'Unidade com auditoria',
+          scope: 'unit',
+          permissions: ['admin.audit.read'],
+        });
+        v.problema(
+          'POST /roles de unidade com permissão só de rede (recusado no contrato)',
+          res,
+          'validation_failed',
+          'permissions',
+        );
+      });
+    },
+    contencao: async (m, v) => {
+      await semEfeito(m, v, 'POST /roles com permissões que o operador não tem', async () => {
+        for (const permissao of ['finance.read', 'admin.users.manage'] as const) {
+          recusa(
+            v,
+            `só papéis (rede) cria papel com ${permissao}`,
+            await m.nav.soPapeis.post('/roles', {
+              name: `Tentativa ${permissao}`,
+              scope: 'network',
+              permissions: [permissao],
+            }),
+            'access.cannot_grant_permission',
+            'permissions',
+          );
+        }
+      });
+      v.status(
+        'controle: só papéis cria papel com a permissão que tem',
+        await m.nav.soPapeis.post('/roles', {
+          name: 'Gestor de papéis 2',
+          scope: 'network',
+          permissions: ['admin.roles.manage'],
+        }),
+        201,
+      );
+    },
+  },
+  'GET /roles/{id}': {
+    acesso: PAPEIS,
+    inocua: () => ({ caminho: `/roles/${rnd()}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(v, 'GET /roles/:id', atk.admin, 'get', (id) => `/roles/${id}`, vic.papelEmUso.id);
+      await semRastro(
+        v,
+        'GET /roles/:id (papel do sistema)',
+        atk.admin,
+        'get',
+        (id) => `/roles/${id}`,
+        vic.papeis.network_admin,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /roles/{id}': {
+    acesso: PAPEIS,
+    inocua: () => ({ caminho: `/roles/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'PATCH /roles/:id', atk.admin, 'patch', (id) => `/roles/${id}`, vic.papelEmUso.id, {
+        name: 'Invasão',
+      }),
+    soRede: async (m, v) => {
+      await semEfeito(m, v, 'PATCH de papel de unidade com permissão só de rede', async () => {
+        recusa(
+          v,
+          'administrador põe permissão só de rede em papel de unidade',
+          await m.nav.admin.patch(`/roles/${m.papel.soPainel}`, {
+            permissions: ['dashboard.view', 'admin.audit.read'],
+          }),
+          'access.network_only_permission',
+        );
+      });
+    },
+    contencao: async (m, v) => {
+      const doAdministrador = await permissoesDoPapel(m.owner, m.A.tenantId, m.papel.network_admin);
+      await semEfeito(m, v, 'PATCH /roles fora do alcance', async () => {
+        recusa(
+          v,
+          'só papéis acrescenta ao próprio papel permissão que não tem (autoescalada)',
+          await m.nav.soPapeis.patch(`/roles/${m.papel.soPapeis}`, {
+            permissions: ['admin.roles.manage', 'admin.users.manage'],
+          }),
+          'access.cannot_grant_permission',
+          'permissions',
+        );
+        // Retirar também é contido: quem tem menos não rebaixa o papel de quem tem mais (3.6.4).
+        for (const [nome, papel, permissions] of [
+          ['administrador da rede', m.papel.network_admin, ['admin.roles.manage', 'admin.users.manage']],
+          ['auditor (cegar a auditoria)', m.papel.auditor, ['dashboard.view']],
+        ] as const) {
+          recusa(
+            v,
+            `só papéis retira permissões do papel ${nome}, que tem permissões além das dele`,
+            await m.nav.soPapeis.patch(`/roles/${papel}`, { permissions }),
+            'access.cannot_grant_permission',
+            'permissions',
+          );
+        }
+        for (const tirar of ['admin.roles.manage', 'admin.users.manage']) {
+          recusa(
+            v,
+            `o administrador (único) tira ${tirar} do papel de administrador`,
+            await m.nav.admin.patch(`/roles/${m.papel.network_admin}`, {
+              permissions: doAdministrador.filter((c) => c !== tirar),
+            }),
+            'access.last_admin',
+          );
+        }
+      });
+      v.igual(
+        'as permissões do papel de administrador continuam as mesmas',
+        await permissoesDoPapel(m.owner, m.A.tenantId, m.papel.network_admin),
+        doAdministrador,
+      );
+    },
+  },
+  'DELETE /roles/{id}': {
+    acesso: PAPEIS,
+    inocua: () => ({ caminho: `/roles/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'DELETE /roles/:id', atk.admin, 'delete', (id) => `/roles/${id}`, vic.papelSemUso),
+    contencao: async (m, v) => {
+      // Excluir papel não pode tirar o acesso de ninguém (inclusive o do último administrador).
+      await semEfeito(m, v, 'exclusão de papel em uso', async () => {
+        v.problema(
+          'excluir o papel de administrador (do sistema)',
+          await m.nav.admin.delete(`/roles/${m.papel.network_admin}`),
+          'role.system_immutable',
+        );
+        v.problema(
+          'excluir papel personalizado em uso',
+          await m.nav.admin.delete(`/roles/${m.papel.soUsuarios}`),
+          'role.in_use',
+        );
+        v.problema(
+          'só papéis exclui o próprio papel (em uso)',
+          await m.nav.soPapeis.delete(`/roles/${m.papel.soPapeis}`),
+          'role.in_use',
+        );
+      });
+    },
+  },
+  'GET /permissions': {
+    acesso: PAPEIS,
+    inocua: () => ({ caminho: '/permissions', status: [200] }),
+    tenant: async (_m, v, atk) => {
+      const res = await atk.admin.get('/permissions');
+      if (v.status('GET /permissions', res, 200)) {
+        v.igual(
+          'GET /permissions é o catálogo global (sem dado de tenant)',
+          ((res.body as { items: { code: string }[] }).items ?? []).map((p) => p.code),
+          PERMISSION_CATALOG.map((p) => p.code),
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+
+  // ---------------------------------------------------------------- opções para selects
+  'GET /lookups/assignable-roles': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: '/lookups/assignable-roles', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'assignable-roles (rede)',
+        await atk.admin.get('/lookups/assignable-roles'),
+        atk,
+        vic,
+        'roles',
+      );
+      await soDoProprio(
+        m,
+        v,
+        'assignable-roles (unidade)',
+        await atk.admin.get(`/lookups/assignable-roles?unitId=${atk.unitId}`),
+        atk,
+        vic,
+        'roles',
+      );
+      vazia(
+        v,
+        'assignable-roles com unidade de outro tenant',
+        await comoInexistente(
+          v,
+          'assignable-roles com unidade de outro tenant',
+          (id) => atk.admin.get(`/lookups/assignable-roles?unitId=${id}`),
+          vic.unitId,
+        ),
+      );
+    },
+    soRede: async (m, v) => {
+      vazia(
+        v,
+        'admin.users.manage só de unidade não lista papéis de rede',
+        await m.nav.turbinadoGestor.get('/lookups/assignable-roles'),
+      );
+    },
+    contencao: async (m, v) => {
+      vazia(v, 'gerente: papéis de rede', await m.nav.gerente.get('/lookups/assignable-roles'));
+      vazia(
+        v,
+        'gerente: unidade que não gerencia',
+        await m.nav.gerente.get(`/lookups/assignable-roles?unitId=${m.un.SSA}`),
+      );
+      vazia(
+        v,
+        'gerente com papel de rede: papéis de rede (3.6.2)',
+        await m.nav.gerenteFinanceiro.get('/lookups/assignable-roles'),
+      );
+      vazia(
+        v,
+        'gerente da MCZ: papéis da SSA, onde é só recepção',
+        await m.nav.gerenteDividido.get(`/lookups/assignable-roles?unitId=${m.un.SSA}`),
+      );
+      const daMcz = await m.nav.gerente.get(`/lookups/assignable-roles?unitId=${m.un.MCZ}`);
+      if (v.status('gerente: papéis da MCZ', daMcz, 200)) {
+        v.verdade(
+          'gerente: só papéis de unidade',
+          itens(daMcz).every((r) => r.scope === 'unit'),
+        );
+        v.verdade('controle: gerente concede caixa na MCZ', idsDaLista(daMcz).includes(m.papel.cashier));
+      }
+      const contidos = async (contexto: string, res: Resposta, permitidas: readonly string[]) => {
+        if (!v.status(contexto, res, 200)) return;
+        for (const id of idsDaLista(res)) {
+          const permissoes = await permissoesDoPapel(m.owner, m.A.tenantId, id);
+          v.verdade(
+            `${contexto}: papel ${id} contido nas permissões do operador`,
+            permissoes.every((c) => permitidas.includes(c)),
+            permissoes.join(','),
+          );
+        }
+      };
+      const sup = await m.nav.supervisor.get(`/lookups/assignable-roles?unitId=${m.un.MCZ}`);
+      await contidos('supervisor (MCZ)', sup, ['admin.users.manage', 'dashboard.view']);
+      v.verdade('controle: supervisor concede "Só painel"', idsDaLista(sup).includes(m.papel.soPainel));
+      await contidos('só usuários (rede)', await m.nav.soUsuarios.get('/lookups/assignable-roles'), [
+        'admin.users.manage',
+      ]);
+    },
+  },
+  'GET /lookups/assignable-roles/by-unit': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: '/lookups/assignable-roles/by-unit?unitIds=network', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      // Papéis de rede e da unidade do atacante: só do próprio tenant (e não vazio).
+      const res = await atk.admin.get(`/lookups/assignable-roles/by-unit?unitIds=network,${atk.unitId}`);
+      if (v.status('lote: rede + unidade própria', res, 200)) {
+        const [proprios, alheios] = await Promise.all([
+          idsDe(m.owner, atk.tenantId, 'roles'),
+          idsDe(m.owner, vic.tenantId, 'roles'),
+        ]);
+        const lote = papeisDoLote(res);
+        v.igual(
+          'lote: um item por entrada, na ordem',
+          lote.map((item) => item.unitId),
+          [null, atk.unitId],
+        );
+        for (const item of lote) {
+          v.verdade(`lote (${item.unitId ?? 'rede'}) não vazio`, item.roles.length > 0, 'a prova não exercitou nada');
+          for (const role of item.roles) {
+            if (!proprios.has(role.id)) v.falha('lote', `papel ${role.id} não pertence ao tenant ${atk.nome}`);
+            if (alheios.has(role.id)) v.falha('lote', `papel ${role.id} pertence ao tenant ${vic.nome}`);
+          }
+        }
+      }
+      // Unidade da outra rede ≡ unidade inexistente: mesmo status e lista vazia (o corpo só ecoa o id pedido).
+      for (const id of [vic.unitId, rnd()]) {
+        const alheia = await atk.admin.get(`/lookups/assignable-roles/by-unit?unitIds=${id}`);
+        if (v.status('lote com unidade de outro tenant ou inexistente', alheia, 200)) {
+          v.igual('lote com unidade de outro tenant ou inexistente', papeisDoLote(alheia), [{ unitId: id, roles: [] }]);
+        }
+      }
+    },
+    soRede: async (m, v) => {
+      const res = await m.nav.turbinadoGestor.get(`/lookups/assignable-roles/by-unit?unitIds=network,${m.un.MCZ}`);
+      if (v.status('admin.users.manage só de unidade: lote', res, 200)) {
+        const [rede, mcz] = papeisDoLote(res);
+        v.igual('admin.users.manage só de unidade não lista papéis de rede no lote', rede?.roles ?? null, []);
+        v.verdade(
+          'lote: só papéis de unidade na MCZ',
+          (mcz?.roles ?? []).every((r) => r.scope === 'unit'),
+        );
+      }
+    },
+    contencao: async (m, v) => {
+      // A MESMA regra da rota de uma unidade, entrada a entrada, para cada nível de operador:
+      // rede, unidades gerenciadas ou não, unidade em que é só recepção, unidade desativada e inexistente.
+      const entradas: (string | null)[] = [null, m.un.MCZ, m.un.REC, m.un.SSA, m.un.FOR, m.un.INA, rnd()];
+      const lista = entradas.map((id) => id ?? 'network').join(',');
+      const operadores: PersonaChave[] = [
+        'admin',
+        'gerente',
+        'gerenteDividido',
+        'gerenteFinanceiro',
+        'supervisor',
+        'soUsuarios',
+        'turbinadoGestor',
+        'recepcao',
+      ];
+      for (const chave of operadores) {
+        const nav = m.nav[chave];
+        const lote = await nav.get(`/lookups/assignable-roles/by-unit?unitIds=${lista}`);
+        const avulsas: Resposta[] = [];
+        for (const id of entradas) {
+          avulsas.push(
+            await nav.get(id === null ? '/lookups/assignable-roles' : `/lookups/assignable-roles?unitId=${id}`),
+          );
+        }
+        const primeira = avulsas[0]!;
+        if (primeira.status !== 200) {
+          // Sem a permissão: o lote é recusado do mesmo jeito.
+          v.igual(
+            `${chave}: lote recusado como a rota de uma unidade`,
+            [lote.status, (lote.body as { code?: string }).code],
+            [primeira.status, (primeira.body as { code?: string }).code],
+          );
+          continue;
+        }
+        if (!v.status(`${chave}: lote`, lote, 200)) continue;
+        const itensDoLote = papeisDoLote(lote);
+        v.igual(
+          `${chave}: um item por entrada, na ordem pedida`,
+          itensDoLote.map((item) => item.unitId),
+          entradas,
+        );
+        entradas.forEach((id, i) =>
+          v.igual(
+            `${chave}: lote = rota de uma unidade (${id ?? 'rede'})`,
+            itensDoLote[i]?.roles ?? null,
+            itens(avulsas[i]!),
+          ),
+        );
+      }
+      // Controles explícitos (como na rota de uma unidade).
+      const gerente = papeisDoLote(await m.nav.gerente.get(`/lookups/assignable-roles/by-unit?unitIds=${lista}`));
+      v.igual('lote do gerente: rede vazia', gerente[0]?.roles ?? null, []);
+      v.igual('lote do gerente: SSA (não gerencia) vazia', gerente[3]?.roles ?? null, []);
+      v.verdade(
+        'controle: lote do gerente concede caixa na MCZ',
+        (gerente[1]?.roles ?? []).some((r) => r.id === m.papel.cashier),
+      );
+    },
+  },
+  'GET /lookups/users': {
+    acesso: permissao(['admin.users.manage', 'admin.audit.read']),
+    inocua: () => ({ caminho: '/lookups/users', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(m, v, 'GET /lookups/users', await atk.admin.get('/lookups/users?limit=50'), atk, vic, 'users');
+      vazia(
+        v,
+        'busca pelo nome de usuário de outro tenant',
+        await atk.admin.get(`/lookups/users?q=${encodeURIComponent(vic.adminNome)}`),
+      );
+    },
+    soRede: async (m, v) => {
+      // admin.audit.read num vínculo de UNIDADE não amplia a busca para a rede inteira.
+      vazia(
+        v,
+        'admin.audit.read de unidade não acha usuário fora do alcance',
+        await m.nav.turbinadoGestor.get(`/lookups/users?q=${encodeURIComponent(m.nomeAlvoRede)}`),
+      );
+      const visiveis = await usuariosComVinculoEm(m.owner, m.A.tenantId, [m.un.MCZ]);
+      const res = await m.nav.turbinadoGestor.get('/lookups/users?limit=50');
+      if (v.status('lookups/users por gestor de unidade', res, 200)) {
+        for (const id of idsDaLista(res)) v.verdade('lookups/users só traz quem ele gerencia', visiveis.has(id), id);
+      }
+    },
+    contencao: async (m, v) => {
+      vazia(
+        v,
+        'gerente busca usuário só de rede',
+        await m.nav.gerente.get(`/lookups/users?q=${encodeURIComponent(m.nomeAlvoRede)}`),
+      );
+      const visiveis = await usuariosComVinculoEm(m.owner, m.A.tenantId, [m.un.MCZ, m.un.REC]);
+      const res = await m.nav.gerente.get('/lookups/users?limit=50');
+      if (v.status('gerente lista opções de usuários', res, 200)) {
+        for (const id of idsDaLista(res)) v.verdade('gerente só vê quem gerencia', visiveis.has(id), id);
+      }
+      const auditor = await m.nav.soAuditoria.get(`/lookups/users?q=${encodeURIComponent(m.nomeAlvoRede)}`);
+      if (v.status('controle: auditoria (rede) busca na rede inteira', auditor, 200)) {
+        v.igual('controle: auditoria acha o usuário só de rede', idsDaLista(auditor), [m.alvo.rede]);
+      }
+    },
+  },
+
+  // ---------------------------------------------------------------- auditoria e configurações
+  'GET /audit-events': {
+    acesso: permissao('admin.audit.read', 'network'),
+    inocua: () => ({ caminho: '/audit-events', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /audit-events',
+        await atk.admin.get('/audit-events?limit=100'),
+        atk,
+        vic,
+        'audit_events',
+      );
+      for (const [filtro, id] of [
+        ['actorUserId', vic.adminId],
+        ['unitId', vic.unitId],
+        ['entityId', vic.userId],
+      ] as const) {
+        vazia(
+          v,
+          `auditoria filtrada por ${filtro} de outro tenant`,
+          await comoInexistente(
+            v,
+            `auditoria filtrada por ${filtro} de outro tenant`,
+            (x) => atk.admin.get(`/audit-events?${filtro}=${x}`),
+            id,
+          ),
+        );
+      }
+      const cursor = Buffer.from(JSON.stringify(['audit', '2099-01-01T00:00:00.000000Z', vic.auditEventId])).toString(
+        'base64url',
+      );
+      await soDoProprio(
+        m,
+        v,
+        'auditoria com cursor apontando para evento de outro tenant',
+        await atk.admin.get(`/audit-events?cursor=${cursor}&limit=100`),
+        atk,
+        vic,
+        'audit_events',
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /settings/security': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/security', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const ler = async (lado: Lado): Promise<SecuritySettings> => {
+        const valores = await m.owner.tenant.findFirstOrThrow({
+          where: { id: lado.tenantId },
+          select: { sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true },
+        });
+        return valores;
+      };
+      const res = await atk.admin.get('/settings/security');
+      if (!v.status('GET /settings/security', res, 200)) return;
+      const [proprias, alheias] = await Promise.all([ler(atk), ler(vic)]);
+      v.verdade(
+        'pré-condição: as redes têm configurações diferentes',
+        JSON.stringify(proprias) !== JSON.stringify(alheias),
+      );
+      v.igual('GET /settings/security devolve as configurações da própria rede', res.body, proprias);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /settings/security': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/security', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk) => {
+      const atual = (await atk.admin.get('/settings/security')).body as SecuritySettings;
+      const outro = atual.mfaReauthIdleHours >= 24 ? 23 : atual.mfaReauthIdleHours + 1;
+      v.status(
+        'PATCH /settings/security (própria rede)',
+        await atk.admin.patch('/settings/security', { mfaReauthIdleHours: outro }),
+        200,
+      );
+      v.status(
+        'PATCH /settings/security (restaura)',
+        await atk.admin.patch('/settings/security', { mfaReauthIdleHours: atual.mfaReauthIdleHours }),
+        200,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+};
+
+// ================================================================== regra esperada (M01 3.6.1)
+
+/**
+ * Persona das checagens de permissão: o usuário e, se for de unidade, a unidade enviada em
+ * `X-Unit-Id`. As permissões vêm do BANCO (o que foi concedido) e a expectativa sai da regra do
+ * M01 3.6.1 — não do código da API.
+ */
+export interface Persona {
+  readonly nome: string;
+  readonly chave: PersonaChave;
+  readonly unidade?: string;
+}
+
+/** (vínculos da unidade SEM as `networkOnly`) ∪ (vínculos de rede); `network` = só de rede. */
+export function concedePelaRegra(
+  vinculos: { rede: readonly string[]; porUnidade: ReadonlyMap<string, readonly string[]> },
+  unidade: string | undefined,
+  acesso: Extract<Acesso, { tipo: 'permissao' }>,
+): boolean {
+  const efetivas = new Set<string>(vinculos.rede);
+  if (acesso.escopo === 'unit' && unidade !== undefined) {
+    for (const code of vinculos.porUnidade.get(unidade) ?? []) if (!isNetworkOnlyPermission(code)) efetivas.add(code);
+  }
+  return acesso.codigos.some((code) => efetivas.has(code));
+}
+
+/** Passos pendentes (sessão pré-auth) e o código que as rotas fora do passo devolvem. */
+export const PASSOS: readonly {
+  readonly passo: PassoPendente;
+  readonly code: 'auth.mfa_required' | 'auth.password_change_required' | 'auth.mfa_enrollment_required';
+}[] = [
+  { passo: 'password_change_required', code: 'auth.password_change_required' },
+  { passo: 'mfa_enrollment_required', code: 'auth.mfa_enrollment_required' },
+  { passo: 'mfa_required', code: 'auth.mfa_required' },
+];

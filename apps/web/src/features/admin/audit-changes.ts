@@ -1,0 +1,234 @@
+// `changes` de um evento de auditoria em linhas legíveis (pt-BR) para a tela de detalhe
+// (revisão final do M01). As chaves e os valores conhecidos — os campos permitidos por ação em
+// apps/api/src/core/audit/masking.ts — ganham rótulo; `before`/`after` viram "antes → depois";
+// objetos e listas vazios somem. Chave ou valor desconhecido (ação nova) aparece como veio.
+import { PERMISSION_CATALOG, PROBLEM_CODES, problemCodeInfo, type ProblemCode } from "@sl/contracts";
+import { formatNumber } from "@/lib/format";
+
+export interface ChangeRow {
+  label: string;
+  value: string;
+}
+export interface ChangeContext {
+  /** Unidades conhecidas (as da sessão), para trocar o id pelo nome. */
+  units?: readonly { id: string; name: string }[];
+}
+
+/** Valor que a API grava no lugar de dados sensíveis. */
+const MASK = "[oculto]";
+
+const KEY_LABELS: Record<string, string> = {
+  via: "Forma de acesso",
+  reason: "Motivo",
+  failedAttempts: "Tentativas com falha",
+  lockedMinutes: "Bloqueio (minutos)",
+  method: "Método",
+  stage: "Etapa",
+  remaining: "Códigos de recuperação restantes",
+  recoveryCodes: "Códigos de recuperação gerados",
+  recoveryCodesRemoved: "Códigos de recuperação apagados",
+  scope: "Abrangência",
+  sessionsRevoked: "Sessões encerradas",
+  devicesRevoked: "Dispositivos confiáveis removidos",
+  route: "Rota",
+  permission: "Permissão",
+  permissions: "Permissões",
+  permissionsAdded: "Permissões incluídas",
+  permissionsRemoved: "Permissões removidas",
+  requestedUnitId: "Unidade solicitada",
+  rule: "Regra",
+  roleId: "Papel",
+  roleName: "Papel",
+  roles: "Papéis",
+  rolesAdded: "Papéis incluídos",
+  unitId: "Unidade",
+  unitName: "Unidade",
+  from: "De",
+  to: "Para",
+  origin: "Origem",
+  cnpj: "CNPJ",
+  corporateName: "Razão social",
+  tradeName: "Nome fantasia",
+  legalEntityId: "Pessoa jurídica (CNPJ)",
+  name: "Nome",
+  description: "Descrição",
+  unitCode: "Código da unidade",
+  city: "Cidade",
+  uf: "UF",
+  timezone: "Fuso horário",
+  cnes: "CNES",
+  memberships: "Vínculos",
+  added: "Vínculos incluídos",
+  removed: "Vínculos removidos",
+  email: "E-mail",
+  expiresAt: "Válida até",
+  hadMfa: "Tinha MFA cadastrado",
+  status: "Situação",
+  sessionIdleMinutes: "Inatividade da sessão (min)",
+  sessionMaxHours: "Duração máxima da sessão (h)",
+  mfaReauthIdleHours: "MFA pedido de novo após (horas sem uso)",
+  sessionsShortened: "Sessões abertas encurtadas",
+  ipLocked: "Endereço IP bloqueado no momento",
+  pendingStep: "Passo pendente",
+  before: "Antes",
+  after: "Depois",
+};
+
+const VALUE_LABELS: Record<string, Record<string, string>> = {
+  reason: {
+    account_locked: "Acesso bloqueado por excesso de tentativas",
+    invalid_credentials: "E-mail ou senha incorretos",
+    account_disabled: "Usuário desativado",
+    temporary_password_expired: "Senha provisória vencida",
+    temporary_password: "Troca da senha provisória",
+    user_request: "Pedido do próprio usuário",
+    current_password_invalid: "Senha atual não confere",
+    too_many_attempts: "Excesso de senhas atuais erradas (sessão encerrada)",
+  },
+  via: {
+    password: "Senha",
+    trusted_device: "Senha e dispositivo confiável",
+    password_change: "Troca da senha provisória",
+    totp: "Código do aplicativo autenticador",
+    recovery_code: "Código de recuperação",
+    mfa_enrollment: "Cadastro do MFA",
+  },
+  method: { totp: "Aplicativo autenticador", recovery_code: "Código de recuperação" },
+  stage: { enrollment: "Cadastro do MFA" },
+  scope: {
+    current: "A atual",
+    single: "Uma específica",
+    others: "Todas as outras",
+    all: "Todos",
+    unit: "Unidade",
+    network: "Rede inteira",
+    ip: "Endereço IP de origem",
+    device: "Dispositivo confiável",
+    mfa: "Verificação em duas etapas (MFA)",
+  },
+  pendingStep: {
+    password_change_required: "Troca da senha provisória",
+    mfa_required: "Código do MFA",
+    mfa_enrollment_required: "Cadastro do MFA",
+  },
+  origin: {
+    "admin:bootstrap": "Comando de primeiro acesso (admin:bootstrap)",
+    "admin:recover": "Comando de recuperação de acesso (admin:recover)",
+  },
+  rule: {
+    network_only: "Permissão só de rede em papel de unidade",
+    permissions_exceed: "Permissões além das suas",
+    role_exceeds_operator: "Papel com permissões além das suas",
+    last_admin: "Último administrador da rede",
+    last_admin_permission: "Permissão que só os administradores atuais têm",
+    unit_inactive: "Unidade desativada",
+    self: "Os próprios vínculos",
+    network_target: "Usuário com vínculo de rede",
+    unit_out_of_scope: "Unidade fora do seu alcance",
+    network_role: "Papel de rede",
+  },
+  status: { active: "Ativo", disabled: "Desativado" },
+  rolesAdded: { network_admin: "Administrador da rede" },
+};
+
+const PERMISSION_KEYS = new Set(["permission", "permissions", "permissionsAdded", "permissionsRemoved"]);
+/** Chaves cujo valor é o id de uma unidade (`from`/`to`: troca de unidade ativa). */
+const UNIT_KEYS = new Set(["unitId", "requestedUnitId", "from", "to"]);
+const PERMISSION_LABELS = new Map<string, string>(PERMISSION_CATALOG.map((p) => [p.code, p.description]));
+const PROBLEM_CODE_SET = new Set<string>(PROBLEM_CODES.map((p) => p.code));
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const dateTime = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isEmpty = (value: unknown) =>
+  value === null ||
+  value === undefined ||
+  value === "" ||
+  (Array.isArray(value) && value.length === 0) ||
+  (isRecord(value) && Object.values(value).every(isEmpty));
+/** `{ before, after }` (só essas chaves): um par "antes → depois". */
+const isPair = (value: unknown): value is { before?: unknown; after?: unknown } =>
+  isRecord(value) &&
+  Object.keys(value).length > 0 &&
+  Object.keys(value).every((key) => key === "before" || key === "after");
+
+export const labelOf = (key: string) => KEY_LABELS[key] ?? key;
+
+function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (value === MASK) return "(oculto)";
+  if (typeof value === "boolean") return value ? "Sim" : "Não";
+  if (typeof value === "number") return formatNumber(value);
+  if (typeof value !== "string") return JSON.stringify(value);
+  const known = VALUE_LABELS[key]?.[value];
+  if (known) return known;
+  if (key === "reason" && PROBLEM_CODE_SET.has(value)) return problemCodeInfo(value as ProblemCode).message;
+  if (PERMISSION_KEYS.has(key)) return PERMISSION_LABELS.get(value) ?? value;
+  if (UNIT_KEYS.has(key)) return ctx.units?.find((unit) => unit.id === value)?.name ?? value;
+  if (ISO_DATETIME.test(value) && !Number.isNaN(Date.parse(value))) return dateTime.format(new Date(value));
+  return value;
+}
+
+function formatItem(key: string, item: unknown, ctx: ChangeContext): string {
+  if (!isRecord(item)) return formatScalar(key, item, ctx);
+  // Vínculo (papel × unidade): "Recepção (Ponta Verde)"; vínculo de rede: "(rede inteira)".
+  if (typeof item.roleName === "string")
+    return `${item.roleName} (${typeof item.unitName === "string" ? item.unitName : "rede inteira"})`;
+  return Object.entries(item)
+    .filter(([, value]) => !isEmpty(value))
+    .map(([field, value]) => `${labelOf(field)}: ${formatValue(field, value, ctx)}`)
+    .join("; ");
+}
+
+function formatValue(key: string, value: unknown, ctx: ChangeContext): string {
+  if (Array.isArray(value)) return value.map((item) => formatItem(key, item, ctx)).join(", ");
+  if (isRecord(value)) return formatItem(key, value, ctx);
+  return formatScalar(key, value, ctx);
+}
+
+function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, ctx: ChangeContext) {
+  if (isEmpty(value)) return;
+  const label = [...prefix, labelOf(key)].join(" › ");
+  if (isPair(value)) {
+    const { before, after } = value;
+    if (isRecord(before) || isRecord(after)) {
+      pairRows(rows, [...prefix, labelOf(key)], before, after, ctx);
+    } else {
+      rows.push({ label, value: `${formatValue(key, before, ctx)} → ${formatValue(key, after, ctx)}` });
+    }
+    return;
+  }
+  if (isRecord(value)) {
+    for (const [field, item] of Object.entries(value)) walk(rows, [...prefix, labelOf(key)], field, item, ctx);
+    return;
+  }
+  rows.push({ label, value: formatValue(key, value, ctx) });
+}
+
+function pairRows(rows: ChangeRow[], prefix: string[], before: unknown, after: unknown, ctx: ChangeContext) {
+  const b = isRecord(before) ? before : {};
+  const a = isRecord(after) ? after : {};
+  for (const field of new Set([...Object.keys(b), ...Object.keys(a)])) {
+    if (isEmpty(b[field]) && isEmpty(a[field])) continue;
+    rows.push({
+      label: [...prefix, labelOf(field)].join(" › "),
+      value: `${formatValue(field, b[field], ctx)} → ${formatValue(field, a[field], ctx)}`,
+    });
+  }
+}
+
+/** Linhas "rótulo: valor" do `changes` (vazio = nada a mostrar). */
+export function describeChanges(changes: Record<string, unknown> | null, ctx: ChangeContext = {}): ChangeRow[] {
+  if (!changes) return [];
+  const rows: ChangeRow[] = [];
+  const { before, after, ...rest } = changes;
+  // Alteração de cadastro: `before`/`after` no topo, só com os campos que mudaram.
+  if (isRecord(before) || isRecord(after)) pairRows(rows, [], before, after, ctx);
+  else {
+    if (before !== undefined) rest.before = before;
+    if (after !== undefined) rest.after = after;
+  }
+  for (const [key, value] of Object.entries(rest)) walk(rows, [], key, value, ctx);
+  return rows;
+}

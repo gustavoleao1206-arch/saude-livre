@@ -1,8 +1,14 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { LogOut, UserRound, FlaskConical } from "lucide-react";
+import type { SessionContext } from "@sl/contracts";
+import { toast } from "sonner";
 import { SessionProvider, useActiveUnit, useSession } from "@/lib/session/session-provider";
+import { logout } from "@/features/auth/data";
+import { problemMessage } from "@/lib/api/problem";
+import { initials } from "@/lib/format";
 import { visibleNavigation } from "@/config/navigation";
 import {
   Sidebar,
@@ -37,8 +43,6 @@ function AppSidebar() {
   const { permissions } = useSession();
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
-  const params = useSearchParams();
-  const profile = process.env.NODE_ENV !== "production" ? params.get("profile") : null;
   const compact = state === "collapsed" && !isMobile;
   return (
     <Sidebar collapsible="icon">
@@ -67,10 +71,7 @@ function AppSidebar() {
                       className="gap-3"
                     >
                       {item.status === "available" ? (
-                        <Link
-                          href={profile ? `${item.href}?profile=${encodeURIComponent(profile)}` : item.href}
-                          aria-current={pathname === item.href ? "page" : undefined}
-                        >
+                        <Link href={item.href} aria-current={pathname === item.href ? "page" : undefined}>
                           <item.icon />
                           <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
                           {!compact && item.badge && (
@@ -110,12 +111,29 @@ function AppSidebar() {
 function UserMenu() {
   const { user } = useSession();
   const { activeUnit } = useActiveUnit();
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+  async function signOut() {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      // Encerra a sessão na API (o cookie é apagado na resposta) antes de sair da área logada.
+      await logout();
+      router.replace("/login");
+      router.refresh();
+    } catch (error) {
+      toast.error(problemMessage(error));
+      setLeaving(false);
+    }
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="size-10 p-0 xl:w-auto xl:gap-2 xl:px-2" aria-label="Menu do usuário">
           <Avatar>
-            <AvatarFallback className="bg-secondary font-semibold text-secondary-foreground">ME</AvatarFallback>
+            <AvatarFallback className="bg-secondary font-semibold text-secondary-foreground" aria-hidden="true">
+              {initials(user.name)}
+            </AvatarFallback>
           </Avatar>
           <span className="hidden text-left xl:block">
             <span className="block text-xs font-semibold">{user.name}</span>
@@ -138,19 +156,25 @@ function UserMenu() {
             Meu perfil
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href="/login">
-            <LogOut />
-            Sair
-          </Link>
+        <DropdownMenuItem disabled={leaving} onSelect={() => void signOut()}>
+          <LogOut />
+          Sair
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
-export function AppShell({ children, defaultOpen }: { children: React.ReactNode; defaultOpen: boolean }) {
+export function AppShell({
+  children,
+  defaultOpen,
+  session,
+}: {
+  children: React.ReactNode;
+  defaultOpen: boolean;
+  session: SessionContext;
+}) {
   return (
-    <SessionProvider>
+    <SessionProvider session={session}>
       <SidebarProvider defaultOpen={defaultOpen}>
         <a href="#conteudo" className="sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
           Pular para o conteúdo

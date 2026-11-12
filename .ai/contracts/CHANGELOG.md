@@ -1,5 +1,169 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.2.2 — 2026-11-11 (M01 — revisão final de segurança)
+
+Correções dos achados de segurança da revisão independente final (S1–S9, F-IP). Acréscimos compatíveis nos esquemas, mais uma mudança de comportamento em `POST /auth/mfa/enroll` (passa a pedir a senha atual fora do primeiro acesso) que o web já trata.
+
+### Acrescentado
+- **`MfaEnrollRequest { currentPassword?: string }`** — corpo **opcional** de `POST /auth/mfa/enroll` (1–256 caracteres). Sem corpo vale `{}`. `MFA_ENROLL_PASSWORD_WINDOW_MINUTES = 10`.
+- **`PendingAuthStepSchema`** (`mfa_required` | `password_change_required` | `mfa_enrollment_required`) e **`SessionSummary.pendingStep`** (nulo = sessão completa) em `GET /me/sessions`.
+- Códigos de `Problem`: **`auth.password_confirmation_required`** (403, campo `currentPassword`: "Confirme sua senha atual para continuar.") e **`auth.mfa_locked`** (423: MFA bloqueado até o administrador redefini-lo).
+- Ações de auditoria (com rótulos em `AUDIT_ACTION_LABELS`): **`auth.password_verified`** (senha certa com passo pendente; `changes.pendingStep`) e **`auth.mfa_locked`** (teto de falhas seguidas do MFA; `changes.failedAttempts`).
+
+### Comportamento (API)
+- **Bloqueio do login por e-mail × origem (S1).** A origem é o dispositivo confiável **válido** do titular ou, sem ele, o IP (IPv6 agrupado pelo prefixo /64). 10 senhas erradas → `auth.account_locked` (423) por 15 min **só daquela origem**; de todas as origens, só atraso progressivo (1, 2, 4, 8 s a partir de 5 falhas), nunca bloqueio da conta. Dispositivo confiável válido + senha certa entram com o IP bloqueado. As mesmas regras para e-mail sem conta (a resposta não revela se ele existe). `changes.scope` (`ip` | `device` | `mfa`) nos eventos `auth.login_failed` e `auth.account_locked`; `changes.ipLocked` em `auth.mfa_trusted_device_used` quando o dispositivo passou com o IP bloqueado.
+- **Saiu o limite por e-mail de qualquer IP** (20/min, `auth-email`): era outra forma de manter o login de alguém recusado só com o e-mail. Ficam o limite por IP (por rota) e por sessão.
+- **Senha atual numa sessão aberta conta na sessão**, não no login (`PUT /me/password` e `POST /auth/mfa/enroll`): na 10ª errada a sessão é encerrada — **`auth.session_expired`** com `detail` (antes `auth.account_locked` e bloqueio da conta). O bloqueio do login nunca recusa uma sessão autenticada. `PUT /me/password` deixa de documentar `auth.account_locked`.
+- **Primeira recusa por janela (S7):** só a primeira tentativa recusada de cada janela de bloqueio gera `auth.login_failed` (`reason: account_locked`).
+- **MFA com teto (S8):** falhas **seguidas** (não zeram com o tempo nem com novo login; zeram com o código certo ou o reset do MFA). A cada 10, `auth.account_locked` com janela que dobra (15, 30, 60, 120 min); na 50ª, **`auth.mfa_locked`** até `POST /users/:id/reset-mfa` (ou `admin:recover`). A nova senha provisória libera a janela temporária, não o teto. O dispositivo confiável válido continua dispensando o código.
+- **Cadastro do MFA (S2):** `POST /auth/mfa/enroll` exige `currentPassword`, **exceto** na sessão pré-auth do primeiro acesso (passo `mfa_enrollment_required`) com a senha conferida há até 10 min. Sessão completa (MFA opcional), sessão rebaixada ao passo do cadastro e substituição de um cadastro pendente de **outra** sessão exigem a senha → `auth.password_confirmation_required`; senha errada → `auth.current_password_invalid` (422). Só a sessão que iniciou o cadastro confirma (`/confirm` de outra sessão → `auth.mfa_invalid`). **Confirmar o cadastro encerra as outras sessões e revoga os dispositivos confiáveis anteriores** do usuário (`changes.sessionsRevoked`/`devicesRevoked` em `auth.mfa_enrolled`).
+- **Sessões aguardando passo (S5):** `GET /me/sessions` lista também as sessões pré-auth (senha conferida, passo pendente) com `pendingStep`; o titular as encerra por `DELETE /me/sessions/:id`.
+- **`/lookups/users` (S3):** a busca por e-mail vale só entre os usuários que o operador gerencia; quem só tem `admin.audit.read` busca pelo nome.
+- **`X-Request-Id` (S4):** sempre gerado pela API (o do cliente é ignorado); o web descarta o do navegador no repasse.
+- **Configurações (S6):** reduzir a duração máxima ou a inatividade encurta **já** as sessões completas abertas (`expires_at = LEAST(expires_at, created_at + máximo)`, `idle_expires_at = LEAST(idle_expires_at, last_seen_at + inatividade)`); `changes.sessionsShortened` em `settings.security_updated`.
+- **Endurecimento (S9):** corpo grande demais → 413 e `Content-Encoding`/charset não suportado → 415 (`validation_failed` com `detail`, sem 500); sem `NODE_ENV` a API só sobe com `APP_ORIGIN` HTTP de loopback, origem HTTPS exige `NODE_ENV=production` e produção exige HTTPS fora de loopback; cookies `__Host-`/`Secure` também quando `APP_ORIGIN` é HTTPS; limites por IP agrupam IPv6 por /64.
+- **`ipHint` (F-IP):** IPv6 expandido antes de mascarar (`::1` → `0:0:x:x`; `2804::abcd` → `2804:0:x:x`).
+- **`User.lockedUntil`** (painel) passa a ser o bloqueio por tentativas mais longo ainda vigente da conta: a janela do MFA ou um bloqueio do login por origem. A nova senha provisória libera os bloqueios do login de todas as origens.
+
+### Web
+- A tela de cadastro do MFA (primeiro acesso, sessão rebaixada e "Ativar MFA" em Meu perfil) pede a **senha atual** quando a API responde `auth.password_confirmation_required` e repete o cadastro com ela (`startMfaEnrollment({ currentPassword })`).
+- Meu perfil marca as sessões com `pendingStep` ("Aguardando o código do MFA: a senha foi digitada corretamente…").
+- O repasse `/api/*` descarta `X-Request-Id`.
+
+## 0.2.1 — 2026-11-11 (M01 — pendências finais antes da homologação)
+
+Só acréscimos compatíveis; nenhuma rota ou esquema existente mudou de forma.
+
+### Acrescentado
+- **`GET /lookups/assignable-roles/by-unit?unitIds=network,<uuid>,...`** (`admin.users.manage`, mesmo acesso e `X-Unit-Id` de `GET /lookups/assignable-roles`): papéis concedíveis de várias entradas numa chamada. A tela de usuários fazia uma chamada por unidade (+ rede), duas vezes por carregamento, e gastava o limite global de 300/min.
+  - Query `AssignableRolesByUnitQuerySchema`: `unitIds` obrigatório, de 1 a `ASSIGNABLE_ROLES_BATCH_MAX` (50) entradas separadas por vírgula, sem repetição (`validation_failed` em `unitIds`, ou em `unitIds.N` para a entrada fora do formato); cada entrada é um UUID de unidade (qualquer caixa; sai em minúsculas) ou `ASSIGNABLE_ROLES_NETWORK` (`network`) para os papéis de rede.
+  - Resposta `AssignableRolesByUnit { items: AssignableRolesForUnit[] }`, com `AssignableRolesForUnit { unitId: uuid | null; roles: RoleOption[] }`: um item por entrada, **na ordem pedida** (`unitId: null` = rede); papéis em ordem de nome.
+  - **Mesma regra** da rota de uma unidade, entrada a entrada (a rota antiga passou a ser o lote de uma entrada só, e a suíte de isolamento compara as duas para cada nível de operador): unidade inexistente, de outra rede, inativa ou que o operador não gerencia → `roles: []`; rede → `[]` para quem não tem `admin.users.manage` de rede; papéis filtrados pela concessão 3.6.2. A rota `GET /lookups/assignable-roles` continua.
+  - Web: `assignableRolesByUnit([null, ...unidades])` na fachada (`features/admin/data.ts`), com uma chamada por bloco de 50 entradas; a lista de usuários, o editor de criação e o detalhe fazem **uma** chamada de papéis por carregamento.
+- **`PATCH /roles/:id` e `POST /roles` — `detail` nas recusas `access.cannot_grant_permission`** do editor de papéis (o título do catálogo fala de concessão de vínculo, "nesta unidade"): "Um papel só pode receber permissões que você tem em vínculo de rede." (inclusão) e "Este papel tem permissões que você não tem na rede. Só quem tem todas elas pode alterar as permissões dele." (retirada). `errors` em `permissions` sem mudança. Web: o editor de papéis mostra a mensagem de `errors[permissions]` (inclusive a do 409 `access.last_admin`) junto da matriz de permissões e o `detail` como mensagem geral; `problemFieldErrors` só usa o campo padrão do catálogo (`memberships` neste código) quando a resposta não aponta nenhum campo.
+
+## 0.2.0 — 2026-11-06 (M01 — Núcleo administrativo)
+
+Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem e-mail, senha provisória de 72 h, MFA com dispositivo confiável de 4 h) e corrigidos após a revisão adversária. Documento de referência: `.ai/architecture/M01-nucleo-administrativo.md` (seções 2.4, 3.6 e 4). Os controllers ainda não existem: o `openapi.json` gerado só ganha estes `paths` na C-02/C-03; até lá, o mapa abaixo é a referência para os mocks da T-0002 e da T-0003.
+
+> **C-02 (06/11/2026):** `/auth/*` e `/me/*` implementados e publicados no `openapi.json` (sem mudança nos esquemas de `@sl/contracts`). Cada rota documenta os códigos de `Problem` que pode devolver; o corpo de erro sai como `application/problem+json` e o documento também o publica como `application/json` (para o `openapi-fetch` tipar o `error`). Cookies: `sl_session`/`sl_mfa_trust` em desenvolvimento, `__Host-sl_session`/`__Host-sl_mfa_trust` em produção.
+>
+> **C-02, revisão 1 (06/11/2026), sem mudança nos esquemas:** `PUT /me/password` passa a documentar `auth.account_locked` (423): a senha atual errada conta para o bloqueio da conta (mesma contagem do login) e, na 10ª falha, a sessão usada é encerrada. Sessão completa sem MFA cumprido de quem passou a ter papel com permissão sensível volta ao passo do MFA: qualquer rota de sessão completa responde 403 `auth.mfa_enrollment_required` ou `auth.mfa_required` (já documentados) e o cookie de sessão é renovado. `POST /users/:id/reset-mfa` (C-03) encerra também as sessões do usuário. `/auth/mfa/verify` e `/me/password` ganham limite por sessão (429 `auth.rate_limited`). Falhas de login (401/423) respondem com piso de tempo (~400 ms).
+
+> **C-03 (06/11/2026), sem mudança nos esquemas:** rotas de administração implementadas e publicadas no `openapi.json` (`/legal-entities`, `/units`, `/users`, `/users/:id/memberships`, `/roles`, `/permissions`, `/lookups/*`, `/audit-events`, `/settings/security`), cada uma com os códigos de `Problem` que pode devolver. Comportamentos que o web precisa conhecer:
+> - **`Idempotency-Key`** (cabeçalho opcional, 8–255 caracteres ASCII visíveis, vale 24 h por usuário) em `POST /legal-entities`, `/units`, `/roles`, `/users` e `/users/:id/reset-password`. Repetição com o mesmo corpo devolve a resposta original (CNPJ, unidade, papel); nas respostas com senha provisória (`/users`, `reset-password`) a repetição responde `conflict.idempotency` em vez de reenviar a senha. Mesma chave com outro corpo/rota, ou enquanto a primeira roda → `conflict.idempotency`. Falha da operação libera a chave. Chave malformada → `validation_failed` em `Idempotency-Key`.
+> - **Paginação:** cursores opacos; ordem por nome (CNPJs pela razão social) e, na auditoria, por `(occurredAt, id)` decrescente, estável mesmo com eventos novos entre as páginas. Cursor malformado ou de outra lista → `validation_failed` em `cursor`. Buscas `q` tratam `%` e `_` como texto; em `/legal-entities` também acham o CNPJ digitado com máscara.
+> - **`/users`:** `admin.users.manage` é conferida na unidade da requisição (`X-Unit-Id` ou ativa); o gerente vê e gerencia os usuários das unidades em que tem a permissão (as demais respondem `resource.not_found`). O filtro `unitId` inclui quem tem vínculo de rede. Erros de vínculo: `validation_failed` em `memberships.N.roleId|unitId` (papel/unidade inexistente ou escopo incoerente), `access.unit_not_allowed` em `memberships.N.unitId` (unidade inativa), `access.cannot_grant_permission` em `memberships.N.roleId`. Nova senha provisória também libera um bloqueio por tentativas. Toda recusa das regras 3.6 gera `auth.access_denied` com `changes.rule`.
+> - **`/roles`:** além do contrato, só entram permissões que o operador tem em vínculo de rede (`access.cannot_grant_permission` em `permissions`) — impede que quem só gerencia papéis amplie o próprio papel. Papel do sistema: renomear ou mudar a descrição → `role.system_immutable` (repetir o nome atual é aceito). Mudança de permissões que deixaria a rede sem administrador ativo → `access.last_admin`.
+> - **`/units/:id/deactivate`:** a última unidade ativa da rede não é desativada (`validation_failed` com `detail`): sem nenhuma, ninguém teria contexto de trabalho.
+> - **`/audit-events`:** sem `to` vale o momento atual; sem `from`, os 366 dias anteriores a `to` (erros em `from` quando só ele é informado). `actor.name` vem do cadastro atual; `unitName`/`entityLabel` são os gravados no evento.
+> - **`/lookups/users`:** aceita `admin.users.manage` **ou** `admin.audit.read`; com a auditoria, busca em toda a rede.
+
+> **Suíte de isolamento (06/11/2026), sem mudança nos esquemas de `@sl/contracts`** — só o `openapi.json` e os tipos gerados:
+> - **`X-Unit-Id`** (`UNIT_HEADER`, `x-unit-id`) passa a constar como cabeçalho **opcional** (UUID) em toda operação que aceita sessão completa (44 operações: `/me/*`, administração, lookups e `/auth/mfa/enroll` + `/confirm`). O comportamento não mudou: sem o cabeçalho vale a unidade ativa; unidade sem vínculo, inativa, de outra rede ou valor que não é UUID → 403 `access.unit_not_allowed` (auditado). Rotas públicas e as só de passo do login continuam ignorando o cabeçalho e não o anunciam. No cliente tipado, `params.header` é opcional: chamadas existentes não mudam.
+> - Códigos que as rotas já devolviam e não estavam documentados: `/auth/mfa/verify` → `auth.password_change_required`, `auth.mfa_enrollment_required` (sessão pré-auth em outro passo); `/auth/password/change-required` → `auth.mfa_enrollment_required`; `/auth/mfa/enroll` e `/confirm` → `auth.password_change_required` e `access.unit_not_allowed`.
+> - Comportamentos confirmados e mantidos: para o gerente de unidade, `GET /users/:id` e `GET /users/:id/memberships` mostram **todos** os vínculos do usuário visível, inclusive os de rede e os de unidades que ele não gerencia (a tela pode usá-los para explicar `access.cannot_manage_target`; M01 3.6.6); e-mail de outra rede em `POST /users`/`PATCH /users/:id` responde `identity.email_duplicate` (exceção do ADR-0008, revisão no M15).
+> - A suíte confere, a cada execução, que toda operação de sessão completa documenta o `X-Unit-Id` (e nenhuma outra) e que todo `Problem` devolvido durante a varredura consta da operação, no mesmo status.
+
+> **Revisão da M01-final, rodada 1 (07/11/2026) — uma mudança compatível no esquema:**
+> - **`CursorSchema`** aceita até **2048** caracteres (antes 512); só afrouxa o limite. Nas listas por nome (`/users`, `/units`, `/legal-entities`) o cursor passa a guardar a posição `(nome, id)` do último item, **cifrada** (AES-256-GCM, chave derivada do `DATA_ENCRYPTION_KEY`) e presa à lista, à rede e ao usuário que o recebeu: renomear o último item (ou tirá-lo do alcance do gerente) entre as páginas não faz a lista saltar, repetir os demais nem responder 400. O nome não aparece no cursor. Cursor de outra lista, rede ou pessoa → `validation_failed` em `cursor`. O cursor da auditoria não mudou.
+> - **UUIDs** de rota, corpo, query e `X-Unit-Id` são aceitos em qualquer caixa e normalizados para minúsculas pela API antes de qualquer regra (antes, `/users/<PRÓPRIO-ID-EM-MAIÚSCULAS>` contornava a regra da própria conta). Vínculos que só diferem na caixa contam como repetidos (`validation_failed` em `memberships`, "Vínculo repetido"). O filtro `entityId` da auditoria acha o UUID em qualquer caixa.
+> - **`PUT /users/:id/memberships`:** um vínculo que já existe em unidade desativada pode ser mantido (o `GET → editar → PUT` da tela funciona); `access.unit_not_allowed` em `memberships.N.unitId` vale só para vínculo **novo** em unidade inativa.
+
+> **Revisão da M01-final, rodada 2 (11/11/2026) — sem mudança nos esquemas** (só a descrição de `PATCH /roles/{id}` no `openapi.json`; os códigos de erro já estavam documentados):
+> - **`PATCH /roles/:id` — contenção também ao retirar:** para mudar as permissões de um papel (incluir **ou** retirar), o operador precisa ter, em vínculo de rede, **todas as permissões atuais do papel** e as incluídas. Antes só as incluídas eram conferidas, e quem gerenciava papéis com menos permissões esvaziava o papel do administrador (e depois o desativava pela 3.6.4) ou tirava `admin.audit.read` de todos. Recusa: 403 `access.cannot_grant_permission` com `errors: [{ path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' }]` (auditoria com `changes.rule = 'role_exceeds_operator'`). A mensagem da inclusão não mudou. O editor de papéis pode desabilitar a edição de permissões de papel que tenha permissão fora das do usuário (`SessionContext.permissions` de rede).
+> - **`PATCH /roles/:id` — sem "catraca":** além da 2.4.3, a mudança não pode tirar de **todos os administradores ativos da rede** (usuários com `admin.users.manage` e `admin.roles.manage` de rede) uma permissão que algum deles tinha — só quem tem a permissão na rede a inclui num papel ou concede, então ela não voltaria pelo painel. Recusa: 409 `access.last_admin` com `detail` e `errors: [{ path: 'permissions', message: 'Nenhum administrador ativo da rede ficaria com: <descrições do catálogo>' }]` (auditoria com `changes.rule = 'last_admin_permission'` e `permissions`). Para tirar uma permissão do papel do administrador, outro administrador ativo precisa tê-la por outro papel.
+> - **`admin:recover`** passa a devolver ao papel `network_admin` **todas as permissões padrão** dele que faltarem (antes, só `admin.users.manage` e `admin.roles.manage`). Só acrescenta.
+
+> **Pendências finais do M01 (11/11/2026), sem mudança nos esquemas:**
+> - **Rebaixamento de sessão sem rotação do token:** sessão completa sem MFA cumprido de quem passou a ter papel sensível volta ao passo pendente (`auth.mfa_enrollment_required` ou `auth.mfa_required`, 403) **sem `Set-Cookie`**: a API grava só o passo (e os prazos curtos da pré-autenticação, 15 min, nunca além dos atuais) e mantém o token. Antes o token era trocado na própria resposta 403 — que costuma sair de um `GET /me` feito pelo servidor do web, que não repassa `Set-Cookie` ao navegador; o usuário ficava com o token antigo e caía no login. O token continua sendo trocado sempre que o privilégio **sobe** (MFA cumprido, troca de senha, login). Substitui a nota da C-02 (revisão 1) "o cookie de sessão é renovado".
+> - **`TRUST_PROXY`** (API) aceita número de saltos (`0`–`10`) e lista de sub-redes (`loopback`, `linklocal`, `uniquelocal`, IPs, CIDRs), além de `true`/`false`; padrão `false` (README, "IP do cliente"; ADR-0005).
+
+### Mapa rota → método → permissão → request → response
+
+Prefixo `/api/v1`. "Rede" = a permissão precisa vir de vínculo de rede (`networkOnly`). "Contenção" = regras 3.6.2–3.6.7 do M01. Query = esquema de query string (sem `.meta({ id })`).
+
+| Rota | Método | Permissão / acesso | Request | Response |
+|---|---|---|---|---|
+| `/auth/login` | POST | pública | `LoginRequest` | `AuthStatusResponse` + cookie |
+| `/auth/mfa/verify` | POST | sessão pré-auth (`mfa_required`) | `MfaVerifyRequest` | `AuthStatusResponse` (+ cookie de dispositivo confiável) |
+| `/auth/password/change-required` | POST | sessão pré-auth (`password_change_required`) | `RequiredPasswordChangeRequest` | `AuthStatusResponse` |
+| `/auth/mfa/enroll` | POST | sessão pré-auth (`mfa_enrollment_required`) ou sessão completa sem MFA | — | `MfaEnrollResponse` |
+| `/auth/mfa/enroll/confirm` | POST | idem | `MfaEnrollConfirmRequest` | `MfaEnrollConfirmResponse` |
+| `/auth/logout` | POST | qualquer sessão | — | 204 |
+| `/me` | GET | sessão completa | — | `SessionContext` |
+| `/me/active-unit` | PUT | sessão completa | `ChangeActiveUnitRequest` | `SessionContext` |
+| `/me/password` | PUT | sessão completa | `ChangePasswordRequest` | 204 |
+| `/me/sessions` | GET | sessão completa | — | `SessionList` |
+| `/me/sessions/:id` | DELETE | sessão completa | — | 204 |
+| `/me/sessions` | DELETE | sessão completa (encerra as outras e revoga os outros dispositivos confiáveis) | — | 204 |
+| `/me/trusted-devices` | GET | sessão completa | — | `TrustedDeviceList` |
+| `/me/trusted-devices/:id` | DELETE | sessão completa | — | 204 |
+| `/me/trusted-devices` | DELETE | sessão completa (todos) | — | 204 |
+| `/legal-entities` | GET | `admin.units.manage` (rede) | query `LegalEntityListQuery` | `LegalEntityPage` |
+| `/legal-entities` | POST | `admin.units.manage` (rede) | `CreateLegalEntityRequest` | 201 `LegalEntity` |
+| `/legal-entities/:id` | GET | `admin.units.manage` (rede) | — | `LegalEntity` |
+| `/legal-entities/:id` | PATCH | `admin.units.manage` (rede) | `UpdateLegalEntityRequest` | `LegalEntity` |
+| `/legal-entities/:id/deactivate` · `/reactivate` | POST | `admin.units.manage` (rede) | — | `LegalEntity` |
+| `/units` | GET | `admin.units.manage` (rede) | query `UnitListQuery` | `UnitPage` |
+| `/units` | POST | `admin.units.manage` (rede) | `CreateUnitRequest` | 201 `Unit` |
+| `/units/:id` | GET | `admin.units.manage` (rede) | — | `Unit` |
+| `/units/:id` | PATCH | `admin.units.manage` (rede) | `UpdateUnitRequest` | `Unit` |
+| `/units/:id/deactivate` · `/reactivate` | POST | `admin.units.manage` (rede) | — | `Unit` |
+| `/users` | GET | `admin.users.manage` | query `UserListQuery` | `UserPage` |
+| `/users` | POST | `admin.users.manage` + contenção | `CreateUserRequest` | 201 `CreateUserResponse` |
+| `/users/:id` | GET | `admin.users.manage` | — | `User` |
+| `/users/:id` | PATCH | `admin.users.manage` + contenção | `UpdateUserRequest` | `User` |
+| `/users/:id/reset-password` | POST | `admin.users.manage` + contenção | — (sem corpo) | `TemporaryPassword` |
+| `/users/:id/reset-mfa` | POST | `admin.users.manage` + contenção | — | `User` |
+| `/users/:id/deactivate` · `/reactivate` | POST | `admin.users.manage` + contenção | — | `User` |
+| `/users/:id/memberships` | GET | `admin.users.manage` | — | `MembershipList` |
+| `/users/:id/memberships` | PUT | `admin.users.manage` + contenção | `ReplaceMembershipsRequest` | `MembershipList` |
+| `/roles` | GET | `admin.roles.manage` (rede) | — | `RoleList` |
+| `/roles` | POST | `admin.roles.manage` (rede) | `CreateRoleRequest` | 201 `Role` |
+| `/roles/:id` | GET | `admin.roles.manage` (rede) | — | `Role` |
+| `/roles/:id` | PATCH | `admin.roles.manage` (rede) | `UpdateRoleRequest` | `Role` |
+| `/roles/:id` | DELETE | `admin.roles.manage` (rede) | — | 204 |
+| `/permissions` | GET | `admin.roles.manage` (rede) | — | `PermissionList` |
+| `/lookups/assignable-roles` | GET | `admin.users.manage` | query `AssignableRolesQuery` | `RoleOptionList` |
+| `/lookups/assignable-roles/by-unit` (0.2.1) | GET | `admin.users.manage` | query `AssignableRolesByUnitQuery` | `AssignableRolesByUnit` |
+| `/lookups/users` | GET | `admin.users.manage` ou `admin.audit.read` | query `UserOptionsQuery` | `UserOptionList` |
+| `/audit-events` | GET | `admin.audit.read` (rede) | query `AuditEventListQuery` | `AuditEventPage` |
+| `/settings/security` | GET | `admin.settings.manage` (rede) | — | `SecuritySettings` |
+| `/settings/security` | PATCH | `admin.settings.manage` (rede) | `UpdateSecuritySettingsRequest` | `SecuritySettings` |
+
+Erros de todas as rotas: `Problem` (`application/problem+json`) com `code` de `PROBLEM_CODES`.
+
+### Acrescentado
+- **Erros:** `PROBLEM_CODES` (código, status HTTP, mensagem pt-BR e campo, quando houver), `ProblemCodeSchema`, `problemCodeInfo`. `Problem.code` passa a ser obrigatório e restrito ao catálogo (fallbacks `internal_error` e `resource.not_found`); `Problem.retryAfterSeconds`; `errors[].path` com pontos (`memberships.0.unitId`).
+- **Mensagens em português:** importar `@sl/contracts` configura o Zod com o locale `pt-BR` e mensagens voltadas ao usuário (campo obrigatório, tamanho, opção de lista); mensagens próprias dos esquemas continuam valendo. `configureContractsLocale()` exportada.
+- **Organização:** `LegalEntity`, `Unit` e páginas; `CreateLegalEntityRequest`, `UpdateLegalEntityRequest`, `CreateUnitRequest`, `UpdateUnitRequest`; queries de lista. Utilitários `isValidCnpj`, `normalizeCnpj`, `formatCnpj`, `CnpjSchema`/`CnpjValueSchema`, `CnesSchema`/`CnesValueSchema`, `UfSchema`, `BrTimezoneSchema`.
+- **CNPJ alfanumérico** (IN RFB nº 2.229/2024): 12 posições `[0-9A-Z]` + 2 DVs numéricos (ASCII − 48, mesmos pesos); entrada com máscara e minúsculas; outros caracteres são recusados (não se extraem dígitos de texto arbitrário). CNPJ numérico continua válido.
+- **Autenticação:** `AuthStatus` (`authenticated`, `mfa_required`, `mfa_enrollment_required`, `password_change_required`) e a ordem dos passos; `LoginRequest`, `MfaVerifyRequest` (com `rememberDevice`, padrão `true`), `MfaEnrollResponse`, `MfaEnrollConfirmRequest` (com `rememberDevice`), `MfaEnrollConfirmResponse`, `RequiredPasswordChangeRequest`, `PASSWORD_HELP_MESSAGE`, `TEMPORARY_PASSWORD_TTL_HOURS`, cabeçalhos CSRF e de unidade.
+- **Meu perfil:** `ChangeActiveUnitRequest`, `ChangePasswordRequest`, `SessionSummary`/`SessionList`, `TrustedDevice`/`TrustedDeviceList`.
+- **Usuários:** `User`, `Membership`, `MembershipInput`, `CreateUserRequest`/`CreateUserResponse`, `TemporaryPassword`, `UpdateUserRequest` (nome e/ou e-mail), `ReplaceMembershipsRequest`, `MembershipList`, `UserPage`, `UserListQuery`.
+- **Papéis:** `Role`, `RoleList`, `Permission` (com `sensitive` e `networkOnly`), `PermissionList`, `CreateRoleRequest`, `UpdateRoleRequest`.
+- **Permissões:** `PERMISSION_CATALOG` (código, módulo, `sensitive`, `networkOnly`, descrição), novos códigos `admin.roles.manage` e `admin.audit.read`; `NETWORK_ONLY_PERMISSION_CODES`, `SENSITIVE_PERMISSION_CODES`, `isNetworkOnlyPermission`.
+- **Lookups:** `RoleOption`/`RoleOptionList` + `AssignableRolesQuery`; `UserOption`/`UserOptionList` + `UserOptionsQuery`.
+- **Auditoria:** `AUDIT_ACTIONS` (inclui `auth.trusted_device_revoked` e `user.email_changed`), `AuditOutcome`, `AUDIT_ENTITY_TYPES`/`AuditEntityTypeSchema`, rótulos pt-BR (`AUDIT_ACTION_LABELS`, `AUDIT_OUTCOME_LABELS`, `AUDIT_ENTITY_TYPE_LABELS`), `AuditEvent` (com `unitName` e `entityLabel`), `AuditEventPage`, `AuditEventListQuery`, `AUDIT_MAX_RANGE_DAYS`.
+- **Configurações:** `SecuritySettings` (`sessionIdleMinutes`, `sessionMaxHours`, `mfaReauthIdleHours`), `UpdateSecuritySettingsRequest`, `DEFAULT_SECURITY_SETTINGS` (30 min / 12 h / 4 h).
+- **Utilitários de esquema:** `cleanText`, `cleanMultilineText`, `searchText`, `nullableFormField`, `blankToNull`, `EmailSchema`, `CursorSchema`, `limitSchema`, `pageOf`, `listOf`, `hasNoDuplicates`; tipos `*ListQuery` (entrada, `limit?: number`) e `*ListQueryParsed` (saída).
+
+### Alterado
+- **`SessionContext`** (só campos novos; o shell da T-0001 continua igual): `user.mfaEnrolled`, `user.mfaRequired`, `user.mustChangePassword`, `units[].code`, `units[].timezone` (`BrTimezone`) e `session.{ expiresAt, idleExpiresAt }`. Agora com `.meta({ id: 'SessionContext' })`; `SessionUnit` e `NotificationItem` também ganham id.
+- **`NotificationItem.href`:** só rotas internas — recusa `//`, `/\`, qualquer `\`, espaços, controles e esquemas (`/\evil.com` e `/\/evil.com` levariam a outro site).
+- **`PERMISSION_CODES`** derivado de `PERMISSION_CATALOG` (18 códigos).
+
+### Regras dos esquemas
+- **Validação de entrada:** texto livre rejeita controles C0/C1, invisíveis (U+200B–U+200F, U+2060–U+2064, U+FEFF, U+00AD), separadores U+2028/U+2029 e bidi (U+202A–U+202E, U+2066–U+2069), é normalizado em NFC e exige letra ou número; descrições aceitam várias linhas; em campos opcionais (`tradeName`, `cnes`, `description`), `''` vira `null`.
+- **Coerência:** permissões repetidas são recusadas; papel de unidade não pode ter permissão `networkOnly`; `sessionIdleMinutes <= sessionMaxHours * 60` (no PATCH, a API revalida com os valores atuais); auditoria exige `from <= to` e período de até 366 dias; `q`, `cursor` e `entityId` recusam NUL e controles; `cursor` é base64url.
+- **MFA:** o TOTP aceita espaços ("123 456"); o código de recuperação aceita minúsculas, sem hífen ou com espaço, e sai como `XXXXX-XXXXX`; sem código (ou com os dois) o erro sai no campo `code`.
+- **OpenAPI:** transforms só em requests; todas as respostas convertem com `io: 'output'` (teste automatizado percorre todos os esquemas exportados); os `pattern` de entrada descrevem o que a API aceita (e-mail com `format`, códigos em minúsculas, CNPJ/CNES com máscara); queries sem `.meta({ id })`.
+- **Runtime na API:** respostas serializadas pelo esquema de resposta (`StandardSchemaSerializerInterceptor` + `@SerializeOptions({ schema })`), que descarta campos desconhecidos e impede vazamento de colunas internas.
+
+### Removido em relação à proposta inicial
+- Convites e qualquer fluxo de e-mail: status `invited`, `/auth/password/forgot`, `/auth/password/reset`, `/auth/invitations/accept`, `/users/:id/resend-invite` e a tabela `auth_tokens`.
+
 ## 0.1.0 — 2026-11-06
 - `GET /api/v1/health` → `HealthResponse` (`status`, `service`, `version`, `time`, `checks.database`).
 - Tipos de sessão para o frontend (ainda sem endpoint; usados com mocks na T-0001): `SessionContext`, `SessionUnit`, `PermissionCode` (16 códigos iniciais), `NotificationItem`, `NotificationKind`.

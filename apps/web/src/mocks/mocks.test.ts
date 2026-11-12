@@ -1,16 +1,23 @@
 import { describe, it, expect } from "vitest";
-import { SessionContextSchema, NotificationItemSchema, PERMISSION_CODES } from "@sl/contracts";
+import { SessionContextSchema, NotificationItemSchema } from "@sl/contracts";
 import { getMockSession, getMockProfile, mockNotifications, type MockProfile } from "./session";
 import { appointments, AppointmentSchema, stockAlerts, StockAlertSchema, sales, SalesPointSchema } from "./dashboard";
-import { visibleNavigation } from "@/config/navigation";
+import { navigation, visibleNavigation } from "@/config/navigation";
 describe("Mocks e permissões", () => {
-  it.each<MockProfile>(["admin", "recepcao", "aplicador"])("valida sessão %s com contrato real", (profile) => {
-    const session = SessionContextSchema.parse(getMockSession(profile));
-    expect(session.units.some((unit) => unit.id === session.activeUnitId)).toBe(true);
-    expect(new Set(session.units.map((unit) => unit.legalEntityId)).size).toBe(2);
-    for (const entity of new Set(session.units.map((unit) => unit.legalEntityId)))
-      expect(session.units.filter((unit) => unit.legalEntityId === entity).length).toBeGreaterThanOrEqual(2);
-  });
+  it.each<MockProfile>(["admin", "recepcao", "aplicador", "gerente", "auditor"])(
+    "valida sessão %s com contrato real",
+    (profile) => {
+      const session = SessionContextSchema.parse(getMockSession(profile));
+      expect(session.units.some((unit) => unit.id === session.activeUnitId)).toBe(true);
+      if (profile === "gerente") {
+        expect(session.units).toHaveLength(1);
+        return;
+      }
+      expect(new Set(session.units.map((unit) => unit.legalEntityId)).size).toBe(2);
+      for (const entity of new Set(session.units.map((unit) => unit.legalEntityId)))
+        expect(session.units.filter((unit) => unit.legalEntityId === entity).length).toBeGreaterThanOrEqual(2);
+    },
+  );
   it("valida notificações e dados demonstrativos", () => {
     expect(NotificationItemSchema.array().parse(mockNotifications)).toHaveLength(3);
     expect(AppointmentSchema.array().parse(appointments)).toHaveLength(12);
@@ -19,7 +26,7 @@ describe("Mocks e permissões", () => {
   });
   it("filtra os três perfis sem alterar contratos", () => {
     expect(visibleNavigation(getMockSession("admin").permissions).flatMap((group) => group.items)).toHaveLength(
-      PERMISSION_CODES.length,
+      navigation.flatMap((group) => group.items).length,
     );
     expect(
       visibleNavigation(getMockSession("recepcao").permissions).flatMap((group) => group.items.map((item) => item.id)),
@@ -33,4 +40,17 @@ describe("Mocks e permissões", () => {
     expect(getMockProfile("aplicador", false)).toBe("aplicador");
     expect(getMockProfile("desconhecido", false)).toBe("admin");
   });
+});
+
+it("limita menus e perfis de gerente e auditor", () => {
+  const ids = (profile: MockProfile) =>
+    visibleNavigation(getMockSession(profile).permissions).flatMap((group) => group.items.map((item) => item.id));
+  expect(ids("gerente")).toContain("users");
+  expect(ids("gerente")).not.toContain("roles");
+  expect(ids("gerente")).not.toContain("audit");
+  expect(ids("auditor")).toContain("audit");
+  expect(ids("auditor")).not.toContain("users");
+  expect(getMockProfile("gerente", false)).toBe("gerente");
+  expect(getMockProfile("auditor", false)).toBe("auditor");
+  expect(getMockProfile("auditor", true)).toBe("admin");
 });

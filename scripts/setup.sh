@@ -23,6 +23,7 @@ if [ ! -f .env ]; then
   say "Criando .env com senhas aleatórias (o arquivo não vai para o Git)"
   gen() { openssl rand -hex 24; }
   su_pw="$(gen)"; owner_pw="$(gen)"; app_pw="$(gen)"; ro_pw="$(gen)"
+  pepper="$(openssl rand -base64 32)"; dek="$(openssl rand -base64 32)"
   sed \
     -e "s|^POSTGRES_SUPERUSER_PASSWORD=.*|POSTGRES_SUPERUSER_PASSWORD=${su_pw}|" \
     -e "s|^SL_OWNER_PASSWORD=.*|SL_OWNER_PASSWORD=${owner_pw}|" \
@@ -30,6 +31,8 @@ if [ ! -f .env ]; then
     -e "s|^SL_READONLY_PASSWORD=.*|SL_READONLY_PASSWORD=${ro_pw}|" \
     -e "s|sl_app:troque-me@|sl_app:${app_pw}@|g" \
     -e "s|sl_owner:troque-me@|sl_owner:${owner_pw}@|g" \
+    -e "s|^SESSION_PEPPER=.*|SESSION_PEPPER=${pepper}|" \
+    -e "s|^DATA_ENCRYPTION_KEY=.*|DATA_ENCRYPTION_KEY=${dek}|" \
     .env.example > .env
   chmod 600 .env
 else
@@ -50,6 +53,10 @@ DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL_TEST" pnpm --filter @sl/api db:d
 say "Compilando contratos"
 pnpm --filter @sl/contracts build
 
+say "Semeando o catálogo de permissões (desenvolvimento e teste)"
+pnpm --filter @sl/api db:seed
+DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL_TEST" pnpm --filter @sl/api db:seed
+
 say "Instalando hooks do Git (gitleaks + scope guard)"
 pnpm hooks:install
 
@@ -57,3 +64,4 @@ say "Instalando navegador do Playwright (testes E2E)"
 pnpm --filter @sl/web exec playwright install chromium
 
 say "Pronto! Rode 'pnpm dev' — web: http://localhost:3100 · api: http://localhost:3333/api/v1/health"
+echo "Primeiro acesso (banco vazio): pnpm --filter @sl/api admin:bootstrap  (ou --demo para dados fictícios)"

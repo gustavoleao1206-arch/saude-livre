@@ -11,6 +11,8 @@ paths = [
 regexes = [
   # Credenciais efêmeras do banco descartável do CI
   '''ci-(superuser|owner|app|readonly)''',
+  # Segredos efêmeros (base64 de texto 'ci-…-nao-secreto') do job de CI
+  '''Y2kt[A-Za-z0-9+/=]{36,48}''',
   # IDs de exemplo (UUID) usados em testes
   '''0195f3a0-0000-7000-8000-[0-9a-f]{12}''',
 ]

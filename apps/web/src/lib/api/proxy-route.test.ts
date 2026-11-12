@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from "@sl/contracts";
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+  headers: async () => new Headers(),
+}));
+const { forwardToApi } = await import("./proxy-route");
+
+const WEB = "http://localhost:3203";
+
+describe("repasse /api/* para a API interna", () => {
+  const upstream = vi.fn<typeof fetch>();
+  beforeEach(() => {
+    vi.stubEnv("API_INTERNAL_URL", "http://127.0.0.1:3334");
+    upstream.mockReset();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const sent = () => {
+    const [url, init] = upstream.mock.calls[0]!;
+    return { url: String(url), init: init!, headers: new Headers(init!.headers) };
+  };
+
+  it("leva método, caminho, query, corpo, CSRF e navegador; IP só o normalizado; só cookies da API", async () => {
+    upstream.mockResolvedValue(Response.json({ status: "authenticated" }));
+    const request = new NextRequest(`${WEB}/api/v1/auth/login?x=1`, {
+      method: "POST",
+      body: JSON.stringify({ email: "a@b.test", password: "x" }),
+      headers: {
+        "content-type": "application/json",
+        [CSRF_HEADER]: CSRF_HEADER_VALUE,
+        origin: WEB,
+        "sec-fetch-site": "same-origin",
+        "user-agent": "Navegador/1.0",
+        cookie: "sl_session=tok; sl_mfa_trust=dev; sidebar_state=true; outro=1",
+        // Como o proxy.ts deixa: um único IP.
+        "x-forwarded-for": "203.0.113.7",
+        "x-forwarded-host": "evil.example",
+        "x-forwarded-proto": "https",
+        "x-real-ip": "6.6.6.6",
+        forwarded: "for=6.6.6.6",
+        "x-middleware-subrequest": "x",
+        "next-router-state-tree": "x",
+        "accept-encoding": "gzip",
+        // Escolhido pelo navegador: não pode ir para os logs nem para a auditoria (S4).
+        "x-request-id": "00000000-0000-4000-8000-000000000000",
+      },
+    });
+    const response = await forwardToApi(request, upstream);
+    expect(await response.json()).toEqual({ status: "authenticated" });
+
+    const { url, init, headers } = sent();
+    expect(url).toBe("http://127.0.0.1:3334/api/v1/auth/login?x=1");
+    expect(init.method).toBe("POST");
+    expect(init.redirect).toBe("manual");
+    expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"email":"a@b.test","password":"x"}');
+    expect(headers.get(CSRF_HEADER)).toBe(CSRF_HEADER_VALUE);
+    expect(headers.get("origin")).toBe(WEB);
+    expect(headers.get("sec-fetch-site")).toBe("same-origin");
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("user-agent")).toBe("Navegador/1.0");
+    expect(headers.get("cookie")).toBe("sl_session=tok; sl_mfa_trust=dev");
+    expect(headers.get("x-forwarded-for")).toBe("203.0.113.7");
+    expect(headers.get("accept-encoding")).toBe("identity");
+    for (const name of [
+      "x-forwarded-host",
+      "x-forwarded-proto",
+      "x-real-ip",
+      "forwarded",
+      "x-middleware-subrequest",
+      "next-router-state-tree",
+      "host",
+      "x-request-id",
+    ])
+      expect(headers.get(name), name).toBeNull();
+  });
+
+  it("X-Forwarded-For em lista (não normalizado) não segue", async () => {
+    upstream.mockResolvedValue(new Response(null, { status: 204 }));
+    await forwardToApi(
+      new NextRequest(`${WEB}/api/v1/me`, { headers: { "x-forwarded-for": "6.6.6.6, 203.0.113.7" } }),
+      upstream,
+    );
+    expect(sent().headers.get("x-forwarded-for")).toBeNull();
+  });
+
+  it("devolve status, corpo e cada Set-Cookie da API, sem cabeçalhos de conexão", async () => {
+    const headers = new Headers({
+      "content-type": "application/problem+json",
+      "retry-after": "30",
+      connection: "keep-alive",
+    });
+    headers.append("set-cookie", "sl_session=novo; Path=/; HttpOnly; SameSite=Lax");
+    headers.append("set-cookie", "sl_mfa_trust=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+    upstream.mockResolvedValue(new Response('{"code":"auth.rate_limited"}', { status: 429, headers }));
+    const response = await forwardToApi(new NextRequest(`${WEB}/api/v1/me`), upstream);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("30");
+    expect(response.headers.get("connection")).toBeNull();
+    expect(response.headers.getSetCookie()).toEqual([
+      "sl_session=novo; Path=/; HttpOnly; SameSite=Lax",
+      "sl_mfa_trust=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    ]);
+    expect(await response.text()).toBe('{"code":"auth.rate_limited"}');
+  });
+
+  it("204 sem corpo; GET sem corpo", async () => {
+    upstream.mockResolvedValue(new Response(null, { status: 204 }));
+    const response = await forwardToApi(new NextRequest(`${WEB}/api/v1/auth/logout`, { method: "POST" }), upstream);
+    expect(response.status).toBe(204);
+    expect(sent().init.body).toBeUndefined();
+  });
+
+  it("API fora do ar → 502 com o Problem internal_error", async () => {
+    upstream.mockRejectedValue(new TypeError("fetch failed"));
+    const response = await forwardToApi(new NextRequest(`${WEB}/api/v1/me`), upstream);
+    expect(response.status).toBe(502);
+    expect(response.headers.get("content-type")).toBe("application/problem+json");
+    expect(await response.json()).toMatchObject({ code: "internal_error", status: 502 });
+  });
+});

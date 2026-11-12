@@ -5,6 +5,10 @@
 - `src/app/layout.tsx` pode receber providers (tema, tooltip, toasts, React Query), mas **mantém `await connection()`** e repassa o nonce (`getCspNonce()`) a quem injeta script.
 - `e2e/smoke.spec.ts`: as verificações de CSP, 404 e acessibilidade não podem ser removidas nem afrouxadas.
 - Testes de componente: Vitest + Testing Library (`src/**/*.test.tsx`). E2E: Playwright (`e2e/`), porta via `WEB_PORT`.
+- Arquivos do Claude também: `src/app/api/**` (repasse `/api/*` → API) e `src/lib/session/server.ts` (DAL da sessão).
+- **O layout de `src/app/(app)` NÃO protege as páginas.** Numa navegação no cliente o Next renderiza só o segmento da página, sem rodar de novo o layout compartilhado. Toda `page.tsx` do grupo `(app)` é um Server Component `async` que começa com `const session = await requireSession();` (de `@/lib/session/server`) e renderiza `<SessionSync session={session} />` (atualiza o shell). Todo dado protegido vem da API (`serverApi`/`browserApi`), nunca de outra fonte. O teste `src/lib/security/protected-pages.test.ts` falha se uma página não fizer isso.
+- Todo `<form>` começa com `method="post"` (teste em `src/lib/security/forms.test.ts`): um envio antes da hidratação nunca põe campos na URL. Formulários de credencial (senha, código MFA) também desabilitam o botão de envio até hidratar (`useHydrated` de `@/hooks/use-hydrated`).
+- Erros: `src/app/error.tsx`, `src/app/(app)/error.tsx` e `src/app/global-error.tsx` usam `ErrorScreen` (pt-BR, "Tentar novamente" e "Sair"). `GET /me` com 403 `access.forbidden` leva a `/sem-acesso`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
