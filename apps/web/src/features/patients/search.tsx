@@ -1,0 +1,226 @@
+"use client";
+import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import * as C from "@sl/contracts";
+import { useSession } from "@/lib/session/session-provider";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { EmptyState } from "@/components/ds/empty-state";
+import { PatientError, PatientPage, PersonList, selectClass, usePatients } from "./shared";
+
+export function PatientSearch({
+  onSelect,
+  excludeId,
+  recent = true,
+}: {
+  onSelect?: (p: C.PatientListItem) => void;
+  excludeId?: string;
+  recent?: boolean;
+}) {
+  const api = usePatients(),
+    id = useId();
+  const [query, setQuery] = useState("");
+  const [birthDate, setBirthDate] = useState("");
+  const [includeInactive, setInactive] = useState(false);
+  const [foreign, setForeign] = useState(false);
+  const [document, setDocument] = useState<C.ForeignDocumentInput>({ type: "passport", country: "", number: "" });
+  const [result, setResult] = useState<C.PatientSearchResult | null>(null);
+  const [error, setError] = useState<unknown>();
+  const [hint, setHint] = useState<string>();
+  const [busy, setBusy] = useState(recent);
+  const [searched, setSearched] = useState(false);
+  const sequence = useRef(0);
+  useEffect(() => {
+    if (!recent) return;
+    const current = ++sequence.current;
+    api.recent().then(
+      (data) => {
+        if (sequence.current === current) {
+          setResult({ ...data, truncated: false });
+          setBusy(false);
+        }
+      },
+      (e) => {
+        if (sequence.current === current) {
+          setError(e);
+          setBusy(false);
+        }
+      },
+    );
+    return () => {
+      sequence.current = current + 1;
+    };
+  }, [api, recent]);
+  async function search() {
+    const input: C.PatientSearchRequest = {
+      ...(foreign ? { foreignDocument: document } : { query }),
+      ...(birthDate ? { birthDate } : {}),
+      includeInactive,
+    };
+    const parsed = C.PatientSearchRequestSchema.safeParse(input);
+    if (!parsed.success) {
+      setHint(foreign ? parsed.error.issues.map((i) => i.message).join(". ") : C.PATIENT_QUERY_HINT);
+      return;
+    }
+    const current = ++sequence.current;
+    setHint(undefined);
+    setError(undefined);
+    setResult(null);
+    setBusy(true);
+    setSearched(true);
+    try {
+      const data = await api.search(parsed.data);
+      if (sequence.current === current) setResult(data);
+    } catch (e) {
+      if (sequence.current === current) setError(e);
+    } finally {
+      if (sequence.current === current) setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-5">
+      <div className="surface space-y-4 p-4 sm:p-6">
+        <div className="flex flex-wrap gap-3">
+          <Button
+            type="button"
+            variant={!foreign ? "secondary" : "outline"}
+            aria-pressed={!foreign}
+            onClick={() => {
+              setForeign(false);
+              setHint(undefined);
+            }}
+          >
+            Nome ou identificador
+          </Button>
+          <Button
+            type="button"
+            variant={foreign ? "secondary" : "outline"}
+            aria-pressed={foreign}
+            onClick={() => {
+              setForeign(true);
+              setHint(undefined);
+            }}
+          >
+            Documento estrangeiro
+          </Button>
+        </div>
+        {!foreign ? (
+          <div className="space-y-2">
+            <label className="text-sm font-medium" htmlFor={`${id}-query`}>
+              Buscar pessoa
+            </label>
+            <Input
+              id={`${id}-query`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void search();
+                }
+              }}
+              placeholder="Nome, CPF, CNS ou telefone"
+              aria-invalid={!!hint}
+              aria-describedby={`${id}-hint`}
+            />
+            <p
+              id={`${id}-hint`}
+              role={hint ? "alert" : undefined}
+              className={hint ? "text-sm text-danger" : "text-xs text-muted-foreground"}
+            >
+              {hint ?? C.PATIENT_QUERY_HINT}
+            </p>
+          </div>
+        ) : (
+          <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+            <label className="space-y-2 text-sm">
+              Tipo de documento
+              <select
+                className={selectClass}
+                value={document.type}
+                onChange={(e) => setDocument({ ...document, type: e.target.value as C.ForeignDocumentType })}
+              >
+                {C.FOREIGN_DOCUMENT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {C.FOREIGN_DOCUMENT_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-2 text-sm">
+              País emissor (duas letras)
+              <Input
+                value={document.country}
+                maxLength={2}
+                onChange={(e) => setDocument({ ...document, country: e.target.value.toUpperCase() })}
+              />
+            </label>
+            <label className="space-y-2 text-sm">
+              Número do documento
+              <Input value={document.number} onChange={(e) => setDocument({ ...document, number: e.target.value })} />
+            </label>
+            {hint && (
+              <p role="alert" className="text-sm text-danger sm:col-span-3">
+                {hint}
+              </p>
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="min-w-0 space-y-2 text-sm">
+            Nascimento (opcional)
+            <Input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
+          </label>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={includeInactive} onChange={(e) => setInactive(e.target.checked)} />
+            Incluir inativos
+          </label>
+          <Button type="button" loading={busy} onClick={() => void search()}>
+            Buscar
+          </Button>
+        </div>
+      </div>
+      <PatientError error={error} />
+      {busy && <p role="status">Buscando cadastros…</p>}
+      {!busy && result && (
+        <section className="space-y-3" aria-label={searched ? "Resultado da busca" : "Últimos cadastros abertos"}>
+          <h2 className="text-lg font-semibold">{searched ? "Resultado da busca" : "Últimos cadastros abertos"}</h2>
+          {result.truncated && (
+            <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
+              Mostrando os 50 mais parecidos; refine a busca
+            </p>
+          )}
+          {result.items.filter((p) => p.id !== excludeId).length ? (
+            <PersonList items={result.items.filter((p) => p.id !== excludeId)} onSelect={onSelect} />
+          ) : (
+            <EmptyState
+              title={searched ? "Nenhum cadastro encontrado" : "Nenhum cadastro aberto ainda"}
+              description={
+                searched
+                  ? "Confira o termo ou refine os filtros da busca."
+                  : "Busque uma pessoa para começar o atendimento."
+              }
+            />
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+export function PatientsPage() {
+  const session = useSession();
+  return (
+    <PatientPage
+      title="Pacientes"
+      actions={
+        session.permissions.includes("patients.write") && (
+          <Button asChild>
+            <Link href="/pacientes/novo">Novo cadastro</Link>
+          </Button>
+        )
+      }
+    >
+      <PatientSearch />
+    </PatientPage>
+  );
+}

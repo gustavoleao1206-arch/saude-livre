@@ -1,0 +1,271 @@
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import * as C from "@sl/contracts";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { getMockSession, type MockProfile } from "@/mocks/session";
+import { createPatientsMock } from "@/mocks/patients/data";
+import {
+  emptyPerson,
+  generatedCpf,
+  getPatientStore,
+  patientId,
+  patientMockControls,
+  resetPatientsStore,
+} from "@/mocks/patients/store";
+import { PatientForm, PatientFormPage } from "@/features/patients/form";
+import { PatientsPage } from "@/features/patients/search";
+import { PatientDetailPage } from "@/features/patients/detail";
+import { installBrowserMocks } from "../browser-mocks";
+const routing = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), skipPreflight: false }));
+vi.mock("next/navigation", () => ({ useRouter: () => routing }));
+vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
+vi.mock("@/features/patients/data", async () => {
+  const { createPatientsMock } = await import("@/mocks/patients/data");
+  return {
+    createPatientsData: (session: C.SessionContext) => {
+      const data = createPatientsMock(session);
+      if (routing.skipPreflight) data.duplicateCheck = async () => ({ exact: null, possible: [] });
+      return data;
+    },
+  };
+});
+beforeAll(installBrowserMocks);
+beforeEach(() => {
+  resetPatientsStore();
+  patientMockControls.latencyMs = 0;
+  routing.push.mockClear();
+  routing.skipPreflight = false;
+});
+const mount = (node: ReactNode, profile: MockProfile = "admin") =>
+  render(<SessionProvider session={getMockSession(profile)}>{node}</SessionProvider>);
+const api = () => createPatientsMock(getMockSession());
+async function fillAdult(user: ReturnType<typeof userEvent.setup>, cpf = generatedCpf(100)) {
+  await user.type(screen.getByLabelText(/^Nome civil/), "Pessoa Sintética Nova");
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1992-02-02" } });
+  await user.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
+  await user.type(screen.getByLabelText(/^CPF/), cpf);
+  await user.click(screen.getByRole("button", { name: "Adicionar telefone" }));
+  await user.type(screen.getByLabelText(/^Telefone 1 \*/), "82999998888");
+}
+it("bloqueia cada página e nenhuma busca para aplicador", () => {
+  const rendered = mount(<PatientsPage />, "aplicador");
+  expect(screen.getByText("Você não tem acesso a esta área")).toBeVisible();
+  expect(screen.queryByLabelText("Buscar pessoa")).not.toBeInTheDocument();
+  rendered.unmount();
+  mount(<PatientFormPage />, "auditor");
+  expect(screen.getByText("Você não tem acesso a esta área")).toBeVisible();
+});
+it("mostra recentes, valida termo curto, busca com máscara e alerta truncated", async () => {
+  await api().get(patientId(1));
+  mount(<PatientsPage />);
+  const user = userEvent.setup();
+  expect(await screen.findByRole("link", { name: "Ana Família Exemplo" })).toBeVisible();
+  await user.type(screen.getByLabelText("Buscar pessoa"), "An");
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(C.PATIENT_QUERY_HINT);
+  for (let i = 0; i < 55; i++)
+    getPatientStore().people.push(emptyPerson({ fullName: "Ana Sintética", cpf: generatedCpf(i + 200) }));
+  await user.clear(screen.getByLabelText("Buscar pessoa"));
+  await user.type(screen.getByLabelText("Buscar pessoa"), "Ana");
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  expect(await screen.findByText("Mostrando os 50 mais parecidos; refine a busca")).toBeVisible();
+  expect(screen.queryByText(generatedCpf(1))).not.toBeInTheDocument();
+});
+it("avisa o horário de liberação no limite de busca", async () => {
+  patientMockControls.limits.searchesPerHour = 0;
+  mount(<PatientsPage />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Buscar pessoa"), "Ana");
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  expect(await screen.findByText(/Liberação em/)).toBeVisible();
+});
+it("responsável e ainda sem CPF aparecem sozinhos só para menor; avó não pode ser legal", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  expect(screen.queryByLabelText("Ainda sem CPF")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "2020-01-01" } });
+  expect(await screen.findByText("Responsável legal obrigatório")).toBeVisible();
+  expect(screen.getAllByLabelText("Ainda sem CPF")[0]).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("Parentesco"), "grandparent");
+  expect(screen.getByLabelText("Responsável legal")).toBeDisabled();
+  expect(screen.getByLabelText("Responsável legal")).not.toBeChecked();
+  expect(screen.getByText(/Este parentesco não pode ser legal/)).toBeVisible();
+});
+it("cria criança com mãe na mesma submissão", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^Nome civil/), "Criança Teste Nova");
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "2020-01-01" } });
+  await screen.findByText("Responsável legal obrigatório");
+  await user.selectOptions(screen.getAllByLabelText(/^Sexo/)[0]!, "female");
+  await user.click(screen.getByLabelText("Ainda sem CPF"));
+  const guardian = within(screen.getByRole("group", { name: "Responsável 1" }));
+  await user.type(guardian.getByLabelText(/^Nome civil/), "Mãe Teste Nova");
+  fireEvent.change(guardian.getByLabelText(/^Data de nascimento/), { target: { value: "1990-01-01" } });
+  await user.type(guardian.getByLabelText(/^CPF/), generatedCpf(100));
+  await user.type(guardian.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/pacientes\/[\da-f-]+$/)));
+  expect(getPatientStore().people).toHaveLength(42);
+});
+it("erro aninhado de duplicidade retorna ao campo e oferece cadastro existente", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^Nome civil/), "Criança Teste Nova");
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "2020-01-01" } });
+  await screen.findByText("Responsável legal obrigatório");
+  await user.selectOptions(screen.getAllByLabelText(/^Sexo/)[0]!, "female");
+  await user.click(screen.getByLabelText("Ainda sem CPF"));
+  const guardian = within(screen.getByRole("group", { name: "Responsável 1" }));
+  await user.type(guardian.getByLabelText(/^Nome civil/), "Mãe Teste Nova");
+  fireEvent.change(guardian.getByLabelText(/^Data de nascimento/), { target: { value: "1990-01-01" } });
+  await user.type(guardian.getByLabelText(/^CPF/), "123");
+  await user.type(guardian.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  expect(await guardian.findByText("CPF inválido")).toBeVisible();
+  expect(guardian.getByLabelText(/^CPF/)).toHaveAttribute("aria-invalid", "true");
+  await user.clear(guardian.getByLabelText(/^CPF/));
+  await user.type(guardian.getByLabelText(/^CPF/), generatedCpf(1));
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  const dialog = await screen.findByRole("dialog", { name: "Identificador já cadastrado" });
+  expect(within(dialog).getByRole("link", { name: "Abrir" })).toHaveAttribute("href", `/pacientes/${patientId(1)}`);
+});
+it("dialog de provável duplicidade confirma ids e salva", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await fillAdult(user);
+  await user.clear(screen.getByLabelText(/^Nome civil/));
+  await user.type(screen.getByLabelText(/^Nome civil/), "Ana Família Exemplo");
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1980-03-12" } });
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  expect(await screen.findByRole("dialog", { name: "Provável duplicidade" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+});
+it("edição mantém identificadores mascarados fora dos campos e informa conflito de versão", async () => {
+  const p = await api().get(patientId(1));
+  mount(<PatientForm patient={p} />);
+  const user = userEvent.setup();
+  expect(screen.getByLabelText("Novo CPF")).toHaveValue("");
+  expect(screen.getByLabelText("Novo CNS")).toHaveValue("");
+  await api().update(p.id, { version: 1, notes: "Outra pessoa alterou" });
+  await user.type(screen.getByLabelText("Observações administrativas"), "Atualização de teste");
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  expect(await screen.findByText("Este cadastro foi alterado por outra pessoa")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Recarregar" })).toBeVisible();
+});
+it("edita somente notas e preserva CPF, CNS e versão", async () => {
+  const p = await api().get(patientId(1));
+  mount(<PatientForm patient={p} />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Observações administrativas"), "Contato atualizado");
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(getPatientStore().people[0]).toMatchObject({ cpf: generatedCpf(1), version: 2, notes: "Contato atualizado" });
+});
+it("revela só com permissão, oculta e não grava identificadores em storage", async () => {
+  const local = vi.spyOn(Storage.prototype, "setItem");
+  mount(<PatientDetailPage id={patientId(1)} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Mostrar completo" }));
+  expect(await screen.findByText(C.formatCpf(generatedCpf(1)))).toBeVisible();
+  expect(local.mock.calls.some((call) => String(call).includes(generatedCpf(1)))).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Ocultar" }));
+  expect(screen.queryByText(C.formatCpf(generatedCpf(1)))).not.toBeInTheDocument();
+  local.mockRestore();
+});
+it("auditor vê o detalhe sem revelar nem editar", async () => {
+  mount(<PatientDetailPage id={patientId(1)} />, "auditor");
+  await screen.findByRole("heading", { name: "Ana Família Exemplo" });
+  expect(screen.queryByRole("button", { name: "Mostrar completo" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
+});
+it("inativa e reativa no detalhe", async () => {
+  mount(<PatientDetailPage id={patientId(20)} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Inativar" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar inativação" }));
+  await user.click(await screen.findByRole("button", { name: "Reativar" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("button", { name: "Inativar" })).toBeVisible();
+});
+it("recusa encerrar o último responsável legal e mantém o vínculo", async () => {
+  mount(<PatientDetailPage id={patientId(4)} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /Encerrar vínculo/ }));
+  await user.type(screen.getByLabelText(/^Motivo do encerramento/), "Encerrar teste");
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByText(C.problemCodeInfo("patient.last_legal_guardian").message)).toBeVisible();
+  expect(getPatientStore().links.find((l) => l.id === patientId(102))?.endedAt).toBeNull();
+});
+it("marca como duplicado escolhendo o cadastro correto pela busca", async () => {
+  mount(<PatientDetailPage id={patientId(20)} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Inativar" }));
+  await user.selectOptions(screen.getByLabelText("Motivo", { exact: true }), "duplicate");
+  await user.type(screen.getByLabelText("Buscar pessoa"), "Ana Família");
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  await user.click(await screen.findByRole("button", { name: "Ana Família Exemplo" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar inativação" }));
+  expect(await screen.findByRole("link", { name: "Abrir cadastro correto" })).toHaveAttribute(
+    "href",
+    `/pacientes/${patientId(1)}`,
+  );
+});
+
+it("erro de CPF retornado pela API aponta campo e link ao cadastro existente", async () => {
+  routing.skipPreflight = true;
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await fillAdult(user, generatedCpf(1));
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(screen.getByLabelText(/^CPF/)).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.getAllByRole("link", { name: "Abrir o cadastro existente" })[0]).toHaveAttribute(
+    "href",
+    `/pacientes/${patientId(1)}`,
+  );
+  expect(routing.push).not.toHaveBeenCalled();
+});
+it("provável duplicidade surgida no create reabre diálogo e permite confirmar", async () => {
+  routing.skipPreflight = true;
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await fillAdult(user);
+  await user.clear(screen.getByLabelText(/^Nome civil/));
+  await user.type(screen.getByLabelText(/^Nome civil/), "Ana Família Exemplo");
+  fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1980-03-12" } });
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  expect(await screen.findByRole("dialog", { name: "Provável duplicidade" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+});
+it("recarregar conflito relê a versão sem reinicializar a massa do mock", async () => {
+  mount(<PatientFormPage id={patientId(1)} />);
+  const user = userEvent.setup();
+  await screen.findByLabelText("Observações administrativas");
+  await api().update(patientId(1), { version: 1, notes: "Alteração concorrente preservada" });
+  await user.type(screen.getByLabelText("Observações administrativas"), "Tentativa antiga");
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  await user.click(await screen.findByRole("button", { name: "Recarregar" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText("Observações administrativas")).toHaveValue("Alteração concorrente preservada"),
+  );
+  expect(getPatientStore().people[0]?.version).toBe(2);
+});
+
+it("edição troca CPF por documento completo sem reenviar a máscara", async () => {
+  const p = await api().get(patientId(20));
+  mount(<PatientForm patient={p} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByLabelText("Estrangeiro sem CPF"));
+  await user.type(screen.getByLabelText(/^País emissor/), "PT");
+  await user.type(screen.getByLabelText(/^Número do documento/), "NOVODEMO999");
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(getPatientStore().people[19]).toMatchObject({
+    cpf: null,
+    foreignDocument: { type: "passport", country: "PT", number: "NOVODEMO999" },
+  });
+});

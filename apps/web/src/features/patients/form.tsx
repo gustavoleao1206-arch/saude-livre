@@ -1,0 +1,311 @@
+"use client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { FormProvider, useFieldArray, useForm, useWatch, type Resolver, type FieldPath } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import * as C from "@sl/contracts";
+import { useSession } from "@/lib/session/session-provider";
+import { ProblemError, problemFromCode, problemFieldErrors } from "@/lib/api/problem";
+import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ds/form-field";
+import { Textarea } from "@/components/ui/textarea";
+import { GuardianFields, PersonFields, TextField } from "./fields";
+import {
+  DuplicateDialog,
+  LoadingPatient,
+  PatientError,
+  PatientPage,
+  selectClass,
+  unitToday,
+  usePatient,
+  usePatients,
+} from "./shared";
+
+type Values = C.PatientCreateRequest & { version?: number };
+const guardianDefault = (): C.GuardianInput => ({
+  relationship: "mother",
+  isLegal: true,
+  isFinancial: true,
+  newGuardian: { fullName: "", isPatient: false, phones: [{ number: "", whatsapp: true }] },
+});
+function defaults(p?: C.Patient): Values {
+  return p
+    ? {
+        fullName: p.fullName,
+        socialName: p.socialName,
+        birthDate: p.birthDate,
+        sex: p.sex,
+        motherName: p.motherName,
+        motherUndeclared: p.motherUndeclared,
+        isPatient: p.isPatient,
+        cpfPending: p.cpfPending,
+        phones: p.phones,
+        email: p.email,
+        address: p.address,
+        notes: p.notes,
+        version: p.version,
+        guardians: [],
+      }
+    : { fullName: "", isPatient: true, motherUndeclared: false, cpfPending: false, phones: [], guardians: [] };
+}
+export function PatientForm({ patient, onReload }: { patient?: C.Patient; onReload?: () => void }) {
+  const api = usePatients(),
+    session = useSession(),
+    router = useRouter();
+  const schema = patient ? C.PatientUpdateRequestSchema : C.PatientCreateRequestSchema;
+  // Mesmos campos visuais nos dois contratos; na edição a fachada recebe só os campos alterados.
+  const contractResolver = zodResolver(schema) as Resolver<Values>;
+  const form = useForm<Values>({
+    resolver: (values, context, options) => {
+      const input = { ...values };
+      if (patient && !input.guardians?.length) delete input.guardians;
+      return contractResolver(input, context, options);
+    },
+    defaultValues: defaults(patient),
+  });
+  const birthDate = useWatch({ control: form.control, name: "birthDate" });
+  const notes = useWatch({ control: form.control, name: "notes" });
+  const isPatient = useWatch({ control: form.control, name: "isPatient" });
+  const { fields: guardians, append, remove } = useFieldArray({ control: form.control, name: "guardians" });
+  const minor = !!birthDate && C.isMinorOn(birthDate, unitToday(session));
+  const needsGuardian = minor && !patient?.guardians.some((g) => g.legalEffective);
+  const [role, setRole] = useState("patient");
+  const [error, setError] = useState<unknown>();
+  const [pending, setPending] = useState<{
+    values: Values;
+    candidates: C.PatientDuplicateCandidate[];
+    exact: boolean;
+  }>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (needsGuardian && form.getValues("guardians")?.length === 0)
+      form.setValue("guardians", [guardianDefault()], { shouldDirty: true });
+  }, [needsGuardian, form]);
+  useEffect(() => {
+    if (!minor && form.getValues("cpfPending") && !patient?.cpfPending)
+      form.setValue("cpfPending", false, { shouldDirty: true });
+  }, [minor, form, patient?.cpfPending]);
+  function showError(e: unknown, values: Values) {
+    setError(e);
+    for (const issue of problemFieldErrors(e))
+      form.setError(issue.path as FieldPath<Values>, {
+        message: issue.message,
+        type: e instanceof ProblemError && e.problem.existingId ? `existing:${e.problem.existingId}` : "server",
+      });
+    if (e instanceof ProblemError && e.code === "patient.possible_duplicate")
+      setPending({ values, exact: false, candidates: e.problem.duplicates ?? [] });
+  }
+  async function save(values: Values, acknowledged: string[] = []) {
+    setBusy(true);
+    setError(undefined);
+    acknowledged = [...new Set([...(values.acknowledgedDuplicateIds ?? []), ...acknowledged])];
+    try {
+      let saved: C.Patient;
+      if (patient) {
+        const changes: Record<string, unknown> = { version: patient.version, acknowledgedDuplicateIds: acknowledged };
+        for (const key of Object.keys(form.formState.dirtyFields)) {
+          if (key === "cns" && !values.cns) continue;
+          if (key === "cpf" && !values.cpf && !(values.cpf === null && (values.foreignDocument || values.cpfPending)))
+            continue;
+          const value = values[key as keyof Values];
+          if (key === "guardians" && !values.guardians?.length) continue;
+          if (value !== undefined) changes[key] = value;
+        }
+        if (typeof changes.cpf === "string") changes.cpfPending = false;
+        if (Object.keys(changes).length === 2) {
+          form.setError("root", { message: "Nenhuma alteração para salvar." });
+          return;
+        }
+        const validated = C.PatientUpdateRequestSchema.safeParse(changes);
+        if (!validated.success)
+          throw new ProblemError(
+            problemFromCode("validation_failed", {
+              errors: validated.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+            }),
+          );
+        saved = await api.update(patient.id, validated.data);
+      } else saved = await api.create({ ...values, acknowledgedDuplicateIds: acknowledged });
+      setPending(undefined);
+      form.reset();
+      router.push(`/pacientes/${saved.id}`);
+    } catch (e) {
+      showError(e, { ...values, acknowledgedDuplicateIds: acknowledged });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function check(values: Values) {
+    setError(undefined);
+    try {
+      if (role === "guardian" && !values.birthDate) {
+        form.setError("birthDate", { message: "Informe a data de nascimento do responsável" });
+        return;
+      }
+      const checkMain =
+        !patient ||
+        ["fullName", "birthDate", "motherName", "cpf", "cns", "foreignDocument"].some(
+          (key) => key in form.formState.dirtyFields,
+        );
+      const checks = [
+        ...(checkMain ? [{ input: { ...values, excludeId: patient?.id }, prefix: "" }] : []),
+        ...(values.guardians ?? []).flatMap((g, i) =>
+          g.newGuardian ? [{ input: g.newGuardian, prefix: `guardians.${i}.newGuardian.` }] : [],
+        ),
+      ];
+      const candidates = new Map<string, C.PatientDuplicateCandidate>();
+      for (const { input, prefix } of checks) {
+        const result = await api.duplicateCheck(input);
+        if (result.exact) {
+          const name =
+            prefix + (result.exact.reason === "foreign_document" ? "foreignDocument.number" : result.exact.reason);
+          form.setError(name as FieldPath<Values>, {
+            message: "Este identificador já está cadastrado na rede.",
+            type: `existing:${result.exact.id}`,
+          });
+          setPending({ values, exact: true, candidates: [result.exact] });
+          return;
+        }
+        result.possible.forEach((c) => candidates.set(c.id, c));
+      }
+      if (candidates.size) setPending({ values, candidates: [...candidates.values()], exact: false });
+      else await save(values);
+    } catch (e) {
+      showError(e, values);
+    }
+  }
+  return (
+    <FormProvider {...form}>
+      <form method="post" noValidate autoComplete="off" className="space-y-6" onSubmit={form.handleSubmit(check)}>
+        <p className="text-sm text-muted-foreground">Campos com * são obrigatórios. Use apenas dados cadastrais.</p>
+        <section className="surface space-y-5 p-4 sm:p-6">
+          <h2 className="text-lg font-semibold">Dados pessoais</h2>
+          <label className="block space-y-2 text-sm">
+            Papel da pessoa
+            <select
+              className={selectClass}
+              value={isPatient ? "patient" : role === "payer" ? "payer" : "guardian"}
+              onChange={(e) => {
+                setRole(e.target.value);
+                form.setValue("isPatient", e.target.value === "patient", { shouldDirty: true });
+              }}
+            >
+              <option value="patient">Paciente</option>
+              <option value="guardian">Responsável</option>
+              <option value="payer">Só pagador</option>
+            </select>
+          </label>
+          <PersonFields editing={patient} legal={role === "guardian"} />
+        </section>
+        <section className="surface space-y-4 p-4 sm:p-6">
+          <h2 className="text-lg font-semibold">Endereço (opcional)</h2>
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            <TextField name="address.postalCode" label="CEP" format={(v) => C.formatCep(C.onlyDigits(v).slice(0, 8))} />
+            <TextField name="address.street" label="Logradouro" />
+            <TextField name="address.number" label="Número" />
+            <TextField name="address.complement" label="Complemento" />
+            <TextField name="address.district" label="Bairro" />
+            <TextField name="address.city" label="Cidade" />
+            <TextField name="address.uf" label="UF" options={Object.fromEntries(C.UF_CODES.map((uf) => [uf, uf]))} />
+          </div>
+        </section>
+        {(needsGuardian || guardians.length > 0) && (
+          <section className="surface space-y-5 p-4 sm:p-6">
+            <h2 className="text-lg font-semibold">
+              {needsGuardian ? "Responsável legal obrigatório" : "Novos responsáveis"}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              O vínculo e a pessoa nova serão salvos junto com este cadastro.
+            </p>
+            {guardians.map((g, i) => (
+              <fieldset key={g.id} className="space-y-4 rounded-lg border p-4">
+                <legend className="px-2 font-medium">Responsável {i + 1}</legend>
+                <GuardianFields prefix={`guardians.${i}.`} dependentIsMinor={minor} excludeId={patient?.id} />
+                <Button type="button" variant="outline" onClick={() => remove(i)}>
+                  Remover responsável {i + 1}
+                </Button>
+              </fieldset>
+            ))}
+          </section>
+        )}
+        {guardians.length + (patient?.guardians.length ?? 0) < 4 && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => append({ ...guardianDefault(), relationship: minor ? "mother" : "curator" })}
+          >
+            Adicionar responsável
+          </Button>
+        )}
+        <section className="surface space-y-4 p-4 sm:p-6">
+          <FormField
+            control={form.control}
+            name="notes"
+            label="Observações administrativas"
+            help="Não registre informações de saúde aqui"
+          >
+            {(field, a11y) => (
+              <Textarea {...field} {...a11y} value={String(field.value ?? "")} maxLength={500} rows={4} />
+            )}
+          </FormField>
+          <p className="text-right text-xs text-muted-foreground">{String(notes ?? "").length}/500 caracteres</p>
+        </section>
+        {Object.keys(form.formState.errors).length > 0 && (
+          <div role="alert" className="text-sm text-danger">
+            <p>Confira os campos destacados.</p>
+            {["guardians", "phones", "version", "root"].map((key) => {
+              const issue = form.formState.errors[key as keyof typeof form.formState.errors];
+              return typeof issue?.message === "string" ? <p key={key}>{issue.message}</p> : null;
+            })}
+          </div>
+        )}
+        <PatientError
+          error={error}
+          reload={
+            error instanceof ProblemError && error.code === "resource.version_conflict"
+              ? (onReload ?? (() => router.refresh()))
+              : undefined
+          }
+        />
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" loading={busy || form.formState.isSubmitting}>
+            {patient ? "Salvar alterações" : "Cadastrar pessoa"}
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={patient ? `/pacientes/${patient.id}` : "/pacientes"}>Cancelar</Link>
+          </Button>
+        </div>
+      </form>
+      {pending && (
+        <DuplicateDialog
+          candidates={pending.candidates}
+          exact={pending.exact}
+          busy={busy}
+          onClose={() => {
+            if (!busy) setPending(undefined);
+          }}
+          onConfirm={() =>
+            void save(
+              pending.values,
+              pending.candidates.map((c) => c.id),
+            )
+          }
+        />
+      )}
+    </FormProvider>
+  );
+}
+function EditContent({ id }: { id: string }) {
+  const result = usePatient(id);
+  if (!result.data) return <LoadingPatient error={result.error} reload={result.reload} />;
+  if (result.data.status === "inactive")
+    return <p role="alert">Este cadastro está inativo. Reative-o antes de editar.</p>;
+  return <PatientForm key={`${id}:${result.data.version}`} patient={result.data} onReload={result.reload} />;
+}
+export function PatientFormPage({ id }: { id?: string }) {
+  return (
+    <PatientPage title={id ? "Editar cadastro" : "Novo cadastro"} permission="patients.write">
+      {id ? <EditContent id={id} /> : <PatientForm />}
+    </PatientPage>
+  );
+}

@@ -6,9 +6,18 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     ...PERMISSION_CODES.filter((code) => code.endsWith(".read") && code !== "admin.audit.read"),
     "dashboard.view",
     "admin.users.manage",
+    "patients.write",
+    "patients.identifiers.reveal",
   ],
   auditor: [...PERMISSION_CODES.filter((code) => code.endsWith(".read")), "dashboard.view"],
-  recepcao: ["dashboard.view", "patients.read", "appointments.read", "sales.read"],
+  recepcao: [
+    "dashboard.view",
+    "patients.read",
+    "patients.write",
+    "patients.identifiers.reveal",
+    "appointments.read",
+    "sales.read",
+  ],
   aplicador: ["dashboard.view", "appointments.read", "applications.read", "stock.read"],
 };
 export function getMockProfile(value: string | null, production = process.env.NODE_ENV === "production"): MockProfile {

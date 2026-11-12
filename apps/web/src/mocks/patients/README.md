@@ -1,0 +1,53 @@
+# Mock de pacientes — T-0005
+
+Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão: 250 ms.
+
+Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMockControls`. Os limites podem ser reduzidos com `patientMockControls.limits`; `latencyMs = 0` acelera os testes. Os limites usam janelas móveis de uma hora e 24 horas. No contexto fictício de `mocks/session.ts`, `Administradora` representa o perfil `admin`, com vínculo de rede; os demais são de unidade.
+
+## Regras (uma por linha)
+
+- Permissão específica em cada operação — `access.forbidden`.
+- Corpo validado pelo esquema do contrato antes das regras de negócio; caminhos Zod com pontos, inclusive pessoas aninhadas — `validation_failed`.
+- Nome com três letras ou identificador completo, conforme `classifyPatientQuery`; documento estrangeiro em campo próprio — `validation_failed` em `query`.
+- Busca normalizada por todas as palavras do nome civil/social, CPF e telefone juntos quando ambíguos, CNS e documento tipo/país/número — sem erro no resultado vazio.
+- Busca filtra nascimento e inativos, ordena prefixo/nome exibido e retorna até 50 com `truncated` — sem paginação.
+- Até 300 buscas por hora e 30 buscas de identificador sem resultado por dia; prazo de liberação — `patient.usage_limit_reached` com `retryAfterSeconds`.
+- Vinte últimos cadastros distintos abertos por `get`, por usuário; reabertura atualiza a ordem — sem erro.
+- Até 300 cadastros distintos abertos por dia; reabrir não consome nova cota — `patient.usage_limit_reached`.
+- Pessoa ou vínculo de outra pessoa inexistente — `resource.not_found`.
+- Paciente exige nascimento e sexo; responsável legal novo exige nascimento — `validation_failed` no campo.
+- CPF/documento obrigatório e marcação “Ainda sem CPF” restrita a menores — `validation_failed` em `cpf` ou `cpfPending`.
+- Maior ou pessoa sem nascimento exige telefone; nascimento não pode ser futuro no fuso da unidade — `validation_failed` em `phones` ou `birthDate`.
+- Idade, menoridade, pendências e eficácia legal calculadas a cada leitura no fuso da unidade ativa — sem erro.
+- CPF repetido, inclusive em inativo e responsável novo — `patient.cpf_duplicate`, com caminho e `existingId`.
+- CNS repetido, inclusive em inativo e responsável novo — `patient.cns_duplicate`, com caminho e `existingId`.
+- Documento estrangeiro repetido por tipo/país/número — `patient.foreign_document_duplicate`, com caminho e `existingId`.
+- Provável duplicidade por nome civil normalizado/nascimento ou nascimento/mãe/palavra comum de pelo menos três letras — `patient.possible_duplicate` com candidatos mínimos.
+- Provável duplicidade exclui o próprio id, identificadores iguais e inativados como duplicado; confirmação vale para todos os novos do corpo — `patient.possible_duplicate` até os ids serem reconhecidos.
+- Criação da pessoa, responsáveis novos, vínculos e consentimentos iniciais atômica; falha reverte tudo — código da regra que falhou.
+- Menor precisa de legal efetivo; alteração de nascimento para menor aceita responsáveis no mesmo corpo — `patient.guardian_required`.
+- Responsável deve existir, estar ativo, ter nascimento se legal, ser diferente e não formar ciclo direto/indireto — `patient.guardian_invalid`.
+- Parentesco legal compatível com idade, até quatro vínculos ativos e sem responsável repetido — `patient.guardian_invalid` (ou `validation_failed` nas restrições do próprio esquema).
+- Responsável menor é permitido; a tela apresenta aviso — sem erro.
+- Versão da edição, inativação e reativação deve ser atual — `resource.version_conflict`.
+- Edição e novos vínculos recusam pessoa inativa — `patient.inactive`.
+- Edição valida exigências somente dos campos alterados no resultado mesclado; CPF novo desmarca pendência — `validation_failed` no campo.
+- Remover CPF sem documento nem pendência válida é recusado — `validation_failed` em `cpf`.
+- Pendências calculadas para CPF ausente/pendente, telefone, nascimento, sexo e legal ausente; rótulos do contrato — sem erro.
+- Encerrar ou alterar vínculo não pode remover o último legal efetivo de menor ativo; histórico permanece — `patient.last_legal_guardian`.
+- Inativação comum do último legal é recusada; óbito é aceito e gera pendência no dependente — `patient.last_legal_guardian` ou sucesso no óbito.
+- Revelar identificadores exige permissão própria, até 30/hora e 100/dia — `access.forbidden` ou `patient.usage_limit_reached`.
+- Respostas de leitura usam máscaras curtas; números completos somente em `revealIdentifiers` — sem erro.
+- Destino de duplicado deve ser outra pessoa ativa e sem relação de responsável/dependente, inclusive indireta — `patient.invalid_duplicate_target`.
+- Unificação transfere identificadores ausentes e vínculos ativos; vínculos coincidentes são consolidados — sucesso atômico.
+- Unificação registra a interseção dos canais quando ambos têm consentimento e o estado do correto muda — `origin: duplicate_merge`.
+- Reativar óbito exige vínculo de rede (`admin`) — `access.forbidden` para os demais.
+- Consentimento de menor exige legal efetivo da própria pessoa; revogação total é sempre aceita — `consent.guardian_required`.
+- Consentimento exige termo publicado da finalidade; termo em rascunho ou de outra finalidade é recusado — `consent.term_invalid`.
+- Inativo aceita somente canais contidos no estado atual (revogação) — `patient.inactive` se ampliar.
+- Estado de contato verifica autorização, validade do autor, situação e contato por canal; menor usa responsáveis legais — `blockedBy` do catálogo `CONTACT_BLOCK_REASONS`.
+- Aos 18, autorização dada por mãe/pai/tutor/guardião perde eficácia; curador de adulto segue a regra do contrato — `giver_no_longer_valid` quando aplicável.
+- Rascunhos visíveis e gerenciáveis só com `admin.settings.manage` de rede; versões crescentes — `access.forbidden`.
+- Publicação aceita somente rascunho existente — `consent.term_invalid` ou `resource.not_found`.
+
+Os termos e seus controladores são fictícios, sem valor jurídico. Telas de consentimento e de termos pertencem à T-0006. A implementação real, persistência, auditoria e segurança pertencem à integração do Claude.
