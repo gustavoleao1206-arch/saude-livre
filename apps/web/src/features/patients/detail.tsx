@@ -304,9 +304,9 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
     session = useSession();
   const write = session.permissions.includes("patients.write"),
     reveal = session.permissions.includes("patients.identifiers.reveal");
-  // A sessão atual só comprova vínculo de rede quando traz permissão exclusiva de rede.
-  // Não informa a origem de patients.write; a API continua decidindo a reativação.
-  const networkEvidence = session.permissions.some(C.isNetworkOnlyPermission);
+  const canReactivate = ["deceased", "duplicate"].includes(p.inactivation?.reason ?? "")
+    ? session.networkPermissions.includes("patients.write")
+    : write;
   const [identifiers, setIdentifiers] = useState<C.PatientIdentifiers>();
   const [revealing, setRevealing] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -351,7 +351,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
                   Inativar
                 </Button>
               </>
-            ) : p.inactivation?.reason !== "duplicate" || networkEvidence ? (
+            ) : canReactivate ? (
               <Button variant="outline" onClick={() => setAction("reactivate")}>
                 Reativar
               </Button>

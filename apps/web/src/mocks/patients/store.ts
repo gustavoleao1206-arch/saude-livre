@@ -60,7 +60,6 @@ export type PatientStore = {
   events: { patientId: string; event: C.ConsentEvent }[];
   terms: C.ConsentTerm[];
   controllers: C.ConsentTermController[];
-  entityCnpjs: Record<string, string>;
   usage: Record<string, Usage>;
 };
 export const defaultPatientLimits = {
@@ -235,7 +234,6 @@ function seed(): PatientStore {
     links,
     terms,
     controllers,
-    entityCnpjs: Object.fromEntries(createAdminStore().entities.map((e) => [e.id, e.cnpj])),
     usage: {},
     events: [1, 2, 3].map((n) => ({
       patientId: patientId(n),

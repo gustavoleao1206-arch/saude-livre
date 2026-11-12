@@ -16,12 +16,14 @@ import {
 } from "@/mocks/patients/store";
 import { PatientForm, PatientFormPage } from "@/features/patients/form";
 import { PatientsPage } from "@/features/patients/search";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { PatientDetailPage } from "@/features/patients/detail";
 import { installBrowserMocks } from "../browser-mocks";
 const routing = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
   skipPreflight: false,
+  reactivateForbidden: false,
   duplicateCheck: vi.fn(),
   inactivate: vi.fn(),
 }));
@@ -32,6 +34,11 @@ vi.mock("@/features/patients/data", async () => {
   return {
     createPatientsData: (session: C.SessionContext) => {
       const data = createPatientsMock(session);
+      const reactivate = data.reactivate;
+      data.reactivate = (id, input) =>
+        routing.reactivateForbidden
+          ? Promise.reject(new ProblemError(problemFromCode("access.forbidden")))
+          : reactivate(id, input);
       const duplicateCheck = data.duplicateCheck;
       data.duplicateCheck = (input) => {
         routing.duplicateCheck(input);
@@ -55,6 +62,7 @@ beforeEach(() => {
   routing.duplicateCheck.mockClear();
   routing.inactivate.mockClear();
   routing.skipPreflight = false;
+  routing.reactivateForbidden = false;
 });
 const mount = (node: ReactNode, profile: MockProfile = "admin") =>
   render(<SessionProvider session={getMockSession(profile)}>{node}</SessionProvider>);
@@ -376,7 +384,8 @@ it("responsável novo no detalhe desativa autocomplete e minimiza duplicateCheck
   );
 });
 it("reativação de óbito mostra a restrição da administração da rede", async () => {
-  mount(<PatientDetailPage id={patientId(12)} />, "recepcao");
+  routing.reactivateForbidden = true;
+  mount(<PatientDetailPage id={patientId(12)} />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Reativar" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
@@ -469,7 +478,7 @@ it("link de auditoria depende da permissão e contém apenas tipo e UUID", async
   await screen.findByRole("heading", { name: "Ana Família Exemplo" });
   expect(screen.queryByRole("link", { name: "Quem abriu este cadastro" })).not.toBeInTheDocument();
 });
-it("duplicado só oferece reativação com indício de vínculo de rede e avisa revogação", async () => {
+it("duplicado só oferece reativação com patients.write de rede e avisa revogação", async () => {
   const p = await api().get(patientId(20));
   await api().inactivate(p.id, { version: p.version, reason: "duplicate", duplicateOfId: patientId(1) });
   const mounted = mount(<PatientDetailPage id={p.id} />, "recepcao");
@@ -506,8 +515,8 @@ it("PATCH vazio não é enviado e mostra mensagem de nenhuma alteração", async
 it("recusa de reativação de duplicado mostra mensagem específica", async () => {
   await api().inactivate(patientId(20), { version: 1, reason: "duplicate", duplicateOfId: patientId(1) });
   const session = getMockSession("recepcao");
-  // Uma permissão exclusiva comprova vínculo de rede, mas não a origem de patients.write.
-  session.permissions.push("admin.audit.read");
+  session.networkPermissions = ["patients.write"];
+  routing.reactivateForbidden = true;
   render(
     <SessionProvider session={session}>
       <PatientDetailPage id={patientId(20)} />
@@ -531,3 +540,38 @@ it("lista e cabeçalho mostram idade do bebê e selo Menor", async () => {
   expect(await screen.findByText(/8 meses/)).toBeVisible();
   expect(screen.getByText("Menor", { exact: true })).toBeVisible();
 });
+
+it.each(["deceased", "duplicate", "titular_request", "other"] as const)(
+  "Reativar em %s usa patients.write da origem exigida",
+  async (reason) => {
+    const patient = await api().inactivate(patientId(20), {
+      version: 1,
+      reason,
+      ...(reason === "deceased" ? { deceasedOn: "2026-01-01" } : {}),
+      ...(reason === "duplicate" ? { duplicateOfId: patientId(1) } : {}),
+      ...(reason === "other" ? { note: "Motivo fictício de teste" } : {}),
+    });
+    const restricted = reason === "deceased" || reason === "duplicate";
+    const unitWriter = getMockSession();
+    unitWriter.networkPermissions = ["admin.audit.read"];
+    const customNetworkWriter = getMockSession("recepcao");
+    customNetworkWriter.permissions = ["patients.read", "patients.write"];
+    customNetworkWriter.networkPermissions = ["patients.write"];
+    const reader = getMockSession("auditor");
+    for (const [session, visible] of [
+      [unitWriter, !restricted],
+      [customNetworkWriter, true],
+      [reader, false],
+    ] as const) {
+      const mounted = render(
+        <SessionProvider session={session}>
+          <PatientDetailPage id={patient.id} />
+        </SessionProvider>,
+      );
+      await screen.findByRole("heading", { name: patient.displayName });
+      if (visible) expect(screen.getByRole("button", { name: "Reativar" })).toBeVisible();
+      else expect(screen.queryByRole("button", { name: "Reativar" })).not.toBeInTheDocument();
+      mounted.unmount();
+    }
+  },
+);

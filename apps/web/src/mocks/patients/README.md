@@ -2,7 +2,7 @@
 
 Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão aleatória de 200 a 400 ms por operação.
 
-Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMockControls`. Os limites podem ser reduzidos com `patientMockControls.limits`; `latencyMs = 0` acelera os testes; `null` restaura a latência aleatória. Os limites usam janelas móveis de uma hora e 24 horas. No contexto fictício de `mocks/session.ts`, `isNetworkProfile(session)` reconhece o perfil `admin` pelo identificador da massa de sessões, com vínculo de rede; os demais são de unidade. O `roleLabel` é apenas apresentação.
+Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMockControls`. Os limites podem ser reduzidos com `patientMockControls.limits`; `latencyMs = 0` acelera os testes; `null` restaura a latência aleatória. Os limites usam janelas móveis de uma hora e 24 horas. A reativação usa `session.networkPermissions`, independentemente do perfil e do rótulo de apresentação. `isNetworkProfile(session)` permanece somente nas operações de administração dos termos, reconhecendo o perfil fictício `admin` pelo identificador da massa de sessões.
 
 ## Regras (uma por linha)
 
@@ -44,7 +44,7 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 - Unificação transfere identificadores ausentes e vínculos ativos; vínculos coincidentes são consolidados, podendo ultrapassar quatro responsáveis no destino — sucesso atômico.
 - Unificação registra a interseção dos canais quando ambos têm consentimento e o estado do correto muda — `origin: duplicate_merge`.
 - Reativar cadastro já ativo é recusado com `validation_failed` (caminho vazio, “O cadastro já está ativo”), sem alterar versão/data; versão divergente continua `resource.version_conflict`.
-- Reativar óbito ou duplicado exige vínculo de rede (`admin`) — `access.forbidden` para os demais. Reativar duplicado acrescenta revogações dos canais remanescentes ao histórico, sem alterar os consentimentos do cadastro correto.
+- Reativar óbito ou duplicado exige `patients.write` em `session.networkPermissions` — `access.forbidden` sem essa permissão de rede. Para os demais motivos basta `patients.write` nas permissões efetivas da unidade. Reativar duplicado acrescenta revogações dos canais remanescentes ao histórico, sem alterar os consentimentos do cadastro correto.
 - Revogação total (`channels: []`) é aceita para inativo e menor sem legal efetivo, sem termo. Se solicitada por responsável, exige vínculo atual ou histórico com a pessoa — `consent.guardian_required` para responsável alheio.
 - Revogação parcial mantém canais contidos no último registro da finalidade, o mesmo `givenBy` e `givenByGuardianId` e exatamente o mesmo `termId` — outro termo devolve `consent.term_invalid`. Não restabelece a eficácia perdida dos canais restantes.
 - Qualquer canal novo ou troca de autor é autorização, mesmo com menos canais: exige pessoa ativa (`patient.inactive`), termo publicado da finalidade (`consent.term_invalid`) e, para menor, responsável legal efetivo; adulto pode autorizar por si ou por curador legal efetivo (`consent.guardian_required`).
@@ -62,8 +62,8 @@ Os termos e seus controladores são fictícios, sem valor jurídico. Telas de co
 - `PATCH` apenas com versão e/ou confirmações de duplicidade é recusado: `validation_failed`, caminho vazio, “Nenhuma alteração para salvar”.
 - Não é possível apagar nascimento de quem tem responsável legal ativo: `validation_failed` em `birthDate`.
 - Autorização do próprio titular exige nascimento: `validation_failed` em `givenBy` (ou `initialConsents.N.givenBy`). Revogações totais e parciais continuam permitidas.
-- Nova autorização exige que `controllers` do termo inclua o CNPJ da unidade ativa: `consent.term_invalid` em `termId`. `entityCnpjs` guarda a relação fictícia entre entidade e CNPJ por tenant; alterações administrativas a sincronizam junto dos controladores. A validação não impede revogar.
+- Nova autorização exige que `controllers` do termo inclua o CNPJ da unidade ativa: `consent.term_invalid` em `termId`. A comparação usa `session.units.find(unit => unit.id === session.activeUnitId).legalEntityCnpj`, incluindo CNPJ alfanumérico, sem mapa paralelo por entidade. Alterações administrativas continuam sincronizando a lista de controladores ativos usada na publicação dos termos. A validação não impede revogar.
 - O mock administrativo apresenta “Paciente” nas listas gerais. Nome exibido só na consulta por `entityId` com `patients.read`.
 - A busca global só consulta pessoas com Enter ou a ação explícita. Esse comportamento é da tela; o mock mantém os contadores por chamada.
 
-Limitação do contrato atual para a tela: a sessão não fornece CNPJ da unidade nem a origem de `patients.write`. A preferência por termos sem `controllersOutdated` é conservadora e não identifica qual CNPJ está ausente. A regra precisa na API/mock está coberta; os dados adicionais necessários à UX estão no relatório T-0007.
+Rodada 2 (contratos 0.3.4): tela e mock usam o CNPJ da unidade ativa e a permissão de escrita de rede fornecidos pela sessão. A tela oferece primeiro os termos publicados que nomeiam esse CNPJ, do mais recente ao mais antigo, sinaliza os demais e não os seleciona por padrão. `controllersOutdated` continua sendo um aviso sobre a rede inteira e não decide a cobertura da unidade.

@@ -41,7 +41,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     }).format(new Date());
   const minor = (p: { birthDate?: string | null }) => !!p.birthDate && C.isMinorOn(p.birthDate, today());
   const actor = { userId: session.user.id, name: session.user.name };
-  // Na massa de sessões, apenas este perfil representa vínculo de rede.
+  // Mantido para as operações de administração dos termos; reativação usa networkPermissions.
   const network = isNetworkProfile(session);
   async function authorize(permission: C.PermissionCode) {
     await new Promise((resolve) =>
@@ -352,7 +352,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         `${base}givenBy`,
         "Informe a data de nascimento no cadastro antes de registrar a autorização do próprio titular",
       );
-    const cnpj = db.entityCnpjs[unit.legalEntityId];
+    const cnpj = unit.legalEntityCnpj;
     if (!total && !partial && (!cnpj || !term?.controllers.some((controller) => controller.cnpj === cnpj)))
       fieldFail(
         "consent.term_invalid",
@@ -663,7 +663,11 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         p = person(id);
       version(p, v.version);
       if (p.status === "active") fieldFail("validation_failed", "", "O cadastro já está ativo");
-      if (["deceased", "duplicate"].includes(p.inactivation?.reason ?? "") && !network) fail("access.forbidden");
+      if (
+        ["deceased", "duplicate"].includes(p.inactivation?.reason ?? "") &&
+        !session.networkPermissions.includes("patients.write")
+      )
+        fail("access.forbidden");
       if (p.inactivation?.reason === "duplicate") {
         for (const purpose of C.CONSENT_PURPOSES) {
           const previous = latest(p.id, purpose);

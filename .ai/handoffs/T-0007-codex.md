@@ -79,3 +79,46 @@ Não houve solicitações de dependências ou alterações fora do escopo. Não 
 - Sem E2E, responsividade, foco e contraste das mudanças não receberam validação em navegador/axe; os cenários permanecem preparados.
 - Mocks não substituem a integração com as correções paralelas da API. Validar seus códigos, mensagens e revogações depois da integração do Claude.
 - Duplicidade provável concorrente sem caminho no erro exige nova conferência para identificar a qual responsável pertence. Se essa conferência falhar, o diálogo mantém os candidatos e a recusa original, sem substituir uma pessoa por inferência.
+
+## Rodada 2
+
+### Implementação (contratos 0.3.4)
+
+- **S6 — Reativar:** óbito e duplicado agora exigem `session.networkPermissions.includes("patients.write")` na tela e no mock. Para os demais motivos, continua bastando a permissão efetiva `patients.write` na unidade. Removido o sinal aproximado `permissions.some(isNetworkOnlyPermission)`. Preservadas as mensagens específicas de recusa da API e a revogação dos consentimentos do duplicado.
+- **Termo da unidade:** o CNPJ é lido de `session.units` pela correspondência com `activeUnitId`. O seletor oferece primeiro as versões publicadas da finalidade que incluem esse `legalEntityCnpj` em `controllers`, ordenadas por versão decrescente. As demais recebem o aviso “não nomeia o CNPJ desta unidade” e não são selecionadas por padrão; sem versão compatível, o campo começa vazio. A mesma regra foi aplicada ao seletor compartilhado dos consentimentos iniciais. `controllersOutdated` permanece informativo sobre a rede, sem substituir a comparação do CNPJ.
+- **Mock e README:** a validação de nova autorização usa o CNPJ da sessão, inclusive alfanumérico. Removidos o mapa `entityCnpjs` e sua sincronização administrativa; a lista de controladores ativos usada na publicação continua sincronizada. Revogações totais e parciais permanecem permitidas. O perfil não decide mais a reativação; seu uso preexistente na administração dos termos ficou fora desta alteração. README atualizado.
+- **Testes:** cobertos os quatro motivos de inativação, escrita somente na unidade com outra permissão de rede, papel personalizado com escrita de rede e ausência de escrita. Os testes de recusa na tela agora simulam explicitamente o `access.forbidden` da API após exibir o botão. Termos testados em duas unidades com CNPJs distintos (numérico e alfanumérico), versões com controladores desatualizados, exclusão de rascunhos/outra finalidade, ordenação, aviso, ausência de seleção padrão e envio do termo compatível. O teste do mock também usa CNPJ de sessão diferente do associado ao id da entidade no store.
+
+As solicitações **1 e 2 da seção 5** e as limitações de contrato registradas nas seções anteriores estão **resolvidas nesta rodada**. O conteúdo anterior foi preservado como histórico da primeira entrega.
+
+### Arquivos alterados nesta rodada
+
+- `apps/web/src/features/patients/detail.tsx`
+- `apps/web/src/features/patients/consent-fields.tsx`
+- `apps/web/src/features/patients/consents.tsx`
+- `apps/web/src/features/patients/initial-consents.tsx`
+- `apps/web/src/mocks/patients/data.ts`
+- `apps/web/src/mocks/patients/store.ts`
+- `apps/web/src/mocks/patients/README.md`
+- `apps/web/src/mocks/admin/data.ts` (somente remoção da sincronização do mapa desnecessário).
+- `apps/web/tests/patients/screens.test.tsx`
+- `apps/web/tests/patients/consents.test.tsx`
+- `apps/web/tests/patients/revision.test.ts`
+- `.ai/handoffs/T-0007-codex.md`
+
+### Resultados finais
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | **PASSOU**, exit 0. |
+| `pnpm --filter @sl/web typecheck` | **PASSOU**, exit 0, incluindo geração dos tipos de rotas. |
+| `pnpm --filter @sl/web test` | **PASSOU**, exit 0: **626/626 testes**, **47/47 arquivos**. O teste administrativo intermitente da rodada anterior passou nesta execução; seu arquivo não foi alterado. |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.{ts,tsx}"` | **PASSOU**, exit 0. |
+| `WEB_PORT=3207 pnpm --filter @sl/web test:e2e` (prompt original) | **BLOQUEADO**, exit 1: `listen EPERM: operation not permitted 0.0.0.0:3207`, antes dos cenários. |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` (AGENTS.md) | **BLOQUEADO**, exit 1: `listen EPERM: operation not permitted 0.0.0.0:3200`, antes dos cenários. |
+
+A rodada direcionada anterior passou com 84 testes em `revision.test.ts`, `screens.test.tsx` e `consents.test.tsx`; o teste adicional do cadastro inicial está incluído na suíte final de 626 testes. `git diff --check` e a conferência dos arquivos alterados contra as duas políticas de escopo passaram.
+
+### Pendências e limites
+
+Executar Playwright/axe em ambiente que permita iniciar o servidor local. Não há resultado de navegador nesta rodada. A API permanece responsável pela autorização real. Nenhuma dependência nova, acesso externo à rede, commit ou alteração fora do escopo; alterações deixadas na mesma worktree para revisão do Claude.

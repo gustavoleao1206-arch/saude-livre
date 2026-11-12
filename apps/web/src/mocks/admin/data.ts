@@ -177,7 +177,6 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
     });
   }
   function syncControllers() {
-    getPatientStore(session.tenant.id).entityCnpjs = Object.fromEntries(db.entities.map((e) => [e.id, e.cnpj]));
     getPatientStore(session.tenant.id).controllers = db.entities
       .filter((e) => e.status === "active")
       .map(({ cnpj, corporateName }) => ({ cnpj, corporateName }));

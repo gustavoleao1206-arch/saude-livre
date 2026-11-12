@@ -2,10 +2,11 @@
 import { useCallback, useEffect } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
+import { useSession } from "@/lib/session/session-provider";
 import { FormField } from "@/components/ds/form-field";
 import { LoadState, useLoad } from "@/features/admin/components/shared";
 import { selectClass, usePatients } from "./shared";
-import { ChannelChoices, publishedTerms, TermSelect } from "./consent-fields";
+import { ChannelChoices, publishedTerms, termNamesUnit, TermSelect } from "./consent-fields";
 
 export type InitialConsentFormValues = Omit<C.PatientCreateRequest, "initialConsents"> & {
   initialConsents?: (Omit<C.InitialConsentInput, "method"> & { method?: C.ConsentMethod })[];
@@ -18,6 +19,8 @@ export function InitialConsents({
   guardianNames?: Record<string, string>;
 }) {
   const api = usePatients();
+  const session = useSession();
+  const unitCnpj = session.units.find((unit) => unit.id === session.activeUnitId)?.legalEntityCnpj;
   const terms = useLoad(useCallback(() => api.consentTerms(), [api]));
   const form = useFormContext<InitialConsentFormValues>();
   const consents = useWatch({ control: form.control, name: "initialConsents" }) ?? [];
@@ -63,7 +66,7 @@ export function InitialConsents({
         C.CONSENT_PURPOSES.map((purpose) => {
           const index = consents.findIndex((c) => c.purpose === purpose),
             consent = consents[index];
-          const available = publishedTerms(terms.data!.items, purpose);
+          const available = publishedTerms(terms.data!.items, purpose, unitCnpj);
           return (
             <fieldset key={purpose} className="min-w-0 space-y-4 rounded-lg border p-4">
               <legend className="px-2 font-medium">{C.CONSENT_PURPOSE_LABELS[purpose]}</legend>
@@ -79,7 +82,7 @@ export function InitialConsents({
                     next.push({
                       purpose,
                       channels,
-                      termId: available[0]?.id,
+                      termId: available.find((term) => termNamesUnit(term, unitCnpj))?.id,
                       givenBy: minor ? "guardian" : "self",
                       ...(minor && legal.length === 1 ? { givenByGuardianIndex: legal[0]!.index } : {}),
                     });
@@ -97,6 +100,7 @@ export function InitialConsents({
                       <TermSelect
                         {...a}
                         terms={available}
+                        unitCnpj={unitCnpj}
                         value={f.value as string | undefined}
                         onChange={f.onChange}
                       />

@@ -105,3 +105,60 @@ it("CNPJ de outra unidade não serve para nova autorização, mas não impede re
     }),
   ).resolves.toMatchObject({ channels: ["whatsapp"] });
 });
+
+it.each(["deceased", "duplicate", "titular_request", "other"] as const)(
+  "mock reativa %s conforme patients.write de rede ou da unidade, sem inferir perfil",
+  async (reason) => {
+    const patient = await api().inactivate(patientId(20), {
+      version: 1,
+      reason,
+      ...(reason === "deceased" ? { deceasedOn: "2026-01-01" } : {}),
+      ...(reason === "duplicate" ? { duplicateOfId: patientId(1) } : {}),
+      ...(reason === "other" ? { note: "Motivo fictício de teste" } : {}),
+    });
+    await expect(
+      createPatientsMock(getMockSession("auditor")).reactivate(patient.id, { version: patient.version }),
+    ).rejects.toMatchObject({ code: "access.forbidden" });
+    const unitWriter = getMockSession();
+    unitWriter.networkPermissions = ["admin.audit.read"];
+    const localAttempt = createPatientsMock(unitWriter).reactivate(patient.id, { version: patient.version });
+    if (reason === "deceased" || reason === "duplicate") {
+      await expect(localAttempt).rejects.toMatchObject({ code: "access.forbidden" });
+      expect(await api().get(patient.id)).toEqual(patient);
+      const customNetworkWriter = getMockSession("recepcao");
+      customNetworkWriter.permissions = ["patients.read", "patients.write"];
+      customNetworkWriter.networkPermissions = ["patients.write"];
+      await expect(
+        createPatientsMock(customNetworkWriter).reactivate(patient.id, { version: patient.version }),
+      ).resolves.toMatchObject({ status: "active" });
+    } else await expect(localAttempt).resolves.toMatchObject({ status: "active" });
+  },
+);
+
+it("mock usa o CNPJ da sessão na unidade ativa, inclusive alfanumérico, em vez da entidade do store", async () => {
+  const session = getMockSession();
+  session.activeUnitId = session.units[2]!.id;
+  const activeUnit = session.units[2]!;
+  // Mesmo id de entidade da primeira unidade: a decisão deve usar o CNPJ recebido na sessão.
+  activeUnit.legalEntityId = session.units[0]!.legalEntityId;
+  const term = getPatientStore().terms.find((t) => t.id === patientId(201))!;
+  term.controllers = [{ cnpj: session.units[0]!.legalEntityCnpj, corporateName: "Controlador fictício" }];
+  const input = {
+    purpose: "promotions",
+    channels: ["sms"],
+    givenBy: "self",
+    method: "digital",
+    termId: term.id,
+  } as const;
+  const data = createPatientsMock(session);
+  await expect(data.recordConsent(patientId(20), { ...input, channels: [...input.channels] })).rejects.toMatchObject({
+    code: "consent.term_invalid",
+    problem: { errors: [expect.objectContaining({ path: "termId" })] },
+  });
+  getPatientStore().terms.find((t) => t.id === term.id)!.controllers = [
+    { cnpj: activeUnit.legalEntityCnpj, corporateName: "Controlador fictício" },
+  ];
+  await expect(data.recordConsent(patientId(20), { ...input, channels: [...input.channels] })).resolves.toMatchObject({
+    channels: ["sms"],
+  });
+});

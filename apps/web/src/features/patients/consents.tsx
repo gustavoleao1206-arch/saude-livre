@@ -11,7 +11,7 @@ import { FormField } from "@/components/ds/form-field";
 import { Button } from "@/components/ui/button";
 import { useLoad, LoadState } from "@/features/admin/components/shared";
 import { PatientDialog, PatientError, selectClass, unitToday, usePatients } from "./shared";
-import { ChannelChoices, consentDateTime, publishedTerms, TermSelect } from "./consent-fields";
+import { ChannelChoices, consentDateTime, publishedTerms, termNamesUnit, TermSelect } from "./consent-fields";
 
 export function ConsentBoard({ current }: { current: C.ConsentStatus[] }) {
   return (
@@ -202,7 +202,9 @@ export function AuthorizeConsent({
   current?: C.ConsentStatus[];
   onDone: () => void;
 }) {
-  const available = publishedTerms(terms, purpose);
+  const session = useSession();
+  const unitCnpj = session.units.find((unit) => unit.id === session.activeUnitId)?.legalEntityCnpj;
+  const available = publishedTerms(terms, purpose, unitCnpj);
   const options = [
     ...(!patient.isMinor ? [selfOption] : []),
     ...patient.guardians
@@ -226,7 +228,7 @@ export function AuthorizeConsent({
               .filter((s) => s.purpose === purpose && s.authorized && s.blockedBy !== "giver_no_longer_valid")
               .map((s) => s.channel)
           : [],
-      termId: available[0]?.id,
+      termId: available.find((term) => termNamesUnit(term, unitCnpj))?.id,
       givenBy: only?.id === "self" ? "self" : "guardian",
       givenByGuardianId: only?.id !== "self" ? only?.id : undefined,
     },
@@ -280,7 +282,15 @@ export function AuthorizeConsent({
         </p>
       )}
       <FormField control={form.control} name="termId" label="Versão do termo *">
-        {(f, a) => <TermSelect {...a} terms={available} value={f.value as string | undefined} onChange={f.onChange} />}
+        {(f, a) => (
+          <TermSelect
+            {...a}
+            unitCnpj={unitCnpj}
+            terms={available}
+            value={f.value as string | undefined}
+            onChange={f.onChange}
+          />
+        )}
       </FormField>
       <GiverField
         form={form}

@@ -65,12 +65,14 @@ export function ChannelChoices({
 }
 export function TermSelect({
   terms,
+  unitCnpj,
   value,
   onChange,
   id,
   ...a11y
 }: {
   terms: C.ConsentTerm[];
+  unitCnpj: string | undefined;
   value: string | null | undefined;
   onChange: (value: string | undefined) => void;
   id: string;
@@ -93,6 +95,7 @@ export function TermSelect({
           <option key={t.id} value={t.id}>
             Versão {t.version}
             {t.publishedAt ? ` · ${consentDateTime(t.publishedAt)}` : ""}
+            {!termNamesUnit(t, unitCnpj) ? " · não nomeia o CNPJ desta unidade" : ""}
             {t.controllersOutdated ? " · Há CNPJ ativo ausente; confira os controladores" : ""}
           </option>
         ))}
@@ -100,6 +103,11 @@ export function TermSelect({
       {!terms.length && (
         <p className="text-sm text-muted-foreground">
           Nenhum termo publicado para esta finalidade. Solicite a publicação à administração.
+        </p>
+      )}
+      {term && !termNamesUnit(term, unitCnpj) && (
+        <p className="text-sm text-warning">
+          Esta versão não nomeia o CNPJ desta unidade. Solicite a publicação de uma nova versão à administração.
         </p>
       )}
       {term?.controllersOutdated && (
@@ -123,7 +131,9 @@ export function TermSelect({
     </div>
   );
 }
-export const publishedTerms = (terms: C.ConsentTerm[], purpose: C.ConsentPurpose) =>
+export const termNamesUnit = (term: C.ConsentTerm, unitCnpj: string | undefined) =>
+  term.controllers.some((controller) => controller.cnpj === unitCnpj);
+export const publishedTerms = (terms: C.ConsentTerm[], purpose: C.ConsentPurpose, unitCnpj: string | undefined) =>
   terms
     .filter((t) => t.purpose === purpose && t.status === "published")
-    .sort((a, b) => Number(a.controllersOutdated) - Number(b.controllersOutdated) || b.version - a.version);
+    .sort((a, b) => Number(termNamesUnit(b, unitCnpj)) - Number(termNamesUnit(a, unitCnpj)) || b.version - a.version);

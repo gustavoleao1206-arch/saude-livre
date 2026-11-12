@@ -477,3 +477,72 @@ it("termos completos precedem desatualizados e recusa do CNPJ aparece em termId"
     /Esta versão do termo não nomeia o CNPJ desta unidade/,
   );
 });
+
+it.each([0, 2])("Autorizar prioriza versões publicadas pelo CNPJ da unidade ativa %s", async (unitIndex) => {
+  const session = getMockSession();
+  session.activeUnitId = session.units[unitIndex]!.id;
+  const cnpj = session.units[unitIndex]!.legalEntityCnpj;
+  const otherCnpj = session.units[unitIndex === 0 ? 2 : 0]!.legalEntityCnpj;
+  const db = getPatientStore();
+  const base = db.terms.find((t) => t.id === patientId(200))!;
+  const covered = {
+    ...base,
+    id: patientId(980),
+    version: 3,
+    controllersOutdated: true,
+    controllers: [{ cnpj, corporateName: "Controlador da unidade" }],
+  };
+  const newerCovered = { ...covered, id: patientId(981), version: 4 };
+  const uncovered = {
+    ...base,
+    id: patientId(982),
+    version: 8,
+    controllersOutdated: true,
+    controllers: [{ cnpj: otherCnpj, corporateName: "Outro controlador" }],
+  };
+  const draft = { ...covered, id: patientId(983), version: 9, status: "draft" as const };
+  const otherPurpose = { ...covered, id: patientId(984), purpose: "promotions" as const, version: 10 };
+  db.terms = [uncovered, draft, covered, otherPurpose, newerCovered];
+  const patient = await api().get(patientId(20));
+  render(
+    <SessionProvider session={session}>
+      <PatientConsents patient={patient} />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  const select = screen.getByLabelText("Versão do termo *");
+  expect(select).toHaveValue(newerCovered.id);
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value),
+  ).toEqual(["", newerCovered.id, covered.id, uncovered.id]);
+  expect(within(select).getByRole("option", { name: /não nomeia o CNPJ desta unidade/ })).toHaveValue(uncovered.id);
+  await user.click(screen.getByRole("checkbox", { name: "SMS" }));
+  await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
+  await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.record).toHaveBeenCalledWith(expect.objectContaining({ termId: newerCovered.id }));
+});
+
+it("Autorizar não sugere termo sem CNPJ da unidade mesmo sem controllersOutdated", async () => {
+  const base = (await api().consentTerms()).items.find((t) => t.id === patientId(200))!;
+  const { user } = await editor(patientId(20), [{ ...base, controllers: [], controllersOutdated: false }]);
+  const select = screen.getByLabelText("Versão do termo *");
+  expect(select).toHaveValue("");
+  expect(within(select).getByRole("option", { name: /não nomeia o CNPJ desta unidade/ })).toHaveValue(base.id);
+  await user.selectOptions(select, base.id);
+  expect(screen.getByText(/Esta versão não nomeia o CNPJ desta unidade/)).toBeVisible();
+});
+
+it("cadastro inicial não pré-seleciona termo que não nomeia a unidade", async () => {
+  getPatientStore().terms.forEach((term) => {
+    term.controllers = [];
+  });
+  mount(<PatientFormPage />);
+  const group = within(await screen.findByRole("group", { name: "Lembretes de vacinação" }));
+  await userEvent.setup().click(group.getByRole("checkbox", { name: "SMS" }));
+  expect(group.getByLabelText("Versão do termo *")).toHaveValue("");
+  expect(group.getByRole("option", { name: /não nomeia o CNPJ desta unidade/ })).toBeInTheDocument();
+});
