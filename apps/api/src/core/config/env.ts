@@ -67,13 +67,59 @@ const base64Key32 = (name: string) =>
     .string()
     .refine(isBase64Key32, `${name} deve ser uma chave de 32 bytes em base64 (gere com: openssl rand -base64 32)`);
 
+/** Origem do web servida pelo próprio computador (desenvolvimento e E2E locais). */
+export function isLoopbackOrigin(origin: string): boolean {
+  const { hostname } = new URL(origin);
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '[::1]' ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
+  );
+}
+
+/**
+ * Coerência entre `NODE_ENV` e `APP_ORIGIN` (revisão final do M01, S9). Antes, sem `NODE_ENV`, a
+ * API caía em desenvolvimento em qualquer servidor: cookies sem `Secure`/`__Host-` e OpenAPI
+ * exposto. Agora:
+ * - sem `NODE_ENV`, só sobe com origem HTTP de loopback (o desenvolvimento local continua igual);
+ * - origem HTTPS exige `NODE_ENV=production`;
+ * - produção exige origem HTTPS, salvo loopback (E2E local com o build de produção).
+ */
+function checkEnvironment(
+  env: { NODE_ENV?: 'development' | 'test' | 'production' | undefined; APP_ORIGIN: string },
+  ctx: z.RefinementCtx,
+): void {
+  const https = env.APP_ORIGIN.startsWith('https:');
+  const loopback = isLoopbackOrigin(env.APP_ORIGIN);
+  if (env.NODE_ENV === undefined && (https || !loopback)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['NODE_ENV'],
+      message: 'Defina NODE_ENV (production em servidor): sem ele a API só sobe para desenvolvimento local',
+    });
+  } else if (https && env.NODE_ENV !== undefined && env.NODE_ENV !== 'production') {
+    ctx.addIssue({ code: 'custom', path: ['NODE_ENV'], message: 'Com APP_ORIGIN em HTTPS, use NODE_ENV=production' });
+  } else if (env.NODE_ENV === 'production' && !https && !loopback) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['APP_ORIGIN'],
+      message: 'Em produção, APP_ORIGIN deve usar HTTPS (cookies __Host- exigem conexão segura)',
+    });
+  }
+}
+
 /**
  * Variáveis de ambiente da API, validadas na inicialização.
  * A API recusa subir com configuração inválida (fail fast).
  */
 const EnvSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    /**
+     * Sem a variável vale `development` SÓ com `APP_ORIGIN` HTTP de loopback (desenvolvimento
+     * local); em qualquer outra origem a API recusa subir (ver `checkEnvironment`).
+     */
+    NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
     API_HOST: z.string().default('127.0.0.1'),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3333),
     /** Conexão com o papel de aplicação (sl_app): só DML, sujeito a RLS. */
@@ -94,9 +140,11 @@ const EnvSchema = z
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
     path: ['DATA_ENCRYPTION_KEY'],
-  });
+  })
+  .superRefine(checkEnvironment)
+  .transform(({ NODE_ENV, ...env }) => ({ ...env, NODE_ENV: NODE_ENV ?? ('development' as const) }));
 
-export type Env = z.infer<typeof EnvSchema>;
+export type Env = z.output<typeof EnvSchema>;
 
 let cached: Env | undefined;
 

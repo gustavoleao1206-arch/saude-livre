@@ -76,3 +76,47 @@ describe('TRUST_PROXY (esquema de ambiente da API)', () => {
     }
   });
 });
+
+describe('NODE_ENV × APP_ORIGIN (S9: sem NODE_ENV a API não pode cair em desenvolvimento num servidor)', () => {
+  const messageOf = (extra: Record<string, string | undefined>): string => {
+    try {
+      loadEnv(base(extra));
+      return '';
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  it('desenvolvimento local continua funcionando sem NODE_ENV (origem HTTP de loopback)', () => {
+    for (const origin of [
+      'http://localhost:3100',
+      'http://127.0.0.1:3100',
+      'http://[::1]:3100',
+      'http://web.localhost',
+    ]) {
+      const env = loadEnv(base({ APP_ORIGIN: origin }));
+      expect(env.NODE_ENV, origin).toBe('development');
+    }
+    expect(loadEnv(base()).NODE_ENV).toBe('development');
+  });
+
+  it('sem NODE_ENV e com origem que não é de loopback: recusa subir', () => {
+    for (const origin of ['https://crm.exemplo.test', 'http://10.0.0.5:3100', 'http://crm.exemplo.test']) {
+      expect(messageOf({ APP_ORIGIN: origin }), origin).toMatch(/NODE_ENV: Defina NODE_ENV/);
+    }
+  });
+
+  it('origem HTTPS exige NODE_ENV=production', () => {
+    for (const NODE_ENV of ['development', 'test']) {
+      expect(messageOf({ NODE_ENV, APP_ORIGIN: 'https://crm.exemplo.test' })).toMatch(/NODE_ENV: .*HTTPS/);
+    }
+    expect(loadEnv(base({ NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' })).NODE_ENV).toBe(
+      'production',
+    );
+  });
+
+  it('produção em HTTP só em loopback (E2E local com o build de produção)', () => {
+    expect(loadEnv(base({ NODE_ENV: 'production', APP_ORIGIN: 'http://localhost:3206' })).NODE_ENV).toBe('production');
+    expect(messageOf({ NODE_ENV: 'production', APP_ORIGIN: 'http://crm.exemplo.test' })).toMatch(/APP_ORIGIN: .*HTTPS/);
+  });
+});

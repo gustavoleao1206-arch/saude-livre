@@ -1,7 +1,7 @@
-import { Controller, Get, Module, Post } from '@nestjs/common';
+import { Controller, Get, Logger, Module, Post } from '@nestjs/common';
 import { ProblemSchema } from '@sl/contracts';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { buildOpenApiDocument } from '../../src/bootstrap.js';
 import { RequirePermission } from '../../src/core/access/require-permission.decorator.js';
@@ -197,6 +197,37 @@ describe('guards, erros e serialização (sl_test)', () => {
     expect(problem.errors?.map((e) => e.path).sort()).toEqual(['email', 'password']);
     expect(problem.errors?.find((e) => e.path === 'email')?.message).toBe('E-mail inválido');
     expect(ProblemSchema.safeParse(invalid.body).success).toBe(true);
+  });
+
+  it('corpo grande demais → 413 e Content-Encoding inválido → 415, sem virar 500 nem pilha no log (S9)', async () => {
+    const server = t.app.getHttpServer();
+    const logged = vi.spyOn(Logger.prototype, 'error');
+    try {
+      const big = await request(server)
+        .post('/api/v1/probe/echo')
+        .set('x-sl-requested-with', 'fetch')
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify({ texto: 'x'.repeat(200 * 1024) }));
+      expect(expectProblem(big, 413, 'validation_failed').detail).toBe('O corpo da requisição é grande demais.');
+      const encoded = await request(server)
+        .post('/api/v1/probe/echo')
+        .set('x-sl-requested-with', 'fetch')
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'bogus')
+        .send('{"ok":true}');
+      expect(expectProblem(encoded, 415, 'validation_failed').detail).toBe(
+        'Codificação do corpo não suportada. Envie o JSON sem compressão.',
+      );
+      const charset = await request(server)
+        .post('/api/v1/probe/echo')
+        .set('x-sl-requested-with', 'fetch')
+        .set('Content-Type', 'application/json; charset=klingon')
+        .send('{"ok":true}');
+      expectProblem(charset, 415, 'validation_failed');
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('respostas da API não são guardadas em cache', async () => {

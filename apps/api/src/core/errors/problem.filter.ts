@@ -39,6 +39,30 @@ const FRAMEWORK_ERRORS: Readonly<Record<number, () => ProblemException>> = {
   415: () => new ProblemException('validation_failed', { status: 415, detail: 'Envie o corpo como application/json.' }),
 };
 
+/** Recusas do body-parser (corpo, codificação, charset) com o texto para o usuário. */
+const BODY_ERROR_DETAILS: Readonly<Record<string, string>> = {
+  'encoding.unsupported': 'Codificação do corpo não suportada. Envie o JSON sem compressão.',
+  'charset.unsupported': 'Conjunto de caracteres não suportado. Envie o corpo em UTF-8.',
+};
+
+/**
+ * Erro do body-parser (pacote `http-errors`: `status` 4xx, `expose` e `type`, ex.:
+ * `entity.too.large`, `encoding.unsupported`). Antes viravam 500 `internal_error`, com a pilha no
+ * log (revisão final do M01, S9): um corpo grande ou um `Content-Encoding` inválido não é erro do
+ * servidor.
+ */
+function fromBodyParserError(error: unknown): ProblemException | null {
+  if (!(error instanceof Error)) return null;
+  const { status, expose, type } = error as { status?: unknown; expose?: unknown; type?: unknown };
+  if (typeof status !== 'number' || status < 400 || status >= 500 || expose !== true || typeof type !== 'string') {
+    return null;
+  }
+  const mapped = FRAMEWORK_ERRORS[status]?.();
+  const detail = BODY_ERROR_DETAILS[type];
+  if (detail) return new ProblemException('validation_failed', { status, detail });
+  return mapped ?? new ProblemException('validation_failed', { status });
+}
+
 function fromHttpException(exception: HttpException): ProblemException {
   const status = exception.getStatus();
   const mapped = FRAMEWORK_ERRORS[status];
@@ -84,6 +108,8 @@ export class ProblemFilter implements ExceptionFilter {
       if (mapped.getStatus() >= 500) this.logUnexpected(exception, req);
       return mapped.toProblem();
     }
+    const bodyError = fromBodyParserError(exception);
+    if (bodyError) return bodyError.toProblem();
     this.logUnexpected(exception, req);
     return new ProblemException('internal_error').toProblem();
   }

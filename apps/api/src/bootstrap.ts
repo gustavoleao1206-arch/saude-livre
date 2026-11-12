@@ -73,9 +73,9 @@ function withProblemMediaType(document: OpenAPIObject): OpenAPIObject {
   return document;
 }
 
-/** Expõe o documento OpenAPI (JSON) apenas fora de produção. */
+/** Expõe o documento OpenAPI (JSON) apenas fora de produção (e nunca com o web em HTTPS). */
 export function mountOpenApi(app: NestExpressApplication, env: Env): void {
-  if (env.NODE_ENV === 'production') return;
+  if (env.NODE_ENV === 'production' || env.APP_ORIGIN.startsWith('https:')) return;
   const document = buildOpenApiDocument(app);
   SwaggerModule.setup('api/docs', app, document, { ui: false, jsonDocumentUrl: 'api/openapi.json' });
 }
