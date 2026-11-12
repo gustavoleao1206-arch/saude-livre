@@ -8,6 +8,8 @@
 // 2. busca por nome e abre um cadastro: o termo vai no CORPO de um POST, "mostrar completo" responde
 //    `no-store`, e nenhum termo ou CPF aparece em URL ou storage;
 // 3. cadastra uma criança com a mãe no mesmo envio (Idempotency-Key) e vê o dependente do lado da mãe;
+// 3b. consentimento: a mãe autoriza pela criança (lembretes) e depois só o SMS é retirado, com a
+//    mesma autora e o mesmo termo (revogação parcial, contratos 0.3.2);
 // 4. CPF repetido: recusado com o link para o cadastro existente;
 // 5. provável duplicidade: o diálogo aparece e "cadastrar mesmo assim" funciona;
 // 6. edição simultânea em duas abas: a segunda recebe o conflito de versão;
@@ -55,6 +57,7 @@ let admin: Page;
 const urls: string[] = [];
 let revealedCpf = "";
 let motherId = "";
+let childId = "";
 
 async function newBrowser(browser: Browser) {
   const ctx = await browser.newContext({
@@ -163,11 +166,61 @@ test("cadastra uma criança com a mãe no mesmo envio e vê o dependente do lado
   const response = await created;
   expect(response.status()).toBe(201);
   expect(response.request().headers()["idempotency-key"]).toMatch(UUID);
+  childId = ((await response.json()) as { id: string }).id;
   await expect(admin.getByRole("heading", { name: family.child, exact: true })).toBeVisible();
   await admin.getByRole("link", { name: family.mother, exact: true }).click();
   await expect(admin.getByRole("link", { name: family.child, exact: true })).toBeVisible();
   motherId = new URL(admin.url()).pathname.split("/").pop()!;
   expect(motherId).toMatch(UUID);
+});
+
+test("consentimento: a mãe autoriza pela criança e depois só o SMS é retirado, mantendo a autoria", async () => {
+  await admin.goto(`/pacientes/${childId}`);
+  const section = admin.getByRole("region", { name: "Consentimentos de comunicação", exact: true });
+  await section.getByRole("button", { name: "Autorizar — lembretes de vacinação" }).click();
+  let dialog = admin.getByRole("dialog", { name: "Autorizar", exact: true });
+  await dialog.getByLabel("WhatsApp", { exact: true }).check();
+  await dialog.getByLabel("SMS", { exact: true }).check();
+  await dialog.getByLabel("Forma *").selectOption("signed_form");
+  let recorded = apiResponse(admin, "POST", /^\/api\/v1\/patients\/[0-9a-f-]{36}\/consents$/);
+  await dialog.getByRole("button", { name: "Salvar registro" }).click();
+  let response = await recorded;
+  expect(response.status()).toBe(201);
+  expect(response.request().headers()["idempotency-key"]).toMatch(UUID);
+  const authorization = response.request().postDataJSON() as {
+    givenBy: string;
+    givenByGuardianId: string;
+    termId: string;
+  };
+  expect(authorization).toMatchObject({
+    givenBy: "guardian",
+    givenByGuardianId: motherId,
+    channels: ["whatsapp", "sms"],
+  });
+  await expect(dialog).toHaveCount(0);
+
+  await section.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }).click();
+  dialog = admin.getByRole("dialog", { name: "Retirar canais" });
+  await dialog.getByLabel("SMS", { exact: true }).uncheck();
+  await dialog.getByLabel("Forma *").selectOption("verbal_in_person");
+  recorded = apiResponse(admin, "POST", /^\/api\/v1\/patients\/[0-9a-f-]{36}\/consents$/);
+  await dialog.getByRole("button", { name: "Salvar registro" }).click();
+  response = await recorded;
+  expect(response.status()).toBe(201);
+  // Revogação parcial (contratos 0.3.2): mesma autora e mesmo termo do registro anterior.
+  expect(response.request().postDataJSON()).toMatchObject({
+    channels: ["whatsapp"],
+    givenBy: "guardian",
+    givenByGuardianId: motherId,
+    termId: authorization.termId,
+  });
+  const state = (await (await api("get", `/patients/${childId}/consents`)).json()) as {
+    current: { purpose: string; channel: string; authorized: boolean }[];
+    history: unknown[];
+  };
+  const reminders = state.current.filter((c) => c.purpose === "vaccination_reminders");
+  expect(reminders.filter((c) => c.authorized).map((c) => c.channel)).toEqual(["whatsapp"]);
+  expect(state.history).toHaveLength(2);
 });
 
 test("CPF repetido é recusado com o link para o cadastro existente", async () => {
