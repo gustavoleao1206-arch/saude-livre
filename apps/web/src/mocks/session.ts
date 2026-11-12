@@ -75,6 +75,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Maceió",
         uf: "AL",
         legalEntityId: "30000000-0000-4000-8000-000000000001",
+        legalEntityCnpj: "11222333000181",
         legalEntityName: "Saúde Livre Alagoas · CNPJ demo 01",
       },
       {
@@ -85,6 +86,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Arapiraca",
         uf: "AL",
         legalEntityId: "30000000-0000-4000-8000-000000000001",
+        legalEntityCnpj: "11222333000181",
         legalEntityName: "Saúde Livre Alagoas · CNPJ demo 01",
       },
       {
@@ -95,6 +97,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Recife",
         uf: "PE",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
+        legalEntityCnpj: "12ABC34501DE35",
         legalEntityName: "Saúde Livre Nordeste · CNPJ demo 02",
       },
       {
@@ -105,6 +108,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "João Pessoa",
         uf: "PB",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
+        legalEntityCnpj: "12ABC34501DE35",
         legalEntityName: "Saúde Livre Nordeste · CNPJ demo 02",
       },
       {
@@ -115,11 +119,14 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Natal",
         uf: "RN",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
+        legalEntityCnpj: "12ABC34501DE35",
         legalEntityName: "Saúde Livre Nordeste · CNPJ demo 02",
       },
     ],
     activeUnitId: "20000000-0000-4000-8000-000000000001",
     permissions: [...profilePermissions[profile]],
+    // Administrador e Auditor são papéis de rede no catálogo do sistema; os demais, de unidade.
+    networkPermissions: profile === "admin" || profile === "auditor" ? [...profilePermissions[profile]] : [],
     session: { expiresAt: "2026-11-06T23:00:00Z", idleExpiresAt: "2026-11-06T12:30:00Z" },
   };
   if (profile === "gerente") session.units = session.units.filter((unit) => unit.id === session.activeUnitId);

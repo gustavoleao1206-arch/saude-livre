@@ -5309,7 +5309,7 @@
     },
     "/api/v1/patients/duplicate-check": {
       "post": {
-        "description": "`exact`: mesmo CPF, CNS ou documento estrangeiro (cadastro bloqueado). `possible`: mesmo nome e nascimento, ou mesma data, mesma mãe e nome parecido (exige confirmação em `acknowledgedDuplicateIds`).",
+        "description": "`exact`: mesmo CPF, CNS ou documento estrangeiro (cadastro bloqueado). `possible`: mesmo nome e nascimento, ou mesma data, mesma mãe e nome parecido (exige confirmação em `acknowledgedDuplicateIds`). Conta nos limites de busca (e, com identificador sem resultado, no limite diário de identificadores) e é auditada.",
         "operationId": "checkPatientDuplicates",
         "parameters": [
           {
@@ -5376,6 +5376,21 @@
           },
           "403": {
             "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `patient.usage_limit_reached`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6716,6 +6731,21 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `patient.usage_limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "summary": "Estado atual por finalidade e canal (\"pode contatar?\") e histórico",
@@ -7614,6 +7644,34 @@
               ]
             }
           },
+          "networkPermissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "dashboard.view",
+                "patients.read",
+                "patients.write",
+                "patients.identifiers.reveal",
+                "appointments.read",
+                "applications.read",
+                "sales.read",
+                "packages.read",
+                "crm.read",
+                "stock.read",
+                "purchases.read",
+                "suppliers.read",
+                "finance.read",
+                "reports.read",
+                "fiscal.read",
+                "admin.units.manage",
+                "admin.users.manage",
+                "admin.roles.manage",
+                "admin.audit.read",
+                "admin.settings.manage"
+              ]
+            }
+          },
           "session": {
             "type": "object",
             "properties": {
@@ -7641,6 +7699,7 @@
           "units",
           "activeUnitId",
           "permissions",
+          "networkPermissions",
           "session"
         ],
         "additionalProperties": false
@@ -7698,6 +7757,10 @@
           "legalEntityName": {
             "type": "string",
             "minLength": 1
+          },
+          "legalEntityCnpj": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{12}\\d{2}$"
           }
         },
         "required": [
@@ -7708,7 +7771,8 @@
           "uf",
           "timezone",
           "legalEntityId",
-          "legalEntityName"
+          "legalEntityName",
+          "legalEntityCnpj"
         ],
         "additionalProperties": false
       },

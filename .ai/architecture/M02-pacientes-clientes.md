@@ -381,9 +381,15 @@ apps/api/src/modules/
   - "Limites de uso" (2.4.9);
   - "MFA para todos" (decisão 8).
 
-## 4. Fase C — Contratos de API (`@sl/contracts` 0.3.0, aprovados)
+## 4. Fase C — Contratos de API (`@sl/contracts` 0.3.0, aprovados; ajustes 0.3.1 a 0.3.3 no `CHANGELOG.md`)
 
-Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas exigem sessão completa, `X-Unit-Id` e o cabeçalho anti-CSRF (3.5); permissões na unidade ativa.
+Prefixo `/api/v1`, mesmas convenções do M01 (seção 4 do M01). Todas as rotas exigem sessão completa e o cabeçalho anti-CSRF (3.5); permissões na unidade da requisição.
+
+- **Ajustes depois da aprovação** (detalhe no `.ai/contracts/CHANGELOG.md`):
+  - **0.3.1:** `PATCH` com `guardians`, para a data de nascimento que torna a pessoa menor;
+  - **0.3.2:** a revogação parcial mantém quem autorizou e o termo;
+  - **0.3.3:** busca por nome com ao menos uma palavra de 3 letras; papéis com escrita ou "mostrar documentos" exigem a consulta.
+- **Decisão da revisão final, `X-Unit-Id`:** sem o cabeçalho, vale a unidade ativa da sessão, que o servidor já valida contra os vínculos, como em todo o M01. O web sempre envia o cabeçalho; exigir o envio não acrescentaria proteção.
 
 ### 4.1 Pessoas
 

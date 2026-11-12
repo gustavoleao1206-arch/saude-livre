@@ -493,6 +493,166 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     expect(check.possible.map((c) => c.id)).not.toContain(duplicado.id);
   });
 
+  it('revisão final (S5): unificação soma os papéis no vínculo existente, recusa ciclo e leva o consentimento dado pelo duplicado', async () => {
+    // A mesma mãe cadastrada duas vezes: D é a legal da criança; T (correto) já é só financeira.
+    const duplicado = await criar(adulto(hoje, { isPatient: false }));
+    const correto = await criar(adulto(hoje, { isPatient: false }));
+    const filho = await criar({
+      ...criancaComMae(hoje, 4),
+      guardians: [
+        { guardianId: duplicado.id, relationship: 'mother', isLegal: true, isFinancial: false },
+        { guardianId: correto.id, relationship: 'other', isLegal: false, isFinancial: true },
+      ],
+      initialConsents: [
+        {
+          purpose: 'vaccination_reminders',
+          channels: ['sms'],
+          termId: termos.vaccination_reminders.id,
+          givenBy: 'guardian',
+          givenByGuardianIndex: 0,
+          method: 'signed_form',
+        },
+      ],
+    });
+    const res = await recepcao.post(`/patients/${duplicado.id}/inactivate`, {
+      reason: 'duplicate',
+      duplicateOfId: correto.id,
+      version: 1,
+    });
+    expectStatus(res, 200);
+    const depois = await abrir(filho.id);
+    expect(depois.guardians).toEqual([
+      expect.objectContaining({ isLegal: true, isFinancial: true, legalEffective: true, relationship: 'mother' }),
+    ]);
+    expect(depois.guardians[0]!.guardian.id).toBe(correto.id);
+    expect(depois.pendingIssues.map((p) => p.code)).not.toContain('legal_guardian_missing');
+    const consentimentos = PatientConsentsSchema.parse((await recepcao.get(`/patients/${filho.id}/consents`)).body);
+    expect(consentimentos.history[0]).toMatchObject({ origin: 'duplicate_merge', givenByGuardian: { id: correto.id } });
+    expect(
+      consentimentos.current.find((c) => c.purpose === 'vaccination_reminders' && c.channel === 'sms')?.blockedBy,
+    ).not.toBe('giver_no_longer_valid');
+
+    // Ciclo: X é responsável de A; B (correto) é responsável de X. Marcar A como duplicado de B faria
+    // de X responsável de B e de B responsável de X.
+    const a = await criar(adulto(hoje));
+    const b = await criar(adulto(hoje));
+    const x = await criar(adulto(hoje));
+    expectStatus(
+      await vincular(a.id, { guardianId: x.id, relationship: 'other', isLegal: false, isFinancial: true }),
+      201,
+    );
+    expectStatus(
+      await vincular(x.id, { guardianId: b.id, relationship: 'other', isLegal: false, isFinancial: true }),
+      201,
+    );
+    expectProblem(
+      await recepcao.post(`/patients/${a.id}/inactivate`, { reason: 'duplicate', duplicateOfId: b.id, version: 1 }),
+      422,
+      'patient.invalid_duplicate_target',
+    );
+  });
+
+  it('revisão final (S6): revogação no duplicado vale no correto; reativar duplicado exige rede e revoga o que ele tinha', async () => {
+    const duplicado = await criar(adulto(hoje));
+    const correto = await criar(adulto(hoje));
+    const autorizar = (id: string, channels: string[]) =>
+      recepcao.post(
+        `/patients/${id}/consents`,
+        { purpose: 'promotions', channels, termId: termos.promotions.id, givenBy: 'self', method: 'digital' },
+        chave(),
+      );
+    expectStatus(await autorizar(duplicado.id, ['whatsapp', 'sms']), 201);
+    expectStatus(await autorizar(correto.id, ['whatsapp', 'sms']), 201);
+    expectStatus(
+      await recepcao.post(`/patients/${duplicado.id}/inactivate`, {
+        reason: 'duplicate',
+        duplicateOfId: correto.id,
+        version: 1,
+      }),
+      200,
+    );
+    // A pessoa pede para sair do SMS e a recepção registra no cadastro antigo (duplicado).
+    expectStatus(await autorizar(duplicado.id, ['whatsapp']), 201);
+    const doCorreto = PatientConsentsSchema.parse((await recepcao.get(`/patients/${correto.id}/consents`)).body);
+    expect(doCorreto.current.filter((c) => c.purpose === 'promotions' && c.authorized).map((c) => c.channel)).toEqual([
+      'whatsapp',
+    ]);
+
+    const atual = await abrir(duplicado.id);
+    expectProblem(
+      await recepcao.post(`/patients/${duplicado.id}/reactivate`, { version: atual.version }),
+      403,
+      'access.forbidden',
+    );
+    expectStatus(await admin.post(`/patients/${duplicado.id}/reactivate`, { version: atual.version }), 200);
+    const reativado = PatientConsentsSchema.parse((await recepcao.get(`/patients/${duplicado.id}/consents`)).body);
+    expect(reativado.current.every((c) => !c.authorized)).toBe(true);
+  });
+
+  it('revisão final (S7, F11, S10): termo sem o CNPJ da unidade, aviso só na versão vigente, nascimento e óbito', async () => {
+    // S7: unidade nova num CNPJ novo; o termo publicado antes não o nomeia.
+    const le = await admin.post('/legal-entities', {
+      cnpj: cnpjFrom('77ABC1230001'),
+      corporateName: 'Vacinas Nordeste Filial Recife Ltda',
+    });
+    expectStatus(le, 201);
+    const unidade = await admin.post('/units', {
+      legalEntityId: (le.body as { id: string }).id,
+      name: 'Unidade Boa Viagem',
+      code: 'BVG-01',
+      city: 'Recife',
+      uf: 'PE',
+      timezone: 'America/Recife',
+    });
+    expectStatus(unidade, 201);
+    const novaUnidade = (unidade.body as { id: string }).id;
+    const pessoa = await criar(adulto(hoje));
+    const naNova = (termId: string) =>
+      admin.post(
+        `/patients/${pessoa.id}/consents`,
+        { purpose: 'promotions', channels: ['sms'], termId, givenBy: 'self', method: 'digital' },
+        { headers: { 'Idempotency-Key': randomUUID(), 'X-Unit-Id': novaUnidade } },
+      );
+    expect(expectProblem(await naNova(termos.promotions.id), 422, 'consent.term_invalid').errors?.[0]?.message).toMatch(
+      /não nomeia o CNPJ desta unidade/,
+    );
+    const v2 = ConsentTermSchema.parse(
+      (await admin.post('/consent-terms', { purpose: 'promotions', body: 'Segunda versão com o CNPJ novo do grupo.' }))
+        .body,
+    );
+    expectStatus(await admin.post(`/consent-terms/${v2.id}/publish`), 200);
+    expectStatus(await naNova(v2.id), 201);
+    // F11: a v1 não pede nova publicação depois da v2.
+    const lista = ConsentTermListSchema.parse((await admin.get('/consent-terms')).body);
+    expect(lista.items.find((i) => i.id === termos.promotions.id)?.controllersOutdated).toBe(false);
+    expect(lista.items.find((i) => i.id === v2.id)?.controllersOutdated).toBe(false);
+
+    // S10: marcar como legal um responsável sem data de nascimento é recusado; óbito no futuro também.
+    const filho = await criar(criancaComMae(hoje, 7));
+    const semData = await criar(adulto(hoje, { isPatient: false, birthDate: null, sex: null }));
+    const link = GuardianLinkSchema.parse(
+      (await vincular(filho.id, { guardianId: semData.id, relationship: 'tutor', isLegal: false, isFinancial: true }))
+        .body,
+    );
+    expectProblem(
+      await recepcao.patch(`/patients/${filho.id}/guardians/${link.id}`, { isLegal: true }),
+      422,
+      'patient.guardian_invalid',
+    );
+    const amanha = new Date(hoje.getTime() + 2 * DAY).toISOString().slice(0, 10);
+    expect(
+      expectProblem(
+        await recepcao.post(`/patients/${pessoa.id}/inactivate`, {
+          reason: 'deceased',
+          deceasedOn: amanha,
+          version: 1,
+        }),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('deceasedOn');
+  });
+
   // ---------------------------------------------------------------- consentimentos
 
   it('consentimentos: menor só pelo responsável legal, termo publicado da finalidade, revogação sempre aceita', async () => {

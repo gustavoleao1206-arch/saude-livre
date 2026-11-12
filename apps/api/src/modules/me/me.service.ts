@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { PendingAuthStep, SessionContext, SessionList, TrustedDeviceList } from '@sl/contracts';
-import { effectivePermissions, roleLabel, userRequiresMfa } from '../../core/access/effective-permissions.js';
+import {
+  effectivePermissions,
+  networkPermissions,
+  roleLabel,
+  userRequiresMfa,
+} from '../../core/access/effective-permissions.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { CookieDirectives } from '../../core/auth/cookies.js';
 import { hashPassword } from '../../core/auth/passwords.js';
@@ -61,6 +66,7 @@ export class MeService {
       units: auth.units.map((u) => ({ ...u })),
       activeUnitId,
       permissions: effectivePermissions(auth.grants, activeUnitId),
+      networkPermissions: networkPermissions(auth.grants),
       session: {
         expiresAt: auth.session.expiresAt.toISOString(),
         idleExpiresAt: auth.session.idleExpiresAt.toISOString(),

@@ -23,6 +23,7 @@ export interface AccessibleUnit {
   readonly timezone: BrTimezone;
   readonly legalEntityId: string;
   readonly legalEntityName: string;
+  readonly legalEntityCnpj: string;
 }
 
 export interface AuthSessionState {

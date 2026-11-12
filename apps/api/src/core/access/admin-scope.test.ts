@@ -27,6 +27,7 @@ const unit = (id: string): AccessibleUnit => ({
   timezone: 'America/Maceio',
   legalEntityId: id,
   legalEntityName: 'CNPJ',
+  legalEntityCnpj: '11222333000181',
 });
 const auth = (grants: AccessGrant[], units: string[]) => ({
   user: {
