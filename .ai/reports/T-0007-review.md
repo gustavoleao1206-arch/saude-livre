@@ -16,3 +16,13 @@ Data: 12/11/2026 · Branch: `feature/codex-T-0007-ajustes-revisao-m02` · Entreg
 O teste intermitente `tests/admin/forbidden.test.tsx` foi corrigido pelo Claude: agora ele também substitui a fachada de pacientes.
 
 **Rodada 2:** trocar os sinais aproximados pelos dois campos novos (prompt `T-0007-r2`).
+
+## Rodada 2 — aprovada (12/11/2026)
+
+**Verificações do Claude na worktree:**
+- scope guard: 24 arquivos;
+- lint, tipos e Prettier;
+- testes: 626;
+- E2E: 133, com axe.
+
+"Reativar" de óbito ou duplicado usa `session.networkPermissions`. O termo sugerido é o que nomeia o `legalEntityCnpj` da unidade ativa, inclusive nos consentimentos iniciais. Integrada em `develop`.

@@ -22,3 +22,4 @@ Roda em paralelo com as correções da API (Claude, `apps/api`): os arquivos nã
 ## Histórico
 - 2026-11-12 — criada e iniciada (in-progress)
 - 2026-11-12 — rodada 1 entregue; revisão do Claude (`.ai/reports/T-0007-review.md`): aprovada no conteúdo; r2 para usar `networkPermissions` e `legalEntityCnpj` (contratos 0.3.4)
+- 2026-11-12 — rodada 2 aprovada (626 testes, 133 E2E) e integrada em develop
