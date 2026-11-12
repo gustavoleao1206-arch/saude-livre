@@ -1,0 +1,27 @@
+{
+  "$comment": "T-0005 (telas de pacientes, M02). Roda em paralelo com a C-06 do Claude (API em apps/api): os caminhos não se sobrepõem. A fachada features/patients/data.ts é do Claude (proibida pela política geral).",
+  "allowed": [
+    "apps/web/src/app/(app)/pacientes/**",
+    "apps/web/src/features/patients/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/components/shell/global-search.tsx",
+    "apps/web/src/components/shell/global-search.test.tsx",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/patients*.spec.ts",
+    "apps/web/tests/patients/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/patients/data.ts",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/features/profile/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**"
+  ]
+}

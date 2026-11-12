@@ -287,6 +287,22 @@ describe('Cadastro de pessoa', () => {
     ]);
   });
 
+  it('alteração (0.3.1): responsáveis novos na mesma transação; confirmação de duplicidade sozinha não basta', () => {
+    const guardian = { guardianId: '01890000-0000-7000-8000-000000000001', relationship: 'mother' } as const;
+    const withGuardian = PatientUpdateRequestSchema.safeParse({
+      birthDate: '2015-04-02',
+      guardians: [{ ...guardian, isLegal: true, isFinancial: true }],
+      version: 2,
+    });
+    expect(withGuardian.success).toBe(true);
+    expect(pathsOf(PatientUpdateRequestSchema.safeParse({ acknowledgedDuplicateIds: [], version: 2 }))).toEqual(['']);
+    expect(pathsOf(PatientUpdateRequestSchema.safeParse({ guardians: [], version: 2 }))).toEqual(['guardians']);
+    const repeated = { ...guardian, isLegal: true, isFinancial: false };
+    expect(pathsOf(PatientUpdateRequestSchema.safeParse({ guardians: [repeated, repeated], version: 2 }))).toEqual([
+      'guardians',
+    ]);
+  });
+
   it('inativação: campos exigidos por motivo', () => {
     expect(PatientInactivateRequestSchema.safeParse({ reason: 'titular_request', version: 1 }).success).toBe(true);
     expect(pathsOf(PatientInactivateRequestSchema.safeParse({ reason: 'duplicate', version: 1 }))).toEqual([

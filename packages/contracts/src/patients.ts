@@ -479,6 +479,10 @@ export type PatientCreateRequestParsed = z.output<typeof PatientCreateRequestSch
  * é obrigatório (`resource.version_conflict` se o cadastro mudou). Trocar um identificador exige o
  * número novo completo; `null` remove (a API recusa se a regra de CPF obrigatório ficar violada).
  * Pessoa inativa → `patient.inactive`.
+ *
+ * `guardians` (0.3.1): vínculos NOVOS gravados na mesma transação. É o caminho quando a nova data
+ * de nascimento torna a pessoa menor sem responsável legal (2.4.4: "a mesma alteração precisa trazer
+ * o responsável"); `acknowledgedDuplicateIds` vale para os responsáveis novos.
  */
 const { fullName: _requiredFullName, ...optionalPersonFields } = personFields;
 
@@ -487,13 +491,24 @@ export const PatientUpdateRequestSchema = z
     ...optionalPersonFields,
     fullName: PersonNameSchema.optional(),
     isPatient: z.boolean().optional(),
+    guardians: z
+      .array(GuardianInputSchema)
+      .min(1, 'Informe o responsável')
+      .max(PATIENT_GUARDIANS_MAX, `Informe no máximo ${PATIENT_GUARDIANS_MAX} responsáveis`)
+      .optional(),
+    acknowledgedDuplicateIds: AcknowledgedDuplicatesSchema.optional(),
     version: VersionSchema,
   })
   .superRefine((p, ctx) => {
-    if (Object.keys(p).filter((k) => k !== 'version').length === 0) {
+    const changed = Object.keys(p).filter((k) => k !== 'version' && k !== 'acknowledgedDuplicateIds');
+    if (changed.length === 0) {
       ctx.addIssue({ code: 'custom', path: [], message: 'Informe ao menos um campo' });
     }
     checkPerson(p, ctx, [], true);
+    const ids = (p.guardians ?? []).map((g) => g.guardianId).filter((id): id is string => typeof id === 'string');
+    if (!hasNoDuplicates(ids)) {
+      ctx.addIssue({ code: 'custom', path: ['guardians'], message: 'Responsável repetido' });
+    }
   })
   .meta({ id: 'PatientUpdateRequest' });
 export type PatientUpdateRequest = z.input<typeof PatientUpdateRequestSchema>;

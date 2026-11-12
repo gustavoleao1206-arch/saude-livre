@@ -1,5 +1,10 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.3.1 — 2026-11-12 (M02, ajuste antes da C-06)
+
+### Acrescentado
+- **`PatientUpdateRequest.guardians`** (opcional, 1 a 4 `GuardianInput`): vínculos novos gravados na mesma transação da alteração, com `acknowledgedDuplicateIds` para os responsáveis novos. É o caminho exigido pela regra 2.4.4 quando a nova data de nascimento torna a pessoa menor sem responsável legal ("a mesma alteração precisa trazer o responsável"); sem ele, a correção de uma data digitada errada ficava sem saída. `acknowledgedDuplicateIds` sozinho não conta como alteração.
+
 ## 0.3.0 — 2026-11-12 (M02 — Pacientes e clientes)
 
 Contratos do M02, aprovados pelo proprietário em 12/11/2026 (`.ai/architecture/M02-pacientes-clientes.md`, seções 2.4 e 4). Os esquemas entram agora (C-05); as rotas, e com elas os `paths` do `openapi.json`, entram na C-06. Até lá, este mapa e os esquemas Zod são a referência para os mocks da T-0005 e da T-0006. Todas as rotas de paciente exigem sessão completa, `X-Unit-Id` e o cabeçalho anti-CSRF, **também no GET**.
