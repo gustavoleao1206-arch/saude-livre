@@ -2,6 +2,7 @@ import {
   AuthStatusResponseSchema,
   LoginRequestSchema,
   MfaVerifyRequestSchema,
+  MfaEnrollRequestSchema,
   MfaEnrollResponseSchema,
   MfaEnrollConfirmRequestSchema,
   MfaEnrollConfirmResponseSchema,
@@ -14,6 +15,7 @@ import {
   type LoginRequest,
   type MfaVerifyRequest,
   type MfaEnrollConfirmRequest,
+  type MfaEnrollRequest,
   type RequiredPasswordChangeRequest,
   type ChangePasswordRequest,
   type SessionList,
@@ -49,6 +51,7 @@ function fixtures() {
       createdAt: iso(),
       lastSeenAt: iso(),
       expiresAt: iso(Date.now() + 12 * hour),
+      pendingStep: null,
       ipHint: current ? "192.0.x.x" : "198.51.x.x",
       userAgent: current ? "Chrome · computador atual" : "Firefox · computador de demonstração",
     })),
@@ -201,10 +204,14 @@ export const authMock = {
     trust(user, parsed.rememberDevice);
     return status(user, true);
   },
-  startEnrollment() {
+  startEnrollment(input: MfaEnrollRequest = {}) {
     const user = account();
     if (user.enrolled) fail("auth.mfa_already_enrolled");
     if (step !== "mfa_enrollment_required" && step !== "authenticated") fail("auth.unauthenticated");
+    // Como a API (contratos 0.2.2): numa sessão completa, o cadastro exige a senha atual.
+    const { currentPassword } = MfaEnrollRequestSchema.parse(input);
+    if (step === "authenticated" && currentPassword === undefined) fail("auth.password_confirmation_required");
+    if (currentPassword !== undefined && currentPassword !== user.password) fail("auth.current_password_invalid");
     enrollmentStarted = true;
     return MfaEnrollResponseSchema.parse({
       secret: "JBSWY3DPEHPK3PXP",

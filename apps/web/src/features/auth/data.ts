@@ -5,12 +5,14 @@ import {
   AuthStatusResponseSchema,
   MfaEnrollConfirmRequestSchema,
   MfaEnrollConfirmResponseSchema,
+  MfaEnrollRequestSchema,
   MfaEnrollResponseSchema,
   MfaVerifyRequestSchema,
   type AuthStatusResponse,
   type LoginRequest,
   type MfaEnrollConfirmRequest,
   type MfaEnrollConfirmResponse,
+  type MfaEnrollRequest,
   type MfaEnrollResponse,
   type MfaVerifyRequest,
   type RequiredPasswordChangeRequest,
@@ -32,16 +34,20 @@ let enrollment: Promise<MfaEnrollResponse> | null = null;
 
 /**
  * Cada chamada gera um segredo novo na API (o anterior deixa de valer). Chamadas simultâneas
- * (ex.: efeito executado duas vezes no modo estrito do React) compartilham a mesma requisição,
- * para o QR exibido ser sempre o do segredo gravado.
+ * sem senha (ex.: efeito executado duas vezes no modo estrito do React) compartilham a mesma
+ * requisição, para o QR exibido ser sempre o do segredo gravado.
+ *
+ * Contratos 0.2.2 (revisão final do M01, S2): fora do primeiro acesso, a API pede a senha atual
+ * (`auth.password_confirmation_required`); a tela repete a chamada com `currentPassword`.
  */
-export function startMfaEnrollment(): Promise<MfaEnrollResponse> {
-  enrollment ??= browserApi
-    .POST("/api/v1/auth/mfa/enroll")
-    .then((result) => parseData(MfaEnrollResponseSchema, result))
-    .finally(() => {
-      enrollment = null;
-    });
+export function startMfaEnrollment(input: MfaEnrollRequest = {}): Promise<MfaEnrollResponse> {
+  const body = parseInput(MfaEnrollRequestSchema, input);
+  const request = () =>
+    browserApi.POST("/api/v1/auth/mfa/enroll", { body }).then((result) => parseData(MfaEnrollResponseSchema, result));
+  if (body.currentPassword !== undefined) return request();
+  enrollment ??= request().finally(() => {
+    enrollment = null;
+  });
   return enrollment;
 }
 

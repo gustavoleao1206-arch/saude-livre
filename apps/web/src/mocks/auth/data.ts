@@ -7,6 +7,7 @@ import type {
   LoginRequest,
   MfaEnrollConfirmRequest,
   MfaEnrollConfirmResponse,
+  MfaEnrollRequest,
   MfaEnrollResponse,
   MfaVerifyRequest,
   RequiredPasswordChangeRequest,
@@ -22,8 +23,8 @@ export async function login(input: LoginRequest): Promise<AuthStatusResponse> {
 export async function verifyMfa(input: MfaVerifyRequest): Promise<AuthStatusResponse> {
   return mockRequest(() => authMock.verify(input));
 }
-export async function startMfaEnrollment(): Promise<MfaEnrollResponse> {
-  return mockRequest(() => authMock.startEnrollment());
+export async function startMfaEnrollment(input: MfaEnrollRequest = {}): Promise<MfaEnrollResponse> {
+  return mockRequest(() => authMock.startEnrollment(input));
 }
 export async function confirmMfaEnrollment(input: MfaEnrollConfirmRequest): Promise<MfaEnrollConfirmResponse> {
   return mockRequest(() => authMock.confirmEnrollment(input));

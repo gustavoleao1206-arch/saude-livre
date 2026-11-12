@@ -137,7 +137,14 @@ describe("mock e contratos", () => {
       status: "authenticated",
     });
     expect((await settle(profile.getProfile())).user).toMatchObject({ mfaEnrolled: false, mfaRequired: false });
-    await settle(auth.startMfaEnrollment());
+    // Sessão completa: o cadastro pede a senha atual (contratos 0.2.2).
+    await expect(settle(auth.startMfaEnrollment())).rejects.toMatchObject({
+      code: "auth.password_confirmation_required",
+    });
+    await expect(settle(auth.startMfaEnrollment({ currentPassword: "errada" }))).rejects.toMatchObject({
+      code: "auth.current_password_invalid",
+    });
+    await settle(auth.startMfaEnrollment({ currentPassword: "AcessoDemo123!" }));
     await settle(auth.confirmMfaEnrollment({ code: "123456" }));
     await settle(profile.revokeOtherSessions());
     expect((await settle(profile.listSessions())).items.every((item) => item.current)).toBe(true);
