@@ -26,4 +26,4 @@
 3. `FormField`: suporte ao terceiro genérico do React Hook Form (`TTransformedValues`) para esquemas com transform/default, removendo o adaptador local da T-0003.
 
 ## Pendências para a C-04 (Claude)
-- Trocar a fachada `createAdminData(session)` (`src/features/admin/data.ts`) pelas chamadas reais da API, mantendo as respostas únicas de senha provisória.
+- Trocar a fachada `createAdminData(session)` (`src/features/admin/data.ts`) pelas chamadas reais da API, mantendo as respostas únicas de senha provisória. — **feito na C-04b** (o mock foi para `src/mocks/admin/data.ts`, só para testes).

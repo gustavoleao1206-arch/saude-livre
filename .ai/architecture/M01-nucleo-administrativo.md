@@ -194,6 +194,7 @@ Ordem dos guards: `SessionGuard` → `CsrfGuard` (métodos que alteram estado) �
 - O web trata erros pelo `Problem.code` (catálogo `PROBLEM_CODES`, mensagens pt-BR prontas). Só redireciona para o login em `auth.unauthenticated` e `auth.session_expired`; `errors[].path` (com pontos, ex.: `memberships.0.unitId`) vai para o `setError` do formulário.
 - Os formulários usam os mesmos esquemas da API (`zodResolver`); importar `@sl/contracts` configura as mensagens do Zod em português.
 - Selects das telas de administração usam `/lookups/*` e `SessionContext.units` (seção 4.4); o shell pode avisar antes da expiração com `SessionContext.session.idleExpiresAt`.
+- *(C-04b:)* as telas de administração chamam a API pela fachada `apps/web/src/features/admin/data.ts` (cliente do navegador): corpos e filtros validados pelo contrato antes da rede, `X-Unit-Id` com a unidade ativa da sessão que a tela recebeu, `Idempotency-Key` (UUID por envio) nos POSTs de criação e na nova senha provisória, e a senha provisória só na resposta exibida uma vez (nada em log, URL, armazenamento ou cache). A área é decidida pela sessão (sem a permissão, nada é buscado) e um 403 `access.forbidden` da API troca a página inteira por "sem acesso". E2E com a API real em `apps/web/e2e/admin-real.spec.ts`.
 
 ### 3.6 Regras de autorização no backend (com teste de isolamento)
 

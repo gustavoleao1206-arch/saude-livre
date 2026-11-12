@@ -1,6 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { useProfile } from "./support/env";
+// Telas de administração sobre a API fictícia (e2e/support/fake-admin-api.ts): a massa fictícia é
+// por sessão, então cada teste abre a própria sessão de administrador (massa limpa e sem
+// interferência entre testes em paralelo). O fluxo contra a API real está em admin-real.spec.ts.
+test.beforeEach(async ({ context }) => {
+  await useProfile(context, "admin");
+});
 const routes = [
   ["/unidades", "Unidades e CNPJs"],
   ["/usuarios", "Usuários"],

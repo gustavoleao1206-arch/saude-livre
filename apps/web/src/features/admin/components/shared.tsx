@@ -1,12 +1,12 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, type DefaultValues, type FieldValues, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import type { PermissionCode } from "@sl/contracts";
+import type { PermissionCode, SessionContext } from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { createAdminData } from "../data";
-import { problemFieldErrors, problemMessage } from "@/lib/api/problem";
+import { ProblemError, problemFieldErrors, problemMessage } from "@/lib/api/problem";
 import { PageHeader } from "@/components/ds/page-header";
 import { EmptyState } from "@/components/ds/empty-state";
 import { ErrorState } from "@/components/ds/error-state";
@@ -24,6 +24,8 @@ export function useAdmin() {
   const session = useSession();
   return useMemo(() => createAdminData(session), [session]);
 }
+/** Avisa a `AdminPage` que a API recusou a área (a página inteira passa a "sem acesso"). */
+const DenyContext = createContext<(() => void) | null>(null);
 export function AdminPage({
   title,
   description,
@@ -38,7 +40,11 @@ export function AdminPage({
   actions?: ReactNode;
 }) {
   const session = useSession();
-  const allowed = session.permissions.includes(permission);
+  // 403 `access.forbidden` de qualquer carga da área vale para esta sessão; outra sessão (troca de
+  // unidade, nova navegação) volta a decidir pelas permissões dela.
+  const [deniedFor, setDeniedFor] = useState<SessionContext | null>(null);
+  const deny = useCallback(() => setDeniedFor(session), [session]);
+  const allowed = session.permissions.includes(permission) && deniedFor !== session;
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader
@@ -47,17 +53,21 @@ export function AdminPage({
         breadcrumb={[{ label: "Administração" }, { label: title }]}
         actions={allowed ? actions : undefined}
       />
-      {allowed ? (
-        children
-      ) : (
-        <EmptyState
-          title="Você não tem acesso a esta área"
-          description="Seu papel não permite acessar esta área. Procure o administrador da rede."
-        />
-      )}
+      {allowed ? <DenyContext.Provider value={deny}>{children}</DenyContext.Provider> : <NoAccess />}
     </div>
   );
 }
+/** Sem a permissão da área: pela sessão (nada é buscado) ou pela API (403 `access.forbidden`). */
+export function NoAccess() {
+  return (
+    <EmptyState
+      title="Você não tem acesso a esta área"
+      description="Seu papel não permite acessar esta área. Procure o administrador da rede."
+    />
+  );
+}
+/** A API recusou a área para esta sessão (ex.: papel alterado depois de a página abrir). */
+export const isForbidden = (error: unknown) => error instanceof ProblemError && error.code === "access.forbidden";
 export function useLoad<T>(loader: () => Promise<T>) {
   const [state, setState] = useState<{ data?: T; error?: unknown; loader?: typeof loader; revision?: number }>({});
   const [revision, setRevision] = useState(0);
@@ -84,6 +94,12 @@ export function useLoad<T>(loader: () => Promise<T>) {
   };
 }
 export function LoadState({ loading, error, retry }: { loading: boolean; error: unknown; retry: () => void }) {
+  const deny = useContext(DenyContext);
+  const forbidden = isForbidden(error);
+  useEffect(() => {
+    if (forbidden) deny?.();
+  }, [forbidden, deny]);
+  if (forbidden) return <NoAccess />;
   if (error) return <ErrorState title={problemMessage(error)} onRetry={retry} />;
   if (loading)
     return (
