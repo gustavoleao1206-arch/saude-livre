@@ -306,6 +306,121 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     );
   });
 
+  it('revogação parcial mantém quem autorizou e o termo: uma autorização vencida não renasce em nome de outra pessoa', async () => {
+    const nascimento = new Date(hoje.getTime() - 18 * 365.25 * DAY + 10 * DAY).toISOString().slice(0, 10);
+    const filho = await criar({
+      ...criancaComMae(hoje, 17),
+      birthDate: nascimento,
+      phones: [{ number: '82 98123-4567', whatsapp: true }],
+      email: 'jovem.ficticio@rede-demo.test',
+      initialConsents: [
+        {
+          purpose: 'vaccination_reminders',
+          channels: ['whatsapp', 'sms', 'email'],
+          termId: termos.vaccination_reminders.id,
+          givenBy: 'guardian',
+          givenByGuardianIndex: 0,
+          method: 'signed_form',
+        },
+      ],
+    });
+    const mae = filho.guardians[0]!.guardian.id;
+    // Versão 2 do termo, publicada antes de o relógio avançar (a sessão do administrador expiraria).
+    const outroTermo = ConsentTermSchema.parse(
+      (
+        await admin.post(
+          `/consent-terms/${(await admin.post('/consent-terms', { purpose: 'vaccination_reminders', body: 'Versão 2 do termo de lembretes, fictícia.' })).body.id}/publish`,
+        )
+      ).body,
+    );
+    t.clock.advance(15 * DAY);
+    recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const registrar = (corpo: Record<string, unknown>) =>
+      recepcao.post(
+        `/patients/${filho.id}/consents`,
+        { purpose: 'vaccination_reminders', method: 'verbal_in_person', ...corpo },
+        chave(),
+      );
+    const estado = async () =>
+      PatientConsentsSchema.parse((await recepcao.get(`/patients/${filho.id}/consents`)).body).current.filter(
+        (c) => c.purpose === 'vaccination_reminders',
+      );
+
+    // Tirar só o SMS em nome da mãe (quem autorizou): aceito, e o resto continua sem efeito.
+    const parcial = await registrar({
+      channels: ['whatsapp', 'email'],
+      givenBy: 'guardian',
+      givenByGuardianId: mae,
+      termId: termos.vaccination_reminders.id,
+    });
+    expectStatus(parcial, 201);
+    expect(parcial.body).toMatchObject({ term: { id: termos.vaccination_reminders.id }, givenBy: 'guardian' });
+    expect((await estado()).every((c) => !c.canContact)).toBe(true);
+    expect((await estado()).find((c) => c.channel === 'whatsapp')?.blockedBy).toBe('giver_no_longer_valid');
+
+    // Outro termo numa revogação parcial: recusado (a prova é a do termo aceito antes).
+    expectProblem(
+      await registrar({ channels: ['whatsapp'], givenBy: 'guardian', givenByGuardianId: mae, termId: outroTermo.id }),
+      422,
+      'consent.term_invalid',
+    );
+
+    // Os mesmos canais em nome do próprio titular é AUTORIZAÇÃO nova (exige o termo e conta como dele).
+    const semTermo = await registrar({ channels: ['whatsapp'], givenBy: 'self' });
+    expectProblem(semTermo, 400, 'validation_failed');
+    const propria = await registrar({ channels: ['whatsapp'], givenBy: 'self', termId: outroTermo.id });
+    expectStatus(propria, 201);
+    expect((await estado()).find((c) => c.channel === 'whatsapp')).toMatchObject({ canContact: true, blockedBy: null });
+  });
+
+  it('menor sem responsável legal efetivo: retirar canais só em nome de quem autorizou; "o próprio menor" é recusado', async () => {
+    const filho = await criar({
+      ...criancaComMae(hoje, 6),
+      initialConsents: [
+        {
+          purpose: 'promotions',
+          channels: ['whatsapp', 'sms'],
+          termId: termos.promotions.id,
+          givenBy: 'guardian',
+          givenByGuardianIndex: 0,
+          method: 'signed_form',
+        },
+      ],
+    });
+    const mae = await abrir(filho.guardians[0]!.guardian.id);
+    expectStatus(
+      await recepcao.post(`/patients/${mae.id}/inactivate`, {
+        reason: 'deceased',
+        deceasedOn: nascidoHa(0, hoje),
+        version: mae.version,
+      }),
+      200,
+    );
+    const registrar = (corpo: Record<string, unknown>) =>
+      recepcao.post(
+        `/patients/${filho.id}/consents`,
+        { purpose: 'promotions', method: 'verbal_in_person', ...corpo },
+        chave(),
+      );
+    const termId = termos.promotions.id;
+    expectProblem(
+      await registrar({ channels: ['whatsapp'], givenBy: 'self', termId }),
+      422,
+      'consent.guardian_required',
+    );
+    expectStatus(
+      await registrar({ channels: ['whatsapp'], givenBy: 'guardian', givenByGuardianId: mae.id, termId }),
+      201,
+    );
+    expectStatus(await registrar({ channels: [], givenBy: 'self' }), 201);
+    const historico = PatientConsentsSchema.parse((await recepcao.get(`/patients/${filho.id}/consents`)).body).history;
+    expect(historico.map((h) => [h.channels, h.givenBy])).toEqual([
+      [[], 'self'],
+      [['whatsapp'], 'guardian'],
+      [['whatsapp', 'sms'], 'guardian'],
+    ]);
+  });
+
   // ---------------------------------------------------------------- unificação
 
   it('marcar como duplicado: identificadores que faltam, vínculos e interseção dos consentimentos vão para o correto', async () => {

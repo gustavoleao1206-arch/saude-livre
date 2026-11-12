@@ -74,7 +74,14 @@ const consentBase = {
  * `POST /patients/:id/consents` (`patients.write`, `Idempotency-Key`) → `ConsentEvent` (201).
  * - `givenByGuardianId`: responsável legal ATIVO e válido daquela pessoa (`consent.guardian_required`);
  * - termo em rascunho ou de outra finalidade → `consent.term_invalid`;
- * - pessoa inativa só aceita revogação (canais contidos nos atuais).
+ * - três tipos de registro (0.3.2):
+ *   - **revogação total** (`channels: []`): sempre aceita, também de pessoa inativa;
+ *   - **revogação parcial** (só retira canais): precisa repetir QUEM autorizou (`givenBy` e
+ *     `givenByGuardianId`) e o termo (`termId`) do último registro da finalidade. Os canais que ficam
+ *     mantêm a mesma validade: a autorização do responsável que perdeu efeito aos 18 anos não passa
+ *     a valer em nome de outra pessoa;
+ *   - **autorização:** qualquer outro caso (canal novo ou outra pessoa autorizando), com todas as
+ *     regras (pessoa ativa, termo publicado, menor só pelo responsável legal efetivo).
  */
 export const ConsentRecordRequestSchema = z
   .object({ ...consentBase, givenByGuardianId: UuidSchema.optional() })

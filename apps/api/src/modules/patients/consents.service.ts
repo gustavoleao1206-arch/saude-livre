@@ -243,19 +243,38 @@ export class ConsentsService {
   ): Promise<string> {
     const channels = orderedChannels(input.channels);
     const latest = (await this.latestByPurpose(tx, patientId)).get(input.purpose);
-    const revocation = isRevocation(channels, latest?.channels ?? []);
-    if (!active && !revocation) throw new ProblemException('patient.inactive');
+    const giverId = input.givenBy === 'guardian' ? (input.givenByGuardianId ?? null) : null;
+    // Três tipos de registro (2.4.5; achado da revisão independente da T-0006):
+    // - revogação total (nenhum canal): sempre aceita, também de pessoa inativa;
+    // - revogação parcial: só retira canais e MANTÉM quem autorizou e o termo do último registro,
+    //   então os canais que ficam continuam com a mesma validade (a autorização da mãe que perdeu
+    //   efeito aos 18 anos não vira autorização "do próprio titular");
+    // - autorização: qualquer outro caso (canal novo ou outra pessoa autorizando), com todas as regras.
+    const kind: 'revoke_all' | 'partial_revocation' | 'authorization' =
+      channels.length === 0
+        ? 'revoke_all'
+        : latest &&
+            isRevocation(channels, latest.channels) &&
+            latest.givenBy === input.givenBy &&
+            (latest.givenByGuardianId ?? null) === giverId
+          ? 'partial_revocation'
+          : 'authorization';
+    if (kind === 'authorization' && !active) throw new ProblemException('patient.inactive');
 
+    const termError = (message: string) =>
+      new ProblemException('consent.term_invalid', { errors: [{ path: `${base}termId`, message }] });
     let term: { id: string; version: number } | null = null;
-    if (input.termId) {
+    const termId = kind === 'partial_revocation' ? (input.termId ?? latest?.termId ?? null) : (input.termId ?? null);
+    if (kind === 'partial_revocation' && termId !== (latest?.termId ?? null)) {
+      throw termError('Na revogação parcial vale o termo do último registro desta finalidade');
+    }
+    if (termId) {
       const found = await tx.consentTerm.findUnique({
-        where: { id: input.termId },
+        where: { id: termId },
         select: { id: true, version: true, purpose: true, status: true },
       });
       if (!found || found.status !== 'published' || found.purpose !== input.purpose) {
-        throw new ProblemException('consent.term_invalid', {
-          errors: [{ path: `${base}termId`, message: 'Escolha uma versão publicada do termo desta finalidade' }],
-        });
+        throw termError('Escolha uma versão publicada do termo desta finalidade');
       }
       term = { id: found.id, version: found.version };
     }
@@ -269,17 +288,17 @@ export class ConsentsService {
           },
         ],
       });
-    const facts = await this.facts(tx, patientId, today);
-    if (input.givenBy === 'guardian') {
-      const guardianId = input.givenByGuardianId;
-      if (!guardianId) throw guardianError();
-      // Na revogação basta ser (ou ter sido) responsável desta pessoa; na autorização, legal efetivo hoje.
-      const valid = revocation
-        ? (await tx.patientGuardian.count({ where: { patientId, guardianId } })) > 0
-        : facts.effectiveLegalGuardianIds.has(guardianId);
-      if (!valid) throw guardianError();
-    } else if (facts.isMinor && !revocation) {
-      throw guardianError();
+    if (kind === 'revoke_all' && giverId) {
+      // Quem revoga tudo em nome da pessoa precisa ser (ou ter sido) responsável dela.
+      if ((await tx.patientGuardian.count({ where: { patientId, guardianId: giverId } })) === 0) throw guardianError();
+    }
+    if (kind === 'authorization') {
+      const facts = await this.facts(tx, patientId, today);
+      if (input.givenBy === 'guardian') {
+        if (!giverId || !facts.effectiveLegalGuardianIds.has(giverId)) throw guardianError();
+      } else if (facts.isMinor) {
+        throw guardianError();
+      }
     }
 
     const created = await tx.consentEvent.create({
@@ -290,7 +309,7 @@ export class ConsentsService {
         channels,
         termId: term?.id ?? null,
         givenBy: input.givenBy,
-        givenByGuardianId: input.givenBy === 'guardian' ? input.givenByGuardianId : null,
+        givenByGuardianId: giverId,
         method: input.method,
         origin: 'recorded',
         recordedBy: auth.user.id,

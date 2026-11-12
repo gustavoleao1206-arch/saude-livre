@@ -1,5 +1,14 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.3.2 — 2026-11-12 (M02, regra de revogação parcial)
+
+### Alterado (comportamento da API, sem mudança de esquema)
+- **`POST /patients/:id/consents`** passa a ter três tipos de registro:
+  - **revogação total** (`channels: []`): sempre aceita;
+  - **revogação parcial:** só retira canais e repete quem autorizou e o termo do último registro da finalidade. Outro termo → `consent.term_invalid`;
+  - **autorização:** todo o resto, com todas as regras.
+- **Por quê:** a revisão independente da T-0006 mostrou que uma "revogação parcial" em nome de outra pessoa regravava os canais restantes como autorização dela. Por exemplo, a autorização da mãe, sem efeito depois dos 18 anos, virava autorização "do próprio titular", sem que ele tivesse autorizado.
+
 ## 0.3.1 — 2026-11-12 (M02, ajuste antes da C-06)
 
 ### Acrescentado
