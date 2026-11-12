@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
-import { getMockSession } from "@/mocks/session";
+import { getMockSession, type MockProfile } from "@/mocks/session";
 import { adminStore as db, mockId, resetAdminStore } from "@/mocks/admin/store";
 import { createAdminData } from "@/features/admin/data";
 import { OrganizationPage } from "@/features/admin/organization";
@@ -18,14 +18,20 @@ import { PermissionMatrix } from "@/features/admin/components/permission-matrix"
 import { ConfirmAction, ContractForm } from "@/features/admin/components/shared";
 import { Controller } from "react-hook-form";
 import { installBrowserMocks } from "../browser-mocks";
-const mock = vi.hoisted(() => ({ profile: "admin" }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(`profile=${mock.profile}`) }));
+const mock = vi.hoisted(() => ({ profile: "admin" as MockProfile }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
+// A sessão do shell vem do servidor (GET /me); aqui, a sessão fictícia do perfil do teste.
+vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   resetAdminStore();
   mock.profile = "admin";
 });
-const mount = (node: React.ReactNode) => render(<SessionProvider>{node}</SessionProvider>);
+const mount = (node: React.ReactNode) =>
+  render(<SessionProvider session={getMockSession(mock.profile)}>{node}</SessionProvider>);
 const message = (code: C.ProblemCode) => C.problemCodeInfo(code).message;
 async function confirm(user: ReturnType<typeof userEvent.setup>, label: string) {
   await user.click(screen.getByRole("button", { name: label }));

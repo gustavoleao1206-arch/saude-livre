@@ -17,6 +17,7 @@ export function PatientForm() {
   const minor = ageAt(birthDate) < 18;
   return (
     <form
+      method="post"
       noValidate
       autoComplete="off"
       className="space-y-5"

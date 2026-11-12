@@ -40,6 +40,28 @@ pnpm db:restore <arquivo.dump>
 
 Documento OpenAPI (somente fora de produção): <http://localhost:3333/api/openapi.json>.
 
+## Testes E2E (Playwright)
+
+O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; área logada sem cookie de sessão → `/login`), cada página do grupo `(app)` validando a sessão com `GET /api/v1/me` no servidor (`requireSession()`), o repasse `/api/*` (route handler) e o cliente do navegador com CSRF. Muda só a API do outro lado:
+
+| Modo | Comando | API | Specs |
+|---|---|---|---|
+| Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos `fluxo-real` |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` | só `e2e/fluxo-real.spec.ts` |
+
+- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=true`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
+- Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
+- Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
+- Perfis de demonstração nos E2E com mocks: a API fictícia aceita o cookie de sessão `perfil-<admin|gerente|auditor|recepcao|aplicador>` (helper `useProfile` em `e2e/support/env.ts`). O parâmetro `?profile=` da URL não vale mais. O cookie `falha-<forbidden|internal|limite>` faz o `GET /me` responder 403/500/429 (helper `useFailingSession`), e `GET /api/v1/e2e/echo` (só na API fictícia) mostra os cabeçalhos que chegaram à API.
+
+## IP do cliente (borda → web → API)
+
+A API identifica o cliente por `req.ip` (limites por IP, `sessions.ip`, `ipHint` da auditoria e de "Sessões ativas"), e todo o tráfego chega a ela vindo do web. Por isso o web informa à API **um único IP confiável** (`apps/web/src/lib/api/forwarding.ts`):
+
+- `WEB_TRUSTED_PROXY_HOPS` (web): quantos proxies confiáveis há **na frente** do web. `0` (padrão) = acesso direto: o `proxy.ts` descarta o `X-Forwarded-For` do navegador e vale o IP do socket. `1` = um proxy de borda que **acrescenta** o IP do cliente ao `X-Forwarded-For` (Traefik/Coolify): vale a última entrada; o que o cliente escreveu à esquerda é descartado. Com valor > 0, o web não pode ser alcançável sem passar pela borda.
+- `X-Real-IP` e `Forwarded` nunca seguem para a API; o `/api/*` e o `serverApi` (chamadas do servidor, como o `GET /me` das páginas) repassam o mesmo IP e o `User-Agent` do navegador.
+- `TRUST_PROXY` (API): precisa confiar **só** no salto do web. Hoje aceita apenas `true`/`false`; `true` só é seguro com a API escutando em endereço que só o web alcança (`API_HOST=127.0.0.1` ou rede interna do container). Pendência da API: aceitar número de saltos ou sub-redes (ex.: `loopback`, `uniquelocal`).
+
 ## Primeiro acesso
 
 Não há cadastro público. Com o banco migrado e vazio, um comando local cria a rede (tenant), o primeiro CNPJ, a primeira unidade, os 7 papéis do sistema e o **administrador da rede**:

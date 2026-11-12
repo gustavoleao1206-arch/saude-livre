@@ -16,13 +16,13 @@ import {
   type MfaEnrollConfirmRequest,
   type RequiredPasswordChangeRequest,
   type ChangePasswordRequest,
-  type SessionContext,
   type SessionList,
   type TrustedDeviceList,
   type ProblemCode,
 } from "@sl/contracts";
 import { ZodError } from "zod";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { getMockSession } from "@/mocks/session";
 
 type Account = {
   name: string;
@@ -236,29 +236,14 @@ export const authMock = {
     step = null;
     enrollmentStarted = false;
   },
-  profile(fallback: SessionContext) {
-    // Entrada direta na demonstração do shell da T-0001; removida na integração com GET /me.
-    if (!active && !step) {
-      const key = `${fallback.user.email}:${fallback.user.roleLabel}`;
-      active = users.get(key) ?? {
-        email: fallback.user.email,
-        name: fallback.user.name,
-        roleLabel: fallback.user.roleLabel,
-        password: "AcessoDemo123!",
-        enrolled: fallback.user.mfaEnrolled,
-        required: fallback.user.mfaRequired,
-        temporary: false,
-        recovery: new Set(["ABCDE-12345"]),
-        ...fixtures(),
-      };
-      users.set(key, active);
-      step = "authenticated";
-    }
+  profile() {
+    // Contexto da sessão simulada (GET /me): perfil de demonstração conforme a exigência de MFA.
     const user = authenticated();
+    const base = getMockSession(user.required ? "admin" : "recepcao");
     return SessionContextSchema.parse({
-      ...fallback,
+      ...base,
       user: {
-        ...fallback.user,
+        ...base.user,
         email: user.email,
         name: user.name,
         roleLabel: user.roleLabel,

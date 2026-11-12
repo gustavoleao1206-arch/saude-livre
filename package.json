@@ -15,6 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @sl/web test:e2e",
+    "test:e2e:fullstack": "bash scripts/e2e-fullstack.sh",
     "check": "bash scripts/check.sh",
     "push": "bash scripts/push.sh",
     "format": "prettier --write .",

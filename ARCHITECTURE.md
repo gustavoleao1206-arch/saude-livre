@@ -13,7 +13,8 @@ Navegador ──► apps/web (Next.js 16, :3100) ──/api/*──► apps/api 
                  └──────────── @sl/contracts ─────────────┘  Prisma 7 (adapter pg), papel sl_app + RLS
 ```
 
-- O navegador fala **apenas** com a origem do frontend; o Next repassa `/api/*` para a API (cookies first-party, sem CORS).
+- O navegador fala **apenas** com a origem do frontend; o route handler `src/app/api/[...path]/route.ts` repassa `/api/*` para a API (cookies first-party, sem CORS), levando só os cookies da API e o **IP confiável do cliente** (`WEB_TRUSTED_PROXY_HOPS`, ver ADR-0005). Em produção: proxy de borda → web → API, com a API alcançável só pelo web.
+- A área logada é validada **em cada página** (`await requireSession()`, GET `/api/v1/me`): o layout do grupo `(app)` não protege as páginas, porque não roda de novo numa navegação no cliente.
 - `@sl/contracts` é a fonte única de esquemas (Zod) e tipos. A API valida entradas com eles e gera o OpenAPI (`packages/contracts/openapi/openapi.json`), do qual saem os tipos do cliente do frontend (`@sl/contracts/openapi`).
 
 ## 2. Stack (versões fixadas)

@@ -20,6 +20,7 @@
   "forbidden": [
     "apps/web/src/app/api/**",
     "apps/web/src/lib/api/**",
+    "apps/web/src/lib/session/server.ts",
     "apps/web/src/lib/security/**",
     "apps/web/src/proxy.ts",
     "**/package.json",

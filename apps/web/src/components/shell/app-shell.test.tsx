@@ -3,27 +3,35 @@ import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
 import { installBrowserMocks } from "../../../tests/browser-mocks";
+import { getMockSession, type MockProfile } from "@/mocks/session";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { changeActiveUnit } from "@/lib/session/data";
+import { logout } from "@/features/auth/data";
 import { AppShell } from "./app-shell";
-const mock = vi.hoisted(() => ({ params: "", push: vi.fn() }));
+const mock = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
-  useSearchParams: () => new URLSearchParams(mock.params),
-  useRouter: () => ({ push: mock.push }),
+  useRouter: () => mock,
 }));
+// Chamadas reais da API substituídas: o shell recebe a sessão do servidor por propriedade.
+vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
+vi.mock("@/features/auth/data", () => ({ logout: vi.fn() }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
-  mock.params = "";
+  vi.clearAllMocks();
   document.cookie = "sidebar_state=; max-age=0; path=/";
   localStorage.clear();
 });
-function Shell({ defaultOpen = true }: { defaultOpen?: boolean }) {
+function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolean; profile?: MockProfile }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="light">
       <TooltipProvider>
-        <AppShell defaultOpen={defaultOpen}>
+        <AppShell defaultOpen={defaultOpen} session={getMockSession(profile)}>
           <h1>Conteúdo demo</h1>
         </AppShell>
+        <Toaster />
       </TooltipProvider>
     </ThemeProvider>
   );
@@ -47,20 +55,43 @@ describe("App Shell", () => {
     ["recepcao", true, false],
     ["aplicador", false, true],
   ] as const)("menu renderizado respeita %s", (profile, patients, stock) => {
-    mock.params = `profile=${profile}`;
-    render(<Shell />);
+    render(<Shell profile={profile} />);
     const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
     expect(!!menu.queryByRole("link", { name: "Pacientes" })).toBe(patients);
     expect(!!menu.queryByRole("link", { name: "Estoque de vacinas" })).toBe(stock);
     if (profile === "admin") expect(menu.getByRole("button", { name: "CRM" })).toHaveAttribute("aria-disabled", "true");
   });
-  it("busca e troca a unidade ativa", async () => {
+  it("busca e troca a unidade ativa pela API e revalida a página", async () => {
+    const session = getMockSession("admin");
+    const target = session.units.find((unit) => unit.name === "Boa Viagem")!;
+    vi.mocked(changeActiveUnit).mockResolvedValue({ ...session, activeUnitId: target.id });
     const user = userEvent.setup();
     render(<Shell />);
     await user.click(screen.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" }));
     await user.type(screen.getByRole("combobox", { name: "Buscar unidade" }), "Recife");
     await user.click(screen.getByRole("option", { name: /Boa Viagem/ }));
-    expect(screen.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
+    expect(await screen.findByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
+    expect(changeActiveUnit).toHaveBeenCalledWith(target.id);
+    expect(mock.refresh).toHaveBeenCalled();
+  });
+  it("mantém a unidade e avisa quando a API recusa a troca", async () => {
+    vi.mocked(changeActiveUnit).mockRejectedValue(new ProblemError(problemFromCode("access.unit_not_allowed")));
+    const user = userEvent.setup();
+    render(<Shell />);
+    await user.click(screen.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" }));
+    await user.click(screen.getByRole("option", { name: /Arapiraca/ }));
+    expect(await screen.findByText(problemFromCode("access.unit_not_allowed").title)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" })).toBeVisible();
+    expect(mock.refresh).not.toHaveBeenCalled();
+  });
+  it("sair encerra a sessão na API e vai para o login", async () => {
+    vi.mocked(logout).mockResolvedValue();
+    const user = userEvent.setup();
+    render(<Shell />);
+    await user.click(screen.getByRole("button", { name: "Menu do usuário" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sair" }));
+    await waitFor(() => expect(mock.replace).toHaveBeenCalledWith("/login"));
+    expect(logout).toHaveBeenCalledTimes(1);
   });
   it.each(["Control", "Meta"])("abre a pesquisa com %s+K e mascara os CPFs", async (modifier) => {
     const user = userEvent.setup();

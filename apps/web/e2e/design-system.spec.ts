@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { useProfile } from "./support/env";
 const viewports = [
   { width: 360, height: 800 },
   { width: 375, height: 812 },
@@ -73,7 +74,7 @@ test("sidebar restaura cookie após recarregar", async ({ page }) => {
   await page.reload();
   await expect(page.locator('[data-slot="sidebar"]').first()).toHaveAttribute("data-state", "collapsed");
 });
-test("estados do dashboard e perfis de demonstração", async ({ page }) => {
+test("estados de demonstração do dashboard", async ({ page }) => {
   test.skip(!!process.env.CI, "Controles de demonstração são desativados em produção.");
   for (const state of ["loading", "empty", "error"]) {
     await page.goto(`/dashboard?state=${state}`);
@@ -84,11 +85,16 @@ test("estados do dashboard e perfis de demonstração", async ({ page }) => {
       await expect(page.getByRole("heading", { name: "Vendas do dia" })).toBeVisible();
     }
   }
-  await page.goto("/dashboard?profile=recepcao");
+});
+test("menu segue as permissões da sessão (recepção e aplicador)", async ({ page, context }) => {
+  // O perfil vem da sessão (GET /me na API fictícia), não mais da URL.
+  await useProfile(context, "recepcao");
+  await page.goto("/dashboard");
   const nav = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(nav.getByRole("link", { name: "Pacientes" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Estoque de vacinas" })).toHaveCount(0);
-  await page.goto("/dashboard?profile=aplicador");
+  await useProfile(context, "aplicador");
+  await page.goto("/dashboard");
   await expect(nav.getByRole("link", { name: "Estoque de vacinas" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Pacientes" })).toHaveCount(0);
 });

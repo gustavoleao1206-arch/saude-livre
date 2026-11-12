@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { useSession } from "@/lib/session/session-provider";
 import { quickActions, visibleNavigation } from "@/config/navigation";
@@ -20,7 +20,6 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const { permissions } = useSession();
   const router = useRouter();
-  const params = useSearchParams();
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -34,8 +33,7 @@ export function GlobalSearch() {
   }, []);
   function navigate(href: string) {
     setOpen(false);
-    const profile = process.env.NODE_ENV !== "production" ? params.get("profile") : null;
-    router.push(profile ? `${href}?profile=${encodeURIComponent(profile)}` : href);
+    router.push(href);
   }
   return (
     <>

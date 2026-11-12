@@ -8,7 +8,6 @@ import type { NextConfig } from "next";
 // Rever ao migrar para o Next 17, quando essas opções deixarão de ser opcionais.
 
 const isProd = process.env.NODE_ENV === "production";
-const apiInternalUrl = process.env.API_INTERNAL_URL ?? "http://127.0.0.1:3333";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -36,11 +35,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
-  // O navegador fala só com a origem do frontend; o Next repassa /api/* para a API.
-  // Assim os cookies de sessão continuam first-party e não há CORS.
-  async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiInternalUrl}/api/:path*` }];
-  },
+  // O navegador fala só com a origem do frontend: /api/* é repassado à API pelo route handler
+  // src/app/api/[...path]/route.ts (API_INTERNAL_URL lida em execução, não no build). Assim os
+  // cookies de sessão continuam first-party, não há CORS e o IP do cliente chega à API sem poder
+  // ser forjado (src/lib/api/forwarding.ts). Sem `rewrites` de /api: o rewrite do Next repassava o
+  // X-Forwarded-For do navegador sem alterar (revisão da C-04a).
 };
 
 export default nextConfig;

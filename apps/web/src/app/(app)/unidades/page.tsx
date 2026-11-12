@@ -1,4 +1,13 @@
 import { OrganizationPage } from "@/features/admin/organization";
-export default function Page() {
-  return <OrganizationPage />;
+import { requireSession } from "@/lib/session/server";
+import { SessionSync } from "@/lib/session/session-provider";
+export default async function Page() {
+  // Valida a sessão nesta página (o layout não roda de novo numa navegação no cliente).
+  const session = await requireSession();
+  return (
+    <>
+      <SessionSync session={session} />
+      <OrganizationPage />
+    </>
+  );
 }

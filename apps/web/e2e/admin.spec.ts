@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { useProfile } from "./support/env";
 const routes = [
   ["/unidades", "Unidades e CNPJs"],
   ["/usuarios", "Usuários"],
@@ -127,15 +128,17 @@ test("filtra e pagina a auditoria, consulta detalhe e recusa período excessivo"
   await page.getByRole("button", { name: "Aplicar filtros" }).click();
   await expect(page.getByText("O período deve ter no máximo 366 dias")).toBeVisible();
 });
-test("perfis gerente e auditor respeitam menus e acesso direto", async ({ page }) => {
-  test.skip(!!process.env.CI, "Perfis de URL são desativados em produção.");
-  await page.goto("/usuarios?profile=gerente");
+test("perfis gerente e auditor respeitam menus e acesso direto", async ({ page, context }) => {
+  // O perfil vem da sessão (GET /me na API fictícia), não mais da URL.
+  await useProfile(context, "gerente");
+  await page.goto("/usuarios");
   const nav = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(nav.getByRole("link", { name: "Usuários", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Papéis e permissões" })).toHaveCount(0);
-  await page.goto("/papeis?profile=gerente");
+  await page.goto("/papeis");
   await expect(page.getByText("Você não tem acesso a esta área")).toBeVisible();
-  await page.goto("/auditoria?profile=auditor");
+  await useProfile(context, "auditor");
+  await page.goto("/auditoria");
   await expect(nav.getByRole("link", { name: "Auditoria", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Usuários", exact: true })).toHaveCount(0);
 });
