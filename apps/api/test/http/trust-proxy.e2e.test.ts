@@ -123,6 +123,18 @@ describe('limite por IP: baldes do throttler conforme o TRUST_PROXY (sl_test)', 
     }
   });
 
+  it('IPv6: o balde é o prefixo /64 (trocar os 64 bits finais não abre balde novo)', async () => {
+    t = await createTestApp({ env: { TRUST_PROXY: trust('loopback') } });
+    const LAN = '2001:db8:aa:bb';
+    for (let i = 0; i < LIMIT; i += 1) {
+      expectProblem(await attempt(new TestBrowser(t, `${LAN}::${(i + 1).toString(16)}`)), 401, 'auth.unauthenticated');
+    }
+    expectProblem(await attempt(new TestBrowser(t, `${LAN}:dead:beef:0:1`)), 429, 'auth.rate_limited');
+    expectProblem(await attempt(new TestBrowser(t, `2001:0db8:00aa:00bb::ffff`)), 429, 'auth.rate_limited');
+    // Outro /64, outro balde.
+    expectProblem(await attempt(new TestBrowser(t, '2001:db8:aa:bc::1')), 401, 'auth.unauthenticated');
+  });
+
   it('sub-rede que não inclui quem conectou: X-Forwarded-For também não separa baldes', async () => {
     t = await createTestApp({ env: { TRUST_PROXY: trust('10.0.0.0/8') } });
     await exhaust(new TestBrowser(t, CLIENT_A));

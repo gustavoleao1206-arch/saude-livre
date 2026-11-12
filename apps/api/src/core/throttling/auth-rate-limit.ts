@@ -3,6 +3,7 @@ import { type ExecutionContext, SetMetadata } from '@nestjs/common';
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
 import { authCookieNames } from '../auth/cookies.js';
 import type { Env } from '../config/env.js';
+import { ipRateKey } from '../http/client-info.js';
 
 export const AUTH_RATE_LIMIT = 'sl:auth-rate-limit';
 
@@ -58,9 +59,12 @@ function sessionToken(req: Record<string, unknown>, cookieName: string): string 
   return typeof value === 'string' && value !== '' ? value : null;
 }
 
-export function throttlerOptions(env: Pick<Env, 'NODE_ENV'>): ThrottlerModuleOptions {
+export function throttlerOptions(env: Pick<Env, 'NODE_ENV' | 'APP_ORIGIN'>): ThrottlerModuleOptions {
   const cookieName = authCookieNames(env).session;
   return {
+    // Balde por "origem" (`ipRateKey`): IPv4 inteiro, IPv6 pelo prefixo /64 — a mesma chave dos
+    // bloqueios de login por origem. Explícito aqui para não depender do padrão da biblioteca.
+    getTracker: (req: Record<string, unknown>) => ipRateKey(req.ip as string | undefined),
     throttlers: [
       { name: 'default', ...RATE_LIMITS.global },
       { name: 'auth', ...RATE_LIMITS.authPerIp, skipIf: (context) => optionsOf(context) === undefined },
