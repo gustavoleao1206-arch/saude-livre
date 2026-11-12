@@ -59,3 +59,23 @@ Data: 12/11/2026 · Branch: `feature/codex-T-0005-pacientes` · Entrega: `.ai/ha
 
 - **Teste E2E de URL:** com o mock no navegador, nenhuma requisição leva dados, então a checagem passa sem provar nada. Será refeito contra a API real, inspecionando as requisições.
 - **Cabeçalho anti-CSRF:** o cliente do web já o envia em toda requisição (C-06), porque as leituras de paciente o exigem.
+
+## Rodada 2 — aprovada (12/11/2026)
+
+| Verificação | Resultado |
+|---|---|
+| Scope guard | ✅ 22 arquivos, todos no escopo |
+| Lint, tipos e Prettier | ✅ |
+| `pnpm --filter @sl/web test` | ✅ 41 arquivos, 526 testes |
+| `WEB_PORT=3205 pnpm --filter @sl/web test:e2e` | ✅ 118 passaram, inclusive axe nas telas de pacientes em 375, 768 e 1440 px, claro e escuro |
+
+Os oito itens foram corrigidos e conferidos no diff:
+- **Contraste:** `text-link` nos links; nenhum `text-primary` sobrou nas telas de pacientes.
+- **Enter:** preso no contêiner `role="search"`, com teste de que não dispara a inativação.
+- **Busca global:** automática só para nome; identificador só com Enter.
+- **Rota:** `UuidSchema` + `notFound()`.
+- **Mock:** compara o último responsável legal antes e depois, exige a data de nascimento do responsável legal e usa `isNetworkProfile`.
+- **Formulário e minimização:** como pedido no item 7 da revisão.
+- **Acessibilidade e mensagens:** como pedido no item 8 da revisão.
+
+Integrada em `develop` (merge c80752e). Ficam para a C-07 o E2E de URL contra a API real e a troca da fachada.

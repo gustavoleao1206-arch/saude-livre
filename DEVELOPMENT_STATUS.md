@@ -10,7 +10,7 @@ _Atualizado em 12/11/2026 pelo Claude._
 | Fases A–C (análise, arquitetura, contratos 0.3.0) | ✅ Aprovadas pelo proprietário (12/11/2026), com dois ajustes: CPF obrigatório também para menores (exceção "ainda sem CPF") e unidades com CNPJs diferentes do mesmo grupo | `.ai/architecture/M02-pacientes-clientes.md` (seção 5), ADR-0009 (aceito) |
 | C-05 (contratos 0.3.0 em código, migração, cifragem, índice cego, permissões novas, idempotência sem dado pessoal, limites de uso, "MFA para todos") | ✅ Concluída em 12/11/2026 | `packages/contracts` 0.3.0 (`patients.ts`, `consents.ts`, `.ai/contracts/CHANGELOG.md`); migração `20261112150000_m02_pacientes_clientes`; `apps/api/src/core/crypto`, `core/usage`, `core/maintenance`; testes `test/tenancy/m02-schema.test.ts`, `test/access/permission-rollout.test.ts`, `test/usage` |
 | C-06 (APIs, regras, isolamento, concorrência, vazamento) | ✅ Concluída em 12/11/2026 | 17 rotas em `apps/api/src/modules/patients` (contratos 0.3.1); suíte de isolamento estendida (`test/isolation`, inclusive CSRF no GET); `test/patients` (cadastro, duplicidade, busca e limites, abertura, "mostrar completo", alteração, responsáveis, inativação e unificação, consentimentos, termos, concorrência, vazamento, pessoas de demonstração); regras puras em `patient-rules.test.ts`; desempenho com 100 mil pessoas em `test/perf` (p95 ≤ 50 ms) |
-| T-0005 (telas de pacientes, Codex) | 🔁 Rodada 2 (correções) | `.ai/reports/T-0005-review.md`: scope guard e 507 testes verdes; E2E com 3 falhas de contraste no tema escuro; Enter na busca aninhada; busca global; fidelidade do mock |
+| T-0005 (telas de pacientes, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0005-review.md`; `apps/web/src/features/patients`, `src/mocks/patients`, rotas `/pacientes/**`, busca global; 526 testes do web e 118 E2E (axe claro e escuro) |
 | T-0006 (consentimentos e configurações, Codex) | ⏳ Depois da T-0005 | — |
 | C-07 (integração e E2E), revisão independente, homologação | ⏳ | — |
 
@@ -57,4 +57,4 @@ _Atualizado em 12/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-Revisão da T-0005 (telas de pacientes) e rodada de correções do Codex; depois a T-0006 (consentimentos e configurações) e a C-07 (fachada `features/patients/data.ts` na API real e E2E de ponta a ponta). Seção 6 de `.ai/architecture/M02-pacientes-clientes.md`.
+T-0006 do Codex (consentimentos no cadastro e Configurações: termos, limites de uso e "MFA para todos"); depois a C-07 (fachada `features/patients/data.ts` na API real, rotas de paciente na API fictícia dos E2E e E2E de ponta a ponta). Seção 6 de `.ai/architecture/M02-pacientes-clientes.md`.
