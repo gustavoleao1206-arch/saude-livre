@@ -6,7 +6,7 @@
 #
 # Por quê: desde a criação do repositório (06/11/2026) os eventos de push não estão
 # disparando o workflow. O script procura a execução do commit enviado e, se ela não
-# aparecer em ~30 s, dispara a CI manualmente (workflow_dispatch). Quando o gatilho
+# aparecer em ~60 s, dispara a CI manualmente (workflow_dispatch). Quando o gatilho
 # automático voltar a funcionar, nada é duplicado.
 #
 # Regras (CLAUDE.md §4): sem push forçado; `main` só recebe o conteúdo de `develop`
@@ -48,7 +48,7 @@ find_run() {
 }
 wait_run() {
   local id=""
-  for _ in 1 2 3 4 5 6; do
+  for _ in $(seq 1 12); do
     id="$(find_run)"; [ -n "$id" ] && break; sleep 5
   done
   echo "$id"
@@ -66,7 +66,17 @@ URL="https://github.com/$REPO/actions/runs/$RUN"
 echo "CI ($BRANCH @ ${SHA:0:7}): $URL"
 
 if [ "$WATCH" = "--watch" ]; then
-  if gh run watch "$RUN" --exit-status --interval 30 >/dev/null; then
+  # Se o evento de push chegar atrasado, a execução dele cancela a disparada à mão (mesmo grupo de
+  # concorrência). Nesse caso, passa a acompanhar a execução mais nova do mesmo commit.
+  for _ in 1 2 3; do
+    gh run watch "$RUN" --interval 30 >/dev/null 2>&1 || true
+    [ "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = "cancelled" ] || break
+    NEWER="$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=5" --jq "[.workflow_runs[] | select(.name == \"CI\" and .id != $RUN)][0].id // empty")"
+    [ -n "$NEWER" ] || break
+    echo "Execução $RUN cancelada por outra do mesmo commit; acompanhando $NEWER."
+    RUN="$NEWER"; URL="https://github.com/$REPO/actions/runs/$RUN"
+  done
+  if [ "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = "success" ]; then
     echo "CI verde."
   else
     echo "CI FALHOU: $URL" >&2

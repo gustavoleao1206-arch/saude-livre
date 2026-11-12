@@ -33,7 +33,7 @@ _Atualizado em 11/11/2026 pelo Claude._
 
 ## Bloqueios e pendências
 
-- Os eventos de push do GitHub não estão disparando a CI neste repositório (nenhum evento registrado; GitHub operacional em 06/11/2026). Contornado por `pnpm push`, que dispara a CI manualmente quando o push não gera execução.
+- Os eventos de push do GitHub às vezes chegam atrasados ou não chegam. O `pnpm push` espera até 60 s, dispara a CI manualmente se preciso e, se a execução manual for cancelada pela do push (mesmo grupo de concorrência), passa a acompanhar a mais nova do mesmo commit.
 - Decisões de negócio listadas em `ROADMAP.md`.
 
 ## Próxima etapa
