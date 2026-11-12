@@ -1,5 +1,14 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.3.3 — 2026-11-12 (M02, revisão independente final)
+
+### Alterado
+- **`classifyPatientQuery`** (busca por nome):
+  - palavras de 1 letra são ignoradas;
+  - o termo precisa de ao menos uma palavra com 3 ou mais letras.
+  - Antes, `"a a a"` contava 3 letras e virava três `LIKE '%a%'`, achando quase todo mundo. Junto com o filtro de data, isso servia para varrer a base dia a dia (achado S4).
+- **Papéis (`CreateRoleRequest`, `UpdateRoleRequest`):** `patients.write` e `patients.identifiers.reveal` só junto com `patients.read` (erro em `permissions`). Um papel personalizado com "mostrar documentos" e sem "consultar" não lê cadastros, mas mostrava CPFs pelos ids vistos na auditoria (achado S9).
+
 ## 0.3.2 — 2026-11-12 (M02, regra de revogação parcial)
 
 ### Alterado (comportamento da API, sem mudança de esquema)

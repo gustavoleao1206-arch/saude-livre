@@ -531,7 +531,8 @@ export type PatientQueryClass =
 export const PATIENT_QUERY_HINT = 'Digite ao menos 3 letras do nome, ou o CPF, o CNS ou o telefone completos';
 
 /**
- * Classifica o termo da busca (3.3): nome com ao menos 3 letras (cada palavra precisa aparecer),
+ * Classifica o termo da busca (3.3): nome com ao menos uma palavra de 3+ letras (palavras de 1 letra
+ * são ignoradas; cada palavra que fica precisa aparecer),
  * CPF/CNS completos (com dígito verificador válido) ou telefone com DDD. Qualquer outro formato é
  * `invalid` (a API responde `validation_failed` em `query`).
  */
@@ -539,9 +540,12 @@ export function classifyPatientQuery(raw: string): PatientQueryClass {
   const query = raw.trim();
   if (/\p{L}/u.test(query)) {
     if (/\d/.test(query)) return { kind: 'invalid' };
-    const normalized = normalizePersonName(query);
-    const letters = normalized.replace(/\s/g, '').length;
-    return letters >= 3 ? { kind: 'name', terms: normalized.split(' ') } : { kind: 'invalid' };
+    // (0.3.3) Palavras de 1 letra não entram, e ao menos uma palavra tem 3+ letras: "a a a" não
+    // vira uma busca que acha quase todo mundo.
+    const terms = normalizePersonName(query)
+      .split(' ')
+      .filter((word) => word.length >= 2);
+    return terms.some((word) => word.length >= 3) ? { kind: 'name', terms } : { kind: 'invalid' };
   }
   if (!/^\+?[\d\s().-]+$/.test(query)) return { kind: 'invalid' };
   const digits = onlyDigits(query);

@@ -131,6 +131,11 @@ describe('Busca de pacientes', () => {
   it('classifica o termo: nome, CPF (e telefone), CNS, telefone ou inválido', () => {
     expect(classifyPatientQuery('Ana  Sou')).toEqual({ kind: 'name', terms: ['ana', 'sou'] });
     expect(classifyPatientQuery('an')).toEqual({ kind: 'invalid' });
+    // 0.3.3: palavras de 1 letra não contam e ao menos uma palavra precisa de 3+ letras.
+    expect(classifyPatientQuery('a a a')).toEqual({ kind: 'invalid' });
+    expect(classifyPatientQuery('ab cd')).toEqual({ kind: 'invalid' });
+    expect(classifyPatientQuery('Maria D Silva')).toEqual({ kind: 'name', terms: ['maria', 'silva'] });
+    expect(classifyPatientQuery('Ana de Sá')).toEqual({ kind: 'name', terms: ['ana', 'de', 'sa'] });
     expect(classifyPatientQuery('ana 12')).toEqual({ kind: 'invalid' });
     expect(classifyPatientQuery('529.982.247-25')).toMatchObject({ kind: 'cpf_or_phone', cpf: CPF_A });
     expect(classifyPatientQuery('987 6543 2109 8766')).toEqual({ kind: 'cns', cns: '987654321098766' });
@@ -398,5 +403,24 @@ describe('Catálogos do M02', () => {
     expect(DEFAULT_SECURITY_SETTINGS.mfaRequiredForAll).toBe(false);
     const bad = { ...DEFAULT_SECURITY_SETTINGS, identifierRevealsPerHour: 200, identifierRevealsPerDay: 100 };
     expect(pathsOf(SecuritySettingsSchema.safeParse(bad))).toEqual(['identifierRevealsPerHour']);
+  });
+});
+
+describe('Papéis e permissões de pacientes (0.3.3)', () => {
+  it('cadastrar pacientes ou mostrar documentos completos exige também consultar pacientes', async () => {
+    const { CreateRoleRequestSchema, UpdateRoleRequestSchema } = await import('./access.js');
+    const base = { name: 'Papel de teste', scope: 'unit' as const };
+    const paths = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
+      r.success ? [] : r.error!.issues.map((i) => i.path.join('.'));
+    expect(paths(CreateRoleRequestSchema.safeParse({ ...base, permissions: ['patients.write'] }))).toEqual([
+      'permissions',
+    ]);
+    expect(paths(CreateRoleRequestSchema.safeParse({ ...base, permissions: ['patients.identifiers.reveal'] }))).toEqual(
+      ['permissions'],
+    );
+    expect(
+      CreateRoleRequestSchema.safeParse({ ...base, permissions: ['patients.read', 'patients.write'] }).success,
+    ).toBe(true);
+    expect(paths(UpdateRoleRequestSchema.safeParse({ permissions: ['patients.write'] }))).toEqual(['permissions']);
   });
 });
