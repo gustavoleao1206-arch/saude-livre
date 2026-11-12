@@ -1,7 +1,7 @@
 // E2E de ponta a ponta da ADMINISTRAÇÃO contra a API REAL (só com E2E_FULLSTACK=1; ver README,
 // "Testes E2E"). Projeto `fullstack-admin`: roda depois do fluxo-real.spec.ts e continua com a conta
 // do administrador do `bootstrap --demo` que ele preparou (support/fullstack-state.ts). Dados
-// fictícios, com nomes sorteados a cada execução. A API roda com TRUST_PROXY=true e cada navegador
+// fictícios, com nomes sorteados a cada execução. A API roda com TRUST_PROXY=loopback e cada navegador
 // manda o X-Forwarded-For que a borda gravaria (como no fluxo-real).
 //
 // Fluxo (testes em série, sobre os mesmos navegadores):
@@ -10,6 +10,9 @@
 // 3. cadastra um usuário de unidade (Recepção) e vê a senha provisória uma única vez;
 // 4. esse usuário entra com a senha provisória, troca a senha e só vê o que o papel permite: sem o
 //    menu de Administração, /usuarios mostra "sem acesso" sem chamar a API, e a API recusa a rota;
+// 4b. com a sessão dele aberta, o administrador acrescenta um papel sensível (Gerente de unidade): a
+//    próxima navegação leva ao cadastro do MFA com o mesmo cookie (a API não troca o token na recusa
+//    do GET /me), e o cadastro devolve a área logada com o papel novo, sem novo login (token novo);
 // 5. o administrador gera nova senha provisória (encerra a sessão do usuário e a senha antiga deixa
 //    de valer) e desativa o usuário (a senha nova responde "conta desativada");
 // 6. cria um papel de unidade, com as permissões só de rede bloqueadas;
@@ -302,6 +305,62 @@ test("o usuário de unidade entra com a senha provisória, troca a senha e só v
     expect(direct.status()).toBe(403);
     expect((await direct.json()).code).toBe("access.forbidden");
   });
+});
+
+test("papel sensível concedido com a sessão aberta: a próxima navegação leva ao cadastro do MFA, sem novo login", async () => {
+  test.setTimeout(120_000);
+  const sessionToken = async () =>
+    (await staffContext.cookies()).find((cookie) => cookie.name.endsWith("sl_session"))?.value ?? "";
+  const before = await sessionToken();
+  expect(before).not.toBe("");
+  // Nenhum login novo no caminho: o navegador continua com o cookie que já tinha.
+  const logins: string[] = [];
+  const watchLogin = (request: { url: () => string }) => {
+    if (new URL(request.url()).pathname === "/api/v1/auth/login") logins.push(request.url());
+  };
+  staffPage.on("request", watchLogin);
+
+  await test.step("o administrador acrescenta Gerente de unidade (exige MFA) ao usuário logado", async () => {
+    await admin.goto(staff.detailPath);
+    await expect(admin.getByRole("heading", { name: data.userName, exact: true })).toBeVisible();
+    await admin.getByRole("button", { name: "Adicionar vínculo" }).click();
+    await admin.getByLabel("Papel do vínculo 2").selectOption({ label: "Gerente de unidade" });
+    await admin.getByLabel("Unidade do vínculo 2").selectOption({ label: data.unitName });
+    const saved = apiResponse(admin, "PUT", /^\/api\/v1\/users\/[0-9a-f-]{36}\/memberships$/);
+    await admin.getByRole("button", { name: "Salvar vínculos" }).click();
+    expect((await saved).status()).toBe(200);
+    await expect(admin.getByText("MFA obrigatório", { exact: true }).first()).toBeVisible();
+  });
+
+  await test.step("a próxima navegação do usuário leva ao cadastro do MFA, com o mesmo cookie", async () => {
+    // GET /me no servidor do web: 403 do passo pendente; a API não troca o token na recusa (o
+    // Server Component não repassaria o Set-Cookie) e a página leva à tela do passo.
+    await staffPage.goto("/dashboard");
+    await expect(staffPage).toHaveURL(/\/login\/mfa\/cadastro$/);
+    expect(await sessionToken()).toBe(before);
+  });
+
+  await test.step("cadastra o autenticador e volta à área logada com o papel novo", async () => {
+    await expect(staffPage.getByRole("img", { name: /QR para cadastrar/ })).toBeVisible();
+    const secret = (await staffPage.locator("code").first().textContent())?.trim() ?? "";
+    expect(secret).toMatch(/^[A-Z2-7]{32}$/);
+    await staffPage.getByRole("button", { name: "Já adicionei ao aplicativo" }).click();
+    await staffPage.getByLabel("Código do autenticador").fill(totpAtStep(secret, totpStep()));
+    const confirmed = staffPage.waitForResponse((r) => r.url().endsWith("/api/v1/auth/mfa/enroll/confirm"));
+    await staffPage.getByRole("button", { name: "Ativar autenticador" }).click();
+    expect((await (await confirmed).json()).status).toBe("authenticated");
+    await expect(staffPage.getByRole("list", { name: "Códigos de recuperação" }).getByRole("listitem")).toHaveCount(10);
+    await staffPage.getByRole("checkbox", { name: "Guardei os códigos em local seguro" }).check();
+    await staffPage.getByRole("button", { name: "Continuar" }).click();
+    await expect(staffPage).toHaveURL(/\/dashboard$/);
+    const nav = staffPage.getByRole("navigation", { name: "Navegação principal" });
+    await expect(nav.getByRole("link", { name: "Usuários", exact: true })).toBeVisible();
+    // O privilégio subiu: aí sim, token novo.
+    expect(await sessionToken()).not.toBe(before);
+  });
+
+  staffPage.off("request", watchLogin);
+  expect(logins).toEqual([]);
 });
 
 test("o administrador gera nova senha provisória e desativa o usuário", async () => {

@@ -51,8 +51,9 @@ export function preAuthWindow(now: Date): { idleExpiresAt: Date; expiresAt: Date
 
 /**
  * Sessões opacas: token aleatório de 256 bits no cookie, só o HMAC no banco. O token é
- * RENOVADO (novo token, mesma linha) a cada passo do login e em mudança de privilégio — um
- * token conhecido antes da mudança deixa de valer (fixação de sessão).
+ * RENOVADO (novo token, mesma linha) a cada passo do login e sempre que o privilégio SOBE (MFA
+ * cumprido, troca de senha, login) — um token conhecido antes da mudança deixa de valer (fixação
+ * de sessão). O rebaixamento a um passo pendente (`demote`) mantém o token.
  *
  * `mfa_verified_at` = MFA cumprido NESTA sessão (código, cadastro ou dispositivo confiável):
  * o SessionGuard recusa sessão completa sem ele quando algum papel do usuário exige MFA.
@@ -130,6 +131,36 @@ export class SessionService {
       },
     });
     return { id: sessionId, token: issued.token, ...window };
+  }
+
+  /**
+   * REBAIXA uma sessão completa a um passo pendente do login (ex.: papel sensível concedido depois
+   * do login, sem MFA cumprido nesta sessão), SEM trocar o token: grava só o passo e encurta os
+   * prazos para os da pré-autenticação (nunca além dos atuais).
+   *
+   * Por que sem token novo: o rebaixamento acontece dentro de uma recusa (403 do passo pendente),
+   * muitas vezes num `GET /me` feito pelo servidor do web, que não consegue repassar um
+   * `Set-Cookie` ao navegador — o usuário ficaria com o token antigo, que deixaria de valer, e
+   * cairia no login. Manter o token não abre brecha: o privilégio só DESCE (quem conhecia o token
+   * passa a poder menos), e o token é trocado quando o privilégio volta a subir, ao cumprir o passo
+   * (`advance`).
+   */
+  async demote(
+    tx: TenantTransactionClient,
+    sessionId: string,
+    current: { readonly expiresAt: Date; readonly idleExpiresAt: Date },
+    step: PendingAuthStep,
+  ): Promise<{ idleExpiresAt: Date; expiresAt: Date; lastSeenAt: Date }> {
+    const now = this.clock.now();
+    const window = preAuthWindow(now);
+    const earliest = (a: Date, b: Date) => (a < b ? a : b);
+    const expiresAt = earliest(window.expiresAt, current.expiresAt);
+    const idleExpiresAt = earliest(window.idleExpiresAt, earliest(current.idleExpiresAt, expiresAt));
+    await tx.session.update({
+      where: { id: sessionId },
+      data: { authStep: step, lastSeenAt: now, idleExpiresAt, expiresAt },
+    });
+    return { idleExpiresAt, expiresAt, lastSeenAt: now };
   }
 
   /**

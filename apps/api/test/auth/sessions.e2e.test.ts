@@ -9,6 +9,7 @@ import {
   expectStatus,
   HOUR,
   MINUTE,
+  setCookies,
   signIn,
   TestBrowser,
   type TestApp,
@@ -403,40 +404,74 @@ describe('sessões e Meu perfil (sl_test)', () => {
       inTenant(owner, net.tenantId, (tx) =>
         tx.session.findMany({
           where: { userId: net.reception.id, revokedAt: null },
-          select: { id: true, authStep: true, mfaVerifiedAt: true, tokenHash: true },
+          select: {
+            id: true,
+            authStep: true,
+            mfaVerifiedAt: true,
+            tokenHash: true,
+            expiresAt: true,
+            idleExpiresAt: true,
+          },
         }),
       ).then((rows) => {
         expect(browser.cookies.has(SESSION)).toBe(true);
         return rows;
       });
 
-    it('papel sensível concedido durante a sessão sem MFA: a sessão volta ao cadastro do MFA (token novo)', async () => {
+    it('papel sensível concedido durante a sessão sem MFA: volta ao cadastro do MFA com o MESMO token; o token muda ao cumprir o passo', async () => {
       const browser = await loginReception();
       expectStatus(await browser.get('/me'), 200);
-      const before = browser.cookies.get(SESSION)!;
+      const token = browser.cookies.get(SESSION)!;
+      const [full] = await sessionRow(browser);
 
       await grantNetworkAdmin(net.reception.id);
-      expectProblem(await browser.get('/me'), 403, 'auth.mfa_enrollment_required');
-      expect(browser.cookies.get(SESSION)).not.toBe(before);
-      const stale = new TestBrowser(t);
-      stale.cookies.set(SESSION, before);
-      expectProblem(await stale.get('/me'), 401, 'auth.unauthenticated');
-      expect((await sessionRow(browser)).map((s) => s.authStep)).toEqual(['mfa_enrollment_required']);
-      expectProblem(await browser.get('/me/sessions'), 403, 'auth.mfa_enrollment_required');
+      const demoted = await browser.get('/me');
+      expectProblem(demoted, 403, 'auth.mfa_enrollment_required');
+      // Sem Set-Cookie de sessão na recusa: o GET /me costuma vir do servidor do web (Server
+      // Component), que não repassa cookies ao navegador — o token do navegador tem de continuar valendo.
+      expect(setCookies(demoted).filter((raw) => raw.startsWith(`${SESSION}=`))).toEqual([]);
+      expect(browser.cookies.get(SESSION)).toBe(token);
+      const [row] = await sessionRow(browser);
+      expect(row).toMatchObject({ id: full!.id, authStep: 'mfa_enrollment_required', tokenHash: full!.tokenHash });
+      // Prazos da pré-autenticação (15 min), contados do rebaixamento.
+      expect(row!.expiresAt.getTime()).toBe(t.clock.now().getTime() + 15 * MINUTE);
+      expect(row!.idleExpiresAt.getTime()).toBe(row!.expiresAt.getTime());
 
-      // O cadastro acontece no passo pendente e devolve a sessão completa, agora com MFA cumprido.
-      const enroll = await browser.post('/auth/mfa/enroll');
+      // Só com o cookie que o navegador já tinha (nada absorvido da resposta): continua no passo.
+      const viaWeb = new TestBrowser(t);
+      viaWeb.cookies.set(SESSION, token);
+      expectProblem(await viaWeb.get('/me'), 403, 'auth.mfa_enrollment_required');
+      expectProblem(await viaWeb.get('/me/sessions'), 403, 'auth.mfa_enrollment_required');
+
+      // O cadastro acontece no passo pendente, com o mesmo cookie, e devolve a sessão completa com
+      // token NOVO (o privilégio subiu): o token anterior deixa de valer.
+      const enroll = await viaWeb.post('/auth/mfa/enroll');
       expectStatus(enroll, 200);
       t.clock.advance(31_000);
-      const confirm = await browser.post('/auth/mfa/enroll/confirm', {
+      const confirm = await viaWeb.post('/auth/mfa/enroll/confirm', {
         code: totpCode((enroll.body as { secret: string }).secret, t.clock),
         rememberDevice: false,
       });
       expect((confirm.body as { status: string }).status).toBe('authenticated');
-      const context = SessionContextSchema.parse((await browser.get('/me')).body);
+      expect(viaWeb.cookies.get(SESSION)).not.toBe(token);
+      expectProblem(await browser.get('/me'), 401, 'auth.unauthenticated');
+      const context = SessionContextSchema.parse((await viaWeb.get('/me')).body);
       expect(context.user).toMatchObject({ mfaRequired: true, mfaEnrolled: true });
       expect(context.permissions).toContain('admin.users.manage');
-      expect((await sessionRow(browser))[0]!.mfaVerifiedAt).not.toBeNull();
+      const [after] = await sessionRow(viaWeb);
+      expect(after).toMatchObject({ id: full!.id, authStep: null });
+      expect(after!.mfaVerifiedAt).not.toBeNull();
+      expect(after!.tokenHash).not.toBe(full!.tokenHash);
+    });
+
+    it('sessão rebaixada e sem o passo cumprido expira no prazo da pré-autenticação', async () => {
+      const browser = await loginReception();
+      await grantNetworkAdmin(net.reception.id);
+      expectProblem(await browser.get('/me'), 403, 'auth.mfa_enrollment_required');
+      t.clock.advance(14 * MINUTE);
+      expectProblem(await browser.get('/me'), 403, 'auth.mfa_enrollment_required');
+      t.clock.advance(MINUTE + 1000);
+      expectProblem(await browser.get('/me'), 401, 'auth.session_expired');
     });
 
     it('MFA opcional ativado numa sessão: ela continua; outra sessão aberta sem MFA vai para mfa_required', async () => {
@@ -454,10 +489,13 @@ describe('sessões e Meu perfil (sl_test)', () => {
 
       await grantNetworkAdmin(net.reception.id);
       expectStatus(await a.get('/me'), 200);
+      const tokenB = b.cookies.get(SESSION);
       expectProblem(await b.get('/me'), 403, 'auth.mfa_required');
+      expect(b.cookies.get(SESSION)).toBe(tokenB);
       t.clock.advance(31_000);
       const verify = await b.post('/auth/mfa/verify', { code: totpCode(secret, t.clock), rememberDevice: false });
       expect(verify.body).toEqual({ status: 'authenticated' });
+      expect(b.cookies.get(SESSION)).not.toBe(tokenB);
       expect(SessionContextSchema.parse((await b.get('/me')).body).permissions).toContain('admin.users.manage');
     });
 

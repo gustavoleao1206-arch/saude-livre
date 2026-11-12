@@ -11,7 +11,7 @@ import { TenantDb } from '../tenancy/tenant-db.service.js';
 import { TokenHasher } from './auth-crypto.service.js';
 import { AuthCookies } from './cookies.js';
 import { ALLOWED_AUTH_STEPS, PUBLIC_ROUTE, type RequestAuth, setRequestAuth } from './request-auth.js';
-import { type IssuedSession, SessionService, TOUCH_INTERVAL_MS } from './session.service.js';
+import { SessionService, TOUCH_INTERVAL_MS } from './session.service.js';
 import { TrustedDeviceService } from './trusted-device.service.js';
 
 /** Código devolvido quando uma sessão pré-auth tenta uma rota que não é do seu passo. */
@@ -23,8 +23,7 @@ export const STEP_PROBLEM: Readonly<Record<PendingAuthStep, ProblemCode>> = {
 
 const MINUTE = 60_000;
 
-type LoadResult =
-  { kind: 'ok'; auth: RequestAuth; reissued?: IssuedSession } | { kind: 'invalid' } | { kind: 'disabled' };
+type LoadResult = { kind: 'ok'; auth: RequestAuth } | { kind: 'invalid' } | { kind: 'disabled' };
 
 /**
  * Primeiro guard das rotas protegidas (ordem: Throttler → Session → Csrf → Permission → UnitScope).
@@ -37,8 +36,10 @@ type LoadResult =
  *    (no máximo 1×/min) e o último uso do dispositivo confiável deste navegador.
  * 4. A exigência de MFA é reavaliada a cada requisição (os vínculos podem ter mudado): sessão
  *    completa SEM MFA cumprido de usuário que passou a ter papel com permissão sensível volta
- *    ao passo pendente (`mfa_enrollment_required` sem cadastro, `mfa_required` com cadastro),
- *    com token novo, e não recebe as permissões (M01 2.4.8).
+ *    ao passo pendente (`mfa_enrollment_required` sem cadastro, `mfa_required` com cadastro)
+ *    e não recebe as permissões (M01 2.4.8). O token NÃO muda no rebaixamento
+ *    (`SessionService.demote`): a recusa costuma sair num `GET /me` do servidor do web, que não
+ *    repassa `Set-Cookie` ao navegador; o token novo sai quando o passo é cumprido.
  * 5. Sessão pré-auth só entra nas rotas do seu passo (`@AllowAuthSteps`); nas demais, 403 com
  *    o código do passo pendente.
  */
@@ -83,9 +84,6 @@ export class SessionGuard implements CanActivate {
       this.cookies.clearSession(res);
       throw new ProblemException('auth.session_expired');
     }
-    // Sessão rebaixada ao passo do MFA: o navegador recebe o token novo mesmo com a recusa.
-    if (result.reissued) this.cookies.setSession(res, result.reissued.token, result.reissued.expiresAt);
-
     const allowed = this.reflector.getAllAndOverride<AuthStatus[] | undefined>(ALLOWED_AUTH_STEPS, targets) ?? [
       'authenticated',
     ];
@@ -159,25 +157,18 @@ export class SessionGuard implements CanActivate {
       const { grants, units } = await this.access.load(tx, user.id);
       if (session.mfaVerifiedAt === null && userRequiresMfa(grants)) {
         // Papel com permissão sensível sem MFA cumprido nesta sessão (ex.: vínculo concedido
-        // depois do login): volta ao passo do MFA, sem permissões, com token novo.
+        // depois do login): volta ao passo do MFA, sem permissões e com o MESMO token.
         const totp = await tx.mfaTotp.findUnique({
           where: { tenantId_userId: { tenantId, userId: user.id } },
           select: { confirmedAt: true },
         });
         const step: PendingAuthStep = totp?.confirmedAt ? 'mfa_required' : 'mfa_enrollment_required';
-        const reissued = await this.sessions.advance(tx, session.id, { step, tenant });
+        const demoted = await this.sessions.demote(tx, session.id, session, step);
         return {
           kind: 'ok',
-          reissued,
           auth: {
             ...base,
-            session: {
-              ...base.session,
-              authStep: step,
-              lastSeenAt: this.clock.now(),
-              idleExpiresAt: reissued.idleExpiresAt,
-              expiresAt: reissued.expiresAt,
-            },
+            session: { ...base.session, authStep: step, ...demoted },
             grants: [],
             units: [],
             activeUnitId: null,

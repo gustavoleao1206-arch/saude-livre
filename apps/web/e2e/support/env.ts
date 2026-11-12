@@ -31,7 +31,7 @@ export const API_URL = FULLSTACK
 /**
  * Proxies confiáveis na frente do web (WEB_TRUSTED_PROXY_HOPS). No modo fullstack o teste faz o
  * papel do proxy de borda: cada navegador manda o X-Forwarded-For que a borda gravaria (o IP do
- * cliente no fim), e a API real roda com TRUST_PROXY=true (confia no salto do web). Assim dá para
+ * cliente no fim), e a API real roda com TRUST_PROXY=loopback (confia só no salto do web). Assim dá para
  * ver o IP de cada navegador chegar à API (ipHint em "Sessões ativas"). Com mocks: acesso direto.
  */
 export const TRUSTED_PROXY_HOPS = FULLSTACK ? "1" : "0";

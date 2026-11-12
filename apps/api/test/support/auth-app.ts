@@ -66,13 +66,14 @@ export interface TestApp {
 
 /**
  * Aplicação completa (AppModule + configureApp) contra o banco sl_test, com relógio falso e
- * `trust proxy` em loopback — cada "navegador" dos testes usa um IP próprio em X-Forwarded-For,
- * para os limites por IP não vazarem entre testes.
+ * `TRUST_PROXY=loopback` (o supertest conecta por 127.0.0.1, no papel do web) — cada "navegador"
+ * dos testes usa um IP próprio em X-Forwarded-For, para os limites por IP não vazarem entre
+ * testes. `options.env.TRUST_PROXY` troca a configuração (aplicada pelo próprio `configureApp`).
  */
 export async function createTestApp(
   options: { env?: Partial<Env>; imports?: (Type | DynamicModule)[]; clock?: FakeClock } = {},
 ): Promise<TestApp> {
-  const env: Env = { ...getEnv(), ...options.env };
+  const env: Env = { ...getEnv(), TRUST_PROXY: ['loopback'], ...options.env };
   const clock = options.clock ?? new FakeClock();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule, ...(options.imports ?? [])] })
     .overrideProvider(ClockService)
@@ -82,7 +83,6 @@ export async function createTestApp(
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
   configureApp(app, env);
-  app.set('trust proxy', 'loopback');
   await app.init();
   return { app, clock, env, close: () => app.close() };
 }

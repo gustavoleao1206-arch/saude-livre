@@ -1,7 +1,7 @@
 // E2E de ponta a ponta contra a API REAL (só roda com E2E_FULLSTACK=1; ver README, "Testes E2E").
 // Pré-requisito: banco com o `admin:bootstrap --demo` recém-executado e a senha provisória do
 // administrador gravada em E2E_CREDENTIALS_FILE (--credentials-file). Dados fictícios. A API roda
-// com TRUST_PROXY=true e o web com WEB_TRUSTED_PROXY_HOPS=1: cada navegador manda o X-Forwarded-For
+// com TRUST_PROXY=loopback e o web com WEB_TRUSTED_PROXY_HOPS=1: cada navegador manda o X-Forwarded-For
 // que a borda gravaria (o teste faz o papel do proxy de borda).
 //
 // Fluxo (testes em série, sobre os mesmos navegadores):

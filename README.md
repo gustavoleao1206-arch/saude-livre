@@ -49,7 +49,7 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
 | Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos `fluxo-real` e `admin-real` |
 | De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` | `e2e/fluxo-real.spec.ts` e, depois dele, `e2e/admin-real.spec.ts` |
 
-- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=true`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
+- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
 - Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
 - `admin-real.spec.ts` (projeto `fullstack-admin`, dependente do `fullstack`) continua com a conta do administrador que o `fluxo-real` preparou: a senha atual, o segredo TOTP e o último passo usado vão num arquivo 0600 ao lado do arquivo de credenciais (`<E2E_CREDENTIALS_FILE>.estado.json`, ou `E2E_STATE_FILE`; `e2e/support/fullstack-state.ts`). Cobre CNPJ e unidade, usuário de Recepção com a senha provisória exibida uma vez (primeiro acesso, menu sem Administração, `/usuarios` sem acesso), nova senha provisória e desativação, papel de unidade (permissões só de rede bloqueadas), configurações de segurança e a auditoria dessas ações.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
@@ -61,7 +61,27 @@ A API identifica o cliente por `req.ip` (limites por IP, `sessions.ip`, `ipHint`
 
 - `WEB_TRUSTED_PROXY_HOPS` (web): quantos proxies confiáveis há **na frente** do web. `0` (padrão) = acesso direto: o `proxy.ts` descarta o `X-Forwarded-For` do navegador e vale o IP do socket. `1` = um proxy de borda que **acrescenta** o IP do cliente ao `X-Forwarded-For` (Traefik/Coolify): vale a última entrada; o que o cliente escreveu à esquerda é descartado. Com valor > 0, o web não pode ser alcançável sem passar pela borda.
 - `X-Real-IP` e `Forwarded` nunca seguem para a API; o `/api/*` e o `serverApi` (chamadas do servidor, como o `GET /me` das páginas) repassam o mesmo IP e o `User-Agent` do navegador.
-- `TRUST_PROXY` (API): precisa confiar **só** no salto do web. Hoje aceita apenas `true`/`false`; `true` só é seguro com a API escutando em endereço que só o web alcança (`API_HOST=127.0.0.1` ou rede interna do container). Pendência da API: aceitar número de saltos ou sub-redes (ex.: `loopback`, `uniquelocal`).
+- `TRUST_PROXY` (API): em quem a API confia para ler o `X-Forwarded-For` (`app.set('trust proxy', …)` do Express, validado em `apps/api/src/core/config/env.ts`; valor inválido impede a API de subir). Aceita:
+  - `false` (padrão): nenhum proxy; vale o IP do socket — desenvolvimento com acesso direto;
+  - número de saltos (`0` a `10`, ex.: `1`): confia nos N saltos mais próximos, **venham de onde vierem** — só é seguro se nada além do web alcança a API;
+  - lista separada por vírgulas de `loopback`, `linklocal`, `uniquelocal`, IPs ou CIDRs (ex.: `loopback` ou `10.0.1.0/24`): confia só em quem conecta a partir delas — **o recomendado**, porque um cliente que chegasse à API por outro caminho não conseguiria escolher o próprio IP;
+  - `true`: confia na cadeia inteira (`req.ip` passa a ser a entrada mais à esquerda, que o cliente escreve). Mantido por compatibilidade; **não use em produção**.
+
+### Configuração de produção (Coolify/Traefik)
+
+```
+navegador ──► Traefik (borda do Coolify) ──► web (Next) ──► API (NestJS)
+              acrescenta o IP do cliente      WEB_TRUSTED_PROXY_HOPS=1    TRUST_PROXY=loopback
+              ao X-Forwarded-For              reduz o XFF a um único IP   (ou o IP/CIDR do web)
+```
+
+1. **Borda → web:** só o Traefik publica a porta do web (sem porta do container exposta no host). O web roda com `WEB_TRUSTED_PROXY_HOPS=1`: vale a última entrada do `X-Forwarded-For`, a que o Traefik grava; o que o cliente escreveu à esquerda é descartado.
+2. **Web → API:** a API **não tem domínio nem rota no Traefik** e não publica porta; só o web a alcança, por `API_INTERNAL_URL`.
+   - web e API no mesmo container/host: `API_HOST=127.0.0.1`, `API_INTERNAL_URL=http://127.0.0.1:3333` e `TRUST_PROXY=loopback`;
+   - containers separados na rede interna do Coolify: `API_HOST=0.0.0.0` (só na rede interna), `API_INTERNAL_URL=http://<serviço-da-api>:3333` e `TRUST_PROXY` com o IP ou a sub-rede do container do web (ex.: `TRUST_PROXY=10.0.1.0/24`). `uniquelocal` também funciona se a rede for exclusiva dos dois; `TRUST_PROXY=1` só se nada além do web alcançar a API.
+3. **Conferência após o deploy:** em "Meu perfil" → "Sessões ativas", a sessão atual mostra o início do IP público de quem acessou (não o do Traefik nem o do web). Com um IP errado, os limites por IP de toda a rede caem num balde só (ou ficam forjáveis).
+
+Testes: `apps/api/src/core/config/env.test.ts` (valores aceitos e recusados) e `apps/api/test/http/trust-proxy.e2e.test.ts` (IP gravado na sessão e baldes do limite por IP: clientes diferentes atrás do web têm baldes separados; `X-Forwarded-For` forjado sem proxy confiável não separa baldes). O `pnpm test:e2e:fullstack` e a CI sobem a API com `TRUST_PROXY=loopback`.
 
 ## Primeiro acesso
 
