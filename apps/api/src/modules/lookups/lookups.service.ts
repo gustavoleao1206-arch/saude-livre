@@ -7,7 +7,13 @@ import type {
   UserOptionsQueryParsed,
 } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { grantRefusal, managesUnit, operatorScope, permissionsAt } from '../../core/access/admin-scope.js';
+import {
+  grantRefusal,
+  managedUnitList,
+  managesUnit,
+  operatorScope,
+  permissionsAt,
+} from '../../core/access/admin-scope.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ilike } from '../../core/db/search.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
@@ -91,13 +97,26 @@ export class LookupsService {
    * Usuários por nome ou e-mail (devolve só `{ id, name }`). Quem tem `admin.audit.read` (rede)
    * busca em todo o tenant — filtra a auditoria por qualquer autor; quem só gerencia usuários vê
    * os usuários que gerencia (3.6.6).
+   *
+   * A busca por E-MAIL vale só sobre quem o operador gerencia (revisão final do M01, S3): quem só
+   * tem a auditoria busca apenas pelo nome — senão, testando pedaços (`a@`, `ab@`...), remontaria
+   * os e-mails de toda a rede, que a resposta nunca mostra.
    */
   async users(auth: RequestAuth, query: UserOptionsQueryParsed): Promise<UserOptionList> {
     const auditor = permissionsAt(auth.grants, null).includes('admin.audit.read');
+    const scope = operatorScope(auth);
+    const managesUsers = scope.networkManager || (managedUnitList(scope) ?? []).length > 0;
+    const visible = visibleUsersWhere(scope);
     const filters: Prisma.UserWhereInput[] = [];
-    const visible = auditor ? undefined : visibleUsersWhere(operatorScope(auth));
-    if (visible) filters.push(visible);
-    if (query.q) filters.push({ OR: [{ name: ilike(query.q) }, { email: ilike(query.q) }] });
+    if (!auditor && visible) filters.push(visible);
+    if (query.q) {
+      const byEmail: Prisma.UserWhereInput | null = !managesUsers
+        ? null
+        : visible && auditor
+          ? { AND: [{ email: ilike(query.q) }, visible] }
+          : { email: ilike(query.q) };
+      filters.push({ OR: [{ name: ilike(query.q) }, ...(byEmail ? [byEmail] : [])] });
+    }
     const rows = await this.db.run((tx) =>
       tx.user.findMany({
         where: { AND: filters },
