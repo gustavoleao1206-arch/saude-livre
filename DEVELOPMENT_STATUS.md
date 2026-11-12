@@ -2,7 +2,7 @@
 
 _Atualizado em 12/11/2026 pelo Claude._
 
-## Etapa 1 — M01 Núcleo administrativo · implementado e revisado; aguardando homologação do proprietário
+## Etapa 1 — M01 Núcleo administrativo · ✅ homologada pelo proprietário em 12/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -13,7 +13,7 @@ _Atualizado em 12/11/2026 pelo Claude._
 | Revisão final (rodadas 1 e 2) | ✅ Corrigida | commits `3679bf5`, `7466aa5` |
 | Pendências finais (TRUST_PROXY, rebaixamento de sessão sem rotação, limite por IP, papéis concedíveis em lote — contratos 0.2.1 —, mensagens do editor de papéis, documentação) | ✅ Concluídas em 11/11/2026 | `.ai/contracts/CHANGELOG.md` (0.2.1), M01 seção 5.1, ADR-0005 |
 | Revisão independente final (segurança e funcional) | ✅ Corrigida em 11–12/11/2026 | segurança S1–S9 (bloqueio do login por origem, senha no cadastro do MFA, teto do MFA, contratos 0.2.2); funcional F1–F3 (área logada sem dados fictícios, selo do MFA, `pnpm db:reset:dev` e roteiro de teste no README) |
-| Homologação (fase J) | ⏳ Proprietário | README, "Testar o Módulo 01 sozinho" |
+| Homologação (fase J) | ✅ Homologado pelo proprietário em 12/11/2026 | decisões registradas em `.ai/architecture/M01-nucleo-administrativo.md`, seção 5.2 |
 
 ## Etapa 0 — Fundação · ✅ homologada pelo proprietário em 06/11/2026 (`develop` → `main`)
 
@@ -36,9 +36,11 @@ _Atualizado em 12/11/2026 pelo Claude._
 
 - Os eventos de push do GitHub às vezes chegam atrasados ou não chegam. O `pnpm push` espera até 60 s, dispara a CI manualmente se preciso e, se a execução manual for cancelada pela do push (mesmo grupo de concorrência), passa a acompanhar a mais nova do mesmo commit.
 - Decisões de negócio listadas em `ROADMAP.md`.
+- Ambiente de homologação/produção ainda não definido (local, provedor e topologia do proxy, que define o `TRUST_PROXY`). Necessário antes de qualquer uso com dados reais.
+- A pasta do projeto fica na Mesa, sincronizada pelo iCloud, que cria cópias de conflito ("… 2"). Em 12/11/2026, três pastas vazias "… 2" em `apps/api/prisma/migrations` faziam o Prisma acusar migrações pendentes; foram removidas, e o `pnpm setup` agora recusa seguir se encontrar cópias assim nas migrações. As cópias com conteúdo (arquivos "… 2.ts", "… 2.json") ficam fora do Git pelo `.gitignore`.
 - Limpeza futura (migração de contração): colunas legadas `users.failed_attempts`, `locked_until` e `last_failed_at`, sem uso desde a revisão final do M01.
 - Incidente sem impacto (11/11/2026): um agente de correção zerou o `sl_dev` (só dados fictícios, já zerado a cada `pnpm test:e2e:fullstack`). O `pnpm db:reset:dev` agora faz backup antes de apagar.
 
 ## Próxima etapa
 
-Homologação do M01 pelo proprietário (fase J). Nenhum módulo novo antes do aval.
+Etapa 2 — M02 Pacientes e clientes (`ROADMAP.md`). **Não iniciada:** começa pela análise e arquitetura (fases A–C) só com a aprovação do proprietário.
