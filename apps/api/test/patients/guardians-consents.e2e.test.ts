@@ -326,13 +326,15 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     });
     const mae = filho.guardians[0]!.guardian.id;
     // Versão 2 do termo, publicada antes de o relógio avançar (a sessão do administrador expiraria).
-    const outroTermo = ConsentTermSchema.parse(
+    const rascunho = ConsentTermSchema.parse(
       (
-        await admin.post(
-          `/consent-terms/${(await admin.post('/consent-terms', { purpose: 'vaccination_reminders', body: 'Versão 2 do termo de lembretes, fictícia.' })).body.id}/publish`,
-        )
+        await admin.post('/consent-terms', {
+          purpose: 'vaccination_reminders',
+          body: 'Versão 2 do termo de lembretes, fictícia.',
+        })
       ).body,
     );
+    const outroTermo = ConsentTermSchema.parse((await admin.post(`/consent-terms/${rascunho.id}/publish`)).body);
     t.clock.advance(15 * DAY);
     recepcao = await signInWith(t, net.reception.email, net.reception.password);
     const registrar = (corpo: Record<string, unknown>) =>
