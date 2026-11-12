@@ -1,0 +1,15 @@
+// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+
+/**
+ * Uma chave por envio (o servidor guarda o resultado por 24 h; ver IdempotencyService na API).
+ * `crypto.randomUUID` só existe em contexto seguro (HTTPS ou localhost); fora dele (ex.: o
+ * desenvolvimento aberto pelo IP da rede local), UUID v4 com `getRandomValues`, que existe sempre.
+ */
+export function idempotencyKey(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
