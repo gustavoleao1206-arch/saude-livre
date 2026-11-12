@@ -44,14 +44,18 @@ export function problemMessage(error: unknown): string {
   return problemCodeInfo("internal_error").message;
 }
 
-/** Erros por campo (`errors[].path` com pontos), prontos para `form.setError(path, { message })`. */
+/**
+ * Erros por campo (`errors[].path` com pontos), prontos para `form.setError(path, { message })`.
+ * Sem `errors[]`, o campo padrão do catálogo (`PROBLEM_CODES[].field`) recebe a mensagem. Com
+ * `errors[]`, vale só o que a API apontou: o campo do catálogo é o caso típico do código, não o
+ * desta resposta (ex.: `access.cannot_grant_permission` aponta `memberships` no catálogo, mas no
+ * `PATCH /roles` a API responde em `permissions`).
+ */
 export function problemFieldErrors(error: unknown): Array<{ path: string; message: string }> {
   if (!(error instanceof ProblemError)) return [];
   const fieldErrors = [...(error.problem.errors ?? [])];
   const info = problemCodeInfo(error.problem.code);
   const field = "field" in info ? info.field : undefined;
-  if (field && !fieldErrors.some((e) => e.path === field)) {
-    fieldErrors.push({ path: field, message: problemMessage(error) });
-  }
+  if (field && fieldErrors.length === 0) fieldErrors.push({ path: field, message: problemMessage(error) });
   return fieldErrors;
 }

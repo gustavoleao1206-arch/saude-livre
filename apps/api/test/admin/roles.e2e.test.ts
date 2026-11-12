@@ -320,9 +320,10 @@ describe('administração: papéis e permissões (sl_test)', () => {
       scope: 'network',
       permissions: ['finance.read'],
     });
-    expect(expectProblem(res, 403, 'access.cannot_grant_permission').errors).toEqual([
-      { path: 'permissions', message: 'Você só pode incluir permissões que você tem na rede' },
-    ]);
+    expect(expectProblem(res, 403, 'access.cannot_grant_permission')).toMatchObject({
+      detail: 'Um papel só pode receber permissões que você tem em vínculo de rede.',
+      errors: [{ path: 'permissions', message: 'Você só pode incluir permissões que você tem na rede' }],
+    });
     // O próprio papel não ganha permissão nova.
     res = await gestor.patch(`/roles/${managerRole.id}`, {
       permissions: ['admin.roles.manage', 'dashboard.view', 'admin.users.manage'],
@@ -343,9 +344,11 @@ describe('administração: papéis e permissões (sl_test)', () => {
     expect(RoleSchema.parse(res.body).permissions).toEqual(['dashboard.view']);
     // Papel com permissões além das dele: nem retirar (o caixa tem sales.read, que ele não tem).
     res = await gestor.patch(`/roles/${roles.cashier}`, { permissions: ['dashboard.view'] });
-    expect(expectProblem(res, 403, 'access.cannot_grant_permission').errors).toEqual([
-      { path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' },
-    ]);
+    expect(expectProblem(res, 403, 'access.cannot_grant_permission')).toMatchObject({
+      detail:
+        'Este papel tem permissões que você não tem na rede. Só quem tem todas elas pode alterar as permissões dele.',
+      errors: [{ path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' }],
+    });
     expect((await getRole(roles.cashier)).permissions).toEqual(['dashboard.view', 'sales.read']);
 
     const denied = await audit('auth.access_denied');

@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { RoleOptionList, RoleScope, UserOptionList, UserOptionsQueryParsed } from '@sl/contracts';
+import type {
+  AssignableRolesByUnit,
+  RoleOptionList,
+  RoleScope,
+  UserOptionList,
+  UserOptionsQueryParsed,
+} from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { grantRefusal, managesUnit, operatorScope, permissionsAt } from '../../core/access/admin-scope.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
@@ -18,33 +24,66 @@ export class LookupsService {
   /**
    * Com `unitId`: papéis de UNIDADE concedíveis naquela unidade (ativa e gerenciada pelo
    * operador). Sem `unitId`: papéis de REDE concedíveis (vazio para quem não gerencia a rede).
+   * É o lote de uma entrada só: as duas rotas aplicam a mesma regra.
    */
   async assignableRoles(auth: RequestAuth, unitId: string | undefined): Promise<RoleOptionList> {
+    const [entry] = (await this.assignableRolesByUnit(auth, [unitId ?? null])).items;
+    return { items: entry?.roles ?? [] };
+  }
+
+  /**
+   * Papéis concedíveis de várias entradas numa consulta (`null` = rede), na ordem pedida. Cada
+   * entrada segue a regra de `assignableRoles`: unidade inexistente, de outra rede (RLS), inativa
+   * ou que o operador não gerencia → lista vazia; rede → vazia para quem não gerencia a rede; os
+   * papéis passam pela regra de concessão 3.6.2 (`grantRefusal`) naquela unidade.
+   */
+  async assignableRolesByUnit(auth: RequestAuth, entries: readonly (string | null)[]): Promise<AssignableRolesByUnit> {
     const scope = operatorScope(auth);
-    if (unitId === undefined ? !scope.networkManager : !managesUnit(scope, unitId)) return { items: [] };
+    const managedUnits = [...new Set(entries.filter((id): id is string => id !== null && managesUnit(scope, id)))];
+    const network = scope.networkManager && entries.includes(null);
+    const empty = (unitId: string | null) => ({ unitId, roles: [] });
+    if (!network && managedUnits.length === 0) return { items: entries.map(empty) };
+
     return this.db.run(async (tx) => {
-      if (unitId !== undefined) {
-        const unit = await tx.unit.findUnique({ where: { id: unitId }, select: { status: true } });
-        if (unit?.status !== 'active') return { items: [] };
-      }
-      const roleScope: RoleScope = unitId === undefined ? 'network' : 'unit';
-      const roles = await tx.role.findMany({
-        where: { scope: roleScope },
-        select: { id: true, name: true, scope: true, permissions: { select: { permissionCode: true } } },
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      });
-      return {
-        items: roles
+      // Consultas em sequência: uma transação usa uma única conexão.
+      const activeUnits = new Set(
+        managedUnits.length === 0
+          ? []
+          : (
+              await tx.unit.findMany({
+                where: { id: { in: managedUnits }, status: 'active' },
+                select: { id: true },
+              })
+            ).map((unit) => unit.id),
+      );
+      const scopes: RoleScope[] = [
+        ...(network ? ['network' as const] : []),
+        ...(activeUnits.size > 0 ? ['unit' as const] : []),
+      ];
+      const roles =
+        scopes.length === 0
+          ? []
+          : await tx.role.findMany({
+              where: { scope: { in: scopes } },
+              select: { id: true, name: true, scope: true, permissions: { select: { permissionCode: true } } },
+              orderBy: [{ name: 'asc' }, { id: 'asc' }],
+            });
+      const grantable = (unitId: string | null) => {
+        const roleScope: RoleScope = unitId === null ? 'network' : 'unit';
+        if (unitId === null ? !network : !activeUnits.has(unitId)) return [];
+        return roles
           .filter(
             (role) =>
+              role.scope === roleScope &&
               grantRefusal(
                 scope,
                 { scope: roleScope, permissions: role.permissions.map((p) => p.permissionCode) },
-                unitId ?? null,
+                unitId,
               ) === null,
           )
-          .map((role) => ({ id: role.id, name: role.name, scope: roleScope })),
+          .map((role) => ({ id: role.id, name: role.name, scope: roleScope }));
       };
+      return { items: entries.map((unitId) => ({ unitId, roles: grantable(unitId) })) };
     });
   }
 

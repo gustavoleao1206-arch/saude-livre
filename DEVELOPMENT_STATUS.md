@@ -1,8 +1,20 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 06/11/2026 pelo Claude._
+_Atualizado em 11/11/2026 pelo Claude._
 
-## Etapa atual: 0 — Fundação · ✅ homologada pelo proprietário em 06/11/2026 (`develop` → `main`)
+## Etapa 1 — M01 Núcleo administrativo · pendências finais resolvidas; aguardando homologação do proprietário
+
+| Item | Status | Evidência |
+|---|---|---|
+| Fases A–C (análise, arquitetura, contratos 0.2.0) | ✅ Aprovadas pelo proprietário (06/11/2026) | `.ai/architecture/M01-nucleo-administrativo.md` |
+| C-01 a C-03 (dados/RLS, autenticação, APIs de administração) + suíte de isolamento | ✅ Integradas em `develop` | `apps/api`, `apps/api/test/isolation` |
+| T-0002, T-0003, T-0004 (telas, Codex) | ✅ Aprovadas e integradas | `.ai/reports/T-000{2,3,4}-review.md` |
+| C-04a/C-04b (integração web ↔ API real, E2E de ponta a ponta) | ✅ Integradas em `develop` | `apps/web/e2e/fluxo-real.spec.ts`, `admin-real.spec.ts` |
+| Revisão final (rodadas 1 e 2) | ✅ Corrigida | commits `3679bf5`, `7466aa5` |
+| Pendências finais (TRUST_PROXY, rebaixamento de sessão sem rotação, limite por IP, papéis concedíveis em lote — contratos 0.2.1 —, mensagens do editor de papéis, documentação) | ✅ Concluídas em 11/11/2026 | `.ai/contracts/CHANGELOG.md` (0.2.1), M01 seção 5.1, ADR-0005 |
+| Homologação (fase J) | ⏳ Proprietário | — |
+
+## Etapa 0 — Fundação · ✅ homologada pelo proprietário em 06/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -26,4 +38,4 @@ _Atualizado em 06/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-Etapa 1 — Núcleo administrativo: análise, arquitetura e contratos (fases A–C) entregues para aprovação em `.ai/architecture/M01-nucleo-administrativo.md` e ADR-0008 (proposto). **Nenhuma implementação antes do aval do proprietário** sobre o escopo e as decisões da seção 5.
+Homologação do M01 pelo proprietário (fase J). Nenhum módulo novo antes do aval.

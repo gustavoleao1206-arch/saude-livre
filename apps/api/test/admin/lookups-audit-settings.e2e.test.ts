@@ -1,4 +1,6 @@
 import {
+  ASSIGNABLE_ROLES_BATCH_MAX,
+  AssignableRolesByUnitSchema,
   type AuditEvent,
   AuditEventPageSchema,
   RoleOptionListSchema,
@@ -86,6 +88,71 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
 
       const reception = await signInWith(t, net.reception.email, net.reception.password);
       expectProblem(await reception.get('/lookups/assignable-roles'), 403, 'access.forbidden');
+    });
+
+    it('assignable-roles/by-unit: um item por entrada, na ordem pedida, com a mesma regra da rota de uma unidade', async () => {
+      const UNIT_ROLES = ['Aplicador (enfermagem)', 'Caixa', 'Gerente de unidade', 'Recepção'];
+      expectStatus(await admin.post(`/units/${unitId(net, 'FOR-01')}/deactivate`), 200);
+      const missing = '019a0000-0000-7000-8000-000000000999';
+      const entries: (string | null)[] = [
+        unitId(net, 'SSA-01'),
+        null,
+        unitId(net, 'MCZ-01'),
+        unitId(net, 'REC-01'),
+        unitId(net, 'FOR-01'), // desativada
+        missing,
+      ];
+      // UUID em maiúsculas é aceito (e sai em minúsculas).
+      const query = entries.map((id, i) => (id === null ? 'network' : i === 0 ? id.toUpperCase() : id)).join(',');
+      const batch = async (browser: TestBrowser) => {
+        const res = await browser.get(`/lookups/assignable-roles/by-unit?unitIds=${query}`);
+        expectStatus(res, 200);
+        const body = AssignableRolesByUnitSchema.parse(res.body);
+        expect(body.items.map((item) => item.unitId)).toEqual(entries);
+        return body.items.map((item) => item.roles.map((r) => r.name));
+      };
+      const single = (browser: TestBrowser) =>
+        Promise.all(entries.map((id) => roleNames(browser, id === null ? '' : `?unitId=${id}`)));
+
+      const fromAdmin = await batch(admin);
+      expect(fromAdmin).toEqual([
+        UNIT_ROLES,
+        ['Administrador da rede', 'Auditor', 'Financeiro'],
+        UNIT_ROLES,
+        UNIT_ROLES,
+        [],
+        [],
+      ]);
+      expect(fromAdmin).toEqual(await single(admin));
+
+      const manager = await signInWith(t, net.manager.email, net.manager.password);
+      const fromManager = await batch(manager);
+      expect(fromManager).toEqual([[], [], UNIT_ROLES, UNIT_ROLES, [], []]);
+      expect(fromManager).toEqual(await single(manager));
+
+      // Entrada: obrigatória, até 50, sem repetição, só UUID ou `network`.
+      const fifty = Array.from(
+        { length: ASSIGNABLE_ROLES_BATCH_MAX },
+        (_, i) => `019a0000-0000-7000-8000-${String(i).padStart(12, '0')}`,
+      );
+      expectStatus(await admin.get(`/lookups/assignable-roles/by-unit?unitIds=${fifty.join(',')}`), 200);
+      for (const [path, field] of [
+        ['', 'unitIds'],
+        ['?unitIds=', 'unitIds'],
+        ['?unitIds=network,NETWORK', 'unitIds'],
+        [`?unitIds=${fifty.join(',')},network`, 'unitIds'],
+        ['?unitIds=network,x', 'unitIds.1'],
+      ] as const) {
+        const problem = expectProblem(
+          await admin.get(`/lookups/assignable-roles/by-unit${path}`),
+          400,
+          'validation_failed',
+        );
+        expect(problem.errors?.map((e) => e.path)).toContain(field);
+      }
+
+      const reception = await signInWith(t, net.reception.email, net.reception.password);
+      expectProblem(await reception.get('/lookups/assignable-roles/by-unit?unitIds=network'), 403, 'access.forbidden');
     });
 
     it('users: só { id, name }; gerente vê quem gerencia; auditor vê a rede; curingas escapados', async () => {

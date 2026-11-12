@@ -266,6 +266,13 @@ export async function dispositivoNovo(m: Mundo, lado: Lado): Promise<string> {
   return atual.id;
 }
 
+/** Itens de `GET /lookups/assignable-roles/by-unit`: papéis por entrada (`unitId` nulo = rede). */
+const papeisDoLote = (
+  res: Resposta,
+): { unitId: string | null; roles: { id: string; name: string; scope: string }[] }[] =>
+  (res.body as { items?: { unitId: string | null; roles: { id: string; name: string; scope: string }[] }[] } | null)
+    ?.items ?? [];
+
 const vazia = (v: Verificador, contexto: string, res: Resposta): void => {
   if (v.status(contexto, res, 200)) v.igual(contexto, idsDaLista(res), []);
 };
@@ -1718,6 +1725,109 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       await contidos('só usuários (rede)', await m.nav.soUsuarios.get('/lookups/assignable-roles'), [
         'admin.users.manage',
       ]);
+    },
+  },
+  'GET /lookups/assignable-roles/by-unit': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: '/lookups/assignable-roles/by-unit?unitIds=network', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      // Papéis de rede e da unidade do atacante: só do próprio tenant (e não vazio).
+      const res = await atk.admin.get(`/lookups/assignable-roles/by-unit?unitIds=network,${atk.unitId}`);
+      if (v.status('lote: rede + unidade própria', res, 200)) {
+        const [proprios, alheios] = await Promise.all([
+          idsDe(m.owner, atk.tenantId, 'roles'),
+          idsDe(m.owner, vic.tenantId, 'roles'),
+        ]);
+        const lote = papeisDoLote(res);
+        v.igual(
+          'lote: um item por entrada, na ordem',
+          lote.map((item) => item.unitId),
+          [null, atk.unitId],
+        );
+        for (const item of lote) {
+          v.verdade(`lote (${item.unitId ?? 'rede'}) não vazio`, item.roles.length > 0, 'a prova não exercitou nada');
+          for (const role of item.roles) {
+            if (!proprios.has(role.id)) v.falha('lote', `papel ${role.id} não pertence ao tenant ${atk.nome}`);
+            if (alheios.has(role.id)) v.falha('lote', `papel ${role.id} pertence ao tenant ${vic.nome}`);
+          }
+        }
+      }
+      // Unidade da outra rede ≡ unidade inexistente: mesmo status e lista vazia (o corpo só ecoa o id pedido).
+      for (const id of [vic.unitId, rnd()]) {
+        const alheia = await atk.admin.get(`/lookups/assignable-roles/by-unit?unitIds=${id}`);
+        if (v.status('lote com unidade de outro tenant ou inexistente', alheia, 200)) {
+          v.igual('lote com unidade de outro tenant ou inexistente', papeisDoLote(alheia), [{ unitId: id, roles: [] }]);
+        }
+      }
+    },
+    soRede: async (m, v) => {
+      const res = await m.nav.turbinadoGestor.get(`/lookups/assignable-roles/by-unit?unitIds=network,${m.un.MCZ}`);
+      if (v.status('admin.users.manage só de unidade: lote', res, 200)) {
+        const [rede, mcz] = papeisDoLote(res);
+        v.igual('admin.users.manage só de unidade não lista papéis de rede no lote', rede?.roles ?? null, []);
+        v.verdade(
+          'lote: só papéis de unidade na MCZ',
+          (mcz?.roles ?? []).every((r) => r.scope === 'unit'),
+        );
+      }
+    },
+    contencao: async (m, v) => {
+      // A MESMA regra da rota de uma unidade, entrada a entrada, para cada nível de operador:
+      // rede, unidades gerenciadas ou não, unidade em que é só recepção, unidade desativada e inexistente.
+      const entradas: (string | null)[] = [null, m.un.MCZ, m.un.REC, m.un.SSA, m.un.FOR, m.un.INA, rnd()];
+      const lista = entradas.map((id) => id ?? 'network').join(',');
+      const operadores: PersonaChave[] = [
+        'admin',
+        'gerente',
+        'gerenteDividido',
+        'gerenteFinanceiro',
+        'supervisor',
+        'soUsuarios',
+        'turbinadoGestor',
+        'recepcao',
+      ];
+      for (const chave of operadores) {
+        const nav = m.nav[chave];
+        const lote = await nav.get(`/lookups/assignable-roles/by-unit?unitIds=${lista}`);
+        const avulsas: Resposta[] = [];
+        for (const id of entradas) {
+          avulsas.push(
+            await nav.get(id === null ? '/lookups/assignable-roles' : `/lookups/assignable-roles?unitId=${id}`),
+          );
+        }
+        const primeira = avulsas[0]!;
+        if (primeira.status !== 200) {
+          // Sem a permissão: o lote é recusado do mesmo jeito.
+          v.igual(
+            `${chave}: lote recusado como a rota de uma unidade`,
+            [lote.status, (lote.body as { code?: string }).code],
+            [primeira.status, (primeira.body as { code?: string }).code],
+          );
+          continue;
+        }
+        if (!v.status(`${chave}: lote`, lote, 200)) continue;
+        const itensDoLote = papeisDoLote(lote);
+        v.igual(
+          `${chave}: um item por entrada, na ordem pedida`,
+          itensDoLote.map((item) => item.unitId),
+          entradas,
+        );
+        entradas.forEach((id, i) =>
+          v.igual(
+            `${chave}: lote = rota de uma unidade (${id ?? 'rede'})`,
+            itensDoLote[i]?.roles ?? null,
+            itens(avulsas[i]!),
+          ),
+        );
+      }
+      // Controles explícitos (como na rota de uma unidade).
+      const gerente = papeisDoLote(await m.nav.gerente.get(`/lookups/assignable-roles/by-unit?unitIds=${lista}`));
+      v.igual('lote do gerente: rede vazia', gerente[0]?.roles ?? null, []);
+      v.igual('lote do gerente: SSA (não gerencia) vazia', gerente[3]?.roles ?? null, []);
+      v.verdade(
+        'controle: lote do gerente concede caixa na MCZ',
+        (gerente[1]?.roles ?? []).some((r) => r.id === m.papel.cashier),
+      );
     },
   },
   'GET /lookups/users': {

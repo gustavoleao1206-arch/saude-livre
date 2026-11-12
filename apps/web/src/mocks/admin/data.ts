@@ -73,6 +73,16 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
     db.units.filter((u) => permissions(actor(), u.id).includes("admin.users.manage")).map((u) => u.id);
   const visible = (user: C.User) =>
     networkManager() || user.memberships.some((m) => m.unitId && managedUnits().includes(m.unitId));
+  /** Papéis concedíveis numa unidade gerenciada (ou na rede, `null`), contidos nas permissões do operador. */
+  const grantableRoles = (unitId: string | null): C.Role[] => {
+    const allowed = unitId ? managedUnits().includes(unitId) : networkManager();
+    if (!allowed) return [];
+    return db.roles.filter(
+      (r) =>
+        r.scope === (unitId ? "unit" : "network") &&
+        r.permissions.every((p) => permissions(actor(), unitId).includes(p)),
+    );
+  };
   const readUser = (id: string) => {
     const user = find(db.users, id);
     return visible(user) ? user : fail("resource.not_found");
@@ -445,15 +455,17 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
     assignableRoles: async (query: C.AssignableRolesQuery = {}): Promise<C.RoleOptionList> =>
       run("admin.users.manage", () => {
         const q = parse(C.AssignableRolesQuerySchema, query);
-        const allowed = q.unitId ? managedUnits().includes(q.unitId) : networkManager();
-        return C.RoleOptionListSchema.parse({
-          items: allowed
-            ? db.roles.filter(
-                (r) =>
-                  r.scope === (q.unitId ? "unit" : "network") &&
-                  r.permissions.every((p) => permissions(actor(), q.unitId ?? null).includes(p)),
-              )
-            : [],
+        return C.RoleOptionListSchema.parse({ items: grantableRoles(q.unitId ?? null) });
+      }),
+    /** Lote (`null` = rede), na ordem pedida, com a regra de `assignableRoles` em cada entrada. */
+    assignableRolesByUnit: async (unitIds: readonly (string | null)[]): Promise<C.AssignableRolesByUnit> =>
+      run("admin.users.manage", () => {
+        const entries = [...new Set(unitIds)];
+        parse(C.AssignableRolesByUnitQuerySchema, {
+          unitIds: entries.map((id) => id ?? C.ASSIGNABLE_ROLES_NETWORK).join(","),
+        });
+        return C.AssignableRolesByUnitSchema.parse({
+          items: entries.map((unitId) => ({ unitId, roles: grantableRoles(unitId) })),
         });
       }),
     userOptions: async (query: C.UserOptionsQuery = {}): Promise<C.UserOptionList> =>

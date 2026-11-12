@@ -1,5 +1,7 @@
 "use client";
+import { useId } from "react";
 import type { Permission, PermissionCode, RoleScope } from "@sl/contracts";
+import { FieldError } from "@/components/ui/field";
 const modules: Record<string, string> = {
   core: "Painel",
   patients: "Pacientes",
@@ -21,14 +23,19 @@ export function PermissionMatrix({
   scope,
   value,
   onChange,
+  error,
 }: {
   catalog: Permission[];
   scope: RoleScope;
   value: PermissionCode[];
   onChange: (value: PermissionCode[]) => void;
+  /** Erro do campo `permissions` (ex.: `errors[].path` da API ao salvar o papel). */
+  error?: string;
 }) {
+  const errorId = useId();
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" role="group" aria-label="Permissões" aria-describedby={error ? errorId : undefined}>
+      {error && <FieldError id={errorId}>{error}</FieldError>}
       {[...new Set(catalog.map((p) => p.module))].map((module) => (
         <fieldset key={module} className="rounded-lg border p-3">
           <legend className="px-1 font-medium">{modules[module] ?? module}</legend>

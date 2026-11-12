@@ -237,6 +237,32 @@ export function createAdminData(session: C.SessionContext) {
           params: { query: query(C.AssignableRolesQuerySchema, input), header: unit },
         }),
       ),
+    /**
+     * Papéis concedíveis de várias entradas (`null` = rede) numa chamada, na ordem pedida e com a
+     * mesma regra de `assignableRoles` (GET /lookups/assignable-roles/by-unit, contratos 0.2.1).
+     * Entradas repetidas são enviadas uma vez; acima de `ASSIGNABLE_ROLES_BATCH_MAX`, uma chamada por
+     * bloco (redes maiores que o limite). Lista vazia não chama a API.
+     */
+    assignableRolesByUnit: async (unitIds: readonly (string | null)[]): Promise<C.AssignableRolesByUnit> => {
+      const entries = [...new Set(unitIds)];
+      const blocks: (string | null)[][] = [];
+      for (let i = 0; i < entries.length; i += C.ASSIGNABLE_ROLES_BATCH_MAX)
+        blocks.push(entries.slice(i, i + C.ASSIGNABLE_ROLES_BATCH_MAX));
+      const pages = await Promise.all(
+        blocks.map(async (block) => {
+          const param = block.map((id) => id ?? C.ASSIGNABLE_ROLES_NETWORK).join(",");
+          // Validado pelo contrato antes da rede; a query leva o texto (a lista sai separada por vírgula).
+          parseInput(C.AssignableRolesByUnitQuerySchema, { unitIds: param });
+          return parseData(
+            C.AssignableRolesByUnitSchema,
+            await browserApi.GET("/api/v1/lookups/assignable-roles/by-unit", {
+              params: { query: { unitIds: param }, header: unit },
+            }),
+          );
+        }),
+      );
+      return { items: pages.flatMap((page) => page.items) };
+    },
     userOptions: async (input: C.UserOptionsQuery = {}): Promise<C.UserOptionList> =>
       parseData(
         C.UserOptionListSchema,

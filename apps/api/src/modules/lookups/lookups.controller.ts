@@ -1,6 +1,12 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  ASSIGNABLE_ROLES_BATCH_MAX,
+  ASSIGNABLE_ROLES_NETWORK,
+  type AssignableRolesByUnit,
+  type AssignableRolesByUnitQueryParsed,
+  AssignableRolesByUnitQuerySchema,
+  AssignableRolesByUnitSchema,
   type AssignableRolesQuery,
   AssignableRolesQuerySchema,
   type RoleOptionList,
@@ -40,6 +46,29 @@ export class LookupsController {
     @Query({ schema: AssignableRolesQuerySchema }) query: AssignableRolesQuery,
   ): Promise<RoleOptionList> {
     return this.lookups.assignableRoles(auth, query.unitId);
+  }
+
+  @Get('assignable-roles/by-unit')
+  @RequirePermission('admin.users.manage')
+  @ApiOperation({
+    operationId: 'listAssignableRolesByUnit',
+    summary: 'Papéis que o operador pode conceder, de várias unidades numa chamada',
+    description:
+      `\`unitIds\`: até ${ASSIGNABLE_ROLES_BATCH_MAX} entradas separadas por vírgula — ids de unidade e/ou ` +
+      `\`${ASSIGNABLE_ROLES_NETWORK}\` (papéis de rede). Um item por entrada, na ordem pedida (\`unitId: null\` = ` +
+      'rede), com a mesma regra de `GET /lookups/assignable-roles`: unidade inexistente, inativa ou não gerenciada ' +
+      'pelo operador (e a rede, para quem não gerencia a rede) vem com a lista vazia.',
+  })
+  @ResponseSchema(AssignableRolesByUnitSchema, { description: 'Papéis concedíveis por entrada, em ordem de nome' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  assignableRolesByUnit(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: AssignableRolesByUnitQuerySchema }) query: AssignableRolesByUnitQueryParsed,
+  ): Promise<AssignableRolesByUnit> {
+    return this.lookups.assignableRolesByUnit(
+      auth,
+      query.unitIds.map((entry) => (entry === ASSIGNABLE_ROLES_NETWORK ? null : entry)),
+    );
   }
 
   @Get('users')

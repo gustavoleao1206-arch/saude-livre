@@ -50,7 +50,7 @@ O shell da T-0001 deixa de usar mocks e passa a refletir a sessão real.
 |---|---|---|---|
 | Administrador da rede | rede | tudo no M01 + todos os `*.read` | obrigatório |
 | Gerente de unidade | unidade | leitura geral da unidade + `admin.users.manage` **na própria unidade** (sem papéis de rede; regras de contenção da seção 3.6) | obrigatório |
-| Financeiro | rede ou unidade | `finance.*`, `reports.read` | obrigatório |
+| Financeiro | rede (papel do sistema; por unidade, papel personalizado — seção 5.1) | `finance.*`, `reports.read` | obrigatório |
 | Recepção | unidade | pacientes, agendamentos, vendas (leitura/escrita conforme os módulos) | opcional |
 | Caixa | unidade | vendas e caixa | opcional |
 | Aplicador (enfermagem) | unidade | agendamentos, aplicações, estoque (leitura) | opcional |
@@ -288,9 +288,11 @@ Em sessão pré-auth, as rotas autenticadas respondem 403 com o código do passo
 | Método | Rota | Permissão | Request | Response |
 |---|---|---|---|---|
 | GET | `/lookups/assignable-roles` | `admin.users.manage` | query `AssignableRolesQuery` (`unitId` opcional) | `RoleOptionList` (`{ id, name, scope }`) |
+| GET | `/lookups/assignable-roles/by-unit` (0.2.1) | `admin.users.manage` | query `AssignableRolesByUnitQuery` (`unitIds`: até 50 ids e/ou `network`, por vírgula) | `AssignableRolesByUnit` (`{ unitId \| null, roles }` por entrada, na ordem) |
 | GET | `/lookups/users` | `admin.users.manage` ou `admin.audit.read` | query `UserOptionsQuery` (`q`, `limit` ≤ 50) | `UserOptionList` (`{ id, name }`) |
 
 - `assignable-roles` com `unitId` devolve os papéis de unidade que o ator pode conceder naquela unidade; sem `unitId`, os papéis de rede que ele pode conceder (vazio se ele não tiver `admin.users.manage` de rede). A lista já vem filtrada pela regra 3.6.2.
+- *(0.2.1)* `assignable-roles/by-unit` faz o mesmo para várias entradas numa chamada (`network` = sem `unitId`), com a mesma regra entrada a entrada; as telas de usuários usam só ele (uma chamada de papéis por carregamento).
 - As unidades disponíveis para selects e filtros vêm do `SessionContext.units`. O nome da unidade de eventos antigos vem do próprio `AuditEvent.unitName`.
 
 ### 4.5 Códigos de erro
@@ -313,6 +315,18 @@ Catálogo completo, com status e mensagem pt-BR, em `packages/contracts/src/prob
 | 3 | E-mail para convite e redefinição de senha | **Não.** Sem e-mail: o administrador cria o usuário no painel com senha provisória (72 h, troca obrigatória); quem esquece a senha procura o administrador. Mailpit e provedor de e-mail descartados. |
 | 4 | Dados da rede para homologação | Dados **fictícios** até o envio dos cadastros reais. Administrador inicial: **Luis Thiago Leão Amorim**. |
 | 5 | Novas dependências | `qrcode` aprovada (web). `nodemailer` aprovada, mas desnecessária sem e-mail — não será instalada. O TOTP é implementado com `node:crypto` e testado contra os vetores oficiais da RFC 6238. |
+
+### 5.1 Decisões técnicas da C-03 (registradas nas pendências finais, 11/11/2026)
+
+Decisões tomadas pelo Claude na implementação da C-03 que estavam só no código, nos testes e no changelog dos contratos. Nenhuma muda escopo; o proprietário pode revê-las na homologação.
+
+| # | Decisão | Por quê | Onde |
+|---|---|---|---|
+| 1 | A **última unidade ativa** da rede não pode ser desativada (`POST /units/:id/deactivate` → `validation_failed` com `detail`). | Sem nenhuma unidade ativa, ninguém teria contexto de trabalho (`GET /me` → `access.forbidden` para todos, inclusive o administrador). | `units.service.ts`; `test/admin/organization.e2e.test.ts` |
+| 2 | Quem edita papéis (`POST`/`PATCH /roles`) só **acrescenta** permissões que tem em **vínculo de rede** (`access.cannot_grant_permission` em `permissions`). Desde a rodada 2 da revisão final, para mudar as permissões de um papel (incluir ou retirar) precisa ter na rede **todas as permissões atuais** dele. | Sem isso, quem só gerencia papéis ampliaria o próprio papel (ou rebaixaria o do administrador). O papel vale para a rede toda, então a referência é a permissão de rede. | `roles.service.ts`; `test/admin/roles.e2e.test.ts`; suíte de isolamento |
+| 3 | **Nova senha provisória** (`POST /users/:id/reset-password`) também **zera o bloqueio** por tentativas (`failed_attempts` e `locked_until`). | É o caminho do administrador para quem esqueceu a senha (não há e-mail): a conta bloqueada pelas tentativas erradas do próprio titular precisa voltar com a senha nova, sem esperar os 15 minutos. | `users.service.ts`; `test/admin/users.e2e.test.ts` |
+| 4 | O papel **Financeiro** do sistema é de **rede** (financeiro central). Financeiro **por unidade** exige um **papel personalizado** de unidade com as mesmas permissões (`finance.*` não são só de rede). | Um papel tem um escopo só (`roles.scope`); a rede de demonstração e a operação descrita têm financeiro central. A seção 2.3 previa "rede ou unidade": as duas formas existem, uma como papel do sistema e outra como papel personalizado. | `system-roles.ts` |
+| 5 | O filtro `unitId` de `GET /users` **inclui quem tem vínculo de rede** (vale em todas as unidades). | Quem tem vínculo de rede trabalha em qualquer unidade: a lista "quem atua na unidade X" ficaria incompleta sem essas pessoas. | `users.service.ts`; `test/admin/users.e2e.test.ts` |
 
 ## 6. Plano de execução (fases D–J)
 

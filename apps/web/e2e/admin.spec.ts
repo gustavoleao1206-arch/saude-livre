@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { useProfile } from "./support/env";
+import { PRODUCTION_BUILD, useProfile } from "./support/env";
 // Telas de administração sobre a API fictícia (e2e/support/fake-admin-api.ts): a massa fictícia é
 // por sessão, então cada teste abre a própria sessão de administrador (massa limpa e sem
 // interferência entre testes em paralelo). O fluxo contra a API real está em admin-real.spec.ts.
@@ -172,4 +172,46 @@ test("usuários têm busca única e navegam por cursor até o último lote", asy
   await expect(table).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => table.innerText()).toBe(first);
   await expect(page.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+});
+
+test("usuários: papéis concedíveis em lote — uma chamada por carregamento (lista, criação e detalhe)", async ({
+  page,
+}) => {
+  // No `next dev` o React (modo estrito) monta os efeitos duas vezes; o build de produção (CI=1), uma.
+  const perLoad = PRODUCTION_BUILD ? 1 : 2;
+  const calls: { path: string; unitIds: string | null }[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/v1/lookups/assignable-roles"))
+      calls.push({ path: url.pathname, unitIds: url.searchParams.get("unitIds") });
+  });
+  const expectBatches = async (count: number) => {
+    await expect.poll(() => calls.length).toBeGreaterThanOrEqual(count);
+    // Só a rota do lote, sempre com a rede e as unidades da sessão numa chamada.
+    for (const call of calls) {
+      expect(call.path).toBe("/api/v1/lookups/assignable-roles/by-unit");
+      expect(call.unitIds?.split(",")[0]).toBe("network");
+      expect(call.unitIds?.split(",").length).toBeGreaterThan(1);
+    }
+  };
+
+  await page.goto("/usuarios");
+  await expect(page.getByRole("region", { name: "Usuários da rede" })).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByRole("combobox", { name: "Papel", exact: true })).toContainText("Recepção");
+  await expectBatches(1);
+  expect(calls.length).toBeLessThanOrEqual(perLoad);
+
+  const before = calls.length;
+  await page.getByRole("button", { name: "Novo usuário" }).click();
+  const sheet = page.getByRole("dialog", { name: "Novo usuário" });
+  await expect(sheet.getByRole("combobox", { name: "Papel do vínculo 1" })).toContainText("Recepção");
+  await expectBatches(before + 1);
+  expect(calls.length - before).toBeLessThanOrEqual(perLoad);
+
+  calls.length = 0;
+  await page.goto("/usuarios/10000000-0000-4000-8000-000000000004");
+  await expect(page.getByRole("heading", { name: "Davi Exemplo" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Papel do vínculo 1" })).toContainText("Recepção");
+  await expectBatches(1);
+  expect(calls.length).toBeLessThanOrEqual(perLoad);
 });

@@ -4524,6 +4524,98 @@
         ]
       }
     },
+    "/api/v1/lookups/assignable-roles/by-unit": {
+      "get": {
+        "description": "`unitIds`: até 50 entradas separadas por vírgula — ids de unidade e/ou `network` (papéis de rede). Um item por entrada, na ordem pedida (`unitId: null` = rede), com a mesma regra de `GET /lookups/assignable-roles`: unidade inexistente, inativa ou não gerenciada pelo operador (e a rede, para quem não gerencia a rede) vem com a lista vazia.",
+        "operationId": "listAssignableRolesByUnit",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitIds",
+            "required": true,
+            "in": "query",
+            "description": "Até 50 entradas separadas por vírgula: ids de unidade e/ou `network` (papéis de rede), sem repetição.",
+            "schema": {
+              "description": "Até 50 entradas separadas por vírgula: ids de unidade e/ou `network` (papéis de rede), sem repetição.",
+              "example": "network,0b7d6f2e-6c1f-4d1a-9a77-2f3c4b5a6d7e",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1850
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Papéis concedíveis por entrada, em ordem de nome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignableRolesByUnit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Papéis que o operador pode conceder, de várias unidades numa chamada",
+        "tags": [
+          "administração: opções"
+        ]
+      }
+    },
     "/api/v1/lookups/users": {
       "get": {
         "description": "Devolve só `{ id, name }`. Com `admin.audit.read`, busca em toda a rede; só com `admin.users.manage`, entre os usuários que o operador gerencia.",
@@ -6639,6 +6731,43 @@
           "id",
           "name",
           "scope"
+        ],
+        "additionalProperties": false
+      },
+      "AssignableRolesByUnit": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssignableRolesForUnit"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "AssignableRolesForUnit": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleOption"
+            }
+          }
+        },
+        "required": [
+          "unitId",
+          "roles"
         ],
         "additionalProperties": false
       },

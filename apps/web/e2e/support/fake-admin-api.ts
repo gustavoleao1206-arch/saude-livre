@@ -7,11 +7,25 @@
 // Como a API real: `X-Unit-Id` precisa ser uma unidade da sessão (`access.unit_not_allowed`) e vira
 // a unidade da requisição; `Idempotency-Key` fora do formato → `validation_failed` (a repetição não
 // é simulada). A senha provisória só sai na resposta (nada é registrado).
-import type { SessionContext } from "@sl/contracts";
+import * as C from "@sl/contracts";
+import type { z } from "zod";
+import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createAdminData } from "../../src/mocks/admin/data";
 import { createAdminStore, type AdminStore } from "../../src/mocks/admin/store";
 
 type AdminApi = ReturnType<typeof createAdminData>;
+type SessionContext = C.SessionContext;
+
+/** Query pelo contrato, como a API real: inválida → `validation_failed` com os campos. */
+function parse<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  throw new ProblemError(
+    problemFromCode("validation_failed", {
+      errors: result.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+    }),
+  );
+}
 type Query = Record<string, string>;
 type Handler = (api: AdminApi, id: string, query: Query, body: never) => Promise<unknown>;
 
@@ -49,6 +63,14 @@ const ROUTES = [
   route("DELETE", "roles/:id", 204, (api, id) => api.deleteRole(id)),
   route("GET", "permissions", 200, (api) => api.listPermissions()),
   route("GET", "lookups/assignable-roles", 200, (api, _id, query) => api.assignableRoles(query)),
+  // Lote: `unitIds=network,<uuid>,...` pelo contrato (inválido → validation_failed), `network` = rede.
+  route("GET", "lookups/assignable-roles/by-unit", 200, (api, _id, query) =>
+    api.assignableRolesByUnit(
+      parse(C.AssignableRolesByUnitQuerySchema, query).unitIds.map((entry) =>
+        entry === C.ASSIGNABLE_ROLES_NETWORK ? null : entry,
+      ),
+    ),
+  ),
   route("GET", "lookups/users", 200, (api, _id, query) => api.userOptions(query)),
   route("GET", "audit-events", 200, (api, _id, query) => api.listAuditEvents(query)),
   route("GET", "settings/security", 200, (api) => api.getSecuritySettings()),

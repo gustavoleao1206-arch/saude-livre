@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.2.1 — 2026-11-11 (M01 — pendências finais antes da homologação)
+
+Só acréscimos compatíveis; nenhuma rota ou esquema existente mudou de forma.
+
+### Acrescentado
+- **`GET /lookups/assignable-roles/by-unit?unitIds=network,<uuid>,...`** (`admin.users.manage`, mesmo acesso e `X-Unit-Id` de `GET /lookups/assignable-roles`): papéis concedíveis de várias entradas numa chamada. A tela de usuários fazia uma chamada por unidade (+ rede), duas vezes por carregamento, e gastava o limite global de 300/min.
+  - Query `AssignableRolesByUnitQuerySchema`: `unitIds` obrigatório, de 1 a `ASSIGNABLE_ROLES_BATCH_MAX` (50) entradas separadas por vírgula, sem repetição (`validation_failed` em `unitIds`, ou em `unitIds.N` para a entrada fora do formato); cada entrada é um UUID de unidade (qualquer caixa; sai em minúsculas) ou `ASSIGNABLE_ROLES_NETWORK` (`network`) para os papéis de rede.
+  - Resposta `AssignableRolesByUnit { items: AssignableRolesForUnit[] }`, com `AssignableRolesForUnit { unitId: uuid | null; roles: RoleOption[] }`: um item por entrada, **na ordem pedida** (`unitId: null` = rede); papéis em ordem de nome.
+  - **Mesma regra** da rota de uma unidade, entrada a entrada (a rota antiga passou a ser o lote de uma entrada só, e a suíte de isolamento compara as duas para cada nível de operador): unidade inexistente, de outra rede, inativa ou que o operador não gerencia → `roles: []`; rede → `[]` para quem não tem `admin.users.manage` de rede; papéis filtrados pela concessão 3.6.2. A rota `GET /lookups/assignable-roles` continua.
+  - Web: `assignableRolesByUnit([null, ...unidades])` na fachada (`features/admin/data.ts`), com uma chamada por bloco de 50 entradas; a lista de usuários, o editor de criação e o detalhe fazem **uma** chamada de papéis por carregamento.
+- **`PATCH /roles/:id` e `POST /roles` — `detail` nas recusas `access.cannot_grant_permission`** do editor de papéis (o título do catálogo fala de concessão de vínculo, "nesta unidade"): "Um papel só pode receber permissões que você tem em vínculo de rede." (inclusão) e "Este papel tem permissões que você não tem na rede. Só quem tem todas elas pode alterar as permissões dele." (retirada). `errors` em `permissions` sem mudança. Web: o editor de papéis mostra a mensagem de `errors[permissions]` (inclusive a do 409 `access.last_admin`) junto da matriz de permissões e o `detail` como mensagem geral; `problemFieldErrors` só usa o campo padrão do catálogo (`memberships` neste código) quando a resposta não aponta nenhum campo.
+
 ## 0.2.0 — 2026-11-06 (M01 — Núcleo administrativo)
 
 Contratos do M01, aprovados pelo proprietário com os ajustes de 06/11/2026 (sem e-mail, senha provisória de 72 h, MFA com dispositivo confiável de 4 h) e corrigidos após a revisão adversária. Documento de referência: `.ai/architecture/M01-nucleo-administrativo.md` (seções 2.4, 3.6 e 4). Os controllers ainda não existem: o `openapi.json` gerado só ganha estes `paths` na C-02/C-03; até lá, o mapa abaixo é a referência para os mocks da T-0002 e da T-0003.
@@ -84,6 +96,7 @@ Prefixo `/api/v1`. "Rede" = a permissão precisa vir de vínculo de rede (`netwo
 | `/roles/:id` | DELETE | `admin.roles.manage` (rede) | — | 204 |
 | `/permissions` | GET | `admin.roles.manage` (rede) | — | `PermissionList` |
 | `/lookups/assignable-roles` | GET | `admin.users.manage` | query `AssignableRolesQuery` | `RoleOptionList` |
+| `/lookups/assignable-roles/by-unit` (0.2.1) | GET | `admin.users.manage` | query `AssignableRolesByUnitQuery` | `AssignableRolesByUnit` |
 | `/lookups/users` | GET | `admin.users.manage` ou `admin.audit.read` | query `UserOptionsQuery` | `UserOptionList` |
 | `/audit-events` | GET | `admin.audit.read` (rede) | query `AuditEventListQuery` | `AuditEventPage` |
 | `/settings/security` | GET | `admin.settings.manage` (rede) | — | `SecuritySettings` |

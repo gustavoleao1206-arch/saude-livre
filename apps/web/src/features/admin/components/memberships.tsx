@@ -18,15 +18,14 @@ export function MembershipEditor({
   const id = useId();
   const api = useAdmin();
   const load = useCallback(async () => {
-    const network = await api.assignableRoles();
-    const perUnit = await Promise.all(
-      session.units.map(async (unit) => ({
-        unitId: unit.id,
-        roles: (await api.assignableRoles({ unitId: unit.id })).items,
-      })),
-    );
+    // Uma chamada para a rede e todas as unidades da sessão (lote de papéis concedíveis).
+    const batch = await api.assignableRolesByUnit([null, ...session.units.map((unit) => unit.id)]);
+    const network = batch.items.filter((item) => item.unitId === null).flatMap((item) => item.roles);
+    const perUnit = batch.items
+      .filter((item): item is { unitId: string; roles: RoleOption[] } => item.unitId !== null)
+      .map((item) => ({ unitId: item.unitId, roles: item.roles }));
     return {
-      roles: [...new Map([...network.items, ...perUnit.flatMap((u) => u.roles)].map((r) => [r.id, r])).values()],
+      roles: [...new Map([...network, ...perUnit.flatMap((u) => u.roles)].map((r) => [r.id, r])).values()],
       perUnit,
     };
   }, [api, session.units]);

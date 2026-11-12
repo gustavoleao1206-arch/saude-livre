@@ -85,6 +85,49 @@ describe("leituras", () => {
     expect(call(last())).toEqual({ method: "GET", path: "/api/v1/lookups/users", query: { q: "Marina", limit: "50" } });
   });
 
+  it("papéis concedíveis em lote: uma chamada com rede e unidades, na ordem, validada pelo contrato", async () => {
+    const role = { id: store.roles[3]!.id, name: "Recepção", scope: "unit" as const };
+    fetchMock.mockImplementation(async (input) => {
+      const unitIds = new URL((input as Request).url).searchParams.get("unitIds")!.split(",");
+      return Response.json({
+        items: unitIds.map((id) => ({ unitId: id === "network" ? null : id, roles: id === "network" ? [] : [role] })),
+      });
+    });
+    const [first, second] = session.units;
+    const batch = await api().assignableRolesByUnit([null, first!.id, second!.id, first!.id]);
+    expect(batch.items).toEqual([
+      { unitId: null, roles: [] },
+      { unitId: first!.id, roles: [role] },
+      { unitId: second!.id, roles: [role] },
+    ]);
+    expect(requests()).toHaveLength(1);
+    expect(call(last())).toEqual({
+      method: "GET",
+      path: "/api/v1/lookups/assignable-roles/by-unit",
+      query: { unitIds: `network,${first!.id},${second!.id}` },
+    });
+    expect(last().headers.get(C.UNIT_HEADER)).toBe(session.activeUnitId);
+
+    // Sem entradas: nada é pedido. Acima do limite do contrato: uma chamada por bloco de 50.
+    expect(await api().assignableRolesByUnit([])).toEqual({ items: [] });
+    expect(requests()).toHaveLength(1);
+    const many = Array.from(
+      { length: C.ASSIGNABLE_ROLES_BATCH_MAX + 1 },
+      (_, i) => `10000000-0000-4000-8000-${String(900 + i).padStart(12, "0")}`,
+    );
+    expect((await api().assignableRolesByUnit([null, ...many])).items.map((i) => i.unitId)).toEqual([null, ...many]);
+    expect(requests()).toHaveLength(3);
+    expect(
+      requests()
+        .slice(1)
+        .map((r) => new URL(r.url).searchParams.get("unitIds")!.split(",").length),
+    ).toEqual([C.ASSIGNABLE_ROLES_BATCH_MAX, 2]);
+
+    // Entrada fora do formato: recusada pelo contrato, sem chamar a API.
+    await expect(api().assignableRolesByUnit(["x"])).rejects.toMatchObject({ code: "validation_failed" });
+    expect(requests()).toHaveLength(3);
+  });
+
   it("detalhes e catálogos usam o id no caminho e validam a resposta", async () => {
     const user = store.users[3]!;
     fetchMock

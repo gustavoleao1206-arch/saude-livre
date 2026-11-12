@@ -118,8 +118,14 @@ function NewMatrix({
     <Controller
       control={control}
       name="permissions"
-      render={({ field }) => (
-        <PermissionMatrix catalog={catalog} scope={scope} value={field.value} onChange={field.onChange} />
+      render={({ field, fieldState }) => (
+        <PermissionMatrix
+          catalog={catalog}
+          scope={scope}
+          value={field.value}
+          onChange={field.onChange}
+          error={fieldState.error?.message}
+        />
       )}
     />
   );
@@ -159,12 +165,13 @@ function RoleForm({ role, catalog, onDone }: { role?: C.Role; catalog: C.Permiss
               <Controller
                 control={form.control}
                 name="permissions"
-                render={({ field }) => (
+                render={({ field, fieldState }) => (
                   <PermissionMatrix
                     catalog={catalog}
                     scope={role.scope}
                     value={field.value ?? []}
                     onChange={field.onChange}
+                    error={fieldState.error?.message}
                   />
                 )}
               />

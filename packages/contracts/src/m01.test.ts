@@ -2,6 +2,9 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import * as contracts from './index.js';
 import {
+  ASSIGNABLE_ROLES_BATCH_MAX,
+  AssignableRolesByUnitQuerySchema,
+  AssignableRolesByUnitSchema,
   AssignableRolesQuerySchema,
   AuditEventListQuerySchema,
   AuditEventSchema,
@@ -463,6 +466,47 @@ describe('Queries de lista', () => {
   it('lookups: unitId opcional e validado', () => {
     expect(AssignableRolesQuerySchema.parse({})).toEqual({});
     expect(AssignableRolesQuerySchema.safeParse({ unitId: 'x' }).success).toBe(false);
+  });
+
+  it('lookups em lote (0.2.1): unitIds separados por vírgula, network = rede, UUID em minúsculas', () => {
+    const a = '0195F3A0-0000-7000-8000-00000000000A';
+    const b = '0195f3a0-0000-7000-8000-00000000000b';
+    expect(AssignableRolesByUnitQuerySchema.parse({ unitIds: `network, ${a},${b}` })).toEqual({
+      unitIds: ['network', a.toLowerCase(), b],
+    });
+    expect(AssignableRolesByUnitQuerySchema.parse({ unitIds: 'NETWORK' })).toEqual({ unitIds: ['network'] });
+    const many = Array.from(
+      { length: ASSIGNABLE_ROLES_BATCH_MAX },
+      (_, i) => `0195f3a0-0000-7000-8000-${String(i).padStart(12, '0')}`,
+    );
+    expect(AssignableRolesByUnitQuerySchema.safeParse({ unitIds: many.join(',') }).success).toBe(true);
+    expect(messagesOf(AssignableRolesByUnitQuerySchema.safeParse({ unitIds: ['network', ...many].join(',') }))).toEqual(
+      [{ path: 'unitIds', message: `Informe no máximo ${ASSIGNABLE_ROLES_BATCH_MAX} unidades` }],
+    );
+    for (const input of [{}, { unitIds: '' }, { unitIds: '  ' }]) {
+      expect(messagesOf(AssignableRolesByUnitQuerySchema.safeParse(input))).toEqual([
+        { path: 'unitIds', message: 'Campo obrigatório' },
+      ]);
+    }
+    expect(messagesOf(AssignableRolesByUnitQuerySchema.safeParse({ unitIds: `${b},${b.toUpperCase()}` }))).toEqual([
+      { path: 'unitIds', message: 'Unidade repetida' },
+    ]);
+    for (const unitIds of ['', ' ', 'x', `${b},`, `${b},,network`, 'rede', `${b};network`, '\u0000']) {
+      expect(AssignableRolesByUnitQuerySchema.safeParse({ unitIds }).success, unitIds).toBe(false);
+    }
+    expect(messagesOf(AssignableRolesByUnitQuerySchema.safeParse({ unitIds: `network,x` }))).toEqual([
+      { path: 'unitIds.1', message: 'Informe o id de uma unidade ou network' },
+    ]);
+    const role = { id: b, name: 'Recepção', scope: 'unit' };
+    expect(
+      AssignableRolesByUnitSchema.parse({
+        items: [
+          { unitId: null, roles: [] },
+          { unitId: b, roles: [role] },
+        ],
+      }).items,
+    ).toHaveLength(2);
+    expect(AssignableRolesByUnitSchema.safeParse({ items: [{ unitId: 'network', roles: [] }] }).success).toBe(false);
   });
 });
 

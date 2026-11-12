@@ -637,6 +637,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/lookups/assignable-roles/by-unit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Papéis que o operador pode conceder, de várias unidades numa chamada
+     * @description `unitIds`: até 50 entradas separadas por vírgula — ids de unidade e/ou `network` (papéis de rede). Um item por entrada, na ordem pedida (`unitId: null` = rede), com a mesma regra de `GET /lookups/assignable-roles`: unidade inexistente, inativa ou não gerenciada pelo operador (e a rede, para quem não gerencia a rede) vem com a lista vazia.
+     */
+    get: operations['listAssignableRolesByUnit'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/lookups/users': {
     parameters: {
       query?: never;
@@ -1324,6 +1344,14 @@ export interface components {
       name: string;
       /** @enum {string} */
       scope: 'network' | 'unit';
+    };
+    AssignableRolesByUnit: {
+      items: components['schemas']['AssignableRolesForUnit'][];
+    };
+    AssignableRolesForUnit: {
+      /** Format: uuid */
+      unitId: string | null;
+      roles: components['schemas']['RoleOption'][];
     };
     UserOptionList: {
       items: components['schemas']['UserOption'][];
@@ -4241,6 +4269,62 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['RoleOptionList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listAssignableRolesByUnit: {
+    parameters: {
+      query: {
+        /** @description Até 50 entradas separadas por vírgula: ids de unidade e/ou `network` (papéis de rede), sem repetição. */
+        unitIds: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Papéis concedíveis por entrada, em ordem de nome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AssignableRolesByUnit'];
         };
       };
       /** @description Problem (application/problem+json): `validation_failed` */

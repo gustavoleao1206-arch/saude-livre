@@ -66,11 +66,9 @@ function UsersContent() {
   const [revision, setRevision] = useState(0);
   const roles = useLoad(
     useCallback(async () => {
-      const lists = await Promise.all([
-        api.assignableRoles(),
-        ...session.units.map((u) => api.assignableRoles({ unitId: u.id })),
-      ]);
-      return [...new Map(lists.flatMap((l) => l.items).map((r) => [r.id, r])).values()];
+      // Uma chamada para a rede e todas as unidades da sessão (lote de papéis concedíveis).
+      const lists = await api.assignableRolesByUnit([null, ...session.units.map((u) => u.id)]);
+      return [...new Map(lists.items.flatMap((l) => l.roles).map((r) => [r.id, r])).values()];
     }, [api, session.units]),
   );
   const profile =

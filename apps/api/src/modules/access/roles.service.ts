@@ -304,7 +304,11 @@ export class RolesService {
         details: { rule: 'permissions_exceed', permissions: missing },
         ...(role ? { entity: { type: 'role', id: role.id, label: role.name } } : {}),
       },
-      { errors: [{ path: 'permissions', message: 'Você só pode incluir permissões que você tem na rede' }] },
+      {
+        // O título do catálogo fala de concessão de vínculo; aqui o contexto é o editor de papéis.
+        detail: 'Um papel só pode receber permissões que você tem em vínculo de rede.',
+        errors: [{ path: 'permissions', message: 'Você só pode incluir permissões que você tem na rede' }],
+      },
     );
   }
 
@@ -323,7 +327,12 @@ export class RolesService {
         details: { rule: 'role_exceeds_operator', permissions: missing },
         entity: { type: 'role', id: role.id, label: role.name },
       },
-      { errors: [{ path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' }] },
+      {
+        detail:
+          'Este papel tem permissões que você não tem na rede. Só quem tem todas elas pode alterar as ' +
+          'permissões dele.',
+        errors: [{ path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' }],
+      },
     );
   }
 

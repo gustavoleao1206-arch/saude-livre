@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RoleScopeSchema } from './access.js';
-import { limitSchema, searchText, UuidSchema } from './common.js';
+import { hasNoDuplicates, limitSchema, searchText, UuidSchema } from './common.js';
 
 /*
  * Opções para selects das telas de administração, sem exigir `admin.roles.manage` nem
@@ -28,6 +28,69 @@ export const AssignableRolesQuerySchema = z.object({
   unitId: UuidSchema.optional(),
 });
 export type AssignableRolesQuery = z.input<typeof AssignableRolesQuerySchema>;
+
+/** Entrada de `unitIds` que pede os papéis de REDE (sai como `unitId: null`). (0.2.1) */
+export const ASSIGNABLE_ROLES_NETWORK = 'network';
+/** Máximo de entradas por chamada do lote (unidades + a opção de rede). (0.2.1) */
+export const ASSIGNABLE_ROLES_BATCH_MAX = 50;
+
+/** Uma entrada do lote: UUID de unidade (qualquer caixa) ou `network`. */
+const AssignableRolesEntrySchema = z
+  .string()
+  .refine(
+    (entry) => entry === ASSIGNABLE_ROLES_NETWORK || UuidSchema.safeParse(entry).success,
+    'Informe o id de uma unidade ou network',
+  );
+
+/**
+ * `GET /lookups/assignable-roles/by-unit?unitIds=network,<uuid>,...` (permissão
+ * `admin.users.manage`), 0.2.1: os papéis concedíveis de várias unidades numa chamada, com a MESMA
+ * regra de `GET /lookups/assignable-roles` para cada entrada (`network` = sem `unitId`). Entre 1 e
+ * `ASSIGNABLE_ROLES_BATCH_MAX` entradas separadas por vírgula, sem repetição; UUIDs em qualquer
+ * caixa (saem em minúsculas). Unidade inexistente, de outra rede, inativa ou que o operador não
+ * gerencia responde com a lista vazia, como na rota de uma unidade.
+ */
+export const AssignableRolesByUnitQuerySchema = z.object({
+  unitIds: z
+    .string({ error: 'Campo obrigatório' })
+    .trim()
+    .toLowerCase()
+    .min(1, { message: 'Campo obrigatório', abort: true })
+    .max(ASSIGNABLE_ROLES_BATCH_MAX * 37, {
+      message: `Informe no máximo ${ASSIGNABLE_ROLES_BATCH_MAX} unidades`,
+      abort: true,
+    })
+    .transform((value) => value.split(',').map((entry) => entry.trim()))
+    .pipe(
+      z
+        .array(AssignableRolesEntrySchema)
+        .min(1, 'Campo obrigatório')
+        .max(ASSIGNABLE_ROLES_BATCH_MAX, `Informe no máximo ${ASSIGNABLE_ROLES_BATCH_MAX} unidades`)
+        .refine(hasNoDuplicates, 'Unidade repetida'),
+    )
+    .meta({
+      description:
+        `Até ${ASSIGNABLE_ROLES_BATCH_MAX} entradas separadas por vírgula: ids de unidade e/ou \`network\` ` +
+        '(papéis de rede), sem repetição.',
+      example: 'network,0b7d6f2e-6c1f-4d1a-9a77-2f3c4b5a6d7e',
+    }),
+});
+/** Entrada (web): `{ unitIds: 'network,<uuid>,...' }`. */
+export type AssignableRolesByUnitQuery = z.input<typeof AssignableRolesByUnitQuerySchema>;
+/** Validado (API): `unitIds` como lista (UUIDs em minúsculas e/ou `network`), na ordem pedida. */
+export type AssignableRolesByUnitQueryParsed = z.output<typeof AssignableRolesByUnitQuerySchema>;
+
+/** Papéis concedíveis numa unidade (`unitId`) ou na rede (`unitId: null`). (0.2.1) */
+export const AssignableRolesForUnitSchema = z
+  .object({ unitId: UuidSchema.nullable(), roles: z.array(RoleOptionSchema) })
+  .meta({ id: 'AssignableRolesForUnit' });
+export type AssignableRolesForUnit = z.infer<typeof AssignableRolesForUnitSchema>;
+
+/** Resposta do lote: um item por entrada pedida, na mesma ordem. (0.2.1) */
+export const AssignableRolesByUnitSchema = z
+  .object({ items: z.array(AssignableRolesForUnitSchema) })
+  .meta({ id: 'AssignableRolesByUnit' });
+export type AssignableRolesByUnit = z.infer<typeof AssignableRolesByUnitSchema>;
 
 /** Usuário para filtros e selects (`GET /lookups/users`). */
 export const UserOptionSchema = z.object({ id: UuidSchema, name: z.string() }).meta({ id: 'UserOption' });
