@@ -307,23 +307,51 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       .filter((e) => e.patientId === id)
       .map((e) => e.event)
       .reverse();
+  const controllers = () =>
+    structuredClone(db.controllers).sort(
+      (a, b) => a.corporateName.localeCompare(b.corporateName) || a.cnpj.localeCompare(b.cnpj),
+    );
+  const termView = (t: C.ConsentTerm): C.ConsentTerm => ({
+    ...structuredClone(t),
+    controllers:
+      t.status === "draft"
+        ? controllers()
+        : structuredClone(t.controllers).sort(
+            (a, b) => a.corporateName.localeCompare(b.corporateName) || a.cnpj.localeCompare(b.cnpj),
+          ),
+    controllersOutdated:
+      t.status === "published" && db.controllers.some((c) => !t.controllers.some((saved) => saved.cnpj === c.cnpj)),
+  });
   const latest = (id: string, purpose: C.ConsentPurpose) => history(id).find((e) => e.purpose === purpose);
-  function consent(p: Person, input: C.ConsentRecordRequest): C.ConsentEvent {
+  function consent(p: Person, input: C.ConsentRecordRequest, base = ""): C.ConsentEvent {
     const c = parse(C.ConsentRecordRequestSchema, input);
-    const revocation = c.channels.length === 0;
-    const legal = activeLinks(p.id).find((l) => l.guardianId === c.givenByGuardianId && effective(l));
-    // Revogação total sempre aceita, mesmo se o responsável faleceu ou o vínculo acabou.
-    if (!revocation && ((minor(p) && c.givenBy !== "guardian") || (c.givenBy === "guardian" && !legal)))
-      fail("consent.guardian_required");
-    const term = c.termId ? db.terms.find((t) => t.id === c.termId) : undefined;
-    if (c.termId && (!term || term.status !== "published" || term.purpose !== c.purpose)) fail("consent.term_invalid");
-    if (p.status === "inactive" && c.channels.some((ch) => !latest(p.id, c.purpose)?.channels.includes(ch)))
-      fail("patient.inactive");
+    const previous = latest(p.id, c.purpose);
+    const total = c.channels.length === 0;
+    const partial =
+      !total &&
+      !!previous &&
+      c.channels.every((ch) => previous.channels.includes(ch)) &&
+      c.givenBy === previous.givenBy &&
+      (c.givenByGuardianId ?? null) === (previous.givenByGuardian?.id ?? null);
+    if (!total && !partial && p.status === "inactive") fail("patient.inactive");
+    const term = !total && c.termId ? db.terms.find((t) => t.id === c.termId) : undefined;
+    if (
+      !total &&
+      (partial ? c.termId !== previous?.term?.id : !term || term.status !== "published" || term.purpose !== c.purpose)
+    )
+      fieldFail("consent.term_invalid", `${base}termId`);
+    const legal = activeLinks(p.id).some((l) => l.guardianId === c.givenByGuardianId && effective(l));
+    const knownGuardian = db.links.some((l) => l.patientId === p.id && l.guardianId === c.givenByGuardianId);
+    if (
+      (total && c.givenBy === "guardian" && !knownGuardian) ||
+      (!total && !partial && ((c.givenBy === "guardian" && !legal) || (minor(p) && c.givenBy === "self")))
+    )
+      fieldFail("consent.guardian_required", `${base}${base ? "givenByGuardianIndex" : "givenByGuardianId"}`);
     const giver = c.givenByGuardianId ? db.people.find((g) => g.id === c.givenByGuardianId) : undefined;
     const event: C.ConsentEvent = {
       id: crypto.randomUUID(),
       purpose: c.purpose,
-      channels: c.channels,
+      channels: C.CONSENT_CHANNELS.filter((channel) => c.channels.includes(channel)),
       term: term ? { id: term.id, version: term.version } : null,
       givenBy: c.givenBy,
       givenByGuardian: giver ? { id: giver.id, displayName: giver.socialName || giver.fullName } : null,
@@ -408,11 +436,15 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         fields(p);
         db.people.push(p);
         const links = prepareGuardians(p, v.guardians, v.acknowledgedDuplicateIds, { ...v, excludeId: p.id });
-        v.initialConsents.forEach((c) =>
-          consent(p, {
-            ...c,
-            givenByGuardianId: c.givenBy === "guardian" ? links[c.givenByGuardianIndex!]!.guardianId : undefined,
-          }),
+        v.initialConsents.forEach((c, i) =>
+          consent(
+            p,
+            {
+              ...c,
+              givenByGuardianId: c.givenBy === "guardian" ? links[c.givenByGuardianIndex!]!.guardianId : undefined,
+            },
+            `initialConsents.${i}.`,
+          ),
         );
         return view(p);
       });
@@ -625,9 +657,12 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
             const event = latest(id, purpose),
               authorized = event?.channels.includes(channel) ?? false;
             const contacts = minor(p)
-              ? activeLinks(id)
-                  .filter((l) => effective(l))
-                  .map((l) => person(l.guardianId))
+              ? [
+                  p,
+                  ...activeLinks(id)
+                    .filter((l) => effective(l))
+                    .map((l) => person(l.guardianId)),
+                ]
               : [p];
             const contact = contacts.some((c) =>
               channel === "email" ? !!c.email : c.phones.some((ph) => channel !== "whatsapp" || ph.whatsapp),
@@ -636,15 +671,16 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
               !event || event.givenBy === "self"
                 ? !minor(p)
                 : activeLinks(id).some((l) => l.guardianId === event.givenByGuardian?.id && effective(l));
-            const blockedBy: C.ContactBlockReason | null = !authorized
-              ? "not_authorized"
-              : !giverValid
-                ? "giver_no_longer_valid"
-                : p.status === "inactive"
-                  ? "inactive"
-                  : !contact
-                    ? "no_contact"
-                    : null;
+            const blockedBy: C.ContactBlockReason | null =
+              p.status === "inactive"
+                ? "inactive"
+                : !authorized
+                  ? "not_authorized"
+                  : !giverValid
+                    ? "giver_no_longer_valid"
+                    : !contact
+                      ? "no_contact"
+                      : null;
             return {
               purpose,
               channel,
@@ -665,6 +701,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
             .filter(
               (t) => t.status === "published" || (network && session.permissions.includes("admin.settings.manage")),
             )
+            .map(termView)
             .sort((a, b) => a.purpose.localeCompare(b.purpose) || b.version - a.version),
         ),
       };
@@ -678,7 +715,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         id: crypto.randomUUID(),
         version: Math.max(0, ...db.terms.filter((t) => t.purpose === v.purpose).map((t) => t.version)) + 1,
         status: "draft",
-        controllers: structuredClone(db.terms[0]?.controllers ?? []),
+        controllers: controllers(),
         controllersOutdated: false,
         createdAt: new Date().toISOString(),
         publishedAt: null,
@@ -691,7 +728,9 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       await authorize("admin.settings.manage");
       if (!network) fail("access.forbidden");
       const term = db.terms.find((t) => t.id === id) ?? fail("resource.not_found");
-      if (term.status !== "draft") fail("consent.term_invalid");
+      if (term.status === "published") return termView(term);
+      term.controllers = controllers();
+      term.controllersOutdated = false;
       term.status = "published";
       term.publishedAt = new Date().toISOString();
       term.publishedBy = actor;

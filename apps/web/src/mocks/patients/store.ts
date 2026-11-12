@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { createAdminStore } from "@/mocks/admin/store";
 
 /** Apenas massa sintética. Identificadores calculados localmente, nunca obtidos de pessoas. */
 export const patientId = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -58,6 +59,7 @@ export type PatientStore = {
   links: Link[];
   events: { patientId: string; event: C.ConsentEvent }[];
   terms: C.ConsentTerm[];
+  controllers: C.ConsentTermController[];
   usage: Record<string, Usage>;
 };
 export const defaultPatientLimits = {
@@ -212,13 +214,16 @@ function seed(): PatientStore {
       inactivatedBy: null,
     };
   }
+  const controllers = createAdminStore()
+    .entities.filter((e) => e.status === "active")
+    .map(({ cnpj, corporateName }) => ({ cnpj, corporateName }));
   const terms: C.ConsentTerm[] = C.CONSENT_PURPOSES.map((purpose, i) => ({
     id: patientId(200 + i),
     purpose,
     version: 1,
     status: "published",
     body: `Termo fictício de demonstração: ${C.CONSENT_PURPOSE_LABELS[purpose]}.`,
-    controllers: [{ cnpj: "11222333000181", corporateName: "Clínica Demonstração" }],
+    controllers: structuredClone(controllers),
     controllersOutdated: false,
     createdAt: now,
     publishedAt: now,
@@ -228,6 +233,7 @@ function seed(): PatientStore {
     people,
     links,
     terms,
+    controllers,
     usage: {},
     events: [1, 2, 3].map((n) => ({
       patientId: patientId(n),

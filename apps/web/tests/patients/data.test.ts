@@ -451,7 +451,7 @@ describe("Consentimentos e termos", () => {
       )?.blockedBy,
     ).toBe("giver_no_longer_valid");
   });
-  it("oculta rascunhos de perfis de unidade e publica só rascunho", async () => {
+  it("oculta rascunhos de perfis de unidade e mantém publicação idempotente", async () => {
     const draft = await api().draftConsentTerm({
       purpose: "promotions",
       body: "Novo termo fictício para testes locais",
@@ -462,8 +462,9 @@ describe("Consentimentos e termos", () => {
     await expect(api().recordConsent(patientId(1), { ...consent, termId: draft.id })).rejects.toMatchObject(
       code("consent.term_invalid"),
     );
-    expect((await api().publishConsentTerm(draft.id)).status).toBe("published");
-    await expect(api().publishConsentTerm(draft.id)).rejects.toMatchObject(code("consent.term_invalid"));
+    const published = await api().publishConsentTerm(draft.id);
+    expect(published.status).toBe("published");
+    expect(await api().publishConsentTerm(draft.id)).toEqual(published);
   });
 });
 

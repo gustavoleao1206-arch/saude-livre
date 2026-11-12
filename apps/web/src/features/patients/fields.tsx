@@ -280,10 +280,12 @@ export function GuardianFields({
   prefix,
   dependentIsMinor,
   excludeId,
+  onSelect,
 }: {
   prefix: string;
   dependentIsMinor: boolean;
   excludeId?: string;
+  onSelect?: (patient: C.PatientListItem) => void;
 }) {
   const form = useFormContext(),
     session = useSession();
@@ -330,25 +332,22 @@ export function GuardianFields({
             excludeId={excludeId}
             onSelect={(p) => {
               setSelected(p);
+              onSelect?.(p);
               form.setValue(prefix + "guardianId", p.id, { shouldValidate: true });
             }}
           />
-          {selected && (
-            <p role="status" className="rounded-lg bg-info-soft p-3 text-info">
-              Selecionado: {selected.displayName}
-            </p>
-          )}
           <FormField control={form.control} name={prefix + "guardianId"} label="Responsável selecionado">
             {(_, a11y) => <Input {...a11y} readOnly value={selected?.displayName ?? "Selecione uma pessoa na busca"} />}
           </FormField>
         </>
       )}
+      <p role="status" className={selected ? "rounded-lg bg-info-soft p-3 text-info" : undefined}>
+        {selected ? `Selecionado: ${selected.displayName}` : ""}
+      </p>
       <RelationshipFields prefix={prefix} dependentIsMinor={dependentIsMinor} />
-      {minor && (
-        <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
-          Este responsável é menor de 18 anos. Confira os dados; o vínculo pode ser cadastrado.
-        </p>
-      )}
+      <p role="status" className={minor ? "rounded-lg bg-warning-soft p-3 text-sm text-warning" : undefined}>
+        {minor ? "Este responsável é menor de 18 anos. Confira os dados; o vínculo pode ser cadastrado." : ""}
+      </p>
     </div>
   );
 }

@@ -4,6 +4,7 @@
 // - pela API fictícia HTTP dos E2E (`e2e/support/fake-api.ts`), com uma massa por sessão.
 // Nunca é importada pelo app. Regras e massa descritas em README.md (mesma pasta).
 import * as C from "@sl/contracts";
+import { getPatientStore } from "@/mocks/patients/store";
 import { z } from "zod";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { adminStore, requiresMfa, type AdminStore } from "@/mocks/admin/store";
@@ -175,6 +176,11 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
       })),
     });
   }
+  function syncControllers() {
+    getPatientStore(session.tenant.id).controllers = db.entities
+      .filter((e) => e.status === "active")
+      .map(({ cnpj, corporateName }) => ({ cnpj, corporateName }));
+  }
   const api = {
     listLegalEntities: async (query: C.LegalEntityListQuery = {}): Promise<C.LegalEntityPage> =>
       run("admin.units.manage", () => {
@@ -205,6 +211,7 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
           updatedAt: now(),
         });
         db.entities.push(entity);
+        syncControllers();
         audit("legal_entity.created", "legal_entity", entity.id, entity.corporateName);
         return entity;
       }),
@@ -213,6 +220,7 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         const entity = find(db.entities, id);
         Object.assign(entity, parse(C.UpdateLegalEntityRequestSchema, input), { updatedAt: now() });
         for (const unit of db.units) if (unit.legalEntityId === id) unit.legalEntityName = entity.corporateName;
+        syncControllers();
         audit("legal_entity.updated", "legal_entity", id, entity.corporateName);
         return C.LegalEntitySchema.parse(entity);
       }),
@@ -221,6 +229,7 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         const entity = find(db.entities, id);
         entity.status = status;
         entity.updatedAt = now();
+        syncControllers();
         audit(
           status === "active" ? "legal_entity.reactivated" : "legal_entity.deactivated",
           "legal_entity",

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { GuardianFields, TextField, RelationshipFields } from "./fields";
 import { PatientSearch } from "./search";
+import { PatientConsents } from "./consents";
 import {
   dateLabel,
   DuplicateDialog,
@@ -499,6 +500,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
           </Link>
         )}
       </Section>
+      <PatientConsents key={`${p.id}:${p.version}`} patient={p} />
       {action && (
         <PatientDialog
           title={

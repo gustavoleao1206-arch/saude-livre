@@ -1,4 +1,4 @@
-# Mock de pacientes — T-0005
+# Mock de pacientes — T-0005 / T-0006
 
 Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão aleatória de 200 a 400 ms por operação.
 
@@ -45,12 +45,14 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 - Unificação registra a interseção dos canais quando ambos têm consentimento e o estado do correto muda — `origin: duplicate_merge`.
 - Reativar cadastro já ativo devolve o estado atual sem alterar versão/data, após conferir a versão enviada — sucesso idempotente ou `resource.version_conflict`.
 - Reativar óbito exige vínculo de rede (`admin`) — `access.forbidden` para os demais.
-- Consentimento de menor exige legal efetivo da própria pessoa; revogação total é sempre aceita — `consent.guardian_required`.
-- Consentimento exige termo publicado da finalidade; termo em rascunho ou de outra finalidade é recusado — `consent.term_invalid`.
-- Inativo aceita somente canais contidos no estado atual (revogação) — `patient.inactive` se ampliar.
-- Estado de contato verifica autorização, validade do autor, situação e contato por canal; menor usa responsáveis legais — `blockedBy` do catálogo `CONTACT_BLOCK_REASONS`.
+- Revogação total (`channels: []`) é aceita para inativo e menor sem legal efetivo, sem termo. Se solicitada por responsável, exige vínculo atual ou histórico com a pessoa — `consent.guardian_required` para responsável alheio.
+- Revogação parcial mantém canais contidos no último registro da finalidade, o mesmo `givenBy` e `givenByGuardianId` e exatamente o mesmo `termId` — outro termo devolve `consent.term_invalid`. Não restabelece a eficácia perdida dos canais restantes.
+- Qualquer canal novo ou troca de autor é autorização, mesmo com menos canais: exige pessoa ativa (`patient.inactive`), termo publicado da finalidade (`consent.term_invalid`) e, para menor, responsável legal efetivo; adulto pode autorizar por si ou por curador legal efetivo (`consent.guardian_required`).
+- Estado de contato verifica, nesta ordem, `inactive`, `not_authorized`, `giver_no_longer_valid`, `no_contact`; menor usa contatos próprios e dos responsáveis legais; WhatsApp exige telefone marcado.
 - Aos 18, autorização dada por mãe/pai/tutor/guardião perde eficácia; curador de adulto segue a regra do contrato — `giver_no_longer_valid` quando aplicável.
 - Rascunhos visíveis e gerenciáveis só com `admin.settings.manage` de rede; versões crescentes — `access.forbidden`.
-- Publicação aceita somente rascunho existente — `consent.term_invalid` ou `resource.not_found`.
+- Publicação grava os CNPJs ativos do tenant no rascunho; repetir publicação devolve o termo sem alterar o snapshot, recalculando `controllersOutdated` pelos CNPJs ativos.
+- `controllers` no store do tenant contém os controladores ativos; mutações de CNPJ pelo mock administrativo sincronizam essa lista no mesmo tenant. Controladores são ordenados por razão social e depois CNPJ. Rascunhos mostram a prévia atual; publicados calculam `controllersOutdated` por CNPJ ausente.
+- Erros em consentimentos iniciais apontam `initialConsents.N.termId` ou `initialConsents.N.givenByGuardianIndex`; cadastro e consentimentos continuam atômicos.
 
-Os termos e seus controladores são fictícios, sem valor jurídico. Telas de consentimento e de termos pertencem à T-0006. A implementação real, persistência, auditoria e segurança pertencem à integração do Claude.
+Os termos e seus controladores são fictícios, sem valor jurídico. Telas de consentimento e de termos foram acrescentadas na T-0006. A implementação real, persistência, auditoria e segurança pertencem à integração do Claude.
