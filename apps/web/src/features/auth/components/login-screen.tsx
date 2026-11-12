@@ -15,6 +15,7 @@ import {
   DialogHeader,
 } from "@/components/ui/dialog";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { formatCountdown } from "@/lib/format";
 import { login } from "../data";
 import { navigateAuthStatus } from "../navigation";
 import { StepHeading, PasswordInput, Feedback, useFormFeedback } from "./form-parts";
@@ -53,7 +54,7 @@ export function LoginScreen() {
         <Feedback message={feedback.message} />
         {feedback.remaining > 0 && (
           <p role="timer" className="text-sm">
-            Tente novamente em {feedback.remaining} segundos.
+            Tente novamente em {formatCountdown(feedback.remaining)}.
           </p>
         )}
         <Button

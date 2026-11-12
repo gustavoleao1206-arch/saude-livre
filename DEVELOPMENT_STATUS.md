@@ -1,8 +1,8 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 11/11/2026 pelo Claude._
+_Atualizado em 12/11/2026 pelo Claude._
 
-## Etapa 1 — M01 Núcleo administrativo · pendências finais resolvidas; aguardando homologação do proprietário
+## Etapa 1 — M01 Núcleo administrativo · implementado e revisado; aguardando homologação do proprietário
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -12,7 +12,8 @@ _Atualizado em 11/11/2026 pelo Claude._
 | C-04a/C-04b (integração web ↔ API real, E2E de ponta a ponta) | ✅ Integradas em `develop` | `apps/web/e2e/fluxo-real.spec.ts`, `admin-real.spec.ts` |
 | Revisão final (rodadas 1 e 2) | ✅ Corrigida | commits `3679bf5`, `7466aa5` |
 | Pendências finais (TRUST_PROXY, rebaixamento de sessão sem rotação, limite por IP, papéis concedíveis em lote — contratos 0.2.1 —, mensagens do editor de papéis, documentação) | ✅ Concluídas em 11/11/2026 | `.ai/contracts/CHANGELOG.md` (0.2.1), M01 seção 5.1, ADR-0005 |
-| Homologação (fase J) | ⏳ Proprietário | — |
+| Revisão independente final (segurança e funcional) | ✅ Corrigida em 11–12/11/2026 | segurança S1–S9 (bloqueio do login por origem, senha no cadastro do MFA, teto do MFA, contratos 0.2.2); funcional F1–F3 (área logada sem dados fictícios, selo do MFA, `pnpm db:reset:dev` e roteiro de teste no README) |
+| Homologação (fase J) | ⏳ Proprietário | README, "Testar o Módulo 01 sozinho" |
 
 ## Etapa 0 — Fundação · ✅ homologada pelo proprietário em 06/11/2026 (`develop` → `main`)
 
@@ -35,6 +36,8 @@ _Atualizado em 11/11/2026 pelo Claude._
 
 - Os eventos de push do GitHub às vezes chegam atrasados ou não chegam. O `pnpm push` espera até 60 s, dispara a CI manualmente se preciso e, se a execução manual for cancelada pela do push (mesmo grupo de concorrência), passa a acompanhar a mais nova do mesmo commit.
 - Decisões de negócio listadas em `ROADMAP.md`.
+- Limpeza futura (migração de contração): colunas legadas `users.failed_attempts`, `locked_until` e `last_failed_at`, sem uso desde a revisão final do M01.
+- Incidente sem impacto (11/11/2026): um agente de correção zerou o `sl_dev` (só dados fictícios, já zerado a cada `pnpm test:e2e:fullstack`). O `pnpm db:reset:dev` agora faz backup antes de apagar.
 
 ## Próxima etapa
 

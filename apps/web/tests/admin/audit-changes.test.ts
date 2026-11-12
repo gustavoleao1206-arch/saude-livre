@@ -17,6 +17,26 @@ describe("detalhes da auditoria em português", () => {
     ]);
   });
 
+  it("campos da revisão final de segurança (bloqueio por origem, MFA pendente, prazos) com rótulos", () => {
+    expect(describeChanges({ reason: "account_locked", scope: "ip" })).toEqual([
+      { label: "Motivo", value: "Acesso bloqueado por excesso de tentativas" },
+      { label: "Abrangência", value: "Endereço IP de origem" },
+    ]);
+    expect(describeChanges({ lockedMinutes: 15, scope: "device", failedAttempts: 10 })).toEqual([
+      { label: "Bloqueio (minutos)", value: "15" },
+      { label: "Abrangência", value: "Dispositivo confiável" },
+      { label: "Tentativas com falha", value: "10" },
+    ]);
+    expect(describeChanges({ pendingStep: "mfa_required" })).toEqual([
+      { label: "Passo pendente", value: "Código do MFA" },
+    ]);
+    expect(describeChanges({ ipLocked: true })).toEqual([{ label: "Endereço IP bloqueado no momento", value: "Sim" }]);
+    expect(describeChanges({ reason: "too_many_attempts" })).toEqual([
+      { label: "Motivo", value: "Excesso de senhas atuais erradas (sessão encerrada)" },
+    ]);
+    expect(describeChanges({ sessionsShortened: 2 })).toEqual([{ label: "Sessões abertas encurtadas", value: "2" }]);
+  });
+
   it("papel alterado: before/after vazios somem e as permissões aparecem pela descrição", () => {
     expect(
       describeChanges({ before: {}, after: {}, permissionsAdded: ["reports.read"], permissionsRemoved: [] }),

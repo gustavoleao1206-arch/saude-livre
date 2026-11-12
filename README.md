@@ -142,7 +142,7 @@ Com "Lembrar este dispositivo" marcado (padrão), este navegador não pede o có
 2. Ao salvar, aparece a **senha provisória** dessa pessoa, uma única vez. Anote, marque "Anotei a senha" e clique em **Concluir**.
 3. Para entrar como essa pessoa **sem sair da sua conta**, abra uma **janela anônima** (Chrome: `Cmd+Shift+N`; Safari: Arquivo → Nova Janela Privada) e acesse <http://localhost:3100/login> com o e-mail e a senha provisória dela.
    - Todas as janelas anônimas abertas ao mesmo tempo compartilham o mesmo login. Para testar outra pessoa, **feche todas as janelas anônimas** antes ou use outro navegador.
-   - Administrador, Gerente, Financeiro e Auditor têm **MFA obrigatório**: no primeiro acesso cadastram o autenticador. Recepção, Caixa e Aplicador têm **MFA opcional**: entram direto e podem ativá-lo em "Meu perfil".
+   - Administrador, Gerente, Financeiro e Auditor têm **MFA obrigatório**: no primeiro acesso cadastram o autenticador. Recepção, Caixa e Aplicador têm **MFA opcional**: entram direto e podem ativá-lo em "Meu perfil" (o sistema pede a senha atual antes de mostrar o QR code).
 4. O que conferir: o menu mostra só o que o papel permite (a Recepção não vê "Administração"). Abrir um endereço proibido direto, como <http://localhost:3100/usuarios>, mostra "Você não tem acesso a esta área". O Gerente só gerencia usuários da própria unidade. O Auditor vê a **Auditoria**, onde ficam registradas as ações (criação de usuários, logins, falhas, bloqueios). Na lista de usuários, o selo "MFA pendente" só aparece para quem tem MFA obrigatório e ainda não cadastrou. Quem tem MFA opcional aparece como "MFA opcional".
 
 ### 7. Testar o MFA e a regra das 4 horas sem esperar
@@ -157,8 +157,9 @@ O código do autenticador é pedido de novo quando o login acontece num navegado
 Também dá para testar:
 
 - **Código de recuperação:** na tela do código, clique em "Usar código de recuperação" e digite um dos códigos guardados. Cada código só funciona uma vez.
-- **Sessão por inatividade:** em Configurações, ponha "Inatividade da sessão" em **5** minutos e salve. Espere um minuto e abra outra página: a regra nova passa a valer a partir dessa atividade. Depois fique mais de 5 minutos sem usar e clique em qualquer coisa: o sistema volta ao login com o aviso "Sua sessão expirou. Entre novamente." Volte para **30** ao terminar.
-- **Bloqueio por tentativas:** errar a senha 10 vezes seguidas bloqueia o acesso por 15 minutos. A mensagem mostra o horário de liberação. Para liberar antes, use o passo 8.
+- **Sessão por inatividade:** em Configurações, ponha "Inatividade da sessão" em **5** minutos e salve. A regra vale na hora, também para as sessões já abertas (as mais longas que o novo prazo são encurtadas). Fique mais de 5 minutos sem usar e clique em qualquer coisa: o sistema volta ao login com o aviso "Sua sessão expirou. Entre novamente." Volte para **30** ao terminar.
+- **Bloqueio por tentativas (senha):** errar a senha 10 vezes seguidas **do mesmo lugar** (mesmo endereço de internet) bloqueia novas tentativas daquele lugar por 15 minutos. A mensagem mostra o horário de liberação e uma contagem regressiva. O titular continua entrando de um navegador **lembrado** (dispositivo confiável) com a senha certa: assim, quem só sabe o e-mail não consegue trancar a conta de ninguém. No teste local todas as janelas saem do mesmo endereço (o próprio computador), então o bloqueio vale para todas, menos para a lembrada. Para liberar antes, o administrador gera uma nova senha provisória para a pessoa (Usuários → a pessoa); para o administrador, use o passo 8.
+- **Bloqueio do MFA:** errar o código do autenticador 10 vezes bloqueia o MFA por 15 minutos; cada nova série de 10 erros dobra o tempo (30, 60, 120 minutos). Com **50 erros seguidos**, o MFA fica bloqueado até o administrador **redefinir o MFA** da pessoa (Usuários → a pessoa); para o administrador, o passo 8.
 
 ### 8. Perdeu o acesso do administrador? (`admin:recover`)
 

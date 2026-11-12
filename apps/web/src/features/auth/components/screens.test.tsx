@@ -60,12 +60,12 @@ describe("Login", () => {
       await act(async () => {
         await fillLogin();
       });
-      expect(screen.getByRole("timer")).toHaveTextContent("3 segundos");
+      expect(screen.getByRole("timer")).toHaveTextContent("Tente novamente em 3 s.");
       expect(screen.getByRole("button", { name: "Entrar" })).toBeDisabled();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
       });
-      expect(screen.getByRole("timer")).toHaveTextContent("2 segundos");
+      expect(screen.getByRole("timer")).toHaveTextContent("Tente novamente em 2 s.");
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2000);
       });

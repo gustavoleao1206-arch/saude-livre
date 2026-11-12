@@ -223,7 +223,8 @@ export function ProfileScreen() {
           </Section>
           <Section title="Dispositivos confiáveis">
             <p className="text-sm text-muted-foreground">
-              O código será pedido de novo após 4 horas sem uso. A confiança dura, no máximo, 7 dias.
+              O código será pedido de novo depois do período sem uso definido pela administração (padrão: 4 horas). A
+              confiança dura, no máximo, 7 dias.
             </p>
             {devices.items.length === 0 ? (
               <p className="text-sm">Nenhum dispositivo confiável.</p>

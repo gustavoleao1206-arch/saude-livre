@@ -67,6 +67,9 @@ const KEY_LABELS: Record<string, string> = {
   sessionIdleMinutes: "Inatividade da sessão (min)",
   sessionMaxHours: "Duração máxima da sessão (h)",
   mfaReauthIdleHours: "MFA pedido de novo após (horas sem uso)",
+  sessionsShortened: "Sessões abertas encurtadas",
+  ipLocked: "Endereço IP bloqueado no momento",
+  pendingStep: "Passo pendente",
   before: "Antes",
   after: "Depois",
 };
@@ -80,6 +83,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     temporary_password: "Troca da senha provisória",
     user_request: "Pedido do próprio usuário",
     current_password_invalid: "Senha atual não confere",
+    too_many_attempts: "Excesso de senhas atuais erradas (sessão encerrada)",
   },
   via: {
     password: "Senha",
@@ -98,6 +102,14 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     all: "Todos",
     unit: "Unidade",
     network: "Rede inteira",
+    ip: "Endereço IP de origem",
+    device: "Dispositivo confiável",
+    mfa: "Verificação em duas etapas (MFA)",
+  },
+  pendingStep: {
+    password_change_required: "Troca da senha provisória",
+    mfa_required: "Código do MFA",
+    mfa_enrollment_required: "Cadastro do MFA",
   },
   origin: {
     "admin:bootstrap": "Comando de primeiro acesso (admin:bootstrap)",

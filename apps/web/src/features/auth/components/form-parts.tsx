@@ -54,7 +54,8 @@ export function RememberDevice({ checked, onChange }: { checked: boolean; onChan
         <Label htmlFor="remember-device">Lembrar este dispositivo</Label>
       </div>
       <p id="remember-help" className="text-sm leading-relaxed text-muted-foreground">
-        O código será pedido de novo após 4 horas sem uso. Desmarque em computador compartilhado.
+        O código será pedido de novo depois do período sem uso definido pela administração (padrão: 4 horas). Desmarque
+        em computador compartilhado.
       </p>
     </div>
   );
