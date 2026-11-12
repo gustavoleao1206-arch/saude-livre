@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   type AttemptState,
+  countEmailFailure,
   currentAttempts,
+  emailDelayMs,
   EMPTY_ATTEMPTS,
   failAttempt,
   FAILURE_TTL_MS,
@@ -26,7 +28,7 @@ const state = (
 describe('contagem de falhas de credencial (M01 2.4.6)', () => {
   it('reserva conta a tentativa antes de conferir e devolve o atraso das falhas anteriores', () => {
     expect(reserveAttempt(EMPTY_ATTEMPTS, NOW)).toEqual({
-      next: { failedAttempts: 1, lockedUntil: null, lastFailedAt: NOW },
+      next: { failedAttempts: 1, lockedUntil: null, lastFailedAt: NOW, lockRefusals: 0 },
       result: { kind: 'reserved', delayMs: 0 },
     });
     expect(reserveAttempt(state(5), NOW).result).toEqual({ kind: 'reserved', delayMs: 1000 });
@@ -34,17 +36,42 @@ describe('contagem de falhas de credencial (M01 2.4.6)', () => {
 
   it('10 tentativas em curso sem resultado: a 11ª bloqueia na hora (simultâneas)', () => {
     const { next, result } = reserveAttempt(state(10), NOW);
-    expect(result).toEqual({ kind: 'locked', retryAfterSeconds: LOCK_MINUTES * 60, lockedNow: true });
+    expect(result).toEqual({
+      kind: 'locked',
+      retryAfterSeconds: LOCK_MINUTES * 60,
+      lockedNow: true,
+      firstRefusal: true,
+    });
     expect(next?.lockedUntil).toEqual(at(LOCK_MINUTES * 60_000));
+    expect(next?.lockRefusals).toBe(1);
   });
 
-  it('bloqueio vigente recusa; vencido zera a contagem', () => {
+  it('bloqueio vigente recusa e conta as recusas (só a primeira é auditada, S7); vencido zera', () => {
     const locked = state(10, at(5 * 60_000));
     expect(reserveAttempt(locked, NOW)).toEqual({
-      next: null,
-      result: { kind: 'locked', retryAfterSeconds: 300, lockedNow: false },
+      next: { ...locked, lockRefusals: 1 },
+      result: { kind: 'locked', retryAfterSeconds: 300, lockedNow: false, firstRefusal: true },
     });
+    const again = reserveAttempt({ ...locked, lockRefusals: 1 }, NOW);
+    expect(again.result).toMatchObject({ kind: 'locked', firstRefusal: false });
+    expect(again.next?.lockRefusals).toBe(2);
     expect(currentAttempts(state(10, at(-1)), NOW)).toEqual({ failures: 0, lockedUntil: null });
+    // Bloqueio vencido: a contagem recomeça e as recusas também.
+    expect(reserveAttempt({ ...state(10, at(-1)), lockRefusals: 7 }, NOW).next).toMatchObject({
+      failedAttempts: 1,
+      lockedUntil: null,
+      lockRefusals: 0,
+    });
+  });
+
+  it('contagem por e-mail (S1): só atraso progressivo, nunca bloqueio; 24 h sem falhas zera', () => {
+    expect(emailDelayMs(EMPTY_ATTEMPTS, NOW)).toBe(0);
+    expect(emailDelayMs(state(4), NOW)).toBe(0);
+    expect(emailDelayMs(state(5), NOW)).toBe(1000);
+    expect(emailDelayMs(state(500), NOW)).toBe(8000);
+    expect(emailDelayMs(state(500, null, at(-FAILURE_TTL_MS - 1)), NOW)).toBe(0);
+    expect(countEmailFailure(state(500), NOW)).toEqual({ failedAttempts: 501, lockedUntil: null, lastFailedAt: NOW });
+    expect(countEmailFailure(state(9, null, at(-FAILURE_TTL_MS - 1)), NOW).failedAttempts).toBe(1);
   });
 
   it('24 h sem falhas zera a contagem', () => {

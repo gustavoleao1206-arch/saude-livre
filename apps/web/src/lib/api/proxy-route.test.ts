@@ -44,6 +44,8 @@ describe("repasse /api/* para a API interna", () => {
         "x-middleware-subrequest": "x",
         "next-router-state-tree": "x",
         "accept-encoding": "gzip",
+        // Escolhido pelo navegador: não pode ir para os logs nem para a auditoria (S4).
+        "x-request-id": "00000000-0000-4000-8000-000000000000",
       },
     });
     const response = await forwardToApi(request, upstream);
@@ -70,6 +72,7 @@ describe("repasse /api/* para a API interna", () => {
       "x-middleware-subrequest",
       "next-router-state-tree",
       "host",
+      "x-request-id",
     ])
       expect(headers.get(name), name).toBeNull();
   });

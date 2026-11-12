@@ -84,6 +84,23 @@ describe("autenticação", () => {
     await expect(auth.startMfaEnrollment()).resolves.toEqual(enrollment);
   });
 
+  it("cadastro do MFA com a senha atual (0.2.2): corpo com currentPassword, sem compartilhar a requisição", async () => {
+    const enrollment = { secret: "JBSWY3DPEHPK3PXP", otpauthUri: "otpauth://totp/SL:x?secret=JBSWY3DPEHPK3PXP" };
+    fetchMock.mockResolvedValueOnce(fail("auth.password_confirmation_required"));
+    await expect(auth.startMfaEnrollment()).rejects.toMatchObject({ code: "auth.password_confirmation_required" });
+    expect(await lastBody()).toEqual({});
+    fetchMock.mockImplementation(async () => Response.json(enrollment));
+    const [a, b] = await Promise.all([
+      auth.startMfaEnrollment({ currentPassword: "senha atual" }),
+      auth.startMfaEnrollment({ currentPassword: "senha atual" }),
+    ]);
+    expect(a).toEqual(enrollment);
+    expect(b).toEqual(enrollment);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(await lastBody()).toEqual({ currentPassword: "senha atual" });
+    expect(calls().at(-1)).toEqual({ method: "POST", path: "/api/v1/auth/mfa/enroll", csrf: CSRF_HEADER_VALUE });
+  });
+
   it("confirmação do MFA devolve os códigos de recuperação", async () => {
     const recoveryCodes = Array.from({ length: 10 }, (_, i) => `ABCD${i}-12345`);
     fetchMock.mockResolvedValue(Response.json({ status: "authenticated", recoveryCodes }));
@@ -109,6 +126,7 @@ describe("meu perfil e sessão", () => {
     const item = {
       id,
       current: true,
+      pendingStep: null,
       createdAt: "2026-11-06T12:00:00Z",
       lastSeenAt: "2026-11-06T12:00:00Z",
       expiresAt: "2026-11-06T16:00:00Z",

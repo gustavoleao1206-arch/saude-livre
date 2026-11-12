@@ -36,6 +36,10 @@ export const AuthStatusSchema = z.enum([
 export type AuthStatus = z.infer<typeof AuthStatusSchema>;
 
 export const AuthStatusResponseSchema = z.object({ status: AuthStatusSchema }).meta({ id: 'AuthStatusResponse' });
+
+/** Passo do login ainda pendente numa sessão pré-autenticação (0.2.2). */
+export const PendingAuthStepSchema = AuthStatusSchema.exclude(['authenticated']);
+export type PendingAuthStep = z.infer<typeof PendingAuthStepSchema>;
 export type AuthStatusResponse = z.infer<typeof AuthStatusResponseSchema>;
 
 export const LoginRequestSchema = z
@@ -104,10 +108,34 @@ export type MfaVerifyRequest = z.input<typeof MfaVerifyRequestSchema>;
 export type MfaVerifyRequestParsed = z.output<typeof MfaVerifyRequestSchema>;
 
 /**
+ * Corpo de `POST /auth/mfa/enroll` (0.2.2, revisão final do M01): a senha atual prova que quem
+ * cadastra o autenticador é o titular. É obrigatória, EXCETO na sessão pré-autenticação do
+ * primeiro acesso (passo `mfa_enrollment_required`) com a senha conferida há no máximo
+ * `MFA_ENROLL_PASSWORD_WINDOW_MINUTES` — em sessão completa (MFA opcional em Meu perfil), na sessão
+ * rebaixada ao passo do cadastro e para substituir um cadastro não confirmado de outra sessão, a
+ * API responde `auth.password_confirmation_required` sem ela. Senha errada →
+ * `auth.current_password_invalid` (conta na sessão: na 10ª, a sessão é encerrada).
+ */
+export const MfaEnrollRequestSchema = z
+  .object({
+    currentPassword: z
+      .string({ error: 'Informe a senha atual' })
+      .min(1, { message: 'Informe a senha atual', abort: true })
+      .max(256, 'Senha muito longa')
+      .optional(),
+  })
+  .meta({ id: 'MfaEnrollRequest' });
+export type MfaEnrollRequest = z.infer<typeof MfaEnrollRequestSchema>;
+
+/** Janela em que a senha conferida no login dispensa a senha atual no cadastro do MFA (0.2.2). */
+export const MFA_ENROLL_PASSWORD_WINDOW_MINUTES = 10;
+
+/**
  * Cadastro do MFA (`POST /auth/mfa/enroll`) — serve ao passo `mfa_enrollment_required` do login
  * e também ao usuário já autenticado que ativa o MFA opcional em Meu perfil. Recusado com
  * `auth.mfa_already_enrolled` se já houver MFA (só o reset do administrador reabre o cadastro).
- * O segredo é exibido UMA vez; o frontend gera o QR a partir do `otpauthUri`.
+ * O segredo é exibido UMA vez; o frontend gera o QR a partir do `otpauthUri`. Confirmar o
+ * cadastro encerra as OUTRAS sessões e os dispositivos confiáveis do usuário (0.2.2).
  */
 export const MfaEnrollResponseSchema = z
   .object({

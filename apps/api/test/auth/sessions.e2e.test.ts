@@ -444,8 +444,10 @@ describe('sessões e Meu perfil (sl_test)', () => {
       expectProblem(await viaWeb.get('/me/sessions'), 403, 'auth.mfa_enrollment_required');
 
       // O cadastro acontece no passo pendente, com o mesmo cookie, e devolve a sessão completa com
-      // token NOVO (o privilégio subiu): o token anterior deixa de valer.
-      const enroll = await viaWeb.post('/auth/mfa/enroll');
+      // token NOVO (o privilégio subiu): o token anterior deixa de valer. A sessão rebaixada prova a
+      // senha (S2): sem ela, uma sessão antiga (ou roubada) herdaria o papel novo.
+      expectProblem(await viaWeb.post('/auth/mfa/enroll'), 403, 'auth.password_confirmation_required');
+      const enroll = await viaWeb.post('/auth/mfa/enroll', { currentPassword: net.reception.password });
       expectStatus(enroll, 200);
       t.clock.advance(31_000);
       const confirm = await viaWeb.post('/auth/mfa/enroll/confirm', {
@@ -474,10 +476,10 @@ describe('sessões e Meu perfil (sl_test)', () => {
       expectProblem(await browser.get('/me'), 401, 'auth.session_expired');
     });
 
-    it('MFA opcional ativado numa sessão: ela continua; outra sessão aberta sem MFA vai para mfa_required', async () => {
+    it('MFA opcional ativado numa sessão: ela continua; as OUTRAS sessões são encerradas (S2)', async () => {
       const a = await loginReception();
       const b = await loginReception(new TestBrowser(t));
-      const enroll = await a.post('/auth/mfa/enroll');
+      const enroll = await a.post('/auth/mfa/enroll', { currentPassword: net.reception.password });
       expectStatus(enroll, 200);
       const secret = (enroll.body as { secret: string }).secret;
       t.clock.advance(31_000);
@@ -486,17 +488,19 @@ describe('sessões e Meu perfil (sl_test)', () => {
         rememberDevice: false,
       });
       expect((confirm.body as { status: string }).status).toBe('authenticated');
+      expectProblem(await b.get('/me'), 401, 'auth.session_expired');
 
+      // Papel sensível depois: a sessão que cumpriu o MFA no cadastro continua completa.
       await grantNetworkAdmin(net.reception.id);
       expectStatus(await a.get('/me'), 200);
-      const tokenB = b.cookies.get(SESSION);
-      expectProblem(await b.get('/me'), 403, 'auth.mfa_required');
-      expect(b.cookies.get(SESSION)).toBe(tokenB);
+      expect(SessionContextSchema.parse((await a.get('/me')).body).permissions).toContain('admin.users.manage');
+      // Um login novo pede o código.
+      const c = new TestBrowser(t);
+      const login = await c.post('/auth/login', { email: net.reception.email, password: net.reception.password });
+      expect(login.body).toEqual({ status: 'mfa_required' });
       t.clock.advance(31_000);
-      const verify = await b.post('/auth/mfa/verify', { code: totpCode(secret, t.clock), rememberDevice: false });
+      const verify = await c.post('/auth/mfa/verify', { code: totpCode(secret, t.clock), rememberDevice: false });
       expect(verify.body).toEqual({ status: 'authenticated' });
-      expect(b.cookies.get(SESSION)).not.toBe(tokenB);
-      expect(SessionContextSchema.parse((await b.get('/me')).body).permissions).toContain('admin.users.manage');
     });
 
     it('login pelo dispositivo confiável registra o MFA cumprido na sessão', async () => {

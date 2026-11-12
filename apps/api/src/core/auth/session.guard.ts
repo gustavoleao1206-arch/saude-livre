@@ -111,6 +111,7 @@ export class SessionGuard implements CanActivate {
           idleExpiresAt: true,
           expiresAt: true,
           mfaVerifiedAt: true,
+          passwordVerifiedAt: true,
           revokedAt: true,
         },
       });

@@ -36,6 +36,8 @@ export interface AuthSessionState {
   readonly idleExpiresAt: Date;
   readonly expiresAt: Date;
   readonly mfaVerifiedAt: Date | null;
+  /** Senha conferida nesta sessão (nula depois de um rebaixamento). */
+  readonly passwordVerifiedAt: Date | null;
 }
 
 export interface AuthUserState {

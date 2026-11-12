@@ -27,6 +27,7 @@ vi.mock("@/features/auth/components/enrollment-screen", () => ({
 const sessionItems = [true, false].map((current) => ({
   id: current ? "current" : "other",
   current,
+  pendingStep: null,
   userAgent: current ? "Chrome" : "Firefox",
   ipHint: "192.0.x.x",
   createdAt: "2026-11-06T12:00:00Z",
@@ -50,6 +51,24 @@ it("carrega dados somente leitura e reutiliza cadastro opcional", async () => {
   vi.mocked(data.getProfile).mockResolvedValue({ ...session, user: { ...session.user, mfaEnrolled: true } });
   await user.click(screen.getByRole("button", { name: "Concluir cadastro compartilhado" }));
   expect(await screen.findByText(/Autenticador ativo/)).toBeVisible();
+});
+it("sessão aguardando o MFA aparece com o aviso e pode ser encerrada (S5)", async () => {
+  vi.mocked(data.listSessions).mockResolvedValue({
+    items: [
+      sessionItems[0]!,
+      { ...sessionItems[1]!, id: "pending", userAgent: "Edge", pendingStep: "mfa_required" as const },
+    ],
+  });
+  vi.mocked(data.revokeSession).mockResolvedValue();
+  const user = userEvent.setup();
+  render(<ProfileScreen />);
+  const sessions = await screen.findByRole("region", { name: "Sessões ativas" });
+  const pending = within(sessions).getByText(/Aguardando o código do MFA: a senha foi digitada corretamente/);
+  expect(pending).toBeVisible();
+  expect(within(sessions).getAllByText(/Aguardando/)).toHaveLength(1);
+  await user.click(within(sessions).getByRole("button", { name: "Encerrar sessão: Edge" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(data.revokeSession).toHaveBeenCalledWith("pending"));
 });
 it("trata erro de carga e permite tentar novamente", async () => {
   vi.mocked(data.getProfile).mockRejectedValueOnce(new ProblemError(problemFromCode("internal_error")));

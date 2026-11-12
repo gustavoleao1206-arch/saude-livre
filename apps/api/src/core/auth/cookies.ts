@@ -19,22 +19,32 @@ export interface AuthCookieNames {
   readonly trustedDevice: string;
 }
 
+type CookieEnv = Pick<Env, 'NODE_ENV' | 'APP_ORIGIN'>;
+
 /**
- * Nomes dos cookies. Em produção usam o prefixo `__Host-` (o navegador só aceita com `Secure`,
- * `Path=/` e sem `Domain`: não podem ser plantados por subdomínio). Em desenvolvimento e testes
- * (HTTP), o prefixo cai porque exige HTTPS.
+ * Cookies `Secure` com prefixo `__Host-`: em produção e sempre que o web é servido por HTTPS
+ * (S9 — um `NODE_ENV` errado não derruba a proteção; o `loadEnv` também recusa HTTPS fora de
+ * produção).
  */
-export function authCookieNames(env: Pick<Env, 'NODE_ENV'>): AuthCookieNames {
-  const prefix = env.NODE_ENV === 'production' ? '__Host-' : '';
+export const usesSecureCookies = (env: CookieEnv): boolean =>
+  env.NODE_ENV === 'production' || env.APP_ORIGIN.startsWith('https:');
+
+/**
+ * Nomes dos cookies. Com `usesSecureCookies` usam o prefixo `__Host-` (o navegador só aceita com
+ * `Secure`, `Path=/` e sem `Domain`: não podem ser plantados por subdomínio). Em desenvolvimento
+ * e testes (HTTP), o prefixo cai porque exige HTTPS.
+ */
+export function authCookieNames(env: CookieEnv): AuthCookieNames {
+  const prefix = usesSecureCookies(env) ? '__Host-' : '';
   return { session: `${prefix}sl_session`, trustedDevice: `${prefix}sl_mfa_trust` };
 }
 
-/** `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` em produção, sem `Domain`. */
-export function authCookieOptions(env: Pick<Env, 'NODE_ENV'>, expires?: Date): CookieOptions {
+/** `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` em produção (ou HTTPS), sem `Domain`. */
+export function authCookieOptions(env: CookieEnv, expires?: Date): CookieOptions {
   return {
     httpOnly: true,
     sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    secure: usesSecureCookies(env),
     path: '/',
     ...(expires ? { expires } : {}),
   };

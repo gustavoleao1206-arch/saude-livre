@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { MfaEnrollConfirmRequestSchema, type MfaEnrollResponse, type MfaEnrollConfirmResponse } from "@sl/contracts";
+import { ProblemError } from "@/lib/api/problem";
 import { z } from "zod";
 import QRCode from "qrcode";
 import { FormField } from "@/components/ds/form-field";
@@ -14,8 +15,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { startMfaEnrollment, confirmMfaEnrollment } from "../data";
 import { navigateAuthStatus } from "../navigation";
-import { StepHeading, RememberDevice, Feedback, useFormFeedback } from "./form-parts";
+import { StepHeading, RememberDevice, Feedback, PasswordInput, useFormFeedback } from "./form-parts";
 const schema = MfaEnrollConfirmRequestSchema.extend({ rememberDevice: z.boolean() });
+// Senha atual pedida pela API antes do cadastro (contratos 0.2.2, revisão final do M01, S2).
+const passwordSchema = z.object({ currentPassword: z.string().min(1, "Informe a senha atual").max(256) });
 export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
   const router = useRouter();
   const [enrollment, setEnrollment] = useState<MfaEnrollResponse | null>(null);
@@ -32,6 +35,12 @@ export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
   });
   const rememberDevice = useWatch({ control: form.control, name: "rememberDevice" });
   const feedback = useFormFeedback(form);
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const passwordForm = useForm<z.infer<typeof passwordSchema>>({
+    resolver: zodResolver(passwordSchema),
+    defaultValues: { currentPassword: "" },
+  });
+  const passwordFeedback = useFormFeedback(passwordForm);
   useEffect(() => {
     let cancelled = false;
     async function start() {
@@ -43,7 +52,11 @@ export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
           setQr(image);
         }
       } catch (error) {
-        if (!cancelled) feedback.report(error);
+        if (cancelled) return;
+        // Fora do primeiro acesso a API pede a senha atual: mostra o campo (não é um erro).
+        if (error instanceof ProblemError && error.code === "auth.password_confirmation_required")
+          setNeedsPassword(true);
+        else feedback.report(error);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -84,6 +97,21 @@ export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const confirmPassword = passwordForm.handleSubmit(async ({ currentPassword }) => {
+    passwordFeedback.clear();
+    try {
+      const response = await startMfaEnrollment({ currentPassword });
+      const image = await QRCode.toDataURL(response.otpauthUri, { width: 224, margin: 4, errorCorrectionLevel: "M" });
+      passwordForm.reset();
+      if (passwordFeedback.mounted.current) {
+        setEnrollment(response);
+        setQr(image);
+        setNeedsPassword(false);
+      }
+    } catch (error) {
+      passwordFeedback.report(error);
+    }
+  });
   const submit = form.handleSubmit(async (input) => {
     feedback.clear();
     try {
@@ -119,13 +147,26 @@ export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
         {stage === 3
           ? "Estes 10 códigos aparecem uma única vez. Cada um permite um acesso se você perder o autenticador."
           : stage === 1
-            ? "No aplicativo autenticador, adicione uma conta e leia o QR ou digite a chave abaixo."
+            ? needsPassword
+              ? "Por segurança, confirme sua senha atual antes de cadastrar o aplicativo autenticador."
+              : "No aplicativo autenticador, adicione uma conta e leia o QR ou digite a chave abaixo."
             : "Informe o código de 6 dígitos exibido no aplicativo."}
       </StepHeading>
       <Feedback message={feedback.message} />
       {stage === 1 && (
         <>
           {loading && <p role="status">Preparando seu cadastro…</p>}
+          {needsPassword && !enrollment && (
+            <form method="post" onSubmit={confirmPassword} noValidate className="space-y-5">
+              <Feedback message={passwordFeedback.message} />
+              <FormField control={passwordForm.control} name="currentPassword" label="Senha atual">
+                {(field, a11y) => <PasswordInput {...field} {...a11y} autoComplete="current-password" />}
+              </FormField>
+              <Button className="w-full" type="submit" loading={passwordForm.formState.isSubmitting}>
+                Confirmar senha
+              </Button>
+            </form>
+          )}
           {enrollment && (
             <>
               <div className="flex justify-center">
@@ -157,7 +198,7 @@ export function EnrollmentScreen({ onComplete }: { onComplete?: () => void }) {
               </Button>
             </>
           )}
-          {!loading && !enrollment && (
+          {!loading && !enrollment && !needsPassword && (
             <Button
               variant="outline"
               onClick={() => {

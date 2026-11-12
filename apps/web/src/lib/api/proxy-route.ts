@@ -7,6 +7,8 @@
 // IP forjado. Aqui:
 // - o X-Forwarded-For enviado à API é SÓ o IP confiável normalizado pelo proxy.ts (forwarding.ts);
 //   os demais X-Forwarded-*, Forwarded e X-Real-IP do navegador são descartados;
+// - X-Request-Id do navegador também é descartado (revisão final do M01, S4): o identificador vai
+//   para os logs e para a auditoria e é sempre gerado pela API;
 // - só os cookies da própria API seguem (sessão e dispositivo confiável), como no serverApi;
 // - Origin, Sec-Fetch-*, o cabeçalho CSRF e o User-Agent seguem intactos (a API decide o CSRF);
 // - respostas voltam como vieram (status, corpo, Set-Cookie), sem cabeçalhos de conexão;
@@ -39,6 +41,7 @@ const DROPPED_REQUEST_HEADERS = new Set([
   "accept-encoding",
   "forwarded",
   "x-real-ip",
+  "x-request-id",
   "x-nonce",
   "content-security-policy",
   "rsc",

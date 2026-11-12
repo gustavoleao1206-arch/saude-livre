@@ -1,5 +1,35 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.2.2 — 2026-11-11 (M01 — revisão final de segurança)
+
+Correções dos achados de segurança da revisão independente final (S1–S9, F-IP). Acréscimos compatíveis nos esquemas, mais uma mudança de comportamento em `POST /auth/mfa/enroll` (passa a pedir a senha atual fora do primeiro acesso) que o web já trata.
+
+### Acrescentado
+- **`MfaEnrollRequest { currentPassword?: string }`** — corpo **opcional** de `POST /auth/mfa/enroll` (1–256 caracteres). Sem corpo vale `{}`. `MFA_ENROLL_PASSWORD_WINDOW_MINUTES = 10`.
+- **`PendingAuthStepSchema`** (`mfa_required` | `password_change_required` | `mfa_enrollment_required`) e **`SessionSummary.pendingStep`** (nulo = sessão completa) em `GET /me/sessions`.
+- Códigos de `Problem`: **`auth.password_confirmation_required`** (403, campo `currentPassword`: "Confirme sua senha atual para continuar.") e **`auth.mfa_locked`** (423: MFA bloqueado até o administrador redefini-lo).
+- Ações de auditoria (com rótulos em `AUDIT_ACTION_LABELS`): **`auth.password_verified`** (senha certa com passo pendente; `changes.pendingStep`) e **`auth.mfa_locked`** (teto de falhas seguidas do MFA; `changes.failedAttempts`).
+
+### Comportamento (API)
+- **Bloqueio do login por e-mail × origem (S1).** A origem é o dispositivo confiável **válido** do titular ou, sem ele, o IP (IPv6 agrupado pelo prefixo /64). 10 senhas erradas → `auth.account_locked` (423) por 15 min **só daquela origem**; de todas as origens, só atraso progressivo (1, 2, 4, 8 s a partir de 5 falhas), nunca bloqueio da conta. Dispositivo confiável válido + senha certa entram com o IP bloqueado. As mesmas regras para e-mail sem conta (a resposta não revela se ele existe). `changes.scope` (`ip` | `device` | `mfa`) nos eventos `auth.login_failed` e `auth.account_locked`; `changes.ipLocked` em `auth.mfa_trusted_device_used` quando o dispositivo passou com o IP bloqueado.
+- **Saiu o limite por e-mail de qualquer IP** (20/min, `auth-email`): era outra forma de manter o login de alguém recusado só com o e-mail. Ficam o limite por IP (por rota) e por sessão.
+- **Senha atual numa sessão aberta conta na sessão**, não no login (`PUT /me/password` e `POST /auth/mfa/enroll`): na 10ª errada a sessão é encerrada — **`auth.session_expired`** com `detail` (antes `auth.account_locked` e bloqueio da conta). O bloqueio do login nunca recusa uma sessão autenticada. `PUT /me/password` deixa de documentar `auth.account_locked`.
+- **Primeira recusa por janela (S7):** só a primeira tentativa recusada de cada janela de bloqueio gera `auth.login_failed` (`reason: account_locked`).
+- **MFA com teto (S8):** falhas **seguidas** (não zeram com o tempo nem com novo login; zeram com o código certo ou o reset do MFA). A cada 10, `auth.account_locked` com janela que dobra (15, 30, 60, 120 min); na 50ª, **`auth.mfa_locked`** até `POST /users/:id/reset-mfa` (ou `admin:recover`). A nova senha provisória libera a janela temporária, não o teto. O dispositivo confiável válido continua dispensando o código.
+- **Cadastro do MFA (S2):** `POST /auth/mfa/enroll` exige `currentPassword`, **exceto** na sessão pré-auth do primeiro acesso (passo `mfa_enrollment_required`) com a senha conferida há até 10 min. Sessão completa (MFA opcional), sessão rebaixada ao passo do cadastro e substituição de um cadastro pendente de **outra** sessão exigem a senha → `auth.password_confirmation_required`; senha errada → `auth.current_password_invalid` (422). Só a sessão que iniciou o cadastro confirma (`/confirm` de outra sessão → `auth.mfa_invalid`). **Confirmar o cadastro encerra as outras sessões e revoga os dispositivos confiáveis anteriores** do usuário (`changes.sessionsRevoked`/`devicesRevoked` em `auth.mfa_enrolled`).
+- **Sessões aguardando passo (S5):** `GET /me/sessions` lista também as sessões pré-auth (senha conferida, passo pendente) com `pendingStep`; o titular as encerra por `DELETE /me/sessions/:id`.
+- **`/lookups/users` (S3):** a busca por e-mail vale só entre os usuários que o operador gerencia; quem só tem `admin.audit.read` busca pelo nome.
+- **`X-Request-Id` (S4):** sempre gerado pela API (o do cliente é ignorado); o web descarta o do navegador no repasse.
+- **Configurações (S6):** reduzir a duração máxima ou a inatividade encurta **já** as sessões completas abertas (`expires_at = LEAST(expires_at, created_at + máximo)`, `idle_expires_at = LEAST(idle_expires_at, last_seen_at + inatividade)`); `changes.sessionsShortened` em `settings.security_updated`.
+- **Endurecimento (S9):** corpo grande demais → 413 e `Content-Encoding`/charset não suportado → 415 (`validation_failed` com `detail`, sem 500); sem `NODE_ENV` a API só sobe com `APP_ORIGIN` HTTP de loopback, origem HTTPS exige `NODE_ENV=production` e produção exige HTTPS fora de loopback; cookies `__Host-`/`Secure` também quando `APP_ORIGIN` é HTTPS; limites por IP agrupam IPv6 por /64.
+- **`ipHint` (F-IP):** IPv6 expandido antes de mascarar (`::1` → `0:0:x:x`; `2804::abcd` → `2804:0:x:x`).
+- **`User.lockedUntil`** (painel) passa a ser o bloqueio por tentativas mais longo ainda vigente da conta: a janela do MFA ou um bloqueio do login por origem. A nova senha provisória libera os bloqueios do login de todas as origens.
+
+### Web
+- A tela de cadastro do MFA (primeiro acesso, sessão rebaixada e "Ativar MFA" em Meu perfil) pede a **senha atual** quando a API responde `auth.password_confirmation_required` e repete o cadastro com ela (`startMfaEnrollment({ currentPassword })`).
+- Meu perfil marca as sessões com `pendingStep` ("Aguardando o código do MFA: a senha foi digitada corretamente…").
+- O repasse `/api/*` descarta `X-Request-Id`.
+
 ## 0.2.1 — 2026-11-11 (M01 — pendências finais antes da homologação)
 
 Só acréscimos compatíveis; nenhuma rota ou esquema existente mudou de forma.

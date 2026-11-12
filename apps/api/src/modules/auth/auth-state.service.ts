@@ -95,6 +95,8 @@ export class AuthStateService {
       mustChangePassword?: boolean;
       mfaEnrolled?: boolean;
       mfaVerified?: boolean;
+      /** Senha conferida agora (troca da senha provisória). */
+      passwordVerified?: boolean;
       client: ClientInfo;
       via: string;
     },
@@ -111,6 +113,7 @@ export class AuthStateService {
       tenant: state.tenant,
       activeUnitId: status === 'authenticated' ? state.defaultUnitId : null,
       mfaVerified: input.mfaVerified ?? false,
+      passwordVerified: input.passwordVerified ?? false,
     });
     if (status === 'authenticated') await this.completeLogin(tx, state, session.id, input.client, input.via);
     return { status, session };

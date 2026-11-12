@@ -13,14 +13,17 @@ export const MASK = '[oculto]';
  */
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
-  'auth.login_failed': ['reason', 'failedAttempts'],
-  'auth.account_locked': ['lockedMinutes'],
+  // `scope` (revisão final do M01): origem do bloqueio — `ip`, `device` (dispositivo confiável) ou `mfa`.
+  'auth.login_failed': ['reason', 'failedAttempts', 'scope'],
+  'auth.password_verified': ['pendingStep'],
+  'auth.account_locked': ['lockedMinutes', 'scope', 'failedAttempts'],
+  'auth.mfa_locked': ['failedAttempts'],
   'auth.logout': [],
-  'auth.mfa_enrolled': [],
+  'auth.mfa_enrolled': ['reason', 'sessionsRevoked', 'devicesRevoked'],
   'auth.mfa_verified': ['method'],
   'auth.mfa_failed': ['method', 'stage'],
   'auth.recovery_code_used': ['remaining'],
-  'auth.mfa_trusted_device_used': [],
+  'auth.mfa_trusted_device_used': ['ipLocked'],
   'auth.trusted_device_revoked': ['scope', 'devicesRevoked'],
   'auth.password_changed': ['reason', 'sessionsRevoked', 'devicesRevoked'],
   'auth.session_revoked': ['scope', 'sessionsRevoked'],
@@ -80,6 +83,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'role.deleted': ['name', 'scope', 'permissions'],
   'settings.security_updated': [
     ...['sessionIdleMinutes', 'sessionMaxHours', 'mfaReauthIdleHours'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    'sessionsShortened',
   ],
 };
 

@@ -78,7 +78,8 @@ export class LookupsController {
     summary: 'Usuários para selects e filtros (busca por nome ou e-mail)',
     description:
       'Devolve só `{ id, name }`. Com `admin.audit.read`, busca em toda a rede; só com `admin.users.manage`, ' +
-      'entre os usuários que o operador gerencia.',
+      'entre os usuários que o operador gerencia. A busca por e-mail vale só entre os usuários que o operador ' +
+      'gerencia: quem só tem `admin.audit.read` busca pelo nome.',
   })
   @ResponseSchema(UserOptionListSchema, { description: 'Usuários, em ordem de nome' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')

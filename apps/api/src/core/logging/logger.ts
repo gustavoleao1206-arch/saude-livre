@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
 import type { Params } from 'nestjs-pino';
 import type { Env } from '../config/env.js';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Chaves sensíveis ocultadas no primeiro nível do objeto logado e um nível abaixo (`*.chave`). */
 const SENSITIVE_LOG_KEYS = ['password', 'senha', 'token', 'cpf', 'documento', 'email', 'telefone', 'phone'];
@@ -29,11 +26,10 @@ export function buildLoggerParams(env: Env): Params {
     pinoHttp: {
       level: env.LOG_LEVEL,
       redact: { paths: REDACT_PATHS, censor: '[oculto]' },
-      // Aceita X-Request-Id do proxy apenas se for UUID (evita injeção em logs).
-      genReqId: (req: IncomingMessage) => {
-        const header = req.headers['x-request-id'];
-        return typeof header === 'string' && UUID_RE.test(header) ? header : randomUUID();
-      },
+      // Sempre gerado aqui (revisão final do M01, S4): o id vai para os logs e para
+      // `audit_events.request_id`, e o cliente não escolhe o que entra na trilha imutável. O web
+      // não gera um próprio (e descarta o do navegador), então não há correlação a manter.
+      genReqId: () => randomUUID(),
       autoLogging: { ignore: (req) => req.url?.startsWith('/api/v1/health') ?? false },
       // Não registra corpo nem query string (o pino-http entrega `req.url` = `originalUrl`, COM a
       // query): filtros de busca levam nome, e-mail ou CPF. Só o caminho vai para o log.

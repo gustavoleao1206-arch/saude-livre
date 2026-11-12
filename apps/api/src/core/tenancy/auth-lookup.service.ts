@@ -12,8 +12,6 @@ export interface AuthUserLookup {
   readonly tenantId: string;
   readonly passwordHash: string;
   readonly status: UserStatus;
-  readonly lockedUntil: Date | null;
-  readonly failedAttempts: number;
 }
 
 /** Dados mínimos da sessão para o SessionGuard decidir antes de conhecer o tenant (ADR-0008). */
@@ -33,8 +31,6 @@ interface UserRow {
   tenant_id: string;
   password_hash: string;
   status: UserStatus;
-  locked_until: Date | null;
-  failed_attempts: number;
 }
 
 interface SessionRow {
@@ -58,8 +54,7 @@ const TOKEN_HASH_BYTES = 32;
  */
 export async function findAuthUserByEmail(client: PrismaClient, email: string): Promise<AuthUserLookup | null> {
   const rows = await client.$queryRaw<UserRow[]>`
-    SELECT id, tenant_id, password_hash, status, locked_until, failed_attempts
-    FROM auth_find_user_by_email(${email})`;
+    SELECT id, tenant_id, password_hash, status FROM auth_find_user_by_email(${email})`;
   const row = rows[0];
   if (!row) return null;
   return {
@@ -67,8 +62,6 @@ export async function findAuthUserByEmail(client: PrismaClient, email: string): 
     tenantId: row.tenant_id,
     passwordHash: row.password_hash,
     status: row.status,
-    lockedUntil: row.locked_until,
-    failedAttempts: row.failed_attempts,
   };
 }
 

@@ -5,9 +5,10 @@ import type { Env } from '../config/env.js';
 
 /**
  * Finalidades dos HMACs: separação de domínio (um hash de sessão nunca vale como outro).
- * `login_email` = chave do contador de falhas de e-mail sem conta (nunca o e-mail em claro).
+ * `login_email` / `login_origin` = chaves dos contadores de falhas de login por e-mail e por
+ * e-mail × origem (nunca o e-mail em claro).
  */
-export type TokenPurpose = 'session' | 'trusted_device' | 'recovery_code' | 'login_email';
+export type TokenPurpose = 'session' | 'trusted_device' | 'recovery_code' | 'login_email' | 'login_origin';
 
 /** Bytes no formato que o Prisma aceita em colunas `bytea` (cópia própria, sem buffer compartilhado). */
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -37,7 +38,7 @@ export class TokenHasher {
     this.pepper = Buffer.from(env.SESSION_PEPPER, 'base64');
   }
 
-  issue(purpose: Exclude<TokenPurpose, 'recovery_code' | 'login_email'>): IssuedToken {
+  issue(purpose: Exclude<TokenPurpose, 'recovery_code' | 'login_email' | 'login_origin'>): IssuedToken {
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     return { token, hash: this.hash(purpose, token) };
   }

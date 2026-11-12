@@ -302,9 +302,10 @@ describe('autenticação ponta a ponta (sl_test)', () => {
     expect(context.units.map((u) => u.code)).toEqual(['MCZ-01']);
     expect(context.permissions).not.toContain('admin.users.manage');
 
-    // Ativação opcional com sessão completa: token renovado, recuperação gerada.
+    // Ativação opcional com sessão completa: exige a senha atual (S2); token renovado, recuperação gerada.
     const before = browser.cookies.get(SESSION);
-    res = await browser.post('/auth/mfa/enroll');
+    expectProblem(await browser.post('/auth/mfa/enroll'), 403, 'auth.password_confirmation_required');
+    res = await browser.post('/auth/mfa/enroll', { currentPassword: net.reception.password });
     const { secret } = MfaEnrollResponseSchema.parse(res.body);
     t.clock.advance(31_000);
     res = await browser.post('/auth/mfa/enroll/confirm', { code: totpCode(secret, t.clock), rememberDevice: false });
@@ -390,7 +391,9 @@ describe('autenticação ponta a ponta (sl_test)', () => {
     // A recepcionista ativa o MFA opcional sem lembrar o dispositivo.
     const reception = new TestBrowser(t);
     await reception.post('/auth/login', { email: net.reception.email, password: net.reception.password });
-    const { secret } = MfaEnrollResponseSchema.parse((await reception.post('/auth/mfa/enroll')).body);
+    const { secret } = MfaEnrollResponseSchema.parse(
+      (await reception.post('/auth/mfa/enroll', { currentPassword: net.reception.password })).body,
+    );
     t.clock.advance(31_000);
     await reception.post('/auth/mfa/enroll/confirm', { code: totpCode(secret, t.clock), rememberDevice: false });
 
@@ -439,9 +442,9 @@ describe('autenticação ponta a ponta (sl_test)', () => {
         (
           await tx.user.findMany({
             where: { id: { in: [net.admin.id, net.manager.id] } },
-            select: { id: true, failedAttempts: true },
+            select: { id: true, mfaFailedAttempts: true },
           })
-        ).map((u) => [u.id === net.admin.id ? 'admin' : 'manager', u.failedAttempts]),
+        ).map((u) => [u.id === net.admin.id ? 'admin' : 'manager', u.mfaFailedAttempts]),
       ),
     }));
     // Os códigos do administrador continuam intactos e as falhas contam para o titular da sessão.

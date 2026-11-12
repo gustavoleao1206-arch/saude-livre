@@ -174,6 +174,31 @@ describe("Cadastro de MFA", () => {
     expect(await screen.findByText(problemFromCode("auth.mfa_already_enrolled").title)).toBeVisible();
     expect(screen.queryByText(codes[0]!)).not.toBeInTheDocument();
   });
+  it("pede a senha atual quando a API exige (S2), marca a senha errada e segue com o QR", async () => {
+    vi.mocked(data.startMfaEnrollment)
+      .mockRejectedValueOnce(error("auth.password_confirmation_required"))
+      .mockRejectedValueOnce(error("auth.current_password_invalid"));
+    const user = userEvent.setup();
+    render(<EnrollmentScreen onComplete={vi.fn()} />);
+    const password = await screen.findByLabelText("Senha atual");
+    expect(screen.getByText(/confirme sua senha atual antes de cadastrar/)).toBeVisible();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tentar novamente" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirmar senha" }));
+    expect(password).toHaveAccessibleDescription("Informe a senha atual");
+    await user.type(password, "senha errada");
+    await user.click(screen.getByRole("button", { name: "Confirmar senha" }));
+    expect(data.startMfaEnrollment).toHaveBeenLastCalledWith({ currentPassword: "senha errada" });
+    expect(await screen.findByLabelText("Senha atual")).toHaveAccessibleDescription(
+      problemFromCode("auth.current_password_invalid").title,
+    );
+    await user.clear(screen.getByLabelText("Senha atual"));
+    await user.type(screen.getByLabelText("Senha atual"), "AcessoDemo123!");
+    await user.click(screen.getByRole("button", { name: "Confirmar senha" }));
+    expect(data.startMfaEnrollment).toHaveBeenLastCalledWith({ currentPassword: "AcessoDemo123!" });
+    expect(await screen.findByRole("img")).toHaveAttribute("src", expect.stringContaining("data:"));
+    expect(screen.queryByLabelText("Senha atual")).not.toBeInTheDocument();
+  });
   it("associa erro de confirmação e envia opção desmarcada", async () => {
     vi.mocked(data.confirmMfaEnrollment).mockRejectedValue(error("auth.mfa_invalid"));
     const user = userEvent.setup();

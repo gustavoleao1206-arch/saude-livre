@@ -250,6 +250,11 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     if (method === "POST" && path === "/api/v1/auth/mfa/enroll") {
       const { session } = requireStep(req, "mfa_enrollment_required", "authenticated");
       if (session.account?.enrolled ?? true) throw new Fail("auth.mfa_already_enrolled");
+      // Como a API real (contratos 0.2.2): numa sessão completa, o cadastro exige a senha atual.
+      if (session.step === "authenticated") {
+        if (input.currentPassword === undefined) throw new Fail("auth.password_confirmation_required");
+        if (input.currentPassword !== session.account!.password) throw new Fail("auth.current_password_invalid");
+      }
       session.enrolling = true;
       return json({
         secret: "JBSWY3DPEHPK3PXP",
@@ -302,11 +307,19 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       const item = { createdAt: session.createdAt, lastSeenAt: iso(), expiresAt: iso(Date.now() + 12 * HOUR) };
       return json({
         items: [
-          { ...item, id: session.id, current: true, ipHint: "192.0.x.x", userAgent: "Chrome · computador atual" },
+          {
+            ...item,
+            id: session.id,
+            current: true,
+            pendingStep: null,
+            ipHint: "192.0.x.x",
+            userAgent: "Chrome · computador atual",
+          },
           {
             ...item,
             id: "50000000-0000-4000-8000-000000000002",
             current: false,
+            pendingStep: null,
             ipHint: "198.51.x.x",
             userAgent: "Firefox · computador de demonstração",
           },

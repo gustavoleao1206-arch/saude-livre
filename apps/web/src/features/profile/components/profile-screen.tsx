@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import type { SessionContext, SessionList, TrustedDeviceList } from "@sl/contracts";
+import type { PendingAuthStep, SessionContext, SessionList, TrustedDeviceList } from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { PageHeader } from "@/components/ds/page-header";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 type Action = { title: string; description: string; run: () => Promise<void>; exit?: boolean };
+/** Sessão com a senha conferida e um passo do login pendente (contratos 0.2.2, revisão final do M01, S5). */
+const PENDING_STEP_LABELS: Record<PendingAuthStep, string> = {
+  mfa_required: "Aguardando o código do MFA",
+  password_change_required: "Aguardando a troca da senha provisória",
+  mfa_enrollment_required: "Aguardando o cadastro do MFA",
+};
 export function ProfileScreen() {
   const session = useSession();
   const router = useRouter();
@@ -170,6 +176,12 @@ export function ProfileScreen() {
                         {item.userAgent ?? "Dispositivo não identificado"}
                         {item.current && " · Esta sessão"}
                       </p>
+                      {item.pendingStep && (
+                        <p className="text-sm text-warning">
+                          {PENDING_STEP_LABELS[item.pendingStep]}: a senha foi digitada corretamente. Se não foi você,
+                          encerre esta sessão e troque a senha.
+                        </p>
+                      )}
                       <p className="text-sm text-muted-foreground">IP: {item.ipHint ?? "Não informado"}</p>
                       <p className="text-sm text-muted-foreground">Última atividade: {date(item.lastSeenAt)}</p>
                     </div>

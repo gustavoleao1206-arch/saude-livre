@@ -13,8 +13,8 @@ import { z } from 'zod';
  * Regras que valem para todos os códigos de autenticação:
  * - nada pode revelar se um e-mail existe: `auth.invalid_credentials` é a resposta para e-mail
  *   inexistente E para senha errada; o bloqueio (`auth.account_locked`) é contado pelo e-mail
- *   informado, exista ou não a conta; `auth.account_disabled` e `auth.temporary_password_expired`
- *   só saem DEPOIS de a senha conferir;
+ *   informado × origem (IP ou dispositivo confiável), exista ou não a conta (0.2.2);
+ *   `auth.account_disabled` e `auth.temporary_password_expired` só saem DEPOIS de a senha conferir;
  * - o web só redireciona para o login em `auth.unauthenticated` e `auth.session_expired`
  *   (não em qualquer 401).
  *
@@ -100,6 +100,25 @@ export const PROBLEM_CODES = [
   },
   /** Também traz `retryAfterSeconds` (e o cabeçalho Retry-After). */
   { code: 'auth.rate_limited', status: 429, message: 'Muitas tentativas. Aguarde um pouco e tente de novo.' },
+  /**
+   * (0.2.2) A ação exige a senha atual (ex.: `POST /auth/mfa/enroll` numa sessão completa): peça a
+   * senha e repita a requisição com `currentPassword`.
+   */
+  {
+    code: 'auth.password_confirmation_required',
+    status: 403,
+    message: 'Confirme sua senha atual para continuar.',
+    field: 'currentPassword',
+  },
+  /**
+   * (0.2.2) Códigos de MFA errados em sequência além do teto: o MFA só volta a ser aceito depois de
+   * o administrador redefini-lo (o dispositivo confiável válido continua dispensando o código).
+   */
+  {
+    code: 'auth.mfa_locked',
+    status: 423,
+    message: 'O MFA foi bloqueado por excesso de códigos errados. Procure o administrador para redefini-lo.',
+  },
 
   // ------------------------------------------------------------------ autorização
   { code: 'access.forbidden', status: 403, message: 'Você não tem permissão para esta ação.' },

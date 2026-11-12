@@ -35,7 +35,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "description": "Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`).",
+        "description": "Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem (`auth.account_locked`); de todas as origens, só atraso progressivo.",
         "operationId": "login",
         "parameters": [],
         "requestBody": {
@@ -143,7 +143,7 @@
     },
     "/api/v1/auth/mfa/verify": {
       "post": {
-        "description": "Com `rememberDevice` (padrão), grava o cookie de dispositivo confiável.",
+        "description": "Com `rememberDevice` (padrão), grava o cookie de dispositivo confiável. Códigos errados SEGUIDOS: a cada 10, bloqueio que dobra (15, 30, 60, 120 min, `auth.account_locked`); na 50ª, `auth.mfa_locked` até o administrador redefinir o MFA.",
         "operationId": "verifyMfa",
         "parameters": [],
         "requestBody": {
@@ -213,7 +213,7 @@
             }
           },
           "423": {
-            "description": "Problem (application/problem+json): `auth.account_locked`",
+            "description": "Problem (application/problem+json): `auth.account_locked`, `auth.mfa_locked`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -358,7 +358,7 @@
     },
     "/api/v1/auth/mfa/enroll": {
       "post": {
-        "description": "O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`.",
+        "description": "O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`. Exige `currentPassword`, exceto na sessão pré-autenticação do primeiro acesso com a senha conferida há até 10 minutos (`auth.password_confirmation_required` sem ela). Senha atual errada conta na sessão: na 10ª, a sessão é encerrada (`auth.session_expired`).",
         "operationId": "enrollMfa",
         "parameters": [
           {
@@ -372,6 +372,20 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MfaEnrollRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Segredo TOTP e URI para o QR",
@@ -379,6 +393,21 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MfaEnrollResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -399,7 +428,7 @@
             }
           },
           "403": {
-            "description": "Problem (application/problem+json): `auth.csrf_failed`, `auth.mfa_required`, `auth.password_change_required`, `access.unit_not_allowed`",
+            "description": "Problem (application/problem+json): `auth.csrf_failed`, `auth.mfa_required`, `auth.password_change_required`, `access.unit_not_allowed`, `auth.password_confirmation_required`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -415,6 +444,21 @@
           },
           "409": {
             "description": "Problem (application/problem+json): `auth.mfa_already_enrolled`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `auth.current_password_invalid`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -452,7 +496,7 @@
     },
     "/api/v1/auth/mfa/enroll/confirm": {
       "post": {
-        "description": "Os 10 códigos de recuperação são exibidos UMA vez.",
+        "description": "Os 10 códigos de recuperação são exibidos UMA vez. Só a sessão que iniciou o cadastro confirma; a confirmação encerra as outras sessões e revoga os dispositivos confiáveis anteriores do usuário.",
         "operationId": "confirmMfaEnrollment",
         "parameters": [
           {
@@ -753,7 +797,7 @@
     },
     "/api/v1/me/password": {
       "put": {
-        "description": "Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta para o bloqueio da conta (mesma contagem do login): na 10ª falha a conta é bloqueada por 15 minutos e esta sessão é encerrada (`auth.account_locked`).",
+        "description": "Encerra as outras sessões e revoga todos os dispositivos confiáveis. A senha atual errada conta nesta sessão (não no bloqueio do login): na 10ª falha a sessão é encerrada (`auth.session_expired`).",
         "operationId": "changePassword",
         "parameters": [
           {
@@ -841,21 +885,6 @@
               }
             }
           },
-          "423": {
-            "description": "Problem (application/problem+json): `auth.account_locked`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Problem (application/problem+json): `auth.rate_limited`",
             "content": {
@@ -880,6 +909,7 @@
     },
     "/api/v1/me/sessions": {
       "get": {
+        "description": "Inclui as sessões que aguardam um passo do login (`pendingStep`, ex.: `mfa_required`): a senha foi conferida, então o titular pode encerrá-las se não as reconhecer.",
         "operationId": "listSessions",
         "parameters": [
           {
@@ -4618,7 +4648,7 @@
     },
     "/api/v1/lookups/users": {
       "get": {
-        "description": "Devolve só `{ id, name }`. Com `admin.audit.read`, busca em toda a rede; só com `admin.users.manage`, entre os usuários que o operador gerencia.",
+        "description": "Devolve só `{ id, name }`. Com `admin.audit.read`, busca em toda a rede; só com `admin.users.manage`, entre os usuários que o operador gerencia. A busca por e-mail vale só entre os usuários que o operador gerencia: quem só tem `admin.audit.read` busca pelo nome.",
         "operationId": "listUserOptions",
         "parameters": [
           {
@@ -4760,7 +4790,9 @@
               "enum": [
                 "auth.login_succeeded",
                 "auth.login_failed",
+                "auth.password_verified",
                 "auth.account_locked",
+                "auth.mfa_locked",
                 "auth.logout",
                 "auth.mfa_enrolled",
                 "auth.mfa_verified",
@@ -5225,6 +5257,8 @@
               "auth.temporary_password_expired",
               "auth.csrf_failed",
               "auth.rate_limited",
+              "auth.password_confirmation_required",
+              "auth.mfa_locked",
               "access.forbidden",
               "access.unit_not_allowed",
               "access.cannot_manage_target",
@@ -5311,6 +5345,16 @@
         "required": [
           "newPassword"
         ]
+      },
+      "MfaEnrollRequest": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
       },
       "MfaEnrollResponse": {
         "type": "object",
@@ -5640,6 +5684,15 @@
           "current": {
             "type": "boolean"
           },
+          "pendingStep": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "mfa_required",
+              "mfa_enrollment_required",
+              "password_change_required"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -5668,6 +5721,7 @@
         "required": [
           "id",
           "current",
+          "pendingStep",
           "createdAt",
           "lastSeenAt",
           "expiresAt",
@@ -6842,7 +6896,9 @@
             "enum": [
               "auth.login_succeeded",
               "auth.login_failed",
+              "auth.password_verified",
               "auth.account_locked",
+              "auth.mfa_locked",
               "auth.logout",
               "auth.mfa_enrolled",
               "auth.mfa_verified",

@@ -12,7 +12,8 @@
 //    menu de Administração, /usuarios mostra "sem acesso" sem chamar a API, e a API recusa a rota;
 // 4b. com a sessão dele aberta, o administrador acrescenta um papel sensível (Gerente de unidade): a
 //    próxima navegação leva ao cadastro do MFA com o mesmo cookie (a API não troca o token na recusa
-//    do GET /me), e o cadastro devolve a área logada com o papel novo, sem novo login (token novo);
+//    do GET /me), a sessão rebaixada confirma a senha atual (revisão final do M01, S2) e o cadastro
+//    devolve a área logada com o papel novo, sem novo login (token novo);
 // 5. o administrador gera nova senha provisória (encerra a sessão do usuário e a senha antiga deixa
 //    de valer) e desativa o usuário (a senha nova responde "conta desativada");
 // 6. cria um papel de unidade, com as permissões só de rede bloqueadas;
@@ -338,6 +339,16 @@ test("papel sensível concedido com a sessão aberta: a próxima navegação lev
     await staffPage.goto("/dashboard");
     await expect(staffPage).toHaveURL(/\/login\/mfa\/cadastro$/);
     expect(await sessionToken()).toBe(before);
+  });
+
+  await test.step("a sessão rebaixada prova a senha atual antes do QR (S2)", async () => {
+    // Sem a senha, uma sessão antiga (ou roubada) herdaria o papel novo cadastrando o autenticador.
+    await expect(staffPage.getByText(/confirme sua senha atual antes de cadastrar/)).toBeVisible();
+    await expect(staffPage.getByRole("img", { name: /QR para cadastrar/ })).toHaveCount(0);
+    await staffPage.getByLabel("Senha atual").fill(staff.password);
+    const enrolled = staffPage.waitForResponse((r) => r.url().endsWith("/api/v1/auth/mfa/enroll"));
+    await staffPage.getByRole("button", { name: "Confirmar senha" }).click();
+    expect((await enrolled).status()).toBe(200);
   });
 
   await test.step("cadastra o autenticador e volta à área logada com o papel novo", async () => {

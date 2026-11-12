@@ -66,3 +66,21 @@ for (const width of [375, 768, 1440])
       });
     });
   }
+
+test("Meu perfil: ativar o MFA opcional pede a senha atual antes do QR (S2)", async ({ page }) => {
+  await page.goto("/login");
+  await login(page, "opcional@example.test", "AcessoDemo123!");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/meu-perfil");
+  const mfa = page.getByRole("region", { name: "Autenticação em duas etapas (MFA)" });
+  await mfa.getByRole("button", { name: "Ativar MFA" }).click();
+  await expect(mfa.getByText(/confirme sua senha atual antes de cadastrar/)).toBeVisible();
+  await expect(mfa.getByRole("img", { name: /QR para cadastrar/ })).toHaveCount(0);
+  await mfa.getByLabel("Senha atual").fill("senha errada");
+  await mfa.getByRole("button", { name: "Confirmar senha" }).click();
+  await expect(mfa.getByLabel("Senha atual")).toHaveAttribute("aria-invalid", "true");
+  await mfa.getByLabel("Senha atual").fill("AcessoDemo123!");
+  await mfa.getByRole("button", { name: "Confirmar senha" }).click();
+  await expect(mfa.getByRole("img", { name: /QR para cadastrar/ })).toBeVisible();
+  await audit(page);
+});
