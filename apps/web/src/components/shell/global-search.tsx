@@ -1,10 +1,11 @@
 "use client";
+// Pesquisa global: só páginas e ações do menu, filtradas pelas permissões da sessão. Pacientes
+// entram quando existir a API do módulo de Pacientes (M02) — nunca com registros fictícios.
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { useSession } from "@/lib/session/session-provider";
 import { quickActions, visibleNavigation } from "@/config/navigation";
-import { appointments } from "@/mocks/dashboard";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -55,12 +56,8 @@ export function GlobalSearch() {
           if (!value) trigger.current?.focus();
         }}
       >
-        <Command label="Pesquisar páginas, ações ou pacientes">
-          <CommandInput
-            autoFocus
-            placeholder="Busque páginas, ações ou pacientes…"
-            aria-label="Pesquisar páginas, ações ou pacientes"
-          />
+        <Command label="Pesquisar páginas ou ações">
+          <CommandInput autoFocus placeholder="Busque páginas ou ações…" aria-label="Pesquisar páginas ou ações" />
           <CommandList>
             <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>
             <CommandGroup heading="Navegação">
@@ -84,18 +81,6 @@ export function GlobalSearch() {
                   </CommandItem>
                 ))}
             </CommandGroup>
-            {permissions.includes("patients.read") && (
-              <CommandGroup heading="Pacientes">
-                {appointments.slice(0, 5).map((patient) => (
-                  <CommandItem key={patient.id} onSelect={() => navigate("/pacientes")}>
-                    <span>
-                      {patient.patient}
-                      <span className="block text-xs text-muted-foreground">{patient.cpfMasked}</span>
-                    </span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
           </CommandList>
         </Command>
       </CommandDialog>

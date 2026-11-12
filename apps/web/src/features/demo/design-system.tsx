@@ -54,7 +54,8 @@ import { DataTable } from "@/components/ds/data-table";
 import { Pagination } from "@/components/ds/pagination";
 import { ThemeMenu } from "@/components/shell/theme-menu";
 import { BrandLogo } from "@/components/shell/brand-logo";
-import { appointmentColumns } from "@/features/dashboard/dashboard";
+import { appointmentColumns } from "./appointment-columns";
+import { DemoCharts } from "./demo-charts";
 import { appointments } from "@/mocks/dashboard";
 import { PatientForm } from "./patient-form";
 const buttonLabels = {
@@ -449,17 +450,20 @@ export function DesignSystem() {
             <KpiCard label="Variação demonstrativa" value="R$ 1.200,00" change={-2.5} icon={ShoppingBag} />
             <ChartCard title="Área de gráfico" description="Título, descrição e conteúdo do gráfico">
               <p className="py-6 text-sm text-muted-foreground">
-                Os gráficos interativos de área e barras estão no{" "}
-                <Link href="/dashboard" className="underline">
-                  dashboard de demonstração
-                </Link>
-                .
+                Os gráficos interativos de área e barras estão na seção “Gráficos”, logo abaixo.
               </p>
             </ChartCard>
             <div className="surface p-5">
               <Pagination page={page} pages={3} onChange={setPage} />
             </div>
           </div>
+        </Section>
+
+        <Section
+          title="Gráficos"
+          description="Área e barras com tabela de valores acessível. Dados fictícios, só nesta vitrine."
+        >
+          <DemoCharts />
         </Section>
 
         <Section

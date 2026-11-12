@@ -93,16 +93,21 @@ describe("App Shell", () => {
     await waitFor(() => expect(mock.replace).toHaveBeenCalledWith("/login"));
     expect(logout).toHaveBeenCalledTimes(1);
   });
-  it.each(["Control", "Meta"])("abre a pesquisa com %s+K e mascara os CPFs", async (modifier) => {
-    const user = userEvent.setup();
-    render(<Shell />);
-    await user.keyboard(`{${modifier}>}k{/${modifier}}`);
-    const dialog = await screen.findByRole("dialog", { name: "Pesquisa global" });
-    expect(within(dialog).getByText("***.456.789-**")).toBeVisible();
-    expect(dialog.textContent).not.toMatch(/\d{3}\.\d{3}\.\d{3}-\d{2}/);
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
+  it.each(["Control", "Meta"])(
+    "abre a pesquisa com %s+K só com páginas e ações (sem pacientes fictícios)",
+    async (modifier) => {
+      const user = userEvent.setup();
+      render(<Shell />);
+      await user.keyboard(`{${modifier}>}k{/${modifier}}`);
+      const dialog = await screen.findByRole("dialog", { name: "Pesquisa global" });
+      expect(within(dialog).getByRole("group", { name: "Navegação" })).toBeVisible();
+      expect(within(dialog).getByRole("group", { name: "Ações rápidas" })).toBeVisible();
+      expect(within(dialog).queryByRole("group", { name: "Pacientes" })).not.toBeInTheDocument();
+      expect(dialog.textContent).not.toMatch(/\(demo\)|\*{3}\.\d{3}/);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    },
+  );
   it("alterna tema claro, escuro e sistema", async () => {
     const user = userEvent.setup();
     render(<Shell />);
@@ -116,12 +121,34 @@ describe("App Shell", () => {
       await waitFor(() => expect(localStorage.getItem("theme")).toBe(value));
     }
   });
-  it("marca notificações como lidas e mostra estado vazio", async () => {
+  it("notificações: estado vazio, sem itens fictícios (ainda não há API de notificações)", async () => {
     const user = userEvent.setup();
     render(<Shell />);
-    await user.click(screen.getByRole("button", { name: "Notificações: 3 não lidas" }));
-    await user.click(screen.getByRole("button", { name: "Marcar todas como lidas" }));
-    expect(screen.getByText("Tudo em dia")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Notificações: 0 não lidas" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Notificações" }));
+    expect(screen.getByText("Nenhuma notificação")).toBeVisible();
+    expect(screen.queryByText(/Lotes próximos do vencimento|Sua agenda de hoje/)).not.toBeInTheDocument();
+  });
+  it("menu sem contadores fixos (o antigo “24” de Agendamentos)", () => {
+    render(<Shell />);
+    const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
+    expect(menu.getByRole("link", { name: "Agendamentos" })).not.toHaveTextContent(/\d/);
+  });
+  it("avatar com as iniciais do usuário da sessão", () => {
+    const { container } = render(
+      <ThemeProvider attribute="class" defaultTheme="light">
+        <TooltipProvider>
+          <AppShell
+            defaultOpen
+            session={{
+              ...getMockSession("recepcao"),
+              user: { ...getMockSession("recepcao").user, name: "Luis Thiago Leão Amorim" },
+            }}
+          >
+            <h1>Conteúdo demo</h1>
+          </AppShell>
+        </TooltipProvider>
+      </ThemeProvider>,
+    );
+    expect(container.querySelector('[data-slot="avatar-fallback"]')).toHaveTextContent(/^LA$/);
   });
 });

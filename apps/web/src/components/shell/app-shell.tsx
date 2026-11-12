@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { SessionProvider, useActiveUnit, useSession } from "@/lib/session/session-provider";
 import { logout } from "@/features/auth/data";
 import { problemMessage } from "@/lib/api/problem";
+import { initials } from "@/lib/format";
 import { visibleNavigation } from "@/config/navigation";
 import {
   Sidebar,
@@ -130,7 +131,9 @@ function UserMenu() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="size-10 p-0 xl:w-auto xl:gap-2 xl:px-2" aria-label="Menu do usuário">
           <Avatar>
-            <AvatarFallback className="bg-secondary font-semibold text-secondary-foreground">ME</AvatarFallback>
+            <AvatarFallback className="bg-secondary font-semibold text-secondary-foreground" aria-hidden="true">
+              {initials(user.name)}
+            </AvatarFallback>
           </Avatar>
           <span className="hidden text-left xl:block">
             <span className="block text-xs font-semibold">{user.name}</span>
