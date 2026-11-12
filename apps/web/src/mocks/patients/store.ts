@@ -68,7 +68,7 @@ export const defaultPatientLimits = {
   revealsPerDay: 100,
 };
 /** Reduza nos testes; a latência continua representativa no uso normal. */
-export const patientMockControls = { limits: { ...defaultPatientLimits }, latencyMs: 250 };
+export const patientMockControls = { limits: { ...defaultPatientLimits }, latencyMs: null as number | null };
 export function emptyPerson(input: C.NewPersonInput, unitName = "Ponta Verde", id = crypto.randomUUID()): Person {
   const values = C.NewPersonInputSchema.parse(input);
   const now = new Date().toISOString();
@@ -255,5 +255,5 @@ export function getPatientStore(tenantId = "10000000-0000-4000-8000-000000000002
 export function resetPatientsStore() {
   stores.clear();
   patientMockControls.limits = { ...defaultPatientLimits };
-  patientMockControls.latencyMs = 250;
+  patientMockControls.latencyMs = null;
 }

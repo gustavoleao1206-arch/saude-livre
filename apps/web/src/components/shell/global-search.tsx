@@ -31,26 +31,32 @@ export function GlobalSearch() {
     data?: PatientSearchResult;
     error?: unknown;
   }>();
-  const canSearch = open && permissions.includes("patients.read") && classifyPatientQuery(query).kind !== "invalid";
+  const kind = classifyPatientQuery(query).kind;
+  const canSearch = open && permissions.includes("patients.read") && kind !== "invalid";
+  const [requested, setRequested] = useState<{ query: string; api: typeof api }>();
+  const shouldSearch = canSearch && (kind === "name" || (requested?.query === query && requested.api === api));
   const current = result?.query === query && result.api === api ? result : undefined;
   useEffect(() => {
-    if (!canSearch) return;
+    if (!shouldSearch) return;
     let live = true;
-    const timer = setTimeout(() => {
-      api.search({ query }).then(
-        (data) => {
-          if (live) setResult({ query, api, data });
-        },
-        (error) => {
-          if (live) setResult({ query, api, error });
-        },
-      );
-    }, 350);
+    const timer = setTimeout(
+      () => {
+        api.search({ query }).then(
+          (data) => {
+            if (live) setResult({ query, api, data });
+          },
+          (error) => {
+            if (live) setResult({ query, api, error });
+          },
+        );
+      },
+      kind === "name" ? 350 : 0,
+    );
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [api, query, canSearch]);
+  }, [api, query, shouldSearch, kind, requested]);
   const router = useRouter();
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -59,6 +65,7 @@ export function GlobalSearch() {
         event.preventDefault();
         setQuery("");
         setResult(undefined);
+        setRequested(undefined);
         setOpen((value) => !value);
       }
     };
@@ -69,6 +76,7 @@ export function GlobalSearch() {
     setOpen(false);
     setQuery("");
     setResult(undefined);
+    setRequested(undefined);
     router.push(href);
   }
   return (
@@ -80,6 +88,7 @@ export function GlobalSearch() {
         onClick={() => {
           setQuery("");
           setResult(undefined);
+          setRequested(undefined);
           setOpen(true);
         }}
         className="size-10 p-0 sm:ml-auto lg:w-64 lg:justify-start lg:px-3"
@@ -96,6 +105,7 @@ export function GlobalSearch() {
           if (!value) {
             setQuery("");
             setResult(undefined);
+            setRequested(undefined);
           }
           if (!value) trigger.current?.focus();
         }}
@@ -104,9 +114,19 @@ export function GlobalSearch() {
           <CommandInput
             autoFocus
             value={query}
-            onValueChange={setQuery}
+            onValueChange={(value) => {
+              setQuery(value);
+              setRequested(undefined);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && canSearch && kind !== "name" && !current?.data) {
+                event.preventDefault();
+                event.stopPropagation();
+                setRequested({ query, api });
+              }
+            }}
             placeholder="Busque páginas, ações ou pessoas…"
-            aria-label="Pesquisar páginas ou ações"
+            aria-label="Pesquisar páginas, ações ou pessoas"
           />
           <CommandList>
             {!canSearch && <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>}
@@ -140,7 +160,7 @@ export function GlobalSearch() {
               <CommandGroup heading="Pessoas">
                 {!current && (
                   <p role="status" className="px-3 py-2 text-sm">
-                    Buscando pessoas…
+                    {shouldSearch ? "Buscando pessoas…" : "Pressione Enter para buscar pessoas."}
                   </p>
                 )}
                 {current?.error != null && (
@@ -159,7 +179,13 @@ export function GlobalSearch() {
                     </div>
                   </CommandItem>
                 ))}
-                {current?.data?.items.length === 0 && <p className="px-3 py-2 text-sm">Nenhuma pessoa encontrada.</p>}
+                {current?.data && (
+                  <p role="status" className="px-3 py-2 text-sm">
+                    {current.data.items.length
+                      ? `${current.data.items.length} cadastros encontrados`
+                      : "Nenhum cadastro encontrado"}
+                  </p>
+                )}
                 {current?.data?.truncated && (
                   <p className="px-3 py-2 text-sm">Mostrando os 50 mais parecidos; refine a busca</p>
                 )}

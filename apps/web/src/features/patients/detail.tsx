@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
-import { ProblemError, problemFieldErrors } from "@/lib/api/problem";
+import { ProblemError } from "@/lib/api/problem";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { GuardianFields, TextField, RelationshipFields } from "./fields";
@@ -14,6 +14,8 @@ import { PatientSearch } from "./search";
 import {
   dateLabel,
   DuplicateDialog,
+  duplicateCheckInput,
+  patientFieldErrors,
   LoadingPatient,
   PatientDialog,
   PatientError,
@@ -28,12 +30,14 @@ function ActionForm<I extends FieldValues, O extends FieldValues>({
   submit,
   children,
   onDone,
+  forbiddenMessage,
 }: {
   schema: z.ZodType<O, I>;
   defaults: DefaultValues<I>;
   submit: (v: O) => Promise<unknown>;
   children: ReactNode;
   onDone: () => void;
+  forbiddenMessage?: string;
 }) {
   const form = useForm<I, unknown, O>({ resolver: zodResolver(schema), defaultValues: defaults });
   const [error, setError] = useState<unknown>();
@@ -50,13 +54,14 @@ function ActionForm<I extends FieldValues, O extends FieldValues>({
             onDone();
           } catch (e) {
             setError(e);
-            problemFieldErrors(e).forEach((f) => form.setError(f.path as FieldPath<I>, { message: f.message }));
+            patientFieldErrors(e).forEach((f) => form.setError(f.path as FieldPath<I>, { message: f.message }));
           }
         })}
       >
         {children}
         <PatientError
           error={error}
+          forbiddenMessage={forbiddenMessage}
           reload={error instanceof ProblemError && error.code === "resource.version_conflict" ? onDone : undefined}
         />
         {Object.keys(form.formState.errors).length > 0 && (
@@ -93,7 +98,7 @@ function InactivateForm({ patient, onDone }: { patient: C.Patient; onDone: () =>
             onDone();
           } catch (e) {
             setError(e);
-            problemFieldErrors(e).forEach((f) =>
+            patientFieldErrors(e).forEach((f) =>
               form.setError(f.path as FieldPath<C.PatientInactivateRequest>, { message: f.message }),
             );
           }
@@ -184,7 +189,7 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
       onDone();
     } catch (e) {
       setError(e);
-      problemFieldErrors(e).forEach((f) =>
+      patientFieldErrors(e).forEach((f) =>
         form.setError(f.path as FieldPath<C.GuardianLinkRequest>, {
           message: f.message,
           type: e instanceof ProblemError && e.problem.existingId ? `existing:${e.problem.existingId}` : "server",
@@ -200,13 +205,14 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
     <FormProvider {...form}>
       <form
         method="post"
+        autoComplete="off"
         noValidate
         className="space-y-4"
         onSubmit={form.handleSubmit(async (v) => {
           setError(undefined);
           try {
             if (v.newGuardian) {
-              const d = await api.duplicateCheck(v.newGuardian);
+              const d = await api.duplicateCheck(duplicateCheckInput(v.newGuardian));
               if (d.exact || d.possible.length) {
                 setPending({ values: v, candidates: d.exact ? [d.exact] : d.possible, exact: !!d.exact });
                 return;
@@ -422,7 +428,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
           {p.guardians.map((g) => (
             <li key={g.id} className="flex min-w-0 flex-wrap justify-between gap-3 rounded-lg border p-4">
               <div className="min-w-0">
-                <Link className="break-words font-medium text-primary underline" href={`/pacientes/${g.guardian.id}`}>
+                <Link className="break-words font-medium text-link underline" href={`/pacientes/${g.guardian.id}`}>
                   {g.guardian.displayName}
                 </Link>
                 <p className="mt-1 text-sm">
@@ -466,7 +472,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
           <ul className="space-y-3">
             {p.dependents.map((l) => (
               <li key={l.id}>
-                <Link href={`/pacientes/${l.dependent.id}`} className="text-primary underline">
+                <Link href={`/pacientes/${l.dependent.id}`} className="text-link underline">
                   {l.dependent.displayName}
                 </Link>
                 <p className="text-sm text-muted-foreground">
@@ -488,7 +494,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
         {p.inactivation?.deceasedOn && <p className="text-sm">Óbito: {dateLabel(p.inactivation.deceasedOn)}</p>}
         {p.inactivation?.note && <p className="break-words text-sm">{p.inactivation.note}</p>}
         {p.inactivation?.duplicateOfId && (
-          <Link href={`/pacientes/${p.inactivation.duplicateOfId}`} className="text-primary underline">
+          <Link href={`/pacientes/${p.inactivation.duplicateOfId}`} className="text-link underline">
             Abrir cadastro correto
           </Link>
         )}
@@ -512,6 +518,9 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
           ) : (
             <ActionForm
               schema={C.PatientReactivateRequestSchema}
+              forbiddenMessage={
+                p.inactivation?.reason === "deceased" ? "Só a administração da rede reverte um óbito" : undefined
+              }
               defaults={{ version: p.version }}
               submit={(v) => api.reactivate(p.id, v)}
               onDone={done}

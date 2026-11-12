@@ -1,18 +1,20 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FormProvider, useFieldArray, useForm, useWatch, type Resolver, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
-import { ProblemError, problemFromCode, problemFieldErrors } from "@/lib/api/problem";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ds/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
 import {
   DuplicateDialog,
+  duplicateCheckInput,
+  patientFieldErrors,
   LoadingPatient,
   PatientError,
   PatientPage,
@@ -69,7 +71,13 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
   const isPatient = useWatch({ control: form.control, name: "isPatient" });
   const { fields: guardians, append, remove } = useFieldArray({ control: form.control, name: "guardians" });
   const minor = !!birthDate && C.isMinorOn(birthDate, unitToday(session));
-  const needsGuardian = minor && !patient?.guardians.some((g) => g.legalEffective);
+  const missingGuardian =
+    minor &&
+    !patient?.guardians.some(
+      (g) => g.isLegal && g.guardian.status === "active" && C.isLegalRelationshipValidFor(g.relationship, minor),
+    );
+  const automaticGuardian = useRef(false);
+  const needsGuardian = missingGuardian && (!patient || birthDate !== patient.birthDate);
   const [role, setRole] = useState("patient");
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState<{
@@ -79,16 +87,22 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
   }>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (needsGuardian && form.getValues("guardians")?.length === 0)
+    if (needsGuardian && form.getValues("guardians")?.length === 0) {
       form.setValue("guardians", [guardianDefault()], { shouldDirty: true });
-  }, [needsGuardian, form]);
+      automaticGuardian.current = true;
+    } else if (patient && birthDate === patient.birthDate && automaticGuardian.current) {
+      // Reverter a data também retira o vínculo exigido automaticamente pelo PATCH.
+      form.setValue("guardians", [], { shouldDirty: true });
+      automaticGuardian.current = false;
+    }
+  }, [needsGuardian, form, patient, birthDate]);
   useEffect(() => {
     if (!minor && form.getValues("cpfPending") && !patient?.cpfPending)
       form.setValue("cpfPending", false, { shouldDirty: true });
   }, [minor, form, patient?.cpfPending]);
   function showError(e: unknown, values: Values) {
     setError(e);
-    for (const issue of problemFieldErrors(e))
+    for (const issue of patientFieldErrors(e))
       form.setError(issue.path as FieldPath<Values>, {
         message: issue.message,
         type: e instanceof ProblemError && e.problem.existingId ? `existing:${e.problem.existingId}` : "server",
@@ -155,7 +169,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
       ];
       const candidates = new Map<string, C.PatientDuplicateCandidate>();
       for (const { input, prefix } of checks) {
-        const result = await api.duplicateCheck(input);
+        const result = await api.duplicateCheck(duplicateCheckInput(input));
         if (result.exact) {
           const name =
             prefix + (result.exact.reason === "foreign_document" ? "foreignDocument.number" : result.exact.reason);
@@ -209,6 +223,11 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             <TextField name="address.uf" label="UF" options={Object.fromEntries(C.UF_CODES.map((uf) => [uf, uf]))} />
           </div>
         </section>
+        {patient && missingGuardian && !needsGuardian && (
+          <p role="status" className="rounded-lg bg-warning-soft p-4 text-sm text-warning">
+            {C.PATIENT_PENDING_ISSUE_LABELS.legal_guardian_missing}. Você pode salvar as outras alterações do cadastro.
+          </p>
+        )}
         {(needsGuardian || guardians.length > 0) && (
           <section className="surface space-y-5 p-4 sm:p-6">
             <h2 className="text-lg font-semibold">
@@ -253,7 +272,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
         {Object.keys(form.formState.errors).length > 0 && (
           <div role="alert" className="text-sm text-danger">
             <p>Confira os campos destacados.</p>
-            {["guardians", "phones", "version", "root"].map((key) => {
+            {["guardians", "phones", "root"].map((key) => {
               const issue = form.formState.errors[key as keyof typeof form.formState.errors];
               return typeof issue?.message === "string" ? <p key={key}>{issue.message}</p> : null;
             })}

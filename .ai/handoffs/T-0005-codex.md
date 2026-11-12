@@ -116,3 +116,58 @@ A execução E2E foi tentada conforme solicitado, mas impedida pelo sandbox. A e
 - Segurança: checagens de permissão e limites do mock são somente UX/simulação. A API real continua responsável por autorização, isolamento, cifragem e auditoria.
 - LGPD: componentes mantêm buscas e números revelados em estado local, sem parâmetros de URL, storage ou console; navegação usa UUID. A privacidade de requisições tem cenário E2E criado, mas ainda precisa da execução bloqueada pelo sandbox e da confirmação na C-07.
 - Acessibilidade: componentes existentes, rótulos/erros associados, foco de diálogos e selos textuais foram reutilizados. Ausência de violações axe e adequação visual nas larguras exigidas **não foram confirmadas em navegador**.
+
+## Rodada 2
+
+Correções sobre o checkpoint da T-0005, na mesma worktree e branch, em 12/11/2026. Esta seção atualiza os resultados e as limitações da entrega inicial.
+
+### Correções por item da revisão
+
+1. **Contraste:** todos os textos de pacientes que usavam `text-primary` passaram para `text-link` em `shared.tsx`, `fields.tsx` e `detail.tsx`. Nenhuma ocorrência de `text-primary` permanece no módulo. A confirmação de contraste pelo axe continua pendente da execução E2E fora do sandbox.
+2. **Enter na busca:** o contêiner `role="search"` intercepta Enter em inputs e selects, impede envio/propagação para o formulário externo e executa a busca. Teste escolhe o destino de duplicidade e pressiona Enter no nascimento, país e número do documento, verificando que `inactivate` não é chamado.
+3. **Busca global:** espera de 350 ms somente para `kind === "name"`; identificadores exigem Enter. Rótulo acessível inclui pessoas, com instrução para buscar por Enter. Teste digita `8299`, espera, substitui por CPF completo, espera novamente e confirma zero chamadas a `search`; Enter faz uma chamada e o Enter de seleção abre somente a rota com UUID.
+4. **Rotas:** detalhe e edição validam `UuidSchema.safeParse(id)` no Server Component e chamam `notFound()` para parâmetro inválido. Quatro testes cobrem UUID válido/inválido nas duas páginas. Mantidas a sessão e a sincronização do shell.
+5. **Mock:** `patient.last_legal_guardian` compara a presença de legal efetivo antes/depois; vínculos financeiros e o vínculo da responsável falecida podem ser alterados/encerrados quando o menor já estava sem legal. Parentesco inválido precede a proteção do último legal. Responsável existente sem nascimento produz `patient.guardian_invalid`, caminho correto e mensagem solicitada, mas pode ser financeiro. Reativar ativo preserva versão e estado. `isNetworkProfile(session)` deriva o vínculo da identidade do perfil fictício, independentemente do `roleLabel`; óbito continua restrito à rede, e rascunhos exigem rede + `admin.settings.manage`. Unificação aceita mais de quatro responsáveis, e uma edição posterior sem novos vínculos não revalida esse limite. Latência aleatória inclusiva de 200–400 ms, com override para testes. README atualizado; sete testes novos de dados e expectativa da ordem de erros corrigida.
+6. **Formulário:** mudança de idade que invalida parentesco desmarca `isLegal` e mantém a explicação. Edição de menor sem legal efetivo mostra pendência e permite salvar outras alterações; seção obrigatória surge somente ao mudar nascimento. Reverter a data retira os vínculos exigidos automaticamente. Testes cobrem mudança de idade, salvamento de notas, mudança e reversão de nascimento.
+7. **Minimização:** helper explícito envia somente `fullName`, `socialName`, `birthDate`, `motherName`, `cpf`, `cns`, `foreignDocument` e `excludeId` ao `duplicateCheck`, incluindo responsáveis novos no cadastro e no detalhe. Testes inspecionam os argumentos antes de chegarem ao mock. `LinkGuardianForm` usa `autoComplete="off"`.
+8. **Acessibilidade e mensagens:** resultados/ausência de resultados são anunciados com `role="status"`, também na busca global. Campos do documento estrangeiro têm `aria-invalid` e `aria-describedby` ligados ao aviso. Erros de conflito ignoram `version` como campo e mantêm o aviso com “Recarregar”. Reativação de óbito recusada mostra “Só a administração da rede reverte um óbito”. Testes verificam associações, status vazio, conflito sem destaque inexistente e mensagem de óbito.
+
+### Arquivos alterados nesta rodada
+
+- `apps/web/src/app/(app)/pacientes/[id]/page.tsx`
+- `apps/web/src/app/(app)/pacientes/[id]/editar/page.tsx`
+- `apps/web/src/components/shell/global-search.tsx`
+- `apps/web/src/components/shell/global-search.test.tsx`
+- `apps/web/src/features/patients/detail.tsx`
+- `apps/web/src/features/patients/fields.tsx`
+- `apps/web/src/features/patients/form.tsx`
+- `apps/web/src/features/patients/search.tsx`
+- `apps/web/src/features/patients/shared.tsx`
+- `apps/web/src/mocks/patients/data.ts`
+- `apps/web/src/mocks/patients/store.ts`
+- `apps/web/src/mocks/patients/README.md`
+- `apps/web/src/mocks/session.ts`
+- `apps/web/tests/patients/data.test.ts`
+- `apps/web/tests/patients/screens.test.tsx`
+- `apps/web/tests/patients/routes.test.ts` (novo)
+- `.ai/handoffs/T-0005-codex.md`
+
+### Verificações da rodada
+
+Últimos resultados após as correções dos testes:
+
+| Comando | Resultado | Nº de testes |
+|---|---|---:|
+| `pnpm --filter @sl/web lint` | Aprovado, sem erros/avisos | — |
+| `pnpm --filter @sl/web typecheck` | Aprovado (`next typegen` + `tsc --noEmit`) | — |
+| `pnpm --filter @sl/web test` | Aprovado: 41 arquivos, 16,35 s; 19 testes adicionais | 526 |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.ts"` | Aprovado: `All matched files use Prettier code style!` | — |
+| `WEB_PORT=3205 pnpm --filter @sl/web test:e2e` | Bloqueado: `listen EPERM: operation not permitted 0.0.0.0:3205`; webServer encerrou com código 1 antes dos testes | 0 executados |
+| `node scripts/scope-guard.mjs` | Aprovado com `.ai/scope/T-0005.json`; inclui checkpoint e alterações locais | 22 arquivos |
+| `git diff --check` | Aprovado | — |
+
+As execuções intermediárias detectaram um seletor ambíguo no teste novo do telefone e um retorno incorreto do `beforeEach` dos testes de rota; ambos foram corrigidos antes da execução completa aprovada.
+
+Nenhuma alteração fora do escopo, dependência nova, acesso externo à rede ou commit. Fachada, contratos, backend e componentes do design system preservados.
+
+**Pendência para o Claude:** executar o E2E em ambiente que permita abrir a porta 3205 e confirmar axe/contraste nos temas e larguras já cobertos (375, 768 e 1440 px). Não declaro aprovação visual/axe sem essa execução. Nenhuma nova solicitação de dependência ou mudança de contrato/design system.

@@ -1,3 +1,4 @@
+import { isNetworkProfile } from "@/mocks/session";
 import * as C from "@sl/contracts";
 import type { z } from "zod";
 import type { PatientsData } from "@/features/patients/data";
@@ -35,9 +36,11 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
   const minor = (p: { birthDate?: string | null }) => !!p.birthDate && C.isMinorOn(p.birthDate, today());
   const actor = { userId: session.user.id, name: session.user.name };
   // Na massa de sessões, apenas este perfil representa vínculo de rede.
-  const network = session.user.roleLabel === "Administradora";
+  const network = isNetworkProfile(session);
   async function authorize(permission: C.PermissionCode) {
-    await new Promise((resolve) => setTimeout(resolve, patientMockControls.latencyMs));
+    await new Promise((resolve) =>
+      setTimeout(resolve, patientMockControls.latencyMs ?? 200 + Math.floor(Math.random() * 201)),
+    );
     if (!session.permissions.includes(permission)) fail("access.forbidden");
   }
   function transaction<T>(work: () => T): T {
@@ -229,7 +232,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       )
         fieldFail("patient.guardian_invalid", path);
       if (g.isLegal && !guardian.birthDate)
-        fieldFail("patient.guardian_invalid", path, "O responsável legal precisa de data de nascimento");
+        fieldFail("patient.guardian_invalid", path, "Informe antes a data de nascimento deste responsável legal");
     }
   }
   function addLink(p: Person, input: C.GuardianInput): Link {
@@ -276,7 +279,8 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     );
     if (requireLegal && minor(p) && !hasLegal(p) && !newLegal) fieldFail("patient.guardian_required", "guardians");
     guardians.forEach((g, i) => validateLink(p, g, `guardians.${i}.`));
-    if (activeLinks(p.id).length + guardians.length > 4) fieldFail("patient.guardian_invalid", "guardians");
+    if (guardians.length > 0 && activeLinks(p.id).length + guardians.length > 4)
+      fieldFail("patient.guardian_invalid", "guardians");
     possibleCheck(
       [
         ...(main && checkPossibleMain ? [main] : []),
@@ -295,8 +299,8 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     person(id);
     return db.links.find((l) => l.id === linkId && l.patientId === id) ?? fail("resource.not_found");
   }
-  function protectMinor(p: Person) {
-    if (p.status === "active" && minor(p) && !hasLegal(p)) fail("patient.last_legal_guardian");
+  function protectMinor(p: Person, hadLegal: boolean) {
+    if (hadLegal && p.status === "active" && minor(p) && !hasLegal(p)) fail("patient.last_legal_guardian");
   }
   const history = (id: string) =>
     db.events
@@ -485,12 +489,19 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
           l = ownedLink(id, linkId);
         active(p);
         if (l.endedAt) fail("patient.guardian_invalid");
+        const hadLegal = hasLegal(p);
         Object.assign(l, v);
         if (!l.isLegal && !l.isFinancial)
           fieldFail("validation_failed", "isLegal", "Marque responsável legal, financeiro ou os dois");
-        protectMinor(p);
         if (l.isLegal && !C.isLegalRelationshipValidFor(l.relationship, minor(p)))
           fieldFail("patient.guardian_invalid", "relationship");
+        if (l.isLegal && !person(l.guardianId).birthDate)
+          fieldFail(
+            "patient.guardian_invalid",
+            "guardianId",
+            "Informe antes a data de nascimento deste responsável legal",
+          );
+        protectMinor(p, hadLegal);
         touch(p);
         return linkView(l);
       });
@@ -503,9 +514,10 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
           l = ownedLink(id, linkId);
         active(p);
         if (l.endedAt) fail("patient.guardian_invalid");
+        const hadLegal = hasLegal(p);
         l.endedAt = new Date().toISOString();
         l.endReason = v.reason;
-        protectMinor(p);
+        protectMinor(p, hadLegal);
         touch(p);
         return linkView(l);
       });
@@ -517,6 +529,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         const p = person(id);
         version(p, v.version);
         active(p);
+        const legalBefore = new Set(db.people.filter(hasLegal).map((person) => person.id));
         if (v.reason === "duplicate") {
           const target = db.people.find((t) => t.id === v.duplicateOfId);
           if (
@@ -568,14 +581,11 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
                 });
             }
           }
-          // Mudança de idade do cadastro correto não pode retirar o último legal de dependentes.
-          for (const l of db.links.filter((l) => l.guardianId === target.id && !l.endedAt))
-            protectMinor(person(l.patientId));
           touch(target);
         }
         p.status = "inactive";
         if (v.reason !== "deceased")
-          for (const l of db.links.filter((l) => l.guardianId === id && !l.endedAt)) protectMinor(person(l.patientId));
+          for (const dependent of db.people) protectMinor(dependent, legalBefore.has(dependent.id));
         p.inactivation = {
           reason: v.reason,
           note: v.note ?? null,
@@ -593,6 +603,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       const v = parse(C.PatientReactivateRequestSchema, input),
         p = person(id);
       version(p, v.version);
+      if (p.status === "active") return view(p);
       if (p.inactivation?.reason === "deceased" && !network) fail("access.forbidden");
       p.status = "active";
       p.inactivation = null;

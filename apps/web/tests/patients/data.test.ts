@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
 import { createPatientsMock } from "@/mocks/patients/data";
 import {
@@ -10,7 +10,7 @@ import {
   patientMockControls,
   resetPatientsStore,
 } from "@/mocks/patients/store";
-import { getMockSession } from "@/mocks/session";
+import { getMockSession, isNetworkProfile } from "@/mocks/session";
 const db = () => getPatientStore();
 const api = () => createPatientsMock(getMockSession());
 const adult = (n = 100): C.PatientCreateRequest => ({
@@ -355,7 +355,7 @@ describe("Vínculos, inativação e unificação", () => {
     );
     await expect(
       api().updateGuardian(patientId(4), patientId(102), { relationship: "grandparent" }),
-    ).rejects.toMatchObject(code("patient.last_legal_guardian"));
+    ).rejects.toMatchObject(code("patient.guardian_invalid", "relationship"));
     await expect(api().inactivate(patientId(1), { version: 1, reason: "titular_request" })).rejects.toMatchObject(
       code("patient.last_legal_guardian"),
     );
@@ -529,4 +529,135 @@ it("rascunhos continuam restritos à rede mesmo com permissão em perfil de unid
       body: "Termo fictício para demonstrar restrição",
     }),
   ).rejects.toMatchObject(code("access.forbidden"));
+});
+
+describe("Regressões da revisão — rodada 2", () => {
+  it("após óbito permite editar/encerrar vínculo financeiro e encerrar o legal sem efeito", async () => {
+    const grandmother = await api().linkGuardian(patientId(4), {
+      guardianId: patientId(5),
+      relationship: "grandparent",
+      isLegal: false,
+      isFinancial: true,
+    });
+    await api().inactivate(patientId(1), { version: 1, reason: "deceased", deceasedOn: "2026-01-01" });
+    expect((await api().updateGuardian(patientId(4), grandmother.id, { relationship: "other" })).relationship).toBe(
+      "other",
+    );
+    expect(
+      (await api().endGuardian(patientId(4), grandmother.id, { reason: "Fim do vínculo financeiro" })).endedAt,
+    ).not.toBeNull();
+    expect(
+      (await api().endGuardian(patientId(4), patientId(102), { reason: "Responsável falecida" })).endedAt,
+    ).not.toBeNull();
+    expect((await api().get(patientId(4))).pendingIssues.map((i) => i.code)).toContain("legal_guardian_missing");
+  });
+  it("inativar responsável financeiro não bloqueia menor que já estava sem legal", async () => {
+    await api().linkGuardian(patientId(4), {
+      guardianId: patientId(5),
+      relationship: "grandparent",
+      isLegal: false,
+      isFinancial: true,
+    });
+    await api().inactivate(patientId(1), { version: 1, reason: "deceased", deceasedOn: "2026-01-01" });
+    expect((await api().inactivate(patientId(5), { version: 1, reason: "titular_request" })).status).toBe("inactive");
+  });
+  it("legal existente sem nascimento falha no guardianId, mas financeiro é aceito", async () => {
+    db().people[4]!.birthDate = null;
+    const link: C.GuardianInput = {
+      guardianId: patientId(5),
+      relationship: "mother",
+      isLegal: true,
+      isFinancial: true,
+    };
+    const error = (path: string) => ({
+      code: "patient.guardian_invalid",
+      problem: { errors: [{ path, message: "Informe antes a data de nascimento deste responsável legal" }] },
+    });
+    await expect(api().linkGuardian(patientId(4), link)).rejects.toMatchObject(error("guardianId"));
+    await expect(api().create({ ...child(), guardians: [link] })).rejects.toMatchObject(
+      error("guardians.0.guardianId"),
+    );
+    const financial = await api().linkGuardian(patientId(4), { ...link, isLegal: false });
+    expect(financial.legalEffective).toBe(false);
+    await expect(api().updateGuardian(patientId(4), financial.id, { isLegal: true })).rejects.toMatchObject(
+      error("guardianId"),
+    );
+    expect(
+      (await api().create({ ...adult(), guardians: [{ ...link, isLegal: false }] })).guardians[0]?.isFinancial,
+    ).toBe(true);
+  });
+  it("reativação de ativo é idempotente e ainda confere versão", async () => {
+    const before = await api().get(patientId(20));
+    expect(await api().reactivate(before.id, { version: before.version })).toEqual(before);
+    await expect(api().reactivate(before.id, { version: 99 })).rejects.toMatchObject(code("resource.version_conflict"));
+  });
+  it("perfil define rede independentemente do rótulo e mantém rascunhos restritos", async () => {
+    const admin = getMockSession();
+    admin.user.roleLabel = "Rótulo alterado";
+    expect(isNetworkProfile(admin)).toBe(true);
+    const network = createPatientsMock(admin);
+    expect((await network.reactivate(patientId(12), { version: 1 })).status).toBe("active");
+    const draft = await network.draftConsentTerm({
+      purpose: "promotions",
+      body: "Termo fictício em rascunho para teste",
+    });
+    expect((await network.consentTerms()).items.map((t) => t.id)).toContain(draft.id);
+    const unit = getMockSession("recepcao");
+    unit.user.roleLabel = "Administradora";
+    unit.permissions.push("admin.settings.manage");
+    expect(isNetworkProfile(unit)).toBe(false);
+    await network.inactivate(patientId(12), { version: 2, reason: "deceased", deceasedOn: "2026-01-01" });
+    await expect(createPatientsMock(unit).reactivate(patientId(12), { version: 3 })).rejects.toMatchObject(
+      code("access.forbidden"),
+    );
+    expect((await createPatientsMock(unit).consentTerms()).items.map((t) => t.id)).not.toContain(draft.id);
+    admin.permissions = admin.permissions.filter((p) => p !== "admin.settings.manage");
+    expect((await createPatientsMock(admin).consentTerms()).items.map((t) => t.id)).not.toContain(draft.id);
+  });
+  it("unificação aceita mais de quatro responsáveis no cadastro correto", async () => {
+    for (const guardian of [22, 23, 24, 25])
+      await api().linkGuardian(patientId(20), {
+        guardianId: patientId(guardian),
+        relationship: "other",
+        isLegal: false,
+        isFinancial: true,
+      });
+    await api().linkGuardian(patientId(21), {
+      guardianId: patientId(26),
+      relationship: "other",
+      isLegal: false,
+      isFinancial: true,
+    });
+    await api().inactivate(patientId(21), { version: 2, reason: "duplicate", duplicateOfId: patientId(20) });
+    const merged = C.PatientSchema.parse(await api().get(patientId(20)));
+    expect(merged.guardians).toHaveLength(5);
+    expect(new Set(merged.guardians.map((g) => g.guardian.id)).size).toBe(5);
+  });
+  it("latência padrão varia entre 200 e 400 ms", async () => {
+    vi.useFakeTimers();
+    patientMockControls.latencyMs = null;
+    const random = vi.spyOn(Math, "random");
+    try {
+      for (const [value, duration] of [
+        [0, 200],
+        [0.999, 400],
+      ] as const) {
+        random.mockReturnValue(value);
+        let resolved = false;
+        const request = api()
+          .recent()
+          .then(() => {
+            resolved = true;
+          });
+        await vi.advanceTimersByTimeAsync(duration - 1);
+        expect(resolved).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await request;
+        expect(resolved).toBe(true);
+      }
+    } finally {
+      random.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });

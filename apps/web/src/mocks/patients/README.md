@@ -1,8 +1,8 @@
 # Mock de pacientes — T-0005
 
-Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão: 250 ms.
+Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão aleatória de 200 a 400 ms por operação.
 
-Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMockControls`. Os limites podem ser reduzidos com `patientMockControls.limits`; `latencyMs = 0` acelera os testes. Os limites usam janelas móveis de uma hora e 24 horas. No contexto fictício de `mocks/session.ts`, `Administradora` representa o perfil `admin`, com vínculo de rede; os demais são de unidade.
+Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMockControls`. Os limites podem ser reduzidos com `patientMockControls.limits`; `latencyMs = 0` acelera os testes; `null` restaura a latência aleatória. Os limites usam janelas móveis de uma hora e 24 horas. No contexto fictício de `mocks/session.ts`, `isNetworkProfile(session)` reconhece o perfil `admin` pelo identificador da massa de sessões, com vínculo de rede; os demais são de unidade. O `roleLabel` é apenas apresentação.
 
 ## Regras (uma por linha)
 
@@ -28,19 +28,22 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 - Menor precisa de legal efetivo; alteração de nascimento para menor aceita responsáveis no mesmo corpo — `patient.guardian_required`.
 - Responsável deve existir, estar ativo, ter nascimento se legal, ser diferente e não formar ciclo direto/indireto — `patient.guardian_invalid`.
 - Parentesco legal compatível com idade, até quatro vínculos ativos e sem responsável repetido — `patient.guardian_invalid` (ou `validation_failed` nas restrições do próprio esquema).
+- Responsável já cadastrado sem nascimento só pode ser financeiro; se legal — `patient.guardian_invalid` em `guardianId` (ou `guardians.N.guardianId`), com “Informe antes a data de nascimento deste responsável legal”.
+- Alteração de vínculo verifica parentesco antes de verificar perda do último legal — `patient.guardian_invalid` em `relationship` precede `patient.last_legal_guardian`.
 - Responsável menor é permitido; a tela apresenta aviso — sem erro.
 - Versão da edição, inativação e reativação deve ser atual — `resource.version_conflict`.
 - Edição e novos vínculos recusam pessoa inativa — `patient.inactive`.
 - Edição valida exigências somente dos campos alterados no resultado mesclado; CPF novo desmarca pendência — `validation_failed` no campo.
 - Remover CPF sem documento nem pendência válida é recusado — `validation_failed` em `cpf`.
 - Pendências calculadas para CPF ausente/pendente, telefone, nascimento, sexo e legal ausente; rótulos do contrato — sem erro.
-- Encerrar ou alterar vínculo não pode remover o último legal efetivo de menor ativo; histórico permanece — `patient.last_legal_guardian`.
+- Encerrar ou alterar vínculo compara antes/depois e só recusa se remover o último legal efetivo de menor ativo; após óbito, vínculos financeiros e o legal já sem efeito podem ser alterados/encerrados; histórico permanece — `patient.last_legal_guardian`.
 - Inativação comum do último legal é recusada; óbito é aceito e gera pendência no dependente — `patient.last_legal_guardian` ou sucesso no óbito.
 - Revelar identificadores exige permissão própria, até 30/hora e 100/dia — `access.forbidden` ou `patient.usage_limit_reached`.
 - Respostas de leitura usam máscaras curtas; números completos somente em `revealIdentifiers` — sem erro.
 - Destino de duplicado deve ser outra pessoa ativa e sem relação de responsável/dependente, inclusive indireta — `patient.invalid_duplicate_target`.
-- Unificação transfere identificadores ausentes e vínculos ativos; vínculos coincidentes são consolidados — sucesso atômico.
+- Unificação transfere identificadores ausentes e vínculos ativos; vínculos coincidentes são consolidados, podendo ultrapassar quatro responsáveis no destino — sucesso atômico.
 - Unificação registra a interseção dos canais quando ambos têm consentimento e o estado do correto muda — `origin: duplicate_merge`.
+- Reativar cadastro já ativo devolve o estado atual sem alterar versão/data, após conferir a versão enviada — sucesso idempotente ou `resource.version_conflict`.
 - Reativar óbito exige vínculo de rede (`admin`) — `access.forbidden` para os demais.
 - Consentimento de menor exige legal efetivo da própria pessoa; revogação total é sempre aceita — `consent.guardian_required`.
 - Consentimento exige termo publicado da finalidade; termo em rascunho ou de outra finalidade é recusado — `consent.term_invalid`.

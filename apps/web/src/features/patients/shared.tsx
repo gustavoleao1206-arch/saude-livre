@@ -4,7 +4,7 @@ import Link from "next/link";
 import type * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { createPatientsData } from "./data";
-import { ProblemError, problemMessage, problemRetryAt } from "@/lib/api/problem";
+import { ProblemError, problemMessage, problemRetryAt, problemFieldErrors } from "@/lib/api/problem";
 import { EmptyState } from "@/components/ds/empty-state";
 import { ErrorState } from "@/components/ds/error-state";
 import { PageHeader } from "@/components/ds/page-header";
@@ -72,9 +72,34 @@ export function errorLabel(error: unknown) {
   }
   return problemMessage(error);
 }
-export function PatientError({ error, reload }: { error: unknown; reload?: () => void }) {
+export function patientFieldErrors(error: unknown) {
+  return problemFieldErrors(error).filter(
+    (issue) =>
+      !(error instanceof ProblemError && error.code === "resource.version_conflict" && issue.path === "version"),
+  );
+}
+export function duplicateCheckInput(input: C.PatientDuplicateCheckRequest): C.PatientDuplicateCheckRequest {
+  const { fullName, socialName, birthDate, motherName, cpf, cns, foreignDocument, excludeId } = input;
+  return { fullName, socialName, birthDate, motherName, cpf, cns, foreignDocument, excludeId };
+}
+export function PatientError({
+  error,
+  reload,
+  forbiddenMessage,
+}: {
+  error: unknown;
+  reload?: () => void;
+  forbiddenMessage?: string;
+}) {
   if (!error) return null;
-  if (error instanceof ProblemError && error.code === "access.forbidden") return <NoAccess />;
+  if (error instanceof ProblemError && error.code === "access.forbidden")
+    return forbiddenMessage ? (
+      <p role="alert" className="text-sm text-danger">
+        {forbiddenMessage}
+      </p>
+    ) : (
+      <NoAccess />
+    );
   return (
     <div role="alert" className="space-y-3 rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
       <p>
@@ -160,7 +185,7 @@ export function PersonList({
               </Button>
             ) : (
               <Link
-                className="break-words font-semibold text-primary underline-offset-4 hover:underline"
+                className="break-words font-semibold text-link underline-offset-4 hover:underline"
                 href={`/pacientes/${p.id}`}
               >
                 {p.displayName}
@@ -247,7 +272,7 @@ export function DuplicateDialog({
               {dateLabel(p.birthDate)} · {p.cpfHint ?? "Sem CPF"}
             </p>
             <p>{p.registeredUnitName}</p>
-            <Link href={`/pacientes/${p.id}`} className="inline-block py-2 text-primary underline">
+            <Link href={`/pacientes/${p.id}`} className="inline-block py-2 text-link underline">
               Abrir
             </Link>
           </li>

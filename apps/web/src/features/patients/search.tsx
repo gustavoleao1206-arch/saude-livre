@@ -79,7 +79,18 @@ export function PatientSearch({
   }
   return (
     <div className="space-y-5">
-      <div className="surface space-y-4 p-4 sm:p-6">
+      <div
+        className="surface space-y-4 p-4 sm:p-6"
+        role="search"
+        aria-label="Busca de cadastros"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!busy) void search();
+          }
+        }}
+      >
         <div className="flex flex-wrap gap-3">
           <Button
             type="button"
@@ -113,12 +124,6 @@ export function PatientSearch({
               id={`${id}-query`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void search();
-                }
-              }}
               placeholder="Nome, CPF, CNS ou telefone"
               aria-invalid={!!hint}
               aria-describedby={`${id}-hint`}
@@ -137,6 +142,8 @@ export function PatientSearch({
               Tipo de documento
               <select
                 className={selectClass}
+                aria-invalid={!!hint}
+                aria-describedby={hint ? `${id}-document-hint` : undefined}
                 value={document.type}
                 onChange={(e) => setDocument({ ...document, type: e.target.value as C.ForeignDocumentType })}
               >
@@ -150,6 +157,8 @@ export function PatientSearch({
             <label className="space-y-2 text-sm">
               País emissor (duas letras)
               <Input
+                aria-invalid={!!hint}
+                aria-describedby={hint ? `${id}-document-hint` : undefined}
                 value={document.country}
                 maxLength={2}
                 onChange={(e) => setDocument({ ...document, country: e.target.value.toUpperCase() })}
@@ -157,10 +166,15 @@ export function PatientSearch({
             </label>
             <label className="space-y-2 text-sm">
               Número do documento
-              <Input value={document.number} onChange={(e) => setDocument({ ...document, number: e.target.value })} />
+              <Input
+                aria-invalid={!!hint}
+                aria-describedby={hint ? `${id}-document-hint` : undefined}
+                value={document.number}
+                onChange={(e) => setDocument({ ...document, number: e.target.value })}
+              />
             </label>
             {hint && (
-              <p role="alert" className="text-sm text-danger sm:col-span-3">
+              <p id={`${id}-document-hint`} role="alert" className="text-sm text-danger sm:col-span-3">
                 {hint}
               </p>
             )}
@@ -185,6 +199,13 @@ export function PatientSearch({
       {!busy && result && (
         <section className="space-y-3" aria-label={searched ? "Resultado da busca" : "Últimos cadastros abertos"}>
           <h2 className="text-lg font-semibold">{searched ? "Resultado da busca" : "Últimos cadastros abertos"}</h2>
+          {searched && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {result.items.filter((p) => p.id !== excludeId).length
+                ? `${result.items.filter((p) => p.id !== excludeId).length} cadastros encontrados`
+                : "Nenhum cadastro encontrado"}
+            </p>
+          )}
           {result.truncated && (
             <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
               Mostrando os 50 mais parecidos; refine a busca

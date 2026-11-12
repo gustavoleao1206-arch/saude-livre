@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -67,7 +67,7 @@ export function TextField({
         }
       </FormField>
       {existingId && (
-        <Link className="inline-block py-2 text-sm text-primary underline" href={`/pacientes/${existingId}`}>
+        <Link className="inline-block py-2 text-sm text-link underline" href={`/pacientes/${existingId}`}>
           Abrir o cadastro existente
         </Link>
       )}
@@ -357,6 +357,10 @@ export function RelationshipFields({ prefix = "", dependentIsMinor }: { prefix?:
   const form = useFormContext();
   const relationship = useWatch({ control: form.control, name: prefix + "relationship" }) as C.GuardianRelationship;
   const validLegal = C.isLegalRelationshipValidFor(relationship, dependentIsMinor);
+  useEffect(() => {
+    if (!validLegal && form.getValues(prefix + "isLegal"))
+      form.setValue(prefix + "isLegal", false, { shouldDirty: true, shouldValidate: true });
+  }, [validLegal, form, prefix]);
   return (
     <>
       <FormField control={form.control} name={prefix + "relationship"} label="Parentesco">

@@ -1,5 +1,15 @@
 import { PERMISSION_CODES, type SessionContext, type PermissionCode, type NotificationItem } from "@sl/contracts";
 export type MockProfile = "admin" | "recepcao" | "aplicador" | "gerente" | "auditor";
+const profileUserIds: Record<MockProfile, string> = Object.fromEntries(
+  Object.entries({ admin: 1, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }).map(([profile, id]) => [
+    profile,
+    `10000000-0000-4000-8000-${id.toString().padStart(12, "0")}`,
+  ]),
+) as Record<MockProfile, string>;
+// Identidade do perfil fictício; rótulos de apresentação e permissões não definem o vínculo.
+export function isNetworkProfile(session: SessionContext): boolean {
+  return session.user.id === profileUserIds.admin;
+}
 export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   admin: [...PERMISSION_CODES],
   gerente: [
@@ -28,7 +38,7 @@ export function getMockProfile(value: string | null, production = process.env.NO
 export function getMockSession(profile: MockProfile = "admin"): SessionContext {
   const session: SessionContext = {
     user: {
-      id: `10000000-0000-4000-8000-${{ admin: 1, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }[profile].toString().padStart(12, "0")}`,
+      id: profileUserIds[profile],
       name: {
         admin: "Marina Exemplo",
         gerente: "Bruno Modelo",
