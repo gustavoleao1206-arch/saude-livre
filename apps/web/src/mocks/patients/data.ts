@@ -1,31 +1,701 @@
-// API fictícia de Pacientes em memória — PONTO DE PARTIDA da T-0005 (o Codex substitui este
-// arquivo pela implementação completa, com as regras do M02 2.4; ver o prompt da tarefa).
-// Enquanto isso, toda operação responde `internal_error`.
-import type * as C from "@sl/contracts";
+import { isNetworkProfile } from "@/mocks/session";
+import * as C from "@sl/contracts";
+import type { z } from "zod";
 import type { PatientsData } from "@/features/patients/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { emptyPerson, getPatientStore, patientMockControls, type Link, type Person } from "./store";
 
-const notImplemented = (): Promise<never> => Promise.reject(new ProblemError(problemFromCode("internal_error")));
+function fail(code: C.ProblemCode, extra: Partial<C.Problem> = {}): never {
+  throw new ProblemError(problemFromCode(code, extra));
+}
+const fieldFail = (code: C.ProblemCode, path: string, message: string = C.problemCodeInfo(code).message): never =>
+  fail(code, { errors: [{ path, message }] });
+function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+  const result = schema.safeParse(input);
+  if (!result.success)
+    fail("validation_failed", {
+      errors: result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+    });
+  return result.data;
+}
+const sameDocument = (a: C.ForeignDocumentInput | null | undefined, b: C.ForeignDocumentInput | null | undefined) =>
+  !!a && !!b && a.type === b.type && a.country === b.country && a.number === b.number;
+const hour = 3_600_000;
+const day = 24 * hour;
 
 export function createPatientsMock(session: C.SessionContext): PatientsData {
-  void session;
+  const db = getPatientStore(session.tenant.id);
+  const unit = session.units.find((u) => u.id === session.activeUnitId)!;
+  const today = () =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: unit.timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  const minor = (p: { birthDate?: string | null }) => !!p.birthDate && C.isMinorOn(p.birthDate, today());
+  const actor = { userId: session.user.id, name: session.user.name };
+  // Na massa de sessões, apenas este perfil representa vínculo de rede.
+  const network = isNetworkProfile(session);
+  async function authorize(permission: C.PermissionCode) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, patientMockControls.latencyMs ?? 200 + Math.floor(Math.random() * 201)),
+    );
+    if (!session.permissions.includes(permission)) fail("access.forbidden");
+  }
+  function transaction<T>(work: () => T): T {
+    const snapshot = structuredClone(db);
+    try {
+      return work();
+    } catch (error) {
+      Object.assign(db, snapshot);
+      throw error;
+    }
+  }
+  const person = (id: string) => db.people.find((p) => p.id === id) ?? fail("resource.not_found");
+  const active = (p: Person) => {
+    if (p.status === "inactive") fail("patient.inactive");
+  };
+  const version = (p: Person, v: number) => {
+    if (p.version !== v) fail("resource.version_conflict");
+  };
+  const touch = (p: Person) => {
+    p.version++;
+    p.updatedAt = new Date().toISOString();
+    p.updatedBy = actor;
+  };
+  const activeLinks = (id: string) => db.links.filter((l) => l.patientId === id && !l.endedAt);
+  const effective = (l: Link, p = person(l.patientId)) =>
+    !l.endedAt &&
+    l.isLegal &&
+    C.isLegalRelationshipValidFor(l.relationship, minor(p)) &&
+    person(l.guardianId).status === "active";
+  const hasLegal = (p: Person) => activeLinks(p.id).some((l) => effective(l, p));
+  function pending(p: Person): C.PatientPendingIssue[] {
+    const codes: C.PatientPendingIssueCode[] = [];
+    if (!p.cpf && !p.foreignDocument && !p.cpfPending) codes.push("cpf_missing");
+    if (p.cpfPending) codes.push("cpf_pending_minor");
+    if (!minor(p) && !p.phones.length) codes.push("phone_missing");
+    if (p.isPatient && !p.birthDate) codes.push("birth_date_missing");
+    if (p.isPatient && !p.sex) codes.push("sex_missing");
+    if (minor(p) && p.status === "active" && !hasLegal(p)) codes.push("legal_guardian_missing");
+    return codes.map((code) => ({ code, label: C.PATIENT_PENDING_ISSUE_LABELS[code] }));
+  }
+  function list(p: Person): C.PatientListItem {
+    return {
+      id: p.id,
+      displayName: p.socialName || p.fullName,
+      birthDate: p.birthDate,
+      age: p.birthDate ? C.ageOn(p.birthDate, today()) : null,
+      isMinor: minor(p),
+      isPatient: p.isPatient,
+      cpfHint: p.cpf ? C.maskCpf(p.cpf) : null,
+      registeredUnitName: p.registeredUnitName,
+      status: p.status,
+      hasPendingIssues: pending(p).length > 0,
+    };
+  }
+  function ref(p: Person): C.PatientRef {
+    return C.PatientRefSchema.parse({ ...list(p), phones: p.phones });
+  }
+  function linkView(l: Link): C.GuardianLink {
+    return C.GuardianLinkSchema.parse({ ...l, guardian: ref(person(l.guardianId)), legalEffective: effective(l) });
+  }
+  function view(p: Person): C.Patient {
+    return C.PatientSchema.parse({
+      ...p,
+      ...list(p),
+      cnsHint: p.cns ? C.maskCns(p.cns) : null,
+      foreignDocument: p.foreignDocument
+        ? {
+            type: p.foreignDocument.type,
+            country: p.foreignDocument.country,
+            hint: C.maskForeignDocument(p.foreignDocument.number),
+          }
+        : null,
+      guardians: activeLinks(p.id).map(linkView),
+      endedGuardians: db.links.filter((l) => l.patientId === p.id && l.endedAt).map(linkView),
+      dependents: db.links
+        .filter((l) => l.guardianId === p.id && !l.endedAt)
+        .map((l) => ({ ...l, dependent: ref(person(l.patientId)), legalEffective: effective(l) })),
+      pendingIssues: pending(p),
+    });
+  }
+  function usage() {
+    return (db.usage[session.user.id] ??= { searches: [], misses: [], views: [], reveals: [], recent: [] });
+  }
+  function limit(timestamps: number[], max: number, window: number) {
+    const times = timestamps.filter((t) => t > Date.now() - window);
+    if (times.length >= max)
+      fail("patient.usage_limit_reached", {
+        retryAfterSeconds: Math.max(1, Math.ceil(((times[0] ?? Date.now()) + window - Date.now()) / 1000)),
+      });
+  }
+  function candidates(input: C.PatientDuplicateCheckRequest): C.PatientDuplicateCheckResult {
+    let exact: C.PatientDuplicateCandidate | null = null;
+    const possible: C.PatientDuplicateCandidate[] = [];
+    for (const p of db.people) {
+      if (p.id === input.excludeId) continue;
+      let reason: C.DuplicateReason | undefined;
+      if (input.cpf && input.cpf === p.cpf) reason = "cpf";
+      else if (input.cns && input.cns === p.cns) reason = "cns";
+      else if (sameDocument(input.foreignDocument, p.foreignDocument)) reason = "foreign_document";
+      else if (p.inactivation?.reason !== "duplicate" && input.birthDate && input.birthDate === p.birthDate) {
+        const name = C.normalizePersonName(input.fullName),
+          other = C.normalizePersonName(p.fullName);
+        if (name === other) reason = "name_and_birth_date";
+        else if (
+          input.motherName &&
+          p.motherName &&
+          C.normalizePersonName(String(input.motherName)) === C.normalizePersonName(p.motherName) &&
+          name.split(" ").some((w) => w.length >= 3 && other.split(" ").includes(w))
+        )
+          reason = "birth_date_and_mother";
+      }
+      if (!reason) continue;
+      const candidate = C.PatientDuplicateCandidateSchema.parse({ ...list(p), reason });
+      if (["cpf", "cns", "foreign_document"].includes(reason)) exact ??= candidate;
+      else possible.push(candidate);
+    }
+    return { exact, possible: possible.slice(0, 50) };
+  }
+  function exactCheck(input: C.PatientDuplicateCheckRequest, prefix = "") {
+    const match = candidates(input).exact;
+    if (match) {
+      const code =
+        match.reason === "cpf"
+          ? "patient.cpf_duplicate"
+          : match.reason === "cns"
+            ? "patient.cns_duplicate"
+            : "patient.foreign_document_duplicate";
+      fail(code, {
+        existingId: match.id,
+        errors: [
+          {
+            path: prefix + (match.reason === "foreign_document" ? "foreignDocument.number" : match.reason),
+            message: C.problemCodeInfo(code).message,
+          },
+        ],
+      });
+    }
+  }
+  function possibleCheck(inputs: C.PatientDuplicateCheckRequest[], acknowledged: string[] = []) {
+    const found = new Map<string, C.PatientDuplicateCandidate>();
+    for (const input of inputs)
+      for (const p of candidates(input).possible) if (!acknowledged.includes(p.id)) found.set(p.id, p);
+    if (found.size) fail("patient.possible_duplicate", { duplicates: [...found.values()].slice(0, 50) });
+  }
+  function fields(p: Person, prefix = "", sent?: Set<string>, legal = false) {
+    const changed = (...keys: string[]) => !sent || keys.some((k) => sent.has(k));
+    const invalid = (path: string, message: string) => fieldFail("validation_failed", prefix + path, message);
+    if (changed("birthDate", "isPatient") && (p.isPatient || legal) && !p.birthDate)
+      invalid("birthDate", "Informe a data de nascimento");
+    if (changed("sex", "isPatient") && p.isPatient && !p.sex) invalid("sex", "Informe o sexo");
+    if (changed("cpf", "cpfPending") && p.cpf && p.cpfPending)
+      invalid("cpfPending", 'Desmarque "ainda sem CPF" ao informar o CPF');
+    if (changed("cpfPending", "birthDate") && p.cpfPending && !minor(p))
+      invalid("cpfPending", '"Ainda sem CPF" vale só para menor de idade');
+    if (changed("phones", "birthDate") && !minor(p) && !p.phones.length)
+      invalid("phones", "Informe ao menos um telefone com DDD");
+    if (changed("birthDate") && p.birthDate && p.birthDate > today())
+      invalid("birthDate", "A data de nascimento não pode ser futura");
+    if (changed("cpf", "foreignDocument", "cpfPending") && !p.cpf && !p.foreignDocument && !p.cpfPending)
+      invalid("cpf", "Informe o CPF ou o documento estrangeiro");
+    if (changed("motherName", "motherUndeclared") && p.motherName && p.motherUndeclared)
+      invalid("motherUndeclared", 'Desmarque "mãe não declarada" ao informar o nome da mãe');
+  }
+  function build(input: C.NewPersonInput) {
+    const p = emptyPerson(input, unit.name);
+    p.createdBy = actor;
+    p.updatedBy = actor;
+    return p;
+  }
+  // Grafo completo: impede também ciclos indiretos, além do vínculo recíproco.
+  function reaches(from: string, to: string, seen = new Set<string>()): boolean {
+    if (from === to) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    return activeLinks(from).some((l) => reaches(l.guardianId, to, seen));
+  }
+  function validateLink(p: Person, g: C.GuardianInput, prefix: string) {
+    const path = prefix + "guardianId";
+    if (g.isLegal && !C.isLegalRelationshipValidFor(g.relationship, minor(p)))
+      fieldFail("patient.guardian_invalid", prefix + "relationship");
+    if (activeLinks(p.id).length >= C.PATIENT_GUARDIANS_MAX) fieldFail("patient.guardian_invalid", path);
+    if (g.guardianId) {
+      const guardian = db.people.find((v) => v.id === g.guardianId);
+      if (!guardian) return fieldFail("patient.guardian_invalid", path);
+      if (
+        guardian.status !== "active" ||
+        reaches(guardian.id, p.id) ||
+        activeLinks(p.id).some((l) => l.guardianId === guardian.id)
+      )
+        fieldFail("patient.guardian_invalid", path);
+      if (g.isLegal && !guardian.birthDate)
+        fieldFail("patient.guardian_invalid", path, "Informe antes a data de nascimento deste responsável legal");
+    }
+  }
+  function addLink(p: Person, input: C.GuardianInput): Link {
+    let guardianId = input.guardianId;
+    if (input.newGuardian) {
+      const g = build(input.newGuardian);
+      db.people.push(g);
+      guardianId = g.id;
+    }
+    const link: Link = {
+      id: crypto.randomUUID(),
+      patientId: p.id,
+      guardianId: guardianId!,
+      relationship: input.relationship,
+      isLegal: input.isLegal,
+      isFinancial: input.isFinancial,
+      createdAt: new Date().toISOString(),
+      endedAt: null,
+      endReason: null,
+    };
+    db.links.push(link);
+    return link;
+  }
+  function prepareGuardians(
+    p: Person,
+    guardians: C.GuardianInput[],
+    acknowledged: string[],
+    main?: C.PatientDuplicateCheckRequest,
+    checkPossibleMain = true,
+    requireLegal = true,
+  ) {
+    guardians.forEach((g, i) => {
+      if (g.newGuardian) fields(build(g.newGuardian), `guardians.${i}.newGuardian.`, undefined, g.isLegal);
+    });
+    if (main) exactCheck(main);
+    guardians.forEach((g, i) => {
+      if (g.newGuardian) exactCheck(g.newGuardian, `guardians.${i}.newGuardian.`);
+    });
+    const newLegal = guardians.some(
+      (g) =>
+        g.isLegal &&
+        C.isLegalRelationshipValidFor(g.relationship, minor(p)) &&
+        (g.newGuardian || db.people.some((v) => v.id === g.guardianId && v.status === "active")),
+    );
+    if (requireLegal && minor(p) && !hasLegal(p) && !newLegal) fieldFail("patient.guardian_required", "guardians");
+    guardians.forEach((g, i) => validateLink(p, g, `guardians.${i}.`));
+    if (guardians.length > 0 && activeLinks(p.id).length + guardians.length > 4)
+      fieldFail("patient.guardian_invalid", "guardians");
+    possibleCheck(
+      [
+        ...(main && checkPossibleMain ? [main] : []),
+        ...guardians.flatMap((g) => (g.newGuardian ? [g.newGuardian] : [])),
+      ],
+      acknowledged,
+    );
+    // Segunda conferência após inserir cada novo responsável: cobre repetidos no mesmo corpo.
+    return guardians.map((g, i) => {
+      if (g.newGuardian) exactCheck(g.newGuardian, `guardians.${i}.newGuardian.`);
+      validateLink(p, g, `guardians.${i}.`);
+      return addLink(p, g);
+    });
+  }
+  function ownedLink(id: string, linkId: string) {
+    person(id);
+    return db.links.find((l) => l.id === linkId && l.patientId === id) ?? fail("resource.not_found");
+  }
+  function protectMinor(p: Person, hadLegal: boolean) {
+    if (hadLegal && p.status === "active" && minor(p) && !hasLegal(p)) fail("patient.last_legal_guardian");
+  }
+  const history = (id: string) =>
+    db.events
+      .filter((e) => e.patientId === id)
+      .map((e) => e.event)
+      .reverse();
+  const latest = (id: string, purpose: C.ConsentPurpose) => history(id).find((e) => e.purpose === purpose);
+  function consent(p: Person, input: C.ConsentRecordRequest): C.ConsentEvent {
+    const c = parse(C.ConsentRecordRequestSchema, input);
+    const revocation = c.channels.length === 0;
+    const legal = activeLinks(p.id).find((l) => l.guardianId === c.givenByGuardianId && effective(l));
+    // Revogação total sempre aceita, mesmo se o responsável faleceu ou o vínculo acabou.
+    if (!revocation && ((minor(p) && c.givenBy !== "guardian") || (c.givenBy === "guardian" && !legal)))
+      fail("consent.guardian_required");
+    const term = c.termId ? db.terms.find((t) => t.id === c.termId) : undefined;
+    if (c.termId && (!term || term.status !== "published" || term.purpose !== c.purpose)) fail("consent.term_invalid");
+    if (p.status === "inactive" && c.channels.some((ch) => !latest(p.id, c.purpose)?.channels.includes(ch)))
+      fail("patient.inactive");
+    const giver = c.givenByGuardianId ? db.people.find((g) => g.id === c.givenByGuardianId) : undefined;
+    const event: C.ConsentEvent = {
+      id: crypto.randomUUID(),
+      purpose: c.purpose,
+      channels: c.channels,
+      term: term ? { id: term.id, version: term.version } : null,
+      givenBy: c.givenBy,
+      givenByGuardian: giver ? { id: giver.id, displayName: giver.socialName || giver.fullName } : null,
+      method: c.method,
+      origin: "recorded",
+      recordedBy: actor,
+      unitName: unit.name,
+      recordedAt: new Date().toISOString(),
+    };
+    db.events.push({ patientId: p.id, event });
+    return structuredClone(event);
+  }
   return {
-    search: notImplemented,
-    recent: notImplemented,
-    duplicateCheck: notImplemented,
-    create: notImplemented,
-    get: notImplemented,
-    update: notImplemented,
-    revealIdentifiers: notImplemented,
-    inactivate: notImplemented,
-    reactivate: notImplemented,
-    linkGuardian: notImplemented,
-    updateGuardian: notImplemented,
-    endGuardian: notImplemented,
-    consents: notImplemented,
-    recordConsent: notImplemented,
-    consentTerms: notImplemented,
-    draftConsentTerm: notImplemented,
-    publishConsentTerm: notImplemented,
+    async search(input) {
+      await authorize("patients.read");
+      const q = parse(C.PatientSearchRequestSchema, input),
+        u = usage();
+      const kind = q.foreignDocument ? null : C.classifyPatientQuery(q.query!);
+      limit(u.searches, patientMockControls.limits.searchesPerHour, hour);
+      if (kind?.kind !== "name") limit(u.misses, patientMockControls.limits.missesPerDay, day);
+      u.searches.push(Date.now());
+      const items = db.people
+        .filter((p) => {
+          if ((!q.includeInactive && p.status === "inactive") || (q.birthDate && p.birthDate !== q.birthDate))
+            return false;
+          if (q.foreignDocument) return sameDocument(q.foreignDocument, p.foreignDocument);
+          switch (kind?.kind) {
+            case "name": {
+              const name = C.normalizePersonName(`${p.fullName} ${p.socialName ?? ""}`);
+              return kind.terms.every((w) => name.includes(w));
+            }
+            case "cpf_or_phone":
+              return p.cpf === kind.cpf || p.phones.some((ph) => ph.number === kind.phone);
+            case "cns":
+              return p.cns === kind.cns;
+            case "phone":
+              return p.phones.some((ph) => C.onlyDigits(ph.number) === C.onlyDigits(kind.phone));
+            default:
+              return false;
+          }
+        })
+        .map(list);
+      if (!items.length && kind?.kind !== "name") u.misses.push(Date.now());
+      const prefix = kind?.kind === "name" ? kind.terms.join(" ") : "";
+      items.sort(
+        (a, b) =>
+          Number(C.normalizePersonName(b.displayName).startsWith(prefix)) -
+            Number(C.normalizePersonName(a.displayName).startsWith(prefix)) ||
+          a.displayName.localeCompare(b.displayName, "pt-BR"),
+      );
+      return { items: items.slice(0, 50), truncated: items.length > 50 };
+    },
+    async recent() {
+      await authorize("patients.read");
+      return { items: usage().recent.map((id) => list(person(id))) };
+    },
+    async duplicateCheck(input) {
+      await authorize("patients.write");
+      return candidates(parse(C.PatientDuplicateCheckRequestSchema, input));
+    },
+    async get(id) {
+      await authorize("patients.read");
+      const p = person(id),
+        u = usage();
+      u.views = u.views.filter((v) => v.at > Date.now() - day);
+      if (!u.views.some((v) => v.id === id)) {
+        limit(
+          u.views.map((v) => v.at),
+          patientMockControls.limits.viewsPerDay,
+          day,
+        );
+        u.views.push({ id, at: Date.now() });
+      }
+      u.recent = [id, ...u.recent.filter((i) => i !== id)].slice(0, 20);
+      return view(p);
+    },
+    async create(input) {
+      await authorize("patients.write");
+      const v = parse(C.PatientCreateRequestSchema, input);
+      return transaction(() => {
+        const p = build(v);
+        fields(p);
+        db.people.push(p);
+        const links = prepareGuardians(p, v.guardians, v.acknowledgedDuplicateIds, { ...v, excludeId: p.id });
+        v.initialConsents.forEach((c) =>
+          consent(p, {
+            ...c,
+            givenByGuardianId: c.givenBy === "guardian" ? links[c.givenByGuardianIndex!]!.guardianId : undefined,
+          }),
+        );
+        return view(p);
+      });
+    },
+    async update(id, input) {
+      await authorize("patients.write");
+      const v = parse(C.PatientUpdateRequestSchema, input);
+      return transaction(() => {
+        const p = person(id);
+        version(p, v.version);
+        active(p);
+        const { guardians, acknowledgedDuplicateIds, ...changes } = v;
+        const merged = {
+          ...p,
+          ...changes,
+          address:
+            changes.address === undefined
+              ? p.address
+              : changes.address
+                ? emptyPerson({ fullName: p.fullName, address: changes.address }).address
+                : null,
+        } as Person;
+        if (v.cpf) merged.cpfPending = false;
+        fields(
+          merged,
+          "",
+          new Set(Object.keys(changes)),
+          db.links.some((l) => l.guardianId === id && effective(l)),
+        );
+        Object.assign(p, merged);
+        prepareGuardians(
+          p,
+          guardians ?? [],
+          acknowledgedDuplicateIds ?? [],
+          { ...p, excludeId: id },
+          false,
+          v.birthDate !== undefined,
+        );
+        touch(p);
+        return view(p);
+      });
+    },
+    async revealIdentifiers(id) {
+      await authorize("patients.identifiers.reveal");
+      const p = person(id),
+        u = usage();
+      limit(u.reveals, patientMockControls.limits.revealsPerHour, hour);
+      limit(u.reveals, patientMockControls.limits.revealsPerDay, day);
+      u.reveals.push(Date.now());
+      return structuredClone({ cpf: p.cpf, cns: p.cns, foreignDocument: p.foreignDocument });
+    },
+    async linkGuardian(id, input) {
+      await authorize("patients.write");
+      const v = parse(C.GuardianLinkRequestSchema, input);
+      return transaction(() => {
+        const p = person(id);
+        active(p);
+        if (v.newGuardian) {
+          fields(build(v.newGuardian), "newGuardian.", undefined, v.isLegal);
+          exactCheck(v.newGuardian, "newGuardian.");
+        }
+        validateLink(p, v, "");
+        if (v.newGuardian) possibleCheck([v.newGuardian], v.acknowledgedDuplicateIds);
+        const l = addLink(p, v);
+        touch(p);
+        return linkView(l);
+      });
+    },
+    async updateGuardian(id, linkId, input) {
+      await authorize("patients.write");
+      const v = parse(C.GuardianLinkUpdateRequestSchema, input);
+      return transaction(() => {
+        const p = person(id),
+          l = ownedLink(id, linkId);
+        active(p);
+        if (l.endedAt) fail("patient.guardian_invalid");
+        const hadLegal = hasLegal(p);
+        Object.assign(l, v);
+        if (!l.isLegal && !l.isFinancial)
+          fieldFail("validation_failed", "isLegal", "Marque responsável legal, financeiro ou os dois");
+        if (l.isLegal && !C.isLegalRelationshipValidFor(l.relationship, minor(p)))
+          fieldFail("patient.guardian_invalid", "relationship");
+        if (l.isLegal && !person(l.guardianId).birthDate)
+          fieldFail(
+            "patient.guardian_invalid",
+            "guardianId",
+            "Informe antes a data de nascimento deste responsável legal",
+          );
+        protectMinor(p, hadLegal);
+        touch(p);
+        return linkView(l);
+      });
+    },
+    async endGuardian(id, linkId, input) {
+      await authorize("patients.write");
+      const v = parse(C.GuardianLinkEndRequestSchema, input);
+      return transaction(() => {
+        const p = person(id),
+          l = ownedLink(id, linkId);
+        active(p);
+        if (l.endedAt) fail("patient.guardian_invalid");
+        const hadLegal = hasLegal(p);
+        l.endedAt = new Date().toISOString();
+        l.endReason = v.reason;
+        protectMinor(p, hadLegal);
+        touch(p);
+        return linkView(l);
+      });
+    },
+    async inactivate(id, input) {
+      await authorize("patients.write");
+      const v = parse(C.PatientInactivateRequestSchema, input);
+      return transaction(() => {
+        const p = person(id);
+        version(p, v.version);
+        active(p);
+        const legalBefore = new Set(db.people.filter(hasLegal).map((person) => person.id));
+        if (v.reason === "duplicate") {
+          const target = db.people.find((t) => t.id === v.duplicateOfId);
+          if (
+            !target ||
+            target.id === id ||
+            target.status !== "active" ||
+            reaches(id, target.id) ||
+            reaches(target.id, id)
+          )
+            fail("patient.invalid_duplicate_target");
+          for (const key of ["cpf", "cns", "foreignDocument"] as const) {
+            if (!target[key] && p[key]) {
+              Object.assign(target, { [key]: p[key] });
+              Object.assign(p, { [key]: null });
+            }
+          }
+          if (target.cpf) target.cpfPending = false;
+          for (const l of db.links.filter((l) => !l.endedAt && (l.patientId === id || l.guardianId === id))) {
+            const childId = l.patientId === id ? target.id : l.patientId,
+              guardianId = l.guardianId === id ? target.id : l.guardianId;
+            const existing = activeLinks(childId).find((other) => other.id !== l.id && other.guardianId === guardianId);
+            if (existing) {
+              existing.isLegal ||= l.isLegal;
+              existing.isFinancial ||= l.isFinancial;
+              l.endedAt = new Date().toISOString();
+              l.endReason = "Unificação de cadastro duplicado";
+            } else {
+              l.patientId = childId;
+              l.guardianId = guardianId;
+            }
+          }
+          for (const purpose of C.CONSENT_PURPOSES) {
+            const a = latest(id, purpose),
+              b = latest(target.id, purpose);
+            if (a && b) {
+              const channels = b.channels.filter((ch) => a.channels.includes(ch));
+              if (channels.length !== b.channels.length)
+                db.events.push({
+                  patientId: target.id,
+                  event: {
+                    ...structuredClone(b),
+                    id: crypto.randomUUID(),
+                    channels,
+                    origin: "duplicate_merge",
+                    recordedBy: actor,
+                    unitName: unit.name,
+                    recordedAt: new Date().toISOString(),
+                  },
+                });
+            }
+          }
+          touch(target);
+        }
+        p.status = "inactive";
+        if (v.reason !== "deceased")
+          for (const dependent of db.people) protectMinor(dependent, legalBefore.has(dependent.id));
+        p.inactivation = {
+          reason: v.reason,
+          note: v.note ?? null,
+          deceasedOn: v.deceasedOn ?? null,
+          duplicateOfId: v.duplicateOfId ?? null,
+          inactivatedAt: new Date().toISOString(),
+          inactivatedBy: actor,
+        };
+        touch(p);
+        return view(p);
+      });
+    },
+    async reactivate(id, input) {
+      await authorize("patients.write");
+      const v = parse(C.PatientReactivateRequestSchema, input),
+        p = person(id);
+      version(p, v.version);
+      if (p.status === "active") return view(p);
+      if (p.inactivation?.reason === "deceased" && !network) fail("access.forbidden");
+      p.status = "active";
+      p.inactivation = null;
+      touch(p);
+      return view(p);
+    },
+    async recordConsent(id, input) {
+      await authorize("patients.write");
+      const v = parse(C.ConsentRecordRequestSchema, input);
+      return transaction(() => consent(person(id), v));
+    },
+    async consents(id) {
+      await authorize("patients.read");
+      const p = person(id);
+      return {
+        history: structuredClone(history(id)),
+        current: C.CONSENT_PURPOSES.flatMap((purpose) =>
+          C.CONSENT_CHANNELS.map((channel) => {
+            const event = latest(id, purpose),
+              authorized = event?.channels.includes(channel) ?? false;
+            const contacts = minor(p)
+              ? activeLinks(id)
+                  .filter((l) => effective(l))
+                  .map((l) => person(l.guardianId))
+              : [p];
+            const contact = contacts.some((c) =>
+              channel === "email" ? !!c.email : c.phones.some((ph) => channel !== "whatsapp" || ph.whatsapp),
+            );
+            const giverValid =
+              !event || event.givenBy === "self"
+                ? !minor(p)
+                : activeLinks(id).some((l) => l.guardianId === event.givenByGuardian?.id && effective(l));
+            const blockedBy: C.ContactBlockReason | null = !authorized
+              ? "not_authorized"
+              : !giverValid
+                ? "giver_no_longer_valid"
+                : p.status === "inactive"
+                  ? "inactive"
+                  : !contact
+                    ? "no_contact"
+                    : null;
+            return {
+              purpose,
+              channel,
+              authorized,
+              canContact: !blockedBy,
+              blockedBy,
+              since: event?.recordedAt ?? null,
+            };
+          }),
+        ),
+      };
+    },
+    async consentTerms() {
+      await authorize("patients.read");
+      return {
+        items: structuredClone(
+          db.terms
+            .filter(
+              (t) => t.status === "published" || (network && session.permissions.includes("admin.settings.manage")),
+            )
+            .sort((a, b) => a.purpose.localeCompare(b.purpose) || b.version - a.version),
+        ),
+      };
+    },
+    async draftConsentTerm(input) {
+      await authorize("admin.settings.manage");
+      const v = parse(C.ConsentTermDraftRequestSchema, input);
+      if (!network) fail("access.forbidden");
+      const term: C.ConsentTerm = {
+        ...v,
+        id: crypto.randomUUID(),
+        version: Math.max(0, ...db.terms.filter((t) => t.purpose === v.purpose).map((t) => t.version)) + 1,
+        status: "draft",
+        controllers: structuredClone(db.terms[0]?.controllers ?? []),
+        controllersOutdated: false,
+        createdAt: new Date().toISOString(),
+        publishedAt: null,
+        publishedBy: null,
+      };
+      db.terms.push(term);
+      return structuredClone(term);
+    },
+    async publishConsentTerm(id) {
+      await authorize("admin.settings.manage");
+      if (!network) fail("access.forbidden");
+      const term = db.terms.find((t) => t.id === id) ?? fail("resource.not_found");
+      if (term.status !== "draft") fail("consent.term_invalid");
+      term.status = "published";
+      term.publishedAt = new Date().toISOString();
+      term.publishedBy = actor;
+      return structuredClone(term);
+    },
   };
 }

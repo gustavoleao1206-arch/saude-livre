@@ -54,3 +54,15 @@ it("limita menus e perfis de gerente e auditor", () => {
   expect(getMockProfile("auditor", false)).toBe("auditor");
   expect(getMockProfile("auditor", true)).toBe("admin");
 });
+
+it("aplica a matriz M02 nos perfis e restringe novo paciente à escrita", async () => {
+  const { quickActions } = await import("@/config/navigation");
+  for (const profile of ["admin", "recepcao", "gerente"] as const) {
+    expect(getMockSession(profile).permissions).toEqual(
+      expect.arrayContaining(["patients.read", "patients.write", "patients.identifiers.reveal"]),
+    );
+  }
+  expect(getMockSession("auditor").permissions.filter((p) => p.startsWith("patients."))).toEqual(["patients.read"]);
+  expect(getMockSession("aplicador").permissions.filter((p) => p.startsWith("patients."))).toEqual([]);
+  expect(quickActions.find((a) => a.id === "new-patient")?.permission).toBe("patients.write");
+});

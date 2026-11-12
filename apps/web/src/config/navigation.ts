@@ -223,7 +223,7 @@ export const quickActions: NavigationItem[] = [
     label: "Novo paciente",
     href: "/pacientes/novo",
     icon: Users,
-    permission: "patients.read",
+    permission: "patients.write",
     status: "available",
   },
 ];
