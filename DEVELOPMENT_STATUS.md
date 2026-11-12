@@ -2,6 +2,13 @@
 
 _Atualizado em 12/11/2026 pelo Claude._
 
+## Etapa 2 — M02 Pacientes e clientes · fases A–C propostas; aguardando aprovação do proprietário
+
+| Item | Status | Evidência |
+|---|---|---|
+| Início autorizado | ✅ Proprietário (12/11/2026) | — |
+| Fases A–C (análise, arquitetura, contratos 0.3.0 propostos) | ⏳ Aguardando aprovação | `.ai/architecture/M02-pacientes-clientes.md`, ADR-0009 (proposto) |
+
 ## Etapa 1 — M01 Núcleo administrativo · ✅ homologada pelo proprietário em 12/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
@@ -43,4 +50,4 @@ _Atualizado em 12/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-Etapa 2 — M02 Pacientes e clientes (`ROADMAP.md`). **Não iniciada:** começa pela análise e arquitetura (fases A–C) só com a aprovação do proprietário.
+Aprovação das fases A–C do M02 (7 decisões na seção 5 de `.ai/architecture/M02-pacientes-clientes.md`). **Nenhum código do M02 antes do aval.**

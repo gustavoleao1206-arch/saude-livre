@@ -1,0 +1,53 @@
+# ADR-0009 — Identificadores pessoais cifrados com índice cego
+
+- **Status:** proposto (12/11/2026, junto com o M02 — `.ai/architecture/M02-pacientes-clientes.md`, seções 2.4.8, 3.2 e 3.5; revisado após a revisão independente da proposta).
+- **Contexto:** o M02 grava CPF, CNS (Cartão Nacional de Saúde) e documentos estrangeiros de pacientes, que são dados pessoais ligados à saúde (LGPD art. 11). O diagnóstico inicial já previa o CPF cifrado na aplicação, com índice cego para busca e unicidade. Três exigências:
+  - a recepção precisa achar a pessoa pelo número completo;
+  - o banco precisa impedir dois cadastros com o mesmo número na rede;
+  - nada no banco pode permitir recuperar o número sem uma chave que fica fora dele.
+- **Decisão proposta:**
+  - **Cifragem por campo** com AES-256-GCM pelo `SecretBox`:
+    - versão da chave no primeiro byte;
+    - **subchave própria para dados pessoais**, derivada da `DATA_ENCRYPTION_KEY` por HKDF (finalidade `pii`) e separada da que cifra o segredo do MFA;
+    - dados associados `patient:<tenant>:<id>:<campo>`: o texto cifrado copiado para outra pessoa ou outro campo não decifra;
+    - o id é gerado na API (UUIDv7) antes de cifrar;
+    - o `SecretBox` sai de `core/auth` para `core/crypto`.
+  - **Índice cego:** `HMAC-SHA256(BLIND_INDEX_KEY, "<campo>:<tenant>:<valor normalizado>")`, numa coluna `bytea` com índice único parcial por tenant (o documento estrangeiro entra como `tipo:país:número`). A busca exata e a unicidade usam só o índice.
+  - **Chave própria `BLIND_INDEX_KEY`** (32 bytes em base64), separada da `DATA_ENCRYPTION_KEY`:
+    - trocar a chave de cifragem não obriga a recalcular os índices;
+    - o vazamento de uma não entrega a outra;
+    - o `pnpm setup` gera a chave (também num `.env` existente) e a API não sobe sem ela;
+    - em produção, fica no cofre do provedor.
+  - **Tenant na entrada do HMAC:** o mesmo CPF em duas redes gera índices diferentes, e o banco não permite cruzar pessoas entre tenants.
+  - **Nada derivado do número sem chave:**
+    - o hash do corpo na tabela de idempotência passa a ser HMAC com chave derivada;
+    - nas rotas de paciente, a tabela guarda só o id criado, não a resposta;
+    - a auditoria não grava identificador nem nome do paciente.
+  - **Máscara curta, calculada na API** depois de decifrar, só para quem tem `patients.read`:
+    - CPF `•••.•••.•••-34` (só os dígitos verificadores);
+    - CNS com os 2 últimos dígitos;
+    - documento estrangeiro com os 2 últimos caracteres.
+
+    Nenhuma parte do número fica gravada em claro.
+  - **Exibição completa** só por rota própria (`POST /patients/:id/reveal-identifiers`), com:
+    - a permissão `patients.identifiers.reveal`;
+    - `Cache-Control: no-store`;
+    - evento de auditoria;
+    - limites por usuário gravados no banco.
+- **Alternativas:**
+  - **`pgcrypto` no banco:** descartada. A chave transitaria nas consultas SQL e poderia aparecer nos logs do PostgreSQL e no `pg_stat_statements`.
+  - **Sem índice, decifrando para buscar:** descartada. Exigiria decifrar a base inteira a cada busca e não daria unicidade no banco.
+  - **Hash sem chave (SHA-256):** descartada. Com só 10⁹ CPFs possíveis, a tabela inteira é recalculada em minutos.
+  - **Máscara `***.456.789-**`** (padrão comum, e a primeira versão desta proposta):
+    - descartada;
+    - seis dígitos-base mais os verificadores deixam cerca de mil candidatos, e a própria busca por CPF confirmaria o certo em poucos minutos;
+    - pelo mesmo motivo, esses dígitos também não são gravados.
+- **Consequências:**
+  - Não há busca por parte do número: só pelo número completo. A recepção busca parcialmente por nome, telefone ou data de nascimento.
+  - A busca por CPF responde se uma pessoa está cadastrada. Por isso, as buscas por identificador sem resultado têm limite diário por usuário, e toda busca é auditada (só o tipo e a quantidade, sem o termo).
+  - Quem tiver o banco **e** a `BLIND_INDEX_KEY` recupera os CPFs por força bruta (o espaço de valores é pequeno). A proteção depende de a chave ficar fora do banco, dos backups e do repositório, e da cifragem em disco em produção.
+  - **Rotação:**
+    - da `DATA_ENCRYPTION_KEY`: prevista pelo byte de versão;
+    - da `BLIND_INDEX_KEY`: exige recalcular os índices (decifrar e recalcular) numa janela de manutenção;
+    - o chaveiro e os comandos entram quando a primeira rotação for necessária.
+  - A importação do SuaERPWeb (marco ★) passa pelo mesmo serviço: nenhum identificador entra no banco por fora da API.
