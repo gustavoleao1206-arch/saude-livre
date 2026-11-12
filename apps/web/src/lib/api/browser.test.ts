@@ -74,7 +74,7 @@ describe("cliente do navegador", () => {
 
   it.each([
     ["auth.unauthenticated", "/login"],
-    ["auth.session_expired", "/login"],
+    ["auth.session_expired", "/login?expirada=1"],
     ["auth.mfa_required", "/login/mfa"],
     ["auth.mfa_enrollment_required", "/login/mfa/cadastro"],
     ["auth.password_change_required", "/login/nova-senha"],
@@ -82,6 +82,12 @@ describe("cliente do navegador", () => {
     const { api, navigate } = setup(problem(code));
     await expect(api.GET("/api/v1/me/sessions")).rejects.toMatchObject({ code });
     expect(navigate).toHaveBeenCalledExactlyOnceWith(target);
+  });
+
+  it("sessão expirada na própria tela de login não recarrega a página", async () => {
+    const { api, navigate } = setup(problem("auth.session_expired"), "/login");
+    await expect(api.GET("/api/v1/me")).rejects.toMatchObject({ code: "auth.session_expired" });
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("não recarrega a própria tela do passo pendente", async () => {

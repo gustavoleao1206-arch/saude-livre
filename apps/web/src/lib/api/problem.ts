@@ -7,11 +7,14 @@ import { type Problem, type ProblemCode, problemCodeInfo, ProblemSchema } from "
 
 export class ProblemError extends Error {
   readonly problem: Problem;
+  /** Quando a resposta chegou (ms): base do horário de liberação de `retryAfterSeconds`. */
+  readonly receivedAt: number;
 
-  constructor(problem: Problem) {
+  constructor(problem: Problem, receivedAt = Date.now()) {
     super(problem.detail ?? problem.title);
     this.name = "ProblemError";
     this.problem = problem;
+    this.receivedAt = receivedAt;
   }
 
   get code(): ProblemCode {
@@ -36,10 +39,30 @@ export function toProblemError(body: unknown, status: number): ProblemError {
   return new ProblemError(problemFromCode(status === 404 ? "resource.not_found" : "internal_error", { status }));
 }
 
-/** Texto para exibir ao usuário (pt-BR), a partir do catálogo. */
+/** Quando um bloqueio temporário termina (`retryAfterSeconds` contado da chegada da resposta). */
+export function problemRetryAt(error: ProblemError): Date | null {
+  const seconds = error.problem.retryAfterSeconds;
+  return seconds === undefined || seconds <= 0 ? null : new Date(error.receivedAt + seconds * 1000);
+}
+
+const clock = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Texto para exibir ao usuário (pt-BR), a partir do catálogo.
+ *
+ * `auth.account_locked`: título do catálogo + horário de liberação (no relógio de quem usa). O
+ * `detail` da API ("Tente novamente em cerca de N minutos") é ignorado: a contagem regressiva
+ * quem mostra é a tela, a partir de `retryAfterSeconds` — uma só contagem.
+ */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    return error.problem.detail ?? problemCodeInfo(error.problem.code).message;
+    const catalog = problemCodeInfo(error.problem.code).message;
+    if (error.problem.code === "auth.account_locked") {
+      const at = problemRetryAt(error);
+      // Arredonda para o minuto seguinte: nunca anuncia um horário em que ainda estaria bloqueado.
+      return at ? `${catalog} Liberação às ${clock.format(Math.ceil(at.getTime() / 60_000) * 60_000)}.` : catalog;
+    }
+    return error.problem.detail ?? catalog;
   }
   return problemCodeInfo("internal_error").message;
 }

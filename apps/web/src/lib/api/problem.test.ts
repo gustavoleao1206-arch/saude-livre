@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ProblemError, problemFieldErrors, problemFromCode, problemMessage, toProblemError } from "./problem";
+import {
+  ProblemError,
+  problemFieldErrors,
+  problemFromCode,
+  problemMessage,
+  problemRetryAt,
+  toProblemError,
+} from "./problem";
 
 describe("ProblemError", () => {
   it("usa a mensagem do catálogo quando não há detail", () => {
@@ -35,6 +42,36 @@ describe("ProblemError", () => {
     expect(problemFieldErrors(onRoles)).toEqual([
       { path: "permissions", message: "Você só pode alterar papéis cujas permissões você tem na rede" },
     ]);
+  });
+
+  it("conta bloqueada: título do catálogo + horário de liberação, sem a contagem do detail da API", () => {
+    const receivedAt = new Date(2026, 10, 11, 14, 20, 0).getTime();
+    const error = new ProblemError(
+      problemFromCode("auth.account_locked", {
+        retryAfterSeconds: 788,
+        detail: "Tente novamente em cerca de 14 minutos.",
+      }),
+      receivedAt,
+    );
+    expect(problemRetryAt(error)).toEqual(new Date(receivedAt + 788_000));
+    // 14:20:00 + 788 s = 14:33:08 → anunciado 14:34 (relógio local de quem usa; nunca antes da liberação).
+    expect(problemMessage(error)).toBe(
+      "Acesso bloqueado temporariamente por excesso de tentativas. Liberação às 14:34.",
+    );
+    expect(problemMessage(error)).not.toMatch(/cerca de|minutos|segundos/);
+  });
+
+  it("conta bloqueada sem retryAfterSeconds: só o título do catálogo", () => {
+    const error = new ProblemError(problemFromCode("auth.account_locked", { detail: "Tente novamente às 14:35" }));
+    expect(problemRetryAt(error)).toBeNull();
+    expect(problemMessage(error)).toBe(problemFromCode("auth.account_locked").title);
+  });
+
+  it("outros códigos continuam preferindo o detail da API", () => {
+    const error = new ProblemError(
+      problemFromCode("validation_failed", { detail: "O corpo da requisição é grande demais." }),
+    );
+    expect(problemMessage(error)).toBe("O corpo da requisição é grande demais.");
   });
 
   it("erro que não é da API vira mensagem genérica", () => {

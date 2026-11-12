@@ -21,6 +21,28 @@ test.describe("sem sessão", () => {
     });
 });
 
+test.describe("sessão expirada", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  // A área logada leva a /login?expirada=1 quando a API responde `auth.session_expired`
+  // (redirecionamento provado em tests/api/session.test.ts e src/lib/api/browser.test.ts).
+  test("o login avisa que a sessão expirou e limpa o parâmetro da barra de endereço", async ({ page }) => {
+    await page.goto("/login?expirada=1");
+    await expect(
+      page.getByRole("status").filter({ hasText: problemCodeInfo("auth.session_expired").message }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(problemCodeInfo("auth.session_expired").message)).toHaveCount(0);
+  });
+  for (const query of ["", "?expirada=0", "?expirada=https%3A%2F%2Fexemplo.test"])
+    test(`sem o aviso em /login${query}`, async ({ page }) => {
+      await page.goto(`/login${query}`);
+      await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+      await expect(page.getByText(problemCodeInfo("auth.session_expired").message)).toHaveCount(0);
+    });
+});
+
 test("troca de unidade vale no servidor e sair encerra a sessão", async ({ page, context }) => {
   await useProfile(context, "admin");
   await page.goto("/dashboard");
