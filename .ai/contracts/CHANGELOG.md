@@ -1,5 +1,11 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.3.4 — 2026-11-12 (M02, sessão para a revisão final)
+
+### Acrescentado
+- **`SessionUnit.legalEntityCnpj`:** o CNPJ de cada unidade. Com ele, a tela de consentimento prefere a versão do termo que nomeia o CNPJ da unidade ativa; a API recusa autorização em termo que não o nomeia.
+- **`SessionContext.networkPermissions`:** as permissões que vêm de vínculo de rede. A tela mostra "Reativar" para óbito e para cadastro duplicado só a quem a API vai aceitar. É UX: a API confere de novo.
+
 ## 0.3.3 — 2026-11-12 (M02, revisão independente final)
 
 ### Alterado

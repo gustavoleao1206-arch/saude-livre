@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BrTimezoneSchema } from './br.js';
+import { BrTimezoneSchema, CnpjValueSchema } from './br.js';
 import { PERMISSION_CODES } from './permissions.js';
 
 export const PermissionCodeSchema = z.enum(PERMISSION_CODES, { error: 'Permissão desconhecida' });
@@ -18,6 +18,8 @@ export const SessionUnitSchema = z
     timezone: BrTimezoneSchema,
     legalEntityId: z.uuid(),
     legalEntityName: z.string().min(1),
+    /** (0.3.4) CNPJ da unidade (14 caracteres normalizados): os termos de consentimento o nomeiam (decisão 9 do M02). */
+    legalEntityCnpj: CnpjValueSchema,
   })
   .meta({ id: 'SessionUnit' });
 export type SessionUnit = z.infer<typeof SessionUnitSchema>;
@@ -51,6 +53,12 @@ export const SessionContextSchema = z
     activeUnitId: z.uuid(),
     /** Permissões efetivas na unidade ativa (vínculos da unidade + vínculos de rede). */
     permissions: z.array(PermissionCodeSchema),
+    /**
+     * (0.3.4) Permissões que vêm de vínculo de REDE (valem em qualquer unidade). Algumas ações exigem
+     * a permissão de rede, como reativar um óbito ou um cadastro duplicado (M02 2.4.7). É UX: a API
+     * confere de novo.
+     */
+    networkPermissions: z.array(PermissionCodeSchema),
     /**
      * Prazos da sessão no momento da resposta. `idleExpiresAt` desliza a cada requisição
      * autenticada; o shell pode avisar antes de expirar e renovar com `GET /me`.

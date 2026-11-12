@@ -32,6 +32,19 @@ vi.mock("@/features/admin/data", () => ({
       },
     ),
 }));
+// Configurações também lê os termos de consentimento pela fachada de pacientes: a mesma recusa.
+vi.mock("@/features/patients/data", () => ({
+  createPatientsData: () =>
+    new Proxy(
+      {},
+      {
+        get: (_target, name) => () => {
+          calls.list.push(`patients.${String(name)}`);
+          return Promise.reject(new ProblemError(problemFromCode("access.forbidden")));
+        },
+      },
+    ),
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   calls.list = [];

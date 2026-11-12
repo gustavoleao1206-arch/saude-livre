@@ -1169,6 +1169,28 @@ export interface components {
         | 'admin.audit.read'
         | 'admin.settings.manage'
       )[];
+      networkPermissions: (
+        | 'dashboard.view'
+        | 'patients.read'
+        | 'patients.write'
+        | 'patients.identifiers.reveal'
+        | 'appointments.read'
+        | 'applications.read'
+        | 'sales.read'
+        | 'packages.read'
+        | 'crm.read'
+        | 'stock.read'
+        | 'purchases.read'
+        | 'suppliers.read'
+        | 'finance.read'
+        | 'reports.read'
+        | 'fiscal.read'
+        | 'admin.units.manage'
+        | 'admin.users.manage'
+        | 'admin.roles.manage'
+        | 'admin.audit.read'
+        | 'admin.settings.manage'
+      )[];
       session: {
         /** Format: date-time */
         expiresAt: string;
@@ -1204,6 +1226,7 @@ export interface components {
       /** Format: uuid */
       legalEntityId: string;
       legalEntityName: string;
+      legalEntityCnpj: string;
     };
     ChangeActiveUnitRequest: {
       /** Format: uuid */

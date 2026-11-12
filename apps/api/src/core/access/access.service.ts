@@ -41,7 +41,7 @@ export class AccessService {
         uf: true,
         timezone: true,
         legalEntityId: true,
-        legalEntity: { select: { corporateName: true, tradeName: true } },
+        legalEntity: { select: { corporateName: true, tradeName: true, cnpj: true } },
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
@@ -54,6 +54,7 @@ export class AccessService {
       timezone: u.timezone as BrTimezone,
       legalEntityId: u.legalEntityId,
       legalEntityName: u.legalEntity.tradeName ?? u.legalEntity.corporateName,
+      legalEntityCnpj: u.legalEntity.cnpj,
     }));
     return { grants, units };
   }
