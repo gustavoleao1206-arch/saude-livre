@@ -27,3 +27,4 @@ Seção 7 do prompt.
 
 ## Histórico
 - 2026-11-12 — criada e iniciada (in-progress), em paralelo com a C-06
+- 2026-11-12 — rodada 1 entregue; revisão do Claude (`.ai/reports/T-0005-review.md`): correções necessárias (contraste no tema escuro, Enter na busca aninhada, busca global, id da rota, fidelidade do mock à C-06); prompt `T-0005-r2`
