@@ -21,6 +21,11 @@ const SENSITIVE_LOG_KEYS = [
   'birthDate',
   'query',
   'notes',
+  // C-06: contatos, endereço e as pessoas aninhadas do cadastro (responsável novo).
+  'phones',
+  'address',
+  'newGuardian',
+  'guardians',
 ];
 
 /**

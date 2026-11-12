@@ -3,6 +3,8 @@
 ## 0.3.1 — 2026-11-12 (M02, ajuste antes da C-06)
 
 ### Acrescentado
+- **Rotas publicadas (C-06):** as 17 rotas do mapa da 0.3.0 entram no `openapi.json` (`/patients/**` e `/consent-terms/**`), com `Idempotency-Key` **obrigatório** em `POST /patients`, `POST /patients/:id/guardians` e `POST /patients/:id/consents`.
+- **CSRF também no GET das rotas de paciente** (`x-sl-requested-with: fetch`; `Sec-Fetch-Site: cross-site` recusado): o cliente do web passa a enviar o cabeçalho em toda requisição.
 - **`PatientUpdateRequest.guardians`** (opcional, 1 a 4 `GuardianInput`): vínculos novos gravados na mesma transação da alteração, com `acknowledgedDuplicateIds` para os responsáveis novos. É o caminho exigido pela regra 2.4.4 quando a nova data de nascimento torna a pessoa menor sem responsável legal ("a mesma alteração precisa trazer o responsável"); sem ele, a correção de uma data digitada errada ficava sem saída. `acknowledgedDuplicateIds` sozinho não conta como alteração.
 
 ## 0.3.0 — 2026-11-12 (M02 — Pacientes e clientes)

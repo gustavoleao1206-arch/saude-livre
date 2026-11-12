@@ -4,7 +4,7 @@
 > - **CPF obrigatório para todos**, inclusive menores (decisão 4). O menor sem o número em mãos só é cadastrado marcando "ainda sem CPF", e o cadastro fica com pendência.
 > - **As unidades são dos mesmos donos, mas com CNPJs diferentes** (decisão 9). Cada CNPJ é controlador, e o cadastro único é uso compartilhado entre controladores do mesmo grupo (2.5).
 >
-> Execução: C-05 concluída em 12/11/2026; próximas, C-06 e T-0005 (seção 6).
+> Execução: C-05 e C-06 concluídas em 12/11/2026; T-0005 (Codex) em revisão (seção 6).
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados foram incorporados:
 > - máscara do CPF reduzida, porque junto com a busca revelava o número;
@@ -298,7 +298,9 @@ Todas as tabelas de tenant têm `tenant_id`, `ENABLE` + `FORCE ROW LEVEL SECURIT
   - **texto com pelo menos 3 letras** → nome civil ou social. Cada palavra do termo precisa aparecer no `search_name`; o resultado sai ordenado por semelhança (trigram) e depois por nome;
   - **outro formato** → `validation_failed` em `query`.
 - **Busca global do shell** (Ctrl/⌘+K): usa o mesmo serviço e mostra só nome exibido, idade e máscara curta.
-- **Desempenho:** medido com 100 mil pessoas sintéticas na C-06.
+- **Desempenho (medido na C-06, 100 mil pessoas sintéticas, `test/perf`):** p95 da API de 47 ms no nome mais comum (truncado em 50), 40 ms em nome + sobrenome, 13 ms com data de nascimento e 10 ms por telefone.
+  - **Achado:** com RLS, o PostgreSQL não usa o índice trigram, porque o operador `LIKE` (`textlike`) e a `similarity` não são *leakproof* e só podem ser avaliados depois do filtro de tenant. A busca por nome lê as linhas da rede (cerca de 4 ms a cada 10 mil pessoas). CPF, CNS, documento e telefone usam índice, porque a igualdade é *leakproof*.
+  - **Plano B, se a base migrada passar de ~500 mil pessoas:** tabela de palavras do nome com índice B-tree e busca por prefixo com comparações `>=`/`<`, que são *leakproof*. Medir de novo com o tamanho real antes da migração do ERP (★).
 
 ### 3.4 Organização no NestJS
 
@@ -512,7 +514,7 @@ Sem dependência nova: cifragem, subchaves e índice cego usam `node:crypto`; `p
 | Tarefa | Responsável | Conteúdo | Depende de |
 |---|---|---|---|
 | C-05 ✅ 12/11/2026 | Claude | Contratos 0.3.0 (código), migração (tabelas de 3.1, `pg_trgm`, RLS, `REVOKE` do `sl_readonly`, livros-razão com gatilho), concessão das permissões novas pelo seed (3.6), `BLIND_INDEX_KEY` no `setup`/`env`, `core/crypto` (subchaves HKDF, índice cego), idempotência sem dado pessoal e limpeza das chaves vencidas, `core/usage`, "MFA para todos" nas configurações, escopo do Codex (`features/*/data.ts`) | aprovação |
-| C-06 | Claude | APIs de 4.1–4.3, regras de 2.4, unificação simples, "pode contatar?", auditoria, suíte de isolamento (inclusive entre pessoas), testes de concorrência, cifragem e vazamento; pessoas fictícias no `admin:bootstrap --demo` (CPFs gerados pelo script, sem lista externa); medição da busca com 100 mil pessoas | C-05 |
+| C-06 ✅ 12/11/2026 | Claude | APIs de 4.1–4.3, regras de 2.4, unificação simples, "pode contatar?", auditoria, suíte de isolamento (inclusive entre pessoas), testes de concorrência, cifragem e vazamento; pessoas fictícias no `admin:bootstrap --demo` (CPFs gerados pelo script, sem lista externa); medição da busca com 100 mil pessoas | C-05 |
 | T-0005 | Codex | Telas de pacientes sobre os contratos, com mocks: busca e últimos abertos, cadastro e edição (papéis, máscaras, responsável para menor, provável duplicidade, pendências), detalhe (dados, responsáveis e dependentes, inativação e marcação de duplicado, mostrar identificadores), busca global | contratos 0.3.0 |
 | T-0006 | Codex | Consentimentos no cadastro (quadro por finalidade e canal, registro, histórico) e Configurações (termos, limites de uso, MFA para todos) | T-0005 |
 | C-07 | Claude | Fachada `features/patients/data.ts` e integração com a API real. E2E de ponta a ponta: cadastro de criança com a mãe, CPF repetido, provável duplicidade, consentimento pelo responsável e revogação parcial, edição simultânea, limite de busca, busca sem dado na URL. Atualização do roteiro de teste do README | C-06, T-0005, T-0006 |
@@ -532,4 +534,4 @@ T-0005 corre em paralelo com C-05 e C-06 (o Codex trabalha sobre os contratos e 
 | Menor sem responsável legal por caminho lateral | Regra aplicada em todas as operações de 2.4.4, travas das duas pessoas em ordem fixa, pendência visível no caso de óbito do responsável |
 | Dado clínico digitado em observações | Aviso fixo na tela, limite de 500 caracteres, campo fora das buscas; dado clínico só no M08, com permissão clínica |
 | Textos de consentimento sem validade jurídica | Termos nascem como rascunho; só versão publicada recebe consentimento; pendência de assessoria registrada antes da produção |
-| Busca por nome lenta com a base migrada do ERP | Índice trigram no `search_name`, 50 resultados no máximo, medição com 100 mil pessoas sintéticas na C-06 |
+| Busca por nome lenta com a base migrada do ERP | Medido na C-06: p95 ≤ 50 ms com 100 mil pessoas (sem o índice trigram, que o RLS não usa; 3.3). 50 resultados no máximo. Plano B (palavras com B-tree) e nova medição com o tamanho real antes da migração (★) |

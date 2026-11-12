@@ -1,0 +1,172 @@
+import type { ConsentPurpose } from '@sl/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  ageFacts,
+  canContact,
+  consentStatuses,
+  type ConsentFacts,
+  isLegalEffective,
+  type LatestConsent,
+  mergedChannels,
+  nameColumns,
+  pendingIssuesOf,
+  type PersonState,
+  possibleDuplicateReason,
+  roleFieldErrors,
+  sharesNameWord,
+  todayIn,
+} from './patient-rules.js';
+
+const TODAY = '2026-11-12';
+const adult: PersonState = {
+  isPatient: true,
+  birthDate: '1990-05-01',
+  sex: 'female',
+  hasCpf: true,
+  cpfPending: false,
+  hasForeignDocument: false,
+  phoneCount: 1,
+};
+const paths = (state: PersonState, changed: ReadonlySet<never> | null = null, isLegalGuardian = false) =>
+  roleFieldErrors(state, { today: TODAY, isLegalGuardian, changed }).map((e) => e.path);
+
+describe('regras do M02 (funções puras)', () => {
+  it('"hoje" no fuso da unidade e idade', () => {
+    // 02:30 UTC de 13/11 ainda é 12/11 em Maceió (UTC−3).
+    expect(todayIn('America/Maceio', new Date('2026-11-13T02:30:00Z'))).toBe('2026-11-12');
+    // Fernando de Noronha (UTC−2) já virou o dia.
+    expect(todayIn('America/Noronha', new Date('2026-11-13T02:30:00Z'))).toBe('2026-11-13');
+    expect(ageFacts('2008-11-12', TODAY)).toEqual({ age: 18, isMinor: false });
+    expect(ageFacts('2008-11-13', TODAY)).toEqual({ age: 17, isMinor: true });
+    expect(ageFacts(null, TODAY)).toEqual({ age: null, isMinor: false });
+  });
+
+  it('nome: chave normalizada, busca com o social e "nome parecido"', () => {
+    expect(nameColumns({ fullName: "Conceição D'Ávila", socialName: 'Ceça', motherName: 'Rita Sá' })).toEqual({
+      nameKey: 'conceicao davila',
+      searchName: 'conceicao davila ceca',
+      motherKey: 'rita sa',
+    });
+    expect(sharesNameWord('ana clara souza', 'ana luiza souza')).toBe(true);
+    expect(sharesNameWord('ana de sa', 'eva de sa')).toBe(false);
+  });
+
+  it('provável duplicidade: mesmo nome e nascimento, ou mesma data + mesma mãe + nome parecido', () => {
+    const probe = { nameKey: 'ana clara souza', birthDate: '2020-01-01', motherKey: 'rita souza' };
+    expect(possibleDuplicateReason(probe, { ...probe })).toBe('name_and_birth_date');
+    expect(possibleDuplicateReason(probe, { ...probe, nameKey: 'ana luiza souza' })).toBe('birth_date_and_mother');
+    expect(possibleDuplicateReason(probe, { ...probe, nameKey: 'ana luiza souza', motherKey: 'outra' })).toBeNull();
+    expect(possibleDuplicateReason(probe, { ...probe, birthDate: '2020-01-02' })).toBeNull();
+    expect(possibleDuplicateReason({ ...probe, birthDate: null }, { ...probe, birthDate: null })).toBeNull();
+  });
+
+  it('campos por papel: na criação todos; na alteração só os campos mexidos', () => {
+    expect(paths(adult)).toEqual([]);
+    expect(paths({ ...adult, hasCpf: false })).toEqual(['cpf']);
+    expect(paths({ ...adult, hasCpf: false, hasForeignDocument: true })).toEqual([]);
+    expect(paths({ ...adult, phoneCount: 0 })).toEqual(['phones']);
+    expect(paths({ ...adult, sex: null })).toEqual(['sex']);
+    expect(paths({ ...adult, birthDate: null })).toEqual(['birthDate']);
+    expect(paths({ ...adult, birthDate: '2026-11-13' })).toEqual(['birthDate']);
+    expect(paths({ ...adult, hasCpf: false, cpfPending: true })).toEqual(['cpfPending']);
+    const minor = { ...adult, birthDate: '2020-01-01', hasCpf: false, cpfPending: true, phoneCount: 0 };
+    expect(paths(minor)).toEqual([]);
+    // Pagador sem data: tratado como maior (telefone); responsável legal precisa da data.
+    const payer = { ...adult, isPatient: false, birthDate: null, sex: null };
+    expect(paths(payer)).toEqual([]);
+    expect(paths(payer, null, true)).toEqual(['birthDate']);
+    // Alteração de outro campo num cadastro antigo incompleto: não bloqueia (vira pendência).
+    expect(
+      roleFieldErrors(
+        { ...adult, phoneCount: 0, sex: null },
+        { today: TODAY, isLegalGuardian: false, changed: new Set(['notes']) },
+      ),
+    ).toEqual([]);
+    expect(
+      roleFieldErrors(
+        { ...adult, phoneCount: 0 },
+        { today: TODAY, isLegalGuardian: false, changed: new Set(['phones']) },
+      ).map((e) => e.path),
+    ).toEqual(['phones']);
+  });
+
+  it('pendências: "ainda sem CPF" vira "sem CPF" aos 18 anos; menor ativo sem responsável legal', () => {
+    const base = { ...adult, active: true, hasEffectiveLegalGuardian: false };
+    expect(pendingIssuesOf(base, TODAY)).toEqual([]);
+    const minor = { ...base, birthDate: '2020-01-01', hasCpf: false, cpfPending: true, phoneCount: 0 };
+    expect(pendingIssuesOf(minor, TODAY).map((p) => p.code)).toEqual(['cpf_pending_minor', 'legal_guardian_missing']);
+    expect(pendingIssuesOf({ ...minor, hasEffectiveLegalGuardian: true }, TODAY).map((p) => p.code)).toEqual([
+      'cpf_pending_minor',
+    ]);
+    const turned18 = { ...minor, birthDate: '2008-11-12', hasEffectiveLegalGuardian: true };
+    expect(pendingIssuesOf(turned18, TODAY).map((p) => p.code)).toEqual(['cpf_missing', 'phone_missing']);
+  });
+
+  it('vínculo legal efetivo: parentesco compatível com a idade e responsável ativo', () => {
+    expect(isLegalEffective({ relationship: 'mother', isLegal: true, guardianActive: true }, true)).toBe(true);
+    expect(isLegalEffective({ relationship: 'mother', isLegal: true, guardianActive: true }, false)).toBe(false);
+    expect(isLegalEffective({ relationship: 'curator', isLegal: true, guardianActive: true }, false)).toBe(true);
+    expect(isLegalEffective({ relationship: 'curator', isLegal: true, guardianActive: true }, true)).toBe(false);
+    expect(isLegalEffective({ relationship: 'mother', isLegal: true, guardianActive: false }, true)).toBe(false);
+    expect(isLegalEffective({ relationship: 'mother', isLegal: false, guardianActive: true }, true)).toBe(false);
+  });
+
+  it('"pode contatar?": autorizado, quem autorizou ainda vale, pessoa ativa e contato presente', () => {
+    const at = new Date('2026-11-01T10:00:00Z');
+    const latest = new Map<ConsentPurpose, LatestConsent>([
+      [
+        'vaccination_reminders',
+        { channels: ['whatsapp', 'email'], givenBy: 'guardian', givenByGuardianId: 'g1', recordedAt: at },
+      ],
+    ]);
+    const facts: ConsentFacts = {
+      active: true,
+      isMinor: true,
+      effectiveLegalGuardianIds: new Set(['g1']),
+      contact: { phone: true, whatsapp: true, email: false },
+    };
+    const status = consentStatuses(latest, facts);
+    expect(status).toHaveLength(8);
+    const of = (s: typeof status, purpose: string, channel: string) =>
+      s.find((x) => x.purpose === purpose && x.channel === channel)!;
+    expect(of(status, 'vaccination_reminders', 'whatsapp')).toMatchObject({ canContact: true, blockedBy: null });
+    expect(of(status, 'vaccination_reminders', 'email')).toMatchObject({ canContact: false, blockedBy: 'no_contact' });
+    expect(of(status, 'vaccination_reminders', 'sms')).toMatchObject({
+      authorized: false,
+      blockedBy: 'not_authorized',
+    });
+    expect(of(status, 'promotions', 'whatsapp')).toMatchObject({ since: null, blockedBy: 'not_authorized' });
+    // Fez 18 anos: a mãe deixa de ser responsável legal efetiva e a autorização dela perde efeito.
+    expect(
+      canContact(
+        latest,
+        { ...facts, isMinor: false, effectiveLegalGuardianIds: new Set() },
+        'vaccination_reminders',
+        'whatsapp',
+      ),
+    ).toBe(false);
+    // Curador de adulto curatelado continua valendo.
+    expect(canContact(latest, { ...facts, isMinor: false }, 'vaccination_reminders', 'whatsapp')).toBe(true);
+    expect(
+      canContact(latest, { ...facts, effectiveLegalGuardianIds: new Set() }, 'vaccination_reminders', 'whatsapp'),
+    ).toBe(false);
+    expect(
+      of(consentStatuses(latest, { ...facts, active: false }), 'vaccination_reminders', 'whatsapp').blockedBy,
+    ).toBe('inactive');
+  });
+
+  it('unificação: canais comuns aos dois, só quando os dois têm registro e algo muda', () => {
+    const at = new Date();
+    const c = (channels: LatestConsent['channels']): LatestConsent => ({
+      channels,
+      givenBy: 'self',
+      givenByGuardianId: null,
+      recordedAt: at,
+    });
+    expect(mergedChannels(c(['whatsapp', 'sms']), c(['sms', 'email']))).toEqual(['sms']);
+    expect(mergedChannels(c([]), c(['sms']))).toEqual([]);
+    expect(mergedChannels(c(['sms', 'email']), c(['sms']))).toBeNull();
+    expect(mergedChannels(undefined, c(['sms']))).toBeNull();
+    expect(mergedChannels(c(['sms']), undefined)).toBeNull();
+  });
+});

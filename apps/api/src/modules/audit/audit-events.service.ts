@@ -7,6 +7,7 @@ import {
   type AuditEventPage,
   type AuditOutcome,
 } from '@sl/contracts';
+import { effectivePermissions } from '../../core/access/effective-permissions.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
@@ -108,6 +109,7 @@ export class AuditEventsService {
         LIMIT ${query.limit + 1}`,
     );
     const page = pageFrom(rows, query.limit, (last) => encodeCursor('audit', [last.cursor_at, last.id]));
+    const patientLabel = await this.patientLabels(auth, page.items);
     return {
       items: page.items.map((row) => ({
         id: row.id,
@@ -119,7 +121,7 @@ export class AuditEventsService {
         unitName: row.unit_name,
         entityType: row.entity_type as AuditEntityType | null,
         entityId: row.entity_id,
-        entityLabel: row.entity_label,
+        entityLabel: row.entity_type === 'patient' ? patientLabel(row.entity_id) : row.entity_label,
         ipHint: row.ip_hint,
         requestId: row.request_id,
         changes:
@@ -129,5 +131,28 @@ export class AuditEventsService {
       })),
       nextCursor: page.nextCursor,
     };
+  }
+
+  /**
+   * (M02 2.4.11) A trilha imutável não guarda o nome do paciente: a leitura mostra o nome EXIBIDO de
+   * agora, só para quem tem `patients.read` na unidade da requisição; os demais veem "Paciente".
+   * Assim a anonimização futura do cadastro também anonimiza a trilha.
+   */
+  private async patientLabels(
+    auth: RequestAuth,
+    rows: readonly Pick<EventRow, 'entity_type' | 'entity_id'>[],
+  ): Promise<(id: string | null) => string | null> {
+    const ids = [...new Set(rows.flatMap((r) => (r.entity_type === 'patient' && r.entity_id ? [r.entity_id] : [])))];
+    if (ids.length === 0) return () => null;
+    const unitId = auth.requestUnitId ?? auth.activeUnitId;
+    if (!effectivePermissions(auth.grants, unitId).includes('patients.read')) return (id) => (id ? 'Paciente' : null);
+    const people = await this.db.run((tx) =>
+      tx.patient.findMany({
+        where: { id: { in: ids.filter(isUuid) } },
+        select: { id: true, fullName: true, socialName: true },
+      }),
+    );
+    const names = new Map(people.map((p) => [p.id, p.socialName ?? p.fullName]));
+    return (id) => (id ? (names.get(id) ?? 'Paciente') : null);
   }
 }

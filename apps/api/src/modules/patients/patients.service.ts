@@ -1,0 +1,1491 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import {
+  classifyPatientQuery,
+  type GuardianLink,
+  type GuardianLinkEndRequest,
+  type GuardianLinkRequestParsed,
+  type GuardianLinkUpdateRequest,
+  type GuardianRelationship,
+  canRelationshipBeLegal,
+  isLegalRelationshipValidFor,
+  PATIENT_GUARDIANS_MAX,
+  PATIENT_RECENT_MAX,
+  PATIENT_SEARCH_MAX_RESULTS,
+  type Patient,
+  type PatientCreateRequestParsed,
+  type PatientDuplicateCandidate,
+  PatientDuplicateCheckRequestSchema,
+  type PatientDuplicateCheckResult,
+  type PatientIdentifiers,
+  type PatientInactivateRequest,
+  type PatientRecentList,
+  type PatientReactivateRequest,
+  type PatientSearchKind,
+  type PatientSearchRequestParsed,
+  type PatientSearchResult,
+  type PatientUpdateRequestParsed,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import { networkPermissions } from '../../core/access/effective-permissions.js';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { foreignDocumentValue, type PiiField } from '../../core/crypto/pii.js';
+import { isUniqueViolation, violatedConstraintOf } from '../../core/db/db-errors.js';
+import { joinSql, type Sql, sql } from '../../core/db/sql.js';
+import { ProblemException, type ProblemFieldError } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { hourWindowOf, type UsageCheck, UsageService } from '../../core/usage/usage.service.js';
+import { ConsentsService } from './consents.service.js';
+import {
+  ageFacts,
+  dateColumn,
+  isoDateOf,
+  nameColumns,
+  type PersonField,
+  type PersonState,
+  roleFieldErrors,
+} from './patient-rules.js';
+import {
+  type IdentifierProbe,
+  type LinkRow,
+  type PatientRow,
+  PatientStore,
+  UNIQUE_INDEX_FIELD,
+} from './patient-store.js';
+
+type CreateInput = PatientCreateRequestParsed;
+export type DuplicateCheckInput = z.output<typeof PatientDuplicateCheckRequestSchema>;
+type UpdateInput = PatientUpdateRequestParsed;
+type GuardianInput = CreateInput['guardians'][number];
+type NewPerson = NonNullable<GuardianInput['newGuardian']>;
+
+/** Campos de pessoa do corpo (criação, responsável novo ou alteração parcial). */
+type PersonPatch = Partial<
+  Pick<
+    CreateInput,
+    | 'fullName'
+    | 'socialName'
+    | 'birthDate'
+    | 'sex'
+    | 'motherName'
+    | 'motherUndeclared'
+    | 'cpf'
+    | 'cpfPending'
+    | 'cns'
+    | 'foreignDocument'
+    | 'phones'
+    | 'email'
+    | 'address'
+    | 'notes'
+    | 'isPatient'
+  >
+>;
+
+/** Vínculo a gravar (do corpo do cadastro, da alteração ou do `POST /guardians`). */
+interface LinkPlan {
+  /** Prefixo do caminho dos campos do vínculo (`guardians.0.` ou `''`). */
+  readonly base: string;
+  readonly guardianId: string;
+  readonly newGuardian: NewPerson | null;
+  readonly relationship: GuardianRelationship;
+  readonly isLegal: boolean;
+  readonly isFinancial: boolean;
+}
+
+type Outcome<T> = { readonly ok: T } | { readonly limited: number };
+
+const END_REASON_MERGE = 'Unificação de cadastro duplicado';
+const VIEW_AUDIT_INTERVAL_MS = 15 * 60_000;
+
+/** Ordem do "tipo de busca" na auditoria (nunca o termo). */
+const SEARCH_KIND: Record<string, PatientSearchKind> = {
+  name: 'name',
+  cpf_or_phone: 'cpf',
+  cns: 'cns',
+  phone: 'phone',
+  foreign_document: 'foreign_document',
+};
+
+const fieldError = (path: string, message: string): ProblemFieldError => ({ path, message });
+const validation = (errors: ProblemFieldError[]) => new ProblemException('validation_failed', { errors });
+
+/** Colunas de pessoa (sem identificadores) a partir dos campos ENVIADOS. */
+function personColumns(p: PersonPatch) {
+  const d: {
+    isPatient?: boolean;
+    fullName?: string;
+    socialName?: string | null;
+    birthDate?: Date | null;
+    sex?: string | null;
+    motherName?: string | null;
+    motherUndeclared?: boolean;
+    cpfPending?: boolean;
+    phone1?: string | null;
+    phone1Whatsapp?: boolean;
+    phone2?: string | null;
+    phone2Whatsapp?: boolean;
+    email?: string | null;
+    postalCode?: string | null;
+    street?: string | null;
+    number?: string | null;
+    complement?: string | null;
+    district?: string | null;
+    city?: string | null;
+    uf?: string | null;
+    notes?: string | null;
+  } = {};
+  if (p.isPatient !== undefined) d.isPatient = p.isPatient;
+  if (p.fullName !== undefined) d.fullName = p.fullName;
+  if (p.socialName !== undefined) d.socialName = p.socialName ?? null;
+  if (p.birthDate !== undefined) d.birthDate = p.birthDate === null ? null : dateColumn(p.birthDate);
+  if (p.sex !== undefined) d.sex = p.sex ?? null;
+  if (p.motherName !== undefined) {
+    d.motherName = p.motherName ?? null;
+    if (p.motherName) d.motherUndeclared = false;
+  }
+  if (p.motherUndeclared !== undefined) {
+    d.motherUndeclared = p.motherUndeclared;
+    if (p.motherUndeclared) d.motherName = null;
+  }
+  if (p.cpfPending !== undefined) d.cpfPending = p.cpfPending;
+  if (p.phones !== undefined) {
+    d.phone1 = p.phones[0]?.number ?? null;
+    d.phone1Whatsapp = p.phones[0]?.whatsapp ?? false;
+    d.phone2 = p.phones[1]?.number ?? null;
+    d.phone2Whatsapp = p.phones[1]?.whatsapp ?? false;
+  }
+  if (p.email !== undefined) d.email = p.email ?? null;
+  if (p.address !== undefined) {
+    const a = p.address ?? {};
+    d.postalCode = a.postalCode ?? null;
+    d.street = a.street ?? null;
+    d.number = a.number ?? null;
+    d.complement = a.complement ?? null;
+    d.district = a.district ?? null;
+    d.city = a.city ?? null;
+    d.uf = a.uf ?? null;
+  }
+  if (p.notes !== undefined) d.notes = p.notes ?? null;
+  return d;
+}
+
+/** Estado de uma pessoa nova para as exigências por papel. */
+const newPersonState = (p: PersonPatch, isPatient: boolean): PersonState => ({
+  isPatient,
+  birthDate: p.birthDate ?? null,
+  sex: p.sex ?? null,
+  hasCpf: typeof p.cpf === 'string',
+  cpfPending: p.cpfPending === true,
+  hasForeignDocument: Boolean(p.foreignDocument),
+  phoneCount: p.phones?.length ?? 0,
+});
+
+/**
+ * Cadastro único de pessoas da rede (M02 2.4): busca com limites, abertura auditada, cadastro com
+ * responsáveis e consentimentos na mesma transação, alteração com trava otimista, "mostrar
+ * completo", inativação (com a unificação simples de duplicados), reativação e vínculos de
+ * responsável. Toda escrita trava as pessoas envolvidas em ordem fixa e é auditada na mesma
+ * transação, sem o nome nem os documentos da pessoa (2.4.11).
+ */
+@Injectable()
+export class PatientsService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly store: PatientStore,
+    private readonly consents: ConsentsService,
+    private readonly usage: UsageService,
+    private readonly audit: AuditService,
+    private readonly clock: ClockService,
+  ) {}
+
+  // ================================================================ busca e leitura
+
+  /** Até 50, sem página seguinte; limites por usuário; auditado com o tipo e a quantidade (2.4.9). */
+  async search(auth: RequestAuth, client: ClientInfo, input: PatientSearchRequestParsed): Promise<PatientSearchResult> {
+    const today = this.store.today(auth);
+    const tenantId = auth.session.tenantId;
+    const ref = { tenantId, userId: auth.user.id };
+    const queryClass = input.foreignDocument ? null : classifyPatientQuery(input.query ?? '');
+    if (queryClass?.kind === 'invalid') throw validation([fieldError('query', 'Termo de busca inválido')]);
+    const kind: PatientSearchKind = queryClass ? SEARCH_KIND[queryClass.kind]! : 'foreign_document';
+    const byIdentifier = kind === 'cpf' || kind === 'cns' || kind === 'foreign_document';
+
+    const outcome = await this.db.run(async (tx): Promise<Outcome<PatientSearchResult>> => {
+      const limits = await this.limits(tx, tenantId);
+      const searches = await this.usage.consume(tx, ref, 'patient_search', [
+        { windowHours: 1, max: limits.patientSearchesPerHour },
+      ]);
+      if (!searches.allowed) return this.limitReached(tx, auth, client, 'patient_search', searches);
+      if (byIdentifier) {
+        const misses = await this.usage.consume(
+          tx,
+          ref,
+          'identifier_miss',
+          [{ windowHours: 24, max: limits.patientIdentifierMissesPerDay }],
+          { count: false },
+        );
+        if (!misses.allowed) return this.limitReached(tx, auth, client, 'identifier_miss', misses);
+      }
+
+      const filters: Sql[] = [];
+      if (!input.includeInactive) filters.push(sql`p.status = 'active'`);
+      if (input.birthDate) filters.push(sql`p.birth_date = ${input.birthDate}::date`);
+      let match: Sql;
+      let order: Sql = sql`coalesce(p.social_name, p.full_name), p.id`;
+      if (input.foreignDocument) {
+        match = sql`p.foreign_doc_index = ${this.store.indexOf('foreign_document', tenantId, foreignDocumentValue(input.foreignDocument))}`;
+      } else if (queryClass!.kind === 'name') {
+        const terms = queryClass!.terms;
+        const joined = terms.join(' ');
+        match = joinSql(
+          terms.map((t) => sql`p.search_name LIKE ${`%${t}%`}`),
+          ' AND ',
+        );
+        order = sql`(p.search_name LIKE ${`${joined}%`}) DESC, similarity(p.search_name, ${joined}) DESC, coalesce(p.social_name, p.full_name), p.id`;
+      } else if (queryClass!.kind === 'cpf_or_phone') {
+        const index = this.store.indexOf('cpf', tenantId, queryClass!.cpf);
+        const phone = queryClass!.phone;
+        match = phone
+          ? sql`(p.cpf_index = ${index} OR p.phone_1 = ${phone} OR p.phone_2 = ${phone})`
+          : sql`p.cpf_index = ${index}`;
+      } else if (queryClass!.kind === 'cns') {
+        match = sql`p.cns_index = ${this.store.indexOf('cns', tenantId, queryClass!.cns)}`;
+      } else {
+        const phone = (queryClass as { phone: string }).phone;
+        match = sql`(p.phone_1 = ${phone} OR p.phone_2 = ${phone})`;
+      }
+      const where = joinSql([match, ...filters], ' AND ');
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        SELECT p.id FROM patients p WHERE ${where} ORDER BY ${order} LIMIT ${PATIENT_SEARCH_MAX_RESULTS + 1}`;
+      const truncated = rows.length > PATIENT_SEARCH_MAX_RESULTS;
+      const items = await this.store.listItems(
+        tx,
+        rows.slice(0, PATIENT_SEARCH_MAX_RESULTS).map((r) => r.id),
+        today,
+      );
+      if (byIdentifier && items.length === 0) await this.usage.record(tx, ref, 'identifier_miss');
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.searched',
+          entityType: 'patient',
+          entityLabel: null,
+          changes: {
+            kind,
+            results: items.length,
+            truncated,
+            includeInactive: input.includeInactive,
+            dateFilter: input.birthDate !== undefined,
+          },
+        },
+        tx,
+      );
+      return { ok: { items, truncated } };
+    });
+    return unwrap(outcome);
+  }
+
+  /** Últimos 20 cadastros abertos pelo próprio usuário. */
+  async recent(auth: RequestAuth): Promise<PatientRecentList> {
+    const today = this.store.today(auth);
+    return this.db.run(async (tx) => {
+      const rows = await tx.patientRecentView.findMany({
+        where: { userId: auth.user.id },
+        select: { patientId: true },
+        orderBy: [{ viewedAt: 'desc' }, { patientId: 'asc' }],
+        take: PATIENT_RECENT_MAX,
+      });
+      return {
+        items: await this.store.listItems(
+          tx,
+          rows.map((r) => r.patientId),
+          today,
+        ),
+      };
+    });
+  }
+
+  /**
+   * Abre o cadastro: conta no limite de cadastros diferentes por dia, entra nos "últimos abertos" e
+   * grava `patient.viewed` (no máximo um a cada 15 minutos por usuário e pessoa).
+   */
+  async get(auth: RequestAuth, client: ClientInfo, id: string): Promise<Patient> {
+    const today = this.store.today(auth);
+    const tenantId = auth.session.tenantId;
+    const outcome = await this.db.run(async (tx): Promise<Outcome<Patient>> => {
+      const exists = await tx.patient.findUnique({ where: { id }, select: { id: true } });
+      if (!exists) throw new ProblemException('resource.not_found');
+      const limits = await this.limits(tx, tenantId);
+      const ref = { tenantId, userId: auth.user.id };
+      const views = await this.usage.consumeDistinct(tx, ref, 'patient_view', id, limits.patientViewsPerDay);
+      if (!views.allowed) return this.limitReached(tx, auth, client, 'patient_view', views);
+      const now = this.clock.now();
+      await tx.patientRecentView.upsert({
+        where: { tenantId_userId_patientId: { tenantId, userId: auth.user.id, patientId: id } },
+        create: { tenantId, userId: auth.user.id, patientId: id, viewedAt: now },
+        update: { viewedAt: now },
+      });
+      await tx.$executeRaw`
+        DELETE FROM patient_recent_views
+        WHERE user_id = ${auth.user.id}::uuid AND patient_id NOT IN (
+          SELECT patient_id FROM patient_recent_views WHERE user_id = ${auth.user.id}::uuid
+          ORDER BY viewed_at DESC, patient_id LIMIT ${PATIENT_RECENT_MAX})`;
+      const recentlyAudited = await tx.auditEvent.findFirst({
+        where: {
+          action: 'patient.viewed',
+          actorUserId: auth.user.id,
+          entityType: 'patient',
+          entityId: id,
+          occurredAt: { gt: new Date(now.getTime() - VIEW_AUDIT_INTERVAL_MS) },
+        },
+        select: { id: true },
+      });
+      if (!recentlyAudited) {
+        await this.audit.record(
+          {
+            ...actorOf(auth, client),
+            action: 'patient.viewed',
+            entityType: 'patient',
+            entityId: id,
+            entityLabel: null,
+          },
+          tx,
+        );
+      }
+      return { ok: await this.store.view(tx, id, today) };
+    });
+    return unwrap(outcome);
+  }
+
+  /** Releitura sem efeitos (repetição idempotente e respostas das escritas). */
+  async load(auth: RequestAuth, id: string): Promise<Patient> {
+    const today = this.store.today(auth);
+    return this.db.run((tx) => this.store.view(tx, id, today));
+  }
+
+  /** Releitura de um vínculo desta pessoa (repetição idempotente do `POST /guardians`). */
+  async loadLink(auth: RequestAuth, patientId: string, linkId: string): Promise<GuardianLink> {
+    const today = this.store.today(auth);
+    return this.db.run(async (tx) => {
+      await this.store.findLink(tx, patientId, linkId);
+      return this.store.linkView(tx, linkId, today);
+    });
+  }
+
+  /** Mesmo identificador (bloqueio) e provável duplicidade (confirmação), antes de salvar. */
+  async duplicateCheck(auth: RequestAuth, parsed: DuplicateCheckInput): Promise<PatientDuplicateCheckResult> {
+    return this.db.run(async (tx) => {
+      const exact = await this.store.exactCandidate(
+        tx,
+        auth.session.tenantId,
+        { cpf: parsed.cpf ?? null, cns: parsed.cns ?? null, foreignDocument: parsed.foreignDocument ?? null },
+        parsed.excludeId,
+      );
+      const probe = {
+        ...nameColumns({ fullName: parsed.fullName, socialName: null, motherName: parsed.motherName ?? null }),
+        birthDate: parsed.birthDate ?? null,
+      };
+      const possible = (
+        await this.store.possibleDuplicates(tx, probe, parsed.excludeId ? [parsed.excludeId] : [])
+      ).filter((c) => c.id !== exact?.id);
+      return { exact, possible };
+    });
+  }
+
+  /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */
+  async revealIdentifiers(auth: RequestAuth, client: ClientInfo, id: string): Promise<PatientIdentifiers> {
+    const tenantId = auth.session.tenantId;
+    const outcome = await this.db.run(async (tx): Promise<Outcome<PatientIdentifiers>> => {
+      const row = await this.store.requireRow(tx, id);
+      const limits = await this.limits(tx, tenantId);
+      const check = await this.usage.consume(tx, { tenantId, userId: auth.user.id }, 'identifier_reveal', [
+        { windowHours: 1, max: limits.identifierRevealsPerHour },
+        { windowHours: 24, max: limits.identifierRevealsPerDay },
+      ]);
+      if (!check.allowed) return this.limitReached(tx, auth, client, 'identifier_reveal', check);
+      const revealed = this.store.reveal(row);
+      const fields = [
+        ...(revealed.cpf ? ['cpf'] : []),
+        ...(revealed.cns ? ['cns'] : []),
+        ...(revealed.foreignDocument ? ['foreignDocument'] : []),
+      ];
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.identifiers_revealed',
+          entityType: 'patient',
+          entityId: id,
+          entityLabel: null,
+          changes: { fields },
+        },
+        tx,
+      );
+      return { ok: revealed };
+    });
+    return unwrap(outcome);
+  }
+
+  // ================================================================ cadastro
+
+  async create(auth: RequestAuth, client: ClientInfo, input: CreateInput): Promise<Patient> {
+    const today = this.store.today(auth);
+    const tenantId = auth.session.tenantId;
+    const mainId = randomUUIDv7();
+    const plans: LinkPlan[] = input.guardians.map((g, i) => ({
+      base: `guardians.${i}.`,
+      guardianId: g.guardianId ?? randomUUIDv7(),
+      newGuardian: g.newGuardian ?? null,
+      relationship: g.relationship,
+      isLegal: g.isLegal,
+      isFinancial: g.isFinancial,
+    }));
+
+    // 2. Exigências por papel (dependem da data de hoje no fuso da unidade).
+    const errors = [
+      ...roleFieldErrors(newPersonState(input, input.isPatient), { today, isLegalGuardian: false, changed: null }),
+      ...plans.flatMap((plan) =>
+        plan.newGuardian
+          ? roleFieldErrors(newPersonState(plan.newGuardian, plan.newGuardian.isPatient), {
+              today,
+              isLegalGuardian: plan.isLegal,
+              changed: null,
+              base: `${plan.base}newGuardian.`,
+            })
+          : [],
+      ),
+    ];
+    if (errors.length > 0) throw validation(errors);
+
+    const probes: IdentifierProbe[] = [
+      { base: '', cpf: input.cpf, cns: input.cns, foreignDocument: input.foreignDocument },
+      ...plans.flatMap((plan) =>
+        plan.newGuardian
+          ? [
+              {
+                base: `${plan.base}newGuardian.`,
+                cpf: plan.newGuardian.cpf,
+                cns: plan.newGuardian.cns,
+                foreignDocument: plan.newGuardian.foreignDocument,
+              },
+            ]
+          : [],
+      ),
+    ];
+
+    try {
+      return await this.db.run(async (tx) => {
+        // 3. Identificador já cadastrado na rede.
+        await this.store.assertIdentifiersFree(tx, tenantId, probes);
+        // 4. Responsáveis (travados em ordem fixa).
+        const existing = plans.filter((p) => !p.newGuardian).map((p) => p.guardianId);
+        await this.store.lock(tx, existing);
+        const minor = ageFacts(input.birthDate ?? null, today).isMinor;
+        if (minor && !plans.some((p) => p.isLegal && isLegalRelationshipValidFor(p.relationship, true))) {
+          throw new ProblemException('patient.guardian_required');
+        }
+        await this.checkLinks(tx, { id: mainId, birthDate: input.birthDate ?? null }, plans, [], today);
+        // 5. Provável duplicidade das pessoas novas do corpo.
+        const acknowledged = await this.assertNoUnacknowledgedDuplicates(
+          tx,
+          [input, ...plans.flatMap((p) => (p.newGuardian ? [p.newGuardian] : []))],
+          input.acknowledgedDuplicateIds,
+          existing,
+        );
+        // 6. Gravação: responsáveis novos, a pessoa, os vínculos e os consentimentos.
+        for (const plan of plans) {
+          if (plan.newGuardian) await this.insertPerson(tx, auth, client, plan.guardianId, plan.newGuardian, today);
+        }
+        await this.insertPerson(tx, auth, client, mainId, input, today, {
+          guardians: plans.length,
+          consents: input.initialConsents.length,
+          acknowledgedDuplicates: acknowledged.length,
+        });
+        for (const plan of plans) await this.insertLink(tx, auth, client, mainId, plan);
+        await this.consents.recordInitial(
+          tx,
+          auth,
+          client,
+          mainId,
+          input.initialConsents,
+          (index) => plans[index]?.guardianId,
+          today,
+        );
+        if (acknowledged.length > 0) await this.auditAcknowledged(tx, auth, client, mainId, acknowledged);
+        return this.store.view(tx, mainId, today);
+      });
+    } catch (error) {
+      throw await this.raceToProblem(error, tenantId, probes);
+    }
+  }
+
+  // ================================================================ alteração
+
+  async update(auth: RequestAuth, client: ClientInfo, id: string, input: UpdateInput): Promise<Patient> {
+    const today = this.store.today(auth);
+    const tenantId = auth.session.tenantId;
+    const { version, guardians, acknowledgedDuplicateIds, ...patch } = input;
+    const plans: LinkPlan[] = (guardians ?? []).map((g, i) => ({
+      base: `guardians.${i}.`,
+      guardianId: g.guardianId ?? randomUUIDv7(),
+      newGuardian: g.newGuardian ?? null,
+      relationship: g.relationship,
+      isLegal: g.isLegal,
+      isFinancial: g.isFinancial,
+    }));
+    const probes: IdentifierProbe[] = [
+      { base: '', cpf: patch.cpf, cns: patch.cns, foreignDocument: patch.foreignDocument },
+    ];
+
+    try {
+      return await this.db.run(async (tx) => {
+        await this.store.lock(tx, [id, ...plans.filter((p) => !p.newGuardian).map((p) => p.guardianId)]);
+        const row = await this.store.requireRow(tx, id);
+        assertVersion(row, version);
+        if (row.status !== 'active') throw new ProblemException('patient.inactive');
+
+        const current = this.store.reveal(row);
+        const changed = changedFields(row, current, patch);
+        const merged = mergedState(row, current, patch);
+        const dependents = await this.store.activeDependentLinks(tx, id);
+        const errors = [
+          ...roleFieldErrors(merged, {
+            today,
+            isLegalGuardian: dependents.some((l) => l.isLegal),
+            changed,
+          }),
+          ...plans.flatMap((plan) =>
+            plan.newGuardian
+              ? roleFieldErrors(newPersonState(plan.newGuardian, plan.newGuardian.isPatient), {
+                  today,
+                  isLegalGuardian: plan.isLegal,
+                  changed: null,
+                  base: `${plan.base}newGuardian.`,
+                })
+              : [],
+          ),
+        ];
+        if (errors.length > 0) throw validation(errors);
+
+        const idsChanged = {
+          cpf: changed.has('cpf') ? patch.cpf : undefined,
+          cns: changed.has('cns') ? patch.cns : undefined,
+          foreignDocument: changed.has('foreignDocument') ? patch.foreignDocument : undefined,
+        };
+        await this.store.assertIdentifiersFree(
+          tx,
+          tenantId,
+          [
+            { base: '', ...idsChanged },
+            ...plans.flatMap((plan) =>
+              plan.newGuardian
+                ? [
+                    {
+                      base: `${plan.base}newGuardian.`,
+                      cpf: plan.newGuardian.cpf,
+                      cns: plan.newGuardian.cns,
+                      foreignDocument: plan.newGuardian.foreignDocument,
+                    },
+                  ]
+                : [],
+            ),
+          ],
+          id,
+        );
+
+        const links = await this.store.activeGuardianLinks(tx, id);
+        if (plans.length > 0) await this.checkLinks(tx, { id, birthDate: merged.birthDate }, plans, links, today);
+        if (changed.has('birthDate') && ageFacts(merged.birthDate, today).isMinor) {
+          const hasLegal =
+            this.store.hasEffectiveLegal(links, merged.birthDate, today) ||
+            plans.some((p) => p.isLegal && isLegalRelationshipValidFor(p.relationship, true));
+          if (!hasLegal) {
+            throw new ProblemException('patient.guardian_required', {
+              errors: [
+                fieldError('guardians', 'Com esta data a pessoa é menor de idade: informe o responsável legal junto'),
+              ],
+            });
+          }
+        }
+        const acknowledged = await this.assertNoUnacknowledgedDuplicates(
+          tx,
+          plans.flatMap((p) => (p.newGuardian ? [p.newGuardian] : [])),
+          acknowledgedDuplicateIds ?? [],
+          [id, ...links.map((l) => l.guardianId)],
+        );
+
+        if (changed.size > 0) {
+          const columns = personColumns(Object.fromEntries([...changed].map((f) => [f, patch[f]])));
+          await tx.patient.update({
+            where: { id },
+            data: {
+              ...columns,
+              ...nameColumns({
+                fullName: patch.fullName ?? row.fullName,
+                socialName: patch.socialName !== undefined ? (patch.socialName ?? null) : row.socialName,
+                motherName: columns.motherName !== undefined ? columns.motherName : (row.motherName ?? null),
+              }),
+              ...this.store.identifierColumns(tenantId, id, idsChanged),
+              version: row.version + 1,
+              updatedAt: this.clock.now(),
+              updatedBy: auth.user.id,
+            },
+          });
+          await this.audit.record(
+            {
+              ...actorOf(auth, client),
+              action: 'patient.updated',
+              entityType: 'patient',
+              entityId: id,
+              entityLabel: null,
+              changes: { fields: [...changed].sort() },
+            },
+            tx,
+          );
+        }
+        for (const plan of plans) {
+          if (plan.newGuardian) await this.insertPerson(tx, auth, client, plan.guardianId, plan.newGuardian, today);
+          await this.insertLink(tx, auth, client, id, plan);
+        }
+        if (acknowledged.length > 0) await this.auditAcknowledged(tx, auth, client, id, acknowledged);
+        return this.store.view(tx, id, today);
+      });
+    } catch (error) {
+      throw await this.raceToProblem(error, tenantId, probes);
+    }
+  }
+
+  // ================================================================ inativação e reativação
+
+  async inactivate(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: PatientInactivateRequest,
+  ): Promise<Patient> {
+    const today = this.store.today(auth);
+    return this.db.run(async (tx) => {
+      const related = await tx.patientGuardian.findMany({
+        where: { OR: [{ patientId: id }, { guardianId: id }], endedAt: null },
+        select: { patientId: true, guardianId: true },
+      });
+      const targetId = input.reason === 'duplicate' ? (input.duplicateOfId ?? null) : null;
+      await this.store.lock(tx, [
+        id,
+        ...(targetId ? [targetId] : []),
+        ...related.flatMap((l) => [l.patientId, l.guardianId]),
+      ]);
+      const row = await this.store.requireRow(tx, id);
+      assertVersion(row, input.version);
+      if (row.status !== 'active') throw new ProblemException('patient.inactive');
+      const now = this.clock.now();
+
+      if (input.reason === 'duplicate') {
+        return this.markDuplicate(tx, auth, client, row, targetId!, today);
+      }
+      if (input.reason !== 'deceased') {
+        // Óbito é a exceção: os dependentes menores ficam com a pendência "sem responsável legal".
+        await this.assertNotLastLegalGuardian(tx, id, today, () => true);
+      }
+      await tx.patient.update({
+        where: { id },
+        data: {
+          status: 'inactive',
+          inactivationReason: input.reason,
+          inactivationNote: input.note ?? null,
+          deceasedOn: input.deceasedOn ? dateColumn(input.deceasedOn) : null,
+          inactivatedAt: now,
+          inactivatedBy: auth.user.id,
+          version: row.version + 1,
+          updatedAt: now,
+          updatedBy: auth.user.id,
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.inactivated',
+          entityType: 'patient',
+          entityId: id,
+          entityLabel: null,
+          changes: { reason: input.reason },
+        },
+        tx,
+      );
+      return this.store.view(tx, id, today);
+    });
+  }
+
+  /**
+   * Unificação simples (2.4.7), numa transação: identificadores que o correto não tem (cifrados de
+   * novo para ele), vínculos ativos de responsável e de dependente, e a interseção dos
+   * consentimentos. O duplicado fica inativo, apontando para o correto.
+   */
+  private async markDuplicate(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    row: PatientRow,
+    targetId: string,
+    today: string,
+  ): Promise<Patient> {
+    const tenantId = auth.session.tenantId;
+    const invalidTarget = () => new ProblemException('patient.invalid_duplicate_target');
+    if (targetId === row.id) throw invalidTarget();
+    const target = await this.store.findRow(tx, targetId);
+    if (!target || target.status !== 'active') throw invalidTarget();
+    const between = await tx.patientGuardian.count({
+      where: {
+        endedAt: null,
+        OR: [
+          { patientId: row.id, guardianId: targetId },
+          { patientId: targetId, guardianId: row.id },
+        ],
+      },
+    });
+    if (between > 0) throw invalidTarget();
+
+    const now = this.clock.now();
+    const fromDuplicate = this.store.reveal(row);
+    const fromTarget = this.store.reveal(target);
+    const moving = {
+      cpf: fromDuplicate.cpf && !fromTarget.cpf ? fromDuplicate.cpf : undefined,
+      cns: fromDuplicate.cns && !fromTarget.cns ? fromDuplicate.cns : undefined,
+      foreignDocument:
+        fromDuplicate.foreignDocument && !fromTarget.foreignDocument ? fromDuplicate.foreignDocument : undefined,
+    };
+    const movedIdentifiers = (['cpf', 'cns', 'foreignDocument'] as const).filter((k) => moving[k] !== undefined);
+
+    // O duplicado solta primeiro os identificadores que vão para o correto (unicidade na rede).
+    await tx.patient.update({
+      where: { id: row.id },
+      data: {
+        ...this.store.identifierColumns(tenantId, row.id, {
+          cpf: moving.cpf !== undefined ? null : undefined,
+          cns: moving.cns !== undefined ? null : undefined,
+          foreignDocument: moving.foreignDocument !== undefined ? null : undefined,
+        }),
+        status: 'inactive',
+        inactivationReason: 'duplicate',
+        duplicateOfId: targetId,
+        inactivatedAt: now,
+        inactivatedBy: auth.user.id,
+        version: row.version + 1,
+        updatedAt: now,
+        updatedBy: auth.user.id,
+      },
+    });
+    if (movedIdentifiers.length > 0) {
+      await tx.patient.update({
+        where: { id: targetId },
+        data: {
+          ...this.store.identifierColumns(tenantId, targetId, moving),
+          version: target.version + 1,
+          updatedAt: now,
+          updatedBy: auth.user.id,
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.updated',
+          entityType: 'patient',
+          entityId: targetId,
+          entityLabel: null,
+          changes: { fields: [...movedIdentifiers].sort() },
+        },
+        tx,
+      );
+    }
+
+    const end = { endedAt: now, endedBy: auth.user.id, endReason: END_REASON_MERGE };
+    let movedGuardians = 0;
+    for (const link of await this.store.activeGuardianLinks(tx, row.id)) {
+      await tx.patientGuardian.update({ where: { id: link.id }, data: end });
+      const already = await tx.patientGuardian.count({
+        where: { patientId: targetId, guardianId: link.guardianId, endedAt: null },
+      });
+      if (already === 0 && link.guardianId !== targetId) {
+        await tx.patientGuardian.create({
+          data: {
+            tenantId,
+            patientId: targetId,
+            guardianId: link.guardianId,
+            relationship: link.relationship,
+            isLegal: link.isLegal,
+            isFinancial: link.isFinancial,
+            createdAt: now,
+            createdBy: auth.user.id,
+          },
+        });
+        movedGuardians += 1;
+      }
+    }
+    let movedDependents = 0;
+    for (const link of await this.store.activeDependentLinks(tx, row.id)) {
+      await tx.patientGuardian.update({ where: { id: link.id }, data: end });
+      const already = await tx.patientGuardian.count({
+        where: { patientId: link.patientId, guardianId: targetId, endedAt: null },
+      });
+      if (already === 0 && link.patientId !== targetId) {
+        await tx.patientGuardian.create({
+          data: {
+            tenantId,
+            patientId: link.patientId,
+            guardianId: targetId,
+            relationship: link.relationship,
+            isLegal: link.isLegal,
+            isFinancial: link.isFinancial,
+            createdAt: now,
+            createdBy: auth.user.id,
+          },
+        });
+        movedDependents += 1;
+      }
+    }
+    const movedConsents = await this.consents.mergeIntoTarget(tx, auth, client, row.id, targetId);
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.marked_duplicate',
+        entityType: 'patient',
+        entityId: row.id,
+        entityLabel: null,
+        changes: {
+          duplicateOfId: targetId,
+          moved: {
+            identifiers: movedIdentifiers,
+            guardians: movedGuardians,
+            dependents: movedDependents,
+            consents: movedConsents,
+          },
+        },
+      },
+      tx,
+    );
+    return this.store.view(tx, row.id, today);
+  }
+
+  async reactivate(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: PatientReactivateRequest,
+  ): Promise<Patient> {
+    const today = this.store.today(auth);
+    return this.db.run(async (tx) => {
+      await this.store.lock(tx, [id]);
+      const row = await this.store.requireRow(tx, id);
+      assertVersion(row, input.version);
+      if (row.status === 'active') return this.store.view(tx, id, today);
+      // Óbito só se reverte com `patients.write` em vínculo de rede (2.4.7).
+      if (row.inactivationReason === 'deceased' && !networkPermissions(auth.grants).includes('patients.write')) {
+        throw new ProblemException('access.forbidden');
+      }
+      const now = this.clock.now();
+      await tx.patient.update({
+        where: { id },
+        data: {
+          status: 'active',
+          inactivationReason: null,
+          inactivationNote: null,
+          deceasedOn: null,
+          duplicateOfId: null,
+          inactivatedAt: null,
+          inactivatedBy: null,
+          version: row.version + 1,
+          updatedAt: now,
+          updatedBy: auth.user.id,
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.reactivated',
+          entityType: 'patient',
+          entityId: id,
+          entityLabel: null,
+          changes: { previousReason: row.inactivationReason },
+        },
+        tx,
+      );
+      return this.store.view(tx, id, today);
+    });
+  }
+
+  // ================================================================ responsáveis
+
+  async linkGuardian(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: GuardianLinkRequestParsed,
+  ): Promise<GuardianLink> {
+    const today = this.store.today(auth);
+    const tenantId = auth.session.tenantId;
+    const plan: LinkPlan = {
+      base: '',
+      guardianId: input.guardianId ?? randomUUIDv7(),
+      newGuardian: input.newGuardian ?? null,
+      relationship: input.relationship,
+      isLegal: input.isLegal,
+      isFinancial: input.isFinancial,
+    };
+    if (plan.newGuardian) {
+      const errors = roleFieldErrors(newPersonState(plan.newGuardian, plan.newGuardian.isPatient), {
+        today,
+        isLegalGuardian: plan.isLegal,
+        changed: null,
+        base: 'newGuardian.',
+      });
+      if (errors.length > 0) throw validation(errors);
+    }
+    const probes: IdentifierProbe[] = plan.newGuardian
+      ? [
+          {
+            base: 'newGuardian.',
+            cpf: plan.newGuardian.cpf,
+            cns: plan.newGuardian.cns,
+            foreignDocument: plan.newGuardian.foreignDocument,
+          },
+        ]
+      : [];
+    try {
+      return await this.db.run(async (tx) => {
+        await this.store.lock(tx, [id, ...(plan.newGuardian ? [] : [plan.guardianId])]);
+        const row = await this.store.requireRow(tx, id);
+        if (row.status !== 'active') throw new ProblemException('patient.inactive');
+        await this.store.assertIdentifiersFree(tx, tenantId, probes);
+        const links = await this.store.activeGuardianLinks(tx, id);
+        await this.checkLinks(tx, { id, birthDate: isoDateOf(row.birthDate) }, [plan], links, today);
+        const acknowledged = await this.assertNoUnacknowledgedDuplicates(
+          tx,
+          plan.newGuardian ? [plan.newGuardian] : [],
+          input.acknowledgedDuplicateIds,
+          [id, ...links.map((l) => l.guardianId)],
+        );
+        if (plan.newGuardian) await this.insertPerson(tx, auth, client, plan.guardianId, plan.newGuardian, today);
+        const linkId = await this.insertLink(tx, auth, client, id, plan);
+        if (acknowledged.length > 0) await this.auditAcknowledged(tx, auth, client, plan.guardianId, acknowledged);
+        return this.store.linkView(tx, linkId, today);
+      });
+    } catch (error) {
+      throw await this.raceToProblem(error, tenantId, probes);
+    }
+  }
+
+  async updateGuardian(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    linkId: string,
+    input: GuardianLinkUpdateRequest,
+  ): Promise<GuardianLink> {
+    const today = this.store.today(auth);
+    return this.db.run(async (tx) => {
+      const found = await this.store.findLink(tx, id, linkId);
+      await this.store.lock(tx, [id, found.guardianId]);
+      const link = await this.store.findLink(tx, id, linkId);
+      if (link.endedAt !== null) throw new ProblemException('resource.not_found');
+      const dependent = await this.store.requireRow(tx, id);
+      if (dependent.status !== 'active') throw new ProblemException('patient.inactive');
+      const next = {
+        relationship: input.relationship ?? (link.relationship as GuardianRelationship),
+        isLegal: input.isLegal ?? link.isLegal,
+        isFinancial: input.isFinancial ?? link.isFinancial,
+      };
+      if (!next.isLegal && !next.isFinancial) {
+        throw validation([fieldError('isLegal', 'Marque responsável legal, financeiro ou os dois')]);
+      }
+      const birthDate = isoDateOf(dependent.birthDate);
+      const minor = ageFacts(birthDate, today).isMinor;
+      if (
+        next.isLegal &&
+        (!canRelationshipBeLegal(next.relationship) || !isLegalRelationshipValidFor(next.relationship, minor))
+      ) {
+        throw new ProblemException('patient.guardian_invalid', {
+          errors: [fieldError('relationship', legalRelationshipMessage(next.relationship, minor))],
+        });
+      }
+      const links = await this.store.activeGuardianLinks(tx, id);
+      const stillEffective = next.isLegal && isLegalRelationshipValidFor(next.relationship, minor);
+      if (
+        dependent.status === 'active' &&
+        minor &&
+        !stillEffective &&
+        !this.store.hasEffectiveLegal(links, birthDate, today, (l) => l.id === linkId)
+      ) {
+        throw new ProblemException('patient.last_legal_guardian');
+      }
+      const before = { relationship: link.relationship, isLegal: link.isLegal, isFinancial: link.isFinancial };
+      const changedKeys = (Object.keys(next) as (keyof typeof next)[]).filter((k) => next[k] !== before[k]);
+      if (changedKeys.length > 0) {
+        await tx.patientGuardian.update({ where: { id: linkId }, data: next });
+        await this.audit.record(
+          {
+            ...actorOf(auth, client),
+            action: 'patient.guardian_updated',
+            entityType: 'patient_guardian',
+            entityId: linkId,
+            entityLabel: null,
+            changes: {
+              patientId: id,
+              guardianId: link.guardianId,
+              before: Object.fromEntries(changedKeys.map((k) => [k, before[k]])),
+              after: Object.fromEntries(changedKeys.map((k) => [k, next[k]])),
+            },
+          },
+          tx,
+        );
+      }
+      return this.store.linkView(tx, linkId, today);
+    });
+  }
+
+  async endGuardian(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    linkId: string,
+    input: GuardianLinkEndRequest,
+  ): Promise<GuardianLink> {
+    const today = this.store.today(auth);
+    return this.db.run(async (tx) => {
+      const found = await this.store.findLink(tx, id, linkId);
+      await this.store.lock(tx, [id, found.guardianId]);
+      const link = await this.store.findLink(tx, id, linkId);
+      if (link.endedAt !== null) throw new ProblemException('resource.not_found');
+      const dependent = await this.store.requireRow(tx, id);
+      const birthDate = isoDateOf(dependent.birthDate);
+      const links = await this.store.activeGuardianLinks(tx, id);
+      if (
+        dependent.status === 'active' &&
+        ageFacts(birthDate, today).isMinor &&
+        this.store.hasEffectiveLegal([link], birthDate, today) &&
+        !this.store.hasEffectiveLegal(links, birthDate, today, (l) => l.id === linkId)
+      ) {
+        throw new ProblemException('patient.last_legal_guardian');
+      }
+      await tx.patientGuardian.update({
+        where: { id: linkId },
+        data: { endedAt: this.clock.now(), endedBy: auth.user.id, endReason: input.reason },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.guardian_ended',
+          entityType: 'patient_guardian',
+          entityId: linkId,
+          entityLabel: null,
+          changes: {
+            patientId: id,
+            guardianId: link.guardianId,
+            relationship: link.relationship,
+            isLegal: link.isLegal,
+          },
+        },
+        tx,
+      );
+      return this.store.linkView(tx, linkId, today);
+    });
+  }
+
+  // ================================================================ auxiliares
+
+  /** Limites de uso da rede (Configurações). */
+  private limits(tx: TenantTransactionClient, tenantId: string) {
+    return tx.tenant.findUniqueOrThrow({
+      where: { id: tenantId },
+      select: {
+        patientSearchesPerHour: true,
+        patientIdentifierMissesPerDay: true,
+        patientViewsPerDay: true,
+        identifierRevealsPerHour: true,
+        identifierRevealsPerDay: true,
+      },
+    });
+  }
+
+  /**
+   * Limite atingido: a ação é recusada (fora da transação, para a auditoria ficar gravada) e o
+   * evento `patient.usage_limit_reached` vai para a auditoria uma vez por janela e tipo.
+   */
+  private async limitReached(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    bucket: string,
+    check: Extract<UsageCheck, { allowed: false }>,
+  ): Promise<{ limited: number }> {
+    const now = this.clock.now();
+    const since = check.limit.windowHours === 1 ? hourWindowOf(now) : new Date(now.getTime() - 24 * 3_600_000);
+    const already = await tx.auditEvent.findFirst({
+      where: {
+        action: 'patient.usage_limit_reached',
+        actorUserId: auth.user.id,
+        occurredAt: { gte: since },
+        changes: { path: ['bucket'], equals: bucket },
+      },
+      select: { id: true },
+    });
+    if (!already) {
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          outcome: 'denied',
+          action: 'patient.usage_limit_reached',
+          entityType: 'patient',
+          entityLabel: null,
+          changes: { bucket, limit: check.limit.max, windowHours: check.limit.windowHours },
+        },
+        tx,
+      );
+    }
+    return { limited: check.retryAfterSeconds };
+  }
+
+  /**
+   * Validade dos vínculos novos (2.4.4): pessoa existente, ativa, diferente e que não seja
+   * dependente dela; sem vínculo ativo repetido; parentesco legal compatível com a idade do
+   * dependente; no máximo 4 responsáveis ativos.
+   */
+  private async checkLinks(
+    tx: TenantTransactionClient,
+    dependent: { id: string; birthDate: string | null },
+    plans: readonly LinkPlan[],
+    current: readonly LinkRow[],
+    today: string,
+  ): Promise<void> {
+    const invalid = (path: string, message: string) =>
+      new ProblemException('patient.guardian_invalid', { errors: [fieldError(path, message)] });
+    if (current.length + plans.length > PATIENT_GUARDIANS_MAX) {
+      throw invalid(
+        plans[0]?.base ? 'guardians' : 'guardianId',
+        `No máximo ${PATIENT_GUARDIANS_MAX} responsáveis ativos`,
+      );
+    }
+    const minor = ageFacts(dependent.birthDate, today).isMinor;
+    const existingIds = plans.filter((p) => !p.newGuardian).map((p) => p.guardianId);
+    const rows =
+      existingIds.length === 0
+        ? []
+        : await tx.patient.findMany({ where: { id: { in: existingIds } }, select: { id: true, status: true } });
+    const status = new Map(rows.map((r) => [r.id, r.status]));
+    for (const plan of plans) {
+      if (!plan.newGuardian) {
+        const path = `${plan.base}guardianId`;
+        if (plan.guardianId === dependent.id) throw invalid(path, 'A pessoa não pode ser responsável por si mesma');
+        const guardianStatus = status.get(plan.guardianId);
+        if (guardianStatus === undefined) throw invalid(path, 'Pessoa não encontrada');
+        if (guardianStatus !== 'active') throw invalid(path, 'Este responsável está inativo');
+        if (current.some((l) => l.guardianId === plan.guardianId)) throw invalid(path, 'Esta pessoa já é responsável');
+        const cycle = await tx.patientGuardian.count({
+          where: { patientId: plan.guardianId, guardianId: dependent.id, endedAt: null },
+        });
+        if (cycle > 0) throw invalid(path, 'Esta pessoa é dependente de quem está sendo cadastrado');
+      }
+      if (plan.isLegal && !isLegalRelationshipValidFor(plan.relationship, minor)) {
+        throw invalid(`${plan.base}relationship`, legalRelationshipMessage(plan.relationship, minor));
+      }
+    }
+  }
+
+  /**
+   * Provável duplicidade de cada pessoa nova (2.4.3): candidato fora de `acknowledged` →
+   * `patient.possible_duplicate` com os candidatos. Devolve os confirmados que de fato apareceram.
+   */
+  private async assertNoUnacknowledgedDuplicates(
+    tx: TenantTransactionClient,
+    people: readonly PersonPatch[],
+    acknowledgedIds: readonly string[],
+    exclude: readonly string[],
+  ): Promise<PatientDuplicateCandidate[]> {
+    const acknowledged = new Set(acknowledgedIds);
+    const pending = new Map<string, PatientDuplicateCandidate>();
+    const confirmed = new Map<string, PatientDuplicateCandidate>();
+    for (const person of people) {
+      if (!person.fullName) continue;
+      const probe = {
+        ...nameColumns({ fullName: person.fullName, socialName: null, motherName: person.motherName ?? null }),
+        birthDate: person.birthDate ?? null,
+      };
+      for (const candidate of await this.store.possibleDuplicates(tx, probe, exclude)) {
+        (acknowledged.has(candidate.id) ? confirmed : pending).set(candidate.id, candidate);
+      }
+    }
+    if (pending.size > 0)
+      throw new ProblemException('patient.possible_duplicate', { duplicates: [...pending.values()] });
+    return [...confirmed.values()];
+  }
+
+  private async auditAcknowledged(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    patientId: string,
+    candidates: readonly PatientDuplicateCandidate[],
+  ): Promise<void> {
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.duplicate_acknowledged',
+        entityType: 'patient',
+        entityId: patientId,
+        entityLabel: null,
+        changes: { candidates: candidates.map((c) => c.id), reasons: [...new Set(candidates.map((c) => c.reason))] },
+      },
+      tx,
+    );
+  }
+
+  /** Grava uma pessoa nova (cadastro principal ou responsável cadastrado junto). */
+  private async insertPerson(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    person: PersonPatch & { fullName: string; isPatient: boolean },
+    today: string,
+    extra: { guardians?: number; consents?: number; acknowledgedDuplicates?: number } = {},
+  ): Promise<void> {
+    const tenantId = auth.session.tenantId;
+    const now = this.clock.now();
+    await tx.patient.create({
+      data: {
+        tenantId,
+        id,
+        ...personColumns(person),
+        fullName: person.fullName,
+        ...nameColumns({
+          fullName: person.fullName,
+          socialName: person.socialName ?? null,
+          motherName: person.motherUndeclared ? null : (person.motherName ?? null),
+        }),
+        ...this.store.identifierColumns(tenantId, id, {
+          cpf: person.cpf ?? null,
+          cns: person.cns ?? null,
+          foreignDocument: person.foreignDocument ?? null,
+        }),
+        cpfPending: typeof person.cpf === 'string' ? false : person.cpfPending === true,
+        registeredUnitId: (auth.requestUnitId ?? auth.activeUnitId)!,
+        status: 'active',
+        version: 1,
+        createdAt: now,
+        createdBy: auth.user.id,
+        updatedAt: now,
+        updatedBy: auth.user.id,
+      },
+    });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.created',
+        entityType: 'patient',
+        entityId: id,
+        entityLabel: null,
+        changes: {
+          isPatient: person.isPatient,
+          isMinor: ageFacts(person.birthDate ?? null, today).isMinor,
+          identifiers: [
+            ...(person.cpf ? ['cpf'] : []),
+            ...(person.cns ? ['cns'] : []),
+            ...(person.foreignDocument ? ['foreignDocument'] : []),
+          ],
+          guardians: extra.guardians ?? 0,
+          consents: extra.consents ?? 0,
+          acknowledgedDuplicates: extra.acknowledgedDuplicates ?? 0,
+        },
+      },
+      tx,
+    );
+  }
+
+  private async insertLink(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    patientId: string,
+    plan: LinkPlan,
+  ): Promise<string> {
+    const created = await tx.patientGuardian.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        patientId,
+        guardianId: plan.guardianId,
+        relationship: plan.relationship,
+        isLegal: plan.isLegal,
+        isFinancial: plan.isFinancial,
+        createdAt: this.clock.now(),
+        createdBy: auth.user.id,
+      },
+      select: { id: true },
+    });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.guardian_linked',
+        entityType: 'patient_guardian',
+        entityId: created.id,
+        entityLabel: null,
+        changes: {
+          patientId,
+          guardianId: plan.guardianId,
+          relationship: plan.relationship,
+          isLegal: plan.isLegal,
+          isFinancial: plan.isFinancial,
+          newGuardian: plan.newGuardian !== null,
+        },
+      },
+      tx,
+    );
+    return created.id;
+  }
+
+  /**
+   * Ninguém fica sem responsável legal por esta ação (2.4.4): para cada dependente ativo e menor
+   * desta pessoa, sobra algum vínculo legal efetivo fora os ignorados?
+   */
+  private async assertNotLastLegalGuardian(
+    tx: TenantTransactionClient,
+    guardianId: string,
+    today: string,
+    ignore: (link: LinkRow) => boolean,
+  ): Promise<void> {
+    for (const link of await this.store.activeDependentLinks(tx, guardianId)) {
+      if (link.patient.status !== 'active') continue;
+      const birthDate = isoDateOf(link.patient.birthDate);
+      if (!ageFacts(birthDate, today).isMinor) continue;
+      if (!this.store.hasEffectiveLegal([link], birthDate, today)) continue;
+      const others = await this.store.activeGuardianLinks(tx, link.patientId);
+      if (!this.store.hasEffectiveLegal(others, birthDate, today, (l) => l.guardianId === guardianId && ignore(l))) {
+        throw new ProblemException('patient.last_legal_guardian');
+      }
+    }
+  }
+
+  /**
+   * Corrida perdida para a constraint única (dois cadastros simultâneos com o mesmo identificador):
+   * vira `patient.*_duplicate` com o cadastro que ganhou.
+   */
+  private async raceToProblem(error: unknown, tenantId: string, probes: readonly IdentifierProbe[]): Promise<unknown> {
+    if (!isUniqueViolation(error)) return error;
+    const field: PiiField | undefined = UNIQUE_INDEX_FIELD[violatedConstraintOf(error) ?? ''];
+    if (!field) return error;
+    for (const probe of probes) {
+      const value =
+        field === 'cpf'
+          ? probe.cpf
+          : field === 'cns'
+            ? probe.cns
+            : probe.foreignDocument
+              ? foreignDocumentValue(probe.foreignDocument)
+              : null;
+      if (!value) continue;
+      const existingId = await this.db.run((tx) => this.store.findByIdentifier(tx, tenantId, field, value));
+      if (existingId) {
+        const path = `${probe.base}${field === 'foreign_document' ? 'foreignDocument.number' : field}`;
+        return this.store.duplicateIdentifier(field, existingId, path);
+      }
+    }
+    return error;
+  }
+}
+
+// ---------------------------------------------------------------- funções do serviço
+
+function unwrap<T>(outcome: Outcome<T>): T {
+  if ('limited' in outcome) {
+    throw new ProblemException('patient.usage_limit_reached', { retryAfterSeconds: outcome.limited });
+  }
+  return outcome.ok;
+}
+
+function assertVersion(row: { version: number }, version: number): void {
+  if (row.version !== version) {
+    throw new ProblemException('resource.version_conflict', {
+      errors: [
+        { path: 'version', message: 'Este cadastro foi alterado por outra pessoa. Recarregue antes de salvar.' },
+      ],
+    });
+  }
+}
+
+const legalRelationshipMessage = (relationship: GuardianRelationship, dependentIsMinor: boolean): string =>
+  !canRelationshipBeLegal(relationship)
+    ? 'Este parentesco só pode ser responsável financeiro'
+    : dependentIsMinor
+      ? 'Curador só é responsável legal de maior de idade'
+      : 'Mãe, pai, tutor e guardião só são responsáveis legais de menor de idade';
+
+type Revealed = ReturnType<PatientStore['reveal']>;
+
+const sameDoc = (a: Revealed['foreignDocument'], b: NewPerson['foreignDocument'] | undefined): boolean =>
+  (a === null && (b === null || b === undefined)) ||
+  (a !== null &&
+    b !== null &&
+    b !== undefined &&
+    a.type === b.type &&
+    a.country === b.country &&
+    a.number === b.number);
+
+/** Campos ENVIADOS que de fato mudam o cadastro. */
+function changedFields(row: PatientRow, current: Revealed, patch: PersonPatch): Set<PersonField> {
+  const changed = new Set<PersonField>();
+  const set = (key: PersonField, differs: boolean) => differs && changed.add(key);
+  const phones = [
+    ...(row.phone1 ? [{ number: row.phone1, whatsapp: row.phone1Whatsapp }] : []),
+    ...(row.phone2 ? [{ number: row.phone2, whatsapp: row.phone2Whatsapp }] : []),
+  ];
+  const address = {
+    postalCode: row.postalCode,
+    street: row.street,
+    number: row.number,
+    complement: row.complement,
+    district: row.district,
+    city: row.city,
+    uf: row.uf,
+  };
+  if (patch.isPatient !== undefined) set('isPatient', patch.isPatient !== row.isPatient);
+  if (patch.fullName !== undefined) set('fullName', patch.fullName !== row.fullName);
+  if (patch.socialName !== undefined) set('socialName', (patch.socialName ?? null) !== row.socialName);
+  if (patch.birthDate !== undefined) set('birthDate', (patch.birthDate ?? null) !== isoDateOf(row.birthDate));
+  if (patch.sex !== undefined) set('sex', (patch.sex ?? null) !== row.sex);
+  if (patch.motherName !== undefined) set('motherName', (patch.motherName ?? null) !== row.motherName);
+  if (patch.motherUndeclared !== undefined) set('motherUndeclared', patch.motherUndeclared !== row.motherUndeclared);
+  if (patch.cpf !== undefined) set('cpf', (patch.cpf ?? null) !== current.cpf);
+  if (patch.cpfPending !== undefined) set('cpfPending', patch.cpfPending !== row.cpfPending);
+  if (patch.cns !== undefined) set('cns', (patch.cns ?? null) !== current.cns);
+  if (patch.foreignDocument !== undefined)
+    set('foreignDocument', !sameDoc(current.foreignDocument, patch.foreignDocument));
+  if (patch.phones !== undefined) set('phones', JSON.stringify(patch.phones) !== JSON.stringify(phones));
+  if (patch.email !== undefined) set('email', (patch.email ?? null) !== (row.email?.toLowerCase() ?? null));
+  if (patch.address !== undefined) {
+    const next = (patch.address ?? {}) as Record<string, unknown>;
+    set(
+      'address',
+      (Object.keys(address) as (keyof typeof address)[]).some((k) => (next[k] ?? null) !== address[k]),
+    );
+  }
+  if (patch.notes !== undefined) set('notes', (patch.notes ?? null) !== row.notes);
+  return changed;
+}
+
+/** Estado da pessoa depois da alteração (campos enviados sobre os gravados). */
+function mergedState(row: PatientRow, current: Revealed, patch: PersonPatch): PersonState {
+  const cpf = patch.cpf !== undefined ? patch.cpf : current.cpf;
+  const phones = patch.phones !== undefined ? patch.phones.length : (row.phone1 ? 1 : 0) + (row.phone2 ? 1 : 0);
+  return {
+    isPatient: patch.isPatient ?? row.isPatient,
+    birthDate: patch.birthDate !== undefined ? (patch.birthDate ?? null) : isoDateOf(row.birthDate),
+    sex: patch.sex !== undefined ? (patch.sex ?? null) : row.sex,
+    hasCpf: typeof cpf === 'string',
+    cpfPending: typeof cpf === 'string' ? false : (patch.cpfPending ?? row.cpfPending),
+    hasForeignDocument:
+      patch.foreignDocument !== undefined ? Boolean(patch.foreignDocument) : current.foreignDocument !== null,
+    phoneCount: phones,
+  };
+}

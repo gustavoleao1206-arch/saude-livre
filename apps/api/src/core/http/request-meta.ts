@@ -25,14 +25,15 @@ export const CurrentRequest = createParamDecorator((_data: unknown, context: Exe
 });
 
 /** Documenta o cabeçalho `Idempotency-Key` opcional no OpenAPI. */
-export const ApiIdempotencyKey = (): MethodDecorator =>
+export const ApiIdempotencyKey = (options: { required?: boolean } = {}): MethodDecorator =>
   applyDecorators(
     ApiHeader({
       name: 'Idempotency-Key',
-      required: false,
+      required: options.required ?? false,
       description:
         'Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo ' +
         'corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a ' +
-        'primeira ainda roda, responde `conflict.idempotency`.',
+        'primeira ainda roda, responde `conflict.idempotency`.' +
+        (options.required ? ' **Obrigatório** nesta rota (sem ele, `validation_failed`).' : ''),
     }),
   );

@@ -53,6 +53,7 @@ import {
   Verificador,
   vinculosDe,
 } from './support.js';
+import { semearFamilia } from '../support/patients.js';
 
 /**
  * SUÍTE DE ISOLAMENTO E CONTENÇÃO DO M01 (seção 3.6) — escrita por um autor independente da API.
@@ -258,7 +259,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
 
   // ================================================================ (h) CSRF
 
-  it('(h) POST/PUT/PATCH/DELETE sem a proteção CSRF → 403 auth.csrf_failed (inclusive login e logout)', async () => {
+  it('(h) POST/PUT/PATCH/DELETE (e os GET de paciente) sem a proteção CSRF → 403 auth.csrf_failed (inclusive login e logout)', async () => {
     const v = new Verificador();
     const pre = await preAuthTodos();
     const descartavel = await entrar(t, m.A.userEmail, m.A.userSenha);
@@ -291,7 +292,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
           : passoPendente
             ? pre[passoPendente]
             : m.nav.admin;
-      if (metodo === 'get') {
+      if (metodo === 'get' && !rota.csrfNaLeitura) {
         // Método seguro: o CSRF não se aplica (e a rota não pode alterar estado).
         v.status(
           'GET com Origin de outro site (método seguro)',
@@ -715,6 +716,9 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   expectStatus(await admin.post(`/units/${inaId}/deactivate`), 200);
 
   const { nav: adminB, segredo: segredoB } = await entrarComMfa(t, redeB.admin.email, SENHAS_B.admin);
+  // (M02) Uma família em cada rede, pela API: alvos das provas de acesso cruzado das rotas de paciente.
+  const familiaA = await semearFamilia(admin, 'A', t.clock.now());
+  const familiaB = await semearFamilia(adminB, 'B', t.clock.now());
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -740,6 +744,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     papelEmUso: { id: papel.soUsuarios, nome: 'Só usuários' },
     papelSemUso: papelSemUsoA,
     ...(await rastrosDe(owner, tenantA, net.admin.id)),
+    familia: familiaA,
   };
   const B: Lado = {
     nome: 'B',
@@ -762,6 +767,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     papelEmUso: redeB.papelEmUso,
     papelSemUso: redeB.papelSemUso,
     ...(await rastrosDe(owner, redeB.tenantId, redeB.admin.id)),
+    familia: familiaB,
   };
 
   return {

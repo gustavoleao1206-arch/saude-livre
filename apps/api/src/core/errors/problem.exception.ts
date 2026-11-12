@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { type Problem, type ProblemCode, problemCodeInfo } from '@sl/contracts';
+import { type PatientDuplicateCandidate, type Problem, type ProblemCode, problemCodeInfo } from '@sl/contracts';
 
 export interface ProblemFieldError {
   readonly path: string;
@@ -15,6 +15,10 @@ export interface ProblemOptions {
   readonly retryAfterSeconds?: number;
   /** Status HTTP diferente do catálogo (só para mapear exceções genéricas do framework). */
   readonly status?: number;
+  /** (M02) O cadastro que já tem o identificador (`patient.*_duplicate`). */
+  readonly existingId?: string;
+  /** (M02) Candidatos de `patient.possible_duplicate` (só nome exibido, nascimento, máscara e unidade). */
+  readonly duplicates?: readonly PatientDuplicateCandidate[];
 }
 
 /**
@@ -26,6 +30,8 @@ export class ProblemException extends HttpException {
   readonly detail: string | undefined;
   readonly errors: readonly ProblemFieldError[] | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly existingId: string | undefined;
+  readonly duplicates: readonly PatientDuplicateCandidate[] | undefined;
 
   constructor(code: ProblemCode, options: ProblemOptions = {}) {
     const info = problemCodeInfo(code);
@@ -35,6 +41,8 @@ export class ProblemException extends HttpException {
     this.errors = options.errors;
     this.retryAfterSeconds =
       options.retryAfterSeconds === undefined ? undefined : Math.max(0, Math.ceil(options.retryAfterSeconds));
+    this.existingId = options.existingId;
+    this.duplicates = options.duplicates;
   }
 
   toProblem(): Problem {
@@ -49,6 +57,8 @@ export class ProblemException extends HttpException {
       ...(this.detail === undefined ? {} : { detail: this.detail }),
       ...(this.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: this.retryAfterSeconds }),
       ...(errors === undefined || errors.length === 0 ? {} : { errors: errors.map((e) => ({ ...e })) }),
+      ...(this.existingId === undefined ? {} : { existingId: this.existingId }),
+      ...(this.duplicates === undefined ? {} : { duplicates: this.duplicates.map((d) => ({ ...d })) }),
     };
   }
 }

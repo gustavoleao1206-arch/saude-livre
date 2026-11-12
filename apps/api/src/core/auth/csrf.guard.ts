@@ -1,4 +1,5 @@
-import { type CanActivate, type ExecutionContext, Inject, Injectable, Logger } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, Inject, Injectable, Logger, SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '@sl/contracts';
 import type { Request } from 'express';
 import { APP_ENV } from '../config/config.module.js';
@@ -6,6 +7,15 @@ import type { Env } from '../config/env.js';
 import { ProblemException } from '../errors/problem.exception.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export const CSRF_ON_READ = 'sl:csrf-on-read';
+
+/**
+ * (M02 3.5) Exige a proteção CSRF também no GET: rotas de leitura com efeito (ex.: abrir um
+ * cadastro grava "quem abriu" e conta no limite diário). Um link de outro site aberto como
+ * navegação (`Sec-Fetch-Site: cross-site`, sem o cabeçalho) não age em nome do usuário.
+ */
+export const RequireCsrfOnRead = (): MethodDecorator & ClassDecorator => SetMetadata(CSRF_ON_READ, true);
 
 /**
  * Proteção CSRF (ADR-0005, M01 3.4) em POST/PUT/PATCH/DELETE — inclusive no login:
@@ -21,14 +31,18 @@ export class CsrfGuard implements CanActivate {
   private readonly logger = new Logger('CsrfGuard');
   private readonly appOrigin: string;
 
-  constructor(@Inject(APP_ENV) env: Env) {
+  constructor(
+    @Inject(APP_ENV) env: Env,
+    private readonly reflector: Reflector,
+  ) {
     this.appOrigin = new URL(env.APP_ORIGIN).origin;
   }
 
   canActivate(context: ExecutionContext): boolean {
     if (context.getType() !== 'http') return true;
     const req = context.switchToHttp().getRequest<Request>();
-    if (SAFE_METHODS.has(req.method)) return true;
+    const onRead = this.reflector.getAllAndOverride<boolean>(CSRF_ON_READ, [context.getHandler(), context.getClass()]);
+    if (SAFE_METHODS.has(req.method) && !onRead) return true;
 
     const reason = this.check(req);
     if (reason) {

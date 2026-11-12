@@ -29,6 +29,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
   - aviso de privacidade;
   - acordo entre os CNPJs do grupo, que são controladores do cadastro único (decisão 9 do M02).
 - Exportações e portabilidade de dados do fornecedor do SuaERPWeb — antes do marco ★.
+- Medir de novo a busca de pacientes por nome com o tamanho real da base do SuaERPWeb; acima de ~500 mil pessoas, aplicar o plano B da seção 3.3 do M02 — antes do marco ★.
 - Unificação completa de cadastros duplicados (com vendas, aplicações e pacotes; o M02 traz a versão simples) — antes do marco ★.
 - Ambiente de homologação/produção (local, provedor, topologia do proxy para o `TRUST_PROXY`) e orçamento de serviços externos — antes de qualquer uso com dados reais.
 - Identidade visual oficial (logo, tipografia, confirmação da paleta).

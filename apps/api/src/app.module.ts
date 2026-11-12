@@ -32,6 +32,7 @@ import { IdentityModule } from './modules/identity/identity.module.js';
 import { LookupsModule } from './modules/lookups/lookups.module.js';
 import { MeModule } from './modules/me/me.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
+import { PatientsModule } from './modules/patients/patients.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
@@ -62,6 +63,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     LookupsModule,
     AuditEventsModule,
     SettingsModule,
+    PatientsModule,
   ],
   providers: [
     // Guards globais — a ORDEM de registro é a ordem de execução:

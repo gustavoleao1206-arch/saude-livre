@@ -16,6 +16,8 @@ import {
   validateBootstrapField,
 } from './bootstrap/bootstrap-plan.js';
 import { type BootstrapResult, BootstrapRefusedError, runBootstrap } from './bootstrap/run-bootstrap.js';
+import { seedConsentTermDrafts, seedDemoPatients } from './bootstrap/seed-patients.js';
+import { getEnv } from '../core/config/env.js';
 import {
   chooseCredentialsOutput,
   type CredentialsFile,
@@ -230,6 +232,7 @@ async function bootstrap(
   try {
     result = await runBootstrap(owner, plan);
   } catch (error) {
+    await owner.$disconnect();
     if (error instanceof BootstrapRefusedError) {
       console.error(`\n${error.message}`);
       return 2;
@@ -237,6 +240,28 @@ async function bootstrap(
     // Mensagem do banco sem pilha (pode citar o e-mail em caso de duplicidade; nunca a senha).
     console.error('\nFalha no bootstrap:', error instanceof Error ? error.message : error);
     return 1;
+  }
+  // (M02) Termos de consentimento (rascunhos numa rede real) e, na demonstração, pessoas fictícias.
+  // Falha aqui não desfaz a rede: a senha provisória é entregue e o aviso diz o que faltou.
+  try {
+    const ctx = {
+      tenantId: result.tenant.id,
+      adminId: result.admin.id,
+      unitIds: result.units.map((u) => u.id),
+      now: new Date(),
+    };
+    if (plan.mode === 'demo') {
+      const seeded = await seedDemoPatients(owner, getEnv(), ctx);
+      out(`Pessoas fictícias: ${seeded.people} · vínculos: ${seeded.links} · consentimentos: ${seeded.consents}.`);
+    } else {
+      await seedConsentTermDrafts(owner, ctx);
+      out('Termos de consentimento criados como RASCUNHO: publique-os em Configurações depois da revisão jurídica.');
+    }
+  } catch (error) {
+    console.error(
+      '\nRede criada, mas os termos de consentimento/pessoas de demonstração não foram gravados:',
+      error instanceof Error ? error.message : error,
+    );
   } finally {
     await owner.$disconnect();
   }
