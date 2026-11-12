@@ -37,3 +37,24 @@ Data: 12/11/2026 · Branch: `feature/codex-T-0006-consentimentos` · Entrega: `.
    - confirmação também para DESLIGAR o "MFA para todos", com aviso de que o próprio administrador sem MFA será levado ao cadastro;
    - publicar bloqueado sem nenhum CNPJ controlador;
    - acessibilidade: contador ligado ao campo, regiões `role="status"` sempre montadas, "Quem solicitou" no histórico de revogações.
+
+## Rodada 2 — aprovada (12/11/2026)
+
+| Verificação | Resultado |
+|---|---|
+| Scope guard | ✅ 20 arquivos, todos no escopo |
+| Lint, tipos e Prettier | ✅ |
+| `pnpm --filter @sl/web test` | ✅ 44 arquivos, 572 testes |
+| `WEB_PORT=3206 pnpm --filter @sl/web test:e2e` | ✅ 130 passaram (axe nos consentimentos e nas configurações, claro e escuro) |
+
+Itens conferidos no diff:
+- **Duas ações:**
+  - "Autorizar" começa sem canais marcados e só pré-seleciona o autor quando há uma única opção válida;
+  - "Retirar canais" envia o autor e o termo do último registro, como na regra 0.3.2 da API.
+- **Prova:** a forma começa vazia e o autor nunca é escolhido sem confirmação.
+- **Mock** igual à API: três tipos de registro, ordem do `blockedBy`, `controllersOutdated` recalculado e CNPJs ordenados.
+- **"MFA para todos":** confirmação para ligar e para desligar.
+- **Publicação:** bloqueada sem CNPJ controlador.
+- **Acessibilidade:** os itens do parecer.
+
+Integrada em `develop` (merge 5e17699). O E2E contra a API real (`e2e/patients-real.spec.ts`) cobre a autorização pela mãe e a revogação parcial com a mesma autora e o mesmo termo.
