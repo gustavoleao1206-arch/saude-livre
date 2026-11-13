@@ -1,0 +1,33 @@
+{
+  "$comment": "T-0008 (telas de catálogo, fornecedores, pedidos de compra e alçadas, M03/M04). Roda em paralelo com a C-09 do Claude (API em apps/api): os caminhos não se sobrepõem. As fachadas features/{catalog,suppliers,purchases}/data.ts são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/catalogo/**",
+    "apps/web/src/app/(app)/fornecedores/**",
+    "apps/web/src/app/(app)/compras/**",
+    "apps/web/src/features/catalog/**",
+    "apps/web/src/features/suppliers/**",
+    "apps/web/src/features/purchases/**",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/supplies*.spec.ts",
+    "apps/web/tests/supplies/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/catalog/data.ts",
+    "apps/web/src/features/suppliers/data.ts",
+    "apps/web/src/features/purchases/data.ts",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/features/patients/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts"
+  ]
+}
