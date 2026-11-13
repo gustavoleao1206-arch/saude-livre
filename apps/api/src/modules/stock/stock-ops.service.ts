@@ -292,6 +292,10 @@ export class StockOpsService {
       if (req.status !== 'pending') throw new ProblemException('stock.request_decided');
       const lines = req.lines as unknown as RequestLine[];
       const kind = req.kind as StockRequestKind;
+      const expiry =
+        kind === 'lot_expiry_correction' && req.lotId
+          ? await tx.stockLot.findUnique({ where: { id: req.lotId }, select: { expiresOn: true } })
+          : null;
       if (decision === 'approved') await this.execute(tx, auth, req, kind, lines);
       else if (kind === 'loss') await this.releasePendingLoss(tx, auth, req.unitId, lines);
       await tx.stockRequest.update({
@@ -305,7 +309,19 @@ export class StockOpsService {
           entityType: 'stock_request',
           entityId: id,
           entityLabel: kind,
-          changes: { kind, doses: lines.reduce((s, l) => s + l.doses, 0), reason },
+          changes: {
+            kind,
+            doses: lines.reduce((s, l) => s + l.doses, 0),
+            reason,
+            // Correção de validade: o lote e a validade antes e depois (a mudança vale para a rede).
+            ...(expiry && req.newExpiresOn
+              ? {
+                  lotId: req.lotId,
+                  expiresOnBefore: dateOf(expiry.expiresOn),
+                  expiresOnAfter: dateOf(req.newExpiresOn),
+                }
+              : {}),
+          },
         },
         tx,
       );
@@ -337,6 +353,9 @@ export class StockOpsService {
       const doses = input.doses;
       const today = todayIn(unit.timezone, this.clock.now());
       const since = startOfDayIn(unit.timezone, today);
+      // Duas perdas simultâneas do mesmo lote na unidade não leem a mesma soma do dia (cada uma
+      // passaria no limite sozinha): a soma e o lançamento ficam sob uma trava por unidade × lote.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-loss:${auth.session.tenantId}:${unit.id}:${lot.id}`}))`;
       const [out] = await tx.$queryRaw<{ n: number }[]>`
         SELECT coalesce(-sum(on_hand_delta), 0)::int AS n FROM stock_movements
          WHERE unit_id = ${unit.id}::uuid AND lot_id = ${lot.id}::uuid AND recorded_at >= ${since}
@@ -528,6 +547,8 @@ export class StockOpsService {
         throw new ProblemException('stock.insufficient_available');
       // Lote em recolhimento ativo: nenhuma dose volta ao disponível (nem as do próprio recolhimento,
       // que saem quando ele termina); o descarte continua pela perda.
+      // A trava do número do lote serializa com o registro de um recolhimento (ADR-0010).
+      await lockLotNumber(tx, auth.session.tenantId, block.lot.lotNumber);
       if (await activeRecallOf(tx, block.lotId)) throw new ProblemException('stock.lot_recalled');
       await postStock(tx, {
         unitId: block.unitId,
@@ -693,7 +714,14 @@ export class StockOpsService {
       // Libera as doses dos lotes ainda válidos; os vencidos continuam bloqueados para o descarte.
       const blocks = await tx.stockBlock.findMany({
         where: { recallId: id, endedAt: null },
-        select: { id: true, unitId: true, lotId: true, dosesRemaining: true, lot: { select: { expiresOn: true } } },
+        select: {
+          id: true,
+          unitId: true,
+          lotId: true,
+          receiptId: true,
+          dosesRemaining: true,
+          lot: { select: { expiresOn: true } },
+        },
       });
       for (const b of [...blocks].sort(byLotThenUnit)) {
         const unit = unitOf(auth, b.unitId);
@@ -709,6 +737,52 @@ export class StockOpsService {
           note: reason,
           recordedBy: auth.user.id,
         });
+        // As doses só voltam ao disponível se nada mais as segura:
+        // - outro recolhimento ativo do mesmo lote (por vacina e por fabricante) fica com elas;
+        // - a entrada também chegou fora da faixa ou de fornecedor em quarentena: voltam a esse
+        //   bloqueio de qualidade (quem libera é `stock.quality.release`).
+        const other = await activeRecallOf(tx, b.lotId);
+        const hold = { tenantId: auth.session.tenantId, unitId: b.unitId, lotId: b.lotId, doses: b.dosesRemaining };
+        if (other) {
+          await holdForRecall(tx, { ...hold, recall: other, recordedBy: auth.user.id });
+          continue;
+        }
+        const receipt = b.receiptId
+          ? await tx.stockReceipt.findUnique({
+              where: { id: b.receiptId },
+              select: { quarantine: true, arrivalOutOfRange: true },
+            })
+          : null;
+        const quality = receipt?.arrivalOutOfRange ? 'arrival_temperature' : receipt?.quarantine ? 'quarantine' : null;
+        if (quality) {
+          const block = await tx.stockBlock.create({
+            data: {
+              tenantId: auth.session.tenantId,
+              scope: 'unit',
+              unitId: b.unitId,
+              lotId: b.lotId,
+              origin: quality,
+              reason:
+                quality === 'arrival_temperature'
+                  ? 'Chegou fora da faixa de conservação'
+                  : 'Fornecedor com licença sanitária vencida ou sem validade (quarentena)',
+              dosesInitial: b.dosesRemaining,
+              receiptId: b.receiptId,
+              createdBy: auth.user.id,
+            },
+            select: { id: true },
+          });
+          await postStock(tx, {
+            unitId: b.unitId,
+            lotId: b.lotId,
+            kind: 'block',
+            blocked: b.dosesRemaining,
+            blockId: block.id,
+            reason: quality,
+            note: reason,
+            recordedBy: auth.user.id,
+          });
+        }
       }
       await this.audit.record(
         {
@@ -905,10 +979,23 @@ export class StockOpsService {
           });
         }
         return;
-      case 'lot_expiry_correction':
+      case 'lot_expiry_correction': {
         await tx.$queryRaw`SELECT id FROM stock_lots WHERE id = ${req.lotId}::uuid FOR UPDATE`;
+        // A validade é do LOTE, que vale para a rede inteira: lote em recolhimento não muda, e quem
+        // aprova precisa poder aprovar ajustes em todas as unidades que têm saldo dele.
+        if (await activeRecallOf(tx, req.lotId!)) throw new ProblemException('stock.lot_recalled');
+        const holders = await tx.stockBalance.findMany({
+          where: { lotId: req.lotId!, onHand: { gt: 0 } },
+          select: { unitId: true },
+        });
+        if (holders.some((h) => !hasAt(auth.grants, h.unitId, 'stock.adjust'))) {
+          throw new ProblemException('access.forbidden', {
+            detail: 'O lote tem saldo em unidades em que você não aprova ajustes: a correção vale para a rede inteira.',
+          });
+        }
         await tx.stockLot.update({ where: { id: req.lotId! }, data: { expiresOn: req.newExpiresOn! } });
         return;
+      }
     }
   }
 

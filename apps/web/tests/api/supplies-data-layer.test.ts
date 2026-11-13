@@ -408,6 +408,7 @@ const CASES: readonly Case[] = [
     call: (a) => a.stock.releaseBlock(ID, { doses: 2, note: "Conferida" }),
     method: "POST",
     path: `stock/blocks/${ID}/release`,
+    creation: true,
   },
   {
     name: "stock.recalls",

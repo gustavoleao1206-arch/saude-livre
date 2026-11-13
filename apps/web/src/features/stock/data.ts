@@ -70,7 +70,7 @@ export interface StockData {
   blocks(query: C.StockBlockListQuery): Promise<C.StockBlockPage>;
   /** `POST /stock/blocks`: bloqueio manual (`stock.block`) ou por excursão (`stock.quality.release`). */
   createBlock(input: C.StockBlockCreateRequest): Promise<C.StockBlock>;
-  /** `POST /stock/blocks/:id/release`: devolve doses ao disponível (permissão da origem). */
+  /** `POST /stock/blocks/:id/release` (`Idempotency-Key`): devolve doses ao disponível (permissão da origem). */
   releaseBlock(id: string, input: C.StockBlockReleaseRequest): Promise<C.StockBlock>;
   /** `GET /stock/recalls` (cursor). */
   recalls(query: C.StockRecallListQuery): Promise<C.StockRecallPage>;
@@ -249,7 +249,8 @@ export function createStockData(session: C.SessionContext): StockData {
       parseData(
         C.StockBlockSchema,
         await browserApi.POST("/api/v1/stock/blocks/{id}/release", {
-          params: byId(id),
+          // Liberação parcial: a chave impede liberar duas vezes numa repetição de rede.
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
           body: parseInput(C.StockBlockReleaseRequestSchema, input),
         }),
       ),

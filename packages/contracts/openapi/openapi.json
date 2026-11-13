@@ -13081,6 +13081,15 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13165,7 +13174,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled`",
+            "description": "Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency`, `stock.lot_recalled`",
             "content": {
               "application/problem+json": {
                 "schema": {

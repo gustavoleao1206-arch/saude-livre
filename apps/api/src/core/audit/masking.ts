@@ -181,7 +181,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'priceAboveOrder',
   ],
   'stock.request_created': ['kind', 'doses', 'lossReason', 'receiptId', 'reason'],
-  'stock.request_approved': ['kind', 'doses', 'reason'],
+  'stock.request_approved': ['kind', 'doses', 'reason', 'lotId', 'expiresOnBefore', 'expiresOnAfter'],
   'stock.request_rejected': ['kind', 'doses', 'reason'],
   'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId'],
   'stock.block_created': ['lotId', 'doses', 'origin', 'reason'],

@@ -34,6 +34,19 @@
 - **Lote em recolhimento ativo** (revisão independente da T-0009). Nenhuma dose volta ao disponível:
   - liberar qualquer bloqueio do lote responde **`stock.lot_recalled`** (409, código novo); as doses saem quando o recolhimento termina, e o descarte continua pela perda;
   - a perda rejeitada e a sobra de inventário passam a um bloqueio novo do recolhimento.
+- **Revisão final independente da Etapa 3** (sem mudança de esquema; a rota de liberação passa a exigir a chave):
+  - `POST /stock/blocks/:id/release` exige `Idempotency-Key`: é liberação parcial sem versão, e uma repetição de rede liberava duas vezes;
+  - encerrar um recolhimento não libera doses que outro recolhimento ativo do mesmo lote segura. Elas também voltam ao bloqueio de qualidade quando a entrada chegou fora da faixa ou de fornecedor em quarentena;
+  - limite diário de perda e liberação de bloqueio serializados (corridas);
+  - correção de validade: lote recolhido não muda; quem aprova precisa de `stock.adjust` em todas as unidades com saldo do lote; a auditoria guarda o lote e as datas antes e depois;
+  - falta no inventário sai do disponível e depois dos bloqueios do lote;
+  - total da nota com recusas: a soma do que entrou não passa do total;
+  - a correção de uma leitura de temperatura pode vir depois das 24 h, mantendo o horário da leitura corrigida;
+  - a visão da rede mostra a unidade zerada que tem mínimo;
+  - alertas de recebimento sem pedido, com bonificação ou com preço acima só para quem tem `stock.adjust`;
+  - `stock.conversion_invalid` aponta `items.N.lots.0.doses`;
+  - licença do fornecedor no fuso da unidade do pedido;
+  - a leitura do XML recusa DOCTYPE e ENTITY.
 - **Conferência do razão:** os alertas mostram na hora o `ledger_divergence` (`stock_ledger_divergences()`). A rotina diária de conferência fica para a implantação (C-11).
 
 ## 0.4.2 — 2026-11-13 (M03/M04, revisão independente da T-0008)

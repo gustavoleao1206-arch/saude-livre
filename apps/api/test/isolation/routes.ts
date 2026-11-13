@@ -1767,6 +1767,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/stock/blocks/${rnd()}/release`,
       corpo: { doses: 1, note: 'Teste de isolamento' },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -1777,6 +1778,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/stock/blocks/${id}/release`,
         vic.suprimentos.bloqueioId,
         { doses: 1, note: 'Teste de isolamento' },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },

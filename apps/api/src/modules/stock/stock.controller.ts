@@ -382,11 +382,14 @@ export class StockController {
   @Post('blocks/:id/release')
   @RequirePermission(['stock.block', 'stock.quality.release', 'stock.recall.manage'])
   @HttpCode(HttpStatus.OK)
+  // Liberação PARCIAL (doses) sem versão: uma repetição de rede liberaria duas vezes (revisão final).
+  @ApiIdempotencyKey({ required: true })
   @ApiOperation({ operationId: 'releaseStockBlock', summary: 'Libera doses de um bloqueio (permissão da origem)' })
   @ResponseSchema(StockBlockSchema, { description: 'Bloqueio atualizado' })
   @ApiProblems(
     ...ADMIN_WRITE_PROBLEMS,
     ...LEDGER_PROBLEMS,
+    'conflict.idempotency',
     'resource.not_found',
     'stock.block_origin_forbidden',
     'stock.lot_recalled',
@@ -397,7 +400,19 @@ export class StockController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ) {
-    return this.ops.releaseBlock(auth, meta.client, id, body);
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: true,
+        required: true,
+      },
+      () => this.ops.releaseBlock(auth, meta.client, id, body),
+    );
   }
 
   @Get('recalls')

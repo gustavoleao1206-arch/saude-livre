@@ -21,7 +21,7 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
-import { activeRecallOf, holdForRecall, postStock } from './stock-ledger.js';
+import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, toLotRef, unitOf, userNames } from './stock-views.js';
 
@@ -144,6 +144,8 @@ export class InventoriesService {
             });
           lotId = lot.id;
         } else {
+          // Mesma trava do recebimento e do recolhimento: o lote achado não corre com eles.
+          await lockLotNumber(tx, auth.session.tenantId, c.newLot.lotNumber);
           const existing = await tx.stockLot.findUnique({
             where: {
               tenantId_productId_lotNumber: {
@@ -247,15 +249,19 @@ export class InventoriesService {
         for (const c of [...inv.counts].sort((a, b) => a.lotId.localeCompare(b.lotId))) {
           const diff = c.countedDoses - c.expectedDoses;
           if (diff === 0) continue;
-          await postStock(tx, {
-            unitId: inv.unitId,
-            lotId: c.lotId,
-            kind: diff > 0 ? 'adjust_in' : 'adjust_out',
-            onHand: diff,
-            inventoryId: id,
-            reason: 'inventory',
-            recordedBy: me,
-          });
+          if (diff > 0) {
+            await postStock(tx, {
+              unitId: inv.unitId,
+              lotId: c.lotId,
+              kind: 'adjust_in',
+              onHand: diff,
+              inventoryId: id,
+              reason: 'inventory',
+              recordedBy: me,
+            });
+          } else {
+            await this.adjustOut(tx, auth, inv.unitId, c.lotId, -diff, id);
+          }
           // Sobra num lote em recolhimento fica bloqueada pelo recolhimento (2.4.9).
           const recall = diff > 0 ? await activeRecallOf(tx, c.lotId) : null;
           if (recall) {
@@ -372,6 +378,58 @@ export class InventoriesService {
     const row = await tx.stockInventory.findUnique({ where: { id }, select: INVENTORY_SELECT });
     if (!row || !hasAt(auth.grants, row.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
     return row;
+  }
+
+  /**
+   * Falta no inventário: sai primeiro do disponível e, se faltar, dos bloqueios ativos do lote (o mais
+   * antigo primeiro). Sem isso, um lote com as doses bloqueadas não aprovava o ajuste: o saldo
+   * ficaria com bloqueado maior que o físico.
+   */
+  private async adjustOut(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unitId: string,
+    lotId: string,
+    doses: number,
+    inventoryId: string,
+  ): Promise<void> {
+    const post = (n: number, blockId: string | null) =>
+      postStock(tx, {
+        unitId,
+        lotId,
+        kind: 'adjust_out',
+        onHand: -n,
+        blocked: blockId ? -n : 0,
+        blockId,
+        inventoryId,
+        reason: 'inventory',
+        recordedBy: auth.user.id,
+      });
+    const balance = await tx.stockBalance.findUnique({
+      where: { tenantId_unitId_lotId: { tenantId: auth.session.tenantId, unitId, lotId } },
+      select: { onHand: true, reserved: true, blocked: true },
+    });
+    const free = balance ? Math.max(0, balance.onHand - balance.reserved - balance.blocked) : 0;
+    let left = doses;
+    const fromFree = Math.min(left, free);
+    if (fromFree > 0) {
+      await post(fromFree, null);
+      left -= fromFree;
+    }
+    if (left === 0) return;
+    const blocks = await tx.stockBlock.findMany({
+      where: { unitId, lotId, endedAt: null, dosesRemaining: { gt: 0 } },
+      select: { id: true, dosesRemaining: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const b of blocks) {
+      if (left === 0) return;
+      const take = Math.min(left, b.dosesRemaining);
+      await post(take, b.id);
+      left -= take;
+    }
+    // O que sobrar (doses reservadas) a stock_post recusa com o código estável.
+    if (left > 0) await post(left, null);
   }
 
   private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<InventoryRow> {

@@ -165,7 +165,8 @@ function api(ctx: BrowserContext) {
       expect(res.status(), `POST ${path}: ${await res.text()}`).toBe(201);
       return (await res.json()) as T;
     },
-    post: (path: string, body: object) => ctx.request.post(`/api/v1${path}`, { headers: headers(), data: body }),
+    post: (path: string, body: object, extra: Record<string, string> = {}) =>
+      ctx.request.post(`/api/v1${path}`, { headers: headers(extra), data: body }),
   };
 }
 
@@ -430,7 +431,11 @@ test("recolhimento: bloqueia o lote, recusa liberar bloqueio do lote e devolve a
   await expect(admin.getByText("Recolhimento registrado e lotes bloqueados", { exact: true })).toBeVisible();
   expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 19, blocked: 19, available: 0, recallActive: true });
 
-  const refused = await api(adminContext).post(`/stock/blocks/${block.id}/release`, { doses: 2, note: "Conferida" });
+  const refused = await api(adminContext).post(
+    `/stock/blocks/${block.id}/release`,
+    { doses: 2, note: "Conferida" },
+    { "Idempotency-Key": randomUUID() },
+  );
   expect(refused.status()).toBe(409);
   expect(((await refused.json()) as { code: string }).code).toBe("stock.lot_recalled");
 

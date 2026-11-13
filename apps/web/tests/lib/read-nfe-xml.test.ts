@@ -83,13 +83,9 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     )
       .replace('<?xml version="1.0" encoding="UTF-8"?>', "")
       .replace("<xNome>Distribuidora Fictícia Ltda</xNome>", "<xNome>&e;</xNome>")}`;
-    let name = "";
-    try {
-      name = readNfeXml(xml).issuerName;
-    } catch (error) {
-      expect(error).toBeInstanceOf(NfeXmlError);
-    }
-    expect(name).not.toContain("root:");
+    // Recusado antes de ler: a NF-e não usa DTD nem entidades (sem XXE e sem expansão de entidades).
+    expect(() => readNfeXml(xml)).toThrow(NfeXmlError);
+    expect(() => readNfeXml(`<!doctype x>${nfe(item(1, rastro("L1", "1", "2027-01-31")))}`)).toThrow(/DOCTYPE/);
   });
 
   it("nota de outro modelo e destinatário sem CNPJ viram avisos", () => {
@@ -123,5 +119,13 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
       ["HOMOL01", "2099-06-30"],
       ["HOMOL02", "2099-08-31"],
     ]);
+  });
+
+  it("a segunda NF-e sintética do roteiro (temperatura de chegada) também é coerente com a chave", () => {
+    const file = resolve(process.cwd(), "../../docs/homologacao/nfe-sintetica-etapa3-temperatura.xml");
+    const draft = readNfeXml(readFileSync(file, "utf8"));
+    expect(draft).toMatchObject({ number: 1002, issuerCnpj: "11444777000161", total: "300.00", warnings: [] });
+    expect(nfeKeyMismatch(draft.accessKey, draft)).toBeNull();
+    expect(draft.items[0]!.lots.map((l) => l.lotNumber)).toEqual(["HOMOL03"]);
   });
 });

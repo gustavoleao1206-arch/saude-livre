@@ -234,18 +234,21 @@ export class ColdChainService {
       }
       const now = this.clock.now();
       const measured = new Date(input.measuredAt);
-      if (
-        measured.getTime() > now.getTime() + 5 * 60_000 ||
-        now.getTime() - measured.getTime() > TEMPERATURE_READING_MAX_DELAY_HOURS * HOUR_MS
-      ) {
-        throw new ProblemException('stock.reading_out_of_window');
-      }
+      let original: Date | null = null;
       if (input.correctsId) {
         const wrong = await tx.temperatureReading.findUnique({
           where: { id: input.correctsId },
-          select: { equipmentId: true },
+          select: { equipmentId: true, measuredAt: true },
         });
         if (!wrong || wrong.equipmentId !== equipmentId) throw new ProblemException('resource.not_found');
+        original = wrong.measuredAt;
+      }
+      // Leitura nova: até 24 h depois da medição e nunca no futuro. Correção: pode vir depois da
+      // janela (o erro às vezes é achado dias depois), desde que mantenha o horário da leitura corrigida.
+      const late = now.getTime() - measured.getTime() > TEMPERATURE_READING_MAX_DELAY_HOURS * HOUR_MS;
+      const sameMoment = original !== null && original.getTime() === measured.getTime();
+      if (measured.getTime() > now.getTime() + 5 * 60_000 || (late && !sameMoment)) {
+        throw new ProblemException('stock.reading_out_of_window');
       }
       let row: ReadingRow;
       try {

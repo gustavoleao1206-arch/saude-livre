@@ -176,7 +176,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       expect(
         expectProblem(await admin.post('/stock/receipts', conv, chave()), 422, 'stock.conversion_invalid').errors?.[0]
           ?.path,
-      ).toBe('items.0.lots');
+      ).toBe('items.0.lots.0.doses');
 
       const total = receiptBody({}, 1004);
       total.invoice.total = '150.00';
@@ -295,10 +295,14 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         (await admin.get(`/stock/blocks?unitId=${unitId}&active=true`)).body,
       ).items;
       expect(blocks.map((b) => b.origin)).toEqual(['arrival_temperature', 'arrival_temperature']);
-      const res = await admin.post(`/stock/blocks/${blocks[0]!.id}/release`, {
-        doses: 4,
-        note: 'Estabilidade confirmada pelo fabricante',
-      });
+      const res = await admin.post(
+        `/stock/blocks/${blocks[0]!.id}/release`,
+        {
+          doses: 4,
+          note: 'Estabilidade confirmada pelo fabricante',
+        },
+        chave(),
+      );
       expectStatus(res, 200);
       expect((await balances()).find((b) => b.lot.id === blocks[0]!.lot.id)?.available).toBe(4);
       expect(await divergences()).toEqual([]);
@@ -435,7 +439,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       const lotNow = async () => (await balances()).find((b) => b.lot.id === lotId);
       expect(await lotNow()).toMatchObject({ onHand: 20, blocked: 20, available: 0 });
       expectProblem(
-        await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }),
+        await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }, chave()),
         409,
         'stock.lot_recalled',
       );
@@ -444,7 +448,10 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       expect(await lotNow()).toMatchObject({ onHand: 20, blocked: 20, available: 0 });
       expectStatus(await admin.post(`/stock/recalls/${recall.id}/end`, { reason: 'Fabricante liberou o lote' }), 200);
       expect(await lotNow()).toMatchObject({ onHand: 20, blocked: 3, available: 17 });
-      expectStatus(await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }), 200);
+      expectStatus(
+        await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }, chave()),
+        200,
+      );
       expect(await lotNow()).toMatchObject({ blocked: 0, available: 20 });
       expect(await divergences()).toEqual([]);
     });

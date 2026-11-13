@@ -292,6 +292,8 @@ Roteiro para homologar o M03 (fornecedores e compras) e o M04 (estoque de vacina
 
 O estoque tem **controle duplo**: quem pede não aprova. Por isso o roteiro alterna entre o administrador (janela normal) e o Gerente (janela anônima).
 
+Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e confirmo esta operação**. Marque-a em cada passo abaixo.
+
 ### 2. Catálogo e fornecedor
 
 1. **Suprimentos → Catálogo de vacinas**:
@@ -323,24 +325,26 @@ O estoque tem **controle duplo**: quem pede não aprova. Por isso o roteiro alte
    - identifica o fornecedor pelo CNPJ do emitente;
    - acha a apresentação pelo GTIN;
    - oferece o **item do pedido** com o saldo a receber.
-3. Escolha o item do pedido, informe a temperatura de chegada (por exemplo, 5 °C) e **Confirmar recebimento**:
+3. Escolha o item do pedido, informe a temperatura de chegada (por exemplo, 5 °C), marque a caixa de confirmação e **Confirmar recebimento**:
    - entram 20 doses em cada lote;
    - o pedido passa a **Recebido**.
-4. **Regras que o sistema tem de recusar ou destacar:**
-   - a mesma nota de novo (chave já recebida);
-   - outra unidade de outro CNPJ (destinatário diferente);
-   - temperatura de chegada fora da faixa: as doses entram **bloqueadas**.
+4. **Regras que o sistema tem de recusar ou destacar.** O pedido já foi recebido: nos testes abaixo, os itens entram **sem pedido**, e o campo de justificativa precisa ser preenchido (por exemplo, "Teste de homologação").
+   - **A mesma nota de novo:** importe o mesmo arquivo e confirme. O sistema recusa: a chave já foi recebida.
+   - **Outra unidade, outro CNPJ:** troque a unidade ativa para **Demo Salvador - Pituba**, que é do outro CNPJ da rede (12.ABC.345/01DE-35), e importe o mesmo arquivo. A tela avisa que o destinatário não é a unidade, e o sistema recusa. Volte para a Demo Maceió.
+   - **Temperatura de chegada fora da faixa:** importe a segunda nota, `docs/homologacao/nfe-sintetica-etapa3-temperatura.xml` (lote `HOMOL03`, 20 doses), e informe 12 °C. As doses entram **bloqueadas**:
+     - aparecem em **Estoque → Bloqueios**, como "Chegou fora da faixa";
+     - só quem libera a qualidade (o Gerente) pode liberá-las.
 
 ### 5. Perda com controle duplo
 
-1. Administrador: **Estoque de vacinas**, no lote `HOMOL01`, **Registrar perda** de 11 doses.
+1. Administrador: **Estoque de vacinas**, no lote `HOMOL01`, **Registrar perda** de 11 doses (caixa de confirmação marcada).
 2. Acima de 10 doses no dia, a perda vira um **pedido**. As 11 doses ficam bloqueadas até a decisão.
 3. Gerente: **Estoque → Aprovações**, **Aprovar** o pedido. O lote fica com 9 doses.
 
 ### 6. Inventário cego
 
 1. Administrador: **Estoque → Inventários**, **Abrir inventário**. A tela **não mostra** o saldo esperado.
-2. Conte `HOMOL01` = 9 e `HOMOL02` = 19, **Salvar contagem parcial** e **Submeter contagem**.
+2. Conte `HOMOL01` = 9 e `HOMOL02` = 19. **Salvar contagem parcial** e depois **Submeter contagem**. Os outros lotes ficam sem contagem e não recebem ajuste.
 3. Gerente: abra o inventário. Só depois de submetido aparecem o esperado e a diferença (−1 em `HOMOL02`). **Aprovar inventário**: o ajuste entra no livro-razão.
 
 ### 7. Recolhimento
@@ -351,8 +355,8 @@ O estoque tem **controle duplo**: quem pede não aprova. Por isso o roteiro alte
 
 ### 8. Cadeia de frio e alertas
 
-1. **Estoque → Cadeia de frio:** cadastre uma câmara com faixa de 2 a 8 °C e registre uma leitura de 9 °C. Ela aparece **fora da faixa**, e a tela oferece o bloqueio dos lotes por excursão.
-2. Uma leitura errada se corrige com **outra leitura**. A original fica no histórico, riscada.
+1. **Estoque → Cadeia de frio:** cadastre uma câmara (a faixa padrão é de 2 a 8 °C) e registre uma leitura de 9 °C. Ela aparece **fora da faixa**, e a tela oferece o bloqueio dos lotes por excursão.
+2. Uma leitura errada se corrige com **outra leitura**, no mesmo horário da errada. Vale até depois das 24 h. A original fica no histórico, riscada.
 3. Na visão geral do estoque, os alertas mostram:
    - validade próxima;
    - abaixo do mínimo;

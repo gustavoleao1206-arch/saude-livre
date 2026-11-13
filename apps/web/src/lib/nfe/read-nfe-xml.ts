@@ -57,6 +57,9 @@ function gtinOf(prod: Element | null): string | null {
  */
 export function readNfeXml(xml: string): NfeDraft {
   if (new Blob([xml]).size > NFE_XML_MAX_BYTES) throw new NfeXmlError("O arquivo passa de 2 MB: não parece uma NF-e.");
+  // A NF-e não usa DTD nem entidades: recusar antes de ler evita a expansão de entidades (revisão final).
+  if (/<!(DOCTYPE|ENTITY)/i.test(xml))
+    throw new NfeXmlError("O arquivo tem declarações que uma NF-e não usa (DOCTYPE).");
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   if (doc.getElementsByTagName("parsererror").length > 0) {
     throw new NfeXmlError("O arquivo não é um XML válido.");

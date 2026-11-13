@@ -395,7 +395,7 @@ export class ReceiptsService {
           throw new ProblemException('stock.conversion_invalid', {
             errors: [
               {
-                path: `items.${String(i)}.lots`,
+                path: `items.${String(i)}.lots.0.doses`,
                 message: `Os lotes somam ${String(lotDoses)} doses; o item tem ${String(doses)} (${String(item.quantity)} × ${String(dosesPerUnit)}).`,
               },
             ],
@@ -468,14 +468,17 @@ export class ReceiptsService {
         }
         return { item, p, dosesPerUnit, doses, invoiceCents, costCents, perDose, approvedPackPrice, variance };
       });
-      if (input.refusals.length === 0) {
-        const sum = planned.reduce((s, x) => s + x.invoiceCents, 0n);
-        const diff = sum - moneyToCents(input.invoice.total);
-        if (diff > INVOICE_TOTAL_TOLERANCE_CENTS || diff < -INVOICE_TOTAL_TOLERANCE_CENTS) {
-          throw new ProblemException('stock.invoice_total_mismatch', {
-            detail: `A soma dos itens é R$ ${centsToMoney(sum)}.`,
-          });
-        }
+      // Sem recusas, a soma dos itens bate com o total da nota (tolerância de R$ 0,05). Com recusas
+      // (o valor do que foi recusado não é informado), a soma do que entrou não passa do total.
+      const sum = planned.reduce((s, x) => s + x.invoiceCents, 0n);
+      const diff = sum - moneyToCents(input.invoice.total);
+      if (
+        diff > INVOICE_TOTAL_TOLERANCE_CENTS ||
+        (input.refusals.length === 0 && diff < -INVOICE_TOTAL_TOLERANCE_CENTS)
+      ) {
+        throw new ProblemException('stock.invoice_total_mismatch', {
+          detail: `A soma dos itens é R$ ${centsToMoney(sum)}.`,
+        });
       }
 
       // ---- lotes (trava por número; validade igual à do lote existente)

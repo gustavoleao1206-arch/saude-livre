@@ -211,7 +211,9 @@ export class StockReadsService {
     if (!networkPermissions(auth.grants).includes('stock.read')) throw new ProblemException('access.forbidden');
     return this.db.run(async (tx) => {
       const rows = await tx.stockBalance.findMany({ where: { onHand: { gt: 0 } }, select: BALANCE_SELECT });
-      const minimums = await tx.stockMinimum.findMany({ select: { unitId: true, vaccineId: true, minDoses: true } });
+      const minimums = await tx.stockMinimum.findMany({
+        select: { unitId: true, vaccineId: true, minDoses: true, vaccine: { select: { name: true } } },
+      });
       const minOf = new Map(minimums.map((m) => [`${m.unitId}:${m.vaccineId}`, m.minDoses]));
       type Unit = StockNetworkSummaryList['items'][number]['units'][number];
       const byVaccine = new Map<string, { vaccineId: string; vaccineName: string; units: Map<string, Unit> }>();
@@ -237,6 +239,27 @@ export class StockReadsService {
         u.blocked += b.blocked;
         vaccine.units.set(row.unitId, u);
         byVaccine.set(vaccine.vaccineId, vaccine);
+      }
+      // Unidade zerada com mínimo definido também aparece (decisões 12 e 13): é a que mais precisa.
+      for (const m of minimums) {
+        const unit = unitOf(auth, m.unitId);
+        if (!unit || m.minDoses <= 0) continue;
+        const vaccine = byVaccine.get(m.vaccineId) ?? {
+          vaccineId: m.vaccineId,
+          vaccineName: m.vaccine.name,
+          units: new Map<string, Unit>(),
+        };
+        if (!vaccine.units.has(m.unitId)) {
+          vaccine.units.set(m.unitId, {
+            unitId: m.unitId,
+            unitName: unit.name,
+            onHand: 0,
+            available: 0,
+            blocked: 0,
+            belowMinimum: true,
+          });
+        }
+        byVaccine.set(m.vaccineId, vaccine);
       }
       const items = [...byVaccine.values()].map((v) => {
         const units = [...v.units.values()].map((u) => {

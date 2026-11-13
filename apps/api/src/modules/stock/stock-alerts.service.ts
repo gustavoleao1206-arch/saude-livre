@@ -19,7 +19,7 @@ const DAY_MS = 86_400_000;
 /**
  * Alertas do estoque (M04 2.1.13), calculados na hora para as unidades em que o usuário lê o estoque e
  * filtrados pelas permissões (licença de fornecedor só com `suppliers.read`; fila de compras só com
- * `purchases.approve`; pedidos do estoque só com `stock.adjust`). Sem dado pessoal nas mensagens.
+ * `purchases.approve`; pedidos do estoque e recebimentos fora do comum só com `stock.adjust`). Sem dado pessoal nas mensagens.
  */
 @Injectable()
 export class StockAlertsService {
@@ -146,29 +146,39 @@ export class StockAlertsService {
           }
         }
 
-        // Recebimentos sem pedido (7 dias) e com preço acima do pedido (30 dias).
-        const since7 = new Date(now.getTime() - 7 * DAY_MS);
-        const withoutOrder = await tx.stockReceipt.findMany({
-          where: { unitId: uid, withoutOrder: true, reversedAt: null, receivedAt: { gte: since7 } },
-          select: { id: true, invoiceNumber: true },
-        });
-        for (const r of withoutOrder)
-          at('receipt_without_order', 'info', `NF ${String(r.invoiceNumber)} recebida sem pedido`, 'receipt', r.id);
-        const priced = await tx.stockReceiptItem.findMany({
-          where: {
-            priceVariancePct: { gt: PRICE_VARIANCE_ALERT_PERCENT },
-            receipt: { unitId: uid, reversedAt: null, receivedAt: { gte: new Date(now.getTime() - 30 * DAY_MS) } },
-          },
-          select: { receiptId: true, priceVariancePct: true, receipt: { select: { invoiceNumber: true } } },
-        });
-        for (const p of priced) {
-          at(
-            'receipt_price_above_order',
-            'warning',
-            `NF ${String(p.receipt.invoiceNumber)}: preço ${String(p.priceVariancePct)}% acima do pedido`,
-            'receipt',
-            p.receiptId,
-          );
+        // Recebimentos sem pedido ou com bonificação (7 dias) e com preço acima do pedido (30 dias): para
+        // quem aprova ajustes na unidade (o Gerente, decisão 9), não para todo leitor do estoque.
+        if (hasAt(auth.grants, uid, 'stock.adjust')) {
+          const since7 = new Date(now.getTime() - 7 * DAY_MS);
+          const unusual = await tx.stockReceipt.findMany({
+            where: {
+              unitId: uid,
+              reversedAt: null,
+              receivedAt: { gte: since7 },
+              OR: [{ withoutOrder: true }, { items: { some: { isBonus: true } } }],
+            },
+            select: { id: true, invoiceNumber: true, withoutOrder: true },
+          });
+          for (const r of unusual) {
+            const what = r.withoutOrder ? 'recebida sem pedido' : 'recebida com bonificação ou doação';
+            at('receipt_without_order', 'info', `NF ${String(r.invoiceNumber)} ${what}`, 'receipt', r.id);
+          }
+          const priced = await tx.stockReceiptItem.findMany({
+            where: {
+              priceVariancePct: { gt: PRICE_VARIANCE_ALERT_PERCENT },
+              receipt: { unitId: uid, reversedAt: null, receivedAt: { gte: new Date(now.getTime() - 30 * DAY_MS) } },
+            },
+            select: { receiptId: true, priceVariancePct: true, receipt: { select: { invoiceNumber: true } } },
+          });
+          for (const p of priced) {
+            at(
+              'receipt_price_above_order',
+              'warning',
+              `NF ${String(p.receipt.invoiceNumber)}: preço ${String(p.priceVariancePct)}% acima do pedido`,
+              'receipt',
+              p.receiptId,
+            );
+          }
         }
 
         // Pendências de decisão.

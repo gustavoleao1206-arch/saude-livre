@@ -12641,9 +12641,11 @@ export interface operations {
   releaseStockBlock: {
     parameters: {
       query?: never;
-      header?: {
+      header: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
         'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
       };
       path: {
         id: string;
@@ -12705,7 +12707,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled` */
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency`, `stock.lot_recalled` */
       409: {
         headers: {
           [name: string]: unknown;
