@@ -10,5 +10,7 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
     exclude: ["e2e/**", "node_modules/**"],
     css: false,
+    // Fluxos longos de tela (digitação + espera de até 5 s do Testing Library, ver src/test/setup.ts).
+    testTimeout: 20_000,
   },
 });
