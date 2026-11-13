@@ -1,0 +1,199 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useFormContext, type FieldValues } from "react-hook-form";
+import { z } from "zod";
+import * as C from "@sl/contracts";
+import { useSession } from "@/lib/session/session-provider";
+import { createStockData } from "./data";
+import { createColdChainData } from "./cold-chain-data";
+import { SupplyPage, SupplyForm, dateTime } from "@/features/purchases/shared";
+export * from "@/features/purchases/shared";
+export { formatMoney, moneyInput, brazilianMoneySchema } from "@/features/purchases/money";
+export const temperatureLabel = (n: number) =>
+  new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+export const doseLabel = (n: number) => `${new Intl.NumberFormat("pt-BR").format(n)} doses`;
+export const stockLinks = [
+  ["", "Visão geral"],
+  ["/recebimentos", "Recebimentos"],
+  ["/aprovacoes", "Aprovações"],
+  ["/bloqueios", "Bloqueios"],
+  ["/recolhimentos", "Recolhimentos"],
+  ["/inventarios", "Inventários"],
+  ["/saldo-inicial", "Saldo inicial"],
+  ["/minimos", "Mínimos"],
+  ["/cadeia-de-frio", "Cadeia de frio"],
+] as const;
+export function StockPage({
+  title,
+  children,
+  permission = "stock.read",
+}: {
+  title: string;
+  children: ReactNode;
+  permission?: C.PermissionCode;
+}) {
+  const session = useSession();
+  const can = (code: C.PermissionCode) => session.permissions.includes(code);
+  return (
+    <SupplyPage title={title} permission={permission}>
+      <nav aria-label="Estoque" className="flex flex-wrap gap-2">
+        {stockLinks
+          .filter(([path]) => can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"))
+          .map(([path, label]) => (
+            <Link
+              className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+              key={path}
+              href={`/estoque${path}`}
+            >
+              {label}
+            </Link>
+          ))}
+      </nav>
+      {children}
+    </SupplyPage>
+  );
+}
+export function useStock() {
+  const session = useSession();
+  return useMemo(
+    () => ({
+      session,
+      stock: createStockData(session),
+      cold: createColdChainData(session),
+      unitId: session.activeUnitId!,
+      can: (permission: C.PermissionCode) => session.permissions.includes(permission),
+      timezone: session.units.find((u) => u.id === session.activeUnitId)?.timezone ?? "America/Maceio",
+    }),
+    [session],
+  );
+}
+export function Stamp({ value }: { value: C.PersonStamp }) {
+  const { timezone } = useStock();
+  return (
+    <span>
+      {value.name} · {dateTime(value.at, timezone)}
+    </span>
+  );
+}
+export function Check({ name, label }: { name: string; label: string }) {
+  const { register, getFieldState, formState } = useFormContext();
+  const error = getFieldState(name, formState).error;
+  return (
+    <div>
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="mt-1 size-4 accent-primary"
+          {...register(name)}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${name}-error` : undefined}
+        />
+        {label}
+      </label>
+      {error && (
+        <p id={`${name}-error`} role="alert" className="text-sm text-danger">
+          {error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+export function StockForm<S extends z.ZodType>({
+  schema,
+  defaults,
+  onSave,
+  children,
+  label = "Confirmar",
+  disabled,
+}: {
+  schema: S;
+  defaults: FieldValues;
+  onSave: (data: z.output<S>) => Promise<unknown>;
+  children: ReactNode;
+  label?: string;
+  disabled?: boolean;
+}) {
+  const confirmed = z.unknown().transform((value, ctx): z.output<S> => {
+    const confirmation = z
+      .object({ confirmation: z.literal(true, { error: "Confirme os dados antes de continuar" }) })
+      .safeParse(value);
+    const parsed = schema.safeParse(value);
+    for (const result of [confirmation, parsed])
+      if (!result.success)
+        for (const issue of result.error.issues)
+          ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+    return parsed.success && confirmation.success ? parsed.data : z.NEVER;
+  });
+  return (
+    <SupplyForm
+      schema={confirmed}
+      defaults={{ ...defaults, confirmation: false }}
+      onSave={(value) => onSave(value)}
+      label={label}
+      disabled={disabled}
+    >
+      <fieldset disabled={disabled} className="min-w-0 space-y-5">
+        {children}
+        <Check name="confirmation" label="Conferi os dados e confirmo esta operação" />
+      </fieldset>
+    </SupplyForm>
+  );
+}
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="surface min-w-0 space-y-4 p-4 sm:p-6">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+export function Result({ children, focusKey }: { children?: ReactNode; focusKey?: unknown }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusKey) return;
+    // O diálogo restaura o foco ao desmontar; anuncie o resultado depois dessa restauração.
+    const timer = setTimeout(() => ref.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [focusKey]);
+  return (
+    <div ref={ref} data-supply-result role="status" tabIndex={-1} className="text-sm text-success">
+      {children}
+    </div>
+  );
+}
+export function LoadState({ state }: { state: { loading: boolean; error?: unknown; reload: () => void } }) {
+  return (
+    <>
+      <LoadError error={state.error} reload={state.reload} />
+      <p role="status">{state.loading ? "Carregando dados…" : ""}</p>
+    </>
+  );
+}
+import { SupplyError as LoadError } from "@/features/purchases/shared";
+export function Table({ caption, labels, children }: { caption: string; labels: string[]; children: ReactNode }) {
+  return (
+    <div
+      role="region"
+      aria-label={caption}
+      tabIndex={0}
+      className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <table className="w-full text-left text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            {labels.map((l) => (
+              <th scope="col" key={l} className="border-b p-3 font-medium text-muted-foreground">
+                {l}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="[&_td]:border-b [&_td]:p-3 [&_td]:align-top">{children}</tbody>
+      </table>
+    </div>
+  );
+}
+export const optionsFor = (rows: { id: string; tradeName?: string; name?: string }[]) =>
+  Object.fromEntries(rows.map((r) => [r.id, r.tradeName ?? r.name ?? r.id]));

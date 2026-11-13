@@ -1,0 +1,183 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page, type Locator } from "@playwright/test";
+import { nfeAccessKeyCheckDigit } from "@sl/contracts";
+import { useProfile } from "./support/env";
+test.use({ reducedMotion: "reduce" });
+async function axe(page: Page) {
+  await page.mouse.move(0, 0);
+  await expect(async () => {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" && !a.pending));
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
+  }).toPass({ intervals: [250, 500, 1000], timeout: 8000 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+async function settled(page: Page) {
+  await expect(page.getByText(/Carregando (dados|registros)…/)).toHaveCount(0);
+}
+async function confirm(page: Page, label = "Confirmar", scope: Page | Locator = page.getByRole("dialog")) {
+  await scope.getByLabel("Conferi os dados e confirmo esta operação", { exact: true }).check();
+  await axe(page);
+  await scope.getByRole("button", { name: label, exact: true }).click();
+}
+async function nav(page: Page, name: string) {
+  await page.getByRole("navigation", { name: "Estoque", exact: true }).getByRole("link", { name, exact: true }).click();
+  await settled(page);
+}
+function xml() {
+  const prefix = "2726111122233300018155001000001234100001234",
+    accessKey = prefix + nfeAccessKeyCheckDigit(prefix);
+  return `<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${accessKey}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>1234</nNF><dhEmi>2026-11-13T09:00:00-03:00</dhEmi></ide><emit><CNPJ>11222333000181</CNPJ></emit><dest><CNPJ>11222333000181</CNPJ></dest><det nItem="1"><prod><cEAN>7891234567895</cEAN><xProd>Vacina sintética</xProd><uCom>CX</uCom><qCom>2.0000</qCom><vProd>300.00</vProd><rastro><nLote>E2E-A</nLote><qLote>1.000</qLote><dVal>2099-06-30</dVal></rastro><rastro><nLote>E2E-B</nLote><qLote>1.000</qLote><dVal>2099-08-31</dVal></rastro></prod></det><total><ICMSTot><vNF>300.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`;
+}
+for (const theme of ["light", "dark"])
+  for (const width of [375, 768, 1440]) {
+    test.describe(`estoque ${theme} ${width}px`, () => {
+      test.beforeEach(async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.setViewportSize({ width, height: 1000 });
+        await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+      });
+      test("recebe XML com dois lotes como Aplicador", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/recebimentos/novo");
+        await page
+          .getByLabel("Importar XML da NF-e (opcional)", { exact: true })
+          .setInputFiles({ name: "sintetica.xml", mimeType: "text/xml", buffer: Buffer.from(xml()) });
+        await expect(page.getByText(/Dados importados/)).toBeVisible();
+        await expect(page.getByLabel("Fornecedor identificado pelo CNPJ", { exact: true })).toHaveValue(/.+/);
+        const order = page.getByLabel("Item do pedido (opcional)", { exact: true });
+        await expect(order.locator("option").filter({ hasText: /Pedido 3/ })).toHaveCount(1);
+        const value = await order
+          .locator("option")
+          .filter({ hasText: /Pedido 3/ })
+          .getAttribute("value");
+        await order.selectOption(value!);
+        await page.getByLabel("Temperatura de chegada (°C)", { exact: true }).fill("5");
+        await expect(page.getByLabel("Doses do lote 1", { exact: true })).toHaveValue("10");
+        await expect(page.getByLabel("Doses do lote 2", { exact: true })).toHaveValue("10");
+        await confirm(page, "Confirmar recebimento", page);
+        await expect(page.getByRole("heading", { name: "Detalhes do recebimento", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "E2E-A", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: "E2E-B", exact: true })).toBeVisible();
+        await axe(page);
+        expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(
+          "nfeProc",
+        );
+      });
+      test("perda acima do limite e aprovação por outra pessoa", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque");
+        await settled(page);
+        const lot = page.locator("article").filter({ has: page.getByRole("heading", { name: /· DEMO-1$/ }) });
+        await lot.getByRole("button", { name: "Registrar perda — lote DEMO-1", exact: true }).click();
+        await page.getByLabel("Quantidade de doses", { exact: true }).fill("11");
+        await confirm(page);
+        await expect(page.getByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
+        await axe(page);
+        await useProfile(context, "gerente");
+        await nav(page, "Aprovações");
+        const request = page.locator("article").filter({ hasText: "11 doses" });
+        await request.getByRole("button", { name: /^Aprovar pedido / }).click();
+        await confirm(page);
+        await expect(page.getByText("Pedido aprovado e estoque atualizado", { exact: true })).toBeVisible();
+        await axe(page);
+      });
+      test("bloqueia e libera doses manualmente", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque");
+        await settled(page);
+        const lot = page.locator("article").filter({ has: page.getByRole("heading", { name: /· DEMO-1$/ }) });
+        await lot.getByRole("button", { name: "Bloquear", exact: true }).click();
+        await page.getByLabel("Quantidade de doses", { exact: true }).fill("5");
+        await page.getByLabel("Motivo", { exact: true }).fill("Conferência E2E");
+        await confirm(page);
+        await expect(page.getByText("Doses bloqueadas", { exact: true })).toBeVisible();
+        await nav(page, "Bloqueios");
+        await page
+          .locator("article")
+          .filter({ hasText: "Conferência E2E" })
+          .getByRole("button", { name: "Liberar", exact: true })
+          .click();
+        await page.getByLabel("Motivo da liberação", { exact: true }).fill("Conferência concluída");
+        await confirm(page);
+        await expect(page.locator("article").filter({ hasText: "Conferência E2E" })).toHaveCount(0);
+        await expect(page.getByRole("status").filter({ hasText: "Doses liberadas" })).toBeFocused();
+        await axe(page);
+      });
+      test("inventário cego até aprovação", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/inventarios");
+        await page.getByRole("button", { name: "Abrir inventário", exact: true }).click();
+        await confirm(page);
+        await expect(page.getByText(/Contagem cega:/)).toBeVisible();
+        await settled(page);
+        const counts = page.getByRole("spinbutton", { name: /doses contadas/ });
+        expect(await counts.count()).toBeGreaterThan(0);
+        for (let i = 0; i < (await counts.count()); i++) {
+          const name = await counts.nth(i).getAttribute("id");
+          expect(name).toBeTruthy();
+          // Sementes: lotes DEMO têm 100 doses; recebimentos NF-DEMO têm 10.
+          const label = await page.locator(`label[for="${name}"]`).textContent();
+          await counts.nth(i).fill(label?.includes("NF-DEMO") ? "10" : "100");
+        }
+        await expect(page.getByRole("columnheader", { name: /Esperado|Diferença/ })).toHaveCount(0);
+        await confirm(page, "Salvar contagem parcial", page);
+        await expect(page.getByText("Contagem parcial salva", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Submeter contagem", exact: true }).click();
+        await confirm(page);
+        await expect(page.getByText("Inventário submetido para aprovação", { exact: true })).toBeVisible();
+        await expect(page.getByRole("columnheader", { name: "Esperado", exact: true })).toHaveCount(0);
+        await axe(page);
+        await useProfile(context, "gerente");
+        await nav(page, "Inventários");
+        await page.getByRole("link", { name: /^Inventário .* — / }).click();
+        await expect(page.getByRole("columnheader", { name: "Esperado", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Aprovar inventário", exact: true }).click();
+        await confirm(page);
+        await expect(page.getByText("Inventário aprovado e ajustes registrados", { exact: true })).toBeVisible();
+        await axe(page);
+      });
+      test("leitura fora da faixa e bloqueio por excursão", async ({ page, context }) => {
+        await useProfile(context, "gerente");
+        await page.goto("/estoque/cadeia-de-frio");
+        await page.getByRole("link", { name: "Câmara sintética 2", exact: true }).click();
+        await page.getByRole("button", { name: "Registrar leitura", exact: true }).click();
+        await page.getByLabel("Temperatura atual (°C)", { exact: true }).fill("9");
+        await page.getByLabel("Temperatura mínima (°C)", { exact: true }).fill("3");
+        await page.getByLabel("Temperatura máxima (°C)", { exact: true }).fill("10");
+        await confirm(page);
+        await expect(page.getByText("Leitura registrada fora da faixa", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Bloquear lotes da unidade por excursão", exact: true }).click();
+        await page
+          .getByRole("dialog")
+          .getByLabel(/^DEMO-1 ·/)
+          .check();
+        await confirm(page);
+        await expect(page.getByText("1 lotes bloqueados por excursão", { exact: true })).toBeVisible();
+        await nav(page, "Bloqueios");
+        await expect(page.locator("article").filter({ hasText: "DEMO-1" })).toContainText("Excursão de temperatura");
+        await axe(page);
+      });
+      test("subnavegação, estados e formulários", async ({ page, context }) => {
+        await useProfile(context, "admin");
+        await page.goto("/estoque");
+        await settled(page);
+        await axe(page);
+        for (const label of [
+          "Recebimentos",
+          "Aprovações",
+          "Bloqueios",
+          "Recolhimentos",
+          "Inventários",
+          "Saldo inicial",
+          "Mínimos",
+          "Cadeia de frio",
+        ]) {
+          await nav(page, label);
+          await axe(page);
+        }
+        await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+      });
+    });
+  }
