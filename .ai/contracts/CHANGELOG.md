@@ -3,7 +3,7 @@
 ## 0.4.0 — 2026-11-12 (M03/M04, C-08)
 
 ### Acrescentado
-- **Permissões (14 códigos):**
+- **Permissões (13 códigos; o catálogo vai de 20 para 33):**
   - **estoque:**
     - `stock.receive`, `stock.loss`, `stock.block`, `stock.count`, `stock.settings.manage`, `stock.temperature.record`;
     - sensíveis: `stock.quality.release` e `stock.adjust`;

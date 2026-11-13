@@ -2,6 +2,11 @@
 
 > **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 12/11/2026**, com as 15 decisões da seção 5 exatamente como recomendadas. Execução a partir da C-08 (seção 6).
 >
+> **C-08 concluída em 12/11/2026** (ADR-0010 aceito). Ajustes de implementação em relação a esta proposta, registrados no ADR:
+> - os pedidos com controle duplo ficam numa tabela só, `stock_requests` com `kind` (estorno, devolução, perda acima do limite, saldo inicial, correção de validade), no lugar de `stock_loss_requests` e `stock_returns`;
+> - as FKs para tenants, unidades e usuários ficam só na migração;
+> - as recusas do banco levam o código estável no começo da mensagem.
+>
 > Autor: Claude · 12/11/2026 · início autorizado pelo proprietário em 12/11/2026, logo após a homologação do M02.
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados (R1–R22) foram incorporados:
