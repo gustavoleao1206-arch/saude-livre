@@ -6,10 +6,12 @@ branch: feature/codex-T-0009-estoque
 worktree: ../saude-livre-worktrees/codex-T-0009
 base: develop
 prompt: .ai/prompts/codex/T-0009-estoque.md
-contrato: "@sl/contracts 0.4.2 (stock.ts, nfe.ts, money.ts, catalog.ts, suppliers.ts, purchases.ts)"
+contrato: "@sl/contracts 0.4.3 (stock.ts, nfe.ts, money.ts, catalog.ts, suppliers.ts, purchases.ts)"
 escopo: .ai/scope/T-0009.json
 depende_de: [T-0008]
 criada_em: 2026-11-13
+concluida_em: 2026-11-13
+revisao: .ai/reports/T-0009-review.md
 ---
 
 # T-0009 — Estoque, recebimento e cadeia de frio
