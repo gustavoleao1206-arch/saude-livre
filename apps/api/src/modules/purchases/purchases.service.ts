@@ -346,12 +346,15 @@ export class PurchasesService {
           break;
         }
         case 'reject':
-          // Volta a rascunho; quem submeteu passa para a lista de autores (continua sem aprovar).
+          // Volta a rascunho; quem submeteu passa para a lista de autores (continua sem aprovar). O criador
+          // nunca entra na lista (ele já é autor pelo `created_by`).
           Object.assign(data, {
             lastRejectedAt: now,
             lastRejectedBy: me,
             lastRejectReason: input.reason,
-            ...(current.submittedBy && !current.editorIds.includes(current.submittedBy)
+            ...(current.submittedBy &&
+            current.submittedBy !== current.createdBy &&
+            !current.editorIds.includes(current.submittedBy)
               ? { editorIds: { push: current.submittedBy } }
               : {}),
           });

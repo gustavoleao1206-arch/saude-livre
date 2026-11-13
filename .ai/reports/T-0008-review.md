@@ -42,3 +42,18 @@ Achados incorporados à rodada 2, com as decisões do Claude:
 ## Fica com o Claude na integração (fora do escopo do Codex)
 - `src/lib/security/session-gate.ts`: rotas `catalogo`, `compras` e `fornecedores`.
 - `e2e/support/fake-api.ts`: perfil `financeiro`.
+
+# Rodada 2
+
+**Parecer: quase aprovada; rodada 3 curta (`.ai/prompts/codex/T-0008-r3.md`).**
+
+- Escopo ✅ (30 arquivos); lint, tipos e prettier ✅.
+- Vitest: 803 passaram; a única falha é a do `session-gate.test.ts`, que fica com o Claude.
+- E2E (Claude, fora do sandbox): ✅ **147 passaram**, inclusive o axe das oito telas nos temas claro e escuro, em 375, 768 e 1440 px.
+- Revisão independente: 15 dos 16 itens resolvidos; 3.3 (foco) parcial. Regressões MÉDIA:
+  - o total do pedido acima de 12 dígitos derruba o formulário;
+  - depois de um erro, a lista mostra dados de outra consulta.
+- **Decisões do Claude:**
+  - selo da licença pela lista filtrada por CNPJ (sem buscar o contato);
+  - a busca do mock segue a da API (`ilike`, com acento), salvo o nome da vacina.
+- **API corrigida pelo Claude** (`c416893`): na rejeição, o criador não entra na lista de autores.

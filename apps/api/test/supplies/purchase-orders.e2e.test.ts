@@ -308,7 +308,25 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
           .body,
       );
       expect(order).toMatchObject({ status: 'draft', lastRejection: { reason: 'Preço acima do combinado' } });
-      expect(order.editorIds).toContain(net.reception.id);
+      // A recepcionista criou E submeteu: ela já é autora pelo criador, e a lista não a repete.
+      expect(order.editorIds).toEqual([]);
+      // Pedido criado por um e submetido por outro: a rejeição põe quem submeteu entre os autores.
+      const other = await orderByReception(3, false);
+      await inTenant(owner, net.tenantId, (tx) =>
+        tx.purchaseOrder.update({
+          where: { id: other },
+          data: {
+            status: 'submitted',
+            submittedAt: new Date(),
+            submittedBy: net.manager.id,
+            version: { increment: 1 },
+          },
+        }),
+      );
+      const rejected = PurchaseOrderSchema.parse(
+        (await admin.post(`/purchase-orders/${other}/reject`, { version: 2, reason: 'Conferir o preço' })).body,
+      );
+      expect(rejected.editorIds).toEqual([net.manager.id]);
 
       const second = await orderByReception();
       order = PurchaseOrderSchema.parse((await admin.post(`/purchase-orders/${second}/approve`, { version: 2 })).body);
