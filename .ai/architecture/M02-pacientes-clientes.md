@@ -4,7 +4,7 @@
 > - **CPF obrigatório para todos**, inclusive menores (decisão 4). O menor sem o número em mãos só é cadastrado marcando "ainda sem CPF", e o cadastro fica com pendência.
 > - **As unidades são dos mesmos donos, mas com CNPJs diferentes** (decisão 9). Cada CNPJ é controlador, e o cadastro único é uso compartilhado entre controladores do mesmo grupo (2.5).
 >
-> Execução: C-05, C-06, T-0005, T-0006, C-07, a revisão independente final (S1–S10, F1–F15) e a T-0007 concluídas em 12/11/2026; falta a homologação pelo proprietário (seção 6).
+> **Homologado pelo proprietário em 12/11/2026.** Execução: C-05, C-06, T-0005, T-0006, C-07, a revisão independente final (S1–S10, F1–F15) e a T-0007, todas em 12/11/2026 (seção 6).
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados foram incorporados:
 > - máscara do CPF reduzida, porque junto com a busca revelava o número;
@@ -528,7 +528,7 @@ Sem dependência nova: cifragem, subchaves e índice cego usam `node:crypto`; `p
 | T-0006 ✅ 12/11/2026 | Codex | Consentimentos no cadastro (quadro por finalidade e canal, registro, histórico) e Configurações (termos, limites de uso, MFA para todos) | T-0005 |
 | C-07 ✅ 12/11/2026 | Claude | Fachada `features/patients/data.ts` e integração com a API real. E2E de ponta a ponta: cadastro de criança com a mãe, CPF repetido, provável duplicidade, consentimento pelo responsável e revogação parcial, edição simultânea, limite de busca, busca sem dado na URL. Atualização do roteiro de teste do README | C-06, T-0005, T-0006 |
 | Revisão ✅ 12/11/2026 | Claude + revisão independente | Segurança/LGPD e funcional, como no M01 | C-07 |
-| J | Proprietário | Homologação do M02 | Revisão |
+| J ✅ 12/11/2026 | Proprietário | Homologação do M02 | Revisão |
 
 T-0005 corre em paralelo com C-05 e C-06 (o Codex trabalha sobre os contratos e mocks, o Claude sobre a API), sem conflito de arquivos.
 
