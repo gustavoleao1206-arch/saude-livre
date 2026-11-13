@@ -100,12 +100,20 @@ export const navigation: NavigationGroup[] = [
     label: "Suprimentos",
     items: [
       {
+        id: "catalog",
+        label: "Catálogo de vacinas",
+        href: "/catalogo",
+        icon: Syringe,
+        permission: "stock.read",
+        status: "available",
+      },
+      {
         id: "stock",
         label: "Estoque de vacinas",
         href: "/estoque",
         icon: Boxes,
         permission: "stock.read",
-        status: "available",
+        status: "soon",
       },
       {
         id: "purchases",
@@ -113,7 +121,7 @@ export const navigation: NavigationGroup[] = [
         href: "/compras",
         icon: ShoppingCart,
         permission: "purchases.read",
-        status: "soon",
+        status: "available",
       },
       {
         id: "suppliers",
@@ -121,7 +129,7 @@ export const navigation: NavigationGroup[] = [
         href: "/fornecedores",
         icon: Truck,
         permission: "suppliers.read",
-        status: "soon",
+        status: "available",
       },
     ],
   },
