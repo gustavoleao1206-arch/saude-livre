@@ -3,6 +3,7 @@ import {
   StockBalancePageSchema,
   StockBlockPageSchema,
   StockLossResultSchema,
+  StockReceiptOptionsSchema,
   StockReceiptSchema,
   StockRecallSchema,
   StockRequestSchema,
@@ -10,7 +11,7 @@ import {
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { expectNoInternalFields, signInAdmin } from '../support/admin.js';
+import { createUser, expectNoInternalFields, signInAdmin, systemRoleIds } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
@@ -244,6 +245,44 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         tx.purchaseOrder.findFirstOrThrow({ where: { number: 1 }, select: { status: true } }),
       );
       expect(status.status).toBe('partially_received');
+
+      // Opções do recebimento (0.4.3): o Aplicador recebe sem ler fornecedores nem compras.
+      const { browser } = await createUser(
+        t,
+        admin,
+        { memberships: [{ roleId: (await systemRoleIds(owner, net.tenantId)).vaccinator, unitId }] },
+        { login: true },
+      );
+      const vaccinator = browser!;
+      expectProblem(await vaccinator.get(`/suppliers?q=${SUPPLIER_CNPJ}`), 403, 'access.forbidden');
+      const optionsRes = await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=${SUPPLIER_CNPJ}`);
+      expectStatus(optionsRes, 200);
+      const options = StockReceiptOptionsSchema.parse(optionsRes.body);
+      expect(options.supplier).toMatchObject({ id: supplierId, status: 'active', licenseStatus: 'valid' });
+      expect(options.supplier).not.toHaveProperty('contactName');
+      expect(options.orderItems).toEqual([
+        expect.objectContaining({
+          orderNumber: 1,
+          orderStatus: 'partially_received',
+          itemId: orderItemId,
+          packPrice: '100.0000',
+          doses: 30,
+          receivedDoses: 20,
+          pendingDoses: 10,
+        }),
+      ]);
+      const unknown = StockReceiptOptionsSchema.parse(
+        (await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=11222333000181`)).body,
+      );
+      expect(unknown).toEqual({ supplier: null, orderItems: [] });
+      // Sem `stock.receive` na unidade (o Aplicador só está em uma), a unidade é recusada.
+      const other = net.manager.unitIds[1]!;
+      expectProblem(
+        await vaccinator.get(`/stock/receipts/options?unitId=${other}&issuerCnpj=${SUPPLIER_CNPJ}`),
+        400,
+        'validation_failed',
+      );
+      vaccinator.responses.forEach((r) => admin.responses.push(r));
     });
 
     it('chegada fora da faixa entra bloqueada; a qualidade libera parte', async () => {

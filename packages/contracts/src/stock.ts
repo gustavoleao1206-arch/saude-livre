@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CnpjSchema, CnpjValueSchema } from './br.js';
 import { TemperatureSchema } from './catalog.js';
 import {
+  ActiveStatusSchema,
   booleanQuery,
   cleanMultilineText,
   cleanText,
@@ -25,6 +26,8 @@ import {
   nfeKeyMismatch,
 } from './nfe.js';
 import { IsoDateSchema } from './patients.js';
+import { PurchaseOrderStatusSchema } from './purchases.js';
+import { SupplierLicenseStatusSchema } from './suppliers.js';
 
 /*
  * Estoque de vacinas (M04, 0.4.0). Saldo SEMPRE em doses, por unidade × lote, igual à soma do
@@ -401,6 +404,63 @@ export const StockReceiptCreateRequestSchema = z
   .meta({ id: 'StockReceiptCreateRequest' });
 export type StockReceiptCreateRequest = z.input<typeof StockReceiptCreateRequestSchema>;
 export type StockReceiptCreateRequestParsed = z.output<typeof StockReceiptCreateRequestSchema>;
+
+/**
+ * `GET /stock/receipts/options?unitId=&issuerCnpj=` (`stock.receive` na unidade, 0.4.3). O que o
+ * formulário de recebimento precisa sem `suppliers.read` nem `purchases.read` (o Aplicador recebe,
+ * mas não lê fornecedores nem compras, 2.3): o fornecedor cujo CNPJ é o do emitente da NF-e e os
+ * itens com saldo a receber dos pedidos desse fornecedor na unidade (situações que recebem). Sem o
+ * contato do fornecedor (LGPD, minimização).
+ */
+export const StockReceiptOptionsQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  issuerCnpj: CnpjSchema,
+});
+export type StockReceiptOptionsQuery = z.input<typeof StockReceiptOptionsQuerySchema>;
+export type StockReceiptOptionsQueryParsed = z.output<typeof StockReceiptOptionsQuerySchema>;
+
+export const StockReceiptOrderItemOptionSchema = z.object({
+  orderId: UuidSchema,
+  orderNumber: z.number().int().min(1),
+  orderStatus: PurchaseOrderStatusSchema,
+  expectedOn: IsoDateSchema.nullable(),
+  /** `orderItemId` do item do recebimento. */
+  itemId: UuidSchema,
+  productId: UuidSchema,
+  vaccineName: z.string(),
+  productName: z.string(),
+  manufacturer: z.string(),
+  /** Preço da embalagem no pedido e doses por embalagem (para o destaque de preço acima do pedido). */
+  packPrice: UnitPriceValueSchema,
+  dosesPerPack: z.number().int().min(1),
+  doses: z.number().int().min(1),
+  /** Doses já recebidas (recebimentos não estornados). */
+  receivedDoses: z.number().int().min(0),
+  /** `doses − receivedDoses`, sempre maior que zero (itens já completos não aparecem). */
+  pendingDoses: z.number().int().min(1),
+});
+export type StockReceiptOrderItemOption = z.infer<typeof StockReceiptOrderItemOptionSchema>;
+
+export const StockReceiptOptionsSchema = z
+  .object({
+    /** Fornecedor com o CNPJ do emitente; nulo = não cadastrado (cadastre antes de receber). */
+    supplier: z
+      .object({
+        id: UuidSchema,
+        name: z.string(),
+        cnpj: CnpjValueSchema,
+        /** Inativo recusa o recebimento (`supplier.inactive`). */
+        status: ActiveStatusSchema,
+        /** Vencida ou sem validade = a entrada vai para a quarentena (decisão 5). */
+        licenseStatus: SupplierLicenseStatusSchema,
+        licenseValidUntil: IsoDateSchema.nullable(),
+      })
+      .nullable(),
+    /** Vazio quando o fornecedor não existe, está inativo ou não tem pedido a receber na unidade. */
+    orderItems: z.array(StockReceiptOrderItemOptionSchema),
+  })
+  .meta({ id: 'StockReceiptOptions' });
+export type StockReceiptOptions = z.infer<typeof StockReceiptOptionsSchema>;
 
 export const StockReceiptSchema = z
   .object({

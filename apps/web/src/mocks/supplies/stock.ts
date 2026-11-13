@@ -17,6 +17,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     alerts: notImplemented,
     receipts: notImplemented,
     receipt: notImplemented,
+    receiptOptions: notImplemented,
     createReceipt: notImplemented,
     requestReversal: notImplemented,
     requestReturn: notImplemented,

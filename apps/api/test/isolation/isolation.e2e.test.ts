@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   CSRF_HEADER,
   CSRF_HEADER_VALUE,
@@ -11,7 +11,7 @@ import { buildOpenApiDocument } from '../../src/bootstrap.js';
 import { authCookieNames } from '../../src/core/auth/cookies.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { systemRoleIds, unitId } from '../support/admin.js';
-import { createTestApp, expectStatus, type TestApp } from '../support/auth-app.js';
+import { createTestApp, expectStatus, type SendOptions, type TestApp } from '../support/auth-app.js';
 import { inTenant, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import {
@@ -23,6 +23,7 @@ import {
   PASSOS,
   type PassoPendente,
   type Persona,
+  type Inocua,
   type PersonaChave,
   ROTAS,
 } from './routes.js';
@@ -79,6 +80,11 @@ import { semearSuprimentos } from '../support/supplies.js';
 const OPERACOES = operacoesDoDocumento(lerOpenApi());
 
 /** Fim de uma varredura: conferiu alguma coisa (no mínimo uma por operação) e nada falhou. */
+/** Rotas com `Idempotency-Key` obrigatório (`Inocua.idempotente`): uma chave nova a cada chamada. */
+function comChave(c: Inocua, opcoes: SendOptions = {}): SendOptions {
+  if (!c.idempotente) return opcoes;
+  return { ...opcoes, headers: { 'Idempotency-Key': randomUUID(), ...opcoes.headers } };
+}
 function concluir(v: Verificador): void {
   expect(v.verificacoes, 'a varredura não conferiu nada').toBeGreaterThan(OPERACOES.length);
   expect(v.falhas).toEqual([]);
@@ -247,7 +253,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       for (const variante of variantes) {
         const nav = new Navegador(t);
         for (const [nome, valor] of Object.entries(variante.cookies)) nav.cookies.set(nome, valor);
-        const res = await nav.send(metodoDe(op), c.caminho, c.corpo);
+        const res = await nav.send(metodoDe(op), c.caminho, c.corpo, comChave(c));
         // Rota pública: a ausência de sessão não a bloqueia (é a justificativa do "não se aplica").
         if (rota.acesso.tipo === 'publica') v.status(`pública, ${variante.nome}`, res, c.status);
         else v.problema(variante.nome, res, variante.code);
@@ -303,7 +309,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
         continue;
       }
       for (const variante of variantes) {
-        const res = await nav.send(metodo, c.caminho, c.corpo, { csrf: false, headers: variante.headers });
+        const res = await nav.send(metodo, c.caminho, c.corpo, comChave(c, { csrf: false, headers: variante.headers }));
         v.problema(variante.nome, res, 'auth.csrf_failed');
       }
     }
@@ -337,12 +343,16 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       const permitidos: readonly string[] = rota.acesso.tipo === 'passos' ? rota.acesso.passos : ['authenticated'];
       for (const { passo, code } of PASSOS) {
         if (permitidos.includes(passo)) continue;
-        v.problema(`sessão pré-auth no passo ${passo}`, await pre[passo].send(metodoDe(op), c.caminho, c.corpo), code);
+        v.problema(
+          `sessão pré-auth no passo ${passo}`,
+          await pre[passo].send(metodoDe(op), c.caminho, c.corpo, comChave(c)),
+          code,
+        );
       }
       if (!permitidos.includes('authenticated')) {
         v.problema(
           'sessão completa numa rota de passo do login',
-          await m.nav.recepcao.send(metodoDe(op), c.caminho, c.corpo),
+          await m.nav.recepcao.send(metodoDe(op), c.caminho, c.corpo, comChave(c)),
           'access.forbidden',
         );
       }
@@ -358,7 +368,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
         if (passo === 'authenticated') continue;
         v.status(
           `${op} — controle: sessão no passo ${passo}`,
-          await pre[passo].send(metodoDe(op), c.caminho, c.corpo),
+          await pre[passo].send(metodoDe(op), c.caminho, c.corpo, comChave(c)),
           c.status,
         );
       }
@@ -397,7 +407,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       const c = rota.inocua(m);
       for (const p of personas) {
         const headers = p.unidade ? { [UNIT_HEADER]: p.unidade } : undefined;
-        const res = await m.nav[p.chave].send(metodoDe(op), c.caminho, c.corpo, { headers });
+        const res = await m.nav[p.chave].send(metodoDe(op), c.caminho, c.corpo, comChave(c, { headers }));
         if (concedePelaRegra(vinculos.get(p.chave)!, p.unidade, rota.acesso)) {
           v.status(`${p.nome} (tem a permissão)`, res, c.status);
         } else {
@@ -427,7 +437,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       const c = rota.inocua(m);
       v.status(
         `${op} — recepção (rota sem permissão do catálogo)`,
-        await m.nav.recepcao.send(metodoDe(op), c.caminho, c.corpo),
+        await m.nav.recepcao.send(metodoDe(op), c.caminho, c.corpo, comChave(c)),
         c.status,
       );
     }
@@ -495,7 +505,12 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
         // Sem sessão não há unidade: o cabeçalho é ignorado.
         v.status(
           'pública: X-Unit-Id ignorado',
-          await new Navegador(t).send(metodo, c.caminho, c.corpo, { headers: { [UNIT_HEADER]: m.un.SSA } }),
+          await new Navegador(t).send(
+            metodo,
+            c.caminho,
+            c.corpo,
+            comChave(c, { headers: { [UNIT_HEADER]: m.un.SSA } }),
+          ),
           c.status,
         );
         continue;
@@ -503,20 +518,35 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       if (acesso.tipo === 'passos') {
         for (const passo of acesso.passos) {
           if (passo === 'authenticated') continue;
-          const res = await pre[passo].send(metodo, c.caminho, c.corpo, { headers: { [UNIT_HEADER]: m.un.SSA } });
+          const res = await pre[passo].send(
+            metodo,
+            c.caminho,
+            c.corpo,
+            comChave(c, { headers: { [UNIT_HEADER]: m.un.SSA } }),
+          );
           v.status(`sessão pré-auth (${passo}) não tem unidade: X-Unit-Id ignorado`, res, c.status);
         }
         if (!acesso.passos.includes('authenticated')) continue;
       }
       for (const variante of variantes) {
         recusas += 1;
-        const res = await m.nav[variante.chave].send(metodo, c.caminho, c.corpo, {
-          headers: { [UNIT_HEADER]: variante.unidade },
-        });
+        const res = await m.nav[variante.chave].send(
+          metodo,
+          c.caminho,
+          c.corpo,
+          comChave(c, {
+            headers: { [UNIT_HEADER]: variante.unidade },
+          }),
+        );
         v.problema(variante.nome, res, 'access.unit_not_allowed');
       }
       // Controles positivos: unidade com vínculo (gerente → REC) e vínculo de rede (administrador → FOR).
-      const rec = await m.nav.gerente.send(metodo, c.caminho, c.corpo, { headers: { [UNIT_HEADER]: m.un.REC } });
+      const rec = await m.nav.gerente.send(
+        metodo,
+        c.caminho,
+        c.corpo,
+        comChave(c, { headers: { [UNIT_HEADER]: m.un.REC } }),
+      );
       if (acesso.tipo === 'permissao' && !concedePelaRegra(vinculosGerente, m.un.REC, acesso)) {
         recusas += 1;
         v.problema('controle: gerente → REC (com vínculo, sem a permissão)', rec, 'access.forbidden');
@@ -525,7 +555,7 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
       }
       v.status(
         'controle: administrador → FOR (vínculo de rede)',
-        await m.nav.admin.send(metodo, c.caminho, c.corpo, { headers: { [UNIT_HEADER]: m.un.FOR } }),
+        await m.nav.admin.send(metodo, c.caminho, c.corpo, comChave(c, { headers: { [UNIT_HEADER]: m.un.FOR } })),
         c.status,
       );
     }
@@ -721,8 +751,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const familiaA = await semearFamilia(admin, 'A', t.clock.now());
   const familiaB = await semearFamilia(adminB, 'B', t.clock.now());
   // (M03/M04) Vacina, apresentação e fornecedor em cada rede, pela API.
-  const suprimentosA = await semearSuprimentos(admin, 'A', un.MCZ);
-  const suprimentosB = await semearSuprimentos(adminB, 'B', redeB.unidades.BEL);
+  const suprimentosA = await semearSuprimentos(admin, 'A', un.MCZ, t.clock.now());
+  const suprimentosB = await semearSuprimentos(adminB, 'B', redeB.unidades.BEL, t.clock.now());
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;

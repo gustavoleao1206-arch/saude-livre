@@ -25,6 +25,9 @@ import {
   type StockReceiptCreateRequestParsed,
   type StockReceiptListQueryParsed,
   StockReceiptListQuerySchema,
+  type StockReceiptOptionsQueryParsed,
+  StockReceiptOptionsQuerySchema,
+  StockReceiptOptionsSchema,
   StockReceiptPageSchema,
   StockReceiptReversalRequestSchema,
   StockReceiptSchema,
@@ -99,6 +102,7 @@ export class StockController {
   }
 
   @Get('balances/network')
+  @RequirePermission('stock.read', { scope: 'network' })
   @ApiOperation({
     operationId: 'getStockNetworkSummary',
     summary: 'Consolidado da rede por vacina e unidade (só `stock.read` de rede)',
@@ -131,6 +135,21 @@ export class StockController {
     @Query({ schema: StockReceiptListQuerySchema }) query: StockReceiptListQueryParsed,
   ) {
     return this.receipts.list(auth, query);
+  }
+
+  @Get('receipts/options')
+  @RequirePermission('stock.receive')
+  @ApiOperation({
+    operationId: 'getStockReceiptOptions',
+    summary: 'Fornecedor do emitente e itens de pedido a receber, para o formulário de recebimento',
+  })
+  @ResponseSchema(StockReceiptOptionsSchema, { description: 'Opções do recebimento' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  receiptOptions(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: StockReceiptOptionsQuerySchema }) query: StockReceiptOptionsQueryParsed,
+  ) {
+    return this.receipts.options(auth, query);
   }
 
   @Get('receipts/:id')

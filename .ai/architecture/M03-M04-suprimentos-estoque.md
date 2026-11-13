@@ -404,6 +404,7 @@ Prefixo `/api/v1`, convenções do M01 e do M02:
 | `GET /stock/alerts` | `stock.read` | filtrados pela permissão |
 | `GET /stock/receipts` · `GET /:id` | `stock.read` | |
 | `POST /stock/receipts` | `stock.receive` | regras 2.4.5; recusas no mesmo corpo |
+| `GET /stock/receipts/options?unitId=&issuerCnpj=` | `stock.receive` | 0.4.3 (C-10): fornecedor do emitente e itens de pedido a receber, para o Aplicador, que não lê fornecedores nem compras (2.3); sem o contato do fornecedor |
 | `POST /stock/receipts/:id/reversal` | `stock.receive` (pedido) → `stock.adjust` (aprovação, outra pessoa) | 2.4.6 |
 | `POST /stock/returns` · `POST /:id/approve` | `stock.receive` / `stock.adjust` | devolução com a NF de devolução |
 | `POST /stock/losses` · `POST /stock/loss-requests/:id/approve|reject` | `stock.loss` / `stock.adjust` | limite acumulado |

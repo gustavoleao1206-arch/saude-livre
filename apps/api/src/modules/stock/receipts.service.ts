@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   acquisitionCostCents,
+  type ActiveStatus,
   centsToMoney,
   type CommercialUnit,
   costPerDoseTicks,
@@ -9,6 +10,7 @@ import {
   isSupplierLicenseBlocking,
   moneyToCents,
   priceVariancePercent,
+  type PurchaseOrderStatus,
   PRICE_VARIANCE_ALERT_PERCENT,
   RECEIVABLE_PURCHASE_ORDER_STATUSES,
   STOCK_SHORT_EXPIRY_DAYS,
@@ -16,6 +18,8 @@ import {
   type StockReceipt,
   type StockReceiptCreateRequestParsed,
   type StockReceiptListQueryParsed,
+  type StockReceiptOptions,
+  type StockReceiptOptionsQueryParsed,
   type StockReceiptPage,
   type StockRefusalReason,
   supplierLicenseStatus,
@@ -199,6 +203,82 @@ export class ReceiptsService {
         })),
         nextCursor: page.nextCursor,
       };
+    });
+  }
+
+  /**
+   * Opções do formulário (0.4.3): o fornecedor pelo CNPJ do emitente e os itens com saldo a receber
+   * dos pedidos dele na unidade. Só `stock.receive` na unidade: o Aplicador não lê fornecedores nem
+   * compras (2.3), então a resposta traz só o necessário para receber (sem o contato do fornecedor).
+   */
+  async options(auth: RequestAuth, query: StockReceiptOptionsQueryParsed): Promise<StockReceiptOptions> {
+    const unit = requireUnit(auth, query.unitId, 'stock.receive', 'receber vacinas');
+    const today = todayIn(unit.timezone, this.clock.now());
+    return this.db.run(async (tx) => {
+      const supplier = await tx.supplier.findFirst({
+        where: { cnpj: query.issuerCnpj },
+        select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true, licenseValidUntil: true },
+      });
+      if (!supplier) return { supplier: null, orderItems: [] };
+      const licenseValidUntil = dateOrNull(supplier.licenseValidUntil);
+      const view = {
+        id: supplier.id,
+        name: supplier.tradeName ?? supplier.corporateName,
+        cnpj: supplier.cnpj,
+        status: supplier.status as ActiveStatus,
+        licenseStatus: supplierLicenseStatus(licenseValidUntil, today),
+        licenseValidUntil,
+      };
+      if (supplier.status !== 'active') return { supplier: view, orderItems: [] };
+      const orders = await tx.purchaseOrder.findMany({
+        where: { unitId: unit.id, supplierId: supplier.id, status: { in: [...RECEIVABLE_PURCHASE_ORDER_STATUSES] } },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          expectedOn: true,
+          items: {
+            select: {
+              id: true,
+              productId: true,
+              packPrice: true,
+              dosesPerPack: true,
+              doses: true,
+              product: { select: { tradeName: true, manufacturer: true, vaccine: { select: { name: true } } } },
+            },
+            orderBy: { id: 'asc' },
+          },
+        },
+        orderBy: { number: 'asc' },
+      });
+      const received = await this.receivedByOrderItem(
+        tx,
+        orders.flatMap((o) => o.items.map((i) => i.id)),
+      );
+      const orderItems = orders.flatMap((o) =>
+        o.items
+          .map((i) => {
+            const receivedDoses = received.get(i.id) ?? 0;
+            return {
+              orderId: o.id,
+              orderNumber: o.number,
+              orderStatus: o.status as PurchaseOrderStatus,
+              expectedOn: dateOrNull(o.expectedOn),
+              itemId: i.id,
+              productId: i.productId,
+              vaccineName: i.product.vaccine.name,
+              productName: i.product.tradeName,
+              manufacturer: i.product.manufacturer,
+              packPrice: i.packPrice.toFixed(4),
+              dosesPerPack: i.dosesPerPack,
+              doses: i.doses,
+              receivedDoses,
+              pendingDoses: i.doses - receivedDoses,
+            };
+          })
+          .filter((i) => i.pendingDoses > 0),
+      );
+      return { supplier: view, orderItems };
     });
   }
 

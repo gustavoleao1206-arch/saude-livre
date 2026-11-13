@@ -1,5 +1,37 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.4.3 — 2026-11-13 (M04, C-10)
+
+### Acrescentado
+- **Rotas publicadas (C-10):**
+  - `/stock/*`:
+    - resumo, saldo FEFO, visão da rede e razão;
+    - recebimento pela NF-e;
+    - pedidos com controle duplo (estorno, devolução, saldo inicial, correção de validade);
+    - perdas, bloqueios e recolhimentos;
+    - alertas;
+    - inventário cego;
+    - mínimos;
+  - `/cold-equipments/*`: equipamentos, leituras e correção de leitura.
+- **`GET /stock/receipts/options?unitId=&issuerCnpj=`** (`stock.receive` na unidade; `StockReceiptOptions`):
+  - o Aplicador recebe, mas não tem `suppliers.read` nem `purchases.read` (2.3);
+  - a rota devolve só o que o formulário precisa:
+    - o fornecedor do CNPJ do emitente, com situação e licença e sem o contato;
+    - os itens com saldo a receber dos pedidos `approved`, `sent` e `partially_received` desse fornecedor na unidade, com o preço da embalagem para o destaque de preço acima do pedido;
+  - fornecedor não cadastrado: `supplier: null`; inativo: sem itens.
+
+### Regras da API (sem mudança de esquema)
+- **Estorno do recebimento:** o pedido volta para `partially_received`, `sent` ou `approved` (o gatilho `purchase_orders_guard` passa a aceitar essas voltas).
+- **Inventário:**
+  - o esperado é capturado na hora de cada contagem;
+  - enquanto a contagem está aberta, o esperado e a diferença vêm nulos;
+  - depois, só quem tem `stock.adjust` os vê.
+- **Leitura de temperatura:**
+  - só dentro de uma janela de 24 horas (`stock.reading_out_of_window`);
+  - a correção grava uma nova leitura (`correctsId`), sem apagar a errada;
+  - alerta de registro atrasado após 12 horas.
+- **Conferência do razão:** os alertas mostram na hora o `ledger_divergence` (`stock_ledger_divergences()`). A rotina diária de conferência fica para a implantação (C-11).
+
 ## 0.4.2 — 2026-11-13 (M03/M04, revisão independente da T-0008)
 
 ### Alterado

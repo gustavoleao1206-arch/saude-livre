@@ -1,6 +1,7 @@
 import {
   type AuthStatus,
   isNetworkOnlyPermission,
+  nfeAccessKeyCheckDigit,
   type MembershipInput,
   PERMISSION_CATALOG,
   type PermissionCode,
@@ -156,6 +157,8 @@ export interface Inocua {
   readonly caminho: string;
   readonly corpo?: object;
   readonly status: readonly number[];
+  /** A rota exige `Idempotency-Key`: a varredura manda uma chave nova a cada chamada. */
+  readonly idempotente?: true;
 }
 
 /** Dimensão que não se aplica à rota, com a justificativa (conferida no teste de cobertura). */
@@ -211,6 +214,18 @@ const COMPRAS_LER = permissao('purchases.read');
 const COMPRAS_ESCREVER = permissao('purchases.write');
 const COMPRAS_APROVAR = permissao('purchases.approve');
 const ALCADAS = permissao('admin.settings.manage', 'network');
+const EST_LER = permissao('stock.read');
+const EST_REDE = permissao('stock.read', 'network');
+const EST_RECEBER = permissao('stock.receive');
+const EST_AJUSTE = permissao('stock.adjust');
+const EST_PERDA = permissao('stock.loss');
+const EST_BLOQUEIO = permissao(['stock.block', 'stock.quality.release']);
+const EST_LIBERAR = permissao(['stock.block', 'stock.quality.release', 'stock.recall.manage']);
+const EST_RECOLHER = permissao('stock.recall.manage', 'network');
+const EST_CONTAR = permissao('stock.count');
+const EST_CANCELAR_INV = permissao(['stock.count', 'stock.adjust']);
+const EST_CONFIG = permissao('stock.settings.manage');
+const EST_TEMPERATURA = permissao('stock.temperature.record');
 
 // ------------------------------------------------------------------ apoio das provas
 
@@ -234,9 +249,11 @@ async function semRastro(
   caminho: (id: string) => string,
   idDaVitima: string,
   corpo?: object,
+  idempotente = false,
 ): Promise<void> {
-  const alvo = await nav.send(metodo, caminho(idDaVitima), corpo);
-  const inexistente = await nav.send(metodo, caminho(rnd()), corpo);
+  const opcoes = () => (idempotente ? chave() : {});
+  const alvo = await nav.send(metodo, caminho(idDaVitima), corpo, opcoes());
+  const inexistente = await nav.send(metodo, caminho(rnd()), corpo, opcoes());
   v.indistinguivel(contexto, alvo, inexistente);
 }
 
@@ -349,6 +366,71 @@ async function cursorAlheio(
     idDaVitima,
   );
   v.problema(contexto, alvo, 'validation_failed', 'cursor');
+}
+
+/** (C-10) Corpo de recebimento válido na rede do atacante (para variar só um campo). */
+const corpoRecebimento = (atk: Lado) => ({
+  unitId: atk.unitId,
+  supplierId: atk.suprimentos.fornecedorId,
+  invoice: {
+    accessKey: chaveDevolucao(atk),
+    number: 777,
+    series: 1,
+    issuedOn: '2026-11-01',
+    issuerCnpj: atk.suprimentos.fornecedorCnpj,
+    recipientCnpj: atk.cnpj,
+    total: '1.00',
+  },
+  arrivalTemperatureC: 5,
+  withoutOrderReason: 'Teste de isolamento',
+  items: [
+    {
+      productId: atk.suprimentos.apresentacaoId,
+      commercialUnit: 'dose',
+      quantity: 1,
+      costs: { product: '1.00' },
+      lots: [{ lotNumber: 'ISO1', expiresOn: '2099-01-31', doses: 1 }],
+    },
+  ],
+});
+/** (C-10) Chave de NF-e válida emitida pelo fornecedor do atacante. */
+function chaveDevolucao(atk: Lado): string {
+  const first43 = `272611${atk.suprimentos.fornecedorCnpj}55001${String(777).padStart(9, '0')}112345678`;
+  return first43 + String(nfeAccessKeyCheckDigit(first43));
+}
+
+/** (C-10) Resposta 200 sem nenhum id da outra rede no corpo. */
+function semIdsDe(v: Verificador, contexto: string, res: Resposta, vic: Lado): void {
+  if (!v.status(contexto, res, 200)) return;
+  const texto = JSON.stringify(res.body);
+  const s = vic.suprimentos;
+  for (const id of [
+    vic.unitId,
+    s.loteId,
+    s.recebimentoId,
+    s.pedidoEstoqueId,
+    s.bloqueioId,
+    s.recolhimentoId,
+    s.inventarioId,
+    s.equipamentoId,
+    s.leituraId,
+    s.vacinaId,
+    s.apresentacaoId,
+    s.fornecedorId,
+  ]) {
+    if (texto.includes(id)) v.falha(contexto, `a resposta traz o id ${id} do tenant ${vic.nome}`);
+  }
+}
+
+/** (C-10) Unidade da outra rede num parâmetro: recusada igual a uma unidade inexistente. */
+async function unidadeAlheia(
+  v: Verificador,
+  contexto: string,
+  enviar: (unitId: string) => Promise<Resposta>,
+  vic: Lado,
+): Promise<void> {
+  const alvo = await comoInexistente(v, contexto, enviar, vic.unitId);
+  v.problema(contexto, alvo, 'validation_failed', 'unitId');
 }
 
 /** Recusas sem efeito: fotografia do tenant (sem colunas voláteis e sem a auditoria) antes e depois. */
@@ -1319,6 +1401,720 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       );
       v.problema(contexto, alvo, 'validation_failed', 'limits.0.roleId');
     },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/summary': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/summary?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /stock/summary (própria unidade)',
+        await atk.admin.get(`/stock/summary?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/summary com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/summary?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/balances': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/balances?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /stock/balances (própria unidade)',
+        await atk.admin.get(`/stock/balances?unitId=${atk.unitId}&includeEmpty=true`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/balances com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/balances?unitId=${unitId}&includeEmpty=true`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/balances/network': {
+    acesso: EST_REDE,
+    inocua: () => ({ caminho: '/stock/balances/network', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /stock/balances/network', await atk.admin.get('/stock/balances/network'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/movements': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/movements', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/movements',
+        await atk.admin.get('/stock/movements?limit=100'),
+        atk,
+        vic,
+        'stock_movements',
+        { podeSerVazia: true },
+      );
+      vazia(
+        v,
+        'movimentos filtrados pelo lote de outro tenant',
+        await atk.admin.get(`/stock/movements?lotId=${vic.suprimentos.loteId}`),
+      );
+      vazia(
+        v,
+        'movimentos filtrados pela unidade de outro tenant',
+        await atk.admin.get(`/stock/movements?unitId=${vic.unitId}`),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/alerts': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/alerts', status: [200] }),
+    tenant: async (_m, v, atk, vic) => semIdsDe(v, 'GET /stock/alerts', await atk.admin.get('/stock/alerts'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/receipts': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/receipts', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/receipts',
+        await atk.admin.get('/stock/receipts?limit=100'),
+        atk,
+        vic,
+        'stock_receipts',
+        { podeSerVazia: true },
+      );
+      vazia(
+        v,
+        'recebimentos do fornecedor de outro tenant',
+        await atk.admin.get(`/stock/receipts?supplierId=${vic.suprimentos.fornecedorId}`),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/receipts/options': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: `/stock/receipts/options?unitId=${rnd()}&issuerCnpj=11222333000181`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get(
+        `/stock/receipts/options?unitId=${atk.unitId}&issuerCnpj=${vic.suprimentos.fornecedorCnpj}`,
+      );
+      if (v.status('opções do recebimento com o CNPJ do fornecedor de outro tenant', res, 200)) {
+        v.igual('fornecedor de outro tenant nas opções do recebimento', res.body, { supplier: null, orderItems: [] });
+      }
+      semIdsDe(
+        v,
+        'GET /stock/receipts/options (fornecedor próprio)',
+        await atk.admin.get(
+          `/stock/receipts/options?unitId=${atk.unitId}&issuerCnpj=${atk.suprimentos.fornecedorCnpj}`,
+        ),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'opções do recebimento com a unidade de outro tenant',
+        (unitId) =>
+          atk.admin.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=${atk.suprimentos.fornecedorCnpj}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/receipts/{id}': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/receipts/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /stock/receipts/:id',
+        atk.admin,
+        'get',
+        (id) => `/stock/receipts/${id}`,
+        vic.suprimentos.recebimentoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/receipts': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: '/stock/receipts', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'recebimento na unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/receipts', { ...corpoRecebimento(atk), unitId }, chave()),
+        vic,
+      );
+      const alvo = await comoInexistente(
+        v,
+        'recebimento com o fornecedor de outro tenant',
+        (id) => atk.admin.post('/stock/receipts', { ...corpoRecebimento(atk), supplierId: id }, chave()),
+        vic.suprimentos.fornecedorId,
+      );
+      v.problema('recebimento com o fornecedor de outro tenant', alvo, 'validation_failed', 'supplierId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/receipts/{id}/reversal': {
+    acesso: EST_RECEBER,
+    inocua: () => ({
+      caminho: `/stock/receipts/${rnd()}/reversal`,
+      corpo: { reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/receipts/:id/reversal',
+        atk.admin,
+        'post',
+        (id) => `/stock/receipts/${id}/reversal`,
+        vic.suprimentos.recebimentoId,
+        { reason: 'Teste de isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/returns': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: '/stock/returns', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'devolução de um lote de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/returns',
+            {
+              unitId: atk.unitId,
+              supplierId: atk.suprimentos.fornecedorId,
+              returnInvoiceKey: chaveDevolucao(atk),
+              reason: 'Teste de isolamento',
+              lines: [{ lotId: id, doses: 1 }],
+            },
+            chave(),
+          ),
+        vic.suprimentos.loteId,
+      );
+      v.problema('devolução de um lote de outro tenant', alvo, 'validation_failed', 'lines.0.lotId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/openings': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: '/stock/openings', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'saldo inicial com a apresentação de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/openings',
+            {
+              unitId: atk.unitId,
+              reason: 'Teste de isolamento',
+              lines: [{ productId: id, lotNumber: 'ISO1', expiresOn: '2099-01-31', doses: 1 }],
+            },
+            chave(),
+          ),
+        vic.suprimentos.apresentacaoId,
+      );
+      v.problema('saldo inicial com a apresentação de outro tenant', alvo, 'validation_failed', 'lines.0.productId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/lots/{id}/expiry-correction': {
+    acesso: EST_RECEBER,
+    inocua: () => ({
+      caminho: `/stock/lots/${rnd()}/expiry-correction`,
+      corpo: { expiresOn: '2099-01-31', reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/lots/:id/expiry-correction',
+        atk.admin,
+        'post',
+        (id) => `/stock/lots/${id}/expiry-correction`,
+        vic.suprimentos.loteId,
+        { expiresOn: '2099-01-31', reason: 'Teste de isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/requests': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/requests', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/requests',
+        await atk.admin.get('/stock/requests?limit=100'),
+        atk,
+        vic,
+        'stock_requests',
+        { podeSerVazia: true },
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/requests/{id}/approve': {
+    acesso: EST_AJUSTE,
+    inocua: () => ({ caminho: `/stock/requests/${rnd()}/approve`, corpo: { reason: null }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/requests/:id/approve',
+        atk.admin,
+        'post',
+        (id) => `/stock/requests/${id}/approve`,
+        vic.suprimentos.pedidoEstoqueId,
+        { reason: null },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/requests/{id}/reject': {
+    acesso: EST_AJUSTE,
+    inocua: () => ({
+      caminho: `/stock/requests/${rnd()}/reject`,
+      corpo: { reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/requests/:id/reject',
+        atk.admin,
+        'post',
+        (id) => `/stock/requests/${id}/reject`,
+        vic.suprimentos.pedidoEstoqueId,
+        { reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/losses': {
+    acesso: EST_PERDA,
+    inocua: () => ({ caminho: '/stock/losses', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'perda de um lote de outro tenant',
+        (id) => atk.admin.post('/stock/losses', { unitId: atk.unitId, lotId: id, doses: 1, reason: 'broken' }, chave()),
+        vic.suprimentos.loteId,
+      );
+      v.problema('perda de um lote de outro tenant', alvo, 'validation_failed', 'lotId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/blocks': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/blocks', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/blocks',
+        await atk.admin.get('/stock/blocks?limit=100'),
+        atk,
+        vic,
+        'stock_blocks',
+        { podeSerVazia: true },
+      );
+      vazia(
+        v,
+        'bloqueios do lote de outro tenant',
+        await atk.admin.get(`/stock/blocks?lotId=${vic.suprimentos.loteId}`),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/blocks': {
+    acesso: EST_BLOQUEIO,
+    inocua: () => ({ caminho: '/stock/blocks', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'bloqueio de um lote de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/blocks',
+            { unitId: atk.unitId, lotId: id, doses: 1, reason: 'Teste de isolamento' },
+            chave(),
+          ),
+        vic.suprimentos.loteId,
+      );
+      v.problema('bloqueio de um lote de outro tenant', alvo, 'validation_failed', 'lotId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/blocks/{id}/release': {
+    acesso: EST_LIBERAR,
+    inocua: () => ({
+      caminho: `/stock/blocks/${rnd()}/release`,
+      corpo: { doses: 1, note: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/blocks/:id/release',
+        atk.admin,
+        'post',
+        (id) => `/stock/blocks/${id}/release`,
+        vic.suprimentos.bloqueioId,
+        { doses: 1, note: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/recalls': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/recalls', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/recalls',
+        await atk.admin.get('/stock/recalls?limit=100'),
+        atk,
+        vic,
+        'stock_recalls',
+        { podeSerVazia: true },
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/recalls': {
+    acesso: EST_RECOLHER,
+    inocua: () => ({ caminho: '/stock/recalls', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'recolhimento com a vacina de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/recalls',
+            { vaccineId: id, lotNumber: 'ISO9', reason: 'Teste de isolamento' },
+            chave(),
+          ),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema('recolhimento com a vacina de outro tenant', alvo, 'validation_failed', 'vaccineId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/recalls/{id}/end': {
+    acesso: EST_RECOLHER,
+    inocua: () => ({ caminho: `/stock/recalls/${rnd()}/end`, corpo: { reason: 'Teste de isolamento' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/recalls/:id/end',
+        atk.admin,
+        'post',
+        (id) => `/stock/recalls/${id}/end`,
+        vic.suprimentos.recolhimentoId,
+        { reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/inventories': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/inventories', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/inventories',
+        await atk.admin.get('/stock/inventories?limit=100'),
+        atk,
+        vic,
+        'stock_inventories',
+        { podeSerVazia: true },
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/inventories/{id}': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/inventories/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /stock/inventories/:id',
+        atk.admin,
+        'get',
+        (id) => `/stock/inventories/${id}`,
+        vic.suprimentos.inventarioId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/inventories': {
+    acesso: EST_CONTAR,
+    inocua: () => ({ caminho: '/stock/inventories', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'inventário na unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/inventories', { unitId }, chave()),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /stock/inventories/{id}/counts': {
+    acesso: EST_CONTAR,
+    inocua: () => ({
+      caminho: `/stock/inventories/${rnd()}/counts`,
+      corpo: { version: 1, counts: [{ lotId: rnd(), countedDoses: 1 }] },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /stock/inventories/:id/counts',
+        atk.admin,
+        'put',
+        (id) => `/stock/inventories/${id}/counts`,
+        vic.suprimentos.inventarioId,
+        { version: 1, counts: [{ lotId: rnd(), countedDoses: 1 }] },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/inventories/{id}/submit': {
+    acesso: EST_CONTAR,
+    inocua: () => ({ caminho: `/stock/inventories/${rnd()}/submit`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/inventories/:id/submit',
+        atk.admin,
+        'post',
+        (id) => `/stock/inventories/${id}/submit`,
+        vic.suprimentos.inventarioId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/inventories/{id}/approve': {
+    acesso: EST_AJUSTE,
+    inocua: () => ({ caminho: `/stock/inventories/${rnd()}/approve`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/inventories/:id/approve',
+        atk.admin,
+        'post',
+        (id) => `/stock/inventories/${id}/approve`,
+        vic.suprimentos.inventarioId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/inventories/{id}/cancel': {
+    acesso: EST_CANCELAR_INV,
+    inocua: () => ({
+      caminho: `/stock/inventories/${rnd()}/cancel`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/inventories/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/stock/inventories/${id}/cancel`,
+        vic.suprimentos.inventarioId,
+        { version: 1, reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/minimums': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/minimums?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /stock/minimums (própria unidade)',
+        await atk.admin.get(`/stock/minimums?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/minimums com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/minimums?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /stock/minimums': {
+    acesso: EST_CONFIG,
+    inocua: () => ({ caminho: '/stock/minimums', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'mínimos na unidade de outro tenant',
+        (unitId) => atk.admin.put('/stock/minimums', { unitId, minimums: [] }),
+        vic,
+      );
+      const contexto = 'mínimo de uma vacina de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.put('/stock/minimums', { unitId: atk.unitId, minimums: [{ vaccineId: id, minDoses: 1 }] }),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'minimums.0.vaccineId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cold-equipments': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/cold-equipments?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /cold-equipments (própria unidade)',
+        await atk.admin.get(`/cold-equipments?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /cold-equipments com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/cold-equipments?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cold-equipments': {
+    acesso: EST_CONFIG,
+    inocua: () => ({ caminho: '/cold-equipments', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'equipamento na unidade de outro tenant',
+        (unitId) => atk.admin.post('/cold-equipments', { unitId, name: 'Intruso', kind: 'other' }, chave()),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /cold-equipments/{id}': {
+    acesso: EST_CONFIG,
+    inocua: () => ({ caminho: `/cold-equipments/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /cold-equipments/:id',
+        atk.admin,
+        'patch',
+        (id) => `/cold-equipments/${id}`,
+        vic.suprimentos.equipamentoId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cold-equipments/{id}/deactivate': {
+    acesso: EST_CONFIG,
+    inocua: () => ({ caminho: `/cold-equipments/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /cold-equipments/:id/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/cold-equipments/${id}/deactivate`,
+        vic.suprimentos.equipamentoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cold-equipments/{id}/reactivate': {
+    acesso: EST_CONFIG,
+    inocua: () => ({ caminho: `/cold-equipments/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /cold-equipments/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/cold-equipments/${id}/reactivate`,
+        vic.suprimentos.equipamentoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cold-equipments/{id}/readings': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/cold-equipments/${rnd()}/readings`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /cold-equipments/:id/readings',
+        atk.admin,
+        'get',
+        (id) => `/cold-equipments/${id}/readings`,
+        vic.suprimentos.equipamentoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cold-equipments/{id}/readings': {
+    acesso: EST_TEMPERATURA,
+    inocua: (m) => ({
+      caminho: `/cold-equipments/${rnd()}/readings`,
+      corpo: { currentC: 5, measuredAt: m.t.clock.now().toISOString() },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /cold-equipments/:id/readings',
+        atk.admin,
+        'post',
+        (id) => `/cold-equipments/${id}/readings`,
+        vic.suprimentos.equipamentoId,
+        {
+          currentC: 5,
+          measuredAt: m.t.clock.now().toISOString(),
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cold-equipments/{id}/readings/{readingId}/correction': {
+    acesso: EST_TEMPERATURA,
+    inocua: (m) => ({
+      caminho: `/cold-equipments/${rnd()}/readings/${rnd()}/correction`,
+      corpo: { currentC: 5, measuredAt: m.t.clock.now().toISOString(), reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /cold-equipments/:id/readings/:readingId/correction',
+        atk.admin,
+        'post',
+        (id) => `/cold-equipments/${vic.suprimentos.equipamentoId}/readings/${id}/correction`,
+        vic.suprimentos.leituraId,
+        { currentC: 5, measuredAt: m.t.clock.now().toISOString(), reason: 'Teste de isolamento' },
+        true,
+      ),
     contencao: na(SEM_ALVO),
   },
 
