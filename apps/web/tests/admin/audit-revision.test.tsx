@@ -64,10 +64,12 @@ it("carrega Registro inicial, valida UUID antes de enviar e destaca limite com s
   );
   expect(screen.getByLabelText("Registro")).toHaveValue(patientId(1));
   expect(screen.getByLabelText("Tipo de entidade")).toHaveValue("patient");
-  expect(await screen.findByText("Limite atingido")).toBeVisible();
-  expect(screen.getByText("Ação recusada por limite de uso de pacientes.")).toBeVisible();
-  const table = screen.getByRole("table");
-  expect(within(table).getByText("Ana Família Exemplo")).toBeVisible();
+  // A tabela pode renderizar duas vezes (filtros iniciais): o elemento é buscado de novo a cada tentativa.
+  await waitFor(() => {
+    expect(screen.getByText("Limite atingido")).toBeVisible();
+    expect(screen.getByText("Ação recusada por limite de uso de pacientes.")).toBeVisible();
+    expect(within(screen.getByRole("table")).getByText("Ana Família Exemplo")).toBeVisible();
+  });
   expect(calls.list).toHaveBeenCalledWith(expect.objectContaining({ entityType: "patient", entityId: patientId(1) }));
   calls.list.mockClear();
   const user = userEvent.setup();
