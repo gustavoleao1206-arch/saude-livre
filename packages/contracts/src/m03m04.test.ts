@@ -11,6 +11,7 @@ import {
   lineTotalCents,
   nfeAccessKeyCheckDigit,
   nfeKeyMismatch,
+  normalizeCatalogName,
   normalizeLotNumber,
   parseNfeAccessKey,
   PERMISSION_CATALOG,
@@ -144,6 +145,13 @@ describe('catálogo e fornecedores', () => {
     expect(faixa.success).toBe(false);
     const casas = VaccineProductCreateRequestSchema.safeParse({ ...base, openVialHours: 6, storageMinC: 2.25 });
     expect(casas.success).toBe(false);
+  });
+
+  it('nome do catálogo mantém os dígitos (HPV4 ≠ HPV9) e tira acento, caixa e pontuação', () => {
+    expect(normalizeCatalogName('  Pneumocócica 13-valente ')).toBe('pneumococica 13 valente');
+    expect(normalizeCatalogName('Pneumocócica 23-valente')).not.toBe(normalizeCatalogName('Pneumocócica 13-valente'));
+    expect(normalizeCatalogName('HPV4')).not.toBe(normalizeCatalogName('HPV9'));
+    expect(normalizeCatalogName('FEBRE   amarela')).toBe('febre amarela');
   });
 
   it('situação da licença do fornecedor', () => {

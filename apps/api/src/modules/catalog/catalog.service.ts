@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   type ActiveStatus,
-  normalizePersonName,
+  normalizeCatalogName,
   onlyDigits,
   type Vaccine,
   type VaccineCreateRequestSchema,
@@ -139,8 +139,10 @@ export class CatalogService {
       const filters: Prisma.VaccineWhereInput[] = [];
       if (query.status) filters.push({ status: query.status });
       if (query.q) {
+        // Termo que normaliza para vazio (só pontuação) não vira "contém ''" (que acharia tudo).
+        const key = normalizeCatalogName(query.q);
         filters.push({
-          OR: [{ nameKey: { contains: escapeLike(normalizePersonName(query.q)) } }, { abbreviation: ilike(query.q) }],
+          OR: [...(key ? [{ nameKey: { contains: escapeLike(key) } }] : []), { abbreviation: ilike(query.q) }],
         });
       }
       if (after) filters.push({ OR: [{ nameKey: { gt: after.name } }, { nameKey: after.name, id: { gt: after.id } }] });
@@ -172,7 +174,7 @@ export class CatalogService {
           data: {
             tenantId: auth.session.tenantId,
             ...data,
-            nameKey: normalizePersonName(input.name),
+            nameKey: normalizeCatalogName(input.name),
             createdBy: auth.user.id,
             updatedBy: auth.user.id,
           },
@@ -212,7 +214,7 @@ export class CatalogService {
           where: { id },
           data: {
             ...diff.after,
-            ...(diff.after.name ? { nameKey: normalizePersonName(diff.after.name) } : {}),
+            ...(diff.after.name ? { nameKey: normalizeCatalogName(diff.after.name) } : {}),
             version: { increment: 1 },
             updatedBy: auth.user.id,
           },

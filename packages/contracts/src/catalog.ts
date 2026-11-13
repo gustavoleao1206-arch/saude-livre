@@ -30,6 +30,20 @@ export const VACCINE_ROUTE_LABELS: Record<VaccineRoute, string> = {
   intranasal: 'Intranasal',
 };
 
+/**
+ * Nome do catálogo normalizado para unicidade e busca (0.4.2): minúsculas, sem acento, letras e
+ * DÍGITOS, espaços únicos. Diferente de `normalizePersonName` (que descarta dígitos): "HPV4" e
+ * "HPV9", "Pneumocócica 13-valente" e "23-valente" são vacinas diferentes. A API grava
+ * `vaccines.name_key` com esta função.
+ */
+export const normalizeCatalogName = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
 export const VaccineSchema = z
   .object({
     id: UuidSchema,
@@ -48,9 +62,15 @@ export type Vaccine = z.infer<typeof VaccineSchema>;
 
 const AbbreviationSchema = nullableFormField(cleanText(1, 20));
 
+/** Nome da vacina: a chave normalizada também precisa de 2 letras ou números (unicidade, CHECK do banco). */
+const VaccineNameSchema = cleanText(2, 120).refine(
+  (v) => normalizeCatalogName(v).length >= 2,
+  'Use ao menos 2 letras ou números',
+);
+
 export const VaccineCreateRequestSchema = z
   .object({
-    name: cleanText(2, 120),
+    name: VaccineNameSchema,
     abbreviation: AbbreviationSchema.default(null),
     route: VaccineRouteSchema,
   })
@@ -60,7 +80,7 @@ export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
 export const VaccineUpdateRequestSchema = z
   .object({
     version: VersionSchema,
-    name: cleanText(2, 120).optional(),
+    name: VaccineNameSchema.optional(),
     abbreviation: AbbreviationSchema.optional(),
     route: VaccineRouteSchema.optional(),
   })

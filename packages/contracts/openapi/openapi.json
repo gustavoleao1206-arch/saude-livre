@@ -15510,7 +15510,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Supplier"
+              "$ref": "#/components/schemas/SupplierListItem"
             }
           },
           "nextCursor": {
@@ -15523,6 +15523,152 @@
           "nextCursor"
         ],
         "additionalProperties": false
+      },
+      "SupplierListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "cnpj": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{12}\\d{2}$"
+          },
+          "corporateName": {
+            "type": "string"
+          },
+          "tradeName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "afeNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "licenseNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "licenseValidUntil": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "licenseStatus": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "expiring",
+              "expired",
+              "missing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "cnpj",
+          "corporateName",
+          "tradeName",
+          "afeNumber",
+          "licenseNumber",
+          "licenseValidUntil",
+          "licenseStatus",
+          "status",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SupplierCreateRequest": {
+        "type": "object",
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[0-9A-Za-z./\\s-]+$",
+            "description": "CNPJ numérico ou alfanumérico, com ou sem máscara",
+            "example": "11.222.333/0001-81"
+          },
+          "corporateName": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "tradeName": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "contactName": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "contactEmail": {
+            "nullable": true,
+            "format": "email",
+            "type": "string",
+            "maxLength": 254
+          },
+          "contactPhone": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^\\+?[\\d\\s().-]+$",
+            "description": "Telefone com DDD, ou internacional com +",
+            "example": "(82) 98765-4321"
+          },
+          "afeNumber": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40
+          },
+          "licenseNumber": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 40
+          },
+          "licenseValidUntil": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "cnpj",
+          "corporateName"
+        ]
       },
       "Supplier": {
         "type": "object",
@@ -15620,71 +15766,6 @@
           "updatedAt"
         ],
         "additionalProperties": false
-      },
-      "SupplierCreateRequest": {
-        "type": "object",
-        "properties": {
-          "cnpj": {
-            "type": "string",
-            "maxLength": 32,
-            "pattern": "^[0-9A-Za-z./\\s-]+$",
-            "description": "CNPJ numérico ou alfanumérico, com ou sem máscara",
-            "example": "11.222.333/0001-81"
-          },
-          "corporateName": {
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 200
-          },
-          "tradeName": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 200
-          },
-          "contactName": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 120
-          },
-          "contactEmail": {
-            "nullable": true,
-            "format": "email",
-            "type": "string",
-            "maxLength": 254
-          },
-          "contactPhone": {
-            "nullable": true,
-            "type": "string",
-            "maxLength": 32,
-            "pattern": "^\\+?[\\d\\s().-]+$",
-            "description": "Telefone com DDD, ou internacional com +",
-            "example": "(82) 98765-4321"
-          },
-          "afeNumber": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 40
-          },
-          "licenseNumber": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 40
-          },
-          "licenseValidUntil": {
-            "nullable": true,
-            "type": "string",
-            "format": "date",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-          }
-        },
-        "required": [
-          "cnpj",
-          "corporateName"
-        ]
       },
       "SupplierUpdateRequest": {
         "type": "object",

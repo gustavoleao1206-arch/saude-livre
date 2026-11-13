@@ -1,5 +1,16 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.4.2 — 2026-11-13 (M03/M04, revisão independente da T-0008)
+
+### Alterado
+- **`normalizeCatalogName`** (novo) passa a gerar a chave do nome da vacina (`vaccines.name_key`) e a busca por nome:
+  - minúsculas, sem acento, **com os dígitos**;
+  - antes era `normalizePersonName`, que descartava os números: "HPV4" e "HPV9", "Pneumocócica 13-valente" e "23-valente" viravam a mesma vacina, e buscar "13" achava todas;
+  - o nome precisa ter ao menos 2 letras ou números na forma normalizada ("1." dava erro 500 pelo CHECK do banco).
+- **`SupplierPageSchema`** passa a listar **`SupplierListItem`**, sem `contactName`, `contactEmail` e `contactPhone`:
+  - o contato do fornecedor é dado de pessoa natural (LGPD, minimização);
+  - a escolha do fornecedor no pedido não precisa dele; só o detalhe (`GET /suppliers/:id`) o traz.
+
 ## 0.4.1 — 2026-11-13 (M03, C-09)
 
 ### Acrescentado

@@ -2985,18 +2985,15 @@ export interface components {
       storageMaxC?: number;
     };
     SupplierPage: {
-      items: components['schemas']['Supplier'][];
+      items: components['schemas']['SupplierListItem'][];
       nextCursor: string | null;
     };
-    Supplier: {
+    SupplierListItem: {
       /** Format: uuid */
       id: string;
       cnpj: string;
       corporateName: string;
       tradeName: string | null;
-      contactName: string | null;
-      contactEmail: string | null;
-      contactPhone: string | null;
       afeNumber: string | null;
       licenseNumber: string | null;
       /** Format: date */
@@ -3031,6 +3028,29 @@ export interface components {
       licenseNumber?: string | null;
       /** Format: date */
       licenseValidUntil?: string | null;
+    };
+    Supplier: {
+      /** Format: uuid */
+      id: string;
+      cnpj: string;
+      corporateName: string;
+      tradeName: string | null;
+      contactName: string | null;
+      contactEmail: string | null;
+      contactPhone: string | null;
+      afeNumber: string | null;
+      licenseNumber: string | null;
+      /** Format: date */
+      licenseValidUntil: string | null;
+      /** @enum {string} */
+      licenseStatus: 'valid' | 'expiring' | 'expired' | 'missing';
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      version: number;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
     };
     SupplierUpdateRequest: {
       version: number;

@@ -148,7 +148,14 @@ export class SuppliersService {
       const page = pageFrom(rows, query.limit, (last) =>
         this.cursors.encodeName('suppliers', owner, { name: last.corporateName, id: last.id }),
       );
-      return { items: page.items.map((row) => this.toSupplier(row, today)), nextCursor: page.nextCursor };
+      // Lista sem o contato (0.4.2, LGPD): só o detalhe o traz.
+      return {
+        items: page.items.map((row) => {
+          const { contactName: _n, contactEmail: _e, contactPhone: _p, ...item } = this.toSupplier(row, today);
+          return item;
+        }),
+        nextCursor: page.nextCursor,
+      };
     });
   }
 
