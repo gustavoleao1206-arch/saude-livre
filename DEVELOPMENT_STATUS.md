@@ -60,7 +60,7 @@ _Atualizado em 12/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-**Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas**, autorizada pelo proprietário em 12/11/2026. Começa pelas fases A–C (análise, arquitetura e contratos), entregues para a aprovação dele com as decisões de negócio, como no M01 e no M02.
+**Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas**, autorizada pelo proprietário em 12/11/2026. Fases A–C (análise, arquitetura e contratos) propostas em `.ai/architecture/M03-M04-suprimentos-estoque.md`, já com os 22 achados da revisão independente adversarial incorporados. **Aguardam as 15 decisões do proprietário (seção 5)**; a implementação (C-08) só começa depois da aprovação.
 
 Antes de dados reais (ROADMAP):
 - documentos jurídicos da LGPD;
