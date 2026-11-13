@@ -209,7 +209,8 @@ function RequestDetails({ request: r }: { request: C.StockRequest }) {
           </p>
           <p>
             Fornecedor:{" "}
-            {details.data?.receipt?.supplier.name ??
+            {r.supplier?.name ??
+              details.data?.receipt?.supplier.name ??
               (r.receiptId
                 ? details.loading
                   ? "Carregando recebimento…"

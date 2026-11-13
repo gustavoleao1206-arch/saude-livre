@@ -285,6 +285,7 @@ export function getStockState(s: C.SessionContext): StockState {
           reason: "Perda sintética",
           lossReason: "broken",
           receiptId: null,
+          supplier: null,
           returnInvoiceKey: null,
           newExpiresOn: null,
           requested: { userId: supplyId(999), name: "Operador sintético", at: now() },

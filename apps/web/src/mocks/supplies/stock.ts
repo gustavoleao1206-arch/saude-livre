@@ -113,6 +113,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       lines,
       lossReason: null,
       receiptId: null,
+      supplier: null,
       returnInvoiceKey: null,
       newExpiresOn: null,
       requested: stamp(session),
@@ -390,8 +391,11 @@ export function createStockMock(session: C.SessionContext): StockData {
             fail("validation_failed", "lines");
           return line(l, v.doses, v.blockId);
         });
+        // Integração (contratos 0.4.4): o fornecedor da devolução vai no pedido, sem o contato.
+        const supplier = supplies.suppliers.find((s) => s.id === data.supplierId)!;
         const r = request("supplier_return", data.unitId, data.reason, lines, {
           receiptId: data.receiptId,
+          supplier: { id: supplier.id, name: supplier.tradeName ?? supplier.corporateName, cnpj: supplier.cnpj },
           returnInvoiceKey: data.returnInvoiceKey,
         });
         if (receipt) receipt.pendingRequestId = r.id;

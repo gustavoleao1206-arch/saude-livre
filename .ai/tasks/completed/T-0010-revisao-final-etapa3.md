@@ -6,10 +6,12 @@ branch: feature/codex-T-0010-revisao-etapa3
 worktree: ../saude-livre-worktrees/codex-T-0010
 base: develop
 prompt: .ai/prompts/codex/T-0010-revisao-final-etapa3.md
-contrato: "@sl/contracts 0.4.3"
+contrato: "@sl/contracts 0.4.4"
 escopo: .ai/scope/T-0010.json
 depende_de: [T-0009]
 criada_em: 2026-11-13
+concluida_em: 2026-11-13
+revisao: .ai/reports/T-0010-review.md
 ---
 
 # T-0010 — Ajustes da revisão final da Etapa 3
@@ -27,3 +29,4 @@ Os caminhos `allowed` de `.ai/scope/T-0010.json`.
 
 ## Histórico
 - 2026-11-13: criada e iniciada (in-progress), depois da revisão final independente
+- 2026-11-13: aprovada na rodada 1 e integrada

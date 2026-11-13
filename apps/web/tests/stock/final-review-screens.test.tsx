@@ -93,18 +93,19 @@ it("fila mostra os dados específicos dos cinco tipos; validade não mostra dose
   expect(lines[0]).toHaveTextContent("Lote ABERTURA-UM · Validade 31/05/2028 · 23 doses");
   expect(lines[1]).toHaveTextContent("Lote ABERTURA-DOIS · Validade 30/06/2028 · 47 doses");
 });
-it("devolução sem recebimento explica a ausência do fornecedor no contrato", async () => {
+it("devolução sem recebimento mostra o fornecedor do pedido (contratos 0.4.4)", async () => {
   const api = createStockMock(admin()),
     db = getStockState(admin());
+  const supplier = db.receipts[0]!.supplier;
   await api.requestReturn({
     unitId,
-    supplierId: db.receipts[0]!.supplier.id,
+    supplierId: supplier.id,
     returnInvoiceKey: key(778),
     reason: "Devolução sem vínculo",
     lines: [{ lotId: db.lots[0]!.id, doses: 2 }],
   });
   mount(<ApprovalsPage />, manager());
-  expect(await screen.findByText("Fornecedor: Não informado no pedido; sem recebimento vinculado")).toBeVisible();
+  expect(await screen.findByText(`Fornecedor: ${supplier.name}`)).toBeVisible();
 });
 it("Gerente recupera excursão pelo histórico após remontar a página e bloqueia lotes", async () => {
   const cold = createColdChainMock(getMockSession("aplicador"));
