@@ -333,6 +333,14 @@ async function cursorAlheio(
     vaccine_products: '/vaccine-products',
     suppliers: '/suppliers',
     purchase_orders: '/purchase-orders',
+    stock_balances: '/stock/balances',
+    stock_movements: '/stock/movements',
+    stock_receipts: '/stock/receipts',
+    stock_requests: '/stock/requests',
+    stock_blocks: '/stock/blocks',
+    stock_recalls: '/stock/recalls',
+    stock_inventories: '/stock/inventories',
+    temperature_readings: '/cold-equipments',
   }[lista];
   const alvo = await comoInexistente(
     v,

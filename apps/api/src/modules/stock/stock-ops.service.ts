@@ -1,0 +1,1208 @@
+import { randomUUIDv7 } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import {
+  type StockBlock,
+  type StockBlockCreateRequest,
+  type StockBlockListQueryParsed,
+  type StockBlockOrigin,
+  type StockBlockPage,
+  STOCK_BLOCK_RELEASE_PERMISSION,
+  STOCK_LOSS_AUTO_LIMIT_DOSES,
+  type StockLossCreateRequest,
+  type StockLossReason,
+  type StockLossResult,
+  type StockRecall,
+  type StockRecallCreateRequest,
+  type StockRecallListQueryParsed,
+  type StockRecallPage,
+  type StockRequest,
+  type StockRequestKind,
+  type StockRequestListQueryParsed,
+  type StockRequestPage,
+  type StockRequestStatus,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import type { Prisma } from '../../generated/prisma/client.js';
+import type {
+  StockOpeningRequestSchema,
+  StockSupplierReturnRequestSchema,
+  StockBlockReleaseRequestSchema,
+} from '@sl/contracts';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { isUniqueViolation } from '../../core/db/db-errors.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { ReceiptsService } from './receipts.service.js';
+import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
+import { requireUnit } from './stock-reads.service.js';
+import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
+
+type OpeningInput = z.output<typeof StockOpeningRequestSchema>;
+type ReturnInput = z.output<typeof StockSupplierReturnRequestSchema>;
+type ReleaseInput = z.output<typeof StockBlockReleaseRequestSchema>;
+
+/** Linha guardada em `stock_requests.lines` (validada aqui; o banco só confere que é uma lista). */
+interface RequestLine {
+  lotId: string | null;
+  productId: string;
+  lotNumber: string;
+  expiresOn: string;
+  manufacturedOn?: string | null;
+  doses: number;
+  blockId: string | null;
+  unitCostPerDose?: string | null;
+}
+
+const fieldError = (path: string, message: string) =>
+  new ProblemException('validation_failed', { errors: [{ path, message }] });
+
+/**
+ * Operações do estoque com controle duplo e as saídas sem aplicação (M04 2.4.6, 2.4.8, 2.4.9, 2.4.14):
+ * pedidos de estorno, devolução, saldo inicial, correção de validade e perda acima do limite (decide
+ * outra pessoa com `stock.adjust`); perdas; bloqueios identificados; recolhimentos de rede.
+ */
+@Injectable()
+export class StockOpsService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
+    private readonly receipts: ReceiptsService,
+  ) {}
+
+  // ================================================================ pedidos (controle duplo)
+
+  async requestReversal(
+    auth: RequestAuth,
+    client: ClientInfo,
+    receiptId: string,
+    reason: string,
+  ): Promise<StockRequest> {
+    return this.db.run(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM stock_receipts WHERE id = ${receiptId}::uuid FOR UPDATE`;
+      const receipt = await tx.stockReceipt.findUnique({
+        where: { id: receiptId },
+        select: {
+          id: true,
+          unitId: true,
+          reversedAt: true,
+          items: {
+            select: { productId: true, lots: { select: { lotId: true, doses: true, lot: { select: LOT_SELECT } } } },
+          },
+        },
+      });
+      if (!receipt || !hasAt(auth.grants, receipt.unitId, 'stock.read'))
+        throw new ProblemException('resource.not_found');
+      if (!hasAt(auth.grants, receipt.unitId, 'stock.receive')) throw new ProblemException('access.forbidden');
+      if (receipt.reversedAt)
+        throw new ProblemException('stock.receipt_not_reversible', { detail: 'O recebimento já foi estornado.' });
+      const lines: RequestLine[] = receipt.items.flatMap((item) =>
+        item.lots.map((l) => ({
+          lotId: l.lotId,
+          productId: item.productId,
+          lotNumber: l.lot.lotNumber,
+          expiresOn: dateOf(l.lot.expiresOn),
+          doses: l.doses,
+          blockId: null,
+        })),
+      );
+      await this.assertReversible(tx, auth, receipt.unitId, receipt.id, lines);
+      try {
+        return await this.createRequest(tx, auth, client, receipt.unitId, 'receipt_reversal', lines, reason, {
+          receiptId: receipt.id,
+        });
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new ProblemException('stock.receipt_not_reversible', {
+            detail: 'Já há um pedido de estorno pendente.',
+          });
+        }
+        throw error;
+      }
+    });
+  }
+
+  async requestReturn(auth: RequestAuth, client: ClientInfo, input: ReturnInput): Promise<StockRequest> {
+    const unit = requireUnit(auth, input.unitId, 'stock.receive', 'devolver ao fornecedor');
+    return this.db.run(async (tx) => {
+      const supplier = await tx.supplier.findUnique({ where: { id: input.supplierId }, select: { id: true } });
+      if (!supplier) throw fieldError('supplierId', 'Selecione um fornecedor cadastrado');
+      if (input.receiptId) {
+        const r = await tx.stockReceipt.findUnique({
+          where: { id: input.receiptId },
+          select: { unitId: true, supplierId: true },
+        });
+        if (!r || r.unitId !== unit.id || r.supplierId !== supplier.id) {
+          throw fieldError('receiptId', 'Escolha um recebimento deste fornecedor nesta unidade');
+        }
+      }
+      const lines = await this.linesFromLots(tx, unit.id, input.lines, 'lines');
+      return this.createRequest(tx, auth, client, unit.id, 'supplier_return', lines, input.reason, {
+        supplierId: supplier.id,
+        receiptId: input.receiptId,
+        returnInvoiceKey: input.returnInvoiceKey,
+      });
+    });
+  }
+
+  async requestOpening(auth: RequestAuth, client: ClientInfo, input: OpeningInput): Promise<StockRequest> {
+    const unit = requireUnit(auth, input.unitId, 'stock.receive', 'lançar saldo inicial');
+    return this.db.run(async (tx) => {
+      const products = await tx.vaccineProduct.findMany({
+        where: { id: { in: input.lines.map((l) => l.productId) } },
+        select: { id: true },
+      });
+      const known = new Set(products.map((p) => p.id));
+      const lines: RequestLine[] = [];
+      for (const [i, l] of input.lines.entries()) {
+        if (!known.has(l.productId))
+          throw fieldError(`lines.${String(i)}.productId`, 'Selecione uma apresentação cadastrada');
+        const lot = await tx.stockLot.findUnique({
+          where: {
+            tenantId_productId_lotNumber: {
+              tenantId: auth.session.tenantId,
+              productId: l.productId,
+              lotNumber: l.lotNumber,
+            },
+          },
+          select: { id: true, expiresOn: true },
+        });
+        if (lot && dateOf(lot.expiresOn) !== l.expiresOn) {
+          throw new ProblemException('stock.lot_mismatch', {
+            errors: [
+              {
+                path: `lines.${String(i)}.expiresOn`,
+                message: `Este lote já existe com validade ${dateOf(lot.expiresOn)}.`,
+              },
+            ],
+          });
+        }
+        lines.push({
+          lotId: lot?.id ?? null,
+          productId: l.productId,
+          lotNumber: l.lotNumber,
+          expiresOn: l.expiresOn,
+          manufacturedOn: l.manufacturedOn,
+          doses: l.doses,
+          blockId: null,
+          unitCostPerDose: l.unitCostPerDose,
+        });
+      }
+      return this.createRequest(tx, auth, client, unit.id, 'opening', lines, input.reason, {});
+    });
+  }
+
+  async requestExpiryCorrection(
+    auth: RequestAuth,
+    client: ClientInfo,
+    lotId: string,
+    input: { expiresOn: string; reason: string },
+  ): Promise<StockRequest> {
+    return this.db.run(async (tx) => {
+      const lot = await tx.stockLot.findUnique({ where: { id: lotId }, select: LOT_SELECT });
+      const unitIds = unitsWith(auth.grants, auth.units, 'stock.receive');
+      if (!lot) throw new ProblemException('resource.not_found');
+      const balance = await tx.stockBalance.findFirst({
+        where: { lotId, unitId: { in: unitIds } },
+        select: { unitId: true },
+        orderBy: { onHand: 'desc' },
+      });
+      if (!balance) throw new ProblemException('resource.not_found');
+      if (dateOf(lot.expiresOn) === input.expiresOn) throw fieldError('expiresOn', 'A validade informada é a atual');
+      try {
+        return await this.createRequest(
+          tx,
+          auth,
+          client,
+          balance.unitId,
+          'lot_expiry_correction',
+          [
+            {
+              lotId,
+              productId: lot.product.id,
+              lotNumber: lot.lotNumber,
+              expiresOn: dateOf(lot.expiresOn),
+              doses: 1,
+              blockId: null,
+            },
+          ],
+          input.reason,
+          { lotId, newExpiresOn: input.expiresOn },
+        );
+      } catch (error) {
+        if (isUniqueViolation(error))
+          throw fieldError('expiresOn', 'Já há um pedido de correção pendente para este lote');
+        throw error;
+      }
+    });
+  }
+
+  async listRequests(auth: RequestAuth, query: StockRequestListQueryParsed): Promise<StockRequestPage> {
+    const readable = unitsWith(auth.grants, auth.units, 'stock.read');
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('stock_requests', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const filters: Prisma.StockRequestWhereInput[] = [{ unitId: { in: readable } }];
+      if (query.unitId) filters.push({ unitId: query.unitId });
+      if (query.kind) filters.push({ kind: query.kind });
+      if (query.status) filters.push({ status: query.status });
+      if (query.awaitingMyDecision === 'true') {
+        filters.push({
+          status: 'pending',
+          requestedBy: { not: auth.user.id },
+          unitId: { in: unitsWith(auth.grants, auth.units, 'stock.adjust') },
+        });
+      }
+      if (after) filters.push({ id: { lt: after.id } });
+      const rows = await tx.stockRequest.findMany({
+        where: { AND: filters },
+        orderBy: [{ id: 'desc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('stock_requests', owner, { name: '', id: last.id }),
+      );
+      const items: StockRequest[] = [];
+      for (const row of page.items) items.push(await this.requestView(tx, auth, row));
+      return { items, nextCursor: page.nextCursor };
+    });
+  }
+
+  async decide(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    decision: 'approved' | 'rejected',
+    reason: string | null,
+  ): Promise<StockRequest> {
+    return this.db.run(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM stock_requests WHERE id = ${id}::uuid FOR UPDATE`;
+      const req = await tx.stockRequest.findUnique({ where: { id } });
+      if (!req || !hasAt(auth.grants, req.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
+      if (!hasAt(auth.grants, req.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
+      if (req.requestedBy === auth.user.id) throw new ProblemException('stock.self_approval');
+      if (req.status !== 'pending') throw new ProblemException('stock.request_decided');
+      const lines = req.lines as unknown as RequestLine[];
+      const kind = req.kind as StockRequestKind;
+      if (decision === 'approved') await this.execute(tx, auth, req, kind, lines);
+      else if (kind === 'loss') await this.releasePendingLoss(tx, auth, req.unitId, lines);
+      await tx.stockRequest.update({
+        where: { id },
+        data: { status: decision, decidedAt: this.clock.now(), decidedBy: auth.user.id, decisionReason: reason },
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, req.unitId),
+          action: decision === 'approved' ? 'stock.request_approved' : 'stock.request_rejected',
+          entityType: 'stock_request',
+          entityId: id,
+          entityLabel: kind,
+          changes: { kind, doses: lines.reduce((s, l) => s + l.doses, 0), reason },
+        },
+        tx,
+      );
+      const fresh = await tx.stockRequest.findUniqueOrThrow({ where: { id } });
+      return this.requestView(tx, auth, fresh);
+    });
+  }
+
+  // ================================================================ perdas (2.4.8)
+
+  async recordLoss(auth: RequestAuth, client: ClientInfo, input: StockLossCreateRequest): Promise<StockLossResult> {
+    const unit = requireUnit(auth, input.unitId, 'stock.loss', 'registrar perdas');
+    const reason = input.reason;
+    return this.db.run(async (tx) => {
+      const lot = await tx.stockLot.findUnique({ where: { id: input.lotId }, select: LOT_SELECT });
+      if (!lot) throw fieldError('lotId', 'Selecione um lote desta unidade');
+      let block: { id: string; origin: string; dosesRemaining: number } | null = null;
+      if (input.blockId) {
+        block = await tx.stockBlock.findUnique({
+          where: { id: input.blockId },
+          select: { id: true, origin: true, dosesRemaining: true, unitId: true, lotId: true, endedAt: true },
+        });
+        const b = block as (typeof block & { unitId: string; lotId: string; endedAt: Date | null }) | null;
+        if (!b || b.unitId !== unit.id || b.lotId !== lot.id || b.endedAt)
+          throw fieldError('blockId', 'Escolha um bloqueio ativo deste lote');
+        this.assertBlockPermission(auth, unit.id, b.origin as StockBlockOrigin);
+        if (input.doses > b.dosesRemaining) throw new ProblemException('stock.insufficient_available');
+      }
+      const doses = input.doses;
+      const today = todayIn(unit.timezone, this.clock.now());
+      const since = startOfDayIn(unit.timezone, today);
+      const [out] = await tx.$queryRaw<{ n: number }[]>`
+        SELECT coalesce(-sum(on_hand_delta), 0)::int AS n FROM stock_movements
+         WHERE unit_id = ${unit.id}::uuid AND lot_id = ${lot.id}::uuid AND recorded_at >= ${since}
+           AND kind IN ('loss', 'reversal', 'return_to_supplier')`;
+      const note = input.note ?? null;
+      if ((out?.n ?? 0) + doses <= STOCK_LOSS_AUTO_LIMIT_DOSES) {
+        const movementId = await postStock(tx, {
+          unitId: unit.id,
+          lotId: lot.id,
+          kind: 'loss',
+          onHand: -doses,
+          blocked: block ? -doses : 0,
+          blockId: block?.id ?? null,
+          reason,
+          note,
+          recordedBy: auth.user.id,
+        });
+        await this.audit.record(
+          {
+            ...actorOf(auth, client),
+            unitId: unit.id,
+            unitName: unit.name,
+            action: block ? 'stock.block_discarded' : 'stock.loss_posted',
+            entityType: 'stock_lot',
+            entityId: lot.id,
+            entityLabel: lot.lotNumber,
+            changes: { lotId: lot.id, doses, reason, blockId: block?.id ?? null },
+          },
+          tx,
+        );
+        return { outcome: 'posted', movementId, request: null };
+      }
+      // Acima do limite: pedido de perda com as doses bloqueadas até a decisão (2.4.8).
+      // Ids gerados aqui: o pedido nasce com as linhas completas (o gatilho não deixa mudá-las depois) e o
+      // bloqueio de perda pendente aponta o pedido (CHECK).
+      const requestId = randomUUIDv7();
+      const pendingBlockId = block ? null : randomUUIDv7();
+      const line: RequestLine = {
+        lotId: lot.id,
+        productId: lot.product.id,
+        lotNumber: lot.lotNumber,
+        expiresOn: dateOf(lot.expiresOn),
+        doses,
+        blockId: block?.id ?? pendingBlockId,
+      };
+      const request = await tx.stockRequest.create({
+        data: {
+          id: requestId,
+          tenantId: auth.session.tenantId,
+          kind: 'loss',
+          unitId: unit.id,
+          reason: note ?? reason,
+          lossReason: reason,
+          lines: [line] as unknown as Prisma.InputJsonValue,
+          requestedBy: auth.user.id,
+        },
+      });
+      if (pendingBlockId) {
+        const pending = await tx.stockBlock.create({
+          data: {
+            id: pendingBlockId,
+            tenantId: auth.session.tenantId,
+            scope: 'unit',
+            unitId: unit.id,
+            lotId: lot.id,
+            origin: 'pending_loss',
+            reason: 'Perda acima do limite aguardando aprovação',
+            dosesInitial: doses,
+            requestId: request.id,
+            createdBy: auth.user.id,
+          },
+          select: { id: true },
+        });
+        await postStock(tx, {
+          unitId: unit.id,
+          lotId: lot.id,
+          kind: 'block',
+          blocked: doses,
+          blockId: pending.id,
+          reason: 'pending_loss',
+          recordedBy: auth.user.id,
+        });
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'stock.request_created',
+          entityType: 'stock_request',
+          entityId: request.id,
+          entityLabel: 'loss',
+          changes: { kind: 'loss', doses, lossReason: reason, reason: note },
+        },
+        tx,
+      );
+      const fresh = await tx.stockRequest.findUniqueOrThrow({ where: { id: request.id } });
+      return { outcome: 'pending_approval', movementId: null, request: await this.requestView(tx, auth, fresh) };
+    });
+  }
+
+  // ================================================================ bloqueios (2.4.9)
+
+  async listBlocks(auth: RequestAuth, query: StockBlockListQueryParsed): Promise<StockBlockPage> {
+    const readable = unitsWith(auth.grants, auth.units, 'stock.read');
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('stock_blocks', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const filters: Prisma.StockBlockWhereInput[] = [{ unitId: { in: readable } }];
+      if (query.unitId) filters.push({ unitId: query.unitId });
+      if (query.lotId) filters.push({ lotId: query.lotId });
+      if (query.origin) filters.push({ origin: query.origin });
+      if (query.active) filters.push(query.active === 'true' ? { endedAt: null } : { endedAt: { not: null } });
+      if (after) filters.push({ id: { lt: after.id } });
+      const rows = await tx.stockBlock.findMany({
+        where: { AND: filters },
+        select: BLOCK_SELECT,
+        orderBy: [{ id: 'desc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('stock_blocks', owner, { name: '', id: last.id }),
+      );
+      const names = await userNames(
+        tx,
+        page.items.flatMap((b) => [b.createdBy, b.endedBy]),
+      );
+      return { items: page.items.map((b) => this.blockView(auth, b, names)), nextCursor: page.nextCursor };
+    });
+  }
+
+  async createBlock(auth: RequestAuth, client: ClientInfo, input: StockBlockCreateRequest): Promise<StockBlock> {
+    const origin = input.origin ?? 'manual';
+    const unit = requireUnit(
+      auth,
+      input.unitId,
+      origin === 'manual' ? 'stock.block' : 'stock.quality.release',
+      'bloquear doses',
+    );
+    return this.db.run(async (tx) => {
+      const lot = await tx.stockLot.findUnique({ where: { id: input.lotId }, select: { id: true, lotNumber: true } });
+      if (!lot) throw fieldError('lotId', 'Selecione um lote desta unidade');
+      const block = await tx.stockBlock.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          scope: 'unit',
+          unitId: unit.id,
+          lotId: lot.id,
+          origin,
+          reason: input.reason,
+          dosesInitial: input.doses,
+          createdBy: auth.user.id,
+        },
+        select: { id: true },
+      });
+      await postStock(tx, {
+        unitId: unit.id,
+        lotId: lot.id,
+        kind: 'block',
+        blocked: input.doses,
+        blockId: block.id,
+        reason: origin,
+        note: input.reason,
+        recordedBy: auth.user.id,
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'stock.block_created',
+          entityType: 'stock_block',
+          entityId: block.id,
+          entityLabel: lot.lotNumber,
+          changes: { lotId: lot.id, doses: input.doses, origin, reason: input.reason },
+        },
+        tx,
+      );
+      return this.blockById(tx, auth, block.id);
+    });
+  }
+
+  async releaseBlock(auth: RequestAuth, client: ClientInfo, id: string, input: ReleaseInput): Promise<StockBlock> {
+    return this.db.run(async (tx) => {
+      const block = await tx.stockBlock.findUnique({ where: { id }, select: BLOCK_SELECT });
+      if (!block || !hasAt(auth.grants, block.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
+      this.assertBlockPermission(auth, block.unitId, block.origin as StockBlockOrigin);
+      if (block.endedAt || input.doses > block.dosesRemaining)
+        throw new ProblemException('stock.insufficient_available');
+      await postStock(tx, {
+        unitId: block.unitId,
+        lotId: block.lotId,
+        kind: 'unblock',
+        blocked: -input.doses,
+        blockId: block.id,
+        reason: block.origin,
+        note: input.note,
+        recordedBy: auth.user.id,
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, block.unitId),
+          action: 'stock.block_released',
+          entityType: 'stock_block',
+          entityId: block.id,
+          entityLabel: block.lot.lotNumber,
+          changes: { lotId: block.lotId, doses: input.doses, origin: block.origin, reason: input.note },
+        },
+        tx,
+      );
+      return this.blockById(tx, auth, id);
+    });
+  }
+
+  // ================================================================ recolhimentos (2.4.9, decisão 7)
+
+  async listRecalls(auth: RequestAuth, query: StockRecallListQueryParsed): Promise<StockRecallPage> {
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('stock_recalls', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const filters: Prisma.StockRecallWhereInput[] = [];
+      if (query.active) filters.push({ active: query.active === 'true' });
+      if (after) filters.push({ id: { lt: after.id } });
+      const rows = await tx.stockRecall.findMany({
+        where: { AND: filters },
+        select: RECALL_SELECT,
+        orderBy: [{ id: 'desc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('stock_recalls', owner, { name: '', id: last.id }),
+      );
+      const names = await userNames(
+        tx,
+        page.items.flatMap((r) => [r.createdBy, r.endedBy]),
+      );
+      return { items: page.items.map((r) => recallView(r, names)), nextCursor: page.nextCursor };
+    });
+  }
+
+  async createRecall(auth: RequestAuth, client: ClientInfo, input: StockRecallCreateRequest): Promise<StockRecall> {
+    return this.db.run(async (tx) => {
+      const vaccineId = input.vaccineId ?? null;
+      const manufacturer = input.manufacturer ?? null;
+      if (vaccineId) {
+        const v = await tx.vaccine.findUnique({ where: { id: vaccineId }, select: { id: true } });
+        if (!v) throw fieldError('vaccineId', 'Selecione uma vacina cadastrada');
+      }
+      await lockLotNumber(tx, auth.session.tenantId, input.lotNumber);
+      let recall: { id: string };
+      try {
+        recall = await tx.stockRecall.create({
+          data: {
+            tenantId: auth.session.tenantId,
+            vaccineId,
+            manufacturer,
+            lotNumber: input.lotNumber,
+            reason: input.reason,
+            createdBy: auth.user.id,
+          },
+          select: { id: true },
+        });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw fieldError('lotNumber', 'Já há um recolhimento ativo deste lote');
+        throw error;
+      }
+      // Lotes atingidos: mesmo número, da vacina ou do fabricante (trava os lotes: lote → recolhimento → saldo).
+      const lots = await tx.stockLot.findMany({
+        where: {
+          lotNumber: input.lotNumber,
+          product: {
+            OR: [
+              ...(vaccineId ? [{ vaccineId }] : []),
+              ...(manufacturer ? [{ manufacturer: { equals: manufacturer, mode: 'insensitive' as const } }] : []),
+            ],
+          },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      for (const lot of lots) await tx.$queryRaw`SELECT id FROM stock_lots WHERE id = ${lot.id}::uuid FOR UPDATE`;
+      const balances = await tx.stockBalance.findMany({
+        where: { lotId: { in: lots.map((l) => l.id) } },
+        select: { unitId: true, lotId: true, onHand: true, reserved: true, blocked: true },
+      });
+      let affected = 0;
+      for (const b of [...balances].sort(byLotThenUnit)) {
+        const free = b.onHand - b.reserved - b.blocked;
+        if (free <= 0) continue;
+        const block = await tx.stockBlock.create({
+          data: {
+            tenantId: auth.session.tenantId,
+            scope: 'network',
+            unitId: b.unitId,
+            lotId: b.lotId,
+            origin: 'recall',
+            reason: input.reason,
+            dosesInitial: free,
+            recallId: recall.id,
+            createdBy: auth.user.id,
+          },
+          select: { id: true },
+        });
+        await postStock(tx, {
+          unitId: b.unitId,
+          lotId: b.lotId,
+          kind: 'block',
+          blocked: free,
+          blockId: block.id,
+          reason: 'recall',
+          note: input.reason,
+          recordedBy: auth.user.id,
+        });
+        affected += 1;
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'stock.recall_created',
+          entityType: 'stock_recall',
+          entityId: recall.id,
+          entityLabel: input.lotNumber,
+          changes: {
+            vaccineId,
+            manufacturer,
+            lotNumber: input.lotNumber,
+            reason: input.reason,
+            affectedBalances: affected,
+          },
+        },
+        tx,
+      );
+      return this.recallById(tx, recall.id);
+    });
+  }
+
+  async endRecall(auth: RequestAuth, client: ClientInfo, id: string, reason: string): Promise<StockRecall> {
+    return this.db.run(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM stock_recalls WHERE id = ${id}::uuid FOR UPDATE`;
+      const recall = await tx.stockRecall.findUnique({
+        where: { id },
+        select: { id: true, active: true, lotNumber: true },
+      });
+      if (!recall) throw new ProblemException('resource.not_found');
+      if (!recall.active)
+        throw new ProblemException('stock.request_decided', { detail: 'O recolhimento já foi encerrado.' });
+      await tx.stockRecall.update({
+        where: { id },
+        data: { active: false, endedAt: this.clock.now(), endedBy: auth.user.id, endReason: reason },
+      });
+      // Libera as doses dos lotes ainda válidos; os vencidos continuam bloqueados para o descarte.
+      const blocks = await tx.stockBlock.findMany({
+        where: { recallId: id, endedAt: null },
+        select: { id: true, unitId: true, lotId: true, dosesRemaining: true, lot: { select: { expiresOn: true } } },
+      });
+      for (const b of [...blocks].sort(byLotThenUnit)) {
+        const unit = unitOf(auth, b.unitId);
+        const today = todayIn(unit?.timezone ?? 'America/Sao_Paulo', this.clock.now());
+        if (dateOf(b.lot.expiresOn) < today) continue;
+        await postStock(tx, {
+          unitId: b.unitId,
+          lotId: b.lotId,
+          kind: 'unblock',
+          blocked: -b.dosesRemaining,
+          blockId: b.id,
+          reason: 'recall',
+          note: reason,
+          recordedBy: auth.user.id,
+        });
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'stock.recall_ended',
+          entityType: 'stock_recall',
+          entityId: id,
+          entityLabel: recall.lotNumber,
+          changes: { lotNumber: recall.lotNumber, reason },
+        },
+        tx,
+      );
+      return this.recallById(tx, id);
+    });
+  }
+
+  // ================================================================ execução dos pedidos aprovados
+
+  private async execute(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    req: {
+      id: string;
+      unitId: string;
+      receiptId: string | null;
+      lotId: string | null;
+      newExpiresOn: Date | null;
+      reason: string;
+      lossReason: string | null;
+    },
+    kind: StockRequestKind,
+    lines: RequestLine[],
+  ): Promise<void> {
+    const me = auth.user.id;
+    switch (kind) {
+      case 'receipt_reversal': {
+        await tx.$queryRaw`SELECT id FROM stock_receipts WHERE id = ${req.receiptId}::uuid FOR UPDATE`;
+        const receipt = await tx.stockReceipt.findUniqueOrThrow({
+          where: { id: req.receiptId! },
+          select: { reversedAt: true },
+        });
+        if (receipt.reversedAt)
+          throw new ProblemException('stock.receipt_not_reversible', { detail: 'O recebimento já foi estornado.' });
+        const entries = await tx.stockMovement.findMany({
+          where: { receiptId: req.receiptId!, kind: 'entry' },
+          select: { id: true, unitId: true, lotId: true, onHandDelta: true },
+        });
+        const blocks = await tx.stockBlock.findMany({
+          where: { receiptId: req.receiptId!, endedAt: null },
+          select: { id: true, lotId: true, dosesRemaining: true },
+        });
+        for (const e of [...entries].sort(byLotThenUnit)) {
+          const block = blocks.find((b) => b.lotId === e.lotId);
+          const fromBlock = Math.min(block?.dosesRemaining ?? 0, e.onHandDelta);
+          try {
+            await postStock(tx, {
+              unitId: e.unitId,
+              lotId: e.lotId,
+              kind: 'reversal',
+              onHand: -e.onHandDelta,
+              blocked: -fromBlock,
+              blockId: fromBlock > 0 ? block!.id : null,
+              receiptId: req.receiptId,
+              requestId: req.id,
+              reversesId: e.id,
+              reason: req.reason,
+              recordedBy: me,
+            });
+          } catch (error) {
+            if (error instanceof ProblemException && error.code === 'stock.insufficient_available') {
+              throw new ProblemException('stock.receipt_not_reversible');
+            }
+            throw error;
+          }
+          if (block && fromBlock > 0) block.dosesRemaining -= fromBlock;
+        }
+        await tx.stockReceipt.update({
+          where: { id: req.receiptId! },
+          data: { reversedAt: this.clock.now(), reversedBy: me, reversalReason: req.reason, reversalRequestId: req.id },
+        });
+        const orderIds = await tx.purchaseOrderItem.findMany({
+          where: { receiptItems: { some: { receiptId: req.receiptId! } } },
+          select: { orderId: true },
+        });
+        await this.receipts.refreshOrders(tx, [...new Set(orderIds.map((o) => o.orderId))].sort());
+        return;
+      }
+      case 'supplier_return':
+        for (const l of [...lines].sort((a, b) => (a.lotId ?? '').localeCompare(b.lotId ?? ''))) {
+          await postStock(tx, {
+            unitId: req.unitId,
+            lotId: l.lotId!,
+            kind: 'return_to_supplier',
+            onHand: -l.doses,
+            blocked: l.blockId ? -l.doses : 0,
+            blockId: l.blockId,
+            requestId: req.id,
+            reason: req.reason,
+            recordedBy: me,
+          });
+        }
+        return;
+      case 'loss':
+        for (const l of lines) {
+          await postStock(tx, {
+            unitId: req.unitId,
+            lotId: l.lotId!,
+            kind: 'loss',
+            onHand: -l.doses,
+            blocked: l.blockId ? -l.doses : 0,
+            blockId: l.blockId,
+            requestId: req.id,
+            reason: req.lossReason ?? 'other',
+            note: req.reason,
+            recordedBy: me,
+          });
+        }
+        return;
+      case 'opening':
+        for (const l of lines) {
+          await lockLotNumber(tx, auth.session.tenantId, l.lotNumber);
+          let lotId = l.lotId;
+          if (!lotId) {
+            const existing = await tx.stockLot.findUnique({
+              where: {
+                tenantId_productId_lotNumber: {
+                  tenantId: auth.session.tenantId,
+                  productId: l.productId,
+                  lotNumber: l.lotNumber,
+                },
+              },
+              select: { id: true, expiresOn: true },
+            });
+            if (existing && dateOf(existing.expiresOn) !== l.expiresOn)
+              throw new ProblemException('stock.lot_mismatch');
+            lotId =
+              existing?.id ??
+              (
+                await tx.stockLot.create({
+                  data: {
+                    tenantId: auth.session.tenantId,
+                    productId: l.productId,
+                    lotNumber: l.lotNumber,
+                    expiresOn: dateColumn(l.expiresOn),
+                    manufacturedOn: l.manufacturedOn ? dateColumn(l.manufacturedOn) : null,
+                    createdBy: me,
+                  },
+                  select: { id: true },
+                })
+              ).id;
+          }
+          // Lote em recolhimento ativo entra bloqueado também no saldo inicial (2.4.9).
+          const product = await tx.vaccineProduct.findUniqueOrThrow({
+            where: { id: l.productId },
+            select: { vaccineId: true, manufacturer: true },
+          });
+          const recall = await tx.stockRecall.findFirst({
+            where: {
+              active: true,
+              lotNumber: l.lotNumber,
+              OR: [
+                { vaccineId: product.vaccineId },
+                { manufacturer: { equals: product.manufacturer, mode: 'insensitive' } },
+              ],
+            },
+            select: { id: true, reason: true },
+          });
+          const block = recall
+            ? await tx.stockBlock.create({
+                data: {
+                  tenantId: auth.session.tenantId,
+                  scope: 'network',
+                  unitId: req.unitId,
+                  lotId,
+                  origin: 'recall',
+                  reason: recall.reason,
+                  dosesInitial: l.doses,
+                  recallId: recall.id,
+                  createdBy: me,
+                },
+                select: { id: true },
+              })
+            : null;
+          await postStock(tx, {
+            unitId: req.unitId,
+            lotId,
+            kind: 'opening',
+            onHand: l.doses,
+            blocked: block ? l.doses : 0,
+            blockId: block?.id ?? null,
+            requestId: req.id,
+            reason: req.reason,
+            recordedBy: me,
+          });
+        }
+        return;
+      case 'lot_expiry_correction':
+        await tx.$queryRaw`SELECT id FROM stock_lots WHERE id = ${req.lotId}::uuid FOR UPDATE`;
+        await tx.stockLot.update({ where: { id: req.lotId! }, data: { expiresOn: req.newExpiresOn! } });
+        return;
+    }
+  }
+
+  /** Rejeição de perda: as doses voltam ao disponível (o bloqueio de perda pendente termina). */
+  private async releasePendingLoss(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unitId: string,
+    lines: RequestLine[],
+  ) {
+    for (const l of lines) {
+      if (!l.blockId || !l.lotId) continue;
+      const block = await tx.stockBlock.findUnique({
+        where: { id: l.blockId },
+        select: { origin: true, dosesRemaining: true },
+      });
+      if (!block || block.origin !== 'pending_loss' || block.dosesRemaining === 0) continue;
+      await postStock(tx, {
+        unitId,
+        lotId: l.lotId,
+        kind: 'unblock',
+        blocked: -block.dosesRemaining,
+        blockId: l.blockId,
+        reason: 'pending_loss',
+        recordedBy: auth.user.id,
+      });
+    }
+  }
+
+  // ================================================================ apoio
+
+  private async createRequest(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    unitId: string,
+    kind: StockRequestKind,
+    lines: RequestLine[],
+    reason: string,
+    extra: {
+      receiptId?: string | null;
+      supplierId?: string;
+      returnInvoiceKey?: string;
+      lotId?: string;
+      newExpiresOn?: string;
+    },
+  ): Promise<StockRequest> {
+    const created = await tx.stockRequest.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        kind,
+        unitId,
+        reason,
+        receiptId: extra.receiptId ?? null,
+        supplierId: extra.supplierId ?? null,
+        returnInvoiceKey: extra.returnInvoiceKey ?? null,
+        lotId: extra.lotId ?? null,
+        newExpiresOn: extra.newExpiresOn ? dateColumn(extra.newExpiresOn) : null,
+        lines: lines as unknown as Prisma.InputJsonValue,
+        requestedBy: auth.user.id,
+      },
+    });
+    await this.audit.record(
+      {
+        ...this.actorAt(auth, client, unitId),
+        action: 'stock.request_created',
+        entityType: 'stock_request',
+        entityId: created.id,
+        entityLabel: kind,
+        changes: { kind, doses: lines.reduce((s, l) => s + l.doses, 0), receiptId: extra.receiptId ?? null, reason },
+      },
+      tx,
+    );
+    return this.requestView(tx, auth, created);
+  }
+
+  /** Cada lote do recebimento ainda tem as doses que entraram (disponível + os bloqueios dele). */
+  private async assertReversible(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unitId: string,
+    receiptId: string,
+    lines: RequestLine[],
+  ) {
+    for (const l of lines) {
+      const balance = await tx.stockBalance.findUnique({
+        where: { tenantId_unitId_lotId: { tenantId: auth.session.tenantId, unitId, lotId: l.lotId! } },
+        select: { onHand: true, reserved: true, blocked: true },
+      });
+      const own = await tx.stockBlock.aggregate({
+        _sum: { dosesRemaining: true },
+        where: { receiptId, lotId: l.lotId!, endedAt: null },
+      });
+      const free = balance ? balance.onHand - balance.reserved - balance.blocked : 0;
+      if (free + (own._sum.dosesRemaining ?? 0) < l.doses) throw new ProblemException('stock.receipt_not_reversible');
+    }
+  }
+
+  /** Linhas de devolução: lote com saldo na unidade; do bloqueio indicado, ele precisa ser do lote. */
+  private async linesFromLots(
+    tx: TenantTransactionClient,
+    unitId: string,
+    input: { lotId: string; doses: number; blockId?: string | null }[],
+    path: string,
+  ): Promise<RequestLine[]> {
+    const out: RequestLine[] = [];
+    for (const [i, l] of input.entries()) {
+      const lot = await tx.stockLot.findUnique({ where: { id: l.lotId }, select: LOT_SELECT });
+      if (!lot) throw fieldError(`${path}.${String(i)}.lotId`, 'Selecione um lote desta unidade');
+      const blockId = l.blockId ?? null;
+      if (blockId) {
+        const b = await tx.stockBlock.findUnique({
+          where: { id: blockId },
+          select: { unitId: true, lotId: true, endedAt: true },
+        });
+        if (!b || b.unitId !== unitId || b.lotId !== lot.id || b.endedAt) {
+          throw fieldError(`${path}.${String(i)}.blockId`, 'Escolha um bloqueio ativo deste lote');
+        }
+      }
+      out.push({
+        lotId: lot.id,
+        productId: lot.product.id,
+        lotNumber: lot.lotNumber,
+        expiresOn: dateOf(lot.expiresOn),
+        doses: l.doses,
+        blockId,
+      });
+    }
+    return out;
+  }
+
+  private assertBlockPermission(auth: RequestAuth, unitId: string, origin: StockBlockOrigin): void {
+    const code = STOCK_BLOCK_RELEASE_PERMISSION[origin];
+    const ok =
+      code !== null &&
+      (code === 'stock.recall.manage'
+        ? auth.grants.some((g) => g.unitId === null && g.permissions.includes(code))
+        : hasAt(auth.grants, unitId, code));
+    if (!ok) throw new ProblemException('stock.block_origin_forbidden');
+  }
+
+  private canRelease(auth: RequestAuth, unitId: string, origin: StockBlockOrigin): boolean {
+    try {
+      this.assertBlockPermission(auth, unitId, origin);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private blockView(
+    auth: RequestAuth,
+    b: Prisma.StockBlockGetPayload<{ select: typeof BLOCK_SELECT }>,
+    names: ReadonlyMap<string, string>,
+  ): StockBlock {
+    return {
+      id: b.id,
+      scope: b.scope as 'unit' | 'network',
+      unitId: b.unitId,
+      unitName: unitOf(auth, b.unitId)?.name ?? '',
+      lot: toLotRef(b.lot),
+      origin: b.origin as StockBlockOrigin,
+      reason: b.reason,
+      dosesInitial: b.dosesInitial,
+      dosesRemaining: b.dosesRemaining,
+      recallId: b.recallId,
+      receiptId: b.receiptId,
+      created: stampOf(names, b.createdAt, b.createdBy)!,
+      ended: stampOf(names, b.endedAt, b.endedBy),
+      canRelease: b.endedAt === null && this.canRelease(auth, b.unitId, b.origin as StockBlockOrigin),
+    };
+  }
+
+  private async blockById(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockBlock> {
+    const b = await tx.stockBlock.findUniqueOrThrow({ where: { id }, select: BLOCK_SELECT });
+    return this.blockView(auth, b, await userNames(tx, [b.createdBy, b.endedBy]));
+  }
+
+  private async recallById(tx: TenantTransactionClient, id: string): Promise<StockRecall> {
+    const r = await tx.stockRecall.findUniqueOrThrow({ where: { id }, select: RECALL_SELECT });
+    return recallView(r, await userNames(tx, [r.createdBy, r.endedBy]));
+  }
+
+  private async requestView(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    r: {
+      id: string;
+      kind: string;
+      status: string;
+      unitId: string;
+      reason: string;
+      lossReason: string | null;
+      receiptId: string | null;
+      returnInvoiceKey: string | null;
+      newExpiresOn: Date | null;
+      lines: unknown;
+      requestedAt: Date;
+      requestedBy: string;
+      decidedAt: Date | null;
+      decidedBy: string | null;
+      decisionReason: string | null;
+    },
+  ): Promise<StockRequest> {
+    const lines = r.lines as RequestLine[];
+    const lotIds = lines.map((l) => l.lotId).filter((v): v is string => v !== null);
+    const lots = lotIds.length ? await tx.stockLot.findMany({ where: { id: { in: lotIds } }, select: LOT_SELECT }) : [];
+    const lotOf = new Map(lots.map((l) => [l.id, l]));
+    const names = await userNames(tx, [r.requestedBy, r.decidedBy]);
+    return {
+      id: r.id,
+      kind: r.kind as StockRequestKind,
+      status: r.status as StockRequestStatus,
+      unitId: r.unitId,
+      unitName: unitOf(auth, r.unitId)?.name ?? '',
+      lines: lines.map((l) => ({
+        lot: l.lotId && lotOf.has(l.lotId) ? toLotRef(lotOf.get(l.lotId)!) : null,
+        productId: l.productId,
+        lotNumber: l.lotNumber,
+        expiresOn: l.expiresOn,
+        doses: l.doses,
+        blockId: l.blockId,
+      })),
+      reason: r.reason,
+      lossReason: (r.lossReason as StockLossReason | null) ?? null,
+      receiptId: r.receiptId,
+      returnInvoiceKey: r.returnInvoiceKey,
+      newExpiresOn: r.newExpiresOn ? dateOf(r.newExpiresOn) : null,
+      requested: stampOf(names, r.requestedAt, r.requestedBy)!,
+      decided: r.decidedAt ? { ...stampOf(names, r.decidedAt, r.decidedBy)!, reason: r.decisionReason ?? '' } : null,
+      canDecide:
+        r.status === 'pending' && r.requestedBy !== auth.user.id && hasAt(auth.grants, r.unitId, 'stock.adjust'),
+    };
+  }
+
+  private actorAt(auth: RequestAuth, client: ClientInfo, unitId: string) {
+    return { ...actorOf(auth, client), unitId, unitName: unitOf(auth, unitId)?.name ?? null };
+  }
+}
+
+const BLOCK_SELECT = {
+  id: true,
+  scope: true,
+  unitId: true,
+  lotId: true,
+  origin: true,
+  reason: true,
+  dosesInitial: true,
+  dosesRemaining: true,
+  recallId: true,
+  receiptId: true,
+  createdAt: true,
+  createdBy: true,
+  endedAt: true,
+  endedBy: true,
+  lot: { select: LOT_SELECT },
+} as const satisfies Prisma.StockBlockSelect;
+
+const RECALL_SELECT = {
+  id: true,
+  vaccineId: true,
+  manufacturer: true,
+  lotNumber: true,
+  reason: true,
+  active: true,
+  createdAt: true,
+  createdBy: true,
+  endedAt: true,
+  endedBy: true,
+  endReason: true,
+  vaccine: { select: { name: true } },
+  _count: { select: { blocks: true } },
+} as const satisfies Prisma.StockRecallSelect;
+
+const recallView = (
+  r: Prisma.StockRecallGetPayload<{ select: typeof RECALL_SELECT }>,
+  names: ReadonlyMap<string, string>,
+): StockRecall => ({
+  id: r.id,
+  vaccineId: r.vaccineId,
+  vaccineName: r.vaccine?.name ?? null,
+  manufacturer: r.manufacturer,
+  lotNumber: r.lotNumber,
+  reason: r.reason,
+  active: r.active,
+  affectedBalances: r._count.blocks,
+  created: stampOf(names, r.createdAt, r.createdBy)!,
+  ended: r.endedAt ? { ...stampOf(names, r.endedAt, r.endedBy)!, reason: r.endReason ?? '' } : null,
+});
+
+/** Início do dia (AAAA-MM-DD) no fuso, como instante UTC. */
+function startOfDayIn(timezone: string, date: string): Date {
+  const utc = new Date(`${date}T00:00:00Z`);
+  const offset = new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longOffset' })
+    .formatToParts(utc)
+    .find((p) => p.type === 'timeZoneName')?.value;
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(offset ?? '');
+  if (!m) return utc;
+  return new Date(utc.getTime() - (Number(m[2]) * 60 + Number(m[3])) * (m[1] === '-' ? -1 : 1) * 60_000);
+}
