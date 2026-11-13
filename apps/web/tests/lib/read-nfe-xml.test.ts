@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { NfeXmlError, readNfeXml } from "@/lib/nfe/read-nfe-xml";
+
+/** NF-e sintética (dados fictícios), no formato do leiaute 4.00 com nfeProc. */
+const nfe = (items: string, extra = "") => `<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe><infNFe Id="NFe27261111444777000161550010000012341000012345" versao="4.00">
+    <ide><mod>55</mod><serie>1</serie><nNF>1234</nNF><dhEmi>2026-11-10T09:30:00-03:00</dhEmi></ide>
+    <emit><CNPJ>11444777000161</CNPJ><xNome>Distribuidora Fictícia Ltda</xNome></emit>
+    <dest><CNPJ>11222333000181</CNPJ><xNome>Clínica Fictícia</xNome></dest>
+    ${items}
+    <total><ICMSTot><vNF>981.75</vNF></ICMSTot></total>
+    ${extra}
+  </infNFe></NFe>
+  <protNFe><infProt><chNFe>27261111444777000161550010000012341000012345</chNFe></infProt></protNFe>
+</nfeProc>`;
+
+const item = (n: number, lots: string, gtin = "7891000315507") => `<det nItem="${n}">
+  <prod>
+    <cEAN>${gtin}</cEAN><xProd>Vacina Fictícia ${n}</xProd><uCom>CX</uCom><qCom>2.0000</qCom>
+    <vUnCom>500.0000000000</vUnCom><vProd>1000.00</vProd><vDesc>50.00</vDesc><vFrete>20.50</vFrete>
+    ${lots}
+    <med><cProdANVISA>1234567890123</cProdANVISA></med>
+  </prod>
+  <imposto><ICMS><ICMS10><vICMSST>10.00</vICMSST></ICMS10></ICMS><IPI><IPITrib><vIPI>0.00</vIPI></IPITrib></IPI></imposto>
+</det>`;
+const rastro = (lote: string, q: string, val: string) =>
+  `<rastro><nLote>${lote}</nLote><qLote>${q}</qLote><dFab>2026-01-15</dFab><dVal>${val}</dVal></rastro>`;
+
+describe("leitura do XML da NF-e (M04 2.4.5)", () => {
+  it("lê cabeçalho, emitente, destinatário, total e itens com vários lotes", () => {
+    const draft = readNfeXml(
+      nfe(item(1, rastro("ab 123", "1.000", "2027-06-30") + rastro("CD456", "1.000", "2027-08-31"))),
+    );
+    expect(draft).toMatchObject({
+      accessKey: "27261111444777000161550010000012341000012345",
+      number: 1234,
+      series: 1,
+      issuedOn: "2026-11-10",
+      issuerCnpj: "11444777000161",
+      issuerName: "Distribuidora Fictícia Ltda",
+      recipientCnpj: "11222333000181",
+      total: "981.75",
+      warnings: [],
+    });
+    expect(draft.items[0]).toMatchObject({
+      itemNumber: 1,
+      gtin: "7891000315507",
+      anvisaCode: "1234567890123",
+      commercialUnitText: "CX",
+      quantity: "2.0000",
+      productValue: "1000.00",
+      discount: "50.00",
+      freight: "20.50",
+      insurance: "0.00",
+      icmsSt: "10.00",
+      ipi: "0.00",
+    });
+    expect(draft.items[0]?.lots).toEqual([
+      { lotNumber: "AB123", quantity: "1.000", manufacturedOn: "2026-01-15", expiresOn: "2027-06-30" },
+      { lotNumber: "CD456", quantity: "1.000", manufacturedOn: "2026-01-15", expiresOn: "2027-08-31" },
+    ]);
+  });
+
+  it("'SEM GTIN' vira nulo e a falta do lote vira aviso (sem interromper)", () => {
+    const draft = readNfeXml(nfe(item(1, "", "SEM GTIN")));
+    expect(draft.items[0]).toMatchObject({ gtin: null, lots: [] });
+    expect(draft.warnings).toEqual([expect.stringContaining("Item 1: a nota não traz o lote")]);
+  });
+
+  it("recusa XML malformado, sem NF-e ou grande demais", () => {
+    expect(() => readNfeXml("<nfeProc><NFe>")).toThrow(NfeXmlError);
+    expect(() => readNfeXml("<outro><coisa/></outro>")).toThrow(/infNFe/);
+    expect(() => readNfeXml(`<a>${"x".repeat(2 * 1024 * 1024 + 1)}</a>`)).toThrow(/2 MB/);
+  });
+
+  it("não resolve entidade externa (sem XXE)", () => {
+    const xml = `<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>${nfe(
+      item(1, rastro("L1", "1", "2027-01-31")),
+    )
+      .replace('<?xml version="1.0" encoding="UTF-8"?>', "")
+      .replace("<xNome>Distribuidora Fictícia Ltda</xNome>", "<xNome>&e;</xNome>")}`;
+    let name = "";
+    try {
+      name = readNfeXml(xml).issuerName;
+    } catch (error) {
+      expect(error).toBeInstanceOf(NfeXmlError);
+    }
+    expect(name).not.toContain("root:");
+  });
+
+  it("nota de outro modelo e destinatário sem CNPJ viram avisos", () => {
+    const xml = nfe(item(1, rastro("L1", "1", "2027-01-31")))
+      .replace("<mod>55</mod>", "<mod>65</mod>")
+      .replace("<dest><CNPJ>11222333000181</CNPJ>", "<dest><CPF>00000000000</CPF>");
+    const draft = readNfeXml(xml);
+    expect(draft.recipientCnpj).toBe("");
+    expect(draft.warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining("Modelo 65"), expect.stringContaining("destinatário")]),
+    );
+  });
+});
