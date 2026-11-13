@@ -30,6 +30,12 @@ export interface StockData {
   receipts(query: C.StockReceiptListQuery): Promise<C.StockReceiptPage>;
   /** `GET /stock/receipts/:id`. */
   receipt(id: string): Promise<C.StockReceipt>;
+  /**
+   * `GET /stock/receipts/options?unitId=&issuerCnpj=` (`stock.receive`, 0.4.3): o fornecedor do CNPJ do
+   * emitente (nulo = não cadastrado) e os itens com saldo a receber dos pedidos dele na unidade. É a
+   * fonte do formulário de recebimento: o Aplicador não lê fornecedores nem compras (2.3).
+   */
+  receiptOptions(query: C.StockReceiptOptionsQuery): Promise<C.StockReceiptOptions>;
   /** `POST /stock/receipts` → 201 (`Idempotency-Key`; uma transação com lotes, entradas e recusas). */
   createReceipt(input: C.StockReceiptCreateRequest): Promise<C.StockReceipt>;
 

@@ -1,0 +1,816 @@
+import { Injectable } from '@nestjs/common';
+import {
+  acquisitionCostCents,
+  type ActiveStatus,
+  centsToMoney,
+  type CommercialUnit,
+  costPerDoseTicks,
+  dosesPerCommercialUnit,
+  INVOICE_TOTAL_TOLERANCE_CENTS,
+  isSupplierLicenseBlocking,
+  moneyToCents,
+  priceVariancePercent,
+  type PurchaseOrderStatus,
+  PRICE_VARIANCE_ALERT_PERCENT,
+  RECEIVABLE_PURCHASE_ORDER_STATUSES,
+  STOCK_SHORT_EXPIRY_DAYS,
+  type StockBlockOrigin,
+  type StockReceipt,
+  type StockReceiptCreateRequestParsed,
+  type StockReceiptListQueryParsed,
+  type StockReceiptOptions,
+  type StockReceiptOptionsQueryParsed,
+  type StockReceiptPage,
+  type StockRefusalReason,
+  supplierLicenseStatus,
+  ticksToUnitPrice,
+  unitPriceToTicks,
+} from '@sl/contracts';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { isUniqueViolation } from '../../core/db/db-errors.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
+import { requireUnit } from './stock-reads.service.js';
+import {
+  dateColumn,
+  dateOf,
+  dateOrNull,
+  daysBetween,
+  LOT_SELECT,
+  stampOf,
+  todayIn,
+  toLotRef,
+  unitOf,
+  userNames,
+} from './stock-views.js';
+
+const fieldError = (code: 'validation_failed', path: string, message: string) =>
+  new ProblemException(code, { errors: [{ path, message }] });
+
+const RECEIPT_SELECT = {
+  id: true,
+  unitId: true,
+  invoiceKey: true,
+  invoiceNumber: true,
+  invoiceSeries: true,
+  issuedOn: true,
+  issuerCnpj: true,
+  recipientCnpj: true,
+  invoiceTotal: true,
+  arrivalTemperatureC: true,
+  arrivalOutOfRange: true,
+  quarantine: true,
+  withoutOrder: true,
+  withoutOrderReason: true,
+  receivedAt: true,
+  receivedBy: true,
+  reversedAt: true,
+  reversedBy: true,
+  reversalReason: true,
+  supplier: { select: { id: true, corporateName: true, tradeName: true, cnpj: true } },
+  items: {
+    select: {
+      id: true,
+      productId: true,
+      orderItemId: true,
+      commercialUnit: true,
+      quantity: true,
+      dosesPerUnit: true,
+      doses: true,
+      isBonus: true,
+      acquisitionCost: true,
+      unitCostPerDose: true,
+      priceVariancePct: true,
+      product: { select: { tradeName: true, vaccine: { select: { name: true } } } },
+      orderItem: { select: { order: { select: { number: true } } } },
+      lots: { select: { doses: true, lotId: true, lot: { select: LOT_SELECT } }, orderBy: { id: 'asc' } },
+    },
+    orderBy: { id: 'asc' },
+  },
+  refusals: {
+    select: {
+      productId: true,
+      commercialUnit: true,
+      quantity: true,
+      reason: true,
+      note: true,
+      product: { select: { tradeName: true } },
+    },
+    orderBy: { id: 'asc' },
+  },
+} as const satisfies Prisma.StockReceiptSelect;
+type ReceiptRow = Prisma.StockReceiptGetPayload<{ select: typeof RECEIPT_SELECT }>;
+
+/** Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa, quarentena). */
+function entryBlockOrigin(recall: boolean, outOfRange: boolean, quarantine: boolean): StockBlockOrigin | null {
+  if (recall) return 'recall';
+  if (outOfRange) return 'arrival_temperature';
+  if (quarantine) return 'quarantine';
+  return null;
+}
+
+const BLOCK_REASON: Record<string, string> = {
+  recall: 'Lote em recolhimento na rede',
+  arrival_temperature: 'Chegou fora da faixa de conservação',
+  quarantine: 'Fornecedor com licença sanitária vencida ou sem validade (quarentena)',
+};
+
+/**
+ * Recebimento pela NF-e (M04 2.4.5, C-10). Uma transação: confere unidade, fornecedor, chave única,
+ * destinatário e emitente, itens de pedido (saldo a receber), conversão em doses, lotes (validade e
+ * validade curta), custos e total; cria ou reaproveita os lotes; grava as entradas (bloqueadas por
+ * recolhimento, temperatura de chegada ou quarentena) e as recusas; atualiza a situação dos pedidos.
+ */
+@Injectable()
+export class ReceiptsService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
+  ) {}
+
+  async list(auth: RequestAuth, query: StockReceiptListQueryParsed): Promise<StockReceiptPage> {
+    const readable = unitsWith(auth.grants, auth.units, 'stock.read');
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('stock_receipts', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const filters: Prisma.StockReceiptWhereInput[] = [{ unitId: { in: readable } }];
+      if (query.unitId) filters.push({ unitId: query.unitId });
+      if (query.supplierId) filters.push({ supplierId: query.supplierId });
+      if (query.withoutOrder) filters.push({ withoutOrder: query.withoutOrder === 'true' });
+      if (query.from) filters.push({ receivedAt: { gte: dateColumn(query.from) } });
+      if (query.to) filters.push({ receivedAt: { lt: new Date(dateColumn(query.to).getTime() + 86_400_000) } });
+      if (after) filters.push({ id: { lt: after.id } });
+      const rows = await tx.stockReceipt.findMany({
+        where: { AND: filters },
+        select: {
+          id: true,
+          unitId: true,
+          invoiceNumber: true,
+          invoiceTotal: true,
+          arrivalOutOfRange: true,
+          quarantine: true,
+          withoutOrder: true,
+          receivedAt: true,
+          receivedBy: true,
+          reversedAt: true,
+          reversedBy: true,
+          reversalReason: true,
+          supplier: { select: { id: true, corporateName: true, tradeName: true, cnpj: true } },
+          items: { select: { doses: true } },
+        },
+        orderBy: [{ id: 'desc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('stock_receipts', owner, { name: '', id: last.id }),
+      );
+      const names = await userNames(
+        tx,
+        page.items.flatMap((r) => [r.receivedBy, r.reversedBy]),
+      );
+      return {
+        items: page.items.map((r) => ({
+          id: r.id,
+          unitId: r.unitId,
+          unitName: unitOf(auth, r.unitId)?.name ?? '',
+          supplier: {
+            id: r.supplier.id,
+            name: r.supplier.tradeName ?? r.supplier.corporateName,
+            cnpj: r.supplier.cnpj,
+          },
+          arrivalOutOfRange: r.arrivalOutOfRange,
+          quarantine: r.quarantine,
+          withoutOrder: r.withoutOrder,
+          received: stampOf(names, r.receivedAt, r.receivedBy)!,
+          reversed: r.reversedAt
+            ? { ...stampOf(names, r.reversedAt, r.reversedBy)!, reason: r.reversalReason ?? '' }
+            : null,
+          invoiceNumber: r.invoiceNumber,
+          invoiceTotal: r.invoiceTotal.toFixed(2),
+          doses: r.items.reduce((s, i) => s + i.doses, 0),
+          itemCount: r.items.length,
+        })),
+        nextCursor: page.nextCursor,
+      };
+    });
+  }
+
+  /**
+   * Opções do formulário (0.4.3): o fornecedor pelo CNPJ do emitente e os itens com saldo a receber
+   * dos pedidos dele na unidade. Só `stock.receive` na unidade: o Aplicador não lê fornecedores nem
+   * compras (2.3), então a resposta traz só o necessário para receber (sem o contato do fornecedor).
+   */
+  async options(auth: RequestAuth, query: StockReceiptOptionsQueryParsed): Promise<StockReceiptOptions> {
+    const unit = requireUnit(auth, query.unitId, 'stock.receive', 'receber vacinas');
+    const today = todayIn(unit.timezone, this.clock.now());
+    return this.db.run(async (tx) => {
+      const supplier = await tx.supplier.findFirst({
+        where: { cnpj: query.issuerCnpj },
+        select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true, licenseValidUntil: true },
+      });
+      if (!supplier) return { supplier: null, orderItems: [] };
+      const licenseValidUntil = dateOrNull(supplier.licenseValidUntil);
+      const view = {
+        id: supplier.id,
+        name: supplier.tradeName ?? supplier.corporateName,
+        cnpj: supplier.cnpj,
+        status: supplier.status as ActiveStatus,
+        licenseStatus: supplierLicenseStatus(licenseValidUntil, today),
+        licenseValidUntil,
+      };
+      if (supplier.status !== 'active') return { supplier: view, orderItems: [] };
+      const orders = await tx.purchaseOrder.findMany({
+        where: { unitId: unit.id, supplierId: supplier.id, status: { in: [...RECEIVABLE_PURCHASE_ORDER_STATUSES] } },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          expectedOn: true,
+          items: {
+            select: {
+              id: true,
+              productId: true,
+              packPrice: true,
+              dosesPerPack: true,
+              doses: true,
+              product: { select: { tradeName: true, manufacturer: true, vaccine: { select: { name: true } } } },
+            },
+            orderBy: { id: 'asc' },
+          },
+        },
+        orderBy: { number: 'asc' },
+      });
+      const received = await this.receivedByOrderItem(
+        tx,
+        orders.flatMap((o) => o.items.map((i) => i.id)),
+      );
+      const orderItems = orders.flatMap((o) =>
+        o.items
+          .map((i) => {
+            const receivedDoses = received.get(i.id) ?? 0;
+            return {
+              orderId: o.id,
+              orderNumber: o.number,
+              orderStatus: o.status as PurchaseOrderStatus,
+              expectedOn: dateOrNull(o.expectedOn),
+              itemId: i.id,
+              productId: i.productId,
+              vaccineName: i.product.vaccine.name,
+              productName: i.product.tradeName,
+              manufacturer: i.product.manufacturer,
+              packPrice: i.packPrice.toFixed(4),
+              dosesPerPack: i.dosesPerPack,
+              doses: i.doses,
+              receivedDoses,
+              pendingDoses: i.doses - receivedDoses,
+            };
+          })
+          .filter((i) => i.pendingDoses > 0),
+      );
+      return { supplier: view, orderItems };
+    });
+  }
+
+  async get(auth: RequestAuth, id: string): Promise<StockReceipt> {
+    return this.db.run(async (tx) => this.view(tx, auth, id));
+  }
+
+  async create(auth: RequestAuth, client: ClientInfo, input: StockReceiptCreateRequestParsed): Promise<StockReceipt> {
+    const unit = requireUnit(auth, input.unitId, 'stock.receive', 'receber vacinas');
+    const now = this.clock.now();
+    const today = todayIn(unit.timezone, now);
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      // ---- fornecedor, CNPJs e chave
+      const supplier = await tx.supplier.findUnique({
+        where: { id: input.supplierId },
+        select: { id: true, cnpj: true, status: true, licenseValidUntil: true },
+      });
+      if (!supplier) throw fieldError('validation_failed', 'supplierId', 'Selecione um fornecedor cadastrado');
+      if (supplier.status !== 'active') throw new ProblemException('supplier.inactive');
+      const quarantine = isSupplierLicenseBlocking(
+        supplierLicenseStatus(dateOrNull(supplier.licenseValidUntil), today),
+      );
+      if (input.invoice.recipientCnpj !== unit.legalEntityCnpj)
+        throw new ProblemException('stock.receipt_recipient_mismatch');
+      if (input.invoice.issuerCnpj !== supplier.cnpj) throw new ProblemException('stock.receipt_issuer_mismatch');
+      await this.assertNotDuplicate(tx, auth, input.invoice.accessKey);
+
+      // ---- apresentações e equipamento
+      const productIds = [...new Set([...input.items, ...input.refusals].map((i) => i.productId))];
+      const products = await tx.vaccineProduct.findMany({
+        where: { id: { in: productIds } },
+        select: {
+          id: true,
+          status: true,
+          dosesPerVial: true,
+          vialsPerPack: true,
+          storageMinC: true,
+          storageMaxC: true,
+          manufacturer: true,
+          vaccineId: true,
+          vaccine: { select: { status: true } },
+        },
+      });
+      const productOf = new Map(products.map((p) => [p.id, p]));
+      input.items.forEach((item, i) => {
+        const p = productOf.get(item.productId);
+        if (!p)
+          throw fieldError(
+            'validation_failed',
+            `items.${String(i)}.productId`,
+            'Selecione uma apresentação cadastrada',
+          );
+        if (p.status !== 'active' || p.vaccine.status !== 'active') {
+          throw new ProblemException('catalog.product_inactive', {
+            errors: [
+              {
+                path: `items.${String(i)}.productId`,
+                message: 'Esta apresentação (ou a vacina dela) está desativada.',
+              },
+            ],
+          });
+        }
+      });
+      input.refusals.forEach((r, i) => {
+        if (!productOf.has(r.productId)) {
+          throw fieldError(
+            'validation_failed',
+            `refusals.${String(i)}.productId`,
+            'Selecione uma apresentação cadastrada',
+          );
+        }
+      });
+      if (input.storageEquipmentId) {
+        const eq = await tx.coldEquipment.findUnique({
+          where: { id: input.storageEquipmentId },
+          select: { unitId: true, status: true },
+        });
+        if (!eq || eq.unitId !== unit.id || eq.status !== 'active') {
+          throw fieldError('validation_failed', 'storageEquipmentId', 'Selecione um equipamento ativo desta unidade');
+        }
+      }
+
+      // ---- itens de pedido (trava: pedido → itens, ADR-0010)
+      const orderItemIds = [...new Set(input.items.map((i) => i.orderItemId).filter((v): v is string => v !== null))];
+      const orderItems = orderItemIds.length
+        ? await tx.purchaseOrderItem.findMany({
+            where: { id: { in: orderItemIds } },
+            select: { id: true, productId: true, doses: true, packPrice: true, dosesPerPack: true, orderId: true },
+          })
+        : [];
+      const orderIds = [...new Set(orderItems.map((o) => o.orderId))].sort();
+      for (const orderId of orderIds) {
+        await tx.$queryRaw`SELECT id FROM purchase_orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      }
+      const orders = orderIds.length
+        ? await tx.purchaseOrder.findMany({
+            where: { id: { in: orderIds } },
+            select: { id: true, unitId: true, supplierId: true, status: true, version: true },
+          })
+        : [];
+      const orderOf = new Map(orders.map((o) => [o.id, o]));
+      const orderItemOf = new Map(orderItems.map((o) => [o.id, o]));
+      const alreadyReceived = await this.receivedByOrderItem(tx, orderItemIds);
+      const incoming = new Map<string, number>();
+
+      // ---- itens: conversão, lotes, custos
+      const planned = input.items.map((item, i) => {
+        const p = productOf.get(item.productId)!;
+        const dosesPerUnit = dosesPerCommercialUnit(item.commercialUnit, p);
+        const doses = item.quantity * dosesPerUnit;
+        const lotDoses = item.lots.reduce((s, l) => s + l.doses, 0);
+        if (lotDoses !== doses) {
+          throw new ProblemException('stock.conversion_invalid', {
+            errors: [
+              {
+                path: `items.${String(i)}.lots`,
+                message: `Os lotes somam ${String(lotDoses)} doses; o item tem ${String(doses)} (${String(item.quantity)} × ${String(dosesPerUnit)}).`,
+              },
+            ],
+          });
+        }
+        item.lots.forEach((lot, j) => {
+          if (lot.expiresOn < today) {
+            throw fieldError(
+              'validation_failed',
+              `items.${String(i)}.lots.${String(j)}.expiresOn`,
+              'Lote vencido não entra no estoque',
+            );
+          }
+          if (daysBetween(today, lot.expiresOn) < STOCK_SHORT_EXPIRY_DAYS && !item.confirmShortExpiry) {
+            throw new ProblemException('stock.short_expiry_unconfirmed', {
+              errors: [
+                { path: `items.${String(i)}.confirmShortExpiry`, message: 'Confirme o recebimento com validade curta' },
+              ],
+            });
+          }
+        });
+        let approvedPackPrice: string | null = null;
+        let variance: number | null = null;
+        if (item.orderItemId) {
+          const oi = orderItemOf.get(item.orderItemId);
+          const order = oi ? orderOf.get(oi.orderId) : undefined;
+          if (!oi || !order || order.unitId !== unit.id || order.supplierId !== supplier.id) {
+            throw fieldError(
+              'validation_failed',
+              `items.${String(i)}.orderItemId`,
+              'Escolha um item de pedido deste fornecedor e desta unidade',
+            );
+          }
+          if (!RECEIVABLE_PURCHASE_ORDER_STATUSES.includes(order.status as never)) {
+            throw fieldError(
+              'validation_failed',
+              `items.${String(i)}.orderItemId`,
+              'Este pedido não está aprovado para receber',
+            );
+          }
+          if (oi.productId !== item.productId) {
+            throw fieldError(
+              'validation_failed',
+              `items.${String(i)}.orderItemId`,
+              'O item do pedido é de outra apresentação',
+            );
+          }
+          const total = (incoming.get(oi.id) ?? 0) + doses;
+          if (total > oi.doses - (alreadyReceived.get(oi.id) ?? 0)) {
+            throw new ProblemException('purchase.over_received', {
+              errors: [{ path: `items.${String(i)}.quantity`, message: 'Passa do saldo a receber do item do pedido' }],
+            });
+          }
+          incoming.set(oi.id, total);
+          approvedPackPrice = oi.packPrice.toFixed(4);
+        }
+        const invoiceCents = acquisitionCostCents(item.costs);
+        if (invoiceCents < 0n) {
+          throw fieldError(
+            'validation_failed',
+            `items.${String(i)}.costs.discount`,
+            'O desconto passa do valor do item',
+          );
+        }
+        const costCents = item.isBonus ? 0n : invoiceCents;
+        const perDose = costPerDoseTicks(costCents, doses);
+        if (approvedPackPrice !== null && !item.isBonus) {
+          const dosesPerPack = orderItemOf.get(item.orderItemId!)!.dosesPerPack;
+          variance = priceVariancePercent(perDose * BigInt(dosesPerPack), unitPriceToTicks(approvedPackPrice));
+        }
+        return { item, p, dosesPerUnit, doses, invoiceCents, costCents, perDose, approvedPackPrice, variance };
+      });
+      if (input.refusals.length === 0) {
+        const sum = planned.reduce((s, x) => s + x.invoiceCents, 0n);
+        const diff = sum - moneyToCents(input.invoice.total);
+        if (diff > INVOICE_TOTAL_TOLERANCE_CENTS || diff < -INVOICE_TOTAL_TOLERANCE_CENTS) {
+          throw new ProblemException('stock.invoice_total_mismatch', {
+            detail: `A soma dos itens é R$ ${centsToMoney(sum)}.`,
+          });
+        }
+      }
+
+      // ---- lotes (trava por número; validade igual à do lote existente)
+      const arrivalOutOfRange = planned.some(
+        (x) =>
+          input.arrivalTemperatureC < Number(x.p.storageMinC) || input.arrivalTemperatureC > Number(x.p.storageMaxC),
+      );
+      const withoutOrder = planned.some((x) => !x.item.isBonus && x.item.orderItemId === null);
+      const lotNumbers = [...new Set(planned.flatMap((x) => x.item.lots.map((l) => l.lotNumber)))].sort();
+      for (const n of lotNumbers) await lockLotNumber(tx, tenantId, n);
+      const activeRecalls = await tx.stockRecall.findMany({
+        where: { active: true, lotNumber: { in: lotNumbers } },
+        select: { id: true, lotNumber: true, vaccineId: true, manufacturer: true },
+      });
+
+      let receipt: { id: string };
+      try {
+        receipt = await tx.stockReceipt.create({
+          data: {
+            tenantId,
+            unitId: unit.id,
+            supplierId: supplier.id,
+            invoiceKey: input.invoice.accessKey,
+            invoiceNumber: input.invoice.number,
+            invoiceSeries: input.invoice.series,
+            issuedOn: dateColumn(input.invoice.issuedOn),
+            issuerCnpj: input.invoice.issuerCnpj,
+            recipientCnpj: input.invoice.recipientCnpj,
+            invoiceTotal: input.invoice.total,
+            arrivalTemperatureC: input.arrivalTemperatureC,
+            arrivalOutOfRange,
+            quarantine,
+            storageEquipmentId: input.storageEquipmentId,
+            withoutOrder,
+            withoutOrderReason: withoutOrder ? input.withoutOrderReason : null,
+            receivedAt: now,
+            receivedBy: auth.user.id,
+          },
+          select: { id: true },
+        });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new ProblemException('stock.receipt_duplicate');
+        throw error;
+      }
+
+      const entries: {
+        lotId: string;
+        unitId: string;
+        doses: number;
+        itemLotId: string;
+        origin: StockBlockOrigin | null;
+        recallId: string | null;
+      }[] = [];
+      for (const [i, x] of planned.entries()) {
+        const outOfRange =
+          input.arrivalTemperatureC < Number(x.p.storageMinC) || input.arrivalTemperatureC > Number(x.p.storageMaxC);
+        const created = await tx.stockReceiptItem.create({
+          data: {
+            tenantId,
+            receiptId: receipt.id,
+            productId: x.item.productId,
+            orderItemId: x.item.orderItemId,
+            commercialUnit: x.item.commercialUnit,
+            quantity: x.item.quantity,
+            dosesPerUnit: x.dosesPerUnit,
+            doses: x.doses,
+            isBonus: x.item.isBonus,
+            productValue: x.item.costs.product,
+            discount: x.item.costs.discount,
+            freight: x.item.costs.freight,
+            insurance: x.item.costs.insurance,
+            otherExpenses: x.item.costs.other,
+            ipi: x.item.costs.ipi,
+            icmsSt: x.item.costs.icmsSt,
+            acquisitionCost: centsToMoney(x.costCents),
+            unitCostPerDose: ticksToUnitPrice(x.perDose),
+            approvedPackPrice: x.approvedPackPrice,
+            priceVariancePct: x.variance,
+          },
+          select: { id: true },
+        });
+        for (const [j, lotInput] of x.item.lots.entries()) {
+          const lotId = await this.upsertLot(
+            tx,
+            auth,
+            x.item.productId,
+            lotInput,
+            `items.${String(i)}.lots.${String(j)}.expiresOn`,
+          );
+          const itemLot = await tx.stockReceiptItemLot.create({
+            data: { tenantId, receiptItemId: created.id, lotId, doses: lotInput.doses },
+            select: { id: true },
+          });
+          const recall = activeRecalls.find(
+            (r) =>
+              r.lotNumber === lotInput.lotNumber &&
+              (r.vaccineId === x.p.vaccineId ||
+                (r.manufacturer !== null && r.manufacturer.toUpperCase() === x.p.manufacturer.toUpperCase())),
+          );
+          entries.push({
+            lotId,
+            unitId: unit.id,
+            doses: lotInput.doses,
+            itemLotId: itemLot.id,
+            origin: entryBlockOrigin(recall !== undefined, outOfRange, quarantine),
+            recallId: recall?.id ?? null,
+          });
+        }
+      }
+      if (input.refusals.length > 0) {
+        await tx.stockReceiptRefusal.createMany({
+          data: input.refusals.map((r) => ({
+            tenantId,
+            receiptId: receipt.id,
+            productId: r.productId,
+            commercialUnit: r.commercialUnit,
+            quantity: r.quantity,
+            reason: r.reason,
+            note: r.note,
+          })),
+        });
+      }
+
+      // ---- entradas no razão (ordem global: lote, unidade)
+      for (const e of [...entries].sort(byLotThenUnit)) {
+        let blockId: string | null = null;
+        if (e.origin) {
+          const recallId = e.origin === 'recall' ? e.recallId : null;
+          const block = await tx.stockBlock.create({
+            data: {
+              tenantId,
+              scope: e.origin === 'recall' ? 'network' : 'unit',
+              unitId: e.unitId,
+              lotId: e.lotId,
+              origin: e.origin,
+              reason: BLOCK_REASON[e.origin] ?? 'Bloqueio na entrada',
+              dosesInitial: e.doses,
+              recallId,
+              receiptId: receipt.id,
+              createdBy: auth.user.id,
+            },
+            select: { id: true },
+          });
+          blockId = block.id;
+        }
+        await postStock(tx, {
+          unitId: e.unitId,
+          lotId: e.lotId,
+          kind: 'entry',
+          onHand: e.doses,
+          blocked: blockId ? e.doses : 0,
+          blockId,
+          receiptId: receipt.id,
+          receiptItemLotId: e.itemLotId,
+          recordedBy: auth.user.id,
+        });
+      }
+
+      // ---- situação dos pedidos (recebido em parte / recebido)
+      await this.refreshOrders(tx, orderIds);
+
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'stock.received',
+          entityType: 'stock_receipt',
+          entityId: receipt.id,
+          entityLabel: `NF ${String(input.invoice.number)}`,
+          changes: {
+            invoiceNumber: input.invoice.number,
+            supplierId: supplier.id,
+            doses: planned.reduce((s, x) => s + x.doses, 0),
+            itemCount: planned.length,
+            withoutOrder,
+            quarantine,
+            arrivalOutOfRange,
+            priceAboveOrder: planned.some((x) => x.variance !== null && x.variance > PRICE_VARIANCE_ALERT_PERCENT),
+          },
+        },
+        tx,
+      );
+      return this.view(tx, auth, receipt.id);
+    });
+  }
+
+  // ---------------------------------------------------------------- apoio
+
+  /** Recebimento visível (unidade com `stock.read`); senão, 404. */
+  async view(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockReceipt> {
+    const r: ReceiptRow | null = await tx.stockReceipt.findUnique({ where: { id }, select: RECEIPT_SELECT });
+    if (!r || !hasAt(auth.grants, r.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
+    const names = await userNames(tx, [r.receivedBy, r.reversedBy]);
+    const blocks = await tx.stockBlock.findMany({
+      where: { receiptId: r.id },
+      select: { lotId: true, dosesInitial: true },
+    });
+    const pending = await tx.stockRequest.findFirst({
+      where: { receiptId: r.id, status: 'pending' },
+      select: { id: true },
+    });
+    return {
+      id: r.id,
+      unitId: r.unitId,
+      unitName: unitOf(auth, r.unitId)?.name ?? '',
+      supplier: { id: r.supplier.id, name: r.supplier.tradeName ?? r.supplier.corporateName, cnpj: r.supplier.cnpj },
+      invoice: {
+        accessKey: r.invoiceKey,
+        number: r.invoiceNumber,
+        series: r.invoiceSeries,
+        issuedOn: dateOf(r.issuedOn),
+        issuerCnpj: r.issuerCnpj,
+        recipientCnpj: r.recipientCnpj,
+        total: r.invoiceTotal.toFixed(2),
+      },
+      arrivalTemperatureC: Number(r.arrivalTemperatureC),
+      arrivalOutOfRange: r.arrivalOutOfRange,
+      quarantine: r.quarantine,
+      withoutOrder: r.withoutOrder,
+      withoutOrderReason: r.withoutOrderReason,
+      items: r.items.map((item) => ({
+        id: item.id,
+        productId: item.productId,
+        productName: item.product.tradeName,
+        vaccineName: item.product.vaccine.name,
+        orderItemId: item.orderItemId,
+        orderNumber: item.orderItem?.order.number ?? null,
+        commercialUnit: item.commercialUnit as CommercialUnit,
+        quantity: item.quantity,
+        dosesPerUnit: item.dosesPerUnit,
+        doses: item.doses,
+        isBonus: item.isBonus,
+        acquisitionCost: item.acquisitionCost.toFixed(2),
+        unitCostPerDose: item.unitCostPerDose.toFixed(4),
+        priceVariancePercent: item.priceVariancePct === null ? null : Number(item.priceVariancePct),
+        lots: item.lots.map((l) => ({
+          lot: toLotRef(l.lot),
+          doses: l.doses,
+          blockedDoses: blocks.filter((b) => b.lotId === l.lotId).reduce((s, b) => s + b.dosesInitial, 0),
+        })),
+      })),
+      refusals: r.refusals.map((f) => ({
+        productId: f.productId,
+        productName: f.product.tradeName,
+        commercialUnit: f.commercialUnit as CommercialUnit,
+        quantity: f.quantity,
+        reason: f.reason as StockRefusalReason,
+        note: f.note,
+      })),
+      received: stampOf(names, r.receivedAt, r.receivedBy)!,
+      reversed: r.reversedAt
+        ? { ...stampOf(names, r.reversedAt, r.reversedBy)!, reason: r.reversalReason ?? '' }
+        : null,
+      pendingRequestId: pending?.id ?? null,
+    };
+  }
+
+  /** A mesma NF não entra duas vezes (enquanto não estornada); `existingId` só se o usuário a vê. */
+  private async assertNotDuplicate(tx: TenantTransactionClient, auth: RequestAuth, key: string): Promise<void> {
+    const existing = await tx.stockReceipt.findFirst({
+      where: { invoiceKey: key, reversedAt: null },
+      select: { id: true, unitId: true },
+    });
+    if (!existing) return;
+    throw new ProblemException('stock.receipt_duplicate', {
+      ...(hasAt(auth.grants, existing.unitId, 'stock.read') ? { existingId: existing.id } : {}),
+    });
+  }
+
+  /** Lote da apresentação pelo número normalizado; existente com outra validade → `stock.lot_mismatch`. */
+  private async upsertLot(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    productId: string,
+    lot: { lotNumber: string; expiresOn: string; manufacturedOn: string | null },
+    path: string,
+  ): Promise<string> {
+    const found = await tx.stockLot.findUnique({
+      where: { tenantId_productId_lotNumber: { tenantId: auth.session.tenantId, productId, lotNumber: lot.lotNumber } },
+      select: { id: true, expiresOn: true },
+    });
+    if (found) {
+      if (dateOf(found.expiresOn) !== lot.expiresOn) {
+        throw new ProblemException('stock.lot_mismatch', {
+          errors: [{ path, message: `Este lote já existe com validade ${dateOf(found.expiresOn)}.` }],
+        });
+      }
+      return found.id;
+    }
+    const created = await tx.stockLot.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        productId,
+        lotNumber: lot.lotNumber,
+        expiresOn: dateColumn(lot.expiresOn),
+        manufacturedOn: lot.manufacturedOn ? dateColumn(lot.manufacturedOn) : null,
+        createdBy: auth.user.id,
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  /** Doses recebidas por item de pedido (recebimentos não estornados). */
+  async receivedByOrderItem(tx: TenantTransactionClient, ids: readonly string[]): Promise<Map<string, number>> {
+    if (ids.length === 0) return new Map();
+    const rows = await tx.$queryRaw<{ id: string; doses: number }[]>`
+      SELECT ri.order_item_id::text AS id, sum(ri.doses)::int AS doses
+        FROM stock_receipt_items ri
+        JOIN stock_receipts r ON r.tenant_id = ri.tenant_id AND r.id = ri.receipt_id
+       WHERE ri.order_item_id = ANY(${[...ids]}::uuid[]) AND r.reversed_at IS NULL
+       GROUP BY ri.order_item_id`;
+    return new Map(rows.map((r) => [r.id, r.doses]));
+  }
+
+  /** Recalcula a situação dos pedidos tocados por um recebimento (ou estorno). */
+  async refreshOrders(tx: TenantTransactionClient, orderIds: readonly string[]): Promise<void> {
+    for (const orderId of orderIds) {
+      const order = await tx.purchaseOrder.findUnique({
+        where: { id: orderId },
+        select: { status: true, sentAt: true, items: { select: { id: true, doses: true } } },
+      });
+      if (!order) continue;
+      const received = await this.receivedByOrderItem(
+        tx,
+        order.items.map((i) => i.id),
+      );
+      const any = order.items.some((i) => (received.get(i.id) ?? 0) > 0);
+      const all = order.items.every((i) => (received.get(i.id) ?? 0) >= i.doses);
+      // Sem nada recebido (depois de um estorno), volta para enviado ou aprovado.
+      const next = all ? 'received' : any ? 'partially_received' : order.sentAt ? 'sent' : 'approved';
+      if (next !== order.status && order.status !== 'closed' && order.status !== 'cancelled') {
+        await tx.purchaseOrder.update({ where: { id: orderId }, data: { status: next, version: { increment: 1 } } });
+      }
+    }
+  }
+}
