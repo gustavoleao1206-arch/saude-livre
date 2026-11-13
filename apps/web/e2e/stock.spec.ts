@@ -70,7 +70,7 @@ for (const theme of ["light", "dark"])
         await page.goto("/estoque");
         await settled(page);
         const lot = page.locator("article").filter({ has: page.getByRole("heading", { name: /· DEMO-1$/ }) });
-        await lot.getByRole("button", { name: "Registrar perda", exact: true }).click();
+        await lot.getByRole("button", { name: "Registrar perda — lote DEMO-1", exact: true }).click();
         await page.getByLabel("Quantidade de doses", { exact: true }).fill("11");
         await confirm(page);
         await expect(page.getByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
@@ -78,7 +78,7 @@ for (const theme of ["light", "dark"])
         await useProfile(context, "gerente");
         await nav(page, "Aprovações");
         const request = page.locator("article").filter({ hasText: "11 doses" });
-        await request.getByRole("button", { name: "Aprovar", exact: true }).click();
+        await request.getByRole("button", { name: /^Aprovar pedido / }).click();
         await confirm(page);
         await expect(page.getByText("Pedido aprovado e estoque atualizado", { exact: true })).toBeVisible();
         await axe(page);
@@ -102,6 +102,7 @@ for (const theme of ["light", "dark"])
         await page.getByLabel("Motivo da liberação", { exact: true }).fill("Conferência concluída");
         await confirm(page);
         await expect(page.locator("article").filter({ hasText: "Conferência E2E" })).toHaveCount(0);
+        await expect(page.getByRole("status").filter({ hasText: "Doses liberadas" })).toBeFocused();
         await axe(page);
       });
       test("inventário cego até aprovação", async ({ page, context }) => {
@@ -130,7 +131,7 @@ for (const theme of ["light", "dark"])
         await axe(page);
         await useProfile(context, "gerente");
         await nav(page, "Inventários");
-        await page.getByRole("link", { name: /Inventário ·/ }).click();
+        await page.getByRole("link", { name: /^Inventário .* — / }).click();
         await expect(page.getByRole("columnheader", { name: "Esperado", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Aprovar inventário", exact: true }).click();
         await confirm(page);

@@ -478,9 +478,6 @@ describe("recolhimentos, inventário, mínimos e permissões", () => {
       ],
     });
     expect(getStockState(admin()).lots.some((l) => l.lotNumber === "ENCONTRADO")).toBe(false);
-    await expect(api.submitInventory(inv.id, { version: saved.version })).rejects.toMatchObject({
-      code: "validation_failed",
-    });
     await expect(
       api.saveCounts(inv.id, { version: inv.version, counts: [{ lotId: firstLot().id, countedDoses: 1 }] }),
     ).rejects.toMatchObject({ code: "resource.version_conflict" });
@@ -514,7 +511,8 @@ describe("recolhimentos, inventário, mínimos e permissões", () => {
     a.items[0]!.onHand = 0;
     expect((await api.balances({ unitId })).items[0]!.onHand).toBe(100);
     await expect(createStockMock(manager()).balances({ unitId: admin().units[1]!.id })).rejects.toMatchObject({
-      code: "access.forbidden",
+      code: "validation_failed",
+      problem: { errors: [{ path: "unitId", message: expect.any(String) }] },
     });
     const s = admin();
     s.tenant.id = supplyId(8888);

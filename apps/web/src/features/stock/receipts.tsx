@@ -68,6 +68,7 @@ function Receipts() {
   return (
     <>
       <Result>{result}</Result>
+      <LoadState state={ss} />
       {can("stock.receive") && can("suppliers.read") && (
         <Button variant="outline" onClick={() => setReturning(true)}>
           Devolver ao fornecedor
@@ -75,14 +76,17 @@ function Receipts() {
       )}
       {returning && (
         <Modal title="Devolver ao fornecedor" onClose={() => setReturning(false)}>
-          <SupplierReturn
-            suppliers={ss.data ?? []}
-            onDone={() => {
-              setReturning(false);
-              setResult("Devolução enviada para aprovação");
-              list.reload();
-            }}
-          />
+          <LoadState state={ss} />
+          {ss.data && (
+            <SupplierReturn
+              suppliers={ss.data}
+              onDone={() => {
+                setReturning(false);
+                setResult("Devolução enviada para aprovação");
+                list.reload();
+              }}
+            />
+          )}
         </Modal>
       )}
       {can("stock.receive") && (
@@ -212,7 +216,10 @@ function Receipt({ id }: { id: string }) {
                 <p>Variação de preço: {i.priceVariancePercent.toLocaleString("pt-BR")}%</p>
               )}
               {(i.priceVariancePercent ?? 0) > 5 && <Notice>Preço acima do pedido em mais de 5%</Notice>}
-              <Table labels={["Lote", "Validade", "Doses recebidas", "Entraram bloqueadas"]}>
+              <Table
+                caption="Lotes do recebimento"
+                labels={["Lote", "Validade", "Doses recebidas", "Entraram bloqueadas"]}
+              >
                 {i.lots.map((l) => (
                   <tr key={l.lot.id}>
                     <td>{l.lot.lotNumber}</td>

@@ -30,12 +30,14 @@ it("Aplicador consulta opções sem contato nem permissões de fornecedores/comp
     ),
   ).toBe(true);
 });
-it.each(["recepcao", "auditor", "financeiro"] as const)("%s sem recebimento recebe erro de unitId", async (p) => {
-  await expect(createStockMock(getMockSession(p)).receiptOptions(query())).rejects.toMatchObject({
-    code: "validation_failed",
-    problem: { errors: [{ path: "unitId", message: expect.any(String) }] },
-  });
-});
+it.each(["recepcao", "auditor", "financeiro"] as const)(
+  "%s sem recebimento na sessão recebe access.forbidden",
+  async (p) => {
+    await expect(createStockMock(getMockSession(p)).receiptOptions(query())).rejects.toMatchObject({
+      code: "access.forbidden",
+    });
+  },
+);
 it("unidade fora da permissão e CNPJ inválido apontam o filtro correto", async () => {
   await expect(nurse().receiptOptions({ ...query(), unitId: admin().units[1]!.id })).rejects.toMatchObject({
     code: "validation_failed",

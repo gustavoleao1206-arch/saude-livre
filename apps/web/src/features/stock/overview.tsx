@@ -75,6 +75,7 @@ function Overview({ lotId }: { lotId: string }) {
       <LoadState state={data} />
       <Section title="Por vacina">
         <Table
+          caption="Resumo por vacina"
           labels={[
             "Vacina",
             "Físico",
@@ -179,7 +180,7 @@ function Overview({ lotId }: { lotId: string }) {
       </Section>
       {data.data?.network && (
         <Section title="Visão da rede">
-          <Table labels={["Vacina", "Unidade", "Físico", "Bloqueado", "Disponível"]}>
+          <Table caption="Saldos por unidade" labels={["Vacina", "Unidade", "Físico", "Bloqueado", "Disponível"]}>
             {data.data.network.items.flatMap((v) =>
               v.units.map((u) => (
                 <tr key={`${v.vaccineId}:${u.unitId}`}>
@@ -267,6 +268,7 @@ function Movements({ initialLot }: { initialLot: string }) {
   return (
     <div id="movimentos">
       <Section title="Livro-razão">
+        <LoadState state={lots} />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Filter
             label="Lote"
@@ -274,6 +276,9 @@ function Movements({ initialLot }: { initialLot: string }) {
             onChange={setLot}
             options={{
               "": "Todos",
+              ...(lotId && !lots.data?.some((l) => l.id === lotId)
+                ? { [lotId]: lots.loading ? "Carregando lote…" : "Lote não encontrado" }
+                : {}),
               ...Object.fromEntries((lots.data ?? []).map((l) => [l.id, `${l.lotNumber} · ${l.product.vaccineName}`])),
             }}
           />
@@ -287,7 +292,10 @@ function Movements({ initialLot }: { initialLot: string }) {
           <Filter label="Até" type="date" value={to} onChange={setTo} />
         </div>
         <ListState list={list} />
-        <Table labels={["Lote / tipo", "Físico", "Reservado", "Bloqueado", "Quem e quando"]}>
+        <Table
+          caption="Movimentos do estoque"
+          labels={["Lote / tipo", "Físico", "Reservado", "Bloqueado", "Quem e quando"]}
+        >
           {list.items.map((m) => (
             <tr key={m.id}>
               <td>

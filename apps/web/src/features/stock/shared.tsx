@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFormContext, type FieldValues } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -133,8 +133,10 @@ export function StockForm<S extends z.ZodType>({
       label={label}
       disabled={disabled}
     >
-      {children}
-      <Check name="confirmation" label="Conferi os dados e confirmo esta operação" />
+      <fieldset disabled={disabled} className="min-w-0 space-y-5">
+        {children}
+        <Check name="confirmation" label="Conferi os dados e confirmo esta operação" />
+      </fieldset>
     </SupplyForm>
   );
 }
@@ -146,9 +148,16 @@ export function Section({ title, children }: { title: string; children: ReactNod
     </section>
   );
 }
-export function Result({ children }: { children?: ReactNode }) {
+export function Result({ children, focusKey }: { children?: ReactNode; focusKey?: unknown }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusKey) return;
+    // O diálogo restaura o foco ao desmontar; anuncie o resultado depois dessa restauração.
+    const timer = setTimeout(() => ref.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [focusKey]);
   return (
-    <div data-supply-result role="status" tabIndex={-1} className="text-sm text-success">
+    <div ref={ref} data-supply-result role="status" tabIndex={-1} className="text-sm text-success">
       {children}
     </div>
   );
@@ -162,10 +171,16 @@ export function LoadState({ state }: { state: { loading: boolean; error?: unknow
   );
 }
 import { SupplyError as LoadError } from "@/features/purchases/shared";
-export function Table({ labels, children }: { labels: string[]; children: ReactNode }) {
+export function Table({ caption, labels, children }: { caption: string; labels: string[]; children: ReactNode }) {
   return (
-    <div className="overflow-x-auto">
+    <div
+      role="region"
+      aria-label={caption}
+      tabIndex={0}
+      className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+    >
       <table className="w-full text-left text-sm">
+        <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             {labels.map((l) => (

@@ -46,7 +46,11 @@ function Inventories() {
       {list.items.map((r) => (
         <article key={r.id} className="surface space-y-3 p-5">
           <h2 className="font-semibold">
-            <Link className="underline" href={`/estoque/inventarios/${r.id}`}>
+            <Link
+              className="underline"
+              aria-label={`Inventário · ${r.unitName} — ${r.id}`}
+              href={`/estoque/inventarios/${r.id}`}
+            >
               Inventário · {r.unitName}
             </Link>
           </h2>
@@ -84,18 +88,25 @@ function Inventory({ id }: { id: string }) {
   const { stock, unitId, can } = useStock(),
     { catalog } = useSupplies(),
     [action, setAction] = useState<"submit" | "approve" | "cancel" | null>(null),
-    [result, setResult] = useState("");
+    [result, setResult] = useState(""),
+    [saving, setSaving] = useState(false),
+    [updated, setUpdated] = useState<C.StockInventory>();
   const data = useLoad(useCallback(() => stock.inventory(id), [stock, id]));
+  const r = updated?.id === id && (!data.data || updated.version >= data.data.version) ? updated : data.data;
+  const inventoryUnitId = r?.unitId;
+  const readOnly = r?.unitId !== unitId;
   const lots = useLoad(
     useCallback(
       async () => ({
-        lots: (await allPages((cursor) => stock.balances({ unitId, cursor }))).map((b) => b.lot),
+        lots: inventoryUnitId
+          ? (await allPages((cursor) => stock.balances({ unitId: inventoryUnitId, cursor }))).map((b) => b.lot)
+          : [],
         products: await allPages((cursor) => catalog.listProducts({ cursor })),
       }),
-      [stock, unitId, catalog],
+      [stock, inventoryUnitId, catalog],
     ),
   );
-  const r = data.data;
+  const busy = saving || data.loading || lots.loading;
   const schema = z
     .object({
       version: z.number(),
@@ -128,15 +139,27 @@ function Inventory({ id }: { id: string }) {
           <p>
             {r.unitName} · <Stamp value={r.opened} />
           </p>
+          {readOnly && <Notice>Para contar ou decidir, troque para a unidade {r.unitName}</Notice>}
           {r.status === "open" ? (
             <>
               <Notice>
                 Contagem cega: informe apenas o que foi contado. {r.uncountedLots} lotes ainda sem contagem.
               </Notice>
               <LoadState state={lots} />
-              {can("stock.count") && lots.data && (
+              {readOnly && (
+                <ul aria-label="Contagens registradas" className="space-y-2">
+                  {r.counts.map((c) => (
+                    <li key={c.id}>
+                      Lote {c.lot.lotNumber} — {c.lot.product.vaccineName} {c.lot.product.tradeName}:{" "}
+                      {doseLabel(c.countedDoses)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!readOnly && can("stock.count") && lots.data && (
                 <StockForm
                   key={r.version}
+                  disabled={busy}
                   schema={schema}
                   label="Salvar contagem parcial"
                   defaults={{
@@ -153,10 +176,15 @@ function Inventory({ id }: { id: string }) {
                       })),
                   }}
                   onSave={async (v) => {
-                    await stock.saveCounts(id, v);
-                    setResult("Contagem parcial salva");
-                    data.reload();
-                    lots.reload();
+                    setSaving(true);
+                    try {
+                      setUpdated(await stock.saveCounts(id, { ...v, version: r.version }));
+                      setResult("Contagem parcial salva");
+                      data.reload();
+                      lots.reload();
+                    } finally {
+                      setSaving(false);
+                    }
                   }}
                 >
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -167,7 +195,7 @@ function Inventory({ id }: { id: string }) {
                         </p>
                         <Field
                           name={`existing.${i}.countedDoses`}
-                          label={`Lote ${l.lotNumber} — doses contadas`}
+                          label={`Lote ${l.lotNumber} — ${l.product.vaccineName} ${l.product.tradeName} — doses contadas`}
                           type="number"
                         />
                       </div>
@@ -176,8 +204,8 @@ function Inventory({ id }: { id: string }) {
                   <FoundLots products={lots.data.products} />
                 </StockForm>
               )}
-              {can("stock.count") && (
-                <Button variant="outline" onClick={() => setAction("submit")}>
+              {!readOnly && can("stock.count") && (
+                <Button disabled={busy} variant="outline" onClick={() => setAction("submit")}>
                   Submeter contagem
                 </Button>
               )}
@@ -185,6 +213,7 @@ function Inventory({ id }: { id: string }) {
           ) : (
             <>
               <Table
+                caption="Contagens do inventário"
                 labels={[
                   "Lote",
                   "Contado",
@@ -213,23 +242,26 @@ function Inventory({ id }: { id: string }) {
                   </tr>
                 ))}
               </Table>
-              {r.canApprove ? (
-                <Button onClick={() => setAction("approve")}>Aprovar inventário</Button>
+              {!readOnly && r.canApprove ? (
+                <Button disabled={busy} onClick={() => setAction("approve")}>
+                  Aprovar inventário
+                </Button>
               ) : (
+                !readOnly &&
                 r.status === "submitted" && (
                   <Notice>Quem contou não aprova. A aprovação exige a permissão de ajuste.</Notice>
                 )
               )}
             </>
           )}
-          {(r.status === "open" ? can("stock.adjust") : r.canApprove) && ["open", "submitted"].includes(r.status) && (
-            <Button variant="outline" onClick={() => setAction("cancel")}>
+          {!readOnly && (can("stock.count") || can("stock.adjust")) && ["open", "submitted"].includes(r.status) && (
+            <Button disabled={busy} variant="outline" onClick={() => setAction("cancel")}>
               Cancelar inventário
             </Button>
           )}
         </Section>
       )}
-      {action && r && (
+      {action && r && !readOnly && (
         <Modal
           title={
             action === "submit"
@@ -241,21 +273,33 @@ function Inventory({ id }: { id: string }) {
           onClose={() => setAction(null)}
         >
           <StockForm
+            key={r.version}
+            disabled={busy}
             schema={action === "cancel" ? C.StockInventoryCancelRequestSchema : C.VersionedRequestSchema}
             defaults={{ version: r.version, reason: "" }}
             onSave={async (v) => {
-              if (action === "submit") await stock.submitInventory(id, v);
-              else if (action === "approve") await stock.approveInventory(id, v);
-              else await stock.cancelInventory(id, v as C.StockInventoryCancelRequest);
-              setResult(
-                action === "approve"
-                  ? "Inventário aprovado e ajustes registrados"
-                  : action === "submit"
-                    ? "Inventário submetido para aprovação"
-                    : "Inventário cancelado",
-              );
-              setAction(null);
-              data.reload();
+              setSaving(true);
+              try {
+                const value = { ...v, version: r.version };
+                const next =
+                  action === "submit"
+                    ? await stock.submitInventory(id, value)
+                    : action === "approve"
+                      ? await stock.approveInventory(id, value)
+                      : await stock.cancelInventory(id, value as C.StockInventoryCancelRequest);
+                setUpdated(next);
+                setResult(
+                  action === "approve"
+                    ? "Inventário aprovado e ajustes registrados"
+                    : action === "submit"
+                      ? "Inventário submetido para aprovação"
+                      : "Inventário cancelado",
+                );
+                setAction(null);
+                data.reload();
+              } finally {
+                setSaving(false);
+              }
             }}
           >
             <p>
@@ -263,6 +307,9 @@ function Inventory({ id }: { id: string }) {
                 ? "Os ajustes serão lançados pela diferença registrada no instante de cada contagem."
                 : "Confira se deseja continuar."}
             </p>
+            {action === "submit" && r.uncountedLots > 0 && (
+              <Notice>{r.uncountedLots} lotes sem contagem não serão ajustados</Notice>
+            )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}
           </StockForm>
         </Modal>

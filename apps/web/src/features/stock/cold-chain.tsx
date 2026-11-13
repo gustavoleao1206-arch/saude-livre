@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useFormContext } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -296,7 +297,7 @@ function Readings({ id }: { id: string }) {
             schema={z
               .object({ selected: z.record(z.string(), z.boolean()), reason: C.cleanMultilineText(3, 500) })
               .refine((v) => Object.values(v.selected).some(Boolean), {
-                path: ["reason"],
+                path: ["selected"],
                 message: "Marque ao menos um lote",
               })}
             defaults={{ selected: {}, reason: "Excursão de temperatura" }}
@@ -328,19 +329,47 @@ function Readings({ id }: { id: string }) {
               }
             }}
           >
-            {balances.data
-              ?.filter((b) => b.available > 0)
-              .map((b) => (
-                <Check
-                  key={b.lot.id}
-                  name={`selected.${b.lot.id}`}
-                  label={`${b.lot.lotNumber} · ${b.lot.product.vaccineName} · ${doseLabel(b.available)}`}
-                />
-              ))}
+            <ExcursionLots>
+              {balances.data
+                ?.filter((b) => b.available > 0)
+                .map((b) => (
+                  <Check
+                    key={b.lot.id}
+                    name={`selected.${b.lot.id}`}
+                    label={`${b.lot.lotNumber} · ${b.lot.product.vaccineName} · ${doseLabel(b.available)}`}
+                  />
+                ))}
+            </ExcursionLots>
             <Field name="reason" label="Motivo do bloqueio" type="textarea" />
           </StockForm>
         </Modal>
       )}
     </>
+  );
+}
+
+function ExcursionLots({ children }: { children: React.ReactNode }) {
+  const { getFieldState, formState } = useFormContext();
+  const error = getFieldState("selected", formState).error;
+  const ref = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (error) ref.current?.focus();
+  }, [error]);
+  return (
+    <fieldset
+      ref={ref}
+      tabIndex={-1}
+      aria-invalid={!!error}
+      aria-describedby={error ? "excursion-lots-error" : undefined}
+      className="space-y-3 focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <legend>Lotes para bloqueio</legend>
+      {children}
+      {error && (
+        <p id="excursion-lots-error" role="alert" className="text-sm text-danger">
+          {error.message}
+        </p>
+      )}
+    </fieldset>
   );
 }

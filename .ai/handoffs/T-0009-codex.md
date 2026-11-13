@@ -141,3 +141,50 @@ a953970 feat(api): C-10 (parte 1) — recebimento, razão, pedidos com controle 
 A continuação preservou essa base, implementou `receiptOptions` e o fluxo do Aplicador, corrigiu sementes e detalhes de UI, completou as suítes/README e aplicou prettier aos arquivos longos do WIP. Por isso boa parte do diff dos componentes/mocks existentes é formatação, não reimplementação. A linha de lote apontada no prompt agora inclui `manufacturedOn: null`.
 
 **Entrega deixada na worktree, sem commit**, para revisão do Claude. Todos os comandos solicitados foram tentados e seus resultados reais estão registrados acima; a única verificação executável pendente é o E2E/axe fora do sandbox.
+
+## Rodada 3 — E2E do Claude e revisão independente
+
+As decisões desta seção substituem as descrições anteriores que divergiam da API, especialmente cancelamento de inventário, submissão parcial e alertas. Trabalho restrito ao escopo T-0009, sem commits, mudanças de branch, rede externa ou dependências. Fachadas, contratos, API e segurança não foram editados. Guia local do Next.js 16 sobre Client Components consultado antes das alterações.
+
+### Entrega por item (1 a 18)
+
+1. **Tabelas roláveis:** `Table` exige `caption`; todas as chamadas fornecem um nome. Contêiner com `role="region"`, `aria-label`, `tabIndex={0}` e foco visível; tabela com caption `sr-only`. Teste confere todas as tabelas da visão geral. Axe continua no E2E, sem exclusões ou relaxamento.
+2. **Salvar/submeter inventário:** aplica imediatamente o registro retornado por salvar, submeter, aprovar e cancelar; conserva a maior versão entre retorno e recarga. Ações e formulário ficam desabilitados durante salvamento/recarga, e o diálogo recebe a versão atual. Regressão controla separadamente a conclusão do salvamento e da recarga, confirma os botões desabilitados e submete em seguida com a versão nova. O fluxo E2E mantém essa sequência.
+3. **Reimportação do XML:** limpa `supplierId` na importação somente se o CNPJ normalizado mudou. Teste importa duas vezes o mesmo XML e envia o recebimento com o fornecedor preservado.
+4. **Consulta de opções:** usa `isValidCnpj` do contrato, comprimento 14 e o debounce existente de 300 ms. Valores incompletos/inválidos não chamam a fachada; teste verifica ausência de consulta/alerta e uma consulta após digitação válida.
+5. **Inventário de outra unidade:** carrega saldos por `r.unitId`, oculta escrita/decisão fora da ativa e mostra “Para contar ou decidir, troque para a unidade <nome>”. Contagens já registradas permanecem legíveis. Teste verifica unidade das chamadas e ausência das ações.
+6. **Cancelamento e contagem parcial:** tela/mock aceitam `stock.count` ou `stock.adjust` para cancelar aberto/submetido, inclusive quem contou. Mock aceita submissão parcial e ajusta somente contados; `uncountedLots` fica zero fora de aberto. Diálogo informa “N lotes sem contagem não serão ajustados”. Testes cobrem cancelamento pelo Aplicador, submissão parcial e preservação do saldo não contado.
+7. **Alertas:** pedido de estoque exige ajuste na unidade e exclui solicitante; compra exige aprovação e exclui criador, editores e submetente. Recebimento sem pedido limitado a sete dias e variação de preço a trinta dias. Testes verificam permissões/autoria e limites inclusivos de tempo, inclusive um milissegundo após cada limite.
+8. **Fabricante em recolhimento:** comparação sem diferenciar caixa em `recallFor` e `createRecall`. Teste cobre fabricante em minúsculas, entrada futura e encerramento.
+9. **Grupo da excursão:** seleção em fieldset/legend; validação aponta `selected`, erro ligado ao grupo por `aria-describedby` e foco no grupo. Teste confirma mensagem, foco e ausência de erro no campo de motivo.
+10. **Resultado dos bloqueios:** `LotActions` envia resultado para o `Result` da página de bloqueios, com link de aprovação quando aplicável. Foco ocorre após a restauração do diálogo. Testes cobrem liberação total, parcial (cartão permanece) e descarte; o E2E também exige foco após a liberação.
+11. **Unidade UN:** não converte automaticamente para embalagem; campo fica vazio e mostra “A nota usa 'UN': escolha se é frasco, embalagem ou dose”. Mantidos mapeamentos explícitos de caixa/embalagem, frasco e dose. Teste verifica aviso e seleção vazia.
+12. **Fragmento de aprovações:** hash lido em efeito após montagem; desliga “minha decisão”, permite todas as situações e rola até o pedido quando carregado, buscando páginas seguintes se necessário. Não consulta `window` no estado inicial. Teste abre pedido próprio pelo hash e confirma filtro/rolagem; hidratação real permanece dependente do navegador fora do sandbox.
+13. **Lote recolhido:** liberação responde `stock.lot_recalled` pelo mecanismo existente de erros dos contratos. Tela esconde “Liberar”, explica retenção e conserva descarte. Rejeição de perda cria novo bloqueio do recolhimento; ajuste positivo de inventário mantém essa retenção; encerramento libera os novos bloqueios. Recolhimento bloqueia somente doses livres e preserva reservas. Duplicidade ativa por número responde `validation_failed` em `lotNumber` com a mensagem solicitada. Testes verificam origens manual/excursão/recolhimento, descarte, reservas, retenção e encerramento, reconciliando bloqueios e razão.
+14. **Validade canônica:** projeções de recebimentos, movimentos, bloqueios, linhas de pedidos e contagens resolvem o lote por `db.lots`. Correção aprovada é observada em todas essas consultas, inclusive no histórico; teste cobre cada uma.
+15. **Erros por unidade:** perda, bloqueio, devolução, saldo inicial, abertura de inventário e opções exigem permissão na ativa (`access.forbidden`). Com permissão na ativa e sem permissão na unidade do corpo/filtro, retornam `validation_failed` em `unitId`. Consultas de estoque também validam filtros de unidade. Matriz de regressão cobre as seis operações e `networkPermissions` sem a permissão ativa.
+16. **Nomes acessíveis:** itens e recusas em fieldset/legend; contagem inclui lote, vacina e apresentação; botões de perda incluem lote; aprovar/rejeitar incluem pedido e unidade; links de inventário incluem unidade e identificador, preservando o texto visível no nome acessível. Seletores E2E atualizados para esses nomes.
+17. **Falhas de cargas:** Movimentos exibe erro/repetição da carga de lotes e mantém opção “Lote não encontrado” para id ausente. Recebimentos/devolução exibem falha de fornecedores e não montam formulário vazio como se a carga tivesse sucedido. Testes simulam ambas as falhas.
+18. **Testes que comprovam comportamento:** ausência de acesso exige `expect(factory).not.toHaveBeenCalled()` nas 13 telas. O teste de faixa travada foi renomeado para o que realmente verifica; o fluxo de correção confere temperaturas original/corrigida, estilo histórico e links recíprocos. Contagem cega verifica texto, `title`, `aria-*`, `data-*`, atributo `value` e valor dos inputs. Acrescentados bloqueio por excursão negado ao Aplicador e matriz de permissões na unidade não ativa.
+
+### Validação final
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Saída **0**: `$ eslint .`, sem erros ou avisos. |
+| `pnpm --filter @sl/web typecheck` | Saída **0**: `next typegen && tsc --noEmit`; `✓ Types generated successfully`. |
+| `pnpm --filter @sl/web test` | Saída **0**: `Test Files 58 passed (58)`; `Tests 1004 passed (1004)`; **17,28 s**. Estoque: **159 casos**, 38 adicionais à rodada 2. |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.{ts,tsx}"` | Saída **0**: `All matched files use Prettier code style!`. |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | Saída **1**, **bloqueado antes dos cenários**: `listen EPERM: operation not permitted 0.0.0.0:3200`; `Process from config.webServer was not able to start`. |
+| `pnpm exec playwright test e2e/stock.spec.ts --list` (em `apps/web`) | Saída **0**: `Total: 36 tests in 1 file`. Valida descoberta, não execução. |
+
+Na primeira execução dirigida, sete falhas eram expectativas anteriores de permissão/submissão parcial e seletores sem os novos nomes acessíveis; foram atualizadas. O teste adicional de liberação parcial detectou restauração de foco pelo diálogo depois do resultado; a ordem foi corrigida e os três casos de foco passaram. Um ajuste da rolagem por hash foi corrigido para satisfazer o lint sem suprimir regra. A execução final acima contém todas as correções.
+
+Logs em `/tmp/T-0009-r3-{lint,typecheck,test,prettier,e2e,e2e-list}.log`. O aviso preexistente do Vitest sobre `vite-tsconfig-paths` foi preservado, sem alterar configuração ou dependência.
+
+`node scripts/scope-guard.mjs --base HEAD`: saída **0**, **17 arquivos verificados**, todos no escopo T-0009. A base HEAD verifica as alterações locais desta rodada, sem atribuir ao Codex o commit da API já incorporado pelo Claude. `git diff --check`: saída **0**. Log: `/tmp/T-0009-r3-scope.log`.
+
+### Solicitações ao Claude
+
+- Executar novamente E2E/axe fora do sandbox, incluindo as seis combinações de tema/largura de `stock.spec.ts`. Os 170/183 informados são da rodada anterior; **esta rodada não declara E2E aprovado**.
+- Revisar e commitar as alterações deixadas na worktree. Nenhum arquivo fora do escopo foi necessário.

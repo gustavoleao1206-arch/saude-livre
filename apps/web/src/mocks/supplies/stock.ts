@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import type { StockData } from "@/features/stock/data";
 import { authorize, fail, getSuppliesStore, now, paginate, parse, today, version } from "./store";
 import {
@@ -33,6 +34,16 @@ export function createStockMock(session: C.SessionContext): StockData {
   const tx = <T>(fn: () => T) => atomic(supplies, db, fn);
   const visible = (unitId: string, requested?: string) =>
     hasAt(session, unitId, "stock.read") && (!requested || unitId === requested);
+  function inputUnit(id: string, permission: C.PermissionCode = "stock.read") {
+    if (!hasAt(session, id, "stock.read") || !hasAt(session, id, permission)) fail("validation_failed", "unitId");
+    return unit(session, id, permission);
+  }
+  const currentLot = (ref: C.StockLotRef) => db.lots.find((l) => l.id === ref.id) ?? ref;
+  const receiptView = (r: C.StockReceipt) =>
+    C.StockReceiptSchema.parse({
+      ...r,
+      items: r.items.map((i) => ({ ...i, lots: i.lots.map((v) => ({ ...v, lot: currentLot(v.lot) })) })),
+    });
   function findReceipt(id: string) {
     const r = db.receipts.find((r) => r.id === id) ?? fail("resource.not_found");
     unit(session, r.unitId);
@@ -51,10 +62,15 @@ export function createStockMock(session: C.SessionContext): StockData {
   const requestView = (r: C.StockRequest) =>
     C.StockRequestSchema.parse({
       ...r,
+      lines: r.lines.map((v) => {
+        const l = v.lot ? currentLot(v.lot) : null;
+        return { ...v, lot: l, expiresOn: l?.expiresOn ?? v.expiresOn };
+      }),
       canDecide:
         r.status === "pending" && hasAt(session, r.unitId, "stock.adjust") && r.requested.userId !== session.user.id,
     });
-  const blockView = (b: C.StockBlock) => C.StockBlockSchema.parse({ ...b, canRelease: mayRelease(session, b) });
+  const blockView = (b: C.StockBlock) =>
+    C.StockBlockSchema.parse({ ...b, lot: currentLot(b.lot), canRelease: mayRelease(session, b) });
   function inventoryView(r: C.StockInventory): C.StockInventory {
     const canApprove =
       r.status === "submitted" &&
@@ -69,12 +85,15 @@ export function createStockMock(session: C.SessionContext): StockData {
       canApprove,
       counts: r.counts.map((c) => ({
         ...c,
+        lot: currentLot(c.lot),
         expectedDoses: reveal ? c.expectedDoses : null,
         difference: reveal ? c.difference : null,
       })),
-      uncountedLots: balances(db, session, r.unitId).filter(
-        (b) => b.onHand > 0 && !r.counts.some((c) => c.lot.id === b.lot.id),
-      ).length,
+      uncountedLots:
+        r.status === "open"
+          ? balances(db, session, r.unitId).filter((b) => b.onHand > 0 && !r.counts.some((c) => c.lot.id === b.lot.id))
+              .length
+          : 0,
     });
   }
   function request(
@@ -128,10 +147,6 @@ export function createStockMock(session: C.SessionContext): StockData {
     reason: string,
     recallId?: string,
   ) {
-    const b = balance(db, session, unitId, l);
-    // Recolhimento prevalece sobre reservas; os módulos M07/M08 usarão o mesmo razão.
-    if (origin === "recall" && b.reserved)
-      post(db, session, { unitId, lot: l, kind: "release", onHandDelta: 0, reservedDelta: -b.reserved, reason });
     source(unitId, l, doses, null, true);
     const created = newBlock(db, session, unitId, l, doses, origin, reason, { recallId });
     post(db, session, {
@@ -185,13 +200,13 @@ export function createStockMock(session: C.SessionContext): StockData {
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
-      unit(session, q.unitId);
+      inputUnit(q.unitId);
       return C.StockSummaryListSchema.parse({ items: summary(q.unitId) });
     },
     async balances(input) {
       await read();
       const q = parse(C.StockBalanceListQuerySchema, input);
-      unit(session, q.unitId);
+      inputUnit(q.unitId);
       const rows = balances(db, session, q.unitId).filter(
         (b) =>
           (q.includeEmpty === "true" || b.onHand > 0) &&
@@ -235,6 +250,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async movements(input) {
       await read();
       const q = parse(C.StockMovementListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
       return C.StockMovementPageSchema.parse(
         paginate(
           db.movements
@@ -246,7 +262,8 @@ export function createStockMock(session: C.SessionContext): StockData {
                 inPeriod(session, m.recorded.at, m.unitId, q),
             )
             .slice()
-            .reverse(),
+            .reverse()
+            .map((m) => ({ ...m, lot: currentLot(m.lot) })),
           q,
         ),
       );
@@ -254,6 +271,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async receipts(input) {
       await read();
       const q = parse(C.StockReceiptListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
       return C.StockReceiptPageSchema.parse(
         paginate(
           db.receipts
@@ -278,6 +296,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       );
     },
     async receiptOptions(input) {
+      await write("stock.receive");
       const q = parse(C.StockReceiptOptionsQuerySchema, input);
       if (!hasAt(session, q.unitId, "stock.receive") || !hasAt(session, q.unitId, "stock.read"))
         fail("validation_failed", "unitId");
@@ -321,7 +340,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     },
     async receipt(id) {
       await read();
-      return C.StockReceiptSchema.parse(findReceipt(id));
+      return receiptView(findReceipt(id));
     },
     async createReceipt(input) {
       await write("stock.receive");
@@ -349,7 +368,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async requestReturn(input) {
       await write("stock.receive");
       const data = parse(C.StockSupplierReturnRequestSchema, input);
-      unit(session, data.unitId, "stock.receive");
+      inputUnit(data.unitId, "stock.receive");
       return tx(() => {
         if (!supplies.suppliers.some((s) => s.id === data.supplierId)) fail("validation_failed", "supplierId");
         if (!data.receiptId && !hasAt(session, data.unitId, "suppliers.read")) fail("validation_failed", "receiptId");
@@ -375,7 +394,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async requestOpening(input) {
       await write("stock.receive");
       const data = parse(C.StockOpeningRequestSchema, input);
-      unit(session, data.unitId, "stock.receive");
+      inputUnit(data.unitId, "stock.receive");
       return tx(() => {
         const lines = data.lines.map((v) => {
           if (!supplies.products.some((p) => p.id === v.productId)) fail("validation_failed", "lines");
@@ -415,6 +434,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async requests(input) {
       await read();
       const q = parse(C.StockRequestListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
       return C.StockRequestPageSchema.parse(
         paginate(
           db.requests
@@ -511,8 +531,7 @@ export function createStockMock(session: C.SessionContext): StockData {
         } else if (r.kind === "lot_expiry_correction") {
           const l = lot(db, r.lines[0]!.lot!.id);
           l.expiresOn = r.newExpiresOn!;
-          // Atualiza projeções de lote; movimentos preservam seus deltas e referências.
-          for (const b of db.blocks.filter((b) => b.lot.id === l.id)) b.lot = structuredClone(l);
+          // Todas as respostas projetam a referência pela fonte canônica db.lots.
         }
         r.status = "approved";
         r.decided = { ...stamp(session), reason: data.reason ?? "Aprovado" };
@@ -533,7 +552,20 @@ export function createStockMock(session: C.SessionContext): StockData {
             const b = db.blocks.find((b) => b.id === v.blockId)!;
             if (b.origin === "pending_loss" && b.dosesRemaining > 0) {
               const l = lot(db, b.lot.id);
-              if (balance(db, session, b.unitId, l).expired) {
+              const recall = recallFor(db, l);
+              if (recall) {
+                post(db, session, {
+                  unitId: b.unitId,
+                  lot: l,
+                  kind: "unblock",
+                  onHandDelta: 0,
+                  blockedDelta: -v.doses,
+                  blockId: b.id,
+                  requestId: r.id,
+                  reason: data.reason,
+                });
+                block(b.unitId, l, v.doses, "recall", recall.reason, recall.id);
+              } else if (balance(db, session, b.unitId, l).expired) {
                 // Rejeição não torna vencidos disponíveis: reclassifica a retenção para qualidade.
                 b.origin = "quarantine";
                 b.reason = "Perda rejeitada; lote vencido aguardando descarte";
@@ -559,7 +591,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async recordLoss(input) {
       await write("stock.loss");
       const data = parse(C.StockLossCreateRequestSchema, input);
-      unit(session, data.unitId, "stock.loss");
+      inputUnit(data.unitId, "stock.loss");
       return tx(() => {
         const l = lot(db, data.lotId),
           b = source(data.unitId, l, data.doses, data.blockId, true);
@@ -602,6 +634,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async blocks(input) {
       await read();
       const q = parse(C.StockBlockListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
       return C.StockBlockPageSchema.parse(
         paginate(
           db.blocks
@@ -621,7 +654,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       const data = parse(C.StockBlockCreateRequestSchema, input);
       const permission = data.origin === "manual" ? "stock.block" : "stock.quality.release";
       await write(permission);
-      unit(session, data.unitId, permission);
+      inputUnit(data.unitId, permission);
       return tx(() => blockView(block(data.unitId, lot(db, data.lotId), data.doses, data.origin, data.reason)));
     },
     async releaseBlock(id, input) {
@@ -630,6 +663,8 @@ export function createStockMock(session: C.SessionContext): StockData {
         b = db.blocks.find((b) => b.id === id) ?? fail("resource.not_found");
       unit(session, b.unitId);
       return tx(() => {
+        const l = lot(db, b.lot.id);
+        if (recallFor(db, l)) fail("stock.lot_recalled");
         if (!mayRelease(session, b)) fail("stock.block_origin_forbidden");
         if (
           db.requests.some(
@@ -637,8 +672,7 @@ export function createStockMock(session: C.SessionContext): StockData {
           )
         )
           fail("stock.request_decided");
-        const l = lot(db, b.lot.id);
-        if (recallFor(db, l)) fail("stock.block_origin_forbidden");
+
         post(db, session, {
           unitId: b.unitId,
           lot: l,
@@ -672,6 +706,12 @@ export function createStockMock(session: C.SessionContext): StockData {
       await write("stock.recall.manage", true);
       const data = parse(C.StockRecallCreateRequestSchema, input);
       return tx(() => {
+        if (db.recalls.some((r) => r.active && r.lotNumber === data.lotNumber))
+          throw new ProblemError(
+            problemFromCode("validation_failed", {
+              errors: [{ path: "lotNumber", message: "Já há um recolhimento ativo deste lote" }],
+            }),
+          );
         const r = C.StockRecallSchema.parse({
           ...data,
           id: stockId(db),
@@ -687,11 +727,12 @@ export function createStockMock(session: C.SessionContext): StockData {
         for (const l of db.lots.filter(
           (l) =>
             l.lotNumber === r.lotNumber &&
-            (l.product.vaccineId === r.vaccineId || l.product.manufacturer === r.manufacturer),
+            (l.product.vaccineId === r.vaccineId ||
+              l.product.manufacturer.toLocaleLowerCase("pt-BR") === r.manufacturer?.toLocaleLowerCase("pt-BR")),
         )) {
           for (const unitId of new Set(db.movements.filter((m) => m.lot.id === l.id).map((m) => m.unitId))) {
             const b = balance(db, session, unitId, l),
-              doses = b.onHand - b.blocked;
+              doses = b.onHand - b.blocked - b.reserved;
             if (doses) {
               block(unitId, l, doses, "recall", r.reason, r.id);
               r.affectedBalances++;
@@ -728,6 +769,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async inventories(input) {
       await read();
       const q = parse(C.StockInventoryListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
       return C.StockInventoryPageSchema.parse(
         paginate(
           db.inventories
@@ -744,7 +786,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async openInventory(input) {
       await write("stock.count");
       const data = parse(C.StockInventoryCreateRequestSchema, input),
-        u = unit(session, data.unitId, "stock.count");
+        u = inputUnit(data.unitId, "stock.count");
       return tx(() => {
         if (db.inventories.some((i) => i.unitId === u.id && ["open", "submitted"].includes(i.status)))
           fail("stock.inventory_open");
@@ -770,7 +812,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       await write("stock.count");
       const data = parse(C.StockInventoryCountsRequestSchema, input),
         r = findInventory(id);
-      unit(session, r.unitId, "stock.count");
+      inputUnit(r.unitId, "stock.count");
       version(r, data);
       return tx(() => {
         if (r.status !== "open") fail("stock.request_decided");
@@ -823,11 +865,10 @@ export function createStockMock(session: C.SessionContext): StockData {
     async submitInventory(id, input) {
       await write("stock.count");
       const r = findInventory(id);
-      unit(session, r.unitId, "stock.count");
+      inputUnit(r.unitId, "stock.count");
       version(r, input);
       return tx(() => {
         if (r.status !== "open") fail("stock.request_decided");
-        if (!r.counts.length || inventoryView(r).uncountedLots) fail("validation_failed", "counts");
         r.status = "submitted";
         r.submitted = stamp(session);
         r.version++;
@@ -875,14 +916,15 @@ export function createStockMock(session: C.SessionContext): StockData {
       });
     },
     async cancelInventory(id, input) {
-      await write("stock.adjust");
+      await read();
+      if (!session.permissions.some((p) => p === "stock.count" || p === "stock.adjust")) fail("access.forbidden");
       const data = parse(C.StockInventoryCancelRequestSchema, input),
         r = findInventory(id);
-      unit(session, r.unitId, "stock.adjust");
+      if (!hasAt(session, r.unitId, "stock.count") && !hasAt(session, r.unitId, "stock.adjust"))
+        fail("validation_failed", "unitId");
       version(r, data);
       return tx(() => {
         if (!["open", "submitted"].includes(r.status)) fail("stock.request_decided");
-        if (r.status === "submitted" && !inventoryView(r).canApprove) fail("stock.self_approval");
         r.status = "cancelled";
         r.cancelled = { ...stamp(session), reason: data.reason };
         r.version++;
@@ -892,7 +934,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async minimums(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
-      unit(session, q.unitId);
+      inputUnit(q.unitId);
       return C.StockMinimumListSchema.parse({
         items: supplies.vaccines.map((v) => ({
           vaccineId: v.id,
@@ -904,7 +946,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     async updateMinimums(input) {
       await write("stock.settings.manage");
       const data = parse(C.StockMinimumsUpdateRequestSchema, input);
-      unit(session, data.unitId, "stock.settings.manage");
+      inputUnit(data.unitId, "stock.settings.manage");
       return tx(() => {
         const items = data.minimums.map((m) => ({
           ...m,
@@ -919,6 +961,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       await read();
       const q = parse(C.StockAlertListQuerySchema, input),
         items: C.StockAlert[] = [];
+      if (q.unitId) inputUnit(q.unitId);
       function add(
         kind: C.StockAlertKind,
         entityType: C.StockAlert["entityType"],
@@ -951,19 +994,34 @@ export function createStockMock(session: C.SessionContext): StockData {
         }
         for (const v of summary(u.id).filter((v) => v.belowMinimum)) add("below_minimum", "vaccine", v.vaccineId, u.id);
         for (const r of db.receipts.filter((r) => r.unitId === u.id && !r.reversed)) {
-          if (r.withoutOrder) add("receipt_without_order", "receipt", r.id, u.id);
-          if (r.items.some((i) => (i.priceVariancePercent ?? 0) > 5))
+          if (r.withoutOrder && Date.parse(r.received.at) >= Date.parse(now()) - 7 * 86400000)
+            add("receipt_without_order", "receipt", r.id, u.id);
+          if (
+            Date.parse(r.received.at) >= Date.parse(now()) - 30 * 86400000 &&
+            r.items.some((i) => (i.priceVariancePercent ?? 0) > 5)
+          )
             add("receipt_price_above_order", "receipt", r.id, u.id);
         }
-        for (const r of db.requests.filter((r) => r.unitId === u.id && r.status === "pending"))
-          add("stock_request_pending", "stock_request", r.id, u.id, "info");
+        for (const r of db.requests.filter(
+          (r) =>
+            r.unitId === u.id &&
+            r.status === "pending" &&
+            hasAt(session, u.id, "stock.adjust") &&
+            r.requested.userId !== session.user.id,
+        ))
+          add("stock_request_pending", "stock_request", r.id, u.id, "warning");
         const equipment = await createColdChainMock(session).equipments({ unitId: u.id });
         for (const e of equipment.items.filter((e) => e.status === "active")) {
           if (e.readingLate) add("temperature_reading_late", "cold_equipment", e.id, u.id);
           if (e.lastReading?.outOfRange) add("temperature_out_of_range", "cold_equipment", e.id, u.id, "critical");
         }
-        if (hasAt(session, u.id, "purchases.read"))
-          for (const o of supplies.orders.filter((o) => o.unitId === u.id && o.status === "submitted"))
+        if (hasAt(session, u.id, "purchases.approve"))
+          for (const o of supplies.orders.filter(
+            (o) =>
+              o.unitId === u.id &&
+              o.status === "submitted" &&
+              ![o.created.userId, o.submitted?.userId, ...o.editorIds].includes(session.user.id),
+          ))
             add("purchase_awaiting_approval", "purchase_order", o.id, u.id, "info");
       }
       if (session.permissions.includes("suppliers.read"))

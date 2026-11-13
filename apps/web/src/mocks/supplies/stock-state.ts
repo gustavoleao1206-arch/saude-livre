@@ -72,7 +72,8 @@ export function recallFor(db: StockState, l: C.StockLotRef) {
       r.active &&
       r.lotNumber === l.lotNumber &&
       ((r.vaccineId !== null && r.vaccineId === l.product.vaccineId) ||
-        (r.manufacturer !== null && r.manufacturer === l.product.manufacturer)),
+        (r.manufacturer !== null &&
+          r.manufacturer.toLocaleLowerCase("pt-BR") === l.product.manufacturer.toLocaleLowerCase("pt-BR"))),
   );
 }
 export function balance(db: StockState, s: C.SessionContext, unitId: string, l: C.StockLotRef): C.StockBalance {

@@ -11,6 +11,7 @@ import {
   StockPage,
   useStock,
   useLoad,
+  useDebounced,
   LoadState,
   StockForm,
   Field,
@@ -121,7 +122,7 @@ export function draftFields(draft: C.NfeDraft, products: C.VaccineProduct[]) {
     },
     items: draft.items.map((i) => {
       const p = products.find((p) => i.gtin !== null && p.gtin === i.gtin);
-      const commercialUnit: C.CommercialUnit | "" = /^(CX|CAIXA|EMB|UN|PACK)$/i.test(i.commercialUnitText)
+      const commercialUnit: C.CommercialUnit | "" = /^(CX|CAIXA|EMB|PACK)$/i.test(i.commercialUnitText)
         ? "pack"
         : /^(FR|FRASCO|VIAL)$/i.test(i.commercialUnitText)
           ? "vial"
@@ -222,7 +223,7 @@ function ReceiptFields({
   equipment: C.ColdEquipment[];
   recipient: string;
 }) {
-  const { control, setValue, setError, clearErrors, getFieldState, formState } = useFormContext();
+  const { control, setValue, setError, clearErrors, getFieldState, formState, getValues } = useFormContext();
   const { unitId, stock } = useStock();
   const [warnings, setWarnings] = useState<string[]>([]),
     [imported, setImported] = useState("");
@@ -231,10 +232,13 @@ function ReceiptFields({
     items = useWatch({ control, name: "items" }) as z.input<typeof receiptFormSchema>["items"],
     temperature = useWatch({ control, name: "arrivalTemperatureC" });
   const issuerCnpj = C.normalizeCnpj(invoice.issuerCnpj ?? "");
+  const settledCnpj = useDebounced(issuerCnpj);
+  const lookupCnpj =
+    settledCnpj === issuerCnpj && issuerCnpj.length === 14 && C.isValidCnpj(issuerCnpj) ? issuerCnpj : "";
   const orders = useLoad(
     useCallback(
-      () => (issuerCnpj ? stock.receiptOptions({ unitId, issuerCnpj }) : Promise.resolve(null)),
-      [stock, unitId, issuerCnpj],
+      () => (lookupCnpj ? stock.receiptOptions({ unitId, issuerCnpj: lookupCnpj }) : Promise.resolve(null)),
+      [stock, unitId, lookupCnpj],
     ),
   );
   const supplier = orders.data?.supplier;
@@ -272,10 +276,15 @@ function ReceiptFields({
                 const draft = await readNfeFile(file);
                 if (generation !== importGeneration.current) return;
                 const values = draftFields(draft, products);
+                if (
+                  C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj)
+                )
+                  setValue("supplierId", "");
                 setValue("invoice", values.invoice);
                 setValue("items", values.items);
-                setValue("supplierId", "");
                 const nextWarnings = [...draft.warnings];
+                if (draft.items.some((i) => /^UN$/i.test(i.commercialUnitText)))
+                  nextWarnings.push("A nota usa 'UN': escolha se é frasco, embalagem ou dose");
                 if (values.items.some((i) => !i.commercialUnit))
                   nextWarnings.push(
                     "Unidade comercial não reconhecida: selecione a unidade e confira as doses dos lotes.",
@@ -345,15 +354,18 @@ function ReceiptFields({
       <fieldset className="space-y-4">
         <legend className="text-lg font-semibold">Itens recebidos</legend>
         {fields.map((f, i) => (
-          <div key={f.id} className="rounded-lg border p-4 space-y-4">
-            <h3 className="font-semibold">Item {i + 1}</h3>
+          <fieldset key={f.id} className="min-w-0 rounded-lg border p-4 space-y-4">
+            <legend className="font-semibold">
+              Item {i + 1} —{" "}
+              {products.find((p) => p.id === items[i]?.productId)?.tradeName ?? "Selecione a apresentação"}
+            </legend>
             <ItemFields index={i} products={products} orders={orders.data?.orderItems ?? []} />
             {fields.length > 1 && (
               <Button type="button" variant="ghost" onClick={() => remove(i)}>
                 Remover item {i + 1}
               </Button>
             )}
-          </div>
+          </fieldset>
         ))}
         <Button type="button" variant="outline" onClick={() => append(blankItem)}>
           Adicionar item
@@ -497,7 +509,8 @@ function Refusals({ products }: { products: C.VaccineProduct[] }) {
     <fieldset className="space-y-4">
       <legend className="text-lg font-semibold">Recusas na porta</legend>
       {fields.map((f, i) => (
-        <div key={f.id} className="rounded-lg border p-4 space-y-3">
+        <fieldset key={f.id} className="min-w-0 rounded-lg border p-4 space-y-3">
+          <legend>Recusa {i + 1}</legend>
           <Field name={`refusals.${i}.productId`} label="Apresentação recusada" options={optionsFor(products)} />
           <Field name={`refusals.${i}.commercialUnit`} label="Unidade da recusa" options={C.COMMERCIAL_UNIT_LABELS} />
           <Field name={`refusals.${i}.quantity`} label="Quantidade recusada" type="number" />
@@ -506,7 +519,7 @@ function Refusals({ products }: { products: C.VaccineProduct[] }) {
           <Button type="button" variant="ghost" onClick={() => remove(i)}>
             Remover recusa {i + 1}
           </Button>
-        </div>
+        </fieldset>
       ))}
       <Button
         type="button"

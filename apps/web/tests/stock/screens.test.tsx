@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { SessionProvider } from "@/lib/session/session-provider";
@@ -61,8 +61,7 @@ it.each(pages)("%s sem permissão não monta dados nem ações", async (_name, p
   mount(page(), getMockSession("recepcao"));
   expect(screen.getByText("Você não tem acesso a esta área")).toBeVisible();
   expect(screen.queryByRole("navigation", { name: "Estoque" })).not.toBeInTheDocument();
-  // StockPage monta somente a fachada; não chama seus métodos sem permissão.
-  expect(factory.mock.results.every((r) => r.type === "return")).toBe(true);
+  expect(factory).not.toHaveBeenCalled();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 async function importXml(content = xml()) {
@@ -75,8 +74,9 @@ async function importXml(content = xml()) {
 const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
 async function confirm(label = "Confirmar") {
-  await userEvent.setup().click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
-  await userEvent.setup().click(screen.getByRole("button", { name: label }));
+  const scope = screen.queryByRole("dialog") ? within(screen.getByRole("dialog")) : screen;
+  await userEvent.setup().click(scope.getByLabelText("Conferi os dados e confirmo esta operação"));
+  await userEvent.setup().click(scope.getByRole("button", { name: label }));
 }
 async function importedForm() {
   await importXml();
@@ -198,14 +198,25 @@ it("contagem aberta nunca renderiza esperado/diferença, mesmo se resposta troux
   mount(<InventoryPage id={inv.id} />);
   await screen.findByText(/Contagem cega:/);
   expect(screen.queryByText(/876|Esperado|Diferença/)).not.toBeInTheDocument();
-  await screen.findByLabelText(`Lote ${b.lot.lotNumber} — doses contadas`);
-  expect(screen.getByLabelText(`Lote ${b.lot.lotNumber} — doses contadas`)).toHaveValue(7);
+  await screen.findByLabelText(
+    `Lote ${b.lot.lotNumber} — ${b.lot.product.vaccineName} ${b.lot.product.tradeName} — doses contadas`,
+  );
+  expect(
+    screen.getByLabelText(
+      `Lote ${b.lot.lotNumber} — ${b.lot.product.vaccineName} ${b.lot.product.tradeName} — doses contadas`,
+    ),
+  ).toHaveValue(7);
+  for (const el of document.querySelectorAll("*")) {
+    for (const attr of el.attributes)
+      if (/^(title|aria-|data-|value)/.test(attr.name)) expect(attr.value).not.toMatch(/876[.,]?543|-876[.,]?536/);
+    if (el instanceof HTMLInputElement) expect(el.value).not.toMatch(/876[.,]?543|-876[.,]?536/);
+  }
 });
 it("perda acima do limite mostra pedido pendente e aprovação exige outra pessoa", async () => {
   const api = createStockMock(admin()),
     b = (await api.balances({ unitId })).items.find((v) => !v.expired && v.available > 11)!;
   mount(<LotActions balance={b} onDone={() => {}} />);
-  await userEvent.setup().click(screen.getByRole("button", { name: "Registrar perda" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: /^Registrar perda/ }));
   change("Quantidade de doses", "11");
   await confirm();
   expect(await screen.findByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
@@ -216,13 +227,13 @@ it("perda acima do limite mostra pedido pendente e aprovação exige outra pesso
 it("auditor lê estoque mas não vê escrita nem saldo inicial no menu", async () => {
   mount(<OverviewPage />, getMockSession("auditor"));
   await screen.findByText(/· DEMO-1$/, { selector: "h3" });
-  expect(screen.queryByRole("button", { name: "Registrar perda" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Registrar perda/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Bloquear" })).not.toBeInTheDocument();
   expect(
     within(screen.getByRole("navigation", { name: "Estoque" })).queryByRole("link", { name: "Saldo inicial" }),
   ).not.toBeInTheDocument();
 });
-it("leituras mostram histórico corrigido e faixa travada na edição", async () => {
+it("equipamento mantém faixa travada na edição", async () => {
   const db = getStockState(admin()),
     e = db.equipments[0]!;
   mount(<ColdChainPage />);
@@ -267,7 +278,7 @@ it("pedido próprio aparece para Aplicador e explica o controle duplo", async ()
   await api.recordLoss({ unitId, lotId: b.lot.id, doses: 11, reason: "broken" });
   mount(<ApprovalsPage />, session);
   expect(await screen.findByText("Quem pediu não aprova")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Aprovar" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Aprovar pedido/ })).not.toBeInTheDocument();
 });
 it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar", async () => {
   const e = getStockState(admin()).equipments[1]!;
@@ -294,7 +305,13 @@ it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar
   await confirm();
   const link = await screen.findByRole("link", { name: "Leitura corrigida — ver correção" });
   expect(link.closest("article")!.querySelector(".line-through")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Ver leitura original" })).toBeVisible();
+  const original = link.closest("article")!;
+  const correctionLink = screen.getByRole("link", { name: "Ver leitura original" });
+  const correction = correctionLink.closest("article")!;
+  expect(within(original).getByText(/Atual: 9,0 °C/)).toBeVisible();
+  expect(within(correction).getByText(/Atual: 5,0 °C/)).toBeVisible();
+  expect(link).toHaveAttribute("href", `#${correction.id}`);
+  expect(correctionLink).toHaveAttribute("href", `#${original.id}`);
 });
 it("lote encontrado continua no formulário após salvar parcial e recarregar", async () => {
   const api = createStockMock(admin()),
@@ -310,4 +327,204 @@ it("lote encontrado continua no formulário após salvar parcial e recarregar", 
   await screen.findByText("Contagem parcial salva");
   await waitFor(() => expect(screen.getByLabelText("Número do lote encontrado")).toHaveValue("ENCONTRADO"));
   expect(screen.getByLabelText("Doses encontradas")).toHaveValue(5);
+});
+
+it("reimportar o mesmo XML preserva fornecedor e permite enviar", async () => {
+  const api = createStockMock(admin()),
+    receive = vi.spyOn(api, "createReceipt");
+  vi.spyOn(stockData, "createStockData").mockReturnValue(api);
+  mount(<ReceiptFormPage />);
+  await importedForm();
+  const supplier = screen.getByLabelText("Fornecedor identificado pelo CNPJ");
+  const supplierId = (supplier as HTMLSelectElement).value;
+  expect(supplierId).not.toBe("");
+  await importXml();
+  await waitFor(() => expect(supplier).toHaveValue(supplierId));
+  change(
+    "Item do pedido (opcional)",
+    getSuppliesStore(admin()).orders.find((o) => o.status === "approved")!.items[0]!.id,
+  );
+  await confirm("Confirmar recebimento");
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(receive).toHaveBeenCalledWith(expect.objectContaining({ supplierId }));
+});
+it("CNPJ incompleto ou inválido não consulta nem alerta; válido espera digitação", async () => {
+  const api = createStockMock(admin()),
+    options = vi.spyOn(api, "receiptOptions");
+  vi.spyOn(stockData, "createStockData").mockReturnValue(api);
+  mount(<ReceiptFormPage />);
+  await screen.findByLabelText("CNPJ do emitente");
+  change("CNPJ do emitente", "11222333");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  expect(options).not.toHaveBeenCalled();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  change("CNPJ do emitente", "11222333000180");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  expect(options).not.toHaveBeenCalled();
+  change("CNPJ do emitente", "11222333000181");
+  expect(options).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByLabelText("Fornecedor identificado pelo CNPJ")).not.toHaveValue(""));
+  expect(options).toHaveBeenCalledOnce();
+});
+it("UN pede escolha explícita; itens e recusas têm grupos nomeados", async () => {
+  mount(<ReceiptFormPage />);
+  await importXml(xml().replace("<uCom>CX</uCom>", "<uCom>UN</uCom>"));
+  expect(await screen.findByText("A nota usa 'UN': escolha se é frasco, embalagem ou dose")).toBeVisible();
+  expect(screen.getByLabelText("Unidade comercial", { exact: true })).toHaveValue("");
+  expect(screen.getByRole("group", { name: /^Item 1 — / })).toBeVisible();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Adicionar recusa" }));
+  expect(screen.getByRole("group", { name: "Recusa 1" })).toBeVisible();
+});
+it("salvar e submeter em seguida usa retorno novo, bloqueando ações durante save e reload", async () => {
+  const api = createStockMock(admin()),
+    inv = await api.openInventory({ unitId });
+  const originalSave = api.saveCounts.bind(api),
+    originalRead = api.inventory.bind(api);
+  let finishSave!: () => void, finishReload!: () => void;
+  vi.spyOn(api, "saveCounts").mockImplementation(async (...args) => {
+    await new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    return originalSave(...args);
+  });
+  vi.spyOn(api, "inventory")
+    .mockResolvedValueOnce(inv)
+    .mockImplementation(async (id) => {
+      await new Promise<void>((resolve) => {
+        finishReload = resolve;
+      });
+      return originalRead(id);
+    });
+  const submit = vi.spyOn(api, "submitInventory");
+  vi.spyOn(stockData, "createStockData").mockReturnValue(api);
+  mount(<InventoryPage id={inv.id} />);
+  const inputs = await screen.findAllByRole("spinbutton", { name: /doses contadas/ });
+  fireEvent.change(inputs[0]!, { target: { value: "100" } });
+  await confirm("Salvar contagem parcial");
+  const sub = screen.getByRole("button", { name: "Submeter contagem" });
+  expect(sub).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancelar inventário" })).toBeDisabled();
+  finishSave();
+  await screen.findByText("Contagem parcial salva");
+  expect(sub).toBeDisabled();
+  await waitFor(() => expect(finishReload).toBeTypeOf("function"));
+  finishReload();
+  await waitFor(() => expect(sub).toBeEnabled());
+  await userEvent.setup().click(sub);
+  expect(screen.getByText(/lotes sem contagem não serão ajustados/)).toBeVisible();
+  await confirm();
+  await screen.findByText("Inventário submetido para aprovação");
+  expect(submit).toHaveBeenCalledWith(inv.id, { version: inv.version + 1 });
+  expect(screen.queryByText("Este cadastro foi alterado por outra pessoa")).not.toBeInTheDocument();
+  finishReload();
+});
+it("inventário de outra unidade carrega saldos dela e fica somente leitura", async () => {
+  const api = createStockMock(admin()),
+    db = getStockState(admin()),
+    inv = db.inventories[0]!;
+  const balances = vi.spyOn(api, "balances");
+  vi.spyOn(stockData, "createStockData").mockReturnValue(api);
+  expect(inv.unitId).not.toBe(unitId);
+  mount(<InventoryPage id={inv.id} />);
+  expect(await screen.findByText(`Para contar ou decidir, troque para a unidade ${inv.unitName}`)).toBeVisible();
+  await waitFor(() => expect(balances).toHaveBeenCalledWith(expect.objectContaining({ unitId: inv.unitId })));
+  expect(balances.mock.calls.every(([q]) => q.unitId === inv.unitId)).toBe(true);
+  expect(
+    screen.queryByRole("button", { name: /Salvar contagem|Submeter contagem|Aprovar inventário|Cancelar inventário/ }),
+  ).not.toBeInTheDocument();
+});
+it("erro de seleção na excursão pertence ao grupo e recebe foco", async () => {
+  const e = getStockState(admin()).equipments[0]!;
+  mount(<ReadingsPage id={e.id} />);
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Registrar leitura" }));
+  change("Temperatura atual (°C)", "9");
+  change("Temperatura mínima (°C)", "3");
+  change("Temperatura máxima (°C)", "10");
+  change("Horário da medição", "2026-11-13T11:00");
+  await confirm();
+  await screen.findByText("Leitura registrada fora da faixa");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Bloquear lotes da unidade por excursão" }));
+  await confirm();
+  const group = screen.getByRole("group", { name: "Lotes para bloqueio" });
+  await waitFor(() => expect(group).toHaveFocus());
+  expect(group).toHaveAccessibleDescription("Marque ao menos um lote");
+  expect(screen.getByLabelText("Motivo do bloqueio")).toHaveAttribute("aria-invalid", "false");
+});
+it.each(["release", "loss", "partial"])("resultado de %s persiste na página e recebe foco", async (mode) => {
+  const api = createStockMock(admin()),
+    l = getStockState(admin()).lots[0]!;
+  await api.createBlock({ unitId, lotId: l.id, doses: mode === "partial" ? 2 : 1, reason: "Bloqueio para teste" });
+  mount(<BlocksPage />);
+  const reason = await screen.findByText(/restantes · Bloqueio para teste/);
+  const card = reason.closest("article")!;
+  await userEvent
+    .setup()
+    .click(within(card).getByRole("button", { name: mode !== "loss" ? "Liberar" : /^Descartar doses bloqueadas/ }));
+  if (mode !== "loss") change("Motivo da liberação", "Conferência concluída");
+  if (mode === "partial") change("Quantidade de doses", "1");
+  await confirm();
+  const result = await screen.findByText(mode !== "loss" ? "Doses liberadas" : "Perda registrada");
+  if (mode === "partial") expect(card).toBeInTheDocument();
+  else await waitFor(() => expect(card).not.toBeInTheDocument());
+  await waitFor(() => expect(result.closest('[role="status"]')).toHaveFocus());
+});
+it("lote recolhido explica retenção e permite descarte sem oferecer liberar", async () => {
+  const api = createStockMock(admin()),
+    b = (await api.balances({ unitId })).items.find((b) => b.recallActive)!;
+  const block = (await api.blocks({ unitId, lotId: b.lot.id })).items[0]!;
+  mount(<LotActions balance={b} block={block} onDone={() => {}} />);
+  expect(screen.getByText("Lote em recolhimento: as doses ficam bloqueadas até o recolhimento terminar")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Liberar" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Descartar doses bloqueadas/ })).toBeVisible();
+});
+it("hash abre pedido próprio, desliga minha decisão e rola após montagem", async () => {
+  const api = createStockMock(admin()),
+    l = getStockState(admin()).lots[0]!;
+  const loss = await api.recordLoss({ unitId, lotId: l.id, doses: 11, reason: "broken" });
+  window.history.replaceState(null, "", `#${loss.request!.id}`);
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  try {
+    mount(<ApprovalsPage />);
+    await screen.findByText("Quem pediu não aprova");
+    expect(screen.getByLabelText("Aguardando minha decisão")).not.toBeChecked();
+    expect(scroll).toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+it("falha ao carregar lotes de Movimentos aparece e lote desconhecido não vira Todos", async () => {
+  const api = createStockMock(admin());
+  vi.spyOn(api, "balances").mockImplementation(async (q) => {
+    if (q.includeEmpty === "true") throw new Error("Falha sintética");
+    return { items: [], nextCursor: null };
+  });
+  vi.spyOn(stockData, "createStockData").mockReturnValue(api);
+  mount(<OverviewPage lotId="ausente" />);
+  const section = (await screen.findByText("Livro-razão")).closest("section")!;
+  expect(await within(section).findByRole("alert")).toBeVisible();
+  expect(within(section).getByLabelText("Lote")).toHaveValue("ausente");
+  expect(within(section).getByRole("option", { name: "Lote não encontrado" })).toBeInTheDocument();
+});
+it("erro da lista de fornecedores é visível na devolução", async () => {
+  const api = supplierData.createSuppliersData(admin());
+  vi.spyOn(api, "list").mockRejectedValue(new Error("Falha sintética"));
+  vi.spyOn(supplierData, "createSuppliersData").mockReturnValue(api);
+  mount(<ReceiptsPage />);
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Devolver ao fornecedor" }));
+  const dialog = screen.getByRole("dialog");
+  expect(await within(dialog).findByRole("alert")).toBeVisible();
+  expect(within(dialog).queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+});
+it("todas as tabelas possuem região focável e caption", async () => {
+  mount(<OverviewPage />);
+  await waitFor(() => expect(screen.queryAllByText(/Carregando (dados|registros)…/)).toHaveLength(0));
+  const tables = screen.getAllByRole("table");
+  expect(tables.length).toBeGreaterThan(0);
+  for (const table of tables) {
+    const caption = table.querySelector("caption")!;
+    expect(caption.textContent).toBeTruthy();
+    expect(table.parentElement).toHaveAttribute("role", "region");
+    expect(table.parentElement).toHaveAttribute("aria-label", caption.textContent);
+    expect(table.parentElement).toHaveAttribute("tabindex", "0");
+  }
 });

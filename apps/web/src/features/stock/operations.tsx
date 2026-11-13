@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { useFieldArray, useFormContext } from "react-hook-form";
@@ -41,11 +41,25 @@ function Approvals() {
   const { stock, unitId, session } = useStock();
   const [kind, setKind] = useState(""),
     [status, setStatus] = useState("pending"),
-    [mine, setMine] = useState(
-      () => session.permissions.includes("stock.adjust") && (typeof window === "undefined" || !window.location.hash),
-    ),
+    [mine, setMine] = useState(() => session.permissions.includes("stock.adjust")),
+    [targetId, setTargetId] = useState(""),
     [decision, setDecision] = useState<{ row: C.StockRequest; approve: boolean } | null>(null),
     [result, setResult] = useState("");
+  const scrolledTarget = useRef("");
+  useEffect(() => {
+    const syncHash = () => {
+      const id = window.location.hash.slice(1);
+      scrolledTarget.current = "";
+      setTargetId(id);
+      if (id) {
+        setMine(false);
+        setStatus("");
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
   const list = useCursor(
     useCallback(
       (cursor?: string) =>
@@ -59,6 +73,14 @@ function Approvals() {
       [stock, unitId, kind, status, mine],
     ),
   );
+  useEffect(() => {
+    if (!targetId || list.busy || scrolledTarget.current === targetId) return;
+    const target = document.getElementById(targetId);
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+      scrolledTarget.current = targetId;
+    } else if (list.next) void list.more();
+  }, [targetId, list]);
   return (
     <>
       <Result>{result}</Result>
@@ -101,8 +123,17 @@ function Approvals() {
           </p>
           {r.canDecide ? (
             <div className="flex gap-2">
-              <Button onClick={() => setDecision({ row: r, approve: true })}>Aprovar</Button>
-              <Button variant="outline" onClick={() => setDecision({ row: r, approve: false })}>
+              <Button
+                aria-label={`Aprovar pedido ${r.id} — ${r.unitName}`}
+                onClick={() => setDecision({ row: r, approve: true })}
+              >
+                Aprovar
+              </Button>
+              <Button
+                aria-label={`Rejeitar pedido ${r.id} — ${r.unitName}`}
+                variant="outline"
+                onClick={() => setDecision({ row: r, approve: false })}
+              >
                 Rejeitar
               </Button>
             </div>
@@ -155,6 +186,7 @@ export function BlocksPage() {
 function Blocks() {
   const { stock, unitId } = useStock();
   const [origin, setOrigin] = useState("");
+  const [result, setResult] = useState<{ text: string; id?: string }>();
   const list = useCursor(
     useCallback(
       (cursor?: string) =>
@@ -175,6 +207,18 @@ function Blocks() {
   );
   return (
     <>
+      <Result focusKey={result}>
+        {result && (
+          <>
+            {result.text}{" "}
+            {result.id && (
+              <Link className="underline" href={`/estoque/aprovacoes#${result.id}`}>
+                Ver aprovação
+              </Link>
+            )}
+          </>
+        )}
+      </Result>
       <Filter
         label="Origem do bloqueio"
         value={origin}
@@ -199,6 +243,7 @@ function Blocks() {
             <LotActions
               balance={bs.data.find((v) => v.lot.id === b.lot.id)!}
               block={b}
+              onResult={setResult}
               onDone={() => {
                 list.reload();
                 bs.reload();
@@ -427,7 +472,7 @@ function Minimums() {
             ))}
           </StockForm>
         ) : (
-          <Table labels={["Vacina", "Mínimo"]}>
+          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo"]}>
             {data.data.items.map((m) => (
               <tr key={m.vaccineId}>
                 <td>{m.vaccineName}</td>

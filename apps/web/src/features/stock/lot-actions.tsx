@@ -8,16 +8,19 @@ export function LotActions({
   balance,
   block,
   onDone,
+  onResult,
 }: {
   balance: C.StockBalance;
   block?: C.StockBlock;
   onDone: () => void;
+  onResult?: (value: { text: string; id?: string }) => void;
 }) {
   const { stock, can, unitId } = useStock();
   const [action, setAction] = useState<"loss" | "block" | "expiry" | "release" | null>(null);
   const [result, setResult] = useState<{ text: string; id?: string }>();
   function done(text: string, id?: string) {
-    setResult({ text, id });
+    if (onResult) onResult({ text, id });
+    else setResult({ text, id });
     setAction(null);
     onDone();
   }
@@ -25,7 +28,12 @@ export function LotActions({
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         {can("stock.loss") && (!block || block.canRelease) && (
-          <Button size="sm" variant="outline" onClick={() => setAction("loss")}>
+          <Button
+            aria-label={`${block ? "Descartar doses bloqueadas" : "Registrar perda"} — lote ${balance.lot.lotNumber}`}
+            size="sm"
+            variant="outline"
+            onClick={() => setAction("loss")}
+          >
             {block ? "Descartar doses bloqueadas" : "Registrar perda"}
           </Button>
         )}
@@ -34,10 +42,13 @@ export function LotActions({
             Bloquear
           </Button>
         )}
-        {block?.canRelease && !balance.expired && (
+        {block?.canRelease && !balance.expired && !balance.recallActive && (
           <Button size="sm" variant="outline" onClick={() => setAction("release")}>
             Liberar
           </Button>
+        )}
+        {block && balance.recallActive && (
+          <Notice>Lote em recolhimento: as doses ficam bloqueadas até o recolhimento terminar</Notice>
         )}
         {block && balance.expired && <p>Lote vencido não pode ser liberado. Registre o descarte.</p>}
         {!block && can("stock.receive") && (
@@ -51,14 +62,16 @@ export function LotActions({
           </Link>
         )}
       </div>
-      <Result>
-        {result?.text}{" "}
-        {result?.id && (
-          <Link className="underline" href={`/estoque/aprovacoes#${result.id}`}>
-            Ver aprovação
-          </Link>
-        )}
-      </Result>
+      {!onResult && (
+        <Result>
+          {result?.text}{" "}
+          {result?.id && (
+            <Link className="underline" href={`/estoque/aprovacoes#${result.id}`}>
+              Ver aprovação
+            </Link>
+          )}
+        </Result>
+      )}
       {action && (
         <Modal
           title={
