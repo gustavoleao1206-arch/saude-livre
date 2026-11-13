@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 12/11/2026 pelo Claude._
+_Atualizado em 13/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · em execução
 
@@ -9,8 +9,8 @@ _Atualizado em 12/11/2026 pelo Claude._
 | Início autorizado | ✅ Proprietário (12/11/2026, "Homologo e autorizo") | — |
 | Fases A–C (análise, arquitetura, contratos) | ✅ Aprovadas pelo proprietário (12/11/2026), com as 15 decisões como recomendadas; a revisão independente adversarial (R1–R22) foi incorporada antes | `.ai/architecture/M03-M04-suprimentos-estoque.md` (seção 5) |
 | C-08 (ADR-0010, contratos 0.4.0, migração, permissões pelo seed, APIs de catálogo e fornecedores) | ✅ Concluída em 12/11/2026 | ADR-0010 (livro-razão com `stock_post()` como único escritor); `packages/contracts` 0.4.0 (`catalog.ts`, `suppliers.ts`, `purchases.ts`, `stock.ts`, `nfe.ts`, `money.ts`); migração `20261112230000_m03_m04_suprimentos_estoque` (21 tabelas); `modules/catalog`, `modules/suppliers`; testes `test/tenancy/m03m04-schema.test.ts`, `test/access/m03m04-rollout.test.ts`, `test/supplies`, suíte de isolamento com as 18 rotas novas e as 21 tabelas |
-| C-09 (pedidos, transições, alçadas e aprovação) | ⏳ Próxima | — |
-| T-0008 (telas de catálogo, fornecedores e pedidos, Codex) | ⏳ Pode começar sobre os contratos 0.4.0 | — |
+| C-09 (pedidos, transições, alçadas e aprovação) | ✅ Concluída em 13/11/2026 | `modules/purchases` (12 rotas, contratos 0.4.1); regras puras em `purchase-rules.test.ts`; `test/supplies/purchase-orders.e2e.test.ts` (rascunho, licença, apresentação desativada, edição, autor não aprova, fila, alçada acima e sem configuração, pedido fracionado, rejeição, envio, cancelamento, encerramento, cursor); suíte de isolamento com as rotas de compras |
+| T-0008 (telas de catálogo, fornecedores, pedidos e alçadas, Codex) | 🔄 Em execução pelo Codex (13/11/2026) | `.ai/prompts/codex/T-0008-suprimentos-compras.md`; fachadas `features/{catalog,suppliers,purchases}/data.ts` |
 | C-10, T-0009, C-11, revisão, homologação | — | seção 6 do documento |
 
 **Deploy (M03/M04):** depois das migrações, `pnpm --filter @sl/api db:seed` concede os 13 códigos novos aos papéis do sistema das redes existentes (e as leituras de estoque, compras e fornecedores do Financeiro) e semeia as alçadas padrão (Gerente até R$ 20 mil; Financeiro e Administrador sem limite).

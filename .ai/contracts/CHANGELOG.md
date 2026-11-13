@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.4.1 — 2026-11-13 (M03, C-09)
+
+### Acrescentado
+- **Rotas publicadas (C-09):**
+  - `/purchase-orders`:
+    - lista com cursor (número decrescente), filtros e a fila `awaitingMyApproval=true`;
+    - rascunho com `Idempotency-Key` obrigatório;
+    - detalhe com `allowedActions`, `approvalBlockedBy` e `splitOrderWarning` calculados para o usuário atual;
+    - alteração do rascunho;
+    - `submit`, `approve`, `reject`, `send`, `cancel` e `close`;
+  - `GET/PUT /settings/purchase-approval-limits` (`admin.settings.manage` de rede).
+- **Regras da API** (sem mudança de esquema):
+  - as permissões valem na unidade DO pedido;
+  - fornecedor com licença vencida ou sem validade recusa pedido novo, a submissão e a aprovação;
+  - a rejeição põe quem submeteu entre os autores (ele continua sem aprovar);
+  - o aviso de pedido fracionado aparece para quem aprova dentro da alçada quando a soma dos pedidos do fornecedor na unidade em 30 dias passa dela.
+
 ## 0.4.0 — 2026-11-12 (M03/M04, C-08)
 
 ### Acrescentado

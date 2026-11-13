@@ -11,6 +11,8 @@ export interface Suprimentos {
   readonly fornecedorId: string;
   readonly fornecedorNome: string;
   readonly fornecedorCnpj: string;
+  /** Pedido de compra em rascunho na unidade informada. */
+  readonly pedidoId: string;
 }
 
 /** GTIN-13 válido a partir de 12 dígitos (dígito verificador módulo 10). */
@@ -26,7 +28,7 @@ async function created<T>(promise: Promise<{ status: number; body: unknown }>, w
   return res.body as T;
 }
 
-export async function semearSuprimentos(nav: TestBrowser, rotulo: 'A' | 'B'): Promise<Suprimentos> {
+export async function semearSuprimentos(nav: TestBrowser, rotulo: 'A' | 'B', unitId: string): Promise<Suprimentos> {
   const vacinaNome = `Vacina Isolamento ${rotulo}`;
   const vacina = await created<{ id: string }>(
     nav.post('/vaccines', { name: vacinaNome, route: 'intramuscular' }, chave()),
@@ -60,7 +62,16 @@ export async function semearSuprimentos(nav: TestBrowser, rotulo: 'A' | 'B'): Pr
     ),
     'fornecedor',
   );
+  const pedido = await created<{ id: string }>(
+    nav.post(
+      '/purchase-orders',
+      { unitId, supplierId: fornecedor.id, items: [{ productId: apresentacao.id, packs: 1, packPrice: '10.00' }] },
+      chave(),
+    ),
+    'pedido de compra',
+  );
   return {
+    pedidoId: pedido.id,
     vacinaId: vacina.id,
     vacinaNome,
     apresentacaoId: apresentacao.id,

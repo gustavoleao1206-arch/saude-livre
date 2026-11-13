@@ -207,6 +207,10 @@ const ESTOQUE_LER = permissao('stock.read');
 const CATALOGO_GERIR = permissao('stock.catalog.manage', 'network');
 const FORNECEDORES_LER = permissao('suppliers.read');
 const FORNECEDORES_GERIR = permissao('suppliers.manage', 'network');
+const COMPRAS_LER = permissao('purchases.read');
+const COMPRAS_ESCREVER = permissao('purchases.write');
+const COMPRAS_APROVAR = permissao('purchases.approve');
+const ALCADAS = permissao('admin.settings.manage', 'network');
 
 // ------------------------------------------------------------------ apoio das provas
 
@@ -328,6 +332,7 @@ async function cursorAlheio(
     vaccines: '/vaccines',
     vaccine_products: '/vaccine-products',
     suppliers: '/suppliers',
+    purchase_orders: '/purchase-orders',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -1071,6 +1076,241 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.suprimentos.fornecedorId,
         { version: 1 },
       ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /purchase-orders': {
+    acesso: COMPRAS_LER,
+    inocua: () => ({ caminho: '/purchase-orders', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /purchase-orders',
+        await atk.admin.get('/purchase-orders?limit=100'),
+        atk,
+        vic,
+        'purchase_orders',
+      );
+      vazia(
+        v,
+        'filtro pelo fornecedor de outro tenant',
+        await atk.admin.get(`/purchase-orders?supplierId=${vic.suprimentos.fornecedorId}`),
+      );
+      vazia(v, 'filtro pela unidade de outro tenant', await atk.admin.get(`/purchase-orders?unitId=${vic.unitId}`));
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (pedidos)',
+        atk,
+        vic,
+        'purchase_orders',
+        vic.suprimentos.pedidoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: '/purchase-orders', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (o: { unitId?: string; supplierId?: string; productId?: string }) => ({
+        unitId: o.unitId ?? atk.unitId,
+        supplierId: o.supplierId ?? atk.suprimentos.fornecedorId,
+        items: [{ productId: o.productId ?? atk.suprimentos.apresentacaoId, packs: 1, packPrice: '1.00' }],
+      });
+      const casos: [string, string, (id: string) => object, string][] = [
+        ['pedido na unidade de outro tenant', 'unitId', (id) => corpo({ unitId: id }), vic.unitId],
+        [
+          'pedido com o fornecedor de outro tenant',
+          'supplierId',
+          (id) => corpo({ supplierId: id }),
+          vic.suprimentos.fornecedorId,
+        ],
+        [
+          'pedido com a apresentação de outro tenant',
+          'items.0.productId',
+          (id) => corpo({ productId: id }),
+          vic.suprimentos.apresentacaoId,
+        ],
+      ];
+      for (const [contexto, campo, montar, idDaVitima] of casos) {
+        const alvo = await comoInexistente(
+          v,
+          contexto,
+          (id) => atk.admin.post('/purchase-orders', montar(id), chave()),
+          idDaVitima,
+        );
+        v.problema(contexto, alvo, 'validation_failed', campo);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /purchase-orders/{id}': {
+    acesso: COMPRAS_LER,
+    inocua: () => ({ caminho: `/purchase-orders/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /purchase-orders/:id',
+        atk.admin,
+        'get',
+        (id) => `/purchase-orders/${id}`,
+        vic.suprimentos.pedidoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /purchase-orders/{id}': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: `/purchase-orders/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /purchase-orders/:id',
+        atk.admin,
+        'patch',
+        (id) => `/purchase-orders/${id}`,
+        vic.suprimentos.pedidoId,
+        {
+          version: 1,
+          notes: 'Invasão',
+        },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders/{id}/submit': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: `/purchase-orders/${rnd()}/submit`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-orders/:id/submit',
+        atk.admin,
+        'post',
+        (id) => `/purchase-orders/${id}/submit`,
+        vic.suprimentos.pedidoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders/{id}/approve': {
+    acesso: COMPRAS_APROVAR,
+    inocua: () => ({ caminho: `/purchase-orders/${rnd()}/approve`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-orders/:id/approve',
+        atk.admin,
+        'post',
+        (id) => `/purchase-orders/${id}/approve`,
+        vic.suprimentos.pedidoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders/{id}/reject': {
+    acesso: COMPRAS_APROVAR,
+    inocua: () => ({
+      caminho: `/purchase-orders/${rnd()}/reject`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-orders/:id/reject',
+        atk.admin,
+        'post',
+        (id) => `/purchase-orders/${id}/reject`,
+        vic.suprimentos.pedidoId,
+        { version: 1, reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders/{id}/send': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: `/purchase-orders/${rnd()}/send`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-orders/:id/send',
+        atk.admin,
+        'post',
+        (id) => `/purchase-orders/${id}/send`,
+        vic.suprimentos.pedidoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders/{id}/cancel': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/purchase-orders/${rnd()}/cancel`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-orders/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/purchase-orders/${id}/cancel`,
+        vic.suprimentos.pedidoId,
+        { version: 1, reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-orders/{id}/close': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/purchase-orders/${rnd()}/close`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-orders/:id/close',
+        atk.admin,
+        'post',
+        (id) => `/purchase-orders/${id}/close`,
+        vic.suprimentos.pedidoId,
+        { version: 1, reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /settings/purchase-approval-limits': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/settings/purchase-approval-limits', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/settings/purchase-approval-limits');
+      if (!v.status('GET /settings/purchase-approval-limits', res, 200)) return;
+      const [proprios, alheios] = await Promise.all([
+        idsDe(m.owner, atk.tenantId, 'roles'),
+        idsDe(m.owner, vic.tenantId, 'roles'),
+      ]);
+      const ids = (res.body as { items: { roleId: string }[] }).items.map((i) => i.roleId);
+      v.verdade('alçadas: lista com os papéis da rede', ids.length > 0, 'lista vazia: a prova não exercitou nada');
+      for (const id of ids) {
+        if (!proprios.has(id)) v.falha('alçadas', `papel ${id} não pertence ao tenant ${atk.nome}`);
+        if (alheios.has(id)) v.falha('alçadas', `papel ${id} pertence ao tenant ${vic.nome}`);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /settings/purchase-approval-limits': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/settings/purchase-approval-limits', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'alçada para o papel de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.put('/settings/purchase-approval-limits', { limits: [{ roleId: id, maxTotal: null }] }),
+        vic.papeis.network_admin,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'limits.0.roleId');
+    },
     contencao: na(SEM_ALVO),
   },
 
