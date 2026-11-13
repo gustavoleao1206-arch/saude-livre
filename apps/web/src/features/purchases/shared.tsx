@@ -101,6 +101,7 @@ export function SupplyError({ error, reload }: { error?: unknown; reload?: () =>
   return (
     <div role="alert" className="space-y-3 rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
       <p>{C.problemCodeInfo(code).message}</p>
+      {error instanceof ProblemError && error.problem.detail && <p>{error.problem.detail}</p>}
       {reload && (
         <Button variant="outline" onClick={reload}>
           Recarregar

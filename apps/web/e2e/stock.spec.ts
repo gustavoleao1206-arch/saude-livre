@@ -148,7 +148,8 @@ for (const theme of ["light", "dark"])
         await page.getByLabel("Temperatura máxima (°C)", { exact: true }).fill("10");
         await confirm(page);
         await expect(page.getByText("Leitura registrada fora da faixa", { exact: true })).toBeVisible();
-        await page.getByRole("button", { name: "Bloquear lotes da unidade por excursão", exact: true }).click();
+        await page.reload();
+        await page.locator("article").getByRole("button", { name: "Bloquear lotes por excursão", exact: true }).click();
         await page
           .getByRole("dialog")
           .getByLabel(/^DEMO-1 ·/)

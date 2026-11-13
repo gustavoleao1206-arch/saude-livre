@@ -126,7 +126,7 @@ describe("recebimentos e livro-razão", () => {
         r.items[0]!.quantity = 3;
       },
       "stock.conversion_invalid",
-      "items.0.quantity",
+      "items.0.lots.0.doses",
     ],
     [
       "curta",
@@ -166,7 +166,10 @@ describe("recebimentos e livro-razão", () => {
     change(input);
     await expect(api.createReceipt(input)).rejects.toMatchObject({
       code,
-      problem: { errors: expect.arrayContaining([expect.objectContaining({ path })]) },
+      problem:
+        code === "stock.invoice_total_mismatch"
+          ? { detail: "A soma dos itens é R$ 300.00." }
+          : { errors: expect.arrayContaining([expect.objectContaining({ path })]) },
     });
     expect(getStockState(admin())).toEqual(before);
   });
