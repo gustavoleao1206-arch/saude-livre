@@ -108,7 +108,7 @@ pnpm db:reset:dev
 ```
 
 - O comando mostra o banco que vai apagar e pede para você **digitar o nome dele** (`sl_dev`). Qualquer outra resposta cancela, e nada é apagado.
-- Antes de apagar, salva um **backup** automático em `~/Backups/saude-livre-crm`. Depois apaga redes, CNPJs, unidades, usuários, papéis, sessões, MFA e auditoria, e grava de novo o catálogo de permissões. O banco fica como logo depois do `pnpm setup`.
+- Antes de apagar, salva um **backup** automático em `~/Backups/saude-livre-crm`. Depois apaga redes, CNPJs, unidades, usuários, papéis, sessões, MFA, auditoria e, desde o Módulo 02, pessoas, responsáveis, consentimentos e termos, e grava de novo o catálogo de permissões. O banco fica como logo depois do `pnpm setup`.
 - Use quando quiser refazer o teste do início, quando o passo 4 disser que **já existe uma rede**, ou depois de `pnpm test:e2e:fullstack` (esse teste automático deixa no banco uma rede de demonstração cuja senha já foi descartada).
 - Proteções: só aceita banco cujo nome termina em `_dev`, no PostgreSQL do Docker do projeto (`127.0.0.1:5433`). Nunca toca o `sl_test` (banco dos testes automáticos) nem o PostgreSQL do Homebrew (porta 5432). A opção `--yes` pula a pergunta e existe **só para automação documentada**: não use no dia a dia.
 - Pode deixar o `pnpm dev` ligado. Se o navegador estava logado, ele volta para o login.
@@ -177,6 +177,101 @@ Detalhes técnicos:
 - Numa única transação: gera **nova senha provisória** (72 h, troca obrigatória), **apaga o MFA** (o cadastro é refeito no próximo acesso), **revoga** todas as sessões e dispositivos confiáveis, reativa e desbloqueia a conta. Também garante o vínculo de rede no papel **Administrador da rede**, devolvendo a esse papel **todas as permissões padrão** dele que faltarem: só acrescenta, porque quem tem uma permissão na rede é quem consegue incluí-la num papel ou concedê-la. Uma conta que não era administradora **passa a ser**: confira a conta exibida antes de confirmar.
 - Tudo vai para a auditoria, sem ator, com `changes.origin = "admin:recover"` (na tela: "Comando de recuperação de acesso").
 - Conecta com `DATABASE_MIGRATION_URL` (papel `sl_owner`). Fora de um terminal, exige `--yes` e, para a senha, `--credentials-file` ou `--print-password` (mesma regra do bootstrap). Se o e-mail não tiver usuário, termina com erro sem gravar nada: o script sai com código 2 (o `pnpm` mostra `Command failed with exit code 2`), mas o código de saída final do `pnpm` é 1, porque ele repassa qualquer falha como 1.
+
+## Testar o Módulo 02 sozinho
+
+Roteiro para homologar o Módulo 02 (pacientes e clientes) no mesmo computador do roteiro do Módulo 01, com o sistema ligado (`pnpm dev`). Use só **pessoas fictícias**: a rede de demonstração já vem com elas.
+
+### 1. Rede de demonstração com pessoas
+
+Zere o banco (passo 3 do Módulo 01). O comando também apaga pessoas, responsáveis, consentimentos e termos. Depois, crie a rede de demonstração:
+
+```bash
+pnpm --filter @sl/api admin:bootstrap --demo
+```
+
+- **Saída:** antes da senha provisória, o comando mostra "Pessoas fictícias: 19 · vínculos: 7 · consentimentos: 10".
+- **CPFs:** são gerados pelo próprio comando, com dígitos verificadores válidos, e não pertencem a ninguém.
+- **Termos de consentimento:** já nascem publicados. Numa rede real (sem `--demo`), nascem como **rascunho**: só a assessoria jurídica libera a publicação.
+
+Entre como administrador (passo 5 do Módulo 01).
+
+### 2. Buscar e abrir cadastros
+
+1. Menu **Atendimento → Pacientes**. Antes de buscar, a tela mostra só os **últimos cadastros que você abriu**, porque não existe "listar todos".
+2. Busque por `Cavalcanti Moura`: aparecem Juliana e os dois filhos.
+3. Teste também:
+   - `clara`: acha a pessoa pelo **nome social** (Clara Feitosa);
+   - `lucia`: acha Lucía Fernández, sem o acento.
+4. Abra Juliana:
+   - o CPF aparece como `•••.•••.•••-NN`;
+   - **Mostrar completo** exibe o número, que some ao clicar em **Ocultar** ou ao sair da página;
+   - os filhos aparecem em **Dependentes**.
+5. Confira a barra de endereço: nem o termo da busca nem o CPF aparecem nela.
+6. Com o perfil de auditoria, **Quem abriu este cadastro** leva à auditoria filtrada por esta pessoa.
+
+### 3. Cadastrar uma criança com a mãe
+
+1. **Novo cadastro**. Preencha o nome, uma data de nascimento de criança e o **Sexo**: a seção **Responsável legal obrigatório** aparece sozinha.
+2. Marque **Ainda sem CPF** (só aparece para menor).
+3. Em "Responsável 1", cadastre a mãe ali mesmo: nome, nascimento, CPF fictício válido (por exemplo `529.982.247-25`) e telefone com DDD.
+4. Em **Consentimentos (opcional)**, autorize os lembretes de vacinação por WhatsApp:
+   - dados pela mãe;
+   - escolha a **Forma** (por exemplo, "Termo assinado").
+5. **Cadastrar pessoa**. O detalhe mostra:
+   - a mãe como responsável legal;
+   - a pendência "Menor ainda sem CPF";
+   - o consentimento no quadro.
+
+### 4. Regras que o sistema tem de recusar
+
+- **CPF repetido:** cadastre outra pessoa com o mesmo CPF. O sistema recusa e oferece abrir o cadastro existente.
+- **Provável duplicidade:** cadastre alguém com o mesmo nome e a mesma data de nascimento de uma pessoa existente, mas com outro CPF. Aparece o aviso **Provável duplicidade**. "É outra pessoa, cadastrar mesmo assim" grava e fica registrado na auditoria.
+- **Último responsável legal:** no cadastro da criança, tente encerrar o vínculo da mãe. O sistema recusa até existir outro responsável legal, por exemplo o pai.
+- **Avó como responsável legal:** não é possível. Avó, irmão e "outro" só entram como responsáveis financeiros.
+- **Edição simultânea:**
+  1. abra o mesmo cadastro para editar em duas abas;
+  2. **mude um campo em cada uma** (por exemplo, as observações) e salve nas duas;
+  3. a segunda avisa que o cadastro foi alterado e oferece **Recarregar**.
+
+### 5. Consentimentos
+
+No detalhe de uma pessoa, a seção **Consentimentos de comunicação** mostra, por finalidade e canal:
+- se está autorizado;
+- se a rede **pode contatar**: o motivo aparece quando não pode. Por exemplo, sem telefone com WhatsApp não há envio por WhatsApp.
+
+Há duas ações por finalidade:
+
+- **Autorizar — …:** os canais vigentes de quem já autorizou aparecem marcados. Marque **todos os canais que a pessoa autoriza agora**; este registro substitui o anterior. Para menor, quem autoriza é o responsável legal. A **Forma** é obrigatória.
+- **Retirar canais — …:** só deixa **desmarcar** canais (ou "Retirar todos"). Quem autorizou e o termo continuam os do registro anterior.
+
+O **Histórico de consentimentos** guarda tudo e não pode ser alterado.
+
+Inative um cadastro sem dependentes, por exemplo **Ana Luiza Holanda Prado** ("A pedido do titular"): ela deixa de poder ser contatada, mas "Retirar canais" continua aceito.
+
+### 6. Configurações
+
+Em **Administração → Configurações**:
+
+- **Exigir MFA de todos os usuários:**
+  - pede confirmação; depois, clique em **Salvar**;
+  - ligado, a Recepção também passa a cadastrar o autenticador na próxima ação;
+  - **ligue antes de usar dados reais de pacientes**.
+- **Limites de uso por usuário:**
+  1. coloque "buscas de pacientes por hora" em **10** e salve;
+  2. faça buscas até ser recusado: as buscas desta hora já contam, inclusive as dos passos anteriores e a conferência de duplicidade do cadastro;
+  3. a recusa mostra o horário de liberação, e o evento vai para a auditoria;
+  4. volte para **300** ao terminar.
+- **Termos de consentimento:**
+  - **Nova versão** cria um rascunho;
+  - **Publicar** grava os CNPJs da rede como controladores;
+  - se um CNPJ novo for cadastrado depois, a versão vigente avisa que é preciso publicar outra.
+
+### 7. Auditoria
+
+Em **Administração → Auditoria**, filtre por "Busca de pacientes", "Cadastro de paciente aberto" ou "Documentos completos exibidos".
+- Os eventos mostram o tipo de busca e a quantidade de resultados, **nunca o termo buscado**.
+- Na lista geral, a pessoa aparece só como "Paciente". O nome só aparece ao filtrar um cadastro específico (**Quem abriu este cadastro**), e só para quem tem acesso a pacientes.
 
 ## Primeiro acesso (referência técnica)
 

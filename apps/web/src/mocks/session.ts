@@ -1,14 +1,33 @@
 import { PERMISSION_CODES, type SessionContext, type PermissionCode, type NotificationItem } from "@sl/contracts";
 export type MockProfile = "admin" | "recepcao" | "aplicador" | "gerente" | "auditor";
+const profileUserIds: Record<MockProfile, string> = Object.fromEntries(
+  Object.entries({ admin: 1, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }).map(([profile, id]) => [
+    profile,
+    `10000000-0000-4000-8000-${id.toString().padStart(12, "0")}`,
+  ]),
+) as Record<MockProfile, string>;
+// Identidade do perfil fictício; rótulos de apresentação e permissões não definem o vínculo.
+export function isNetworkProfile(session: SessionContext): boolean {
+  return session.user.id === profileUserIds.admin;
+}
 export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   admin: [...PERMISSION_CODES],
   gerente: [
     ...PERMISSION_CODES.filter((code) => code.endsWith(".read") && code !== "admin.audit.read"),
     "dashboard.view",
     "admin.users.manage",
+    "patients.write",
+    "patients.identifiers.reveal",
   ],
   auditor: [...PERMISSION_CODES.filter((code) => code.endsWith(".read")), "dashboard.view"],
-  recepcao: ["dashboard.view", "patients.read", "appointments.read", "sales.read"],
+  recepcao: [
+    "dashboard.view",
+    "patients.read",
+    "patients.write",
+    "patients.identifiers.reveal",
+    "appointments.read",
+    "sales.read",
+  ],
   aplicador: ["dashboard.view", "appointments.read", "applications.read", "stock.read"],
 };
 export function getMockProfile(value: string | null, production = process.env.NODE_ENV === "production"): MockProfile {
@@ -19,7 +38,7 @@ export function getMockProfile(value: string | null, production = process.env.NO
 export function getMockSession(profile: MockProfile = "admin"): SessionContext {
   const session: SessionContext = {
     user: {
-      id: `10000000-0000-4000-8000-${{ admin: 1, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }[profile].toString().padStart(12, "0")}`,
+      id: profileUserIds[profile],
       name: {
         admin: "Marina Exemplo",
         gerente: "Bruno Modelo",
@@ -56,6 +75,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Maceió",
         uf: "AL",
         legalEntityId: "30000000-0000-4000-8000-000000000001",
+        legalEntityCnpj: "11222333000181",
         legalEntityName: "Saúde Livre Alagoas · CNPJ demo 01",
       },
       {
@@ -66,6 +86,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Arapiraca",
         uf: "AL",
         legalEntityId: "30000000-0000-4000-8000-000000000001",
+        legalEntityCnpj: "11222333000181",
         legalEntityName: "Saúde Livre Alagoas · CNPJ demo 01",
       },
       {
@@ -76,6 +97,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Recife",
         uf: "PE",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
+        legalEntityCnpj: "12ABC34501DE35",
         legalEntityName: "Saúde Livre Nordeste · CNPJ demo 02",
       },
       {
@@ -86,6 +108,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "João Pessoa",
         uf: "PB",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
+        legalEntityCnpj: "12ABC34501DE35",
         legalEntityName: "Saúde Livre Nordeste · CNPJ demo 02",
       },
       {
@@ -96,11 +119,14 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         city: "Natal",
         uf: "RN",
         legalEntityId: "30000000-0000-4000-8000-000000000002",
+        legalEntityCnpj: "12ABC34501DE35",
         legalEntityName: "Saúde Livre Nordeste · CNPJ demo 02",
       },
     ],
     activeUnitId: "20000000-0000-4000-8000-000000000001",
     permissions: [...profilePermissions[profile]],
+    // Administrador e Auditor são papéis de rede no catálogo do sistema; os demais, de unidade.
+    networkPermissions: profile === "admin" || profile === "auditor" ? [...profilePermissions[profile]] : [],
     session: { expiresAt: "2026-11-06T23:00:00Z", idleExpiresAt: "2026-11-06T12:30:00Z" },
   };
   if (profile === "gerente") session.units = session.units.filter((unit) => unit.id === session.activeUnitId);

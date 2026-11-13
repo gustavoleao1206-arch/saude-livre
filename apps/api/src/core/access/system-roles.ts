@@ -50,9 +50,11 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     key: 'unit_manager',
     name: 'Gerente de unidade',
-    description: 'Leitura geral da unidade e gestão dos usuários da própria unidade.',
+    description: 'Leitura geral da unidade, pacientes e gestão dos usuários da própria unidade.',
     scope: 'unit',
-    select: (e) => isDashboard(e) || isRead(e) || e.code === 'admin.users.manage',
+    // Pacientes inteiro (M02, decisão 5): além de corrigir cadastros, a regra de contenção do M01
+    // (3.6) exige que o Gerente tenha as permissões da Recepção para criar e gerir recepcionistas.
+    select: (e) => isDashboard(e) || isRead(e) || inModules('patients')(e) || e.code === 'admin.users.manage',
   },
   {
     key: 'finance',

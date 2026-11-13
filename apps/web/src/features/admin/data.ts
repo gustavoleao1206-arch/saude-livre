@@ -19,6 +19,7 @@ import * as C from "@sl/contracts";
 import type { z } from "zod";
 import { browserApi } from "@/lib/api/browser";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { idempotencyKey } from "@/lib/api/idempotency";
 import { parseData, parseInput } from "@/lib/api/response";
 
 /** Filtros pelo contrato, sem os vazios (busca em branco não vai para a query string). */
@@ -35,19 +36,7 @@ function pathId(id: string): { id: string } {
   return { id };
 }
 
-/**
- * Uma chave por envio (o servidor guarda o resultado por 24 h; ver IdempotencyService na API).
- * `crypto.randomUUID` só existe em contexto seguro (HTTPS ou localhost); fora dele (ex.: o
- * desenvolvimento aberto pelo IP da rede local), UUID v4 com `getRandomValues`, que existe sempre.
- */
-export function idempotencyKey(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
+export { idempotencyKey } from "@/lib/api/idempotency";
 
 /**
  * Fachada da administração para as telas (`useAdmin()` em components/shared.tsx). A sessão é a do

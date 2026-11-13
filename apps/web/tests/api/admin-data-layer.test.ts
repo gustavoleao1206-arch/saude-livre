@@ -31,7 +31,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("leituras", () => {
-  it("listas por cursor: filtros pelo contrato (sem vazios), unidade da sessão e sem CSRF", async () => {
+  it("listas por cursor: filtros pelo contrato (sem vazios), unidade da sessão e CSRF em toda requisição", async () => {
     const page = { items: store.users.slice(0, 2), nextCursor: "abc_DEF-1" };
     fetchMock.mockImplementation(async () => Response.json(page));
     await expect(
@@ -43,7 +43,7 @@ describe("leituras", () => {
       query: { status: "active", unitId: session.units[1]!.id, cursor: "abc_DEF-1", limit: "10" },
     });
     expect(last().headers.get(C.UNIT_HEADER)).toBe(session.activeUnitId);
-    expect(last().headers.get(C.CSRF_HEADER)).toBeNull();
+    expect(last().headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
     expect(last().headers.get("idempotency-key")).toBeNull();
 
     // Sem filtros: só o limite padrão do contrato.

@@ -6,12 +6,14 @@ import type { Middleware } from "openapi-fetch";
 import { ProblemError, problemFromCode, toProblemError } from "./problem";
 import { sessionRedirectFor } from "./session-redirect";
 
-const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-
-/** Cabeçalho CSRF obrigatório nos métodos que alteram estado. */
+/**
+ * Cabeçalho CSRF em TODA requisição: obrigatório nos métodos que alteram estado e, desde o M02 (3.5),
+ * também nas leituras de paciente com efeito (abrir um cadastro grava quem abriu e conta no limite).
+ * Mesma origem: um cabeçalho próprio no GET não provoca preflight.
+ */
 export const csrfMiddleware: Middleware = {
   onRequest({ request }) {
-    if (UNSAFE_METHODS.has(request.method.toUpperCase())) request.headers.set(CSRF_HEADER, CSRF_HEADER_VALUE);
+    request.headers.set(CSRF_HEADER, CSRF_HEADER_VALUE);
     return request;
   },
 };

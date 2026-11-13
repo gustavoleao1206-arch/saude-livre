@@ -1,0 +1,29 @@
+{
+  "$comment": "T-0007 (ajustes de tela da revisão final do M02). Roda em paralelo com as correções da API do Claude (apps/api): os caminhos não se sobrepõem.",
+  "allowed": [
+    "apps/web/src/app/(app)/pacientes/**",
+    "apps/web/src/app/(app)/auditoria/**",
+    "apps/web/src/features/patients/**",
+    "apps/web/src/features/admin/audit.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/components/shell/global-search.tsx",
+    "apps/web/src/components/shell/global-search.test.tsx",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/tests/patients/**",
+    "apps/web/tests/admin/audit*.test.ts",
+    "apps/web/tests/admin/audit*.test.tsx",
+    "apps/web/tests/admin/screens.test.tsx",
+    "apps/web/e2e/patients.spec.ts",
+    "apps/web/e2e/patients-consents.spec.ts",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/patients/data.ts",
+    "apps/web/src/features/admin/data.ts",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts"
+  ]
+}

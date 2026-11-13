@@ -40,7 +40,8 @@ sl_wipe_tenant_data() {
     import pg from "pg";
     const TABLES = ["tenants", "legal_entities", "units", "users", "roles", "role_permissions", "memberships",
       "sessions", "trusted_devices", "mfa_totp", "mfa_recovery_codes", "audit_events", "idempotency_keys",
-      "login_attempts"];
+      "patients", "patient_guardians", "consent_terms", "consent_events", "patient_recent_views",
+      "usage_counters", "usage_subjects", "login_attempts"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
     await client.connect();

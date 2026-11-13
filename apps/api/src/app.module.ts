@@ -9,16 +9,19 @@ import { AuthCoreModule } from './core/auth/auth-core.module.js';
 import { CsrfGuard } from './core/auth/csrf.guard.js';
 import { SessionGuard } from './core/auth/session.guard.js';
 import { ClockModule } from './core/clock/clock.module.js';
+import { CryptoModule } from './core/crypto/crypto.module.js';
 import { APP_ENV, AppConfigModule } from './core/config/config.module.js';
 import type { Env } from './core/config/env.js';
 import { ProblemFilter } from './core/errors/problem.filter.js';
 import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
+import { MaintenanceModule } from './core/maintenance/maintenance.module.js';
 import { buildLoggerParams } from './core/logging/logger.js';
 import { PaginationModule } from './core/pagination/pagination.module.js';
 import { PrismaModule } from './core/prisma/prisma.module.js';
 import { ResponseSerializerInterceptor } from './core/serialization/response-serializer.interceptor.js';
 import { TenancyModule } from './core/tenancy/tenancy.module.js';
 import { TenantContextInterceptor } from './core/tenancy/tenant-context.interceptor.js';
+import { UsageModule } from './core/usage/usage.module.js';
 import { AppThrottlerGuard } from './core/throttling/app-throttler.guard.js';
 import { throttlerOptions } from './core/throttling/auth-rate-limit.js';
 import { AccessAdminModule } from './modules/access/access-admin.module.js';
@@ -29,6 +32,7 @@ import { IdentityModule } from './modules/identity/identity.module.js';
 import { LookupsModule } from './modules/lookups/lookups.module.js';
 import { MeModule } from './modules/me/me.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
+import { PatientsModule } from './modules/patients/patients.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
 @Module({
@@ -43,8 +47,11 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     ClockModule,
     PrismaModule,
     TenancyModule,
+    CryptoModule,
     AuthCoreModule,
     IdempotencyModule,
+    UsageModule,
+    MaintenanceModule,
     PaginationModule,
     HealthModule,
     AuthModule,
@@ -56,6 +63,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     LookupsModule,
     AuditEventsModule,
     SettingsModule,
+    PatientsModule,
   ],
   providers: [
     // Guards globais — a ORDEM de registro é a ordem de execução:

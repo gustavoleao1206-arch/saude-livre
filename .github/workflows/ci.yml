@@ -48,6 +48,7 @@ jobs:
       # Segredos EFÊMEROS de teste (não usados fora deste job)
       SESSION_PEPPER: Y2ktc2Vzc2lvbi1wZXBwZXItbmFvLXNlY3JldG8tMDE=
       DATA_ENCRYPTION_KEY: Y2ktZGF0YS1lbmNyeXB0aW9uLW5hby1zZWNyZXRvLTE=
+      BLIND_INDEX_KEY: Y2ktYmxpbmQtaW5kZXgta2V5LW5hby1zZWNyZXRhLTE=
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

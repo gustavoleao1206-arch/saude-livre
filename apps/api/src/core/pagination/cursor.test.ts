@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { CursorSchema } from '@sl/contracts';
 import { describe, expect, it } from 'vitest';
 import { ProblemException } from '../errors/problem.exception.js';
-import { requestHash } from '../idempotency/idempotency.service.js';
+import { canonicalRequest } from '../idempotency/idempotency.service.js';
 import { escapeLike } from '../db/search.js';
 import { CursorCodec, decodeAuditCursor, encodeCursor, pageFrom } from './cursor.js';
 
@@ -101,15 +101,11 @@ describe('utilitários de consulta', () => {
     expect(escapeLike('Ana Souza')).toBe('Ana Souza');
   });
 
-  it('hash de idempotência independe da ordem das chaves do corpo', () => {
-    const a = requestHash('POST', '/api/v1/units', { name: 'X', code: 'Y', nested: { b: 1, a: 2 } });
-    const b = requestHash('POST', '/api/v1/units', { nested: { a: 2, b: 1 }, code: 'Y', name: 'X' });
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-    expect(Buffer.from(a).equals(Buffer.from(requestHash('POST', '/api/v1/units', { name: 'Z', code: 'Y' })))).toBe(
-      false,
-    );
-    expect(Buffer.from(requestHash('POST', '/a', null)).equals(Buffer.from(requestHash('POST', '/b', null)))).toBe(
-      false,
-    );
+  it('texto canônico da idempotência independe da ordem das chaves do corpo', () => {
+    const a = canonicalRequest('POST', '/api/v1/units', { name: 'X', code: 'Y', nested: { b: 1, a: 2 } });
+    const b = canonicalRequest('POST', '/api/v1/units', { nested: { a: 2, b: 1 }, code: 'Y', name: 'X' });
+    expect(a).toBe(b);
+    expect(a).not.toBe(canonicalRequest('POST', '/api/v1/units', { name: 'Z', code: 'Y' }));
+    expect(canonicalRequest('POST', '/a', null)).not.toBe(canonicalRequest('POST', '/b', null));
   });
 });

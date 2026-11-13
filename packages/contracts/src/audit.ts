@@ -39,6 +39,23 @@ export const AUDIT_ACTIONS = [
   'role.updated',
   'role.deleted',
   'settings.security_updated',
+  // M02 — pacientes e consentimentos (0.3.0). Sem nome do paciente no evento (`entityLabel` nulo).
+  'patient.searched',
+  'patient.created',
+  'patient.updated',
+  'patient.viewed',
+  'patient.identifiers_revealed',
+  'patient.duplicate_acknowledged',
+  'patient.inactivated',
+  'patient.marked_duplicate',
+  'patient.reactivated',
+  'patient.guardian_linked',
+  'patient.guardian_updated',
+  'patient.guardian_ended',
+  'patient.consent_recorded',
+  'patient.usage_limit_reached',
+  'consent_term.drafted',
+  'consent_term.published',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -56,6 +73,9 @@ export const AUDIT_ENTITY_TYPES = [
   'session',
   'settings',
   'trusted_device',
+  'patient',
+  'patient_guardian',
+  'consent_term',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -98,6 +118,22 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'role.updated': 'Papel alterado',
   'role.deleted': 'Papel excluído',
   'settings.security_updated': 'Configurações de segurança alteradas',
+  'patient.searched': 'Busca de pacientes',
+  'patient.created': 'Paciente cadastrado',
+  'patient.updated': 'Cadastro de paciente alterado',
+  'patient.viewed': 'Cadastro de paciente aberto',
+  'patient.identifiers_revealed': 'Documentos completos exibidos',
+  'patient.duplicate_acknowledged': 'Cadastrado apesar de provável duplicidade',
+  'patient.inactivated': 'Cadastro de paciente inativado',
+  'patient.marked_duplicate': 'Cadastro marcado como duplicado',
+  'patient.reactivated': 'Cadastro de paciente reativado',
+  'patient.guardian_linked': 'Responsável vinculado',
+  'patient.guardian_updated': 'Vínculo de responsável alterado',
+  'patient.guardian_ended': 'Vínculo de responsável encerrado',
+  'patient.consent_recorded': 'Consentimento registrado',
+  'patient.usage_limit_reached': 'Limite de consultas a pacientes atingido',
+  'consent_term.drafted': 'Rascunho de termo de consentimento criado',
+  'consent_term.published': 'Termo de consentimento publicado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -115,6 +151,9 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   session: 'Sessão',
   settings: 'Configurações',
   trusted_device: 'Dispositivo confiável',
+  patient: 'Paciente',
+  patient_guardian: 'Vínculo de responsável',
+  consent_term: 'Termo de consentimento',
 };
 
 export const AuditEventSchema = z
@@ -132,6 +171,8 @@ export const AuditEventSchema = z
     /**
      * Texto de exibição do alvo gravado com o evento, já mascarado (ex.: "Ana Souza", "MCZ-01",
      * "Papel Financeiro"). Nunca contém e-mail completo, senha, token nem dado de saúde.
+     * Pacientes (0.3.0): sempre nulo, para a futura anonimização valer também na trilha imutável; a
+     * tela mostra "Paciente" (ou o nome atual, a quem tem `patients.read`).
      */
     entityLabel: z.string().nullable(),
     /** IP parcial (ex.: "177.12.x.x"). */

@@ -20,6 +20,9 @@ try {
     `Catálogo de permissões (${databaseNameOf(url)}): ${result.inserted.length} inserida(s), ` +
       `${result.updated.length} atualizada(s), ${result.unchanged} sem mudança.\n`,
   );
+  for (const { tenantId, roles } of result.granted) {
+    out.write(`Códigos novos concedidos a ${roles} papel(éis) do sistema no tenant ${tenantId}.\n`);
+  }
   if (result.stale.length > 0) {
     console.warn(`AVISO: códigos fora do catálogo (mantidos): ${result.stale.join(', ')}`);
   }

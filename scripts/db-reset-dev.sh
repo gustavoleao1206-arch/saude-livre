@@ -63,7 +63,8 @@ esac
 cat <<EOF
 
 ATENÇÃO: isto APAGA todos os dados do banco de desenvolvimento '$DB' (127.0.0.1:$PORT, Docker):
-redes, CNPJs, unidades, usuários, papéis, sessões, MFA e auditoria. Fica só o catálogo de permissões.
+redes, CNPJs, unidades, usuários, papéis, sessões, MFA, auditoria, pessoas (pacientes e responsáveis),
+consentimentos e termos. Fica só o catálogo de permissões.
 EOF
 
 if [ "$YES" = 1 ]; then

@@ -11,7 +11,7 @@ import {
   UserSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { requestHash } from '../../src/core/idempotency/idempotency.service.js';
+import { IdempotencyService } from '../../src/core/idempotency/idempotency.service.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import {
@@ -484,7 +484,9 @@ describe('administração: usuários e vínculos (sl_test)', () => {
         key,
         method: 'POST',
         path: '/api/v1/users',
-        requestHash: requestHash('POST', '/api/v1/users', CreateUserRequestSchema.parse(bodyFor())),
+        requestHash: t.app
+          .get(IdempotencyService)
+          .requestHash('POST', '/api/v1/users', CreateUserRequestSchema.parse(bodyFor())),
         createdAt: now,
         expiresAt: new Date(now.getTime() + 24 * HOUR),
       };

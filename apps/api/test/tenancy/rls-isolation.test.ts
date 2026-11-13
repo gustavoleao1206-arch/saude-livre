@@ -132,9 +132,19 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
   });
 
   describe('tenant A não altera nem apaga dados do tenant B', () => {
-    const mutable = TENANT_TABLES.filter((t) => t !== 'audit_events');
+    // Livros-razão e tabelas sem exclusão: o privilégio já nega a operação (testado à parte).
+    const NO_UPDATE = new Set<TenantTable>(['audit_events', 'consent_events', 'consent_terms']);
+    const NO_DELETE = new Set<TenantTable>([
+      'audit_events',
+      'consent_events',
+      'consent_terms',
+      'patients',
+      'patient_guardians',
+    ]);
+    const updatable = TENANT_TABLES.filter((t) => !NO_UPDATE.has(t));
+    const deletable = TENANT_TABLES.filter((t) => !NO_DELETE.has(t));
 
-    it.each(mutable)('%s: UPDATE de linhas do B atinge 0 linhas', async (table) => {
+    it.each(updatable)('%s: UPDATE de linhas do B atinge 0 linhas', async (table) => {
       const column = tenantColumn(table);
       const affected = await asTenant(a, (tx) =>
         tx.$executeRawUnsafe(`UPDATE ${table} SET ${column} = ${column} WHERE ${column} = $1::uuid`, b.tenantId),
@@ -142,7 +152,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       expect(affected).toBe(0);
     });
 
-    it.each(mutable)('%s: DELETE de linhas do B atinge 0 linhas', async (table) => {
+    it.each(deletable)('%s: DELETE de linhas do B atinge 0 linhas', async (table) => {
       const column = tenantColumn(table);
       const affected = await asTenant(a, (tx) =>
         tx.$executeRawUnsafe(`DELETE FROM ${table} WHERE ${column} = $1::uuid`, b.tenantId),
@@ -173,6 +183,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         mfa_recovery_codes: 1,
         audit_events: 1,
         idempotency_keys: 1,
+        patients: 2,
+        patient_guardians: 1,
+        consent_terms: 1,
+        consent_events: 1,
+        patient_recent_views: 1,
+        usage_counters: 1,
+        usage_subjects: 1,
       });
     });
 
@@ -258,6 +275,48 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.userId,
         hash(),
+      ],
+      patients: (t) => [
+        `INSERT INTO patients (tenant_id, id, full_name, name_key, search_name, registered_unit_id)
+         VALUES ($1::uuid, uuidv7(), 'Pessoa Intrusa', 'pessoa intrusa', 'pessoa intrusa', $2::uuid)`,
+        t.tenantId,
+        t.unitId,
+      ],
+      patient_guardians: (t) => [
+        `INSERT INTO patient_guardians (tenant_id, patient_id, guardian_id, relationship, is_legal, is_financial)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'other', false, true)`,
+        t.tenantId,
+        t.guardianPatientId,
+        t.patientId,
+      ],
+      consent_terms: (t) => [
+        `INSERT INTO consent_terms (tenant_id, purpose, version, body)
+         VALUES ($1::uuid, 'promotions', 99, 'Texto intruso de termo de teste')`,
+        t.tenantId,
+      ],
+      consent_events: (t) => [
+        `INSERT INTO consent_events (tenant_id, patient_id, purpose, channels, given_by, method)
+         VALUES ($1::uuid, $2::uuid, 'promotions', '{}', 'self', 'digital')`,
+        t.tenantId,
+        t.patientId,
+      ],
+      patient_recent_views: (t) => [
+        `INSERT INTO patient_recent_views (tenant_id, user_id, patient_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.user2Id,
+        t.patientId,
+      ],
+      usage_counters: (t) => [
+        `INSERT INTO usage_counters (tenant_id, user_id, bucket, window_start, count)
+         VALUES ($1::uuid, $2::uuid, 'patient_search', date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 1)`,
+        t.tenantId,
+        t.user2Id,
+      ],
+      usage_subjects: (t) => [
+        `INSERT INTO usage_subjects (tenant_id, user_id, bucket, subject_id) VALUES ($1::uuid, $2::uuid, 'patient_view', $3::uuid)`,
+        t.tenantId,
+        t.user2Id,
+        t.patientId,
       ],
     };
 

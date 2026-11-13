@@ -19,6 +19,7 @@
   ],
   "forbidden": [
     "apps/web/src/app/api/**",
+    "apps/web/src/features/*/data.ts",
     "apps/web/src/lib/api/**",
     "apps/web/src/lib/session/server.ts",
     "apps/web/src/lib/security/**",

@@ -3,6 +3,7 @@ import {
   AssignableRolesByUnitSchema,
   type AuditEvent,
   AuditEventPageSchema,
+  DEFAULT_SECURITY_SETTINGS,
   RoleOptionListSchema,
   SecuritySettingsSchema,
   SessionContextSchema,
@@ -335,13 +336,11 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
 
   describe('configurações de segurança', () => {
     it('PATCH parcial mesclado e revalidado com os valores atuais; audita só o que mudou', async () => {
-      expect(SecuritySettingsSchema.parse((await admin.get('/settings/security')).body)).toEqual({
-        sessionIdleMinutes: 30,
-        sessionMaxHours: 12,
-        mfaReauthIdleHours: 4,
-      });
+      expect(SecuritySettingsSchema.parse((await admin.get('/settings/security')).body)).toEqual(
+        DEFAULT_SECURITY_SETTINGS,
+      );
       let res = await admin.patch('/settings/security', { sessionMaxHours: 1 });
-      expect(res.body).toEqual({ sessionIdleMinutes: 30, sessionMaxHours: 1, mfaReauthIdleHours: 4 });
+      expect(res.body).toEqual({ ...DEFAULT_SECURITY_SETTINGS, sessionMaxHours: 1 });
       // 90 min com duração máxima ATUAL de 1 h: recusado no campo da inatividade.
       res = await admin.patch('/settings/security', { sessionIdleMinutes: 90 });
       expect(expectProblem(res, 400, 'validation_failed').errors?.map((e) => e.path)).toEqual(['sessionIdleMinutes']);
@@ -366,6 +365,41 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
         after: { sessionMaxHours: 1 },
         sessionsShortened: 1,
       });
+    });
+
+    it('"MFA para todos" (M02, decisão 8): vale na hora para quem está sem MFA, e o painel mostra', async () => {
+      const reception = await signInWith(t, net.reception.email, net.reception.password);
+      const me = SessionContextSchema.parse((await reception.get('/me')).body);
+      expect(me.user.mfaRequired).toBe(false);
+
+      let res = await admin.patch('/settings/security', { mfaRequiredForAll: true });
+      expect(res.body).toEqual({ ...DEFAULT_SECURITY_SETTINGS, mfaRequiredForAll: true });
+      // A sessão aberta da Recepção (sem MFA cumprido) volta ao cadastro do MFA na próxima requisição.
+      expectProblem(await reception.get('/me'), 403, 'auth.mfa_enrollment_required');
+      // A do administrador (MFA cumprido no login) segue.
+      expectStatus(await admin.get('/me'), 200);
+      const users = (await admin.get('/users')).body as { items: { email: string; mfaRequired: boolean }[] };
+      expect(users.items.find((u) => u.email === net.reception.email)?.mfaRequired).toBe(true);
+
+      res = await admin.patch('/settings/security', { mfaRequiredForAll: false });
+      expectStatus(res, 200);
+      const events = await inTenant(owner, net.tenantId, (tx) =>
+        tx.auditEvent.findMany({ where: { action: 'settings.security_updated' }, orderBy: { id: 'asc' } }),
+      );
+      expect(events.map((e) => e.changes)).toMatchObject([
+        { before: { mfaRequiredForAll: false }, after: { mfaRequiredForAll: true } },
+        { before: { mfaRequiredForAll: true }, after: { mfaRequiredForAll: false } },
+      ]);
+    });
+
+    it('limites de uso: padrões do M02, ajustáveis, e por hora não passa do por dia', async () => {
+      const res = await admin.patch('/settings/security', { identifierRevealsPerHour: 50 });
+      expect(res.body).toMatchObject({ identifierRevealsPerHour: 50, identifierRevealsPerDay: 100 });
+      const bad = await admin.patch('/settings/security', { identifierRevealsPerHour: 101 });
+      expect(expectProblem(bad, 400, 'validation_failed').errors?.map((e) => e.path)).toEqual([
+        'identifierRevealsPerHour',
+      ]);
+      expectProblem(await admin.patch('/settings/security', { patientSearchesPerHour: 5 }), 400, 'validation_failed');
     });
 
     it('reduzir a duração máxima e a inatividade encurta as sessões JÁ abertas (S6)', async () => {

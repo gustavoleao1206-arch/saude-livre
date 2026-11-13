@@ -52,7 +52,7 @@ scripts/        setup, check, scope guard, codex-task, backup, hooks
 ## 4. Multiempresa e permissões
 
 - Hierarquia: **Tenant → LegalEntity (CNPJ) → Unit (clínica)**. Estoque, caixa e financeiro são por unidade.
-- Acesso por `UserUnitMembership (user, unit, role)` + papéis de nível tenant para gestão consolidada; permissões por código (`stock.lot.receive`, …).
+- Acesso por `UserUnitMembership (user, unit, role)` + papéis de nível tenant para gestão consolidada; permissões por código (`stock.receive`, …).
 - Isolamento em três camadas: tenant da sessão (servidor) → guards de permissão/unidade no Nest → **RLS** no PostgreSQL com `SET LOCAL app.tenant_id` por transação. FKs compostas `(tenant_id, id)` impedem relacionamentos entre tenants.
 - Papéis de banco: `sl_owner` (migrações, dono do schema), `sl_app` (API; DML; sem BYPASSRLS), `sl_readonly` (relatórios).
 

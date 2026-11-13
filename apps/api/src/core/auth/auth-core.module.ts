@@ -3,7 +3,7 @@ import { AccessDenial } from '../access/access-denial.js';
 import { AccessService } from '../access/access.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AccessRevocationService } from './access-revocation.service.js';
-import { SecretBox, TokenHasher } from './auth-crypto.service.js';
+import { TokenHasher } from './auth-crypto.service.js';
 import { AuthCookies } from './cookies.js';
 import { SessionService } from './session.service.js';
 import { TrustedDeviceService } from './trusted-device.service.js';
@@ -17,7 +17,6 @@ import { LoginAttemptStore } from './login-attempt-store.service.js';
 @Module({
   providers: [
     TokenHasher,
-    SecretBox,
     AuthCookies,
     SessionService,
     TrustedDeviceService,
@@ -29,7 +28,6 @@ import { LoginAttemptStore } from './login-attempt-store.service.js';
   ],
   exports: [
     TokenHasher,
-    SecretBox,
     AuthCookies,
     SessionService,
     TrustedDeviceService,

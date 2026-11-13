@@ -52,11 +52,18 @@ export type RoleList = z.infer<typeof RoleListSchema>;
 
 const DESCRIPTION_BY_CODE = new Map<string, string>(PERMISSION_CATALOG.map((p) => [p.code, p.description]));
 
+/** (0.3.3) Escrever em pacientes ou mostrar documentos completos só junto com a consulta de pacientes. */
+const PATIENTS_READ_REQUIRED = ['patients.write', 'patients.identifiers.reveal'] as const;
+
 const RolePermissionsSchema = z
   .array(PermissionCodeSchema)
   .min(1, { message: 'Selecione ao menos uma permissão', abort: true })
   .max(100, { message: 'Selecione no máximo 100 permissões', abort: true })
-  .refine(hasNoDuplicates, 'Permissão repetida');
+  .refine(hasNoDuplicates, 'Permissão repetida')
+  .refine(
+    (codes) => !PATIENTS_READ_REQUIRED.some((code) => codes.includes(code)) || codes.includes('patients.read'),
+    'Cadastrar pacientes ou mostrar documentos completos exige também "Consultar pacientes"',
+  );
 
 const RoleNameSchema = cleanText(2, 80);
 const RoleDescriptionSchema = nullableFormField(cleanMultilineText(2, 300));

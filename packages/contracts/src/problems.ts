@@ -184,6 +184,76 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Papéis do sistema não podem ser excluídos nem renomeados.',
   },
+
+  // ------------------------------------------------------------------ genérico (0.3.0)
+  /** Trava otimista: o registro mudou depois de lido (`version`). Recarregue e refaça a alteração. */
+  {
+    code: 'resource.version_conflict',
+    status: 409,
+    message: 'Este cadastro foi alterado por outra pessoa. Recarregue a página e refaça a alteração.',
+    field: 'version',
+  },
+
+  // ------------------------------------------------------------------ pacientes (0.3.0)
+  /** `existingId` traz o cadastro que já tem o CPF (a tela oferece abri-lo). */
+  { code: 'patient.cpf_duplicate', status: 409, message: 'Este CPF já está cadastrado na rede.', field: 'cpf' },
+  { code: 'patient.cns_duplicate', status: 409, message: 'Este CNS já está cadastrado na rede.', field: 'cns' },
+  {
+    code: 'patient.foreign_document_duplicate',
+    status: 409,
+    message: 'Este documento estrangeiro já está cadastrado na rede.',
+    field: 'foreignDocument.number',
+  },
+  /** `duplicates` traz os candidatos: confirme em `acknowledgedDuplicateIds` para cadastrar mesmo assim. */
+  {
+    code: 'patient.possible_duplicate',
+    status: 409,
+    message: 'Esta pessoa pode já estar cadastrada. Confira os cadastros parecidos antes de continuar.',
+  },
+  {
+    code: 'patient.guardian_required',
+    status: 422,
+    message: 'Menor de 18 anos precisa de pelo menos um responsável legal.',
+    field: 'guardians',
+  },
+  /** Inativo, a própria pessoa, dependente dela, parentesco que não pode ser legal ou mais de 4. */
+  { code: 'patient.guardian_invalid', status: 422, message: 'Este responsável não pode ser vinculado.' },
+  {
+    code: 'patient.last_legal_guardian',
+    status: 409,
+    message: 'Esta ação deixaria um menor sem responsável legal. Vincule outro responsável legal antes.',
+  },
+  {
+    code: 'patient.inactive',
+    status: 409,
+    message: 'Este cadastro está inativo. Reative-o antes de alterar (a revogação de consentimento é sempre aceita).',
+  },
+  {
+    code: 'patient.invalid_duplicate_target',
+    status: 422,
+    message: 'Escolha um cadastro correto ativo, diferente deste e que não esteja marcado como duplicado.',
+    field: 'duplicateOfId',
+  },
+  /** Limite de uso por usuário (buscas, cadastros abertos, "mostrar completo"); `retryAfterSeconds`. */
+  {
+    code: 'patient.usage_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de consultas a cadastros. Tente de novo mais tarde ou fale com o administrador.',
+  },
+
+  // ------------------------------------------------------------------ consentimentos (0.3.0)
+  {
+    code: 'consent.guardian_required',
+    status: 422,
+    message: 'Para menor de 18 anos, quem autoriza é um responsável legal ativo.',
+    field: 'givenByGuardianId',
+  },
+  {
+    code: 'consent.term_invalid',
+    status: 422,
+    message: 'Escolha uma versão publicada do termo desta finalidade.',
+    field: 'termId',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

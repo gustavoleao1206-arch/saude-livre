@@ -149,8 +149,11 @@ export class TestBrowser {
         [...this.cookies].map(([name, value]) => `${name}=${value}`),
       );
     }
-    if (method !== 'get' && options.csrf !== false) {
-      req = req.set(CSRF_HEADER, CSRF_HEADER_VALUE).set('Origin', new URL(this.app.env.APP_ORIGIN).origin);
+    // Como o cliente do web: o cabeçalho anti-CSRF vai em toda requisição (as leituras de paciente
+    // também o exigem, M02 3.5); o navegador só manda `Origin` nos métodos que alteram estado.
+    if (options.csrf !== false) {
+      req = req.set(CSRF_HEADER, CSRF_HEADER_VALUE);
+      if (method !== 'get') req = req.set('Origin', new URL(this.app.env.APP_ORIGIN).origin);
     }
     for (const [name, value] of Object.entries(options.headers ?? {})) req = req.set(name, value);
     const res = body === undefined ? await req : await req.send(body);

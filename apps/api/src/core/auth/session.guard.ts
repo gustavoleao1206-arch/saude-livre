@@ -128,7 +128,14 @@ export class SessionGuard implements CanActivate {
       });
       const tenant = await tx.tenant.findUnique({
         where: { id: tenantId },
-        select: { id: true, name: true, sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true },
+        select: {
+          id: true,
+          name: true,
+          sessionIdleMinutes: true,
+          sessionMaxHours: true,
+          mfaReauthIdleHours: true,
+          mfaRequiredForAll: true,
+        },
       });
       if (!session || !user || !tenant || session.revokedAt !== null) return { kind: 'invalid' };
       if (user.status !== 'active') {
@@ -156,9 +163,10 @@ export class SessionGuard implements CanActivate {
       }
 
       const { grants, units } = await this.access.load(tx, user.id);
-      if (session.mfaVerifiedAt === null && userRequiresMfa(grants)) {
-        // Papel com permissão sensível sem MFA cumprido nesta sessão (ex.: vínculo concedido
-        // depois do login): volta ao passo do MFA, sem permissões e com o MESMO token.
+      if (session.mfaVerifiedAt === null && userRequiresMfa(grants, tenant.mfaRequiredForAll)) {
+        // MFA exigido sem MFA cumprido nesta sessão (ex.: vínculo sensível concedido depois do
+        // login, ou "MFA para todos" ligado com a sessão aberta): volta ao passo do MFA, sem
+        // permissões e com o MESMO token.
         const totp = await tx.mfaTotp.findUnique({
           where: { tenantId_userId: { tenantId, userId: user.id } },
           select: { confirmedAt: true },

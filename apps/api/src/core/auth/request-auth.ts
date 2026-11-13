@@ -23,6 +23,7 @@ export interface AccessibleUnit {
   readonly timezone: BrTimezone;
   readonly legalEntityId: string;
   readonly legalEntityName: string;
+  readonly legalEntityCnpj: string;
 }
 
 export interface AuthSessionState {
@@ -54,6 +55,8 @@ export interface AuthTenantState {
   readonly sessionIdleMinutes: number;
   readonly sessionMaxHours: number;
   readonly mfaReauthIdleHours: number;
+  /** (M02, decisão 8) A rede exige MFA de todos os usuários. */
+  readonly mfaRequiredForAll: boolean;
 }
 
 /**

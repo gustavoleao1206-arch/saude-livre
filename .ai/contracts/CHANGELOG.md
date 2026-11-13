@@ -1,5 +1,80 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.3.4 — 2026-11-12 (M02, sessão para a revisão final)
+
+### Acrescentado
+- **`SessionUnit.legalEntityCnpj`:** o CNPJ de cada unidade. Com ele, a tela de consentimento prefere a versão do termo que nomeia o CNPJ da unidade ativa; a API recusa autorização em termo que não o nomeia.
+- **`SessionContext.networkPermissions`:** as permissões que vêm de vínculo de rede. A tela mostra "Reativar" para óbito e para cadastro duplicado só a quem a API vai aceitar. É UX: a API confere de novo.
+
+## 0.3.3 — 2026-11-12 (M02, revisão independente final)
+
+### Alterado
+- **`classifyPatientQuery`** (busca por nome):
+  - palavras de 1 letra são ignoradas;
+  - o termo precisa de ao menos uma palavra com 3 ou mais letras.
+  - Antes, `"a a a"` contava 3 letras e virava três `LIKE '%a%'`, achando quase todo mundo. Junto com o filtro de data, isso servia para varrer a base dia a dia (achado S4).
+- **Papéis (`CreateRoleRequest`, `UpdateRoleRequest`):** `patients.write` e `patients.identifiers.reveal` só junto com `patients.read` (erro em `permissions`). Um papel personalizado com "mostrar documentos" e sem "consultar" não lê cadastros, mas mostrava CPFs pelos ids vistos na auditoria (achado S9).
+
+## 0.3.2 — 2026-11-12 (M02, regra de revogação parcial)
+
+### Alterado (comportamento da API, sem mudança de esquema)
+- **`POST /patients/:id/consents`** passa a ter três tipos de registro:
+  - **revogação total** (`channels: []`): sempre aceita;
+  - **revogação parcial:** só retira canais e repete quem autorizou e o termo do último registro da finalidade. Outro termo → `consent.term_invalid`;
+  - **autorização:** todo o resto, com todas as regras.
+- **Por quê:** a revisão independente da T-0006 mostrou que uma "revogação parcial" em nome de outra pessoa regravava os canais restantes como autorização dela. Por exemplo, a autorização da mãe, sem efeito depois dos 18 anos, virava autorização "do próprio titular", sem que ele tivesse autorizado.
+
+## 0.3.1 — 2026-11-12 (M02, ajuste antes da C-06)
+
+### Acrescentado
+- **Rotas publicadas (C-06):** as 17 rotas do mapa da 0.3.0 entram no `openapi.json` (`/patients/**` e `/consent-terms/**`), com `Idempotency-Key` **obrigatório** em `POST /patients`, `POST /patients/:id/guardians` e `POST /patients/:id/consents`.
+- **CSRF também no GET das rotas de paciente** (`x-sl-requested-with: fetch`; `Sec-Fetch-Site: cross-site` recusado): o cliente do web passa a enviar o cabeçalho em toda requisição.
+- **`PatientUpdateRequest.guardians`** (opcional, 1 a 4 `GuardianInput`): vínculos novos gravados na mesma transação da alteração, com `acknowledgedDuplicateIds` para os responsáveis novos. É o caminho exigido pela regra 2.4.4 quando a nova data de nascimento torna a pessoa menor sem responsável legal ("a mesma alteração precisa trazer o responsável"); sem ele, a correção de uma data digitada errada ficava sem saída. `acknowledgedDuplicateIds` sozinho não conta como alteração.
+
+## 0.3.0 — 2026-11-12 (M02 — Pacientes e clientes)
+
+Contratos do M02, aprovados pelo proprietário em 12/11/2026 (`.ai/architecture/M02-pacientes-clientes.md`, seções 2.4 e 4). Os esquemas entram agora (C-05); as rotas, e com elas os `paths` do `openapi.json`, entram na C-06. Até lá, este mapa e os esquemas Zod são a referência para os mocks da T-0005 e da T-0006. Todas as rotas de paciente exigem sessão completa, `X-Unit-Id` e o cabeçalho anti-CSRF, **também no GET**.
+
+### Acrescentado
+- **Validadores brasileiros (`br.ts`):**
+  - `CpfSchema` (com ou sem máscara → 11 dígitos), `isValidCpf`, `formatCpf`, `maskCpf` (`•••.•••.•••-25`, só os verificadores);
+  - `CnsSchema` (regra oficial: definitivo 1/2 com `000`/`001`, provisório 7/8/9, soma ponderada divisível por 11), `isValidCns`, `formatCns`, `maskCns`;
+  - `PhoneNumberSchema` (DDD + número, ou internacional com `+` → E.164), `normalizePhone`, `formatPhone`, `BR_AREA_CODES`;
+  - `CepSchema` (8 dígitos), `formatCep`.
+- **Pessoas (`patients.ts`):**
+  - pedidos: `PatientCreateRequest` (responsáveis existentes ou novos, consentimentos iniciais e `acknowledgedDuplicateIds`), `PatientUpdateRequest` (parcial, com `version`), `PatientSearchRequest` (termo **ou** documento estrangeiro, no corpo), `PatientDuplicateCheckRequest`, `PatientInactivateRequest`, `PatientReactivateRequest`, `GuardianLinkRequest`, `GuardianLinkUpdateRequest`, `GuardianLinkEndRequest`;
+  - respostas: `Patient`, `PatientListItem`, `PatientSearchResult` (`truncated`), `PatientRecentList`, `PatientDuplicateCheckResult`, `PatientDuplicateCandidate`, `PatientIdentifiers`, `GuardianLink`, `DependentLink`, `PatientRef`, `PatientPendingIssue`;
+  - catálogos com rótulos pt-BR: `PATIENT_SEX`, `GUARDIAN_RELATIONSHIPS` (com quando cada parentesco pode ser legal), `FOREIGN_DOCUMENT_TYPES`, `INACTIVATION_REASONS`, `PATIENT_PENDING_ISSUES`, `DUPLICATE_REASONS`;
+  - funções puras com a regra da API: `ageOn`, `isMinorOn`, `canRelationshipBeLegal`, `isLegalRelationshipValidFor`, `normalizePersonName`, `classifyPatientQuery`.
+- **CPF obrigatório para todos (decisão 4):** na criação, `cpf`, ou `foreignDocument`, ou `cpfPending: true` ("ainda sem CPF", só para menor; gera a pendência `cpf_pending_minor`). Vale também para o responsável novo do mesmo corpo (`guardians.N.newGuardian.cpf`).
+- **Consentimentos (`consents.ts`):** `ConsentRecordRequest` (conjunto completo de canais depois do registro; termo obrigatório quando há canal), `InitialConsentInput` (`givenByGuardianIndex`), `ConsentEvent` (com `origin`: registrado na tela ou unificação de duplicados), `ConsentStatus` (com `canContact` e `blockedBy`), `PatientConsents`; termos: `ConsentTerm` (com `controllers` e `controllersOutdated`, decisão 9), `ConsentTermList`, `ConsentTermDraftRequest`; catálogos `CONSENT_PURPOSES`, `CONSENT_CHANNELS`, `CONSENT_METHODS`, `CONTACT_BLOCK_REASONS`.
+- **Permissões:** `patients.write` e `patients.identifiers.reveal` (não sensíveis, de unidade). Os papéis do sistema que as recebem estão na seção 2.3 do M02; nos tenants existentes, o seed as concede uma vez (seção 3.6).
+- **Códigos de `Problem`:** `resource.version_conflict` (409, campo `version`), `patient.cpf_duplicate`, `patient.cns_duplicate`, `patient.foreign_document_duplicate` (409), `patient.possible_duplicate` (409), `patient.guardian_required` (422), `patient.guardian_invalid` (422), `patient.last_legal_guardian` (409), `patient.inactive` (409), `patient.invalid_duplicate_target` (422), `patient.usage_limit_reached` (429), `consent.guardian_required` (422), `consent.term_invalid` (422).
+- **`Problem`:** campos opcionais `existingId` (nos códigos de identificador duplicado) e `duplicates` (em `patient.possible_duplicate`). O `ProblemSchema` passou de `common.ts` para `problem.ts` (mesma exportação no pacote).
+- **Auditoria:** 16 ações `patient.*` e `consent_term.*` com rótulos; tipos de entidade `patient`, `patient_guardian` e `consent_term`. Eventos de paciente têm `entityLabel` nulo.
+- **`SecuritySettings`:** `mfaRequiredForAll` (decisão 8) e os limites de uso por usuário (`patientSearchesPerHour`, `patientIdentifierMissesPerDay`, `patientViewsPerDay`, `identifierRevealsPerHour`, `identifierRevealsPerDay`), com a regra "por hora não passa do por dia". A tela de configurações do M01 continua funcionando; os campos novos entram na T-0006.
+
+### Rotas (C-06)
+| Rota | Permissão | Corpo → resposta |
+|---|---|---|
+| `POST /patients/search` | `patients.read` | `PatientSearchRequest` → `PatientSearchResult` |
+| `GET /patients/recent` | `patients.read` | → `PatientRecentList` |
+| `POST /patients/duplicate-check` | `patients.write` | `PatientDuplicateCheckRequest` → `PatientDuplicateCheckResult` |
+| `POST /patients` | `patients.write` | `PatientCreateRequest` → `Patient` (201, `Idempotency-Key` obrigatório) |
+| `GET /patients/:id` | `patients.read` | → `Patient` |
+| `PATCH /patients/:id` | `patients.write` | `PatientUpdateRequest` → `Patient` |
+| `POST /patients/:id/reveal-identifiers` | `patients.identifiers.reveal` | → `PatientIdentifiers` (`no-store`) |
+| `POST /patients/:id/inactivate` | `patients.write` | `PatientInactivateRequest` → `Patient` |
+| `POST /patients/:id/reactivate` | `patients.write` | `PatientReactivateRequest` → `Patient` |
+| `POST /patients/:id/guardians` | `patients.write` | `GuardianLinkRequest` → `GuardianLink` (201, `Idempotency-Key`) |
+| `PATCH /patients/:id/guardians/:linkId` | `patients.write` | `GuardianLinkUpdateRequest` → `GuardianLink` |
+| `POST /patients/:id/guardians/:linkId/end` | `patients.write` | `GuardianLinkEndRequest` → `GuardianLink` |
+| `GET /patients/:id/consents` | `patients.read` | → `PatientConsents` |
+| `POST /patients/:id/consents` | `patients.write` | `ConsentRecordRequest` → `ConsentEvent` (201, `Idempotency-Key`) |
+| `GET /consent-terms` | `patients.read` | → `ConsentTermList` |
+| `POST /consent-terms` | `admin.settings.manage` (rede) | `ConsentTermDraftRequest` → `ConsentTerm` (201) |
+| `POST /consent-terms/:id/publish` | `admin.settings.manage` (rede) | → `ConsentTerm` |
+
 ## 0.2.2 — 2026-11-11 (M01 — revisão final de segurança)
 
 Correções dos achados de segurança da revisão independente final (S1–S9, F-IP). Acréscimos compatíveis nos esquemas, mais uma mudança de comportamento em `POST /auth/mfa/enroll` (passa a pedir a senha atual fora do primeiro acesso) que o web já trata.

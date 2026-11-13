@@ -68,16 +68,31 @@ echo "CI ($BRANCH @ ${SHA:0:7}): $URL"
 if [ "$WATCH" = "--watch" ]; then
   # Se o evento de push chegar atrasado, a execução dele cancela a disparada à mão (mesmo grupo de
   # concorrência). Nesse caso, passa a acompanhar a execução mais nova do mesmo commit.
+  # `gh run watch` pode sair antes do fim (rede, limite de tempo): espera o status "completed" de
+  # verdade antes de julgar o resultado (antes, uma saída antecipada virava "CI FALHOU").
+  wait_done() {
+    for _ in $(seq 1 120); do
+      gh run watch "$RUN" --interval 30 >/dev/null 2>&1 || true
+      [ "$(gh run view "$RUN" --json status --jq .status 2>/dev/null)" = "completed" ] && return 0
+      sleep 30
+    done
+    fail "a CI não terminou em 60 minutos: $URL"
+  }
   for _ in 1 2 3; do
-    gh run watch "$RUN" --interval 30 >/dev/null 2>&1 || true
+    wait_done
     [ "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = "cancelled" ] || break
     NEWER="$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=5" --jq "[.workflow_runs[] | select(.name == \"CI\" and .id != $RUN)][0].id // empty")"
     [ -n "$NEWER" ] || break
     echo "Execução $RUN cancelada por outra do mesmo commit; acompanhando $NEWER."
     RUN="$NEWER"; URL="https://github.com/$REPO/actions/runs/$RUN"
   done
-  if [ "$(gh run view "$RUN" --json conclusion --jq .conclusion)" = "success" ]; then
+  CONCLUSION="$(gh run view "$RUN" --json conclusion --jq .conclusion)"
+  if [ "$CONCLUSION" = "success" ]; then
     echo "CI verde."
+  elif [ "$CONCLUSION" = "cancelled" ]; then
+    # Cancelada por um envio mais novo da mesma branch (grupo de concorrência): a CI dele inclui este commit.
+    echo "CI cancelada por um envio mais novo da branch $BRANCH; acompanhe a execução mais recente: https://github.com/$REPO/actions?query=branch%3A$BRANCH" >&2
+    exit 0
   else
     echo "CI FALHOU: $URL" >&2
     gh run view "$RUN" --log-failed 2>/dev/null | tail -40 >&2 || true

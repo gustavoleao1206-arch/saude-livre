@@ -72,7 +72,13 @@ export async function mfaEnrolledIds(tx: TenantTransactionClient, ids: readonly 
  * do MFA ou um bloqueio do login por origem (`originLockedUntil`) — vale só para aquela origem, mas
  * avisa o administrador (a nova senha provisória libera os dois).
  */
-export function toUser(row: UserRow, mfaEnrolled: boolean, now: Date, originLockedUntil: Date | null = null): User {
+export function toUser(
+  row: UserRow,
+  mfaEnrolled: boolean,
+  now: Date,
+  originLockedUntil: Date | null = null,
+  mfaRequiredForAll = false,
+): User {
   const locks = [row.mfaLockedUntil, originLockedUntil].filter((d): d is Date => d !== null && d > now);
   const lockedUntil = locks.length === 0 ? null : new Date(Math.max(...locks.map((d) => d.getTime())));
   return {
@@ -82,7 +88,8 @@ export function toUser(row: UserRow, mfaEnrolled: boolean, now: Date, originLock
     status: row.status as UserStatus,
     mustChangePassword: row.mustChangePassword,
     mfaEnrolled,
-    mfaRequired: row.memberships.some((m) => requiresMfa(m.role.permissions.map((p) => p.permissionCode))),
+    mfaRequired:
+      mfaRequiredForAll || row.memberships.some((m) => requiresMfa(m.role.permissions.map((p) => p.permissionCode))),
     lockedUntil: lockedUntil?.toISOString() ?? null,
     lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
     memberships: toMemberships(row.memberships),

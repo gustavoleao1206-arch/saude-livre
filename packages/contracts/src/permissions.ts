@@ -20,6 +20,20 @@ export const PERMISSION_CATALOG = [
     description: 'Consultar pacientes',
   },
   {
+    code: 'patients.write',
+    module: 'patients',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Cadastrar e editar pacientes, responsáveis e consentimentos',
+  },
+  {
+    code: 'patients.identifiers.reveal',
+    module: 'patients',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Mostrar CPF, CNS e documento estrangeiro completos',
+  },
+  {
     code: 'appointments.read',
     module: 'appointments',
     sensitive: false,

@@ -79,12 +79,55 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'after.description',
     'permissionsAdded',
     'permissionsRemoved',
+    // M02 3.6: concessão dos códigos novos pelo seed (`permission_rollout`), sem autor humano.
+    'source',
   ],
   'role.deleted': ['name', 'scope', 'permissions'],
   'settings.security_updated': [
-    ...['sessionIdleMinutes', 'sessionMaxHours', 'mfaReauthIdleHours'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    ...[
+      'sessionIdleMinutes',
+      'sessionMaxHours',
+      'mfaReauthIdleHours',
+      // M02 (decisões 7 e 8)
+      'mfaRequiredForAll',
+      'patientSearchesPerHour',
+      'patientIdentifierMissesPerDay',
+      'patientViewsPerDay',
+      'identifierRevealsPerHour',
+      'identifierRevealsPerDay',
+    ].flatMap((f) => [`before.${f}`, `after.${f}`]),
     'sessionsShortened',
   ],
+  // ---------------------------------------------------------------- pacientes (M02 2.4.11)
+  // NUNCA nome, identificador, telefone, data de nascimento nem o termo da busca: o evento guarda
+  // o id do paciente (`entity_id`) e só metadados. Textos livres (observação, motivo) não entram.
+  'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter'],
+  'patient.created': ['isPatient', 'isMinor', 'identifiers', 'guardians', 'consents', 'acknowledgedDuplicates'],
+  // Só a lista dos campos alterados, sem os valores.
+  'patient.updated': ['fields'],
+  'patient.viewed': [],
+  'patient.identifiers_revealed': ['fields'],
+  'patient.duplicate_acknowledged': ['candidates', 'reasons'],
+  'patient.inactivated': ['reason'],
+  'patient.marked_duplicate': [
+    'duplicateOfId',
+    'moved.identifiers',
+    'moved.guardians',
+    'moved.dependents',
+    'moved.consents',
+  ],
+  'patient.reactivated': ['previousReason'],
+  'patient.guardian_linked': ['patientId', 'guardianId', 'relationship', 'isLegal', 'isFinancial', 'newGuardian'],
+  'patient.guardian_updated': [
+    'patientId',
+    'guardianId',
+    ...['relationship', 'isLegal', 'isFinancial'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  ],
+  'patient.guardian_ended': ['patientId', 'guardianId', 'relationship', 'isLegal'],
+  'patient.consent_recorded': ['purpose', 'channels', 'givenBy', 'method', 'origin', 'termVersion'],
+  'patient.usage_limit_reached': ['bucket', 'limit', 'windowHours'],
+  'consent_term.drafted': ['purpose', 'version'],
+  'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
 };
 
 /**

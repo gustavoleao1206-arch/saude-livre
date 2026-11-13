@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import './locale.js';
-import { ProblemCodeSchema } from './problems.js';
 
 /*
  * Convenções do pacote (0.2.0):
@@ -100,30 +99,6 @@ export const EmailSchema = z
   .max(254, 'Use no máximo 254 caracteres')
   .pipe(z.email({ error: 'E-mail inválido' }))
   .meta({ format: 'email' });
-
-/**
- * Erro padronizado (RFC 9457 — application/problem+json).
- *
- * - `code`: código estável do catálogo `PROBLEM_CODES` (problems.ts). Erros não mapeados saem
- *   como `internal_error` (500) e rota/registro inexistente como `resource.not_found` (404).
- * - `title`: a `message` do catálogo (pt-BR). `detail`: complemento específico (ex.: quando libera).
- * - `errors[].path`: caminho do campo com pontos, igual a `issue.path.join('.')` do Zod
- *   (ex.: `memberships.0.unitId`), para o formulário usar `setError` no campo certo.
- * - `retryAfterSeconds`: em `auth.rate_limited` e `auth.account_locked` (também no cabeçalho Retry-After).
- */
-export const ProblemSchema = z
-  .object({
-    type: z.string(),
-    title: z.string(),
-    status: z.number().int().min(400).max(599),
-    code: ProblemCodeSchema,
-    detail: z.string().optional(),
-    instance: z.string().optional(),
-    retryAfterSeconds: z.number().int().min(0).optional(),
-    errors: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
-  })
-  .meta({ id: 'Problem' });
-export type Problem = z.infer<typeof ProblemSchema>;
 
 export const ActiveStatusSchema = z.enum(['active', 'inactive'], { error: 'Selecione a situação' });
 export type ActiveStatus = z.infer<typeof ActiveStatusSchema>;

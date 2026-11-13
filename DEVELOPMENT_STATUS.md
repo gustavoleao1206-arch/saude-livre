@@ -2,6 +2,21 @@
 
 _Atualizado em 12/11/2026 pelo Claude._
 
+## Etapa 2 — M02 Pacientes e clientes · ✅ homologada pelo proprietário em 12/11/2026 (`develop` → `main`)
+
+| Item | Status | Evidência |
+|---|---|---|
+| Início autorizado | ✅ Proprietário (12/11/2026) | — |
+| Fases A–C (análise, arquitetura, contratos 0.3.0) | ✅ Aprovadas pelo proprietário (12/11/2026), com dois ajustes: CPF obrigatório também para menores (exceção "ainda sem CPF") e unidades com CNPJs diferentes do mesmo grupo | `.ai/architecture/M02-pacientes-clientes.md` (seção 5), ADR-0009 (aceito) |
+| C-05 (contratos 0.3.0 em código, migração, cifragem, índice cego, permissões novas, idempotência sem dado pessoal, limites de uso, "MFA para todos") | ✅ Concluída em 12/11/2026 | `packages/contracts` 0.3.0 (`patients.ts`, `consents.ts`, `.ai/contracts/CHANGELOG.md`); migração `20261112150000_m02_pacientes_clientes`; `apps/api/src/core/crypto`, `core/usage`, `core/maintenance`; testes `test/tenancy/m02-schema.test.ts`, `test/access/permission-rollout.test.ts`, `test/usage` |
+| C-06 (APIs, regras, isolamento, concorrência, vazamento) | ✅ Concluída em 12/11/2026 | 17 rotas em `apps/api/src/modules/patients` (contratos 0.3.1); suíte de isolamento estendida (`test/isolation`, inclusive CSRF no GET); `test/patients` (cadastro, duplicidade, busca e limites, abertura, "mostrar completo", alteração, responsáveis, inativação e unificação, consentimentos, termos, concorrência, vazamento, pessoas de demonstração); regras puras em `patient-rules.test.ts`; desempenho com 100 mil pessoas em `test/perf` (p95 ≤ 50 ms) |
+| T-0005 (telas de pacientes, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0005-review.md`; `apps/web/src/features/patients`, `src/mocks/patients`, rotas `/pacientes/**`, busca global; 526 testes do web e 118 E2E (axe claro e escuro) |
+| T-0006 (consentimentos e configurações, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0006-review.md`; quadro, "Autorizar" e "Retirar canais", histórico, consentimentos iniciais; Configurações (MFA para todos, limites, termos); a revisão achou e corrigiu na API a revogação parcial que virava autorização de outra pessoa (contratos 0.3.2) |
+| C-07 (integração e E2E) | ✅ Concluída em 12/11/2026 | Fachada `features/patients/data.ts` na API real (`tests/api/patients-data-layer.test.ts`); rotas de paciente na API fictícia dos E2E; `e2e/patients-real.spec.ts` (9 testes contra a API real: busca no corpo, mostrar completo `no-store`, criança com a mãe, consentimento e revogação parcial, CPF repetido, provável duplicidade, edição simultânea, limite de buscas, nada na URL); roteiro de homologação no README |
+| Revisão independente final (segurança/LGPD e funcional) | ✅ Corrigida em 12/11/2026 | **Segurança S1–S10:** <br>• conferência de duplicidade com limite e auditoria; <br>• nenhuma leitura de cadastro fora do limite; <br>• nome do paciente na auditoria só ao filtrar um cadastro; <br>• teto diário de buscas; <br>• unificação sem perder o responsável legal; <br>• revogação no duplicado vale no correto; <br>• termo com o CNPJ da unidade; <br>• nascimento para a autorização do próprio titular; <br>• papéis de pacientes com a consulta. <br>Contratos 0.3.3 e 0.3.4. <br>**Funcional F1–F15:** "quem abriu este cadastro", busca global sem gastar o limite, família e responsável existente, auditoria legível, idade e maioridade, roteiro do README corrigido (T-0007 e commit `e0218c5`) |
+| Homologação pelo proprietário | ✅ "Homologo e autorizo" (12/11/2026) | Roteiro "Testar o Módulo 02 sozinho" no `README.md` |
+| T-0007 (ajustes de tela da revisão final, Codex) | ✅ Aprovada na rodada 2 e integrada em 12/11/2026 | `.ai/reports/T-0007-review.md` |
+
 ## Etapa 1 — M01 Núcleo administrativo · ✅ homologada pelo proprietário em 12/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
@@ -38,9 +53,17 @@ _Atualizado em 12/11/2026 pelo Claude._
 - Decisões de negócio listadas em `ROADMAP.md`.
 - Ambiente de homologação/produção ainda não definido (local, provedor e topologia do proxy, que define o `TRUST_PROXY`). Necessário antes de qualquer uso com dados reais.
 - A pasta do projeto fica na Mesa, sincronizada pelo iCloud, que cria cópias de conflito ("… 2"). Em 12/11/2026, três pastas vazias "… 2" em `apps/api/prisma/migrations` faziam o Prisma acusar migrações pendentes; foram removidas, e o `pnpm setup` agora recusa seguir se encontrar cópias assim nas migrações. As cópias com conteúdo (arquivos "… 2.ts", "… 2.json") ficam fora do Git pelo `.gitignore`.
+- **Deploy (M02):** depois das migrações, rodar `pnpm --filter @sl/api db:seed`. É ele que concede `patients.write` e `patients.identifiers.reveal` aos papéis do sistema das redes existentes (uma vez, auditado). A `BLIND_INDEX_KEY` precisa estar no cofre antes de a API subir.
+- O iCloud também cria cópias "… 2" dentro de `apps/web/.next` (pasta gerada), e elas quebram o `typecheck` do web. Em 12/11/2026, 43 cópias foram movidas para fora do projeto.
 - Limpeza futura (migração de contração): colunas legadas `users.failed_attempts`, `locked_until` e `last_failed_at`, sem uso desde a revisão final do M01.
 - Incidente sem impacto (11/11/2026): um agente de correção zerou o `sl_dev` (só dados fictícios, já zerado a cada `pnpm test:e2e:fullstack`). O `pnpm db:reset:dev` agora faz backup antes de apagar.
 
 ## Próxima etapa
 
-Etapa 2 — M02 Pacientes e clientes (`ROADMAP.md`). **Não iniciada:** começa pela análise e arquitetura (fases A–C) só com a aprovação do proprietário.
+**Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas**, autorizada pelo proprietário em 12/11/2026. Fases A–C (análise, arquitetura e contratos) propostas em `.ai/architecture/M03-M04-suprimentos-estoque.md`, já com os 22 achados da revisão independente adversarial incorporados. **Aguardam as 15 decisões do proprietário (seção 5)**; a implementação (C-08) só começa depois da aprovação.
+
+Antes de dados reais (ROADMAP):
+- documentos jurídicos da LGPD;
+- ligar "Exigir MFA de todos os usuários";
+- `HAWK_API_KEY` para a varredura de segurança;
+- ambiente de homologação/produção.

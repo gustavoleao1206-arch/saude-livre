@@ -13,6 +13,7 @@ process.env.DATABASE_URL ??= 'postgresql://openapi:openapi@127.0.0.1:1/openapi';
 // Segredos descartáveis: a exportação não autentica ninguém, só lê os metadados das rotas.
 process.env.SESSION_PEPPER ??= randomBytes(32).toString('base64');
 process.env.DATA_ENCRYPTION_KEY ??= randomBytes(32).toString('base64');
+process.env.BLIND_INDEX_KEY ??= randomBytes(32).toString('base64');
 process.env.LOG_LEVEL = 'silent';
 process.env.NODE_ENV ??= 'test';
 

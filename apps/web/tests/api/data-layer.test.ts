@@ -141,9 +141,9 @@ describe("meu perfil e sessão", () => {
     await expect(profile.listSessions()).resolves.toEqual({ items: [item] });
     expect((await profile.listTrustedDevices()).items).toHaveLength(1);
     expect(calls()).toEqual([
-      { method: "GET", path: "/api/v1/me", csrf: null },
-      { method: "GET", path: "/api/v1/me/sessions", csrf: null },
-      { method: "GET", path: "/api/v1/me/trusted-devices", csrf: null },
+      { method: "GET", path: "/api/v1/me", csrf: CSRF_HEADER_VALUE },
+      { method: "GET", path: "/api/v1/me/sessions", csrf: CSRF_HEADER_VALUE },
+      { method: "GET", path: "/api/v1/me/trusted-devices", csrf: CSRF_HEADER_VALUE },
     ]);
   });
 

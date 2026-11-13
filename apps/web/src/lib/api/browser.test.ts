@@ -46,10 +46,10 @@ describe("cliente do navegador", () => {
     expect(requests[0]!.headers.get(CSRF_HEADER)).toBe(CSRF_HEADER_VALUE);
   });
 
-  it("GET não leva o cabeçalho CSRF", async () => {
+  it("GET também leva o cabeçalho CSRF (leituras de paciente o exigem, M02 3.5)", async () => {
     const { api, requests } = setup(Response.json({ items: [] }));
     await api.GET("/api/v1/me/sessions");
-    expect(requests[0]!.headers.has(CSRF_HEADER)).toBe(false);
+    expect(requests[0]!.headers.get(CSRF_HEADER)).toBe(CSRF_HEADER_VALUE);
   });
 
   it("converte o Problem da API em ProblemError, sem redirecionar em erro de credencial", async () => {

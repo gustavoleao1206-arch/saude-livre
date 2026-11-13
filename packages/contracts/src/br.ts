@@ -141,3 +141,173 @@ export const CnesSchema = z
 
 /** CNES em RESPOSTAS: 7 dígitos (sem transform). */
 export const CnesValueSchema = z.string().regex(/^\d{7}$/);
+
+// ---------------------------------------------------------------- CPF (0.3.0)
+
+/** Caracteres aceitos na ENTRADA do CPF: dígitos e a máscara (`.`, `-`, espaços). */
+const CPF_INPUT_PATTERN = /^[\d.\s-]+$/;
+export const CPF_PATTERN = /^\d{11}$/;
+
+/** Dígito verificador do CPF (módulo 11) sobre os `n` primeiros dígitos. */
+const cpfCheckDigit = (digits: string, n: number): number => {
+  let sum = 0;
+  for (let i = 0; i < n; i += 1) sum += Number(digits[i]) * (n + 1 - i);
+  const rest = (sum * 10) % 11;
+  return rest === 10 ? 0 : rest;
+};
+
+/**
+ * Valida o CPF: 11 dígitos (com ou sem máscara), dígitos verificadores corretos e sem sequência
+ * repetida (`111.111.111-11` passa no cálculo, mas não existe).
+ */
+export function isValidCpf(value: string): boolean {
+  if (!CPF_INPUT_PATTERN.test(value)) return false;
+  const cpf = onlyDigits(value);
+  if (!CPF_PATTERN.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
+  return cpfCheckDigit(cpf, 9) === Number(cpf[9]) && cpfCheckDigit(cpf, 10) === Number(cpf[10]);
+}
+
+/** Formata o CPF como `000.000.000-00`; devolve só os dígitos se estiver incompleto. */
+export const formatCpf = (value: string): string =>
+  onlyDigits(value).replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+
+/**
+ * Máscara curta do CPF (M02 2.4.8): só os dígitos verificadores, `•••.•••.•••-34`. A máscara
+ * comum `***.456.789-**` revela 6 dos 9 dígitos-base e, com a busca, o número inteiro.
+ */
+export const maskCpf = (cpf: string): string => `•••.•••.•••-${onlyDigits(cpf).slice(-2)}`;
+export const CPF_HINT_PATTERN = /^•••\.•••\.•••-\d{2}$/;
+
+/** CPF de ENTRADA: com ou sem máscara; sai com os 11 dígitos. */
+export const CpfSchema = z
+  .string()
+  .max(20, { message: 'CPF inválido', abort: true })
+  .regex(CPF_INPUT_PATTERN, { message: 'CPF inválido', abort: true })
+  .overwrite(onlyDigits)
+  .refine(isValidCpf, 'CPF inválido')
+  .meta({ description: 'CPF, com ou sem máscara', example: '529.982.247-25' });
+
+/** CPF em RESPOSTAS (só em `PatientIdentifiers`, depois de "mostrar completo"): 11 dígitos. */
+export const CpfValueSchema = z.string().regex(CPF_PATTERN);
+
+// ---------------------------------------------------------------- CNS (0.3.0)
+
+const CNS_INPUT_PATTERN = /^[\d.\s-]+$/;
+export const CNS_PATTERN = /^\d{15}$/;
+
+/**
+ * Valida o CNS (Cartão Nacional de Saúde), com a regra oficial do Ministério da Saúde:
+ * - 15 dígitos; soma ponderada (pesos 15 a 1) divisível por 11;
+ * - definitivo: começa com 1 ou 2, e as posições 12–14 são `000` ou `001` (o número é gerado
+ *   a partir do PIS);
+ * - provisório: começa com 7, 8 ou 9.
+ */
+export function isValidCns(value: string): boolean {
+  if (!CNS_INPUT_PATTERN.test(value)) return false;
+  const cns = onlyDigits(value);
+  if (!CNS_PATTERN.test(cns)) return false;
+  const first = cns[0];
+  if (first === '1' || first === '2') {
+    const middle = cns.slice(11, 14);
+    if (middle !== '000' && middle !== '001') return false;
+  } else if (first !== '7' && first !== '8' && first !== '9') {
+    return false;
+  }
+  let sum = 0;
+  for (let i = 0; i < 15; i += 1) sum += Number(cns[i]) * (15 - i);
+  return sum % 11 === 0;
+}
+
+/** Formata o CNS como `000 0000 0000 0000`. */
+export const formatCns = (value: string): string =>
+  onlyDigits(value).replace(/^(\d{3})(\d{4})(\d{4})(\d{4})$/, '$1 $2 $3 $4');
+
+/** Máscara curta do CNS: só os 2 últimos dígitos, `••• •••• •••• ••34`. */
+export const maskCns = (cns: string): string => `••• •••• •••• ••${onlyDigits(cns).slice(-2)}`;
+export const CNS_HINT_PATTERN = /^••• •••• •••• ••\d{2}$/;
+
+/** CNS de ENTRADA: com ou sem espaços; sai com os 15 dígitos. */
+export const CnsSchema = z
+  .string()
+  .max(24, { message: 'CNS inválido', abort: true })
+  .regex(CNS_INPUT_PATTERN, { message: 'CNS inválido', abort: true })
+  .overwrite(onlyDigits)
+  .refine(isValidCns, 'CNS inválido')
+  .meta({ description: 'Cartão Nacional de Saúde (15 dígitos), com ou sem espaços', example: '987 6543 2109 8766' });
+
+export const CnsValueSchema = z.string().regex(CNS_PATTERN);
+
+// ---------------------------------------------------------------- Telefone (0.3.0)
+
+/** DDDs em uso no Brasil (Anatel). */
+export const BR_AREA_CODES = [
+  11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 24, 27, 28, 31, 32, 33, 34, 35, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48,
+  49, 51, 53, 54, 55, 61, 62, 63, 64, 65, 66, 67, 68, 69, 71, 73, 74, 75, 77, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+  91, 92, 93, 94, 95, 96, 97, 98, 99,
+] as const;
+const AREA_CODES = new Set<number>(BR_AREA_CODES);
+
+/** Caracteres aceitos na ENTRADA: dígitos, `+` no início, espaços, parênteses, ponto e hífen. */
+const PHONE_INPUT_PATTERN = /^\+?[\d\s().-]+$/;
+/** E.164: `+` e de 8 a 15 dígitos, sem zero inicial. */
+export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
+
+/** Número nacional (DDD + número) válido: celular com 9 na frente ou fixo começando de 2 a 5. */
+const isValidBrNational = (digits: string): boolean => {
+  if (!AREA_CODES.has(Number(digits.slice(0, 2)))) return false;
+  if (digits.length === 11) return digits[2] === '9';
+  if (digits.length === 10) return /^[2-5]$/.test(digits[2] ?? '');
+  return false;
+};
+
+/**
+ * Normaliza um telefone para E.164 ou devolve `null` se for inválido:
+ * - com `+`: número internacional (o `+55` passa pela regra brasileira);
+ * - sem `+`: DDD + número (10 dígitos fixo, 11 celular), vira `+55…`.
+ */
+export function normalizePhone(value: string): string | null {
+  const raw = value.trim();
+  if (!PHONE_INPUT_PATTERN.test(raw)) return null;
+  const digits = onlyDigits(raw);
+  if (raw.startsWith('+')) {
+    if (digits.startsWith('55')) return isValidBrNational(digits.slice(2)) ? `+${digits}` : null;
+    const e164 = `+${digits}`;
+    return E164_PATTERN.test(e164) ? e164 : null;
+  }
+  return isValidBrNational(digits) ? `+55${digits}` : null;
+}
+
+/** Formata para exibição: `+55 (82) 98765-4321` vira `(82) 98765-4321`; internacionais ficam em E.164. */
+export const formatPhone = (e164: string): string => {
+  const match = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(e164);
+  return match ? `(${match[1]}) ${match[2]}-${match[3]}` : e164;
+};
+
+/** Telefone de ENTRADA: brasileiro com DDD ou internacional com `+`; sai em E.164. */
+export const PhoneNumberSchema = z
+  .string()
+  .max(32, { message: 'Telefone inválido', abort: true })
+  .regex(PHONE_INPUT_PATTERN, { message: 'Telefone inválido', abort: true })
+  .refine((v) => normalizePhone(v) !== null, { message: 'Telefone inválido: informe o DDD e o número', abort: true })
+  .overwrite((v) => normalizePhone(v) ?? v)
+  .meta({ description: 'Telefone com DDD, ou internacional com +', example: '(82) 98765-4321' });
+
+export const PhoneNumberValueSchema = z.string().regex(E164_PATTERN);
+
+// ---------------------------------------------------------------- CEP (0.3.0)
+
+const CEP_INPUT_PATTERN = /^[\d.\s-]+$/;
+
+/** CEP de ENTRADA: 8 dígitos, com ou sem hífen; sai só com os dígitos. */
+export const CepSchema = z
+  .string()
+  .max(12, { message: 'CEP deve ter 8 dígitos', abort: true })
+  .regex(CEP_INPUT_PATTERN, { message: 'CEP deve ter 8 dígitos', abort: true })
+  .overwrite(onlyDigits)
+  .refine((v) => /^\d{8}$/.test(v), 'CEP deve ter 8 dígitos')
+  .meta({ description: 'CEP (8 dígitos), com ou sem hífen', example: '57000-000' });
+
+export const CepValueSchema = z.string().regex(/^\d{8}$/);
+
+/** Formata o CEP como `00000-000`. */
+export const formatCep = (value: string): string => onlyDigits(value).replace(/^(\d{5})(\d{3})$/, '$1-$2');

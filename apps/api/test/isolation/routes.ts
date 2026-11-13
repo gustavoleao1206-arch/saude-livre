@@ -15,6 +15,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
+import { chave, cpfValido, type Familia } from '../support/patients.js';
 import {
   administradoresAtivos,
   cadastrarEEntrar,
@@ -65,6 +66,8 @@ export interface Lado {
   /** Dispositivo confiável VÁLIDO do administrador (renovado no começo de cada sentido de (a)). */
   trustedDeviceId: string;
   auditEventId: string;
+  /** (M02) Mãe e criança cadastradas juntas, com o termo publicado e o consentimento inicial. */
+  readonly familia: Familia;
 }
 
 export type PersonaChave =
@@ -173,6 +176,8 @@ export interface Rota {
   readonly soRede?: Prova;
   /** (e) contenção do M01 3.6.2–3.6.7. */
   readonly contencao: Prova | NaoSeAplica;
+  /** (h) GET que também exige a proteção CSRF (leituras de paciente com efeito, M02 3.5). */
+  readonly csrfNaLeitura?: true;
 }
 
 export const na = (motivo: string): NaoSeAplica => ({ na: motivo });
@@ -193,8 +198,19 @@ const permissao = (codigos: PermissionCode | PermissionCode[], escopo: 'unit' | 
 const UNIDADES_REDE = permissao('admin.units.manage', 'network');
 const USUARIOS = permissao('admin.users.manage');
 const PAPEIS = permissao('admin.roles.manage', 'network');
+const PACIENTES_LER = permissao('patients.read');
+const PACIENTES_ESCREVER = permissao('patients.write');
 
 // ------------------------------------------------------------------ apoio das provas
+
+/** Versão atual de um cadastro (as provas que editam precisam dela). */
+async function versaoAtual(m: Mundo, lado: Lado, id: string): Promise<number> {
+  const row = await m.owner.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${lado.tenantId}, true)`;
+    return tx.patient.findFirstOrThrow({ where: { tenantId: lado.tenantId, id }, select: { version: true } });
+  });
+  return row.version;
+}
 
 type Resposta = request.Response;
 
@@ -1924,7 +1940,17 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       const ler = async (lado: Lado): Promise<SecuritySettings> => {
         const valores = await m.owner.tenant.findFirstOrThrow({
           where: { id: lado.tenantId },
-          select: { sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true },
+          select: {
+            sessionIdleMinutes: true,
+            sessionMaxHours: true,
+            mfaReauthIdleHours: true,
+            mfaRequiredForAll: true,
+            patientSearchesPerHour: true,
+            patientIdentifierMissesPerDay: true,
+            patientViewsPerDay: true,
+            identifierRevealsPerHour: true,
+            identifierRevealsPerDay: true,
+          },
         });
         return valores;
       };
@@ -1956,6 +1982,310 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         200,
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- pacientes (M02)
+  'POST /patients/search': {
+    acesso: PACIENTES_LER,
+    inocua: () => ({ caminho: '/patients/search', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      // O nome comum às duas famílias ("Isolamento") só traz cadastros da própria rede.
+      const nome = await atk.admin.post('/patients/search', { query: 'Isolamento' });
+      await soDoProprio(m, v, 'POST /patients/search (nome)', nome, atk, vic, 'patients');
+      // O CPF da mãe da outra rede não existe aqui (o índice cego inclui o tenant).
+      const cpf = await atk.admin.post('/patients/search', { query: vic.familia.maeCpf });
+      await soDoProprio(m, v, 'POST /patients/search (CPF da outra rede)', cpf, atk, vic, 'patients', {
+        podeSerVazia: true,
+      });
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /patients/recent': {
+    acesso: PACIENTES_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/patients/recent', status: [200] }),
+    tenant: async (m, v, atk, vic) =>
+      soDoProprio(m, v, 'GET /patients/recent', await atk.admin.get('/patients/recent'), atk, vic, 'patients', {
+        podeSerVazia: true,
+      }),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/duplicate-check': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: '/patients/duplicate-check', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.post('/patients/duplicate-check', {
+        fullName: vic.familia.nomeMae,
+        cpf: vic.familia.maeCpf,
+      });
+      if (!v.status('POST /patients/duplicate-check', res, 200)) return;
+      const body = res.body as { exact: unknown; possible: unknown[] };
+      v.igual('duplicate-check: o CPF da outra rede não é "mesmo identificador"', body.exact, null);
+      v.igual('duplicate-check: nenhum candidato da outra rede', body.possible, []);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: '/patients', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const cpf = cpfValido();
+      await comoInexistente(
+        v,
+        'POST /patients com responsável da outra rede',
+        (id) =>
+          atk.admin.post(
+            '/patients',
+            {
+              fullName: 'Pessoa Tentativa de Vínculo',
+              cpf,
+              phones: [{ number: '82 98111-2233' }],
+              isPatient: false,
+              guardians: [{ guardianId: id, relationship: 'other', isLegal: false, isFinancial: true }],
+            },
+            chave(),
+          ),
+        vic.familia.maeId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /patients/{id}': {
+    acesso: PACIENTES_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /patients/:id', atk.admin, 'get', (id) => `/patients/${id}`, vic.familia.filhoId),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /patients/{id}': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'PATCH /patients/:id', atk.admin, 'patch', (id) => `/patients/${id}`, vic.familia.maeId, {
+        socialName: 'Invasão',
+        version: 1,
+      }),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/reveal-identifiers': {
+    acesso: permissao('patients.identifiers.reveal'),
+    inocua: () => ({ caminho: `/patients/${rnd()}/reveal-identifiers`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /patients/:id/reveal-identifiers',
+        atk.admin,
+        'post',
+        (id) => `/patients/${id}/reveal-identifiers`,
+        vic.familia.maeId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/inactivate': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/inactivate`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'POST /patients/:id/inactivate',
+        atk.admin,
+        'post',
+        (id) => `/patients/${id}/inactivate`,
+        vic.familia.maeId,
+        { reason: 'titular_request', version: 1 },
+      );
+      // "Duplicado de" um cadastro da outra rede ≡ cadastro inexistente (nada muda aqui).
+      const versao = await versaoAtual(m, atk, atk.familia.maeId);
+      await comoInexistente(
+        v,
+        'POST /patients/:id/inactivate (duplicado de cadastro da outra rede)',
+        (id) =>
+          atk.admin.post(`/patients/${atk.familia.maeId}/inactivate`, {
+            reason: 'duplicate',
+            duplicateOfId: id,
+            version: versao,
+          }),
+        vic.familia.maeId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/reactivate': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/reactivate`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /patients/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/patients/${id}/reactivate`,
+        vic.familia.maeId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/guardians': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/guardians`, corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const vinculo = { relationship: 'other', isLegal: false, isFinancial: true };
+      const alvo = await atk.admin.post(
+        `/patients/${vic.familia.filhoId}/guardians`,
+        { ...vinculo, guardianId: atk.familia.maeId },
+        chave(),
+      );
+      const inexistente = await atk.admin.post(
+        `/patients/${rnd()}/guardians`,
+        { ...vinculo, guardianId: atk.familia.maeId },
+        chave(),
+      );
+      v.indistinguivel('POST /patients/:id/guardians (dependente da outra rede)', alvo, inexistente);
+      await comoInexistente(
+        v,
+        'POST /patients/:id/guardians (responsável da outra rede)',
+        (id) => atk.admin.post(`/patients/${atk.familia.maeId}/guardians`, { ...vinculo, guardianId: id }, chave()),
+        vic.familia.maeId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /patients/{id}/guardians/{linkId}': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/guardians/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = { isFinancial: false };
+      await semRastro(
+        v,
+        'PATCH /patients/:id/guardians/:linkId',
+        atk.admin,
+        'patch',
+        (id) => `/patients/${vic.familia.filhoId}/guardians/${id}`,
+        vic.familia.vinculoId,
+        corpo,
+      );
+      await semRastro(
+        v,
+        'PATCH /patients/:id/guardians/:linkId (vínculo da outra rede na pessoa daqui)',
+        atk.admin,
+        'patch',
+        (id) => `/patients/${atk.familia.filhoId}/guardians/${id}`,
+        vic.familia.vinculoId,
+        corpo,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/guardians/{linkId}/end': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/guardians/${rnd()}/end`, corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = { reason: 'Tentativa de outra rede' };
+      await semRastro(
+        v,
+        'POST /patients/:id/guardians/:linkId/end',
+        atk.admin,
+        'post',
+        (id) => `/patients/${vic.familia.filhoId}/guardians/${id}/end`,
+        vic.familia.vinculoId,
+        corpo,
+      );
+      await semRastro(
+        v,
+        'POST /patients/:id/guardians/:linkId/end (vínculo da outra rede na pessoa daqui)',
+        atk.admin,
+        'post',
+        (id) => `/patients/${atk.familia.filhoId}/guardians/${id}/end`,
+        vic.familia.vinculoId,
+        corpo,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /patients/{id}/consents': {
+    acesso: PACIENTES_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}/consents`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /patients/:id/consents',
+        atk.admin,
+        'get',
+        (id) => `/patients/${id}/consents`,
+        vic.familia.filhoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/consents': {
+    acesso: PACIENTES_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/consents`, corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const revogar = { purpose: 'vaccination_reminders', channels: [], givenBy: 'self', method: 'verbal_in_person' };
+      const alvo = await atk.admin.post(`/patients/${vic.familia.maeId}/consents`, revogar, chave());
+      const inexistente = await atk.admin.post(`/patients/${rnd()}/consents`, revogar, chave());
+      v.indistinguivel('POST /patients/:id/consents (pessoa da outra rede)', alvo, inexistente);
+      await comoInexistente(
+        v,
+        'POST /patients/:id/consents (termo da outra rede)',
+        (id) =>
+          atk.admin.post(
+            `/patients/${atk.familia.maeId}/consents`,
+            { ...revogar, channels: ['sms'], termId: id },
+            chave(),
+          ),
+        vic.familia.termoId,
+      );
+      await comoInexistente(
+        v,
+        'POST /patients/:id/consents (responsável da outra rede)',
+        (id) =>
+          atk.admin.post(
+            `/patients/${atk.familia.filhoId}/consents`,
+            {
+              ...revogar,
+              channels: ['sms'],
+              termId: atk.familia.termoId,
+              givenBy: 'guardian',
+              givenByGuardianId: id,
+            },
+            chave(),
+          ),
+        vic.familia.maeId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /consent-terms': {
+    acesso: PACIENTES_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/consent-terms', status: [200] }),
+    tenant: async (m, v, atk, vic) =>
+      soDoProprio(m, v, 'GET /consent-terms', await atk.admin.get('/consent-terms'), atk, vic, 'consent_terms'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /consent-terms': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/consent-terms', corpo: {}, status: [400] }),
+    tenant: na(
+      'o corpo não referencia registro algum (finalidade e texto): o rascunho nasce na rede da sessão, com a ' +
+        'próxima versão contada só entre os termos dela (RLS)',
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /consent-terms/{id}/publish': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: `/consent-terms/${rnd()}/publish`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /consent-terms/:id/publish',
+        atk.admin,
+        'post',
+        (id) => `/consent-terms/${id}/publish`,
+        vic.familia.termoId,
+      ),
     contencao: na(SEM_ALVO),
   },
 };

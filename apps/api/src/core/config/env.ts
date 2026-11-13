@@ -134,12 +134,24 @@ const EnvSchema = z
     TRUST_PROXY: TrustProxySchema,
     /** HMAC-SHA256 dos tokens de sessão, de dispositivo confiável e dos códigos de recuperação. */
     SESSION_PEPPER: base64Key32('SESSION_PEPPER'),
-    /** Chave AES-256-GCM dos segredos TOTP (versão 1 do chaveiro). */
+    /**
+     * Chave AES-256-GCM dos segredos TOTP (versão 1 do chaveiro) e mestra das subchaves HKDF
+     * (cursores; dados pessoais, ADR-0009).
+     */
     DATA_ENCRYPTION_KEY: base64Key32('DATA_ENCRYPTION_KEY'),
+    /**
+     * (M02, ADR-0009) HMAC dos índices cegos dos identificadores pessoais (CPF, CNS, documento
+     * estrangeiro). Fica fora do banco e dos backups; trocá-la exige recalcular os índices.
+     */
+    BLIND_INDEX_KEY: base64Key32('BLIND_INDEX_KEY'),
   })
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
     path: ['DATA_ENCRYPTION_KEY'],
+  })
+  .refine((env) => env.BLIND_INDEX_KEY !== env.DATA_ENCRYPTION_KEY && env.BLIND_INDEX_KEY !== env.SESSION_PEPPER, {
+    message: 'BLIND_INDEX_KEY deve ser diferente de SESSION_PEPPER e de DATA_ENCRYPTION_KEY',
+    path: ['BLIND_INDEX_KEY'],
   })
   .superRefine(checkEnvironment)
   .transform(({ NODE_ENV, ...env }) => ({ ...env, NODE_ENV: NODE_ENV ?? ('development' as const) }));

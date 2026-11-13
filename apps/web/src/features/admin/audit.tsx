@@ -45,21 +45,27 @@ function AuditChanges({ changes }: { changes: C.AuditEvent["changes"] }) {
     </section>
   );
 }
-export function AuditPage() {
+type InitialFilters = { entityType?: string; entityId?: string };
+export function auditInitialFilters(input: InitialFilters): C.AuditEventListQuery {
+  const type = C.AuditEntityTypeSchema.safeParse(input.entityType);
+  const id = C.UuidSchema.safeParse(input.entityId);
+  return { ...(type.success ? { entityType: type.data } : {}), ...(id.success ? { entityId: id.data } : {}) };
+}
+export function AuditPage({ initialFilters = {} }: { initialFilters?: InitialFilters }) {
   return (
     <AdminPage
       title="Auditoria"
       description="Consulte o histórico de ações e alterações da rede. Os registros são somente leitura."
       permission="admin.audit.read"
     >
-      <AuditContent />
+      <AuditContent key={JSON.stringify(initialFilters)} initialFilters={initialFilters} />
     </AdminPage>
   );
 }
-function AuditContent() {
+function AuditContent({ initialFilters }: { initialFilters: InitialFilters }) {
   const api = useAdmin();
   const session = useSession();
-  const [query, setQuery] = useState<C.AuditEventListQuery>({});
+  const [query, setQuery] = useState<C.AuditEventListQuery>(() => auditInitialFilters(initialFilters));
   const [authorSearch, setAuthorSearch] = useState("");
   const authors = useLoad(useCallback(() => api.userOptions({ q: authorSearch, limit: 50 }), [api, authorSearch]));
   return (
@@ -68,10 +74,18 @@ function AuditContent() {
         <h2 className="font-semibold">Filtrar eventos</h2>
         <ContractForm
           schema={C.AuditEventListQuerySchema}
-          defaults={{}}
+          defaults={query}
           fields={[]}
           submitLabel="Aplicar filtros"
           submit={async (values) => {
+            if (values.entityId && !C.UuidSchema.safeParse(values.entityId).success) {
+              const { ProblemError, problemFromCode } = await import("@/lib/api/problem");
+              throw new ProblemError(
+                problemFromCode("validation_failed", {
+                  errors: [{ path: "entityId", message: "Informe um UUID válido para o registro" }],
+                }),
+              );
+            }
             const normalized = { ...values, ...(values.from && !values.to ? { to: new Date().toISOString() } : {}) };
             const check = C.AuditEventListQuerySchema.safeParse(normalized);
             if (!check.success) {
@@ -118,6 +132,16 @@ function AuditContent() {
                   )}
                 </FormField>
               ))}
+              <FormField control={form.control} name="entityId" label="Registro" help="Identificador UUID do registro">
+                {(field, a11y) => (
+                  <Input
+                    {...field}
+                    {...a11y}
+                    value={String(field.value ?? "")}
+                    onChange={(e) => field.onChange(e.target.value.trim() || undefined)}
+                  />
+                )}
+              </FormField>
               <label className="space-y-2 text-sm">
                 <span>Buscar autor</span>
                 <Input
@@ -229,9 +253,17 @@ function AuditResults({ query }: { query: C.AuditEventListQuery }) {
               accessorKey: "action",
               header: "Ação",
               cell: ({ row }) => (
-                <Button variant="link" onClick={() => setSelected(row.original)}>
-                  {C.AUDIT_ACTION_LABELS[row.original.action]}
-                </Button>
+                <div className="space-y-1">
+                  <Button variant="link" onClick={() => setSelected(row.original)}>
+                    {C.AUDIT_ACTION_LABELS[row.original.action]}
+                  </Button>
+                  {row.original.action === "patient.usage_limit_reached" && (
+                    <p className="rounded-lg border border-warning/40 bg-warning-soft p-2 text-sm text-warning">
+                      <strong className="mr-2 rounded border px-2 py-1">Limite atingido</strong>Ação recusada por limite
+                      de uso de pacientes.
+                    </p>
+                  )}
+                </div>
               ),
             },
             { id: "actor", header: "Autor", accessorFn: (e) => e.actor?.name ?? "Sistema" },
@@ -241,7 +273,12 @@ function AuditResults({ query }: { query: C.AuditEventListQuery }) {
               cell: ({ row }) => C.AUDIT_OUTCOME_LABELS[row.original.outcome],
             },
             { accessorKey: "unitName", header: "Unidade", cell: ({ row }) => row.original.unitName ?? "Rede" },
-            { accessorKey: "entityLabel", header: "Alvo" },
+            {
+              accessorKey: "entityLabel",
+              header: "Alvo",
+              cell: ({ row }) =>
+                row.original.entityLabel ?? (row.original.entityType === "patient" ? "Paciente" : "Não informado"),
+            },
           ]}
         />
       )}

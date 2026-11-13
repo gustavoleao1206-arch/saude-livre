@@ -11,6 +11,9 @@
 //   (usuário sem unidade ativa acessível), 500 `internal_error` ou 429 `auth.rate_limited`.
 // Estado só em memória, por sessão (testes em paralelo não interferem entre si).
 //
+// Pacientes (C-07): as rotas de e2e/support/fake-patients-api.ts, com o mock src/mocks/patients
+// por trás do HTTP e uma massa por sessão; exigem também o cabeçalho anti-CSRF no GET.
+//
 // Administração (C-04b): as rotas de e2e/support/fake-admin-api.ts, com uma massa fictícia por
 // sessão (o mock src/mocks/admin/data.ts por trás do HTTP). Exigem sessão completa, como a API real.
 //
@@ -35,6 +38,7 @@ import { ProblemError } from "../../src/lib/api/problem";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
+import { createFakePatientsApi } from "./fake-patients-api";
 
 const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador"];
 const TOTP = "123456";
@@ -134,6 +138,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   const admin = createFakeAdminApi((code) => {
     throw new Fail(code);
   });
+  const patients = createFakePatientsApi();
 
   function nextStep(account: Account, verified: boolean): AuthStatus {
     if (account.enrolled && !verified) return "mfa_required";
@@ -347,6 +352,18 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       }
       if (revoke[1] === "trusted-devices" && (!revoke[2] || revoke[2] === session.id)) session.trusted = false;
       return noContent();
+    }
+    if (patients.matches(path)) {
+      const { token, session } = requireStep(req, "authenticated");
+      const result = await patients.handle(token, context(session), {
+        method,
+        path,
+        body,
+        unitHeader: header(req, UNIT_HEADER),
+        idempotencyKey: header(req, "idempotency-key"),
+        csrfHeader: header(req, CSRF_HEADER),
+      });
+      if (result) return send(res, result.status, result.body);
     }
     if (admin.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");

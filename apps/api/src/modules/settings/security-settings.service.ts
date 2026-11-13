@@ -9,7 +9,17 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 
-const SELECT = { sessionIdleMinutes: true, sessionMaxHours: true, mfaReauthIdleHours: true } as const;
+const SELECT = {
+  sessionIdleMinutes: true,
+  sessionMaxHours: true,
+  mfaReauthIdleHours: true,
+  mfaRequiredForAll: true,
+  patientSearchesPerHour: true,
+  patientIdentifierMissesPerDay: true,
+  patientViewsPerDay: true,
+  identifierRevealsPerHour: true,
+  identifierRevealsPerDay: true,
+} as const;
 
 /**
  * Configurações de segurança do tenant (M01 2.4.7/2.4.8) — `admin.settings.manage` de rede.

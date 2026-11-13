@@ -1,0 +1,26 @@
+{
+  "$comment": "T-0006 (consentimentos e configurações, M02). Roda em paralelo com a C-07 do Claude (fachada features/patients/data.ts, e2e/support e E2E de ponta a ponta): os caminhos não se sobrepõem.",
+  "allowed": [
+    "apps/web/src/app/(app)/pacientes/**",
+    "apps/web/src/app/(app)/configuracoes/**",
+    "apps/web/src/features/patients/**",
+    "apps/web/src/features/admin/settings.tsx",
+    "apps/web/src/features/admin/settings/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/tests/patients/**",
+    "apps/web/tests/admin/settings*.test.tsx",
+    "apps/web/e2e/patients-consents*.spec.ts",
+    "apps/web/e2e/settings*.spec.ts",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/patients/data.ts",
+    "apps/web/src/features/admin/data.ts",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/patients.spec.ts",
+    "apps/web/e2e/*-real.spec.ts"
+  ]
+}
