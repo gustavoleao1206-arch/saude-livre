@@ -8,6 +8,7 @@ import { Table, TableHeader, TableHead, TableRow, TableBody, TableCell } from "@
 import {
   allPages,
   dateLabel,
+  dateTime,
   Filter,
   ListState,
   SupplyBadge,
@@ -38,16 +39,18 @@ function PurchaseList() {
   const list = useCursor(
     useCallback(
       (cursor) =>
-        purchases.list({
-          status: (status as C.PurchaseOrderStatus) || undefined,
-          supplierId: supplierId || undefined,
-          unitId: unitId || undefined,
-          from: from || undefined,
-          to: to || undefined,
-          awaitingMyApproval: queue ? "true" : undefined,
-          cursor,
-        }),
-      [purchases, status, supplierId, unitId, from, to, queue],
+        invalid
+          ? Promise.resolve({ items: [], nextCursor: null })
+          : purchases.list({
+              status: (status as C.PurchaseOrderStatus) || undefined,
+              supplierId: supplierId || undefined,
+              unitId: unitId || undefined,
+              from: from || undefined,
+              to: to || undefined,
+              awaitingMyApproval: queue ? "true" : undefined,
+              cursor,
+            }),
+      [purchases, status, supplierId, unitId, from, to, queue, invalid],
     ),
   );
   const sellers = useLoad(
@@ -77,14 +80,16 @@ function PurchaseList() {
         <Button variant={!queue ? "default" : "outline"} aria-pressed={!queue} onClick={() => setQueue(false)}>
           Todos os pedidos
         </Button>
-        <Button
-          variant={queue ? "default" : "outline"}
-          aria-pressed={queue}
-          className="h-auto min-h-11 whitespace-normal"
-          onClick={() => setQueue(true)}
-        >
-          Aguardando minha aprovação{queue ? ` (${list.items.length} nesta página)` : ""}
-        </Button>
+        {session.permissions.includes("purchases.approve") && (
+          <Button
+            variant={queue ? "default" : "outline"}
+            aria-pressed={queue}
+            className="h-auto min-h-11 whitespace-normal"
+            onClick={() => setQueue(true)}
+          >
+            Aguardando minha aprovação{queue ? ` (${list.items.length} nesta página)` : ""}
+          </Button>
+        )}
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Filter
@@ -140,7 +145,9 @@ function PurchaseList() {
                 </TableCell>
                 <TableCell className="font-medium tabular-nums">{formatMoney(o.total)}</TableCell>
                 <TableCell>{dateLabel(o.expectedOn)}</TableCell>
-                <TableCell>{dateLabel(o.createdAt)}</TableCell>
+                <TableCell>
+                  {dateTime(o.createdAt, session.units.find((u) => u.id === session.activeUnitId)!.timezone)}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

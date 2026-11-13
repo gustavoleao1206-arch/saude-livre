@@ -117,3 +117,85 @@ Logs locais desta execução: `/tmp/T-0008-lint.log`, `/tmp/T-0008-typecheck.log
 - A loja é memória de um contexto JavaScript: reload completo, outra aba ou processo restauram as sementes. Troca de perfil por navegação RSC compartilha a mesma loja por tenant. Isso é intencional e está descrito no README; a integração real remove essa limitação.
 - Autorizações do frontend são UX. O mock simula recusas para os testes, mas a API real deve aplicar suas próprias verificações de leitura, escrita, rede/unidade, versões e aprovação.
 - A associação de papéis do mock é sintética e separada dos mocks M01, que são proibidos nesta tarefa. A C-11 deve comparar os retornos e regras com a API de compras, inclusive alçadas, alerta agregado e erros por campo.
+
+## Rodada 2
+
+### 1. Resumo
+
+Aplicadas as correções da revisão e do prompt T-0008-r2. Estoque voltou a `available`; mocks usam os contratos 0.4.2; regras de compras, formulários e acessibilidade de foco foram corrigidos. **Lint, typecheck e prettier passaram. Vitest: 803 aprovados e 1 falha conhecida em `session-gate.test.ts`, fora do escopo.** Os **159 testes de suprimentos** passaram dentro dessa execução. E2E/axe continuam sem execução de cenários: abertura da porta 3208 recusada pelo sandbox.
+
+Lidos o parecer, o changelog 0.4.2, as regras/serviços reais de compras, catálogo e fornecedores, os dois arquivos de escopo e o guia local `next/dist/docs/01-app/03-api-reference/01-directives/use-client.md`. Nenhum commit, acesso externo à rede, dependência ou alteração em fachadas, API, contratos, segurança ou componentes compartilhados.
+
+### 2. Arquivos criados/alterados nesta rodada
+
+Criado:
+
+- `apps/web/tests/supplies/round2-screens.test.tsx`.
+
+Alterados:
+
+- `apps/web/src/config/navigation.ts` e `apps/web/e2e/supplies.spec.ts`.
+- `apps/web/src/features/catalog/catalog.tsx` e `apps/web/src/features/suppliers/suppliers.tsx`.
+- `apps/web/src/features/purchases/{shared.tsx,money.ts,list.tsx,detail.tsx,form.tsx,limits.tsx}`.
+- `apps/web/src/mocks/supplies/{store.ts,catalog.ts,suppliers.ts,purchases.ts,README.md}`.
+- `apps/web/tests/supplies/{data.test.ts,money.test.ts,screens.test.tsx}`.
+- Este relatório.
+
+### 3. O que foi feito em cada item
+
+#### 3.1 Falhas dos E2E e navegação
+
+Estoque disponível novamente. Os dois testes de `app-shell.test.tsx` passaram sem editar o arquivo. Todos os `getByLabel` do spec de suprimentos usam correspondência exata; `test.use({ reducedMotion: "reduce" })` vale para o arquivo inteiro. O helper axe tira o mouse dos elementos e aguarda todas as animações deixarem o estado `running` antes da análise. Nenhuma regra axe foi removida ou afrouxada.
+
+#### 3.2 Paridade do mock com C-09
+
+- Aprovação revalida fornecedor inativo/licença vencida ou ausente, como a submissão. O detalhe consulta a fachada de fornecedores quando a sessão tem `suppliers.read` e mostra o selo de licença.
+- Fracionamento somente em `submitted`, para sessão com aprovação e alçada com valor, quando o próprio pedido cabe nela. Soma apenas `submitted`, `approved`, `sent`, `partially_received`, `received` e `closed`, do mesmo fornecedor/unidade, criados desde o limite de 30 dias. Testes cobrem cada situação, limite temporal inclusivo, fornecedor, unidade, igualdade/excesso da alçada, sem limite, sem alçada e sem permissão. O teste antigo agora soma um aprovado, não um rascunho. A tela usa exclusivamente `splitOrderWarning` e repete o aviso na confirmação de aprovar.
+- Rejeição depende de permissão e ausência de autoria, sem exigir alçada. Testado Gerente rejeitando R$ 25 mil com alçada de R$ 20 mil, também na tela, e rejeição sem alçada configurada no mock.
+- Edição de rascunho só revalida fornecedor quando muda. O atual inativo permanece selecionável com `(desativado)`; licença bloqueante tem selo. O nome existente já ocupa a opção durante a carga. Alterações somente de observação não reenviam itens inalterados, permitindo editar sem revalidar apresentações que foram desativadas.
+- `approvalBlockedBy` nulo fora de `submitted`. `editorIds` exclui criador, inclui quem editou e o submetedor na rejeição; submeter não o altera. Autoria anterior continua impedindo aprovação após nova submissão. Nome de fornecedor acompanha `tradeName ?? corporateName` em detalhe/lista, inclusive após alteração do cadastro.
+- Erros de unidade sem escrita, fornecedor ausente e apresentação ausente usam `validation_failed` nos campos pedidos; apresentação/vacina inativa usam `catalog.product_inactive` no item. Pedido de outra unidade sem leitura usa `resource.not_found`. Submissão não revalida apresentações.
+- PATCH com valores inalterados recusa com `validation_failed`, caminho vazio e `Nenhuma alteração para salvar`, sem incrementar versão. As telas de pedido, vacina, apresentação e fornecedor barram a edição inalterada antes de chamar a fachada. Situação já vigente e primeiro uso de apresentação não incrementam versão. Alçadas são ordenadas pelo nome nos dois retornos.
+- Busca textual sem caixa/acento; nome/unicidade da vacina usam `normalizeCatalogName`, preservando dígitos. GTIN/ANVISA são pesquisados separadamente pelos dígitos, com mínimo de quatro como na API; CNPJ usa fragmento normalizado válido, inclusive alfanumérico. Termos que normalizam para vazio não devolvem todos os registros. Testados HPV4/HPV9, documentos mascarados e termos vazios depois da normalização.
+- Lista de fornecedores serializa `SupplierListItemSchema`: não devolve nenhum dos três campos de contato. O detalhe continua devolvendo-os.
+
+#### 3.3 Tela
+
+Formatador monetário valida o texto decimal e trata o sinal separadamente, sem converter dinheiro em `Number`, sem arredondar entradas inválidas e sem truncar casas. Testes cobrem zero, negativos inclusive menor que um real, `0.005` inválido, texto inválido e valores máximos. Arredondamento por linha continua em `lineTotalCents`; ajuda e erros explicam `1.234,50`.
+
+`createdAt` da lista e linha do tempo usam explicitamente o fuso da unidade ativa. Datas sem hora, como previsão/validade, mantêm a data civil. Teste atravessa meia-noite em `America/Manaus`.
+
+Recargas preservam dados e indicam carregamento. Ao fechar diálogo o foco volta ao acionador; quando a atualização remove esse botão/linha, vai à mensagem `role="status"` focável, com título como alternativa. Testes verificam edição de fornecedor com recarga pendente, aprovação que remove a ação e desativação que remove a linha do catálogo.
+
+Período invertido mostra erro sem chamar a fachada de compras. O formulário carrega o catálogo paginado uma vez, compartilha-o entre itens e filtra localmente após debounce de 300 ms; digitar ou adicionar itens não faz novas cargas. Apresentações atuais fora da lista ativa são recuperadas individualmente. Teste força três páginas e confere ausência de chamadas adicionais durante busca/inclusão de item.
+
+Edição de fornecedor inicia CNPJ e telefone mascarados e mantém máscara na digitação. Desativar/reativar têm nome acessível com o registro. A fila só aparece com `purchases.approve`; cancelamento aparece como `Cancelar pedido`.
+
+#### 3.4 Testes acrescentados
+
+Os quatro arquivos de suprimentos totalizam **159 testes** (83 a mais que na rodada 1). Além das regras acima, há testes para remapeamento de `limits.1.roleId` depois de omitir uma linha sem alçada, conflitos de versão em vacina/apresentação/fornecedor sem sobrescrever alterações concorrentes, `purchase.invalid_transition` com recarga do estado atual, campos de fornecedor/item bloqueados e busca HPV4/HPV9 na tela.
+
+### 4. Resultado de cada comando
+
+| Comando | Resultado final |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | **Aprovado**, saída 0. |
+| `pnpm --filter @sl/web typecheck` | **Aprovado**, saída 0 (`next typegen` e `tsc --noEmit`). |
+| `pnpm --filter @sl/web test` | **803 aprovados, 1 falha**, saída 1; 50 arquivos aprovados, 1 falhou. Única falha: `src/lib/security/session-gate.test.ts > rotas que exigem sessão (13) > cobre todas as pastas do grupo (app)`. Ausentes `catalogo`, `compras`, `fornecedores` no registro de segurança do Claude. Os 159 testes de suprimentos e os testes do shell passaram. |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.{ts,tsx}"` | **Aprovado**, saída 0: `All matched files use Prettier code style!`. |
+| `WEB_PORT=3208 pnpm --filter @sl/web test:e2e` | **Bloqueado**, saída 1 antes dos cenários: `listen EPERM: operation not permitted 0.0.0.0:3208`; servidor do Playwright não iniciou. Axe não executado. |
+
+`git diff --check` passou. Conferência dos arquivos alterados/novos contra `.ai/scope/T-0008.json` e `.ai/scope/codex.json`: todos dentro do escopo; nenhuma fachada alterada. Logs: `/tmp/T-0008-r2-{lint,typecheck,test,prettier,e2e}.log`. A execução direcionada intermediária está em `/tmp/T-0008-r2-targeted.log` (155 testes antes dos quatro últimos; a execução completa final inclui os 159).
+
+### 5. Desvios, pendências e solicitações ao Claude
+
+1. Integrar o registro das três rotas em `session-gate.ts`. A falha prevista permaneceu intacta; nenhum contorno ou alteração nesse arquivo/teste.
+2. Rodar novamente E2E, axe e revisão visual fora do sandbox. As correções do spec estão prontas, mas não foi observada execução de navegador nesta rodada.
+3. **Conferir `editorIds` na rejeição da API:** `purchases.service.ts`, no `case 'reject'`, acrescenta `current.submittedBy` sem excluir `current.createdBy`. Isso permite incluir o criador quando ele mesmo submeteu, enquanto a seção 2.5 desta rodada exige que o criador nunca apareça. O mock segue a instrução explícita da rodada 2 e tem teste para esse caso. API não alterada por estar fora do escopo.
+4. Permanece com o Claude a inclusão do perfil Financeiro no suporte E2E, conforme integração já prevista na rodada 1. Nenhuma dependência nova necessária.
+
+### 6. Riscos percebidos
+
+A validação global depende da integração do registro de segurança; E2E e axe ainda dependem de execução fora do sandbox. Os testes de foco usam DOM simulado, portanto não substituem revisão de teclado/leitor de tela no navegador.
+
+Permanecem as limitações documentadas do mock em memória e dos vínculos sintéticos: o contrato de sessão não contém todos os vínculos reais por unidade. A API continua responsável por autorizações efetivas. O caso específico de `editorIds` acima deve ser conciliado pelo Claude para fechar a paridade de respostas.

@@ -20,6 +20,7 @@ import {
   useLoad,
   useSupplies,
 } from "./shared";
+import { LicenseBadge } from "@/features/suppliers/suppliers";
 import { formatMoney } from "./money";
 export function PurchaseDetailPage({ id }: { id: string }) {
   return (
@@ -29,9 +30,18 @@ export function PurchaseDetailPage({ id }: { id: string }) {
   );
 }
 function PurchaseDetail({ id }: { id: string }) {
-  const { purchases } = useSupplies();
+  const { purchases, suppliers } = useSupplies();
   const session = useSession();
   const load = useLoad(useCallback(() => purchases.get(id), [purchases, id]));
+  const seller = useLoad(
+    useCallback(
+      () =>
+        load.data && session.permissions.includes("suppliers.read")
+          ? suppliers.get(load.data.supplier.id)
+          : Promise.resolve(null),
+      [suppliers, load.data, session.permissions],
+    ),
+  );
   const [action, setAction] = useState<C.PurchaseOrderAction | null>(null);
   const [message, setMessage] = useState("");
   const o = load.data;
@@ -61,6 +71,8 @@ function PurchaseDetail({ id }: { id: string }) {
       <Link href="/compras" className="text-link underline">
         Voltar aos pedidos
       </Link>
+      <SupplyError error={load.error ?? seller.error} reload={load.reload} />
+      {load.loading && <p role="status">Atualizando pedido…</p>}
       <section className="surface space-y-5 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h2 className="text-2xl font-semibold">Pedido {o.number}</h2>
@@ -80,11 +92,12 @@ function PurchaseDetail({ id }: { id: string }) {
             </div>
           ))}
         </dl>
+        {seller.data && <LicenseBadge status={seller.data.licenseStatus} />}
         {o.notes && <p className="whitespace-pre-wrap break-words text-sm">{o.notes}</p>}
       </section>
       {o.splitOrderWarning && <Notice>{splitMessage}</Notice>}
       {message && (
-        <p role="status" className="text-success">
+        <p role="status" tabIndex={-1} data-supply-result className="text-success">
           {message}
         </p>
       )}
@@ -106,7 +119,7 @@ function PurchaseDetail({ id }: { id: string }) {
                 variant={a === "cancel" || a === "reject" ? "outline" : "default"}
                 onClick={() => setAction(a)}
               >
-                {C.PURCHASE_ORDER_ACTION_LABELS[a]}
+                {a === "cancel" ? "Cancelar pedido" : C.PURCHASE_ORDER_ACTION_LABELS[a]}
               </Button>
             ))}
           {o.status === "submitted" &&
@@ -181,7 +194,8 @@ function PurchaseDetail({ id }: { id: string }) {
               <li key={label}>
                 <p className="font-semibold">{label}</p>
                 <p className="text-sm text-muted-foreground">
-                  {event.name} · {dateTime(event.at)}
+                  {event.name} ·{" "}
+                  {dateTime(event.at, session.units.find((u) => u.id === session.activeUnitId)!.timezone)}
                 </p>
                 {"reason" in event && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{event.reason}</p>}
               </li>
@@ -190,10 +204,11 @@ function PurchaseDetail({ id }: { id: string }) {
       </section>
       {action && (
         <Modal
-          title={C.PURCHASE_ORDER_ACTION_LABELS[action]}
+          title={action === "cancel" ? "Cancelar pedido" : C.PURCHASE_ORDER_ACTION_LABELS[action]}
           description={`Confirme a ação no pedido ${o.number}.`}
           onClose={() => setAction(null)}
         >
+          {action === "approve" && o.splitOrderWarning && <Notice>{splitMessage}</Notice>}
           {reasonRequired ? (
             <SupplyForm
               schema={C.PurchaseOrderReasonRequestSchema}

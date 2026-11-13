@@ -1,6 +1,18 @@
 import * as C from "@sl/contracts";
 import type { PurchasesData } from "@/features/purchases/data";
-import { authorize, fail, getSuppliesStore, memberships, now, paginate, parse, today, touch, version } from "./store";
+import {
+  authorize,
+  fail,
+  getSuppliesStore,
+  memberships,
+  noChanges,
+  now,
+  paginate,
+  parse,
+  today,
+  touch,
+  version,
+} from "./store";
 export function createPurchasesMock(session: C.SessionContext): PurchasesData {
   const db = getSuppliesStore(session);
   const read = () => authorize(session, "purchases.read");
@@ -9,11 +21,12 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
     await authorize(session, "purchases.write");
   };
   const settings = () => authorize(session, "admin.settings.manage", true);
-  const canUnit = (id: string) =>
+  const hasAt = (id: string, code: C.PermissionCode) =>
     session.units.some((u) => u.id === id) &&
-    (id === session.activeUnitId || session.networkPermissions.includes("purchases.read"));
+    (id === session.activeUnitId ? session.permissions : session.networkPermissions).includes(code);
+  const canUnit = (id: string) => hasAt(id, "purchases.read");
   const unit = (id: string) => {
-    if (!canUnit(id)) fail("access.forbidden");
+    if (!canUnit(id)) fail("resource.not_found");
     return session.units.find((u) => u.id === id)!;
   };
   const find = (id: string) => {
@@ -33,8 +46,11 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
       undefined,
     );
   }
+  const isAuthor = (order: C.PurchaseOrder) =>
+    [order.created.userId, order.submitted?.userId, ...order.editorIds].includes(session.user.id);
   function blocked(order: C.PurchaseOrder): C.PurchaseOrder["approvalBlockedBy"] {
-    if (!session.permissions.includes("purchases.approve")) return "no_permission";
+    if (order.status !== "submitted") return null;
+    if (!hasAt(order.unitId, "purchases.approve")) return "no_permission";
     if ([order.created.userId, order.submitted?.userId, ...order.editorIds].includes(session.user.id)) return "author";
     const max = limit(order);
     if (max === undefined) return "no_limit_configured";
@@ -49,35 +65,47 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
         (o) =>
           o.supplier.id === order.supplier.id &&
           o.unitId === order.unitId &&
-          o.status !== "cancelled" &&
+          ["submitted", "approved", "sent", "partially_received", "received", "closed"].includes(o.status) &&
           Date.parse(o.created.at) >= Date.parse(now()) - C.SPLIT_ORDER_WINDOW_DAYS * 86400000,
       )
       .reduce((n, o) => n + C.moneyToCents(o.total), 0n);
     return C.PurchaseOrderSchema.parse({
       ...order,
       approvalBlockedBy,
-      splitOrderWarning: max !== undefined && max !== null && sum > C.moneyToCents(max),
+      supplier: (() => {
+        const s = db.suppliers.find((s) => s.id === order.supplier.id)!;
+        return { id: s.id, name: s.tradeName ?? s.corporateName, cnpj: s.cnpj };
+      })(),
+      splitOrderWarning:
+        order.status === "submitted" &&
+        hasAt(order.unitId, "purchases.approve") &&
+        max !== undefined &&
+        max !== null &&
+        C.moneyToCents(order.total) <= C.moneyToCents(max) &&
+        sum > C.moneyToCents(max),
       allowedActions: C.PURCHASE_ORDER_ACTIONS.filter(
         (action) =>
           C.canApplyPurchaseAction(order.status, action) &&
-          (action !== "cancel" || order.items.every((i) => i.receivedDoses === 0)) &&
-          (["approve", "reject"].includes(action)
-            ? approvalBlockedBy === null
-            : session.permissions.includes("purchases.write")),
+          (action === "approve"
+            ? hasAt(order.unitId, "purchases.approve") && approvalBlockedBy === null
+            : action === "reject"
+              ? hasAt(order.unitId, "purchases.approve") && !isAuthor(order)
+              : hasAt(order.unitId, "purchases.write")),
       ),
     });
   }
   function supplier(id: string) {
-    const s = db.suppliers.find((s) => s.id === id) ?? fail("resource.not_found", "supplierId");
+    const s = db.suppliers.find((s) => s.id === id) ?? fail("validation_failed", "supplierId");
     if (s.status !== "active") fail("supplier.inactive", "supplierId");
     if (C.isSupplierLicenseBlocking(C.supplierLicenseStatus(s.licenseValidUntil, today(session))))
       fail("supplier.license_expired", "supplierId");
-    return { id: s.id, name: s.corporateName, cnpj: s.cnpj };
+    return { id: s.id, name: s.tradeName ?? s.corporateName, cnpj: s.cnpj };
   }
   function items(input: C.PurchaseOrderCreateRequest["items"]): C.PurchaseOrderItem[] {
     return input.map((item, index) => {
       const p = db.products.find((p) => p.id === item.productId);
-      if (!p || p.status !== "active" || db.vaccines.find((v) => v.id === p.vaccineId)?.status !== "active")
+      if (!p) fail("validation_failed", `items.${index}.productId`);
+      if (p.status !== "active" || db.vaccines.find((v) => v.id === p.vaccineId)?.status !== "active")
         fail("catalog.product_inactive", `items.${index}.productId`);
       const dosesPerPack = p.dosesPerVial * p.vialsPerPack;
       const lineTotal = C.centsToMoney(C.lineTotalCents(item.packs, item.packPrice));
@@ -107,7 +135,6 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
       const p = db.products.find((p) => p.id === line.productId)!;
       if (!p.locked) {
         p.locked = true;
-        touch(p);
       }
     }
   }
@@ -122,28 +149,22 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
       ? parse(C.PurchaseOrderReasonRequestSchema, input)
       : parse(C.PurchaseOrderTransitionRequestSchema, input);
     const order = find(id);
+    if (!hasAt(order.unitId, ["approve", "reject"].includes(action) ? "purchases.approve" : "purchases.write"))
+      fail("access.forbidden");
     version(order, data);
-    if (
-      !C.canApplyPurchaseAction(order.status, action) ||
-      (action === "cancel" && order.items.some((i) => i.receivedDoses > 0))
-    )
-      fail("purchase.invalid_transition");
+    if (!C.canApplyPurchaseAction(order.status, action)) fail("purchase.invalid_transition");
     if (["approve", "reject"].includes(action)) {
       const reason = blocked(order);
       if (reason === "author") fail("purchase.self_approval");
-      if (reason === "over_limit") fail("purchase.over_limit");
-      if (reason === "no_limit_configured") fail("purchase.no_limit_configured");
+      if (action === "approve" && reason === "over_limit") fail("purchase.over_limit");
+      if (action === "approve" && reason === "no_limit_configured") fail("purchase.no_limit_configured");
       if (reason === "no_permission") fail("access.forbidden");
     }
-    if (action === "submit") {
-      supplier(order.supplier.id);
-      items(order.items);
-    }
+    if (action === "submit" || action === "approve") supplier(order.supplier.id);
     order.status = C.PURCHASE_ORDER_TRANSITIONS[action].to;
     const actor = stamp();
     if (action === "submit") {
       order.submitted = actor;
-      order.editorIds = Array.from(new Set([...order.editorIds, session.user.id]));
     }
     if (action === "approve") order.approved = actor;
     if (action === "send") order.sent = actor;
@@ -151,7 +172,9 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
       const reason = { ...actor, reason: data.reason };
       if (action === "reject") {
         order.lastRejection = reason;
-        order.approved = null;
+        const submitter = order.submitted?.userId;
+        if (submitter && submitter !== order.created.userId && !order.editorIds.includes(submitter))
+          order.editorIds.push(submitter);
       }
       if (action === "cancel") order.cancelled = reason;
       if (action === "close") order.closed = reason;
@@ -163,13 +186,13 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
     async list(input) {
       await read();
       const q = parse(C.PurchaseOrderListQuerySchema, input);
-      if (q.unitId) unit(q.unitId);
+
       const rows = db.orders
         .filter((o) => canUnit(o.unitId))
         .map(view)
         .filter((o) => {
           const createdOn = new Intl.DateTimeFormat("en-CA", {
-            timeZone: session.units.find((u) => u.id === o.unitId)!.timezone,
+            timeZone: session.units.find((u) => u.id === session.activeUnitId)!.timezone,
             year: "numeric",
             month: "2-digit",
             day: "2-digit",
@@ -199,8 +222,15 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
       return view(find(id));
     },
     async create(input) {
-      await write();
+      await read();
       const data = parse(C.PurchaseOrderCreateRequestSchema, input);
+      if (
+        !canUnit(data.unitId) ||
+        !(data.unitId === session.activeUnitId ? session.permissions : session.networkPermissions).includes(
+          "purchases.write",
+        )
+      )
+        fail("validation_failed", "unitId");
       const buyer = unit(data.unitId);
       const seller = supplier(data.supplierId);
       const lines = items(data.items);
@@ -238,9 +268,18 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
       await write();
       const data = parse(C.PurchaseOrderUpdateRequestSchema, input);
       const order = find(id);
+      if (!hasAt(order.unitId, "purchases.write")) fail("access.forbidden");
       version(order, data);
       if (order.status !== "draft") fail("purchase.invalid_transition");
-      const seller = supplier(data.supplierId ?? order.supplier.id);
+      const supplierChanged = data.supplierId !== undefined && data.supplierId !== order.supplier.id;
+      if (
+        !supplierChanged &&
+        !data.items &&
+        (data.notes === undefined || data.notes === order.notes) &&
+        (data.expectedOn === undefined || data.expectedOn === order.expectedOn)
+      )
+        noChanges();
+      const seller = supplierChanged ? supplier(data.supplierId!) : order.supplier;
       const lines = data.items ? items(data.items) : order.items;
       const next = C.PurchaseOrderSchema.parse({
         ...order,
@@ -249,7 +288,10 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
         total: total(lines),
         ...(data.notes !== undefined ? { notes: data.notes } : {}),
         ...(data.expectedOn !== undefined ? { expectedOn: data.expectedOn } : {}),
-        editorIds: Array.from(new Set([...order.editorIds, session.user.id])),
+        editorIds:
+          session.user.id === order.created.userId
+            ? order.editorIds
+            : Array.from(new Set([...order.editorIds, session.user.id])),
       });
       Object.assign(order, next);
       touch(order);
@@ -264,7 +306,9 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
     close: (id, input) => transition(id, "close", input),
     async approvalLimits() {
       await settings();
-      return C.PurchaseApprovalLimitListSchema.parse({ items: db.limits });
+      return C.PurchaseApprovalLimitListSchema.parse({
+        items: [...db.limits].sort((a, b) => a.roleName.localeCompare(b.roleName) || a.roleId.localeCompare(b.roleId)),
+      });
     },
     async updateApprovalLimits(input) {
       await settings();
@@ -279,7 +323,9 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
           maxTotal: next?.maxTotal == null ? null : C.centsToMoney(C.moneyToCents(next.maxTotal)),
         };
       });
-      return C.PurchaseApprovalLimitListSchema.parse({ items: db.limits });
+      return C.PurchaseApprovalLimitListSchema.parse({
+        items: [...db.limits].sort((a, b) => a.roleName.localeCompare(b.roleName) || a.roleId.localeCompare(b.roleId)),
+      });
     },
   };
 }

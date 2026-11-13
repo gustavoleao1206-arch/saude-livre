@@ -8,7 +8,18 @@ import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LicenseBadge } from "@/features/suppliers/suppliers";
-import { allPages, Field, Filter, Notice, SupplyError, SupplyForm, SupplyPage, useLoad, useSupplies } from "./shared";
+import {
+  allPages,
+  Field,
+  Filter,
+  Notice,
+  SupplyError,
+  SupplyForm,
+  SupplyPage,
+  useLoad,
+  useSupplies,
+  useDebounced,
+} from "./shared";
 import { brazilianMoneySchema, formatMoney, moneyInput, parseBrazilianMoney } from "./money";
 const formSchema = C.PurchaseOrderCreateRequestSchema.extend({
   items: C.PurchaseOrderItemRequestSchema.extend({ packPrice: brazilianMoneySchema(4) })
@@ -34,8 +45,8 @@ export function PurchaseFormPage({ id }: { id?: string }) {
 function PurchaseFormLoader({ id }: { id?: string }) {
   const { purchases } = useSupplies();
   const load = useLoad(useCallback(() => (id ? purchases.get(id) : Promise.resolve(null)), [purchases, id]));
-  if (load.loading) return <p role="status">Carregando pedido…</p>;
-  if (load.error) return <SupplyError error={load.error} reload={load.reload} />;
+  if (load.loading && load.data === undefined) return <p role="status">Carregando pedido…</p>;
+  if (load.error && load.data === undefined) return <SupplyError error={load.error} reload={load.reload} />;
   if (load.data && load.data.status !== "draft")
     return (
       <Notice>
@@ -45,15 +56,34 @@ function PurchaseFormLoader({ id }: { id?: string }) {
         </Link>
       </Notice>
     );
-  return <PurchaseForm key={load.data?.version ?? "new"} order={load.data ?? undefined} onReload={load.reload} />;
+  return (
+    <>
+      <SupplyError error={load.error} reload={load.reload} />
+      {load.loading && <p role="status">Atualizando pedido…</p>}
+      <PurchaseForm key={load.data?.version ?? "new"} order={load.data ?? undefined} onReload={load.reload} />
+    </>
+  );
 }
 export function PurchaseForm({ order, onReload }: { order?: C.PurchaseOrder; onReload: () => void }) {
   const [blocked, setBlocked] = useState(false);
   const session = useSession();
-  const { purchases, suppliers } = useSupplies();
+  const { purchases, suppliers, catalog } = useSupplies();
   const router = useRouter();
   const sellers = useLoad(
-    useCallback(() => allPages((cursor) => suppliers.list({ status: "active", cursor, limit: 100 })), [suppliers]),
+    useCallback(async () => {
+      const rows = await allPages((cursor) => suppliers.list({ status: "active", cursor, limit: 100 }));
+      if (order && !rows.some((s) => s.id === order.supplier.id)) rows.push(await suppliers.get(order.supplier.id));
+      return rows;
+    }, [suppliers, order]),
+  );
+  const products = useLoad(
+    useCallback(async () => {
+      const rows = await allPages((cursor) => catalog.listProducts({ status: "active", cursor, limit: 100 }));
+      for (const item of order?.items ?? []) {
+        if (!rows.some((p) => p.id === item.productId)) rows.push(await catalog.getProduct(item.productId));
+      }
+      return rows;
+    }, [catalog, order]),
   );
   return (
     <>
@@ -61,9 +91,12 @@ export function PurchaseForm({ order, onReload }: { order?: C.PurchaseOrder; onR
         Voltar
       </Link>
       <SupplyError error={sellers.error} reload={sellers.reload} />
+      <SupplyError error={products.error} reload={products.reload} />
+      {products.loading && <p role="status">Carregando apresentações…</p>}
       <div className="surface p-4 sm:p-6">
         <SupplyForm
-          disabled={blocked || sellers.loading || !!sellers.error}
+          preventUnchanged={!!order}
+          disabled={blocked || sellers.loading || !!sellers.error || products.loading || !!products.error}
           schema={formSchema}
           defaults={
             order
@@ -91,8 +124,17 @@ export function PurchaseForm({ order, onReload }: { order?: C.PurchaseOrder; onR
           onSave={async (data) => {
             const saved = order
               ? await purchases.update(order.id, {
-                  supplierId: data.supplierId,
-                  items: data.items,
+                  ...(data.supplierId !== order.supplier.id ? { supplierId: data.supplierId } : {}),
+                  ...(JSON.stringify(data.items) !==
+                  JSON.stringify(
+                    order.items.map((i) => ({
+                      productId: i.productId,
+                      packs: i.packs,
+                      packPrice: C.ticksToUnitPrice(C.unitPriceToTicks(i.packPrice)),
+                    })),
+                  )
+                    ? { items: data.items }
+                    : {}),
                   notes: data.notes,
                   expectedOn: data.expectedOn,
                   version: order.version,
@@ -101,7 +143,12 @@ export function PurchaseForm({ order, onReload }: { order?: C.PurchaseOrder; onR
             router.push(`/compras/${saved.id}`);
           }}
         >
-          <PurchaseFields sellers={sellers.data ?? []} order={order} onBlockingChange={setBlocked} />
+          <PurchaseFields
+            sellers={sellers.data ?? []}
+            products={products.data ?? []}
+            order={order}
+            onBlockingChange={setBlocked}
+          />
         </SupplyForm>
       </div>
     </>
@@ -109,10 +156,12 @@ export function PurchaseForm({ order, onReload }: { order?: C.PurchaseOrder; onR
 }
 function PurchaseFields({
   sellers,
+  products,
   order,
   onBlockingChange,
 }: {
-  sellers: C.Supplier[];
+  sellers: C.SupplierListItem[];
+  products: C.VaccineProduct[];
   order?: C.PurchaseOrder;
   onBlockingChange: (blocked: boolean) => void;
 }) {
@@ -130,7 +179,10 @@ function PurchaseFields({
       return sum;
     }
   }, 0n);
-  const blocking = !!seller && C.isSupplierLicenseBlocking(seller.licenseStatus);
+  const blocking =
+    supplierId !== order?.supplier.id &&
+    !!seller &&
+    (seller.status !== "active" || C.isSupplierLicenseBlocking(seller.licenseStatus));
   useEffect(() => onBlockingChange(blocking), [blocking, onBlockingChange]);
   return (
     <>
@@ -153,7 +205,12 @@ function PurchaseFields({
         <Field
           name="supplierId"
           label="Fornecedor"
-          options={Object.fromEntries(sellers.map((s) => [s.id, s.corporateName]))}
+          options={{
+            ...(order ? { [order.supplier.id]: order.supplier.name } : {}),
+            ...Object.fromEntries(
+              sellers.map((s) => [s.id, `${s.corporateName}${s.status === "inactive" ? " (desativado)" : ""}`]),
+            ),
+          }}
           required
         />
         <Field name="expectedOn" label="Previsão de entrega" type="date" />
@@ -164,7 +221,7 @@ function PurchaseFields({
         {fields.fields.map((field, index) => (
           <fieldset key={field.id} className="min-w-0 space-y-4 rounded-xl border p-4">
             <legend className="px-2 font-medium">Item {index + 1}</legend>
-            <ProductFields index={index} />
+            <ProductFields index={index} products={products} />
             <Button
               type="button"
               variant="outline"
@@ -202,21 +259,23 @@ function PurchaseFields({
     </>
   );
 }
-function ProductFields({ index }: { index: number }) {
-  const { catalog } = useSupplies();
+function ProductFields({ index, products }: { index: number; products: C.VaccineProduct[] }) {
   const [q, setQ] = useState("");
   const id = useWatch({ name: `items.${index}.productId` }) as string;
   const packs = useWatch({ name: `items.${index}.packs` }) as number;
   const price = useWatch({ name: `items.${index}.packPrice` }) as string;
-  const results = useLoad(
-    useCallback(
-      () => allPages((cursor) => catalog.listProducts({ status: "active", q, cursor, limit: 100 })),
-      [catalog, q],
-    ),
+  const query = useDebounced(q);
+  const normalized = C.normalizeCatalogName(query);
+  const digits = query.replace(/\D/g, "");
+  const results = products.filter(
+    (p) =>
+      p.status === "active" &&
+      (!query ||
+        (!!normalized && [p.tradeName, p.manufacturer].some((v) => C.normalizeCatalogName(v).includes(normalized))) ||
+        (digits.length >= 4 && [p.gtin, p.anvisaRegistration].some((v) => v?.includes(digits)))),
   );
-  const selected = useLoad(useCallback(() => (id ? catalog.getProduct(id) : Promise.resolve(null)), [catalog, id]));
-  const p = selected.data;
-  const options = Object.fromEntries((results.data ?? []).map((p) => [p.id, `${p.tradeName} · ${p.manufacturer}`]));
+  const p = products.find((p) => p.id === id);
+  const options = Object.fromEntries(results.map((p) => [p.id, `${p.tradeName} · ${p.manufacturer}`]));
   if (p) options[p.id] = `${p.tradeName} · ${p.manufacturer}`;
   let total = "—";
   try {
@@ -225,13 +284,6 @@ function ProductFields({ index }: { index: number }) {
   return (
     <>
       <Filter label={`Buscar apresentação do item ${index + 1}`} value={q} onChange={setQ} />
-      <SupplyError
-        error={results.error ?? selected.error}
-        reload={() => {
-          results.reload();
-          selected.reload();
-        }}
-      />
       <div className="grid gap-4 sm:grid-cols-3">
         <Field
           name={`items.${index}.productId`}
@@ -244,7 +296,7 @@ function ProductFields({ index }: { index: number }) {
           name={`items.${index}.packPrice`}
           label={`Preço por embalagem do item ${index + 1}`}
           type="money"
-          help="Em reais, até 4 casas decimais (ex.: 123,4567)."
+          help="Em reais, no formato 1.234,50; até 4 casas decimais (ex.: 123,4567)."
           required
         />
       </div>

@@ -52,8 +52,27 @@ export function paginate<T extends { id: string }>(rows: T[], query: C.CursorQue
   const items = rows.slice(start, start + query.limit);
   return structuredClone({ items, nextCursor: start + items.length < rows.length ? items.at(-1)!.id : null });
 }
+export function noChanges(): never {
+  throw new ProblemError(
+    problemFromCode("validation_failed", { errors: [{ path: "", message: "Nenhuma alteração para salvar" }] }),
+  );
+}
+export function assertChanges(row: object, data: object) {
+  if (
+    !Object.entries(data).some(
+      ([key, value]) => key !== "version" && value !== undefined && value !== (row as Record<string, unknown>)[key],
+    )
+  )
+    noChanges();
+}
 export const matches = (q: string | undefined, ...values: (string | null)[]) =>
-  !q || values.some((v) => C.normalizePersonName(v ?? "").includes(C.normalizePersonName(q)));
+  !q ||
+  (!!C.normalizeCatalogName(q) &&
+    values.some((v) => C.normalizeCatalogName(v ?? "").includes(C.normalizeCatalogName(q))));
+export function matchesDigits(q: string | undefined, ...values: (string | null)[]) {
+  const digits = q?.replace(/\D/g, "") ?? "";
+  return digits.length >= 4 && values.some((v) => v?.includes(digits));
+}
 export interface SuppliesStore {
   vaccines: C.Vaccine[];
   products: C.VaccineProduct[];
@@ -132,7 +151,11 @@ function seed(session: C.SessionContext): SuppliesStore {
       unitId: unit.id,
       unitName: unit.name,
       buyerCnpj: unit.legalEntityCnpj,
-      supplier: { id: suppliers[0]!.id, name: suppliers[0]!.corporateName, cnpj: suppliers[0]!.cnpj },
+      supplier: {
+        id: suppliers[0]!.id,
+        name: suppliers[0]!.tradeName ?? suppliers[0]!.corporateName,
+        cnpj: suppliers[0]!.cnpj,
+      },
       status,
       total: "1500.00",
       notes: "Pedido sintético para demonstração",

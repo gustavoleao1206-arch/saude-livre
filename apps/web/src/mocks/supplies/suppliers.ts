@@ -1,6 +1,18 @@
 import * as C from "@sl/contracts";
 import type { SuppliersData } from "@/features/suppliers/data";
-import { authorize, fail, getSuppliesStore, matches, now, paginate, parse, today, touch, version } from "./store";
+import {
+  assertChanges,
+  authorize,
+  fail,
+  getSuppliesStore,
+  matches,
+  now,
+  paginate,
+  parse,
+  today,
+  touch,
+  version,
+} from "./store";
 export function createSuppliersMock(session: C.SessionContext): SuppliersData {
   const db = getSuppliesStore(session);
   const read = () => authorize(session, "suppliers.read");
@@ -15,6 +27,7 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
     await manage();
     const row = find(id);
     version(row, input);
+    if (row.status === status) return view(row);
     row.status = status;
     touch(row);
     return view(row);
@@ -30,9 +43,11 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
             (s) =>
               (!q.status || s.status === q.status) &&
               (!q.licenseStatus || s.licenseStatus === q.licenseStatus) &&
-              (matches(q.q, s.corporateName, s.tradeName) || (!!q.q && s.cnpj.includes(C.normalizeCnpj(q.q)))),
+              (matches(q.q, s.corporateName, s.tradeName) ||
+                (!!q.q && /^[0-9A-Z]{2,14}$/.test(C.normalizeCnpj(q.q)) && s.cnpj.includes(C.normalizeCnpj(q.q)))),
           )
-          .sort((a, b) => a.corporateName.localeCompare(b.corporateName) || a.id.localeCompare(b.id)),
+          .sort((a, b) => a.corporateName.localeCompare(b.corporateName) || a.id.localeCompare(b.id))
+          .map((s) => C.SupplierListItemSchema.parse(s)),
         q,
       );
     },
@@ -61,6 +76,7 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
       const data = parse(C.SupplierUpdateRequestSchema, input);
       const row = find(id);
       version(row, data);
+      assertChanges(row, data);
       Object.assign(row, data);
       touch(row);
       return view(row);

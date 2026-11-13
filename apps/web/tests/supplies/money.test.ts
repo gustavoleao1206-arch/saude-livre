@@ -13,7 +13,7 @@ describe("dinheiro sem ponto flutuante", () => {
   );
   it("conserva quatro casas e arredonda por linha", () => {
     expect(parseBrazilianMoney("0,1234", 4)).toBe("0.1234");
-    expect(formatMoney("0.1250")).toBe("R$ 0,13");
+    expect(formatMoney(centsToMoney(lineTotalCents(1, "0.1250")))).toBe("R$ 0,13");
     expect(formatMoney("1234.1234", 4)).toBe("R$ 1.234,1234");
   });
   it("soma 0.10 + 0.20 = 0.30", () =>
@@ -21,3 +21,12 @@ describe("dinheiro sem ponto flutuante", () => {
   it("preserva valor máximo sem conversão para Number", () =>
     expect(formatMoney("999999999999.99")).toBe("R$ 999.999.999.999,99"));
 });
+
+it.each([
+  ["0.00", "R$ 0,00"],
+  ["-12.34", "-R$ 12,34"],
+  ["-0.01", "-R$ 0,01"],
+])("formata %s diretamente", (value, expected) => expect(formatMoney(value!)).toBe(expected));
+it.each(["0.005", "texto", "1e3", "1,00", "", "--1", " 1.00 "])("não arredonda nem aceita texto inválido %s", (value) =>
+  expect(() => formatMoney(value)).toThrow("Valor monetário inválido"),
+);

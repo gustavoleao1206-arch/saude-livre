@@ -115,7 +115,7 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
       </div>
       <SupplyError error={vaccines.error} reload={vaccines.reload} />
       {message && (
-        <p role="status" className="text-success">
+        <p role="status" tabIndex={-1} data-supply-result className="text-success">
           {message}
         </p>
       )}
@@ -172,7 +172,11 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                 >
                   Editar
                 </Button>
-                <Button variant="outline" onClick={() => setChanging(row)}>
+                <Button
+                  variant="outline"
+                  aria-label={`${row.status === "active" ? "Desativar" : "Reativar"} ${"tradeName" in row ? row.tradeName : row.name}`}
+                  onClick={() => setChanging(row)}
+                >
                   {row.status === "active" ? "Desativar" : "Reativar"}
                 </Button>
               </div>
@@ -257,6 +261,7 @@ export function VaccineForm({
   const { catalog } = useSupplies();
   return (
     <SupplyForm
+      preventUnchanged={!!vaccine}
       schema={C.VaccineCreateRequestSchema}
       defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular" }}
       onReload={onReload}
@@ -286,6 +291,7 @@ export function ProductForm({
   const { catalog } = useSupplies();
   return (
     <SupplyForm
+      preventUnchanged={!!product}
       schema={C.VaccineProductCreateRequestSchema}
       defaults={
         product ?? {

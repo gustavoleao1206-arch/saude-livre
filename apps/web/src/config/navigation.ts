@@ -113,7 +113,7 @@ export const navigation: NavigationGroup[] = [
         href: "/estoque",
         icon: Boxes,
         permission: "stock.read",
-        status: "soon",
+        status: "available",
       },
       {
         id: "purchases",

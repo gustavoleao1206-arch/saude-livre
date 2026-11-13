@@ -78,7 +78,7 @@ it("cria vacina, reporta duplicidade no campo e confirma desativação", async (
   await user.click(screen.getByRole("button", { name: "Salvar" }));
   await screen.findByText("Vacina salva com sucesso.");
   const row = (await screen.findByText("Vacina criada no teste")).closest("li")!;
-  await user.click(within(row).getByRole("button", { name: "Desativar" }));
+  await user.click(within(row).getByRole("button", { name: /Desativar/ }));
   expect(getSuppliesStore(getMockSession()).vaccines.find((v) => v.name === "Vacina criada no teste")?.status).toBe(
     "active",
   );
@@ -197,7 +197,7 @@ it.each([
   ["approve", 302, "Aprovar", false],
   ["reject", 302, "Rejeitar", true],
   ["send", 303, "Marcar como enviado", false],
-  ["cancel", 301, "Cancelar", true],
+  ["cancel", 301, "Cancelar pedido", true],
   ["close", 305, "Encerrar saldo pendente", true],
 ] as const)("%s exige confirmação e motivo quando aplicável", async (action, id, label, reason) => {
   mount(<PurchaseDetailPage id={supplyId(id)} />);
@@ -318,14 +318,14 @@ it("apresentação desativada após a carga responde no item correto", async () 
 it("fornecedor exige confirmação para desativar e reativar", async () => {
   mount(<SupplierDetailPage id={supplyId(201)} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Desativar" }));
+  await user.click(await screen.findByRole("button", { name: /Desativar/ }));
   const db = getSuppliesStore(getMockSession());
   expect(db.suppliers[0]!.status).toBe("active");
   await user.click(screen.getByRole("button", { name: "Confirmar" }));
-  await user.click(await screen.findByRole("button", { name: "Reativar" }));
+  await user.click(await screen.findByRole("button", { name: /Reativar/ }));
   expect(db.suppliers[0]!.status).toBe("inactive");
   await user.click(screen.getByRole("button", { name: "Confirmar" }));
-  await screen.findByRole("button", { name: "Desativar" });
+  await screen.findByRole("button", { name: /Desativar/ });
   expect(db.suppliers[0]!.status).toBe("active");
 });
 it("Financeiro gerencia fornecedor e aprova sem criar pedidos nem gerenciar catálogo", async () => {

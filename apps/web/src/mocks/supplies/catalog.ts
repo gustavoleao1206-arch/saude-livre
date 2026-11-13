@@ -1,6 +1,18 @@
 import * as C from "@sl/contracts";
 import type { CatalogData } from "@/features/catalog/data";
-import { authorize, fail, getSuppliesStore, matches, now, paginate, parse, touch, version } from "./store";
+import {
+  assertChanges,
+  authorize,
+  fail,
+  getSuppliesStore,
+  matches,
+  matchesDigits,
+  now,
+  paginate,
+  parse,
+  touch,
+  version,
+} from "./store";
 export function createCatalogMock(session: C.SessionContext): CatalogData {
   const db = getSuppliesStore(session);
   const read = () => authorize(session, "stock.read");
@@ -18,7 +30,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
   const viewProduct = (p: C.VaccineProduct) =>
     C.VaccineProductSchema.parse({ ...p, vaccineName: vaccine(p.vaccineId).name });
   const uniqueName = (name: string, id?: string) => {
-    if (db.vaccines.some((v) => v.id !== id && C.normalizePersonName(v.name) === C.normalizePersonName(name)))
+    if (db.vaccines.some((v) => v.id !== id && C.normalizeCatalogName(v.name) === C.normalizeCatalogName(name)))
       fail("catalog.name_duplicate", "name");
   };
   const uniqueGtin = (gtin: string | null, id?: string) => {
@@ -31,6 +43,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     await manage();
     const row = vaccine(id);
     version(row, input);
+    if (row.status === status) return viewVaccine(row);
     row.status = status;
     touch(row);
     return viewVaccine(row);
@@ -39,6 +52,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     await manage();
     const row = product(id);
     version(row, input);
+    if (row.status === status) return viewProduct(row);
     if (status === "active") activeVaccine(row.vaccineId);
     row.status = status;
     touch(row);
@@ -81,6 +95,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       const data = parse(C.VaccineUpdateRequestSchema, input);
       const row = vaccine(id);
       version(row, data);
+      assertChanges(row, data);
       if (data.name) uniqueName(data.name, id);
       Object.assign(row, data);
       touch(row);
@@ -97,7 +112,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
             (p) =>
               (!q.status || p.status === q.status) &&
               (!q.vaccineId || p.vaccineId === q.vaccineId) &&
-              matches(q.q, p.tradeName, p.manufacturer, p.gtin, p.anvisaRegistration),
+              (matches(q.q, p.tradeName, p.manufacturer) || matchesDigits(q.q, p.gtin, p.anvisaRegistration)),
           )
           .map(viewProduct)
           .sort((a, b) => a.tradeName.localeCompare(b.tradeName) || a.id.localeCompare(b.id)),
@@ -131,6 +146,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       const data = parse(C.VaccineProductUpdateRequestSchema, input);
       const row = product(id);
       version(row, data);
+      assertChanges(row, data);
       for (const field of C.VACCINE_PRODUCT_LOCKED_FIELDS)
         if (row.locked && data[field] !== undefined && data[field] !== row[field])
           fail("catalog.locked_after_use", field);

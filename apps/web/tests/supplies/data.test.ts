@@ -40,7 +40,7 @@ describe("catálogo e fornecedores", () => {
     expect(products.some((p) => p.dosesPerVial > 1)).toBe(true);
     const rows = (await suppliers().list({})).items;
     expect(rows.map((s) => s.licenseStatus)).toEqual(["valid", "expiring", "expired", "missing"]);
-    for (const s of rows) expect(C.SupplierSchema.safeParse(s).success).toBe(true);
+    for (const s of rows) expect(C.SupplierListItemSchema.safeParse(s).success).toBe(true);
     const other = structuredClone(admin);
     other.tenant.id = supplyId(999);
     await catalog().createVaccine({ name: "Exclusiva", route: "oral" });
@@ -212,11 +212,11 @@ describe("pedidos e alçadas", () => {
     suppliesMockControls.memberships[session.user.id] = [
       { roleId: roleIds.unit_manager, unitId: session.activeUnitId },
     ];
-    getSuppliesStore(admin).orders[0]!.total = "19000.00";
+    getSuppliesStore(admin).orders[2]!.total = "19000.00";
     expect((await createPurchasesMock(session).get(supplyId(302))).splitOrderWarning).toBe(true);
     const db = getSuppliesStore(admin);
     db.orders[0]!.unitId = admin.units[1]!.id;
-    await expect(createPurchasesMock(manager).get(supplyId(301))).rejects.toMatchObject({ code: "access.forbidden" });
+    await expect(createPurchasesMock(manager).get(supplyId(301))).rejects.toMatchObject({ code: "resource.not_found" });
   });
   it("cancelamento antes de receber, encerramento parcial e versão", async () => {
     const cancelled = await purchases().cancel(supplyId(301), { version: 1, reason: "Demanda encerrada" });
@@ -262,4 +262,227 @@ it("total fora do contrato retorna erro de campo e não altera a loja", async ()
   ).rejects.toMatchObject({ code: "validation_failed", problem: { errors: [{ path: "items.0.packPrice" }] } });
   expect(getSuppliesStore(admin).orders).toHaveLength(8);
   expect(getSuppliesStore(admin).products[1]!.locked).toBe(false);
+});
+
+describe("paridade C-09 e contratos 0.4.2", () => {
+  function reviewer() {
+    const session = structuredClone(manager);
+    session.user.id = supplyId(888);
+    suppliesMockControls.memberships[session.user.id] = [
+      { roleId: roleIds.unit_manager, unitId: session.activeUnitId },
+    ];
+    return session;
+  }
+  it.each(["inactive", "expired", "missing"] as const)("aprovação revalida fornecedor %s", async (state) => {
+    const db = getSuppliesStore(admin);
+    if (state === "inactive") db.suppliers[0]!.status = "inactive";
+    else db.suppliers[0]!.licenseValidUntil = state === "expired" ? "2020-01-01" : null;
+    await expect(purchases().approve(supplyId(302), { version: 1 })).rejects.toMatchObject({
+      code: state === "inactive" ? "supplier.inactive" : "supplier.license_expired",
+    });
+    expect(db.orders[1]!.status).toBe("submitted");
+    expect(db.orders[1]!.version).toBe(1);
+  });
+  it.each(C.PURCHASE_ORDER_STATUSES)("soma fracionamento: %s", async (status) => {
+    const session = reviewer();
+    const db = getSuppliesStore(admin);
+    const target = db.orders[1]!;
+    const other = { ...structuredClone(db.orders[0]!), total: "19000.00", status };
+    db.orders = [target, other];
+    const expected = !["draft", "cancelled"].includes(status);
+    expect((await createPurchasesMock(session).get(target.id)).splitOrderWarning).toBe(expected);
+  });
+  it("limita janela, fornecedor, unidade e total do próprio pedido no aviso", async () => {
+    const session = reviewer();
+    const db = getSuppliesStore(admin);
+    const target = db.orders[1]!;
+    const other = { ...structuredClone(db.orders[2]!), total: "19000.00" };
+    db.orders = [target, other];
+    const view = () => createPurchasesMock(session).get(target.id);
+    expect((await view()).splitOrderWarning).toBe(true);
+    other.created.at = "2026-10-14T11:59:59Z";
+    expect((await view()).splitOrderWarning).toBe(false);
+    other.created.at = "2026-10-14T12:00:00Z";
+    expect((await view()).splitOrderWarning).toBe(true);
+    other.supplier.id = supplyId(202);
+    expect((await view()).splitOrderWarning).toBe(false);
+    other.supplier.id = target.supplier.id;
+    other.unitId = admin.units[1]!.id;
+    expect((await view()).splitOrderWarning).toBe(false);
+    other.unitId = target.unitId;
+    target.total = "20000.01";
+    expect((await view()).splitOrderWarning).toBe(false);
+    target.total = "20000.00";
+    expect((await view()).splitOrderWarning).toBe(true);
+    expect((await purchases().get(target.id)).splitOrderWarning).toBe(false); // sem limite
+    db.limits.find((l) => l.roleId === roleIds.unit_manager)!.configured = false;
+    expect((await view()).splitOrderWarning).toBe(false);
+    db.limits.find((l) => l.roleId === roleIds.unit_manager)!.configured = true;
+    session.permissions = session.permissions.filter((p) => p !== "purchases.approve");
+    expect((await view()).splitOrderWarning).toBe(false);
+  });
+  it.each(C.PURCHASE_ORDER_STATUSES.filter((s) => s !== "submitted"))(
+    "%s não traz bloqueio nem aviso",
+    async (status) => {
+      const session = reviewer();
+      const db = getSuppliesStore(admin);
+      db.orders[2]!.total = "19000.00";
+      const order = db.orders.find((o) => o.status === status)!;
+      expect(await createPurchasesMock(session).get(order.id)).toMatchObject({
+        approvalBlockedBy: null,
+        splitOrderWarning: false,
+      });
+    },
+  );
+  it.each([true, false])("rejeita R$ 25 mil com alçada de 20 mil ou sem alçada (%s)", async (configured) => {
+    const session = reviewer();
+    const db = getSuppliesStore(admin);
+    db.orders[1]!.total = "25000.00";
+    db.limits.find((l) => l.roleId === roleIds.unit_manager)!.configured = configured;
+    const api = createPurchasesMock(session);
+    const view = await api.get(supplyId(302));
+    expect(view.allowedActions).toContain("reject");
+    expect(view.allowedActions).not.toContain("approve");
+    expect((await api.reject(view.id, { version: 1, reason: "Rever orçamento" })).status).toBe("draft");
+  });
+  it.each(["inactive", "expired", "missing"] as const)(
+    "edita rascunho sem revalidar fornecedor atual %s",
+    async (state) => {
+      const db = getSuppliesStore(admin);
+      if (state === "inactive") db.suppliers[0]!.status = "inactive";
+      else db.suppliers[0]!.licenseValidUntil = state === "expired" ? "2020-01-01" : null;
+      const edited = await purchases().update(supplyId(301), {
+        version: 1,
+        supplierId: supplyId(201),
+        notes: "Nova observação",
+      });
+      expect(edited.notes).toBe("Nova observação");
+      await expect(purchases().update(edited.id, { version: 2, supplierId: supplyId(203) })).rejects.toMatchObject({
+        code: "supplier.license_expired",
+      });
+    },
+  );
+  it("editorIds exclui criador, inclui editor e só acrescenta submetedor na rejeição", async () => {
+    const o = await purchases().create(input());
+    const ownEdit = await purchases().update(o.id, { version: 1, notes: "Minha edição" });
+    expect(ownEdit.editorIds).toEqual([]);
+    const edited = await createPurchasesMock(manager).update(o.id, { version: 2, notes: "Outra edição" });
+    expect(edited.editorIds).toEqual([manager.user.id]);
+    const submitted = await createPurchasesMock(financeWithWrite()).submit(o.id, { version: 3 });
+    expect(submitted.editorIds).toEqual([manager.user.id]);
+    const rejected = await createPurchasesMock(reviewer()).reject(o.id, { version: 4, reason: "Rever itens" });
+    expect(rejected.editorIds).toEqual([manager.user.id, finance.user.id]);
+    expect(rejected.submitted).toEqual(submitted.submitted);
+    const resubmitted = await createPurchasesMock(manager).submit(o.id, { version: 5 });
+    expect(resubmitted.editorIds).toEqual(rejected.editorIds);
+    expect((await createPurchasesMock(finance).get(o.id)).approvalBlockedBy).toBe("author");
+  });
+  it("rejeitar pedido submetido pelo criador não duplica criador em editorIds", async () => {
+    const o = await createPurchasesMock(manager).create(input());
+    await createPurchasesMock(manager).submit(o.id, { version: 1 });
+    expect((await purchases().reject(o.id, { version: 2, reason: "Revisar pedido" })).editorIds).toEqual([]);
+  });
+  it("usa nome fantasia e depois razão social, inclusive após atualização do fornecedor", async () => {
+    expect((await purchases().get(supplyId(301))).supplier.name).toBe("Fornecedor Exemplo 1");
+    await suppliers().update(supplyId(201), { version: 1, tradeName: null });
+    expect((await purchases().get(supplyId(301))).supplier.name).toBe("Distribuidora Sintética 1");
+    expect((await purchases().list({})).items[0]!.supplier.name).toBe("Distribuidora Sintética 1");
+  });
+  it.each([
+    [{ unitId: supplyId(999) }, "unitId"],
+    [{ supplierId: supplyId(999) }, "supplierId"],
+    [{ items: [{ productId: supplyId(999), packs: 1, packPrice: "1.00" }] }, "items.0.productId"],
+  ])("erros de referências ausentes: %s", async (change, path) => {
+    await expect(purchases().create({ ...input(), ...change })).rejects.toMatchObject({
+      code: "validation_failed",
+      problem: { errors: [{ path }] },
+    });
+  });
+  it("unidade sem escrita recusa criação no campo unitId; sem leitura oculta pedido", async () => {
+    const s = reviewer();
+    await expect(createPurchasesMock(s).create({ ...input(), unitId: admin.units[1]!.id })).rejects.toMatchObject({
+      code: "validation_failed",
+      problem: { errors: [{ path: "unitId" }] },
+    });
+    getSuppliesStore(admin).orders[0]!.unitId = admin.units[1]!.id;
+    await expect(createPurchasesMock(s).get(supplyId(301))).rejects.toMatchObject({ code: "resource.not_found" });
+    expect((await createPurchasesMock(s).list({ unitId: admin.units[1]!.id })).items).toEqual([]);
+  });
+  it.each(["product", "vaccine"])("item de %s inativo usa caminho do item", async (kind) => {
+    const db = getSuppliesStore(admin);
+    if (kind === "product") db.products[0]!.status = "inactive";
+    else db.vaccines[0]!.status = "inactive";
+    await expect(purchases().create(input())).rejects.toMatchObject({
+      code: "catalog.product_inactive",
+      problem: { errors: [{ path: "items.0.productId" }] },
+    });
+    expect((await purchases().submit(supplyId(301), { version: 1 })).status).toBe("submitted");
+  });
+  it("submissão ainda revalida licença", async () => {
+    getSuppliesStore(admin).suppliers[0]!.licenseValidUntil = null;
+    await expect(purchases().submit(supplyId(301), { version: 1 })).rejects.toMatchObject({
+      code: "supplier.license_expired",
+    });
+  });
+  it("PATCH sem mudança recusa com caminho vazio e não sobe versão", async () => {
+    const db = getSuppliesStore(admin);
+    const cases = [
+      () => purchases().update(supplyId(301), { version: 1, notes: db.orders[0]!.notes }),
+      () => catalog().updateVaccine(supplyId(1), { version: 1, name: db.vaccines[0]!.name }),
+      () => catalog().updateProduct(supplyId(101), { version: 1, tradeName: db.products[0]!.tradeName }),
+      () => suppliers().update(supplyId(201), { version: 1, corporateName: db.suppliers[0]!.corporateName }),
+    ];
+    for (const call of cases)
+      await expect(call()).rejects.toMatchObject({
+        code: "validation_failed",
+        problem: { errors: [{ path: "", message: "Nenhuma alteração para salvar" }] },
+      });
+    for (const row of [db.orders[0], db.vaccines[0], db.products[0], db.suppliers[0]]) expect(row?.version).toBe(1);
+  });
+  it("situação idêntica e primeiro uso não incrementam versão", async () => {
+    expect((await catalog().reactivateVaccine(supplyId(1), { version: 1 })).version).toBe(1);
+    expect((await catalog().reactivateProduct(supplyId(101), { version: 1 })).version).toBe(1);
+    expect((await suppliers().reactivate(supplyId(201), { version: 1 })).version).toBe(1);
+    await purchases().create(input());
+    expect(await catalog().getProduct(supplyId(102))).toMatchObject({ version: 1, locked: true });
+  });
+  it("ordena alçadas pelo nome nos dois retornos", async () => {
+    const names = ["Administrador", "Financeiro", "Gerente"];
+    expect((await purchases().approvalLimits()).items.map((l) => l.roleName)).toEqual(names);
+    expect((await purchases().updateApprovalLimits({ limits: [] })).items.map((l) => l.roleName)).toEqual(names);
+  });
+  it("HPV4 e HPV9 diferem na busca e unicidade; texto sem acento e caixa", async () => {
+    const hpv4 = await catalog().createVaccine({ name: "HPV4", route: "oral" });
+    await catalog().createVaccine({ name: "HPV9", route: "oral" });
+    expect((await catalog().listVaccines({ q: "hpv4" })).items.map((v) => v.id)).toEqual([hpv4.id]);
+    await expect(catalog().createVaccine({ name: "hPv4", route: "oral" })).rejects.toMatchObject({
+      code: "catalog.name_duplicate",
+    });
+    expect((await catalog().listVaccines({ q: "TRIPLICE" })).items).toHaveLength(1);
+    expect((await catalog().listProducts({ q: "LABORATORIO" })).items).toHaveLength(6);
+    expect((await suppliers().list({ q: "SINTETICA" })).items).toHaveLength(4);
+  });
+  it("busca documentos pelos dígitos separados do texto, sem vazio que acha tudo", async () => {
+    expect((await catalog().listProducts({ q: "7891.2345.67895" })).items.map((p) => p.id)).toEqual([supplyId(101)]);
+    expect((await catalog().listProducts({ q: "1.2345.67890.124" })).items.map((p) => p.id)).toEqual([supplyId(105)]);
+    expect((await suppliers().list({ q: "11.222.333/0001-81" })).items.map((s) => s.id)).toEqual([supplyId(201)]);
+    expect((await catalog().listVaccines({ q: "13" })).items).toEqual([]);
+    for (const q of ["...", "---", "999999999"])
+      for (const page of [
+        await catalog().listVaccines({ q }),
+        await catalog().listProducts({ q }),
+        await suppliers().list({ q }),
+      ])
+        expect(page.items).toEqual([]);
+  });
+  it("lista nunca devolve contato; detalhe devolve", async () => {
+    const list = await suppliers().list({});
+    for (const row of list.items)
+      for (const key of ["contactName", "contactEmail", "contactPhone"]) expect(row).not.toHaveProperty(key);
+    expect(await suppliers().get(supplyId(201))).toMatchObject({
+      contactName: "Contato fictício",
+      contactEmail: "comercial@example.test",
+      contactPhone: "+5582999998888",
+    });
+  });
 });

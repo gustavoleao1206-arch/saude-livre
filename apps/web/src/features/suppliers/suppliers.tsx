@@ -78,7 +78,7 @@ function SuppliersList() {
         />
       </div>
       {message && (
-        <p role="status" className="text-success">
+        <p role="status" tabIndex={-1} data-supply-result className="text-success">
           {message}
         </p>
       )}
@@ -155,6 +155,8 @@ function SupplierDetail({ id }: { id: string }) {
       <Link className="text-link underline" href="/fornecedores">
         Voltar aos fornecedores
       </Link>
+      <SupplyError error={load.error} reload={load.reload} />
+      {load.loading && <p role="status">Atualizando fornecedor…</p>}
       <section className="surface space-y-5 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h2 className="break-words text-xl font-semibold">{s.corporateName}</h2>
@@ -182,14 +184,18 @@ function SupplierDetail({ id }: { id: string }) {
         {manage && (
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => setEdit(true)}>Editar fornecedor</Button>
-            <Button variant="outline" onClick={() => setConfirm(true)}>
+            <Button
+              variant="outline"
+              aria-label={`${s.status === "active" ? "Desativar" : "Reativar"} ${s.corporateName}`}
+              onClick={() => setConfirm(true)}
+            >
               {s.status === "active" ? "Desativar" : "Reativar"}
             </Button>
           </div>
         )}
       </section>
       {message && (
-        <p role="status" className="text-success">
+        <p role="status" tabIndex={-1} data-supply-result className="text-success">
           {message}
         </p>
       )}
@@ -240,19 +246,26 @@ export function SupplierForm({
   const { suppliers } = useSupplies();
   return (
     <SupplyForm
+      preventUnchanged={!!supplier}
       schema={C.SupplierCreateRequestSchema}
       defaults={
-        supplier ?? {
-          cnpj: "",
-          corporateName: "",
-          tradeName: "",
-          afeNumber: "",
-          licenseNumber: "",
-          licenseValidUntil: "",
-          contactName: "",
-          contactEmail: "",
-          contactPhone: "",
-        }
+        supplier
+          ? {
+              ...supplier,
+              cnpj: C.formatCnpj(supplier.cnpj),
+              contactPhone: supplier.contactPhone ? C.formatPhone(supplier.contactPhone) : "",
+            }
+          : {
+              cnpj: "",
+              corporateName: "",
+              tradeName: "",
+              afeNumber: "",
+              licenseNumber: "",
+              licenseValidUntil: "",
+              contactName: "",
+              contactEmail: "",
+              contactPhone: "",
+            }
       }
       onReload={onReload}
       onSave={async (data) => {
@@ -291,6 +304,7 @@ export function SupplierForm({
         <Field name="contactName" label="Nome do contato" />
         <Field name="contactEmail" label="E-mail do contato" type="email" />
         <Field
+          format={C.formatPhone}
           name="contactPhone"
           label="Telefone do contato"
           help="Informe DDD e número, ou o prefixo internacional com +."

@@ -25,8 +25,8 @@ export const dateLabel = (date: string | null) =>
         new Date(date.length === 10 ? `${date}T12:00:00Z` : date),
       )
     : "Não informada";
-export const dateTime = (date: string) =>
-  new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(date));
+export const dateTime = (date: string, timeZone: string) =>
+  new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone }).format(new Date(date));
 export const lockedMessage = "Fatores e faixa travados: cadastre uma apresentação nova para mudar";
 export const splitMessage =
   "A soma dos pedidos deste fornecedor nesta unidade nos últimos 30 dias passa da alçada de quem aprova. Confira se o pedido não foi dividido";
@@ -109,6 +109,32 @@ export function SupplyError({ error, reload }: { error?: unknown; reload?: () =>
     </div>
   );
 }
+function restoreFocus(origin: HTMLElement | null) {
+  if (origin?.isConnected && !origin.matches(":disabled")) {
+    origin.focus();
+    return;
+  }
+  const fallback =
+    document.querySelector<HTMLElement>("[data-supply-result]") ?? document.querySelector<HTMLElement>("main h1, h1");
+  if (fallback) {
+    fallback.tabIndex = -1;
+    fallback.focus();
+  }
+}
+function preserveFocusAfterUpdate() {
+  const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  requestAnimationFrame(() => {
+    if (origin && !origin.isConnected) restoreFocus(origin);
+  });
+}
+export function useDebounced<T>(value: T, delay = 300) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
 export function useLoad<T>(loader: () => Promise<T>) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ data?: T; error?: unknown; loader?: typeof loader; revision?: number }>({});
@@ -116,10 +142,13 @@ export function useLoad<T>(loader: () => Promise<T>) {
     let live = true;
     loader().then(
       (data) => {
-        if (live) setState({ data, loader, revision });
+        if (live) {
+          preserveFocusAfterUpdate();
+          setState({ data, loader, revision });
+        }
       },
       (error) => {
-        if (live) setState({ error, loader, revision });
+        if (live) setState((previous) => ({ ...previous, error, loader, revision }));
       },
     );
     return () => {
@@ -128,7 +157,7 @@ export function useLoad<T>(loader: () => Promise<T>) {
   }, [loader, revision]);
   const current = state.loader === loader && state.revision === revision;
   return {
-    data: current ? state.data : undefined,
+    data: state.data,
     error: current ? state.error : undefined,
     loading: !current,
     reload: useCallback(() => setRevision((r) => r + 1), []),
@@ -154,10 +183,13 @@ export function useCursor<T extends { id: string }>(
     let live = true;
     loader().then(
       (page) => {
-        if (live) setState({ identity, items: page.items, next: page.nextCursor, busy: false });
+        if (live) {
+          preserveFocusAfterUpdate();
+          setState({ identity, items: page.items, next: page.nextCursor, busy: false });
+        }
       },
       (error) => {
-        if (live) setState({ identity, items: [], next: null, error, busy: false });
+        if (live) setState((previous) => ({ ...previous, identity, error, busy: false }));
       },
     );
     return () => {
@@ -186,7 +218,7 @@ export function useCursor<T extends { id: string }>(
     }
   }
   return {
-    items: current ? state.items : [],
+    items: state.items,
     next: current ? state.next : null,
     error: current ? state.error : undefined,
     busy: !current || state.busy,
@@ -241,7 +273,7 @@ export function Modal({
         className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          focus?.focus();
+          restoreFocus(focus);
         }}
       >
         <DialogTitle className="pr-8">{title}</DialogTitle>
@@ -259,6 +291,7 @@ export function SupplyForm<S extends z.ZodType>({
   label = "Salvar",
   onReload,
   disabled = false,
+  preventUnchanged = false,
 }: {
   schema: S;
   defaults: FieldValues;
@@ -267,6 +300,7 @@ export function SupplyForm<S extends z.ZodType>({
   label?: string;
   onReload?: () => void;
   disabled?: boolean;
+  preventUnchanged?: boolean;
 }) {
   const form = useForm({ defaultValues: defaults });
   const [error, setError] = useState<unknown>();
@@ -286,6 +320,13 @@ export function SupplyForm<S extends z.ZodType>({
         const first = parsed.error.issues[0]?.path.join(".");
         if (first) form.setFocus(first);
         return;
+      }
+      if (preventUnchanged) {
+        const original = schema.safeParse(defaults);
+        if (original.success && JSON.stringify(original.data) === JSON.stringify(parsed.data)) {
+          form.setError("root", { message: "Nenhuma alteração para salvar" });
+          return;
+        }
       }
       await onSave(parsed.data);
       setSaved(true);
@@ -352,7 +393,12 @@ export function Field({
 }) {
   const form = useFormContext();
   return (
-    <FormField control={form.control} name={name} label={label} help={help}>
+    <FormField
+      control={form.control}
+      name={name}
+      label={label}
+      help={help ?? (type === "money" ? "Informe em reais, no formato 1.234,50." : undefined)}
+    >
       {(field, a11y) =>
         options ? (
           <select

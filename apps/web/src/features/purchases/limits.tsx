@@ -40,7 +40,10 @@ function ApprovalLimits() {
       <p className="rounded-lg border bg-muted p-4 text-sm">
         Todo pedido é aprovado por outra pessoa. Com vários vínculos, vale o maior limite
       </p>
+      <SupplyError error={load.error} reload={load.reload} />
+      {load.loading && <p role="status">Atualizando alçadas…</p>}
       <SupplyForm
+        key={JSON.stringify(load.data.items)}
         schema={schema}
         defaults={{
           rows: load.data.items.map((l) => ({
