@@ -30,6 +30,9 @@
   - só dentro de uma janela de 24 horas (`stock.reading_out_of_window`);
   - a correção grava uma nova leitura (`correctsId`), sem apagar a errada;
   - alerta de registro atrasado após 12 horas.
+- **Lote em recolhimento ativo** (revisão independente da T-0009). Nenhuma dose volta ao disponível:
+  - liberar qualquer bloqueio do lote responde **`stock.lot_recalled`** (409, código novo); as doses saem quando o recolhimento termina, e o descarte continua pela perda;
+  - a perda rejeitada e a sobra de inventário passam a um bloqueio novo do recolhimento.
 - **Conferência do razão:** os alertas mostram na hora o `ledger_divergence` (`stock_ledger_divergences()`). A rotina diária de conferência fica para a implantação (C-11).
 
 ## 0.4.2 — 2026-11-13 (M03/M04, revisão independente da T-0008)

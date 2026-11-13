@@ -178,11 +178,20 @@ describe('M04: estoque — inventário cego, mínimos, alertas e cadeia de frio 
         ['AB2', 10, 1],
       ]);
       expect(seen.canApprove).toBe(true);
+      // AB2 entra em recolhimento antes da aprovação: a sobra de 1 dose não pode ficar disponível.
+      expectStatus(
+        await admin.post(
+          '/stock/recalls',
+          { manufacturer: 'Fabricante Fictício', lotNumber: 'AB2', reason: 'Alerta sintético do fabricante' },
+          chave(),
+        ),
+        201,
+      );
       expectStatus(await admin.post(`/stock/inventories/${inv.id}/approve`, { version: seen.version }), 200);
       const after = await balances();
-      expect(after.map((b) => [b.lot.lotNumber, b.onHand])).toEqual([
-        ['AB1', 7],
-        ['AB2', 11],
+      expect(after.map((b) => [b.lot.lotNumber, b.onHand, b.available])).toEqual([
+        ['AB1', 7, 7],
+        ['AB2', 11, 0],
       ]);
       expect(await divergences()).toEqual([]);
     });

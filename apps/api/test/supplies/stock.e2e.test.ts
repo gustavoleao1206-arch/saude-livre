@@ -2,6 +2,7 @@ import {
   nfeAccessKeyCheckDigit,
   StockBalancePageSchema,
   StockBlockPageSchema,
+  StockBlockSchema,
   StockLossResultSchema,
   StockReceiptOptionsSchema,
   StockReceiptSchema,
@@ -401,6 +402,50 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         available: 20,
         recallActive: false,
       });
+      expect(await divergences()).toEqual([]);
+    });
+
+    it('nenhuma dose de lote recolhido volta ao disponível: liberação recusada e perda rejeitada fica no recolhimento', async () => {
+      await receive({ items: [{ ...receiptBody().items[0], lots: [lot('AB1', 20)] }] });
+      const [ab1] = await balances();
+      const lotId = ab1!.lot.id;
+      const manual = StockBlockSchema.parse(
+        (
+          await admin.post(
+            '/stock/blocks',
+            { unitId, lotId, doses: 3, origin: 'manual', reason: 'Embalagem a conferir' },
+            chave(),
+          )
+        ).body,
+      );
+      const loss = StockLossResultSchema.parse(
+        (await admin.post('/stock/losses', { unitId, lotId, doses: 11, reason: 'broken' }, chave())).body,
+      );
+      expect(loss.outcome).toBe('pending_approval');
+      // Fabricante em minúsculas: o recolhimento não diferencia maiúsculas (2.4.9).
+      const recall = StockRecallSchema.parse(
+        (
+          await admin.post(
+            '/stock/recalls',
+            { manufacturer: 'fabricante fictício', lotNumber: 'AB1', reason: 'Alerta sintético do fabricante' },
+            chave(),
+          )
+        ).body,
+      );
+      const lotNow = async () => (await balances()).find((b) => b.lot.id === lotId);
+      expect(await lotNow()).toMatchObject({ onHand: 20, blocked: 20, available: 0 });
+      expectProblem(
+        await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }),
+        409,
+        'stock.lot_recalled',
+      );
+      const boss = await manager();
+      expectStatus(await boss.post(`/stock/requests/${loss.request!.id}/reject`, { reason: 'Frascos íntegros' }), 200);
+      expect(await lotNow()).toMatchObject({ onHand: 20, blocked: 20, available: 0 });
+      expectStatus(await admin.post(`/stock/recalls/${recall.id}/end`, { reason: 'Fabricante liberou o lote' }), 200);
+      expect(await lotNow()).toMatchObject({ onHand: 20, blocked: 3, available: 17 });
+      expectStatus(await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }), 200);
+      expect(await lotNow()).toMatchObject({ blocked: 0, available: 20 });
       expect(await divergences()).toEqual([]);
     });
   });

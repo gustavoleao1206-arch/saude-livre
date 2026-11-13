@@ -65,3 +65,71 @@ export const byLotThenUnit = <T extends { lotId: string; unitId: string }>(a: T,
 export async function lockLotNumber(tx: TenantTransactionClient, tenantId: string, lotNumber: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:lot-number:${tenantId}:${lotNumber}`}))`;
 }
+
+/**
+ * Recolhimento ativo que atinge o lote (mesmo número, da vacina ou do fabricante, sem diferenciar
+ * maiúsculas; 2.4.9). Usado para que nenhuma dose de lote recolhido volte ao disponível.
+ */
+export async function activeRecallOf(
+  tx: TenantTransactionClient,
+  lotId: string,
+): Promise<{ id: string; reason: string } | null> {
+  const lot = await tx.stockLot.findUnique({
+    where: { id: lotId },
+    select: { lotNumber: true, product: { select: { vaccineId: true, manufacturer: true } } },
+  });
+  if (!lot) return null;
+  return tx.stockRecall.findFirst({
+    where: {
+      active: true,
+      lotNumber: lot.lotNumber,
+      OR: [
+        { vaccineId: lot.product.vaccineId },
+        { manufacturer: { equals: lot.product.manufacturer, mode: 'insensitive' } },
+      ],
+    },
+    select: { id: true, reason: true },
+  });
+}
+
+/**
+ * Doses que voltariam ao disponível num lote em recolhimento (perda rejeitada, ajuste positivo de
+ * inventário) ficam num bloqueio novo do recolhimento, liberado quando ele termina.
+ */
+export async function holdForRecall(
+  tx: TenantTransactionClient,
+  input: {
+    tenantId: string;
+    unitId: string;
+    lotId: string;
+    doses: number;
+    recall: { id: string; reason: string };
+    recordedBy: string;
+  },
+): Promise<void> {
+  if (input.doses <= 0) return;
+  const block = await tx.stockBlock.create({
+    data: {
+      tenantId: input.tenantId,
+      scope: 'network',
+      unitId: input.unitId,
+      lotId: input.lotId,
+      origin: 'recall',
+      reason: input.recall.reason,
+      dosesInitial: input.doses,
+      recallId: input.recall.id,
+      createdBy: input.recordedBy,
+    },
+    select: { id: true },
+  });
+  await postStock(tx, {
+    unitId: input.unitId,
+    lotId: input.lotId,
+    kind: 'block',
+    blocked: input.doses,
+    blockId: block.id,
+    reason: 'recall',
+    note: input.recall.reason,
+    recordedBy: input.recordedBy,
+  });
+}

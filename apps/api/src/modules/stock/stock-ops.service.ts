@@ -40,7 +40,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { ReceiptsService } from './receipts.service.js';
-import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
+import { activeRecallOf, byLotThenUnit, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
 
@@ -526,6 +526,9 @@ export class StockOpsService {
       this.assertBlockPermission(auth, block.unitId, block.origin as StockBlockOrigin);
       if (block.endedAt || input.doses > block.dosesRemaining)
         throw new ProblemException('stock.insufficient_available');
+      // Lote em recolhimento ativo: nenhuma dose volta ao disponível (nem as do próprio recolhimento,
+      // que saem quando ele termina); o descarte continua pela perda.
+      if (await activeRecallOf(tx, block.lotId)) throw new ProblemException('stock.lot_recalled');
       await postStock(tx, {
         unitId: block.unitId,
         lotId: block.lotId,
@@ -932,6 +935,18 @@ export class StockOpsService {
         reason: 'pending_loss',
         recordedBy: auth.user.id,
       });
+      // Lote em recolhimento: as doses passam ao bloqueio do recolhimento, não ao disponível.
+      const recall = await activeRecallOf(tx, l.lotId);
+      if (recall) {
+        await holdForRecall(tx, {
+          tenantId: auth.session.tenantId,
+          unitId,
+          lotId: l.lotId,
+          doses: block.dosesRemaining,
+          recall,
+          recordedBy: auth.user.id,
+        });
+      }
     }
   }
 
