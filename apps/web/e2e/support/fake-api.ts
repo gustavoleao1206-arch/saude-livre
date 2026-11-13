@@ -40,7 +40,7 @@ import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
 import { createFakePatientsApi } from "./fake-patients-api";
 
-const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador"];
+const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador", "financeiro"];
 const TOTP = "123456";
 const HOUR = 3_600_000;
 

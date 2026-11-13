@@ -57,3 +57,24 @@ Achados incorporados à rodada 2, com as decisões do Claude:
   - selo da licença pela lista filtrada por CNPJ (sem buscar o contato);
   - a busca do mock segue a da API (`ilike`, com acento), salvo o nome da vacina.
 - **API corrigida pelo Claude** (`c416893`): na rejeição, o criador não entra na lista de autores.
+
+# Rodada 3
+
+**Parecer: APROVADA e integrada (`671d744`).**
+
+- **Itens obrigatórios,** conferidos pelo Claude no código:
+  - o total do pedido acima do limite mostra "—" com a mensagem e bloqueia o envio;
+  - consulta nova começa vazia;
+  - erro sem dados de outra consulta;
+  - compras não chamam `suppliers.get`;
+  - o mock recusa a criação sem escrita na unidade ativa.
+- **Verificação:** escopo ✅ (31 arquivos); lint, tipos e prettier ✅; Vitest com 815 testes ✅ e a falha do `session-gate` corrigida pelo Claude na integração.
+- **E2E (Claude):** 146 de 147 na primeira execução. A falha era o axe medindo o botão de enviar do pedido no meio da transição de desabilitado para habilitado, quando o catálogo termina de carregar (contraste 2,94 por ~150 ms; rodando direto na tela, 36 vezes, nenhuma violação).
+- **Ajuste do Claude na aprovação** (`e2e/supplies.spec.ts`): o axe se repete até passar (`toPass`), depois de dois quadros e sem animação rodando ou pendente. Uma violação que persiste continua falhando. Resultado: **56 de 56** em 4 repetições do arquivo.
+- **Integração (Claude):**
+  - `session-gate.ts` com `catalogo`, `compras` e `fornecedores`;
+  - perfil `financeiro` na API fictícia dos E2E.
+- **Fica para a C-11:**
+  - trocar as fachadas pela API real;
+  - API fictícia dos E2E para catálogo, fornecedores e compras;
+  - E2E de ponta a ponta.
