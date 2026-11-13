@@ -111,13 +111,7 @@ function Approvals() {
             {r.unitName} · {C.STOCK_REQUEST_STATUS_LABELS[r.status]}
           </p>
           <p>{r.reason}</p>
-          <ul>
-            {r.lines.map((l, i) => (
-              <li key={i}>
-                {l.lotNumber} · {dateLabel(l.expiresOn)} · {doseLabel(l.doses)}
-              </li>
-            ))}
-          </ul>
+          <RequestDetails request={r} />
           <p>
             <Stamp value={r.requested} />
           </p>
@@ -174,6 +168,86 @@ function Approvals() {
         </Modal>
       )}
     </>
+  );
+}
+function RequestDetails({ request: r }: { request: C.StockRequest }) {
+  const { stock } = useStock();
+  const { catalog } = useSupplies();
+  const details = useLoad(
+    useCallback(async () => {
+      const [receipt, products] = await Promise.all([
+        r.receiptId && (r.kind === "receipt_reversal" || r.kind === "supplier_return")
+          ? stock.receipt(r.receiptId)
+          : Promise.resolve(null),
+        r.kind === "opening"
+          ? Promise.all(
+              [...new Set(r.lines.filter((l) => !l.lot).map((l) => l.productId))].map((id) => catalog.getProduct(id)),
+            )
+          : Promise.resolve([]),
+      ]);
+      return { receipt, products };
+    }, [stock, catalog, r]),
+  );
+  return (
+    <div className="space-y-3">
+      <LoadState state={details} />
+      {r.kind === "lot_expiry_correction" && (
+        <>
+          {r.lines.map((l, i) => (
+            <p key={i}>
+              Lote {l.lotNumber} · Validade atual {dateLabel(l.lot?.expiresOn ?? l.expiresOn)} → nova{" "}
+              {dateLabel(r.newExpiresOn)}
+            </p>
+          ))}
+          <Notice>Vale para o lote em toda a rede</Notice>
+        </>
+      )}
+      {r.kind === "supplier_return" && (
+        <>
+          <p className="break-words">
+            Chave da NF de devolução: {r.returnInvoiceKey?.match(/.{1,4}/g)?.join(" ") ?? "Não informada"}
+          </p>
+          <p>
+            Fornecedor:{" "}
+            {details.data?.receipt?.supplier.name ??
+              (r.receiptId
+                ? details.loading
+                  ? "Carregando recebimento…"
+                  : "Não foi possível consultar o recebimento"
+                : "Não informado no pedido; sem recebimento vinculado")}
+          </p>
+        </>
+      )}
+      {r.kind === "loss" && r.lossReason && <p>Motivo da perda: {C.STOCK_LOSS_REASON_LABELS[r.lossReason]}</p>}
+      {r.kind === "receipt_reversal" && r.receiptId && (
+        <Link className="underline" href={`/estoque/recebimentos/${r.receiptId}`}>
+          {details.data?.receipt ? `NF ${details.data.receipt.invoice.number} — ver recebimento` : "Ver recebimento"}
+        </Link>
+      )}
+      {r.kind !== "lot_expiry_correction" && (
+        <ul className="space-y-2">
+          {r.lines.map((l, i) => {
+            const product = l.lot?.product ?? details.data?.products.find((p) => p.id === l.productId);
+            return (
+              <li key={i}>
+                {r.kind === "opening" && (
+                  <span>
+                    Apresentação:{" "}
+                    {product
+                      ? `${product.tradeName} · ${product.manufacturer} · ${doseLabel(product.dosesPerVial)} por frasco`
+                      : details.loading
+                        ? "Carregando apresentação…"
+                        : "Não foi possível consultar a apresentação"}{" "}
+                    ·{" "}
+                  </span>
+                )}
+                Lote {l.lotNumber} · Validade {dateLabel(l.expiresOn)} · {doseLabel(l.doses)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 export function BlocksPage() {
@@ -328,7 +402,9 @@ function Recalls() {
               onSave={async (v) => {
                 await stock.endRecall(edit.id, v);
                 setEdit(null);
-                setResult("Recolhimento encerrado. Lotes vencidos permanecem bloqueados para descarte.");
+                setResult(
+                  "Recolhimento encerrado. Outros recolhimentos, bloqueios de qualidade e lotes vencidos continuam retendo doses.",
+                );
                 list.reload();
               }}
             >

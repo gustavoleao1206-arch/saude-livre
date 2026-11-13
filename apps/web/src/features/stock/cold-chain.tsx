@@ -177,7 +177,9 @@ function Readings({ id }: { id: string }) {
       currentC: z.number(),
       minC: z.number().nullable(),
       maxC: z.number().nullable(),
-      measuredAt: z.string().transform((v) => measurementIso(v, timezone)),
+      measuredAt: z
+        .string()
+        .transform((v) => (editing && editing !== "new" ? editing.measuredAt : measurementIso(v, timezone))),
       reason: z.string().optional(),
     })
     .transform((v): C.TemperatureReadingCorrectionRequest => ({ ...v, reason: v.reason ?? "" }))
@@ -235,7 +237,12 @@ function Readings({ id }: { id: string }) {
               </Link>
             </p>
           )}
-          {can("stock.temperature.record") && !r.correctedById && e?.status === "active" && (
+          {r.outOfRange && !r.correctedById && can("stock.quality.release") && (
+            <Button variant="outline" onClick={() => setExcursion(true)}>
+              Bloquear lotes por excursão
+            </Button>
+          )}
+          {can("stock.temperature.record") && !r.correctedById && (
             <Button variant="outline" onClick={() => setEditing(r)}>
               Corrigir leitura
             </Button>
@@ -284,7 +291,12 @@ function Readings({ id }: { id: string }) {
               name="measuredAt"
               label="Horário da medição"
               type="datetime-local"
-              help={`Fuso ${timezone}. Até 24 horas para trás; não pode ser futuro.`}
+              readOnly={editing !== "new"}
+              help={
+                editing === "new"
+                  ? `Fuso ${timezone}. Até 24 horas para trás; não pode ser futuro.`
+                  : `Fuso ${timezone}. Horário fixo da leitura original.`
+              }
             />
             {editing !== "new" && <Field name="reason" label="Motivo da correção" type="textarea" />}
           </StockForm>

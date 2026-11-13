@@ -51,7 +51,7 @@ export function receive(
     const dosesPerUnit = C.dosesPerCommercialUnit(item.commercialUnit, p),
       doses = dosesPerUnit * item.quantity;
     if (!Number.isSafeInteger(doses) || item.lots.reduce((n, l) => n + l.doses, 0) !== doses)
-      fail("stock.conversion_invalid", `${path}.quantity`);
+      fail("stock.conversion_invalid", `${path}.lots.0.doses`);
     const cost = C.acquisitionCostCents(item.costs);
     if (cost < 0n || (item.isBonus && cost !== 0n)) fail("validation_failed", `${path}.costs.product`);
     total += cost;
@@ -130,7 +130,12 @@ export function receive(
     };
   });
   const delta = total - C.moneyToCents(data.invoice.total);
-  if (!data.refusals.length && (delta > 5n || delta < -5n)) fail("stock.invoice_total_mismatch", "invoice.total");
+  if (delta > 5n || (!data.refusals.length && delta < -5n))
+    throw new ProblemError(
+      problemFromCode("stock.invoice_total_mismatch", {
+        detail: `A soma dos itens é R$ ${C.centsToMoney(total)}.`,
+      }),
+    );
   const r = C.StockReceiptSchema.parse({
     id: receiptId,
     unitId: u.id,

@@ -224,27 +224,34 @@ export function createStockMock(session: C.SessionContext): StockData {
       await read();
       await authorize(session, "stock.read", true);
       return C.StockNetworkSummaryListSchema.parse({
-        items: supplies.vaccines.map((v) => {
-          const units = session.units.map((u) => {
-            const row = summary(u.id).find((r) => r.vaccineId === v.id)!;
+        items: supplies.vaccines
+          .map((v) => {
+            const units = session.units
+              .filter((u) => {
+                const row = summary(u.id).find((r) => r.vaccineId === v.id)!;
+                return row.onHand > 0 || (row.minimumDoses ?? 0) > 0;
+              })
+              .map((u) => {
+                const row = summary(u.id).find((r) => r.vaccineId === v.id)!;
+                return {
+                  unitId: u.id,
+                  unitName: u.name,
+                  onHand: row.onHand,
+                  available: row.available,
+                  blocked: row.blocked,
+                  belowMinimum: row.belowMinimum,
+                };
+              });
             return {
-              unitId: u.id,
-              unitName: u.name,
-              onHand: row.onHand,
-              available: row.available,
-              blocked: row.blocked,
-              belowMinimum: row.belowMinimum,
+              vaccineId: v.id,
+              vaccineName: v.name,
+              units,
+              onHand: units.reduce((n, u) => n + u.onHand, 0),
+              available: units.reduce((n, u) => n + u.available, 0),
+              blocked: units.reduce((n, u) => n + u.blocked, 0),
             };
-          });
-          return {
-            vaccineId: v.id,
-            vaccineName: v.name,
-            units,
-            onHand: units.reduce((n, u) => n + u.onHand, 0),
-            available: units.reduce((n, u) => n + u.available, 0),
-            blocked: units.reduce((n, u) => n + u.blocked, 0),
-          };
-        }),
+          })
+          .filter((v) => v.units.length > 0),
       });
     },
     async movements(input) {
@@ -530,6 +537,15 @@ export function createStockMock(session: C.SessionContext): StockData {
           }
         } else if (r.kind === "lot_expiry_correction") {
           const l = lot(db, r.lines[0]!.lot!.id);
+          if (recallFor(db, l)) fail("stock.lot_recalled");
+          const holders = new Set(db.movements.filter((m) => m.lot.id === l.id).map((m) => m.unitId));
+          if ([...holders].some((id) => balance(db, session, id, l).onHand > 0 && !hasAt(session, id, "stock.adjust")))
+            throw new ProblemError(
+              problemFromCode("access.forbidden", {
+                detail:
+                  "O lote tem saldo em unidades em que você não aprova ajustes: a correção vale para a rede inteira.",
+              }),
+            );
           l.expiresOn = r.newExpiresOn!;
           // Todas as respostas projetam a referência pela fonte canônica db.lots.
         }
@@ -706,7 +722,16 @@ export function createStockMock(session: C.SessionContext): StockData {
       await write("stock.recall.manage", true);
       const data = parse(C.StockRecallCreateRequestSchema, input);
       return tx(() => {
-        if (db.recalls.some((r) => r.active && r.lotNumber === data.lotNumber))
+        if (
+          db.recalls.some(
+            (r) =>
+              r.active &&
+              r.lotNumber === data.lotNumber &&
+              ((data.vaccineId && r.vaccineId === data.vaccineId) ||
+                (data.manufacturer &&
+                  r.manufacturer?.toLocaleLowerCase("pt-BR") === data.manufacturer.toLocaleLowerCase("pt-BR"))),
+          )
+        )
           throw new ProblemError(
             problemFromCode("validation_failed", {
               errors: [{ path: "lotNumber", message: "Já há um recolhimento ativo deste lote" }],
@@ -752,16 +777,47 @@ export function createStockMock(session: C.SessionContext): StockData {
         r.ended = { ...stamp(session), reason: data.reason };
         for (const b of db.blocks.filter((b) => b.recallId === id && b.dosesRemaining > 0)) {
           const l = lot(db, b.lot.id);
-          if (!balance(db, session, b.unitId, l).expired && !recallFor(db, l))
+          if (balance(db, session, b.unitId, l).expired) continue;
+          const doses = b.dosesRemaining;
+          post(db, session, {
+            unitId: b.unitId,
+            lot: l,
+            kind: "unblock",
+            onHandDelta: 0,
+            blockedDelta: -doses,
+            blockId: b.id,
+            reason: data.reason,
+          });
+          const other = recallFor(db, l);
+          const receipt = db.receipts.find((r) => r.id === b.receiptId);
+          const origin = other
+            ? "recall"
+            : receipt?.arrivalOutOfRange
+              ? "arrival_temperature"
+              : receipt?.quarantine
+                ? "quarantine"
+                : null;
+          if (origin) {
+            const held = newBlock(
+              db,
+              session,
+              b.unitId,
+              l,
+              doses,
+              origin,
+              other?.reason ?? C.STOCK_BLOCK_ORIGIN_LABELS[origin],
+              { recallId: other?.id, receiptId: b.receiptId ?? undefined },
+            );
             post(db, session, {
               unitId: b.unitId,
               lot: l,
-              kind: "unblock",
+              kind: "block",
               onHandDelta: 0,
-              blockedDelta: -b.dosesRemaining,
-              blockId: b.id,
+              blockedDelta: doses,
+              blockId: held.id,
               reason: data.reason,
             });
+          }
         }
         return C.StockRecallSchema.parse(r);
       });
@@ -895,6 +951,31 @@ export function createStockMock(session: C.SessionContext): StockData {
                 })
               : lot(db, c.lot.id),
             recall = delta > 0 ? recallFor(db, l) : null;
+          if (delta < 0) {
+            const current = balance(db, session, r.unitId, l);
+            let left = -delta;
+            const take = (doses: number, blockId: string | null) => {
+              if (!doses) return;
+              post(db, session, {
+                unitId: r.unitId,
+                lot: l,
+                kind: "adjust_out",
+                onHandDelta: -doses,
+                blockedDelta: blockId ? -doses : 0,
+                blockId,
+                inventoryId: id,
+                reason: "Inventário",
+              });
+              left -= doses;
+            };
+            take(Math.min(left, current.onHand - current.reserved - current.blocked), null);
+            const held = db.blocks
+              .filter((b) => b.unitId === r.unitId && b.lot.id === l.id && !b.ended && b.dosesRemaining > 0)
+              .sort((a, b) => a.created.at.localeCompare(b.created.at) || a.id.localeCompare(b.id));
+            for (const b of held) take(Math.min(left, b.dosesRemaining), b.id);
+            if (left) take(left, null);
+            continue;
+          }
           const b = recall
             ? newBlock(db, session, r.unitId, l, delta, "recall", recall.reason, { recallId: recall.id })
             : null;
@@ -969,6 +1050,7 @@ export function createStockMock(session: C.SessionContext): StockData {
         unitId: string | null,
         severity: C.StockAlert["severity"] = "warning",
         dueOn: string | null = null,
+        message = C.STOCK_ALERT_KIND_LABELS[kind],
       ) {
         items.push({
           kind,
@@ -978,7 +1060,7 @@ export function createStockMock(session: C.SessionContext): StockData {
           unitId,
           unitName: session.units.find((u) => u.id === unitId)?.name ?? null,
           dueOn,
-          message: C.STOCK_ALERT_KIND_LABELS[kind],
+          message,
         });
       }
       for (const u of session.units.filter((u) => visible(u.id, q.unitId))) {
@@ -993,9 +1075,22 @@ export function createStockMock(session: C.SessionContext): StockData {
           if (b.recallActive) add("recall_active", "lot", b.lot.id, u.id, "critical");
         }
         for (const v of summary(u.id).filter((v) => v.belowMinimum)) add("below_minimum", "vaccine", v.vaccineId, u.id);
-        for (const r of db.receipts.filter((r) => r.unitId === u.id && !r.reversed)) {
-          if (r.withoutOrder && Date.parse(r.received.at) >= Date.parse(now()) - 7 * 86400000)
-            add("receipt_without_order", "receipt", r.id, u.id);
+        for (const r of db.receipts.filter(
+          (r) => r.unitId === u.id && !r.reversed && hasAt(session, u.id, "stock.adjust"),
+        )) {
+          if (
+            (r.withoutOrder || r.items.some((i) => i.isBonus)) &&
+            Date.parse(r.received.at) >= Date.parse(now()) - 7 * 86400000
+          )
+            add(
+              "receipt_without_order",
+              "receipt",
+              r.id,
+              u.id,
+              "info",
+              null,
+              `NF ${r.invoice.number} ${r.withoutOrder ? "recebida sem pedido" : "recebida com bonificação ou doação"}`,
+            );
           if (
             Date.parse(r.received.at) >= Date.parse(now()) - 30 * 86400000 &&
             r.items.some((i) => (i.priceVariancePercent ?? 0) > 5)

@@ -26,7 +26,7 @@ it("primeira leitura trava faixa, cópia histórica e edição por versão", asy
   });
   expect((await api.updateEquipment(e.id, { version: current.version, name: "Novo nome" })).name).toBe("Novo nome");
 });
-it.each(["2026-11-12T14:59:59Z", "2026-11-13T15:00:01Z"])("recusa horário fora da janela %s", async (measuredAt) => {
+it.each(["2026-11-12T14:59:59Z", "2026-11-13T15:05:01Z"])("recusa horário fora da janela %s", async (measuredAt) => {
   const api = createColdChainMock(admin()),
     e = (await api.equipments({ unitId })).items[0]!;
   await expect(api.recordReading(e.id, { ...reading, measuredAt })).rejects.toMatchObject({

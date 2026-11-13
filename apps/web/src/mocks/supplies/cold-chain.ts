@@ -42,15 +42,16 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
     await authorize(session, "stock.temperature.record");
     const e = find(id);
     unit(session, e.unitId, "stock.temperature.record");
-    if (e.status !== "active") fail("validation_failed");
+    if (e.status !== "active" && !correctsId) fail("validation_failed");
     const data = correctsId
       ? parse(C.TemperatureReadingCorrectionRequestSchema, input)
       : parse(C.TemperatureReadingCreateRequestSchema, input);
-    const delay = Date.parse(now()) - Date.parse(data.measuredAt);
-    if (delay < 0 || delay > 24 * 3600000) fail("stock.reading_out_of_window", "measuredAt");
     const previous = correctsId
       ? (db.readings.find((r) => r.id === correctsId && r.equipmentId === id) ?? fail("resource.not_found"))
       : null;
+    const delay = Date.parse(now()) - Date.parse(data.measuredAt);
+    const sameMoment = previous !== null && Date.parse(previous.measuredAt) === Date.parse(data.measuredAt);
+    if (delay < -5 * 60000 || (delay > 24 * 3600000 && !sameMoment)) fail("stock.reading_out_of_window", "measuredAt");
     if (previous?.correctedById) fail("resource.version_conflict");
     const rangeMinC = previous?.rangeMinC ?? e.minC,
       rangeMaxC = previous?.rangeMaxC ?? e.maxC;
