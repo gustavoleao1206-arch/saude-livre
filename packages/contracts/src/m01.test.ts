@@ -333,6 +333,10 @@ describe('Permissões e papéis', () => {
       'admin.roles.manage',
       'admin.settings.manage',
       'admin.units.manage',
+      // M03/M04 (0.4.0): catálogo, recolhimento e fornecedores valem para a rede inteira.
+      'stock.catalog.manage',
+      'stock.recall.manage',
+      'suppliers.manage',
     ]);
     expect(isNetworkOnlyPermission('admin.users.manage')).toBe(false);
     for (const p of PERMISSION_CATALOG) expect(PermissionSchema.parse(p).networkOnly).toBe(p.networkOnly);

@@ -1,0 +1,1088 @@
+import { z } from 'zod';
+import { CnpjSchema, CnpjValueSchema } from './br.js';
+import { TemperatureSchema } from './catalog.js';
+import {
+  booleanQuery,
+  cleanMultilineText,
+  cleanText,
+  CursorQuerySchema,
+  hasNoDuplicates,
+  IsoDateTimeSchema,
+  listOf,
+  nullableFormField,
+  pageOf,
+  PersonStampSchema,
+  ReasonStampSchema,
+  UuidSchema,
+  VersionSchema,
+} from './common.js';
+import { MoneySchema, MoneyValueSchema, UnitPriceSchema, UnitPriceValueSchema } from './money.js';
+import {
+  CommercialUnitSchema,
+  LotNumberSchema,
+  NfeAccessKeySchema,
+  NfeAccessKeyValueSchema,
+  nfeKeyMismatch,
+} from './nfe.js';
+import { IsoDateSchema } from './patients.js';
+
+/*
+ * Estoque de vacinas (M04, 0.4.0). Saldo SEMPRE em doses, por unidade × lote, igual à soma do
+ * livro-razão (`stock_movements`, só inclusão). Ver `.ai/architecture/M03-M04-suprimentos-estoque.md`
+ * (2.4) e ADR-0010. Toda rota que cria movimento, pedido, contagem ou leitura exige `Idempotency-Key`.
+ */
+
+// ---------------------------------------------------------------- domínios
+
+export const STOCK_MOVEMENT_KINDS = [
+  'entry',
+  'opening',
+  'adjust_in',
+  'reversal',
+  'return_to_supplier',
+  'loss',
+  'adjust_out',
+  'block',
+  'unblock',
+  'reserve',
+  'release',
+  'consume',
+  'transfer_out',
+  'transfer_in',
+] as const;
+export const StockMovementKindSchema = z.enum(STOCK_MOVEMENT_KINDS, { error: 'Selecione o tipo' });
+export type StockMovementKind = z.infer<typeof StockMovementKindSchema>;
+export const STOCK_MOVEMENT_KIND_LABELS: Record<StockMovementKind, string> = {
+  entry: 'Entrada por nota',
+  opening: 'Saldo inicial',
+  adjust_in: 'Ajuste de inventário (sobra)',
+  reversal: 'Estorno de recebimento',
+  return_to_supplier: 'Devolução ao fornecedor',
+  loss: 'Perda',
+  adjust_out: 'Ajuste de inventário (falta)',
+  block: 'Bloqueio',
+  unblock: 'Desbloqueio',
+  reserve: 'Reserva',
+  release: 'Liberação de reserva',
+  consume: 'Aplicação',
+  transfer_out: 'Transferência enviada',
+  transfer_in: 'Transferência recebida',
+};
+
+/**
+ * Sinal de cada coluna do saldo por tipo (2.4.7), o mesmo do CHECK do banco:
+ * `+` positivo, `-` negativo, `0` zero, `+0` positivo ou zero, `-0` negativo ou zero.
+ */
+export const STOCK_MOVEMENT_SIGNS: Record<StockMovementKind, { onHand: string; reserved: string; blocked: string }> = {
+  entry: { onHand: '+', reserved: '0', blocked: '+0' },
+  opening: { onHand: '+', reserved: '0', blocked: '+0' },
+  adjust_in: { onHand: '+', reserved: '0', blocked: '+0' },
+  reversal: { onHand: '-', reserved: '0', blocked: '-0' },
+  return_to_supplier: { onHand: '-', reserved: '0', blocked: '-0' },
+  loss: { onHand: '-', reserved: '0', blocked: '-0' },
+  adjust_out: { onHand: '-', reserved: '0', blocked: '-0' },
+  block: { onHand: '0', reserved: '0', blocked: '+' },
+  unblock: { onHand: '0', reserved: '0', blocked: '-' },
+  reserve: { onHand: '0', reserved: '+', blocked: '0' },
+  release: { onHand: '0', reserved: '-', blocked: '0' },
+  consume: { onHand: '-', reserved: '-0', blocked: '0' },
+  transfer_out: { onHand: '-', reserved: '0', blocked: '0' },
+  transfer_in: { onHand: '+', reserved: '0', blocked: '0' },
+};
+
+export const STOCK_BLOCK_ORIGINS = [
+  'manual',
+  'arrival_temperature',
+  'quarantine',
+  'temperature_excursion',
+  'recall',
+  'pending_loss',
+] as const;
+export const StockBlockOriginSchema = z.enum(STOCK_BLOCK_ORIGINS, { error: 'Selecione a origem' });
+export type StockBlockOrigin = z.infer<typeof StockBlockOriginSchema>;
+export const STOCK_BLOCK_ORIGIN_LABELS: Record<StockBlockOrigin, string> = {
+  manual: 'Bloqueio manual',
+  arrival_temperature: 'Chegou fora da faixa de temperatura',
+  quarantine: 'Quarentena (licença do fornecedor)',
+  temperature_excursion: 'Excursão de temperatura',
+  recall: 'Recolhimento',
+  pending_loss: 'Perda aguardando aprovação',
+};
+/**
+ * Quem termina cada bloqueio (2.4.9). `pending_loss` termina só pela decisão do pedido de perda.
+ */
+export const STOCK_BLOCK_RELEASE_PERMISSION: Record<StockBlockOrigin, string | null> = {
+  manual: 'stock.block',
+  arrival_temperature: 'stock.quality.release',
+  quarantine: 'stock.quality.release',
+  temperature_excursion: 'stock.quality.release',
+  recall: 'stock.recall.manage',
+  pending_loss: null,
+};
+
+export const STOCK_LOSS_REASONS = [
+  'expired',
+  'broken',
+  'temperature_excursion',
+  'opened_vial_expired',
+  'quality_deviation',
+  'other',
+] as const;
+export const StockLossReasonSchema = z.enum(STOCK_LOSS_REASONS, { error: 'Selecione o motivo' });
+export type StockLossReason = z.infer<typeof StockLossReasonSchema>;
+export const STOCK_LOSS_REASON_LABELS: Record<StockLossReason, string> = {
+  expired: 'Vencimento',
+  broken: 'Quebra ou avaria',
+  temperature_excursion: 'Excursão de temperatura',
+  opened_vial_expired: 'Frasco aberto vencido',
+  quality_deviation: 'Desvio de qualidade',
+  other: 'Outro',
+};
+
+export const STOCK_REFUSAL_REASONS = ['damaged', 'temperature', 'divergence', 'expired', 'other'] as const;
+export const StockRefusalReasonSchema = z.enum(STOCK_REFUSAL_REASONS, { error: 'Selecione o motivo' });
+export type StockRefusalReason = z.infer<typeof StockRefusalReasonSchema>;
+export const STOCK_REFUSAL_REASON_LABELS: Record<StockRefusalReason, string> = {
+  damaged: 'Avaria',
+  temperature: 'Temperatura fora da faixa',
+  divergence: 'Divergência com a nota',
+  expired: 'Vencida ou validade curta',
+  other: 'Outro',
+};
+
+/** Decisão 6: perdas até 10 doses por lote × unidade × dia (somando perdas, descartes e estornos). */
+export const STOCK_LOSS_AUTO_LIMIT_DOSES = 10;
+/** Decisão 11: abaixo de 30 dias de validade, o recebimento exige confirmação. */
+export const STOCK_SHORT_EXPIRY_DAYS = 30;
+/** Alertas de validade próxima (dias). */
+export const STOCK_EXPIRY_ALERT_DAYS = [30, 60, 90] as const;
+
+// ---------------------------------------------------------------- lote e saldo
+
+export const StockLotRefSchema = z
+  .object({
+    id: UuidSchema,
+    lotNumber: z.string(),
+    expiresOn: IsoDateSchema,
+    manufacturedOn: IsoDateSchema.nullable(),
+    product: z.object({
+      id: UuidSchema,
+      tradeName: z.string(),
+      manufacturer: z.string(),
+      vaccineId: UuidSchema,
+      vaccineName: z.string(),
+      dosesPerVial: z.number().int().min(1),
+    }),
+  })
+  .meta({ id: 'StockLotRef' });
+export type StockLotRef = z.infer<typeof StockLotRefSchema>;
+
+export const StockBalanceSchema = z
+  .object({
+    unitId: UuidSchema,
+    unitName: z.string(),
+    lot: StockLotRefSchema,
+    onHand: z.number().int().min(0),
+    reserved: z.number().int().min(0),
+    blocked: z.number().int().min(0),
+    /** onHand − reserved − blocked; zero se vencido. */
+    available: z.number().int().min(0),
+    expired: z.boolean(),
+    /** Dias até o vencimento no fuso da unidade (negativo se vencido). */
+    daysToExpiry: z.number().int(),
+    recallActive: z.boolean(),
+  })
+  .meta({ id: 'StockBalance' });
+export type StockBalance = z.infer<typeof StockBalanceSchema>;
+
+/** `GET /stock/balances` (`stock.read` na unidade): por lote, na ordem FEFO. */
+export const StockBalanceListQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  vaccineId: UuidSchema.optional(),
+  productId: UuidSchema.optional(),
+  /** Inclui lotes com saldo zero (histórico). */
+  includeEmpty: booleanQuery().optional(),
+  /** Só lotes que vencem em até N dias (inclui vencidos com saldo). */
+  expiringWithinDays: z.coerce.number<number>().int().min(0).max(365).optional(),
+});
+export type StockBalanceListQuery = z.input<typeof StockBalanceListQuerySchema>;
+export type StockBalanceListQueryParsed = z.output<typeof StockBalanceListQuerySchema>;
+
+export const StockBalancePageSchema = pageOf(StockBalanceSchema).meta({ id: 'StockBalancePage' });
+export type StockBalancePage = z.infer<typeof StockBalancePageSchema>;
+
+/** `GET /stock/summary?unitId=` — por vacina, com o próximo lote do FEFO e o mínimo. */
+export const StockVaccineSummarySchema = z
+  .object({
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    onHand: z.number().int().min(0),
+    reserved: z.number().int().min(0),
+    blocked: z.number().int().min(0),
+    available: z.number().int().min(0),
+    minimumDoses: z.number().int().min(0).nullable(),
+    belowMinimum: z.boolean(),
+    nextFefoLot: StockLotRefSchema.nullable(),
+    nearestExpiry: IsoDateSchema.nullable(),
+    expiredWithBalance: z.number().int().min(0),
+  })
+  .meta({ id: 'StockVaccineSummary' });
+export type StockVaccineSummary = z.infer<typeof StockVaccineSummarySchema>;
+export const StockSummaryQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type StockSummaryQuery = z.input<typeof StockSummaryQuerySchema>;
+export const StockSummaryListSchema = listOf(StockVaccineSummarySchema).meta({ id: 'StockSummaryList' });
+export type StockSummaryList = z.infer<typeof StockSummaryListSchema>;
+
+/**
+ * `GET /stock/balances/network` (decisão 13): consolidado da rede por vacina, só leitura, para quem
+ * tem `stock.read` num vínculo de REDE.
+ */
+export const StockNetworkSummarySchema = z
+  .object({
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    onHand: z.number().int().min(0),
+    available: z.number().int().min(0),
+    blocked: z.number().int().min(0),
+    units: z.array(
+      z.object({
+        unitId: UuidSchema,
+        unitName: z.string(),
+        onHand: z.number().int().min(0),
+        available: z.number().int().min(0),
+        blocked: z.number().int().min(0),
+        belowMinimum: z.boolean(),
+      }),
+    ),
+  })
+  .meta({ id: 'StockNetworkSummary' });
+export type StockNetworkSummary = z.infer<typeof StockNetworkSummarySchema>;
+export const StockNetworkSummaryListSchema = listOf(StockNetworkSummarySchema).meta({
+  id: 'StockNetworkSummaryList',
+});
+export type StockNetworkSummaryList = z.infer<typeof StockNetworkSummaryListSchema>;
+
+// ---------------------------------------------------------------- livro-razão
+
+export const StockMovementSchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    lot: StockLotRefSchema,
+    kind: StockMovementKindSchema,
+    onHandDelta: z.number().int(),
+    reservedDelta: z.number().int(),
+    blockedDelta: z.number().int(),
+    reason: z.string().nullable(),
+    note: z.string().nullable(),
+    receiptId: UuidSchema.nullable(),
+    blockId: UuidSchema.nullable(),
+    inventoryId: UuidSchema.nullable(),
+    requestId: UuidSchema.nullable(),
+    reversesId: UuidSchema.nullable(),
+    recorded: PersonStampSchema,
+  })
+  .meta({ id: 'StockMovement' });
+export type StockMovement = z.infer<typeof StockMovementSchema>;
+
+export const StockMovementListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  lotId: UuidSchema.optional(),
+  kind: StockMovementKindSchema.optional(),
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
+}).refine((q) => !q.from || !q.to || q.from <= q.to, {
+  path: ['to'],
+  message: 'A data final deve ser igual ou posterior à inicial',
+});
+export type StockMovementListQuery = z.input<typeof StockMovementListQuerySchema>;
+export type StockMovementListQueryParsed = z.output<typeof StockMovementListQuerySchema>;
+export const StockMovementPageSchema = pageOf(StockMovementSchema).meta({ id: 'StockMovementPage' });
+export type StockMovementPage = z.infer<typeof StockMovementPageSchema>;
+
+// ---------------------------------------------------------------- recebimento (2.4.5)
+
+const MoneyZero = MoneySchema.default('0');
+
+export const AcquisitionCostPartsSchema = z.object({
+  product: MoneySchema,
+  discount: MoneyZero,
+  freight: MoneyZero,
+  insurance: MoneyZero,
+  other: MoneyZero,
+  ipi: MoneyZero,
+  icmsSt: MoneyZero,
+});
+
+export const StockReceiptLotRequestSchema = z.object({
+  lotNumber: LotNumberSchema,
+  /** Validade "mês/ano" vira o último dia do mês (`expiryFromMonthYear`). */
+  expiresOn: IsoDateSchema,
+  manufacturedOn: nullableFormField(IsoDateSchema).default(null),
+  doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+});
+
+export const StockReceiptItemRequestSchema = z.object({
+  productId: z.uuid({ error: 'Selecione a apresentação' }),
+  /** Item de um pedido aprovado do mesmo fornecedor e unidade; nulo = sem pedido ou bonificação. */
+  orderItemId: UuidSchema.nullable().default(null),
+  commercialUnit: CommercialUnitSchema,
+  quantity: z.number({ error: 'Informe a quantidade' }).int().min(1).max(1_000_000),
+  /** Bonificação ou doação (decisão 10): custo zero, sem pedido. */
+  isBonus: z.boolean().default(false),
+  costs: AcquisitionCostPartsSchema,
+  /** A soma das doses dos lotes = quantidade × doses por unidade comercial. */
+  lots: z
+    .array(StockReceiptLotRequestSchema)
+    .min(1, 'Informe ao menos um lote')
+    .max(20)
+    .refine((lots) => hasNoDuplicates(lots.map((l) => l.lotNumber)), 'Cada lote aparece uma vez no item'),
+  /** Confirma lote com validade abaixo de 30 dias (decisão 11). */
+  confirmShortExpiry: z.boolean().default(false),
+});
+
+export const StockReceiptRefusalRequestSchema = z.object({
+  productId: z.uuid({ error: 'Selecione a apresentação' }),
+  commercialUnit: CommercialUnitSchema,
+  quantity: z.number({ error: 'Informe a quantidade' }).int().min(1).max(1_000_000),
+  reason: StockRefusalReasonSchema,
+  note: nullableFormField(cleanMultilineText(3, 500)).default(null),
+});
+
+/**
+ * `POST /stock/receipts` (`stock.receive` na unidade). Uma transação: confere a chave, o emitente
+ * (fornecedor) e o destinatário (CNPJ da unidade), cria ou reaproveita os lotes, grava as entradas
+ * (bloqueadas quando chegam fora da faixa, de fornecedor em quarentena ou com recolhimento ativo) e
+ * as recusas. Itens sem pedido (não bonificação) exigem `withoutOrderReason` (decisão 9).
+ */
+export const StockReceiptCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    supplierId: z.uuid({ error: 'Selecione o fornecedor' }),
+    invoice: z.object({
+      accessKey: NfeAccessKeySchema,
+      number: z.number({ error: 'Informe o número da nota' }).int().min(1).max(999_999_999),
+      series: z.number({ error: 'Informe a série' }).int().min(0).max(999),
+      issuedOn: IsoDateSchema,
+      issuerCnpj: CnpjSchema,
+      recipientCnpj: CnpjSchema,
+      total: MoneySchema,
+    }),
+    arrivalTemperatureC: TemperatureSchema,
+    storageEquipmentId: UuidSchema.nullable().default(null),
+    withoutOrderReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
+    items: z.array(StockReceiptItemRequestSchema).min(1, 'Inclua ao menos um item').max(50),
+    refusals: z.array(StockReceiptRefusalRequestSchema).max(50).default([]),
+  })
+  .superRefine((v, ctx) => {
+    const mismatch = nfeKeyMismatch(v.invoice.accessKey, v.invoice);
+    if (mismatch) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['invoice', mismatch],
+        message: 'Não confere com a chave de acesso da nota',
+      });
+    }
+    v.items.forEach((item, i) => {
+      if (item.isBonus && item.orderItemId !== null) {
+        ctx.addIssue({ code: 'custom', path: ['items', i, 'orderItemId'], message: 'Bonificação não usa pedido' });
+      }
+    });
+    const withoutOrder = v.items.some((item) => !item.isBonus && item.orderItemId === null);
+    if (withoutOrder && v.withoutOrderReason === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['withoutOrderReason'],
+        message: 'Explique o recebimento sem pedido (ex.: urgência)',
+      });
+    }
+  })
+  .meta({ id: 'StockReceiptCreateRequest' });
+export type StockReceiptCreateRequest = z.input<typeof StockReceiptCreateRequestSchema>;
+export type StockReceiptCreateRequestParsed = z.output<typeof StockReceiptCreateRequestSchema>;
+
+export const StockReceiptSchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    supplier: z.object({ id: UuidSchema, name: z.string(), cnpj: CnpjValueSchema }),
+    invoice: z.object({
+      accessKey: NfeAccessKeyValueSchema,
+      number: z.number().int(),
+      series: z.number().int(),
+      issuedOn: IsoDateSchema,
+      issuerCnpj: CnpjValueSchema,
+      recipientCnpj: CnpjValueSchema,
+      total: MoneyValueSchema,
+    }),
+    arrivalTemperatureC: z.number(),
+    arrivalOutOfRange: z.boolean(),
+    /** Fornecedor com licença vencida no recebimento (decisão 5). */
+    quarantine: z.boolean(),
+    withoutOrder: z.boolean(),
+    withoutOrderReason: z.string().nullable(),
+    items: z.array(
+      z.object({
+        id: UuidSchema,
+        productId: UuidSchema,
+        productName: z.string(),
+        vaccineName: z.string(),
+        orderItemId: UuidSchema.nullable(),
+        orderNumber: z.number().int().nullable(),
+        commercialUnit: CommercialUnitSchema,
+        quantity: z.number().int(),
+        dosesPerUnit: z.number().int(),
+        doses: z.number().int(),
+        isBonus: z.boolean(),
+        acquisitionCost: MoneyValueSchema,
+        unitCostPerDose: UnitPriceValueSchema,
+        /** Variação sobre o preço aprovado, em % (alerta acima de 5%, decisão 8). */
+        priceVariancePercent: z.number().nullable(),
+        lots: z.array(z.object({ lot: StockLotRefSchema, doses: z.number().int(), blockedDoses: z.number().int() })),
+      }),
+    ),
+    refusals: z.array(
+      z.object({
+        productId: UuidSchema,
+        productName: z.string(),
+        commercialUnit: CommercialUnitSchema,
+        quantity: z.number().int(),
+        reason: StockRefusalReasonSchema,
+        note: z.string().nullable(),
+      }),
+    ),
+    received: PersonStampSchema,
+    /** Estorno aprovado (o recebimento não é apagado). */
+    reversed: ReasonStampSchema.nullable(),
+    /** Pedido de estorno ou devolução aguardando decisão. */
+    pendingRequestId: UuidSchema.nullable(),
+  })
+  .meta({ id: 'StockReceipt' });
+export type StockReceipt = z.infer<typeof StockReceiptSchema>;
+
+export const StockReceiptListItemSchema = StockReceiptSchema.pick({
+  id: true,
+  unitId: true,
+  unitName: true,
+  supplier: true,
+  arrivalOutOfRange: true,
+  quarantine: true,
+  withoutOrder: true,
+  received: true,
+  reversed: true,
+})
+  .extend({
+    invoiceNumber: z.number().int(),
+    invoiceTotal: MoneyValueSchema,
+    doses: z.number().int(),
+    itemCount: z.number().int(),
+  })
+  .meta({ id: 'StockReceiptListItem' });
+export type StockReceiptListItem = z.infer<typeof StockReceiptListItemSchema>;
+
+export const StockReceiptListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  supplierId: UuidSchema.optional(),
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
+  withoutOrder: booleanQuery().optional(),
+});
+export type StockReceiptListQuery = z.input<typeof StockReceiptListQuerySchema>;
+export type StockReceiptListQueryParsed = z.output<typeof StockReceiptListQuerySchema>;
+export const StockReceiptPageSchema = pageOf(StockReceiptListItemSchema).meta({ id: 'StockReceiptPage' });
+export type StockReceiptPage = z.infer<typeof StockReceiptPageSchema>;
+
+// ---------------------------------------------------------------- pedidos com controle duplo
+
+/**
+ * Operações que só valem depois da aprovação de OUTRA pessoa com `stock.adjust` na unidade
+ * (2.4.6, 2.4.8, 2.4.14): estorno de recebimento, devolução, perda acima do limite, saldo inicial e
+ * correção de validade de lote. Um recurso só (`/stock/requests`) para a fila de aprovação.
+ */
+export const STOCK_REQUEST_KINDS = [
+  'receipt_reversal',
+  'supplier_return',
+  'loss',
+  'opening',
+  'lot_expiry_correction',
+] as const;
+export const StockRequestKindSchema = z.enum(STOCK_REQUEST_KINDS, { error: 'Selecione o tipo' });
+export type StockRequestKind = z.infer<typeof StockRequestKindSchema>;
+export const STOCK_REQUEST_KIND_LABELS: Record<StockRequestKind, string> = {
+  receipt_reversal: 'Estorno de recebimento',
+  supplier_return: 'Devolução ao fornecedor',
+  loss: 'Perda acima do limite',
+  opening: 'Saldo inicial',
+  lot_expiry_correction: 'Correção de validade do lote',
+};
+
+export const STOCK_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export const StockRequestStatusSchema = z.enum(STOCK_REQUEST_STATUSES);
+export type StockRequestStatus = z.infer<typeof StockRequestStatusSchema>;
+export const STOCK_REQUEST_STATUS_LABELS: Record<StockRequestStatus, string> = {
+  pending: 'Aguardando aprovação',
+  approved: 'Aprovado',
+  rejected: 'Rejeitado',
+};
+
+export const StockRequestLineSchema = z.object({
+  /** Nulo no saldo inicial de um lote novo (criado na aprovação). */
+  lot: StockLotRefSchema.nullable(),
+  productId: UuidSchema,
+  lotNumber: z.string(),
+  expiresOn: IsoDateSchema,
+  doses: z.number().int().min(1),
+  blockId: UuidSchema.nullable(),
+});
+
+export const StockRequestSchema = z
+  .object({
+    id: UuidSchema,
+    kind: StockRequestKindSchema,
+    status: StockRequestStatusSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    lines: z.array(StockRequestLineSchema),
+    reason: z.string(),
+    lossReason: StockLossReasonSchema.nullable(),
+    receiptId: UuidSchema.nullable(),
+    returnInvoiceKey: NfeAccessKeyValueSchema.nullable(),
+    newExpiresOn: IsoDateSchema.nullable(),
+    requested: PersonStampSchema,
+    decided: ReasonStampSchema.nullable(),
+    /** O usuário atual pode decidir agora (tem `stock.adjust` e não é quem pediu). */
+    canDecide: z.boolean(),
+  })
+  .meta({ id: 'StockRequest' });
+export type StockRequest = z.infer<typeof StockRequestSchema>;
+
+export const StockRequestListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  kind: StockRequestKindSchema.optional(),
+  status: StockRequestStatusSchema.optional(),
+  awaitingMyDecision: booleanQuery().optional(),
+});
+export type StockRequestListQuery = z.input<typeof StockRequestListQuerySchema>;
+export type StockRequestListQueryParsed = z.output<typeof StockRequestListQuerySchema>;
+export const StockRequestPageSchema = pageOf(StockRequestSchema).meta({ id: 'StockRequestPage' });
+export type StockRequestPage = z.infer<typeof StockRequestPageSchema>;
+
+const ReasonSchema = cleanMultilineText(3, 500);
+
+/** Aprovar: motivo opcional. Rejeitar: motivo obrigatório. */
+export const StockRequestDecisionRequestSchema = z
+  .object({ reason: nullableFormField(ReasonSchema).default(null) })
+  .meta({ id: 'StockRequestDecisionRequest' });
+export type StockRequestDecisionRequest = z.input<typeof StockRequestDecisionRequestSchema>;
+export const StockRequestRejectRequestSchema = z
+  .object({ reason: ReasonSchema })
+  .meta({ id: 'StockRequestRejectRequest' });
+export type StockRequestRejectRequest = z.input<typeof StockRequestRejectRequestSchema>;
+
+/** `POST /stock/receipts/:id/reversal` (`stock.receive`): pede o estorno de um recebimento lançado por engano. */
+export const StockReceiptReversalRequestSchema = z
+  .object({ reason: ReasonSchema })
+  .meta({ id: 'StockReceiptReversalRequest' });
+export type StockReceiptReversalRequest = z.input<typeof StockReceiptReversalRequestSchema>;
+
+/** `POST /stock/returns` (`stock.receive`): devolução física ao fornecedor, com a NF de devolução. */
+export const StockSupplierReturnRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    supplierId: z.uuid({ error: 'Selecione o fornecedor' }),
+    receiptId: UuidSchema.nullable().default(null),
+    returnInvoiceKey: NfeAccessKeySchema,
+    reason: ReasonSchema,
+    lines: z
+      .array(
+        z.object({
+          lotId: z.uuid({ error: 'Selecione o lote' }),
+          doses: z.number().int().min(1).max(1_000_000),
+          /** Devolver doses de um bloqueio (ex.: chegou fora da faixa). */
+          blockId: UuidSchema.nullable().default(null),
+        }),
+      )
+      .min(1)
+      .max(50),
+  })
+  .meta({ id: 'StockSupplierReturnRequest' });
+export type StockSupplierReturnRequest = z.input<typeof StockSupplierReturnRequestSchema>;
+
+/** `POST /stock/openings` (`stock.receive`): saldo inicial da implantação (e da migração do ERP, ★). */
+export const StockOpeningRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    reason: ReasonSchema,
+    lines: z
+      .array(
+        z.object({
+          productId: z.uuid({ error: 'Selecione a apresentação' }),
+          lotNumber: LotNumberSchema,
+          expiresOn: IsoDateSchema,
+          manufacturedOn: nullableFormField(IsoDateSchema).default(null),
+          doses: z.number().int().min(1).max(1_000_000),
+          unitCostPerDose: nullableFormField(UnitPriceSchema).default(null),
+        }),
+      )
+      .min(1)
+      .max(200),
+  })
+  .meta({ id: 'StockOpeningRequest' });
+export type StockOpeningRequest = z.input<typeof StockOpeningRequestSchema>;
+
+/** `POST /stock/lots/:id/expiry-correction` (`stock.receive`): validade digitada errada. */
+export const StockLotExpiryCorrectionRequestSchema = z
+  .object({ expiresOn: IsoDateSchema, reason: ReasonSchema })
+  .meta({ id: 'StockLotExpiryCorrectionRequest' });
+export type StockLotExpiryCorrectionRequest = z.input<typeof StockLotExpiryCorrectionRequestSchema>;
+
+// ---------------------------------------------------------------- perdas (2.4.8)
+
+/**
+ * `POST /stock/losses` (`stock.loss`). Até o limite acumulado do dia, a perda é lançada; acima,
+ * vira pedido de perda (doses bloqueadas, `pending_loss`) para outra pessoa aprovar.
+ */
+export const StockLossCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    lotId: z.uuid({ error: 'Selecione o lote' }),
+    doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+    reason: StockLossReasonSchema,
+    note: nullableFormField(cleanMultilineText(3, 500)).default(null),
+    /** Descarte de doses de um bloqueio (o descarte também conta no limite). */
+    blockId: UuidSchema.nullable().default(null),
+  })
+  .superRefine((v, ctx) => {
+    if (v.reason === 'other' && v.note === null) {
+      ctx.addIssue({ code: 'custom', path: ['note'], message: 'Descreva o motivo' });
+    }
+  })
+  .meta({ id: 'StockLossCreateRequest' });
+export type StockLossCreateRequest = z.input<typeof StockLossCreateRequestSchema>;
+
+export const StockLossResultSchema = z
+  .object({
+    outcome: z.enum(['posted', 'pending_approval']),
+    movementId: UuidSchema.nullable(),
+    request: StockRequestSchema.nullable(),
+  })
+  .meta({ id: 'StockLossResult' });
+export type StockLossResult = z.infer<typeof StockLossResultSchema>;
+
+// ---------------------------------------------------------------- bloqueios e recolhimentos (2.4.9)
+
+export const StockBlockSchema = z
+  .object({
+    id: UuidSchema,
+    scope: z.enum(['unit', 'network']),
+    unitId: UuidSchema,
+    unitName: z.string(),
+    lot: StockLotRefSchema,
+    origin: StockBlockOriginSchema,
+    reason: z.string(),
+    dosesInitial: z.number().int().min(1),
+    dosesRemaining: z.number().int().min(0),
+    recallId: UuidSchema.nullable(),
+    receiptId: UuidSchema.nullable(),
+    created: PersonStampSchema,
+    ended: PersonStampSchema.nullable(),
+    /** O usuário atual pode liberar ou descartar (permissão da origem). */
+    canRelease: z.boolean(),
+  })
+  .meta({ id: 'StockBlock' });
+export type StockBlock = z.infer<typeof StockBlockSchema>;
+
+export const StockBlockListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  lotId: UuidSchema.optional(),
+  origin: StockBlockOriginSchema.optional(),
+  active: booleanQuery().optional(),
+});
+export type StockBlockListQuery = z.input<typeof StockBlockListQuerySchema>;
+export type StockBlockListQueryParsed = z.output<typeof StockBlockListQuerySchema>;
+export const StockBlockPageSchema = pageOf(StockBlockSchema).meta({ id: 'StockBlockPage' });
+export type StockBlockPage = z.infer<typeof StockBlockPageSchema>;
+
+/** `POST /stock/blocks` (`stock.block`): bloqueio manual ou por excursão (`stock.quality.release`). */
+export const StockBlockCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    lotId: z.uuid({ error: 'Selecione o lote' }),
+    doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+    origin: z.enum(['manual', 'temperature_excursion']).default('manual'),
+    reason: ReasonSchema,
+  })
+  .meta({ id: 'StockBlockCreateRequest' });
+export type StockBlockCreateRequest = z.input<typeof StockBlockCreateRequestSchema>;
+
+/** `POST /stock/blocks/:id/release`: devolve doses ao disponível (lote vencido nunca). */
+export const StockBlockReleaseRequestSchema = z
+  .object({ doses: z.number().int().min(1).max(1_000_000), note: ReasonSchema })
+  .meta({ id: 'StockBlockReleaseRequest' });
+export type StockBlockReleaseRequest = z.input<typeof StockBlockReleaseRequestSchema>;
+
+export const StockRecallSchema = z
+  .object({
+    id: UuidSchema,
+    vaccineId: UuidSchema.nullable(),
+    vaccineName: z.string().nullable(),
+    manufacturer: z.string().nullable(),
+    lotNumber: z.string(),
+    reason: z.string(),
+    active: z.boolean(),
+    /** Saldos bloqueados por este recolhimento (unidades × lotes). */
+    affectedBalances: z.number().int().min(0),
+    created: PersonStampSchema,
+    ended: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'StockRecall' });
+export type StockRecall = z.infer<typeof StockRecallSchema>;
+
+export const StockRecallListQuerySchema = CursorQuerySchema.extend({ active: booleanQuery().optional() });
+export type StockRecallListQuery = z.input<typeof StockRecallListQuerySchema>;
+export type StockRecallListQueryParsed = z.output<typeof StockRecallListQuerySchema>;
+export const StockRecallPageSchema = pageOf(StockRecallSchema).meta({ id: 'StockRecallPage' });
+export type StockRecallPage = z.infer<typeof StockRecallPageSchema>;
+
+/** `POST /stock/recalls` (`stock.recall.manage`, rede): vale para saldos atuais e entradas futuras. */
+export const StockRecallCreateRequestSchema = z
+  .object({
+    vaccineId: UuidSchema.nullable().default(null),
+    manufacturer: nullableFormField(cleanText(2, 120)).default(null),
+    lotNumber: LotNumberSchema,
+    reason: ReasonSchema,
+  })
+  .refine((v) => v.vaccineId !== null || v.manufacturer !== null, {
+    path: ['vaccineId'],
+    message: 'Informe a vacina ou o fabricante do lote',
+  })
+  .meta({ id: 'StockRecallCreateRequest' });
+export type StockRecallCreateRequest = z.input<typeof StockRecallCreateRequestSchema>;
+
+export const StockRecallEndRequestSchema = z.object({ reason: ReasonSchema }).meta({ id: 'StockRecallEndRequest' });
+export type StockRecallEndRequest = z.input<typeof StockRecallEndRequestSchema>;
+
+// ---------------------------------------------------------------- inventário (2.4.10)
+
+export const STOCK_INVENTORY_STATUSES = ['open', 'submitted', 'approved', 'cancelled'] as const;
+export const StockInventoryStatusSchema = z.enum(STOCK_INVENTORY_STATUSES);
+export type StockInventoryStatus = z.infer<typeof StockInventoryStatusSchema>;
+export const STOCK_INVENTORY_STATUS_LABELS: Record<StockInventoryStatus, string> = {
+  open: 'Em contagem',
+  submitted: 'Aguardando aprovação',
+  approved: 'Aprovado',
+  cancelled: 'Cancelado',
+};
+
+/**
+ * Contagem cega (decisão 15): enquanto o inventário está aberto, `expectedDoses` e `difference` vêm
+ * nulos para todos. Depois de submetido, aparecem para quem tem `stock.adjust`.
+ */
+export const StockInventoryCountSchema = z.object({
+  id: UuidSchema,
+  lot: StockLotRefSchema,
+  countedDoses: z.number().int().min(0),
+  expectedDoses: z.number().int().min(0).nullable(),
+  difference: z.number().int().nullable(),
+  /** Lote achado na contagem que não estava no saldo. */
+  foundLot: z.boolean(),
+  counted: PersonStampSchema,
+});
+
+export const StockInventorySchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    status: StockInventoryStatusSchema,
+    counts: z.array(StockInventoryCountSchema),
+    /** Lotes com saldo na unidade ainda sem contagem (só a quantidade, para não revelar o esperado). */
+    uncountedLots: z.number().int().min(0),
+    opened: PersonStampSchema,
+    submitted: PersonStampSchema.nullable(),
+    approved: PersonStampSchema.nullable(),
+    cancelled: ReasonStampSchema.nullable(),
+    /** Tem `stock.adjust` e não contou nenhuma linha. */
+    canApprove: z.boolean(),
+    version: z.number().int().min(1),
+  })
+  .meta({ id: 'StockInventory' });
+export type StockInventory = z.infer<typeof StockInventorySchema>;
+
+export const StockInventoryListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  status: StockInventoryStatusSchema.optional(),
+});
+export type StockInventoryListQuery = z.input<typeof StockInventoryListQuerySchema>;
+export type StockInventoryListQueryParsed = z.output<typeof StockInventoryListQuerySchema>;
+export const StockInventoryPageSchema = pageOf(StockInventorySchema.omit({ counts: true })).meta({
+  id: 'StockInventoryPage',
+});
+export type StockInventoryPage = z.infer<typeof StockInventoryPageSchema>;
+
+export const StockInventoryCreateRequestSchema = z
+  .object({ unitId: z.uuid({ error: 'Selecione a unidade' }) })
+  .meta({ id: 'StockInventoryCreateRequest' });
+export type StockInventoryCreateRequest = z.input<typeof StockInventoryCreateRequestSchema>;
+
+/** `PUT /stock/inventories/:id/counts` (`stock.count`): grava ou substitui a contagem de cada lote. */
+export const StockInventoryCountsRequestSchema = z
+  .object({
+    version: VersionSchema,
+    counts: z
+      .array(
+        z.union([
+          z.object({
+            lotId: z.uuid({ error: 'Selecione o lote' }),
+            countedDoses: z.number().int().min(0).max(1_000_000),
+          }),
+          z.object({
+            newLot: z.object({
+              productId: z.uuid({ error: 'Selecione a apresentação' }),
+              lotNumber: LotNumberSchema,
+              expiresOn: IsoDateSchema,
+            }),
+            countedDoses: z.number().int().min(1).max(1_000_000),
+          }),
+        ]),
+      )
+      .min(1)
+      .max(500),
+  })
+  .meta({ id: 'StockInventoryCountsRequest' });
+export type StockInventoryCountsRequest = z.input<typeof StockInventoryCountsRequestSchema>;
+
+export const StockInventoryCancelRequestSchema = z
+  .object({ version: VersionSchema, reason: ReasonSchema })
+  .meta({ id: 'StockInventoryCancelRequest' });
+export type StockInventoryCancelRequest = z.input<typeof StockInventoryCancelRequestSchema>;
+
+// ---------------------------------------------------------------- estoque mínimo (decisão 12)
+
+export const StockMinimumSchema = z
+  .object({
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    minDoses: z.number().int().min(0).nullable(),
+  })
+  .meta({ id: 'StockMinimum' });
+export type StockMinimum = z.infer<typeof StockMinimumSchema>;
+export const StockMinimumListSchema = listOf(StockMinimumSchema).meta({ id: 'StockMinimumList' });
+export type StockMinimumList = z.infer<typeof StockMinimumListSchema>;
+
+/** `PUT /stock/minimums` (`stock.settings.manage`): substitui os mínimos da unidade. */
+export const StockMinimumsUpdateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    minimums: z
+      .array(z.object({ vaccineId: z.uuid(), minDoses: z.number().int().min(0).max(1_000_000) }))
+      .max(500)
+      .refine((items) => hasNoDuplicates(items.map((i) => i.vaccineId)), 'Cada vacina aparece uma vez'),
+  })
+  .meta({ id: 'StockMinimumsUpdateRequest' });
+export type StockMinimumsUpdateRequest = z.input<typeof StockMinimumsUpdateRequestSchema>;
+
+// ---------------------------------------------------------------- cadeia de frio (2.4.13, decisão 3)
+
+export const COLD_EQUIPMENT_KINDS = ['refrigerator', 'freezer', 'cold_box', 'other'] as const;
+export const ColdEquipmentKindSchema = z.enum(COLD_EQUIPMENT_KINDS, { error: 'Selecione o tipo' });
+export type ColdEquipmentKind = z.infer<typeof ColdEquipmentKindSchema>;
+export const COLD_EQUIPMENT_KIND_LABELS: Record<ColdEquipmentKind, string> = {
+  refrigerator: 'Câmara ou geladeira de vacinas',
+  freezer: 'Freezer',
+  cold_box: 'Caixa térmica',
+  other: 'Outro',
+};
+
+/** Decisão 3: leitura no início e no fim do expediente (horários a confirmar pelo responsável técnico). */
+export const COLD_CHAIN_READING_SLOTS = ['start_of_day', 'end_of_day'] as const;
+/** Uma leitura pode ser registrada até 24 h depois da medição. */
+export const TEMPERATURE_READING_MAX_DELAY_HOURS = 24;
+
+export const TemperatureReadingSchema = z
+  .object({
+    id: UuidSchema,
+    equipmentId: UuidSchema,
+    currentC: z.number(),
+    minC: z.number().nullable(),
+    maxC: z.number().nullable(),
+    /** Faixa do equipamento copiada na leitura. */
+    rangeMinC: z.number(),
+    rangeMaxC: z.number(),
+    outOfRange: z.boolean(),
+    measuredAt: IsoDateTimeSchema,
+    recorded: PersonStampSchema,
+    /** Esta leitura corrige outra (a errada continua no histórico). */
+    correctsId: UuidSchema.nullable(),
+    correctionReason: z.string().nullable(),
+    /** Foi corrigida por uma leitura posterior. */
+    correctedById: UuidSchema.nullable(),
+  })
+  .meta({ id: 'TemperatureReading' });
+export type TemperatureReading = z.infer<typeof TemperatureReadingSchema>;
+
+export const ColdEquipmentSchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    name: z.string(),
+    kind: ColdEquipmentKindSchema,
+    minC: z.number(),
+    maxC: z.number(),
+    /** Já tem leitura: a faixa não muda mais (cadastre outro equipamento). */
+    locked: z.boolean(),
+    status: z.enum(['active', 'inactive']),
+    lastReading: TemperatureReadingSchema.nullable(),
+    /** Sem leitura no horário esperado (decisão 3). */
+    readingLate: z.boolean(),
+    version: z.number().int().min(1),
+  })
+  .meta({ id: 'ColdEquipment' });
+export type ColdEquipment = z.infer<typeof ColdEquipmentSchema>;
+
+export const ColdEquipmentListQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  status: z.enum(['active', 'inactive']).optional(),
+});
+export type ColdEquipmentListQuery = z.input<typeof ColdEquipmentListQuerySchema>;
+export const ColdEquipmentListSchema = listOf(ColdEquipmentSchema).meta({ id: 'ColdEquipmentList' });
+export type ColdEquipmentList = z.infer<typeof ColdEquipmentListSchema>;
+
+const checkRange = (v: { minC?: number; maxC?: number }, ctx: z.RefinementCtx) => {
+  if (v.minC !== undefined && v.maxC !== undefined && v.minC >= v.maxC) {
+    ctx.addIssue({ code: 'custom', path: ['maxC'], message: 'A máxima deve ser maior que a mínima' });
+  }
+};
+
+export const ColdEquipmentCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    name: cleanText(2, 80),
+    kind: ColdEquipmentKindSchema,
+    minC: TemperatureSchema.default(2),
+    maxC: TemperatureSchema.default(8),
+  })
+  .superRefine(checkRange)
+  .meta({ id: 'ColdEquipmentCreateRequest' });
+export type ColdEquipmentCreateRequest = z.input<typeof ColdEquipmentCreateRequestSchema>;
+
+export const ColdEquipmentUpdateRequestSchema = z
+  .object({
+    version: VersionSchema,
+    name: cleanText(2, 80).optional(),
+    kind: ColdEquipmentKindSchema.optional(),
+    minC: TemperatureSchema.optional(),
+    maxC: TemperatureSchema.optional(),
+  })
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
+  .superRefine(checkRange)
+  .meta({ id: 'ColdEquipmentUpdateRequest' });
+export type ColdEquipmentUpdateRequest = z.input<typeof ColdEquipmentUpdateRequestSchema>;
+
+const readingShape = {
+  currentC: TemperatureSchema,
+  minC: TemperatureSchema.nullable().default(null),
+  maxC: TemperatureSchema.nullable().default(null),
+  /** Horário da medição (até 24 h antes do registro; nunca no futuro). */
+  measuredAt: IsoDateTimeSchema,
+};
+
+const checkReading = (v: { currentC: number; minC: number | null; maxC: number | null }, ctx: z.RefinementCtx) => {
+  if (v.minC !== null && v.minC > v.currentC) {
+    ctx.addIssue({ code: 'custom', path: ['minC'], message: 'A mínima não pode passar da atual' });
+  }
+  if (v.maxC !== null && v.maxC < v.currentC) {
+    ctx.addIssue({ code: 'custom', path: ['maxC'], message: 'A máxima não pode ficar abaixo da atual' });
+  }
+};
+
+export const TemperatureReadingCreateRequestSchema = z
+  .object(readingShape)
+  .superRefine(checkReading)
+  .meta({ id: 'TemperatureReadingCreateRequest' });
+export type TemperatureReadingCreateRequest = z.input<typeof TemperatureReadingCreateRequestSchema>;
+
+export const TemperatureReadingCorrectionRequestSchema = z
+  .object({ ...readingShape, reason: ReasonSchema })
+  .superRefine(checkReading)
+  .meta({ id: 'TemperatureReadingCorrectionRequest' });
+export type TemperatureReadingCorrectionRequest = z.input<typeof TemperatureReadingCorrectionRequestSchema>;
+
+export const TemperatureReadingListQuerySchema = CursorQuerySchema.extend({
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
+  outOfRange: booleanQuery().optional(),
+});
+export type TemperatureReadingListQuery = z.input<typeof TemperatureReadingListQuerySchema>;
+export type TemperatureReadingListQueryParsed = z.output<typeof TemperatureReadingListQuerySchema>;
+export const TemperatureReadingPageSchema = pageOf(TemperatureReadingSchema).meta({ id: 'TemperatureReadingPage' });
+export type TemperatureReadingPage = z.infer<typeof TemperatureReadingPageSchema>;
+
+// ---------------------------------------------------------------- alertas (2.1.13)
+
+export const STOCK_ALERT_KINDS = [
+  'lot_expiring',
+  'lot_expired_with_balance',
+  'below_minimum',
+  'recall_active',
+  'supplier_license_expiring',
+  'supplier_license_expired',
+  'temperature_out_of_range',
+  'temperature_reading_late',
+  'purchase_awaiting_approval',
+  'receipt_without_order',
+  'receipt_price_above_order',
+  'stock_request_pending',
+  'ledger_divergence',
+] as const;
+export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
+export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
+export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
+  lot_expiring: 'Lote perto do vencimento',
+  lot_expired_with_balance: 'Lote vencido com saldo',
+  below_minimum: 'Abaixo do estoque mínimo',
+  recall_active: 'Lote em recolhimento',
+  supplier_license_expiring: 'Licença do fornecedor perto do vencimento',
+  supplier_license_expired: 'Licença do fornecedor vencida',
+  temperature_out_of_range: 'Temperatura fora da faixa',
+  temperature_reading_late: 'Registro de temperatura atrasado',
+  purchase_awaiting_approval: 'Pedido de compra aguardando aprovação',
+  receipt_without_order: 'Recebimento sem pedido',
+  receipt_price_above_order: 'Preço da nota acima do pedido',
+  stock_request_pending: 'Pedido aguardando aprovação no estoque',
+  ledger_divergence: 'Saldo divergente do livro-razão',
+};
+
+export const StockAlertSchema = z
+  .object({
+    kind: StockAlertKindSchema,
+    severity: z.enum(['info', 'warning', 'critical']),
+    unitId: UuidSchema.nullable(),
+    unitName: z.string().nullable(),
+    /** Texto pt-BR pronto (sem dado pessoal). */
+    message: z.string(),
+    entityType: z.enum([
+      'lot',
+      'vaccine',
+      'recall',
+      'supplier',
+      'cold_equipment',
+      'purchase_order',
+      'receipt',
+      'stock_request',
+      'balance',
+    ]),
+    entityId: UuidSchema,
+    dueOn: IsoDateSchema.nullable(),
+  })
+  .meta({ id: 'StockAlert' });
+export type StockAlert = z.infer<typeof StockAlertSchema>;
+
+/** `GET /stock/alerts` (`stock.read`): filtrados pelas permissões (licença só com `suppliers.read`). */
+export const StockAlertListQuerySchema = z.object({ unitId: UuidSchema.optional() });
+export type StockAlertListQuery = z.input<typeof StockAlertListQuerySchema>;
+export const StockAlertListSchema = listOf(StockAlertSchema).meta({ id: 'StockAlertList' });
+export type StockAlertList = z.infer<typeof StockAlertListSchema>;

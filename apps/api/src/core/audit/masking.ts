@@ -11,6 +11,19 @@ export const MASK = '[oculto]';
  * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
  * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
  */
+const PRODUCT_FIELDS = [
+  'manufacturer',
+  'tradeName',
+  'anvisaRegistration',
+  'gtin',
+  'dosesPerVial',
+  'vialsPerPack',
+  'openVialHours',
+  'storageMinC',
+  'storageMaxC',
+];
+const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'afeNumber', 'licenseNumber', 'licenseValidUntil'];
+
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
   // `scope` (revisão final do M01): origem do bloqueio — `ip`, `device` (dispositivo confiável) ou `mfa`.
@@ -128,6 +141,20 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'patient.usage_limit_reached': ['bucket', 'limit', 'windowHours'],
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
+  // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
+  'vaccine.created': ['name', 'abbreviation', 'route'],
+  'vaccine.updated': ['name', 'abbreviation', 'route'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine.deactivated': [],
+  'vaccine.reactivated': [],
+  'vaccine_product.created': ['vaccineId', ...PRODUCT_FIELDS],
+  'vaccine_product.updated': PRODUCT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine_product.deactivated': [],
+  'vaccine_product.reactivated': [],
+  // O contato do fornecedor (pessoa natural) nunca entra: só a lista dos campos alterados.
+  'supplier.created': [...SUPPLIER_FIELDS, 'contactFieldsChanged'],
+  'supplier.updated': [...SUPPLIER_FIELDS, 'contactFieldsChanged'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'supplier.deactivated': [],
+  'supplier.reactivated': [],
 };
 
 /**

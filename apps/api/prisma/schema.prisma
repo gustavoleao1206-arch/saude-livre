@@ -689,3 +689,566 @@ model UsageSubject {
   @@index([countedAt])
   @@map("usage_subjects")
 }
+
+// ---------------------------------------------------------------- Suprimentos e estoque (M03/M04)
+//
+// .ai/architecture/M03-M04-suprimentos-estoque.md e ADR-0010 (livro-razão de estoque).
+// - As FKs para tenants, units e users destas tabelas ficam SÓ na migração (seção MANUAL), como os
+//   índices parciais e os CHECKs: os modelos Tenant/Unit/User não ganham dezenas de campos de volta.
+//   Um diff gerado pelo Prisma a partir do banco vai propor apagá-las: NÃO aplique essa parte.
+// - Saldo (`stock_balances`) e razão (`stock_movements`) só são escritos pela função
+//   `stock_post()` (SECURITY DEFINER): o papel da aplicação só lê essas tabelas.
+// - Valores em numeric(14,2), preços e custo por dose em numeric(14,4), temperaturas em numeric(4,1).
+
+/// Vacina (o que se aplica). Da rede. `nameKey` = nome normalizado (minúsculas, sem acento), único.
+model Vaccine {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name         String
+  nameKey      String   @map("name_key")
+  abbreviation String?
+  /// intramuscular | subcutaneous | intradermal | oral | intranasal
+  route        String
+  /// active | inactive
+  status       String   @default("active")
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?  @map("created_by") @db.Uuid
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy    String?  @map("updated_by") @db.Uuid
+
+  products VaccineProduct[]
+  recalls  StockRecall[]
+  minimums StockMinimum[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, nameKey])
+  @@index([tenantId, status, nameKey])
+  @@map("vaccines")
+}
+
+/// Apresentação comercial (fabricante, registro ANVISA, GTIN e fatores de conversão). Fatores, faixa
+/// e validade depois de aberto travam no primeiro uso (`first_used_at`, gatilho).
+model VaccineProduct {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  vaccineId          String    @map("vaccine_id") @db.Uuid
+  manufacturer       String
+  tradeName          String    @map("trade_name")
+  anvisaRegistration String    @map("anvisa_registration") @db.Char(13)
+  gtin               String?   @db.VarChar(14)
+  dosesPerVial       Int       @map("doses_per_vial")
+  vialsPerPack       Int       @map("vials_per_pack")
+  openVialHours      Int?      @map("open_vial_hours")
+  storageMinC        Decimal   @default(2) @map("storage_min_c") @db.Decimal(4, 1)
+  storageMaxC        Decimal   @default(8) @map("storage_max_c") @db.Decimal(4, 1)
+  firstUsedAt        DateTime? @map("first_used_at") @db.Timestamptz(6)
+  /// active | inactive
+  status             String    @default("active")
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy          String?   @map("created_by") @db.Uuid
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String?   @map("updated_by") @db.Uuid
+
+  vaccine      Vaccine               @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  orderItems   PurchaseOrderItem[]
+  receiptItems StockReceiptItem[]
+  refusals     StockReceiptRefusal[]
+  lots         StockLot[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, vaccineId, status])
+  @@map("vaccine_products")
+}
+
+/// Fornecedor (distribuidor). Da rede. O contato é dado de pessoa natural: fora do sl_readonly.
+model Supplier {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  cnpj              String    @db.Char(14)
+  corporateName     String    @map("corporate_name")
+  tradeName         String?   @map("trade_name")
+  contactName       String?   @map("contact_name")
+  contactEmail      String?   @map("contact_email")
+  contactPhone      String?   @map("contact_phone")
+  afeNumber         String?   @map("afe_number")
+  licenseNumber     String?   @map("license_number")
+  licenseValidUntil DateTime? @map("license_valid_until") @db.Date
+  /// active | inactive
+  status            String    @default("active")
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String?   @map("created_by") @db.Uuid
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy         String?   @map("updated_by") @db.Uuid
+
+  orders   PurchaseOrder[]
+  receipts StockReceipt[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, cnpj])
+  @@index([tenantId, status, corporateName])
+  @@map("suppliers")
+}
+
+/// Alçada de aprovação de pedidos por papel (decisão 4). `max_total` nulo = sem limite; papel sem
+/// linha não aprova.
+model PurchaseApprovalLimit {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  maxTotal  Decimal? @map("max_total") @db.Decimal(14, 2)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  @@id([tenantId, roleId])
+  @@map("purchase_approval_limits")
+}
+
+/// Pedido de compra por unidade (M03 2.4.4). Transições conferidas por gatilho; quem aprova não está
+/// entre os autores (CHECK).
+model PurchaseOrder {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  number           Int
+  unitId           String    @map("unit_id") @db.Uuid
+  /// CNPJ comprador: o da unidade na criação.
+  legalEntityId    String    @map("legal_entity_id") @db.Uuid
+  supplierId       String    @map("supplier_id") @db.Uuid
+  /// draft | submitted | approved | sent | partially_received | received | cancelled | closed
+  status           String    @default("draft")
+  total            Decimal   @default(0) @db.Decimal(14, 2)
+  notes            String?
+  expectedOn       DateTime? @map("expected_on") @db.Date
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String    @map("created_by") @db.Uuid
+  editorIds        String[]  @default([]) @map("editor_ids") @db.Uuid
+  submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy      String?   @map("submitted_by") @db.Uuid
+  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy       String?   @map("approved_by") @db.Uuid
+  lastRejectedAt   DateTime? @map("last_rejected_at") @db.Timestamptz(6)
+  lastRejectedBy   String?   @map("last_rejected_by") @db.Uuid
+  lastRejectReason String?   @map("last_reject_reason")
+  sentAt           DateTime? @map("sent_at") @db.Timestamptz(6)
+  sentBy           String?   @map("sent_by") @db.Uuid
+  cancelledAt      DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy      String?   @map("cancelled_by") @db.Uuid
+  cancelReason     String?   @map("cancel_reason")
+  closedAt         DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedBy         String?   @map("closed_by") @db.Uuid
+  closeReason      String?   @map("close_reason")
+  version          Int       @default(1)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier Supplier            @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items    PurchaseOrderItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, unitId, status, createdAt(sort: Desc)])
+  @@index([tenantId, supplierId, unitId, createdAt])
+  @@map("purchase_orders")
+}
+
+/// Item do pedido: fatores copiados (doses por embalagem) e valor da linha. Só muda no rascunho.
+model PurchaseOrderItem {
+  tenantId     String  @map("tenant_id") @db.Uuid
+  id           String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  orderId      String  @map("order_id") @db.Uuid
+  productId    String  @map("product_id") @db.Uuid
+  packs        Int
+  packPrice    Decimal @map("pack_price") @db.Decimal(14, 4)
+  dosesPerPack Int     @map("doses_per_pack")
+  doses        Int
+  lineTotal    Decimal @map("line_total") @db.Decimal(14, 2)
+
+  order        PurchaseOrder      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  product      VaccineProduct     @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  receiptItems StockReceiptItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, productId])
+  @@map("purchase_order_items")
+}
+
+/// Lote: apresentação + número normalizado + validade, único na rede. Validade só muda pela correção
+/// aprovada (controle duplo).
+model StockLot {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  productId      String    @map("product_id") @db.Uuid
+  lotNumber      String    @map("lot_number")
+  expiresOn      DateTime  @map("expires_on") @db.Date
+  manufacturedOn DateTime? @map("manufactured_on") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+
+  product   VaccineProduct        @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  balances  StockBalance[]
+  movements StockMovement[]
+  blocks    StockBlock[]
+  received  StockReceiptItemLot[]
+  counts    StockInventoryCount[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, productId, lotNumber])
+  @@index([tenantId, lotNumber])
+  @@map("stock_lots")
+}
+
+/// Recolhimento por vacina ou fabricante + número do lote (vale para lotes ainda não recebidos).
+model StockRecall {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  vaccineId    String?   @map("vaccine_id") @db.Uuid
+  manufacturer String?
+  lotNumber    String    @map("lot_number")
+  reason       String
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?   @map("created_by") @db.Uuid
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy      String?   @map("ended_by") @db.Uuid
+  endReason    String?   @map("end_reason")
+
+  vaccine Vaccine?     @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  blocks  StockBlock[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, lotNumber, active])
+  @@map("stock_recalls")
+}
+
+/// Recebimento pela NF-e. Imutável, salvo o estorno aprovado (colunas reversed_*).
+model StockReceipt {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId              String    @map("unit_id") @db.Uuid
+  supplierId          String    @map("supplier_id") @db.Uuid
+  invoiceKey          String    @map("invoice_key") @db.Char(44)
+  invoiceNumber       Int       @map("invoice_number")
+  invoiceSeries       Int       @map("invoice_series")
+  issuedOn            DateTime  @map("issued_on") @db.Date
+  issuerCnpj          String    @map("issuer_cnpj") @db.Char(14)
+  recipientCnpj       String    @map("recipient_cnpj") @db.Char(14)
+  invoiceTotal        Decimal   @map("invoice_total") @db.Decimal(14, 2)
+  arrivalTemperatureC Decimal   @map("arrival_temperature_c") @db.Decimal(4, 1)
+  arrivalOutOfRange   Boolean   @map("arrival_out_of_range")
+  quarantine          Boolean   @default(false)
+  storageEquipmentId  String?   @map("storage_equipment_id") @db.Uuid
+  withoutOrder        Boolean   @default(false) @map("without_order")
+  withoutOrderReason  String?   @map("without_order_reason")
+  receivedAt          DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  receivedBy          String    @map("received_by") @db.Uuid
+  reversedAt          DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy          String?   @map("reversed_by") @db.Uuid
+  reversalReason      String?   @map("reversal_reason")
+  reversalRequestId   String?   @map("reversal_request_id") @db.Uuid
+
+  supplier  Supplier              @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  equipment ColdEquipment?        @relation(fields: [tenantId, storageEquipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items     StockReceiptItem[]
+  refusals  StockReceiptRefusal[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, receivedAt(sort: Desc)])
+  @@index([tenantId, supplierId, receivedAt])
+  @@map("stock_receipts")
+}
+
+/// Item da nota: unidade comercial, fatores copiados, custo de aquisição e variação de preço.
+model StockReceiptItem {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  receiptId         String   @map("receipt_id") @db.Uuid
+  productId         String   @map("product_id") @db.Uuid
+  orderItemId       String?  @map("order_item_id") @db.Uuid
+  /// pack | vial | dose
+  commercialUnit    String   @map("commercial_unit")
+  quantity          Int
+  dosesPerUnit      Int      @map("doses_per_unit")
+  doses             Int
+  isBonus           Boolean  @default(false) @map("is_bonus")
+  productValue      Decimal  @map("product_value") @db.Decimal(14, 2)
+  discount          Decimal  @default(0) @db.Decimal(14, 2)
+  freight           Decimal  @default(0) @db.Decimal(14, 2)
+  insurance         Decimal  @default(0) @db.Decimal(14, 2)
+  otherExpenses     Decimal  @default(0) @map("other_expenses") @db.Decimal(14, 2)
+  ipi               Decimal  @default(0) @db.Decimal(14, 2)
+  icmsSt            Decimal  @default(0) @map("icms_st") @db.Decimal(14, 2)
+  acquisitionCost   Decimal  @map("acquisition_cost") @db.Decimal(14, 2)
+  unitCostPerDose   Decimal  @map("unit_cost_per_dose") @db.Decimal(14, 4)
+  /// Preço por embalagem aprovado no pedido (cópia), para a variação.
+  approvedPackPrice Decimal? @map("approved_pack_price") @db.Decimal(14, 4)
+  priceVariancePct  Decimal? @map("price_variance_pct") @db.Decimal(7, 1)
+
+  receipt   StockReceipt          @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  product   VaccineProduct        @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  orderItem PurchaseOrderItem?    @relation(fields: [tenantId, orderItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lots      StockReceiptItemLot[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, receiptId])
+  @@index([tenantId, orderItemId])
+  @@map("stock_receipt_items")
+}
+
+/// Um item da nota em um ou mais lotes.
+model StockReceiptItemLot {
+  tenantId      String @map("tenant_id") @db.Uuid
+  id            String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  receiptItemId String @map("receipt_item_id") @db.Uuid
+  lotId         String @map("lot_id") @db.Uuid
+  doses         Int
+
+  receiptItem StockReceiptItem @relation(fields: [tenantId, receiptItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lot         StockLot         @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, receiptItemId, lotId])
+  @@map("stock_receipt_item_lots")
+}
+
+/// Recusa na porta: o que a nota trouxe e não entrou (não gera movimento).
+model StockReceiptRefusal {
+  tenantId       String  @map("tenant_id") @db.Uuid
+  id             String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  receiptId      String  @map("receipt_id") @db.Uuid
+  productId      String  @map("product_id") @db.Uuid
+  commercialUnit String  @map("commercial_unit")
+  quantity       Int
+  /// damaged | temperature | divergence | expired | other
+  reason         String
+  note           String?
+
+  receipt StockReceipt   @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("stock_receipt_refusals")
+}
+
+/// Pedido com controle duplo (estorno, devolução, perda acima do limite, saldo inicial, correção de
+/// validade). `lines` validado na API; decide outra pessoa com stock.adjust (CHECK).
+model StockRequest {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// receipt_reversal | supplier_return | loss | opening | lot_expiry_correction
+  kind             String
+  /// pending | approved | rejected
+  status           String    @default("pending")
+  unitId           String    @map("unit_id") @db.Uuid
+  reason           String
+  lossReason       String?   @map("loss_reason")
+  receiptId        String?   @map("receipt_id") @db.Uuid
+  supplierId       String?   @map("supplier_id") @db.Uuid
+  returnInvoiceKey String?   @map("return_invoice_key") @db.Char(44)
+  lotId            String?   @map("lot_id") @db.Uuid
+  newExpiresOn     DateTime? @map("new_expires_on") @db.Date
+  lines            Json      @default("[]")
+  requestedAt      DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  requestedBy      String    @map("requested_by") @db.Uuid
+  decidedAt        DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy        String?   @map("decided_by") @db.Uuid
+  decisionReason   String?   @map("decision_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status, requestedAt(sort: Desc)])
+  @@map("stock_requests")
+}
+
+/// Bloqueio identificado (2.4.9): escopo, origem, motivo e doses restantes. `doses_remaining` só muda
+/// pela função stock_post (cada dose bloqueada pertence a um bloqueio).
+model StockBlock {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// unit | network
+  scope          String
+  unitId         String    @map("unit_id") @db.Uuid
+  lotId          String    @map("lot_id") @db.Uuid
+  /// manual | arrival_temperature | quarantine | temperature_excursion | recall | pending_loss
+  origin         String
+  reason         String
+  dosesInitial   Int       @map("doses_initial")
+  dosesRemaining Int       @default(0) @map("doses_remaining")
+  recallId       String?   @map("recall_id") @db.Uuid
+  receiptId      String?   @map("receipt_id") @db.Uuid
+  requestId      String?   @map("request_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy        String?   @map("ended_by") @db.Uuid
+
+  lot       StockLot        @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  recall    StockRecall?    @relation(fields: [tenantId, recallId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  movements StockMovement[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, lotId, endedAt])
+  @@index([tenantId, recallId])
+  @@map("stock_blocks")
+}
+
+/// Saldo materializado por unidade × lote. Escrito só por stock_post (sl_app só lê).
+model StockBalance {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  unitId    String   @map("unit_id") @db.Uuid
+  lotId     String   @map("lot_id") @db.Uuid
+  onHand    Int      @default(0) @map("on_hand")
+  reserved  Int      @default(0)
+  blocked   Int      @default(0)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  lot StockLot @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, unitId, lotId])
+  @@index([tenantId, lotId])
+  @@map("stock_balances")
+}
+
+/// Livro-razão de estoque (ADR-0010): só inclusão, pela função stock_post; CHECK de sinais e de
+/// referências por tipo.
+model StockMovement {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  id               String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  lotId            String   @map("lot_id") @db.Uuid
+  kind             String
+  onHandDelta      Int      @map("on_hand_delta")
+  reservedDelta    Int      @map("reserved_delta")
+  blockedDelta     Int      @map("blocked_delta")
+  reason           String?
+  note             String?
+  receiptId        String?  @map("receipt_id") @db.Uuid
+  receiptItemLotId String?  @map("receipt_item_lot_id") @db.Uuid
+  blockId          String?  @map("block_id") @db.Uuid
+  inventoryId      String?  @map("inventory_id") @db.Uuid
+  requestId        String?  @map("request_id") @db.Uuid
+  reversesId       String?  @map("reverses_id") @db.Uuid
+  recordedBy       String?  @map("recorded_by") @db.Uuid
+  recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  lot   StockLot    @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  block StockBlock? @relation(fields: [tenantId, blockId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, lotId, recordedAt])
+  @@index([tenantId, unitId, recordedAt(sort: Desc)])
+  @@index([tenantId, receiptId])
+  @@map("stock_movements")
+}
+
+/// Inventário por unidade (contagem cega): aberto → submetido → aprovado | cancelado.
+model StockInventory {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId       String    @map("unit_id") @db.Uuid
+  /// open | submitted | approved | cancelled
+  status       String    @default("open")
+  openedAt     DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  openedBy     String    @map("opened_by") @db.Uuid
+  submittedAt  DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy  String?   @map("submitted_by") @db.Uuid
+  approvedAt   DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy   String?   @map("approved_by") @db.Uuid
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy  String?   @map("cancelled_by") @db.Uuid
+  cancelReason String?   @map("cancel_reason")
+  version      Int       @default(1)
+
+  counts StockInventoryCount[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, openedAt(sort: Desc)])
+  @@map("stock_inventories")
+}
+
+/// Contagem de um lote: o contado e o ESPERADO no instante da contagem (saldo do lote naquele
+/// momento), para os movimentos posteriores não contarem duas vezes.
+model StockInventoryCount {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  inventoryId   String   @map("inventory_id") @db.Uuid
+  lotId         String   @map("lot_id") @db.Uuid
+  countedDoses  Int      @map("counted_doses")
+  expectedDoses Int      @map("expected_doses")
+  foundLot      Boolean  @default(false) @map("found_lot")
+  countedBy     String   @map("counted_by") @db.Uuid
+  countedAt     DateTime @default(now()) @map("counted_at") @db.Timestamptz(6)
+
+  inventory StockInventory @relation(fields: [tenantId, inventoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lot       StockLot       @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, inventoryId, lotId])
+  @@map("stock_inventory_counts")
+}
+
+/// Estoque mínimo por unidade × vacina (decisão 12).
+model StockMinimum {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  unitId    String   @map("unit_id") @db.Uuid
+  vaccineId String   @map("vaccine_id") @db.Uuid
+  minDoses  Int      @map("min_doses")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  vaccine Vaccine @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, unitId, vaccineId])
+  @@map("stock_minimums")
+}
+
+/// Equipamento de refrigeração da unidade. A faixa trava na primeira leitura (gatilho).
+model ColdEquipment {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId         String    @map("unit_id") @db.Uuid
+  name           String
+  /// refrigerator | freezer | cold_box | other
+  kind           String
+  minC           Decimal   @map("min_c") @db.Decimal(4, 1)
+  maxC           Decimal   @map("max_c") @db.Decimal(4, 1)
+  firstReadingAt DateTime? @map("first_reading_at") @db.Timestamptz(6)
+  /// active | inactive
+  status         String    @default("active")
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String?   @map("updated_by") @db.Uuid
+
+  readings TemperatureReading[]
+  receipts StockReceipt[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status])
+  @@map("cold_equipments")
+}
+
+/// Leitura de temperatura (livro-razão): faixa do equipamento copiada; correção por leitura nova que
+/// aponta a errada (a errada continua no histórico).
+model TemperatureReading {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  id               String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  equipmentId      String   @map("equipment_id") @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  currentC         Decimal  @map("current_c") @db.Decimal(4, 1)
+  minC             Decimal? @map("min_c") @db.Decimal(4, 1)
+  maxC             Decimal? @map("max_c") @db.Decimal(4, 1)
+  rangeMinC        Decimal  @map("range_min_c") @db.Decimal(4, 1)
+  rangeMaxC        Decimal  @map("range_max_c") @db.Decimal(4, 1)
+  outOfRange       Boolean  @map("out_of_range")
+  measuredAt       DateTime @map("measured_at") @db.Timestamptz(6)
+  recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy       String   @map("recorded_by") @db.Uuid
+  correctsId       String?  @map("corrects_id") @db.Uuid
+  correctionReason String?  @map("correction_reason")
+
+  equipment ColdEquipment @relation(fields: [tenantId, equipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, equipmentId, measuredAt(sort: Desc)])
+  @@map("temperature_readings")
+}

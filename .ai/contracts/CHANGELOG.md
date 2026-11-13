@@ -1,5 +1,38 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.4.0 — 2026-11-12 (M03/M04, C-08)
+
+### Acrescentado
+- **Permissões (14 códigos):**
+  - **estoque:**
+    - `stock.receive`, `stock.loss`, `stock.block`, `stock.count`, `stock.settings.manage`, `stock.temperature.record`;
+    - sensíveis: `stock.quality.release` e `stock.adjust`;
+    - sensíveis e só de rede: `stock.recall.manage` e `stock.catalog.manage`;
+  - **compras e fornecedores:** `purchases.write`, `purchases.approve` (sensível) e `suppliers.manage` (só de rede).
+  - Todo código de escrita tem o `<módulo>.read` do mesmo prefixo (regra 0.3.3 e rollout do seed).
+- **Módulos novos:**
+  - `money.ts`: valores como texto decimal, contas em inteiros, custo de aquisição e por dose, variação de preço;
+  - `nfe.ts`:
+    - chave de acesso com CNPJ alfanumérico e dígito verificador;
+    - conferência com emitente, série e número;
+    - lote normalizado;
+    - validade "mês/ano";
+    - unidade comercial;
+    - rascunho lido do XML;
+  - `catalog.ts`: vacinas e apresentações, GTIN e registro ANVISA, fatores travados no primeiro uso;
+  - `suppliers.ts`: fornecedores e situação da licença sanitária;
+  - `purchases.ts`: pedido, tabela de transições, alçadas e o padrão da decisão 4;
+  - `stock.ts`:
+    - saldo, resumo por vacina, visão da rede e livro-razão com os sinais por tipo;
+    - recebimento (vários lotes por item, sem pedido, bonificação, recusas);
+    - pedidos com controle duplo (`/stock/requests`: estorno, devolução, perda acima do limite, saldo inicial, correção de validade);
+    - perdas, bloqueios identificados e recolhimentos;
+    - inventário cego, mínimos, cadeia de frio e alertas.
+- **Comuns (`common.ts`):** `booleanQuery` (texto `'true'`/`'false'` na query, também na saída), `PersonStampSchema`, `ReasonStampSchema`, `VersionSchema`, `onlyDigitsText`, `hasOneDecimal`.
+- **Erros (`PROBLEM_CODES`):** `catalog.*`, `supplier.*`, `purchase.*` e `stock.*` (seção 4.4 do documento do M03/M04, mais `stock.request_decided`, `stock.equipment_locked` e `stock.reading_out_of_window`).
+- **Auditoria:** ações de vacina, apresentação, fornecedor, alçadas, pedido, estoque e cadeia de frio, com rótulos pt-BR e 11 tipos de entidade.
+- **Rotas publicadas (C-08):** `/vaccines`, `/vaccine-products` e `/suppliers` (lista com cursor, detalhe, cadastro com `Idempotency-Key` obrigatório, alteração com `version`, desativar/reativar com `version`). As rotas de compras e estoque entram com a C-09 e a C-10, sobre os esquemas já publicados aqui.
+
 ## 0.3.4 — 2026-11-12 (M02, sessão para a revisão final)
 
 ### Acrescentado

@@ -1,4 +1,9 @@
-import { PERMISSION_CATALOG, type RoleScope, SENSITIVE_PERMISSION_CODES } from '@sl/contracts';
+import {
+  DEFAULT_PURCHASE_APPROVAL_LIMITS,
+  PERMISSION_CATALOG,
+  type RoleScope,
+  SENSITIVE_PERMISSION_CODES,
+} from '@sl/contracts';
 import type { TenantTransactionClient } from '../tenancy/tenant-transaction.js';
 
 export type SystemRoleKey =
@@ -27,6 +32,23 @@ const inModules =
   (...modules: string[]) =>
   (e: CatalogEntry) =>
     modules.includes(e.module);
+/** M03/M04 2.3: o Financeiro lê estoque, compras e fornecedores, aprova pedidos e gere fornecedores. */
+const FINANCE_SUPPLY_CODES = new Set([
+  'stock.read',
+  'purchases.read',
+  'purchases.approve',
+  'suppliers.read',
+  'suppliers.manage',
+]);
+/** M03/M04 2.3: o Aplicador recebe, registra perdas, bloqueia, conta e registra temperatura. */
+const VACCINATOR_STOCK_CODES = new Set([
+  'stock.read',
+  'stock.receive',
+  'stock.loss',
+  'stock.block',
+  'stock.count',
+  'stock.temperature.record',
+]);
 /** Papéis com MFA opcional (seção 2.3) nunca recebem permissão sensível. */
 const nonSensitive = (pick: (e: CatalogEntry) => boolean) => (e: CatalogEntry) => !e.sensitive && pick(e);
 
@@ -50,18 +72,25 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     key: 'unit_manager',
     name: 'Gerente de unidade',
-    description: 'Leitura geral da unidade, pacientes e gestão dos usuários da própria unidade.',
+    description:
+      'Leitura geral da unidade, pacientes, estoque e compras da unidade e gestão dos usuários da própria unidade.',
     scope: 'unit',
     // Pacientes inteiro (M02, decisão 5): além de corrigir cadastros, a regra de contenção do M01
-    // (3.6) exige que o Gerente tenha as permissões da Recepção para criar e gerir recepcionistas.
-    select: (e) => isDashboard(e) || isRead(e) || inModules('patients')(e) || e.code === 'admin.users.manage',
+    // (3.6) exige que o Gerente tenha as permissões da Recepção e do Aplicador para criar e geri-los.
+    // Estoque e compras inteiros da unidade (M03/M04 2.3): os códigos só de rede (catálogo,
+    // recolhimento, fornecedores) ficam de fora pelo escopo.
+    select: (e) =>
+      isDashboard(e) || isRead(e) || inModules('patients', 'stock', 'purchases')(e) || e.code === 'admin.users.manage',
   },
   {
     key: 'finance',
     name: 'Financeiro',
-    description: 'Financeiro e relatórios da rede.',
+    description: 'Financeiro e relatórios da rede; aprova compras e gere fornecedores.',
     scope: 'network',
-    select: (e) => isDashboard(e) || e.module === 'finance' || e.code === 'reports.read',
+    // M03/M04 2.3: lê estoque, compras e fornecedores, aprova pedidos (dentro da alçada) e gere
+    // fornecedores. Não cria pedidos (quem pede não aprova).
+    select: (e) =>
+      isDashboard(e) || e.module === 'finance' || e.code === 'reports.read' || FINANCE_SUPPLY_CODES.has(e.code),
   },
   {
     key: 'reception',
@@ -80,10 +109,11 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     key: 'vaccinator',
     name: 'Aplicador (enfermagem)',
-    description: 'Agendamentos, aplicações e consulta ao estoque da unidade.',
+    description:
+      'Agendamentos, aplicações e o dia a dia do estoque da unidade (recebimento, perdas, contagem e temperatura).',
     scope: 'unit',
     select: nonSensitive(
-      (e) => isDashboard(e) || inModules('appointments', 'applications')(e) || e.code === 'stock.read',
+      (e) => isDashboard(e) || inModules('appointments', 'applications')(e) || VACCINATOR_STOCK_CODES.has(e.code),
     ),
   },
   {
@@ -179,6 +209,12 @@ export async function syncSystemRoles(
       await tx.rolePermission.createMany({
         data: permissions.map((permissionCode) => ({ tenantId, roleId: created.id, permissionCode })),
       });
+      // Alçada padrão de aprovação de compras (decisão 4 do M03).
+      if (definition.key in DEFAULT_PURCHASE_APPROVAL_LIMITS) {
+        await tx.purchaseApprovalLimit.create({
+          data: { tenantId, roleId: created.id, maxTotal: DEFAULT_PURCHASE_APPROVAL_LIMITS[definition.key] ?? null },
+        });
+      }
       result.created.push(definition.key);
       continue;
     }

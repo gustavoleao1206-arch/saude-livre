@@ -54,6 +54,7 @@ import {
   vinculosDe,
 } from './support.js';
 import { semearFamilia } from '../support/patients.js';
+import { semearSuprimentos } from '../support/supplies.js';
 
 /**
  * SUÍTE DE ISOLAMENTO E CONTENÇÃO DO M01 (seção 3.6) — escrita por um autor independente da API.
@@ -719,6 +720,9 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (M02) Uma família em cada rede, pela API: alvos das provas de acesso cruzado das rotas de paciente.
   const familiaA = await semearFamilia(admin, 'A', t.clock.now());
   const familiaB = await semearFamilia(adminB, 'B', t.clock.now());
+  // (M03/M04) Vacina, apresentação e fornecedor em cada rede, pela API.
+  const suprimentosA = await semearSuprimentos(admin, 'A');
+  const suprimentosB = await semearSuprimentos(adminB, 'B');
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -745,6 +749,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     papelSemUso: papelSemUsoA,
     ...(await rastrosDe(owner, tenantA, net.admin.id)),
     familia: familiaA,
+    suprimentos: suprimentosA,
   };
   const B: Lado = {
     nome: 'B',
@@ -768,6 +773,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     papelSemUso: redeB.papelSemUso,
     ...(await rastrosDe(owner, redeB.tenantId, redeB.admin.id)),
     familia: familiaB,
+    suprimentos: suprimentosB,
   };
 
   return {

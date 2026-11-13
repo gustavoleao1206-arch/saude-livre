@@ -1,0 +1,222 @@
+import { z } from 'zod';
+import {
+  ActiveStatusSchema,
+  cleanText,
+  CursorQuerySchema,
+  IsoDateTimeSchema,
+  nullableFormField,
+  hasOneDecimal,
+  onlyDigitsText,
+  pageOf,
+  searchText,
+  UuidSchema,
+  VersionSchema,
+} from './common.js';
+
+/*
+ * Catálogo de vacinas da rede (M04 2.4.2, 0.4.0): a VACINA (o que se aplica) e a APRESENTAÇÃO
+ * comercial (o que se compra e recebe: fabricante, registro ANVISA, GTIN e fatores de conversão).
+ * Ler: `stock.read`. Gerenciar: `stock.catalog.manage` (rede, sensível).
+ */
+
+export const VACCINE_ROUTES = ['intramuscular', 'subcutaneous', 'intradermal', 'oral', 'intranasal'] as const;
+export const VaccineRouteSchema = z.enum(VACCINE_ROUTES, { error: 'Selecione a via de administração' });
+export type VaccineRoute = z.infer<typeof VaccineRouteSchema>;
+export const VACCINE_ROUTE_LABELS: Record<VaccineRoute, string> = {
+  intramuscular: 'Intramuscular',
+  subcutaneous: 'Subcutânea',
+  intradermal: 'Intradérmica',
+  oral: 'Oral',
+  intranasal: 'Intranasal',
+};
+
+export const VaccineSchema = z
+  .object({
+    id: UuidSchema,
+    name: z.string(),
+    abbreviation: z.string().nullable(),
+    route: VaccineRouteSchema,
+    status: ActiveStatusSchema,
+    /** Apresentações ativas. */
+    productCount: z.number().int().min(0),
+    version: z.number().int().min(1),
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .meta({ id: 'Vaccine' });
+export type Vaccine = z.infer<typeof VaccineSchema>;
+
+const AbbreviationSchema = nullableFormField(cleanText(1, 20));
+
+export const VaccineCreateRequestSchema = z
+  .object({
+    name: cleanText(2, 120),
+    abbreviation: AbbreviationSchema.default(null),
+    route: VaccineRouteSchema,
+  })
+  .meta({ id: 'VaccineCreateRequest' });
+export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
+
+export const VaccineUpdateRequestSchema = z
+  .object({
+    version: VersionSchema,
+    name: cleanText(2, 120).optional(),
+    abbreviation: AbbreviationSchema.optional(),
+    route: VaccineRouteSchema.optional(),
+  })
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
+  .meta({ id: 'VaccineUpdateRequest' });
+export type VaccineUpdateRequest = z.input<typeof VaccineUpdateRequestSchema>;
+
+/** Corpo de desativar/reativar (vacina, apresentação, fornecedor, equipamento). */
+export const VersionedRequestSchema = z.object({ version: VersionSchema }).meta({ id: 'VersionedRequest' });
+export type VersionedRequest = z.input<typeof VersionedRequestSchema>;
+
+export const VaccineListQuerySchema = CursorQuerySchema.extend({
+  status: ActiveStatusSchema.optional(),
+  q: searchText(100).optional(),
+});
+export type VaccineListQuery = z.input<typeof VaccineListQuerySchema>;
+export type VaccineListQueryParsed = z.output<typeof VaccineListQuerySchema>;
+
+export const VaccinePageSchema = pageOf(VaccineSchema).meta({ id: 'VaccinePage' });
+export type VaccinePage = z.infer<typeof VaccinePageSchema>;
+
+// ---------------------------------------------------------------- GTIN e registro ANVISA
+
+/** GTIN-8, 12, 13 ou 14 com o dígito verificador (módulo 10, pesos 3 e 1 da direita). */
+export function isValidGtin(value: string): boolean {
+  if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(value)) return false;
+  const digits = value.split('').map(Number);
+  const check = digits.pop() as number;
+  const sum = digits.reverse().reduce((acc, d, i) => acc + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+export const GtinSchema = onlyDigitsText(20, 'GTIN inválido').refine(isValidGtin, 'GTIN inválido: confira os dígitos');
+export const GtinValueSchema = z.string().regex(/^(\d{8}|\d{12}|\d{13}|\d{14})$/);
+
+/** Registro do medicamento na ANVISA: 13 dígitos (com ou sem a máscara). */
+export const AnvisaRegistrationSchema = onlyDigitsText(24, 'Registro ANVISA inválido').refine(
+  (v) => /^\d{13}$/.test(v),
+  'O registro ANVISA tem 13 dígitos',
+);
+export const AnvisaRegistrationValueSchema = z.string().regex(/^\d{13}$/);
+
+// ---------------------------------------------------------------- apresentações
+
+/** Faixa de conservação em °C (1 casa decimal). */
+export const TemperatureSchema = z
+  .number({ error: 'Informe a temperatura' })
+  .min(-90, 'Temperatura fora do intervalo')
+  .max(60, 'Temperatura fora do intervalo')
+  .refine(hasOneDecimal, 'Use no máximo 1 casa decimal');
+
+const productConversionShape = {
+  /** Doses por frasco (1 = monodose). */
+  dosesPerVial: z.number({ error: 'Informe as doses por frasco' }).int().min(1).max(50),
+  /** Frascos por embalagem. */
+  vialsPerPack: z.number({ error: 'Informe os frascos por embalagem' }).int().min(1).max(1000),
+  /** Validade depois de aberto, em horas (obrigatória para multidose). */
+  openVialHours: z.number().int().min(1).max(720).nullable(),
+  storageMinC: TemperatureSchema,
+  storageMaxC: TemperatureSchema,
+};
+
+export const VaccineProductSchema = z
+  .object({
+    id: UuidSchema,
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    manufacturer: z.string(),
+    tradeName: z.string(),
+    anvisaRegistration: AnvisaRegistrationValueSchema,
+    gtin: GtinValueSchema.nullable(),
+    ...productConversionShape,
+    /**
+     * Já usada num pedido, recebimento ou lote: fatores de conversão, faixa e validade depois de
+     * aberto não mudam mais (cadastre uma apresentação nova).
+     */
+    locked: z.boolean(),
+    status: ActiveStatusSchema,
+    version: z.number().int().min(1),
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .meta({ id: 'VaccineProduct' });
+export type VaccineProduct = z.infer<typeof VaccineProductSchema>;
+
+const checkConversion = (
+  v: { dosesPerVial?: number; openVialHours?: number | null; storageMinC?: number; storageMaxC?: number },
+  ctx: z.RefinementCtx,
+) => {
+  if (v.dosesPerVial !== undefined && v.dosesPerVial > 1 && v.openVialHours === null) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['openVialHours'],
+      message: 'Informe a validade depois de aberto (multidose)',
+    });
+  }
+  if (v.storageMinC !== undefined && v.storageMaxC !== undefined && v.storageMinC >= v.storageMaxC) {
+    ctx.addIssue({ code: 'custom', path: ['storageMaxC'], message: 'A máxima deve ser maior que a mínima' });
+  }
+};
+
+export const VaccineProductCreateRequestSchema = z
+  .object({
+    vaccineId: z.uuid({ error: 'Selecione a vacina' }),
+    manufacturer: cleanText(2, 120),
+    tradeName: cleanText(2, 120),
+    anvisaRegistration: AnvisaRegistrationSchema,
+    gtin: nullableFormField(GtinSchema).default(null),
+    dosesPerVial: productConversionShape.dosesPerVial,
+    vialsPerPack: productConversionShape.vialsPerPack,
+    openVialHours: productConversionShape.openVialHours.default(null),
+    storageMinC: TemperatureSchema.default(2),
+    storageMaxC: TemperatureSchema.default(8),
+  })
+  .superRefine(checkConversion)
+  .meta({ id: 'VaccineProductCreateRequest' });
+export type VaccineProductCreateRequest = z.input<typeof VaccineProductCreateRequestSchema>;
+
+/**
+ * Fatores, faixa e validade depois de aberto só mudam enquanto `locked` for falso
+ * (`catalog.locked_after_use`). A vacina da apresentação não muda.
+ */
+export const VaccineProductUpdateRequestSchema = z
+  .object({
+    version: VersionSchema,
+    manufacturer: cleanText(2, 120).optional(),
+    tradeName: cleanText(2, 120).optional(),
+    anvisaRegistration: AnvisaRegistrationSchema.optional(),
+    gtin: nullableFormField(GtinSchema).optional(),
+    dosesPerVial: productConversionShape.dosesPerVial.optional(),
+    vialsPerPack: productConversionShape.vialsPerPack.optional(),
+    openVialHours: productConversionShape.openVialHours.optional(),
+    storageMinC: TemperatureSchema.optional(),
+    storageMaxC: TemperatureSchema.optional(),
+  })
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
+  .meta({ id: 'VaccineProductUpdateRequest' });
+export type VaccineProductUpdateRequest = z.input<typeof VaccineProductUpdateRequestSchema>;
+
+/** Campos que travam depois do primeiro uso. */
+export const VACCINE_PRODUCT_LOCKED_FIELDS = [
+  'dosesPerVial',
+  'vialsPerPack',
+  'openVialHours',
+  'storageMinC',
+  'storageMaxC',
+] as const;
+
+export const VaccineProductListQuerySchema = CursorQuerySchema.extend({
+  vaccineId: UuidSchema.optional(),
+  status: ActiveStatusSchema.optional(),
+  /** Nome comercial, fabricante, GTIN ou registro ANVISA. */
+  q: searchText(100).optional(),
+});
+export type VaccineProductListQuery = z.input<typeof VaccineProductListQuerySchema>;
+export type VaccineProductListQueryParsed = z.output<typeof VaccineProductListQuerySchema>;
+
+export const VaccineProductPageSchema = pageOf(VaccineProductSchema).meta({ id: 'VaccineProductPage' });
+export type VaccineProductPage = z.infer<typeof VaccineProductPageSchema>;

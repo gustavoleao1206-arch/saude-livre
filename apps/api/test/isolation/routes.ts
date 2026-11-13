@@ -16,6 +16,7 @@ import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
+import type { Suprimentos } from '../support/supplies.js';
 import {
   administradoresAtivos,
   cadastrarEEntrar,
@@ -68,6 +69,8 @@ export interface Lado {
   auditEventId: string;
   /** (M02) Mãe e criança cadastradas juntas, com o termo publicado e o consentimento inicial. */
   readonly familia: Familia;
+  /** (M03/M04) Vacina, apresentação e fornecedor da rede. */
+  readonly suprimentos: Suprimentos;
 }
 
 export type PersonaChave =
@@ -200,6 +203,10 @@ const USUARIOS = permissao('admin.users.manage');
 const PAPEIS = permissao('admin.roles.manage', 'network');
 const PACIENTES_LER = permissao('patients.read');
 const PACIENTES_ESCREVER = permissao('patients.write');
+const ESTOQUE_LER = permissao('stock.read');
+const CATALOGO_GERIR = permissao('stock.catalog.manage', 'network');
+const FORNECEDORES_LER = permissao('suppliers.read');
+const FORNECEDORES_GERIR = permissao('suppliers.manage', 'network');
 
 // ------------------------------------------------------------------ apoio das provas
 
@@ -314,7 +321,14 @@ async function cursorAlheio(
   lista: NameCursorList,
   idDaVitima: string,
 ): Promise<void> {
-  const rota = { users: '/users', units: '/units', legal_entities: '/legal-entities' }[lista];
+  const rota = {
+    users: '/users',
+    units: '/units',
+    legal_entities: '/legal-entities',
+    vaccines: '/vaccines',
+    vaccine_products: '/vaccine-products',
+    suppliers: '/suppliers',
+  }[lista];
   const alvo = await comoInexistente(
     v,
     contexto,
@@ -754,6 +768,308 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'post',
         (id) => `/legal-entities/${id}/reactivate`,
         vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccines': {
+    acesso: ESTOQUE_LER,
+    inocua: () => ({ caminho: '/vaccines', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(m, v, 'GET /vaccines', await atk.admin.get('/vaccines?limit=100'), atk, vic, 'vaccines');
+      vazia(
+        v,
+        'busca pelo nome da vacina de outro tenant',
+        await atk.admin.get(`/vaccines?q=${encodeURIComponent(vic.suprimentos.vacinaNome)}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (vaccines)',
+        atk,
+        vic,
+        'vaccines',
+        vic.suprimentos.vacinaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccines': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: '/vaccines', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // O nome é único POR tenant: o de outra rede não aparece como duplicado (não revela a existência).
+      const res = await atk.admin.post('/vaccines', { name: vic.suprimentos.vacinaNome, route: 'oral' }, chave());
+      v.status('cadastro de vacina com o nome de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccines/{id}': {
+    acesso: ESTOQUE_LER,
+    inocua: () => ({ caminho: `/vaccines/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /vaccines/:id', atk.admin, 'get', (id) => `/vaccines/${id}`, vic.suprimentos.vacinaId),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /vaccines/{id}': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccines/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'PATCH /vaccines/:id', atk.admin, 'patch', (id) => `/vaccines/${id}`, vic.suprimentos.vacinaId, {
+        version: 1,
+        name: 'Invasão',
+      }),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccines/{id}/deactivate': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccines/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccines/:id/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/vaccines/${id}/deactivate`,
+        vic.suprimentos.vacinaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccines/{id}/reactivate': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccines/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccines/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/vaccines/${id}/reactivate`,
+        vic.suprimentos.vacinaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccine-products': {
+    acesso: ESTOQUE_LER,
+    inocua: () => ({ caminho: '/vaccine-products', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /vaccine-products',
+        await atk.admin.get('/vaccine-products?limit=100'),
+        atk,
+        vic,
+        'vaccine_products',
+      );
+      vazia(
+        v,
+        'busca pelo nome comercial de outro tenant',
+        await atk.admin.get(`/vaccine-products?q=${encodeURIComponent(vic.suprimentos.apresentacaoNome)}`),
+      );
+      vazia(v, 'busca pelo GTIN de outro tenant', await atk.admin.get(`/vaccine-products?q=${vic.suprimentos.gtin}`));
+      vazia(
+        v,
+        'filtro pela vacina de outro tenant',
+        await atk.admin.get(`/vaccine-products?vaccineId=${vic.suprimentos.vacinaId}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (vaccine-products)',
+        atk,
+        vic,
+        'vaccine_products',
+        vic.suprimentos.apresentacaoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-products': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: '/vaccine-products', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (vaccineId: string) => ({
+        vaccineId,
+        manufacturer: 'Fabricante Cruzado',
+        tradeName: `Cruzada ${atk.nome}`,
+        anvisaRegistration: '1111111111111',
+        dosesPerVial: 1,
+        vialsPerPack: 1,
+      });
+      const alvo = await comoInexistente(
+        v,
+        'apresentação apontando a vacina de outro tenant',
+        (id) => atk.admin.post('/vaccine-products', corpo(id), chave()),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema('apresentação apontando a vacina de outro tenant', alvo, 'validation_failed', 'vaccineId');
+      // GTIN é único POR tenant.
+      const gtin = await atk.admin.post(
+        '/vaccine-products',
+        { ...corpo(atk.suprimentos.vacinaId), gtin: vic.suprimentos.gtin },
+        chave(),
+      );
+      v.status('apresentação com o GTIN de outro tenant', gtin, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccine-products/{id}': {
+    acesso: ESTOQUE_LER,
+    inocua: () => ({ caminho: `/vaccine-products/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /vaccine-products/:id',
+        atk.admin,
+        'get',
+        (id) => `/vaccine-products/${id}`,
+        vic.suprimentos.apresentacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /vaccine-products/{id}': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccine-products/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /vaccine-products/:id',
+        atk.admin,
+        'patch',
+        (id) => `/vaccine-products/${id}`,
+        vic.suprimentos.apresentacaoId,
+        { version: 1, tradeName: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-products/{id}/deactivate': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccine-products/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-products/:id/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-products/${id}/deactivate`,
+        vic.suprimentos.apresentacaoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-products/{id}/reactivate': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccine-products/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-products/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-products/${id}/reactivate`,
+        vic.suprimentos.apresentacaoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /suppliers': {
+    acesso: FORNECEDORES_LER,
+    inocua: () => ({ caminho: '/suppliers', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(m, v, 'GET /suppliers', await atk.admin.get('/suppliers?limit=100'), atk, vic, 'suppliers');
+      vazia(
+        v,
+        'busca pela razão social de fornecedor de outro tenant',
+        await atk.admin.get(`/suppliers?q=${encodeURIComponent(vic.suprimentos.fornecedorNome)}`),
+      );
+      vazia(
+        v,
+        'busca pelo CNPJ de fornecedor de outro tenant',
+        await atk.admin.get(`/suppliers?q=${vic.suprimentos.fornecedorCnpj}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (suppliers)',
+        atk,
+        vic,
+        'suppliers',
+        vic.suprimentos.fornecedorId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /suppliers': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: '/suppliers', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // CNPJ do fornecedor é único POR tenant.
+      const res = await atk.admin.post(
+        '/suppliers',
+        {
+          cnpj:
+            vic.suprimentos.fornecedorCnpj === atk.suprimentos.fornecedorCnpj
+              ? '11222333000181'
+              : vic.suprimentos.fornecedorCnpj,
+          corporateName: `Cruzada ${atk.nome} Ltda`,
+        },
+        chave(),
+      );
+      v.status('cadastro de fornecedor com o CNPJ de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /suppliers/{id}': {
+    acesso: FORNECEDORES_LER,
+    inocua: () => ({ caminho: `/suppliers/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /suppliers/:id', atk.admin, 'get', (id) => `/suppliers/${id}`, vic.suprimentos.fornecedorId),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /suppliers/{id}': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: `/suppliers/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /suppliers/:id',
+        atk.admin,
+        'patch',
+        (id) => `/suppliers/${id}`,
+        vic.suprimentos.fornecedorId,
+        { version: 1, corporateName: 'Invasão Ltda' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /suppliers/{id}/deactivate': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: `/suppliers/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /suppliers/:id/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/suppliers/${id}/deactivate`,
+        vic.suprimentos.fornecedorId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /suppliers/{id}/reactivate': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: `/suppliers/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /suppliers/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/suppliers/${id}/reactivate`,
+        vic.suprimentos.fornecedorId,
+        { version: 1 },
       ),
     contencao: na(SEM_ALVO),
   },

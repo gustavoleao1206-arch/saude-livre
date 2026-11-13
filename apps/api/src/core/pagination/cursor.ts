@@ -21,7 +21,7 @@ import { isUuid } from '../tenancy/tenant-context.js';
  */
 export type CursorKind = 'audit';
 /** Listas ordenadas por nome; o cursor de uma não vale na outra. */
-export type NameCursorList = 'users' | 'units' | 'legal_entities';
+export type NameCursorList = 'users' | 'units' | 'legal_entities' | 'vaccines' | 'vaccine_products' | 'suppliers';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;
