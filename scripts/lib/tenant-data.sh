@@ -41,7 +41,12 @@ sl_wipe_tenant_data() {
     const TABLES = ["tenants", "legal_entities", "units", "users", "roles", "role_permissions", "memberships",
       "sessions", "trusted_devices", "mfa_totp", "mfa_recovery_codes", "audit_events", "idempotency_keys",
       "patients", "patient_guardians", "consent_terms", "consent_events", "patient_recent_views",
-      "usage_counters", "usage_subjects", "login_attempts"];
+      "usage_counters", "usage_subjects",
+      "vaccines", "vaccine_products", "suppliers", "purchase_approval_limits", "purchase_orders",
+      "purchase_order_items", "stock_lots", "stock_recalls", "stock_receipts", "stock_receipt_items",
+      "stock_receipt_item_lots", "stock_receipt_refusals", "stock_requests", "stock_blocks", "stock_balances",
+      "stock_movements", "stock_inventories", "stock_inventory_counts", "stock_minimums", "cold_equipments",
+      "temperature_readings", "login_attempts"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
     await client.connect();
