@@ -384,7 +384,13 @@ export class StockController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'releaseStockBlock', summary: 'Libera doses de um bloqueio (permissão da origem)' })
   @ResponseSchema(StockBlockSchema, { description: 'Bloqueio atualizado' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, ...LEDGER_PROBLEMS, 'resource.not_found', 'stock.block_origin_forbidden')
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    ...LEDGER_PROBLEMS,
+    'resource.not_found',
+    'stock.block_origin_forbidden',
+    'stock.lot_recalled',
+  )
   release(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: StockBlockReleaseRequestSchema }) body: { doses: number; note: string },

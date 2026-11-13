@@ -21,7 +21,7 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
-import { postStock } from './stock-ledger.js';
+import { activeRecallOf, holdForRecall, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, toLotRef, unitOf, userNames } from './stock-views.js';
 
@@ -247,6 +247,18 @@ export class InventoriesService {
             reason: 'inventory',
             recordedBy: me,
           });
+          // Sobra num lote em recolhimento fica bloqueada pelo recolhimento (2.4.9).
+          const recall = diff > 0 ? await activeRecallOf(tx, c.lotId) : null;
+          if (recall) {
+            await holdForRecall(tx, {
+              tenantId: auth.session.tenantId,
+              unitId: inv.unitId,
+              lotId: c.lotId,
+              doses: diff,
+              recall,
+              recordedBy: me,
+            });
+          }
           adjustments += 1;
         }
         await tx.stockInventory.update({

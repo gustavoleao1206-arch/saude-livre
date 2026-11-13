@@ -2050,6 +2050,7 @@ export interface components {
         | 'stock.block_origin_forbidden'
         | 'stock.self_approval'
         | 'stock.request_decided'
+        | 'stock.lot_recalled'
         | 'stock.equipment_locked'
         | 'stock.reading_out_of_window';
       detail?: string;
@@ -12704,7 +12705,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired` */
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled` */
       409: {
         headers: {
           [name: string]: unknown;

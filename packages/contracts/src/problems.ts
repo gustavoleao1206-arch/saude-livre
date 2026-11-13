@@ -395,6 +395,12 @@ export const PROBLEM_CODES = [
     message: 'Este pedido já foi decidido. Recarregue a página.',
   },
   {
+    code: 'stock.lot_recalled',
+    status: 409,
+    message:
+      'Este lote está em recolhimento: as doses continuam bloqueadas até o recolhimento ser encerrado. O descarte continua permitido.',
+  },
+  {
     code: 'stock.equipment_locked',
     status: 409,
     message: 'Este equipamento já tem leituras: a faixa não muda. Cadastre outro equipamento.',
