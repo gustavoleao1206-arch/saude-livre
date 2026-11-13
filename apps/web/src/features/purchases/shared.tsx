@@ -110,22 +110,29 @@ export function SupplyError({ error, reload }: { error?: unknown; reload?: () =>
   );
 }
 function restoreFocus(origin: HTMLElement | null) {
-  if (origin?.isConnected && !origin.matches(":disabled")) {
+  if (origin?.isConnected && origin !== document.body && !origin.matches(":disabled")) {
     origin.focus();
     return;
   }
   const fallback =
-    document.querySelector<HTMLElement>("[data-supply-result]") ?? document.querySelector<HTMLElement>("main h1, h1");
+    Array.from(document.querySelectorAll<HTMLElement>("[data-supply-result]")).find((el) => el.textContent) ??
+    document.querySelector<HTMLElement>("main h1, h1");
   if (fallback) {
     fallback.tabIndex = -1;
     fallback.focus();
   }
 }
-function preserveFocusAfterUpdate() {
-  const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  requestAnimationFrame(() => {
-    if (origin && !origin.isConnected) restoreFocus(origin);
-  });
+function useFocusAfterUpdate(data: unknown) {
+  const pending = useRef<{ origin: HTMLElement | null } | null>(null);
+  useEffect(() => {
+    const update = pending.current;
+    pending.current = null;
+    if (update?.origin && (!update.origin.isConnected || update.origin.matches(":disabled")))
+      restoreFocus(update.origin);
+  }, [data]);
+  return useCallback(() => {
+    pending.current = { origin: document.activeElement instanceof HTMLElement ? document.activeElement : null };
+  }, []);
 }
 export function useDebounced<T>(value: T, delay = 300) {
   const [settled, setSettled] = useState(value);
@@ -138,6 +145,7 @@ export function useDebounced<T>(value: T, delay = 300) {
 export function useLoad<T>(loader: () => Promise<T>) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<{ data?: T; error?: unknown; loader?: typeof loader; revision?: number }>({});
+  const preserveFocusAfterUpdate = useFocusAfterUpdate(state);
   useEffect(() => {
     let live = true;
     loader().then(
@@ -148,16 +156,22 @@ export function useLoad<T>(loader: () => Promise<T>) {
         }
       },
       (error) => {
-        if (live) setState((previous) => ({ ...previous, error, loader, revision }));
+        if (live)
+          setState((previous) => ({
+            data: previous.loader === loader ? previous.data : undefined,
+            error,
+            loader,
+            revision,
+          }));
       },
     );
     return () => {
       live = false;
     };
-  }, [loader, revision]);
+  }, [loader, revision, preserveFocusAfterUpdate]);
   const current = state.loader === loader && state.revision === revision;
   return {
-    data: state.data,
+    data: state.loader === loader ? state.data : undefined,
     error: current ? state.error : undefined,
     loading: !current,
     reload: useCallback(() => setRevision((r) => r + 1), []),
@@ -179,6 +193,7 @@ export function useCursor<T extends { id: string }>(
     error?: unknown;
     busy: boolean;
   }>({ items: [], next: null, busy: true });
+  const preserveFocusAfterUpdate = useFocusAfterUpdate(state);
   useEffect(() => {
     let live = true;
     loader().then(
@@ -189,13 +204,20 @@ export function useCursor<T extends { id: string }>(
         }
       },
       (error) => {
-        if (live) setState((previous) => ({ ...previous, identity, error, busy: false }));
+        if (live)
+          setState((previous) => ({
+            items: previous.identity?.loader === loader ? previous.items : [],
+            next: previous.identity?.loader === loader ? previous.next : null,
+            identity,
+            error,
+            busy: false,
+          }));
       },
     );
     return () => {
       live = false;
     };
-  }, [identity, loader]);
+  }, [identity, loader, preserveFocusAfterUpdate]);
   const current = state.identity === identity;
   const inFlight = useRef(false);
   async function more() {
@@ -218,7 +240,7 @@ export function useCursor<T extends { id: string }>(
     }
   }
   return {
-    items: state.items,
+    items: state.identity?.loader === loader ? state.items : [],
     next: current ? state.next : null,
     error: current ? state.error : undefined,
     busy: !current || state.busy,
@@ -361,11 +383,9 @@ export function SupplyForm<S extends z.ZodType>({
         <Button type="submit" loading={form.formState.isSubmitting} disabled={disabled}>
           {label}
         </Button>
-        {saved && (
-          <p role="status" className="text-sm text-success">
-            Alterações salvas com sucesso.
-          </p>
-        )}
+        <p role="status" className="text-sm text-success">
+          {saved ? "Alterações salvas com sucesso." : ""}
+        </p>
       </form>
     </FormProvider>
   );

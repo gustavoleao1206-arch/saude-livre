@@ -229,7 +229,7 @@ it("novo pedido valida itens, calcula total e impede licença vencida", async ()
   mount(<PurchaseFormPage />);
   const user = userEvent.setup();
   await screen.findByLabelText("Fornecedor");
-  await screen.findByRole("option", { name: "Distribuidora Sintética 3" });
+  await screen.findByRole("option", { name: "Fornecedor Exemplo 3" });
   await user.selectOptions(screen.getByLabelText("Fornecedor"), supplyId(203));
   expect(screen.getByRole("button", { name: "Criar pedido" })).toBeDisabled();
   await user.selectOptions(screen.getByLabelText("Fornecedor"), supplyId(201));
@@ -291,7 +291,7 @@ it("salva nome de apresentação travada preservando fatores desabilitados", asy
 it("licença que vence após a carga responde no campo supplierId", async () => {
   mount(<PurchaseFormPage />);
   const user = userEvent.setup();
-  await screen.findByRole("option", { name: "Distribuidora Sintética 1" });
+  await screen.findByRole("option", { name: "Fornecedor Exemplo 1" });
   await user.selectOptions(screen.getByLabelText("Fornecedor"), supplyId(201));
   await screen.findByRole("option", { name: /Apresentação sintética 1/ });
   await user.selectOptions(screen.getByLabelText("Apresentação do item 1"), supplyId(101));
@@ -305,7 +305,7 @@ it("licença que vence após a carga responde no campo supplierId", async () => 
 it("apresentação desativada após a carga responde no item correto", async () => {
   mount(<PurchaseFormPage />);
   const user = userEvent.setup();
-  await screen.findByRole("option", { name: "Distribuidora Sintética 1" });
+  await screen.findByRole("option", { name: "Fornecedor Exemplo 1" });
   await user.selectOptions(screen.getByLabelText("Fornecedor"), supplyId(201));
   await screen.findByRole("option", { name: /Apresentação sintética 1/ });
   await user.selectOptions(screen.getByLabelText("Apresentação do item 1"), supplyId(101));

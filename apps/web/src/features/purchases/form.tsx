@@ -21,6 +21,7 @@ import {
   useDebounced,
 } from "./shared";
 import { brazilianMoneySchema, formatMoney, moneyInput, parseBrazilianMoney } from "./money";
+const totalLimitMessage = "Total acima do máximo aceito (R$ 999.999.999.999,99): reduza as quantidades ou os preços";
 const formSchema = C.PurchaseOrderCreateRequestSchema.extend({
   items: C.PurchaseOrderItemRequestSchema.extend({ packPrice: brazilianMoneySchema(4) })
     .array()
@@ -31,8 +32,7 @@ const formSchema = C.PurchaseOrderCreateRequestSchema.extend({
       if (!items.every((i) => Number.isInteger(i.packs) && i.packs > 0 && C.UNIT_PRICE_PATTERN.test(i.packPrice)))
         return;
       const total = C.centsToMoney(items.reduce((sum, i) => sum + C.lineTotalCents(i.packs, i.packPrice), 0n));
-      if (!C.MoneyValueSchema.safeParse(total).success)
-        ctx.addIssue({ code: "custom", message: "O total deve ser de até R$ 999.999.999.999,99" });
+      if (!C.MoneyValueSchema.safeParse(total).success) ctx.addIssue({ code: "custom", message: totalLimitMessage });
     }),
 });
 export function PurchaseFormPage({ id }: { id?: string }) {
@@ -72,7 +72,11 @@ export function PurchaseForm({ order, onReload }: { order?: C.PurchaseOrder; onR
   const sellers = useLoad(
     useCallback(async () => {
       const rows = await allPages((cursor) => suppliers.list({ status: "active", cursor, limit: 100 }));
-      if (order && !rows.some((s) => s.id === order.supplier.id)) rows.push(await suppliers.get(order.supplier.id));
+      if (order && !rows.some((s) => s.id === order.supplier.id)) {
+        const page = await suppliers.list({ q: order.supplier.cnpj, limit: 5 });
+        const current = page.items.find((s) => s.id === order.supplier.id);
+        if (current) rows.push(current);
+      }
       return rows;
     }, [suppliers, order]),
   );
@@ -179,11 +183,13 @@ function PurchaseFields({
       return sum;
     }
   }, 0n);
+  const totalValue = C.centsToMoney(total);
+  const totalAboveLimit = !C.MoneyValueSchema.safeParse(totalValue).success;
   const blocking =
     supplierId !== order?.supplier.id &&
     !!seller &&
     (seller.status !== "active" || C.isSupplierLicenseBlocking(seller.licenseStatus));
-  useEffect(() => onBlockingChange(blocking), [blocking, onBlockingChange]);
+  useEffect(() => onBlockingChange(blocking || totalAboveLimit), [blocking, totalAboveLimit, onBlockingChange]);
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -208,7 +214,10 @@ function PurchaseFields({
           options={{
             ...(order ? { [order.supplier.id]: order.supplier.name } : {}),
             ...Object.fromEntries(
-              sellers.map((s) => [s.id, `${s.corporateName}${s.status === "inactive" ? " (desativado)" : ""}`]),
+              sellers.map((s) => [
+                s.id,
+                `${s.tradeName ?? s.corporateName}${s.status === "inactive" ? " (desativado)" : ""}`,
+              ]),
             ),
           }}
           required
@@ -249,11 +258,18 @@ function PurchaseFields({
       </div>
       <Field name="notes" label="Observações" type="textarea" />
       <p className="text-xl font-semibold" aria-live="polite">
-        Total do pedido: {formatMoney(C.centsToMoney(total))}
+        Total do pedido: {totalAboveLimit ? "—" : formatMoney(totalValue)}
       </p>
-      {blocking && (
+      {totalAboveLimit && (
         <p role="alert" className="text-danger">
-          Atualize a licença do fornecedor antes de criar ou enviar o pedido.
+          {totalLimitMessage}
+        </p>
+      )}
+      {(blocking || seller?.status === "inactive") && (
+        <p role="alert" className="text-danger">
+          {seller?.status === "inactive"
+            ? "Fornecedor desativado: reative-o ou escolha outro"
+            : "Atualize a licença do fornecedor antes de criar ou enviar o pedido."}
         </p>
       )}
     </>

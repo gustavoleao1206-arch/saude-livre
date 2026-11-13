@@ -199,3 +199,61 @@ Os quatro arquivos de suprimentos totalizam **159 testes** (83 a mais que na rod
 A validação global depende da integração do registro de segurança; E2E e axe ainda dependem de execução fora do sandbox. Os testes de foco usam DOM simulado, portanto não substituem revisão de teclado/leitor de tela no navegador.
 
 Permanecem as limitações documentadas do mock em memória e dos vínculos sintéticos: o contrato de sessão não contém todos os vínculos reais por unidade. A API continua responsável por autorizações efetivas. O caso específico de `editorIds` acima deve ser conciliado pelo Claude para fechar a paridade de respostas.
+
+## Rodada 3
+
+### 1. Resumo
+
+Aplicados os sete itens da revisão. Total excedente não derruba o formulário; consultas novas não exibem dados/cursor da anterior; compras consultam fornecedores somente pela listagem sem contato; mock corrige autorização de criação e busca textual; foco é restaurado após o commit dos dados; regiões de resultado começam vazias no DOM; nomes e aviso de fornecedor inativo foram alinhados.
+
+**Lint, typecheck e prettier aprovados. Vitest: 815 aprovados e 1 falha conhecida em `session-gate.test.ts`, fora do escopo. Os 171 testes de suprimentos passaram.** E2E/axe desta rodada não executaram cenários: sandbox recusou a porta 3200 com `EPERM`. O resultado verde externo da rodada anterior, informado pelo Claude, não substitui a execução desta revisão.
+
+Lidos os dois arquivos de escopo, `apps/web/AGENTS.md`, o guia local Next.js `use-client.md` e, para conferir a busca, os serviços locais de catálogo/fornecedores (somente leitura). Sem commits, troca de branch, dependências novas, acesso externo à rede ou alterações em fachadas, API, contratos e segurança.
+
+### 2. Arquivos criados/alterados nesta rodada
+
+Criado:
+
+- `apps/web/tests/supplies/round3-screens.test.tsx` (11 casos).
+
+Alterados:
+
+- `apps/web/src/features/purchases/{shared.tsx,form.tsx,detail.tsx,list.tsx}`.
+- `apps/web/src/features/catalog/catalog.tsx` e `apps/web/src/features/suppliers/suppliers.tsx`.
+- `apps/web/src/mocks/supplies/{store.ts,catalog.ts,purchases.ts,README.md}`.
+- `apps/web/tests/supplies/{data.test.ts,screens.test.tsx,round2-screens.test.tsx}`.
+- `apps/web/e2e/supplies.spec.ts` (opção do fornecedor pelo nome fantasia).
+- Este relatório.
+
+### 3. O que foi feito em cada item
+
+1. **Total máximo:** validação por `MoneyValueSchema` antes de chamar `formatMoney`, exibição de `—`, mensagem exata “Total acima do máximo aceito (R$ 999.999.999.999,99): reduza as quantidades ou os preços” e envio desabilitado. A validação de submissão também mantém a barreira. Teste cobre 100.000 embalagens × `100.000.000,00`, tentativa de envio sem chamar `create` e recuperação após reduzir a quantidade.
+2. **Identidade das consultas:** `useLoad`/`useCursor` comparam a identidade do loader memoizado, cujas dependências incluem filtros/id. Mudança de consulta oculta imediatamente dados anteriores e cursor, mostra carregamento e, se falhar, fica vazia com erro. Recarga da mesma consulta preserva dados, inclusive na falha. Testes verificam lista paginada com troca de filtro, troca de id no detalhe e formulário, além da preservação em recarga nos dois hooks.
+3. **Fornecedores sem contato em compras:** detalhe usa `suppliers.list({ q: cnpj, limit: 5 })` e seleciona pelo `id`. O formulário usa essa mesma consulta quando precisa recuperar o fornecedor atual fora da lista ativa. Não há chamada `suppliers.get` em `features/purchases`. Espiões verificam formulário com fornecedor inativo, detalhe e lista de compras.
+4. **Autorização do mock:** `create` exige `purchases.write` da sessão na unidade ativa antes de validar o corpo, retornando `access.forbidden` se ausente. Mantém `validation_failed` em `unitId` quando há escrita ativa, mas falta na unidade solicitada. Testes cobrem ambos os casos, inclusive sessão com permissão de rede e sem escrita ativa.
+5. **Busca do mock:** nome comercial, fabricante, razão social e nome fantasia ignoram caixa e preservam acentos. Nome de vacina mantém `normalizeCatalogName`; sigla usa comparação sem distinção de caixa, conforme o serviço local. Testes distinguem `LABORATORIO`/`LABORATÓRIO`, `SINTETICA`/`SINTÉTICA`, nome fantasia e sigla acentuados, preservando busca normalizada de vacina e HPV4/HPV9.
+6. **Foco e anúncio:** captura do elemento antes da atualização e restauração em `useEffect` dependente do estado atualizado; removido o `requestAnimationFrame`. Se o acionador desaparecer ou ficar desabilitado, o foco vai ao resultado preenchido ou ao título. Origem `body` ao fechar diálogo também usa esse destino, sem tentar focar o corpo da página. Regiões de resultado em catálogo, fornecedores, compras e formulário permanecem montadas vazias antes de receber o texto. Testes anteriores de ação/linha removida continuam passando; novos casos verificam a mesma região antes/depois do texto, clique sem foco no botão e fechamento com fallback no título. Carregamento inicial não rouba foco para o título.
+7. **Cosméticos:** campo e filtro usam `tradeName ?? corporateName`; fornecedor inativo mostra “Fornecedor desativado: reative-o ou escolha outro”. Preservada a possibilidade de editar apenas observações do rascunho com fornecedor atual inativo, conforme decisão da rodada 2. Expectativas dos testes e seletor E2E atualizados para o nome fantasia. O teste de troca de filtro aguarda a nova carga, pois os dados anteriores agora somem imediatamente.
+
+### 4. Resultado de cada comando
+
+| Comando | Resultado final |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | **Aprovado**, saída 0. |
+| `pnpm --filter @sl/web typecheck` | **Aprovado**, saída 0 (`next typegen` e `tsc --noEmit`). |
+| `pnpm --filter @sl/web test` | **815 aprovados, 1 falha**, saída 1; 51 arquivos aprovados e 1 falhou. Única falha: `src/lib/security/session-gate.test.ts > rotas que exigem sessão > cobre todas as pastas do grupo (app)`. Os 171 testes de suprimentos passaram. |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.{ts,tsx}"` | **Aprovado**, saída 0. |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | **Bloqueado**, saída 1 antes dos cenários: `listen EPERM: operation not permitted 0.0.0.0:3200`. Porta conforme o `AGENTS.md` fornecido nesta sessão. Axe não executado. |
+
+Execução direcionada: `pnpm --filter @sl/web exec vitest run tests/supplies` passou com **171 testes**; a execução completa final também inclui a última verificação acrescentada de sigla acentuada. `git diff --check` passou e todos os arquivos modificados/novos estão permitidos por ambas as políticas de escopo. Nenhum arquivo proibido alterado.
+
+Logs finais: `/tmp/T-0008-r3-{lint,typecheck,test,prettier,e2e}.log`. Execução direcionada: `/tmp/T-0008-r3-supplies.log`. As execuções intermediárias identificaram expectativas antigas de razão social, um teste que não aguardava a nova carga e um tipo de teste incorreto; foram corrigidos antes da validação final.
+
+### 5. Desvios, pendências e solicitações ao Claude
+
+1. Permanece a integração de `catalogo`, `compras` e `fornecedores` no registro de rotas em `session-gate.ts`, conforme já previsto. Arquivo e teste de segurança não alterados.
+2. Executar E2E/axe desta revisão fora do sandbox. Nenhuma dependência ou autorização adicional necessária para as correções entregues.
+
+### 6. Riscos percebidos
+
+Os testes de foco verificam o DOM simulado; o comportamento com leitor de tela e Safari/Firefox no Mac ainda depende de validação no navegador. Não foi observada execução E2E/axe nesta rodada. Permanecem as limitações do mock em memória e dos vínculos sintéticos documentadas anteriormente; a API mantém a responsabilidade pela autorização real.

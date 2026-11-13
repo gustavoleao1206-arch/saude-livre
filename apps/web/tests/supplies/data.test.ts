@@ -398,6 +398,15 @@ describe("paridade C-09 e contratos 0.4.2", () => {
       problem: { errors: [{ path }] },
     });
   });
+  it("criação exige escrita na unidade ativa antes de validar a unidade do corpo", async () => {
+    const s = getMockSession();
+    s.permissions = s.permissions.filter((p) => p !== "purchases.write");
+    for (const unitId of [s.activeUnitId, s.units[1]!.id]) {
+      await expect(createPurchasesMock(s).create({ ...input(), unitId })).rejects.toMatchObject({
+        code: "access.forbidden",
+      });
+    }
+  });
   it("unidade sem escrita recusa criação no campo unitId; sem leitura oculta pedido", async () => {
     const s = reviewer();
     await expect(createPurchasesMock(s).create({ ...input(), unitId: admin.units[1]!.id })).rejects.toMatchObject({
@@ -451,7 +460,7 @@ describe("paridade C-09 e contratos 0.4.2", () => {
     expect((await purchases().approvalLimits()).items.map((l) => l.roleName)).toEqual(names);
     expect((await purchases().updateApprovalLimits({ limits: [] })).items.map((l) => l.roleName)).toEqual(names);
   });
-  it("HPV4 e HPV9 diferem na busca e unicidade; texto sem acento e caixa", async () => {
+  it("HPV4 e HPV9 diferem; só vacina ignora acentos e todas as buscas ignoram caixa", async () => {
     const hpv4 = await catalog().createVaccine({ name: "HPV4", route: "oral" });
     await catalog().createVaccine({ name: "HPV9", route: "oral" });
     expect((await catalog().listVaccines({ q: "hpv4" })).items.map((v) => v.id)).toEqual([hpv4.id]);
@@ -459,8 +468,19 @@ describe("paridade C-09 e contratos 0.4.2", () => {
       code: "catalog.name_duplicate",
     });
     expect((await catalog().listVaccines({ q: "TRIPLICE" })).items).toHaveLength(1);
-    expect((await catalog().listProducts({ q: "LABORATORIO" })).items).toHaveLength(6);
-    expect((await suppliers().list({ q: "SINTETICA" })).items).toHaveLength(4);
+    await catalog().createVaccine({ name: "Outra vacina", abbreviation: "ÁB", route: "oral" });
+    expect((await catalog().listVaccines({ q: "áb" })).items).toHaveLength(1);
+    expect((await catalog().listVaccines({ q: "ab" })).items).toHaveLength(0);
+    expect((await catalog().listProducts({ q: "LABORATORIO" })).items).toHaveLength(0);
+    expect((await catalog().listProducts({ q: "LABORATÓRIO" })).items).toHaveLength(6);
+    expect((await catalog().listProducts({ q: "SINTETICA" })).items).toHaveLength(0);
+    expect((await catalog().listProducts({ q: "SINTÉTICA" })).items).toHaveLength(6);
+    expect((await suppliers().list({ q: "SINTETICA" })).items).toHaveLength(0);
+    expect((await suppliers().list({ q: "SINTÉTICA" })).items).toHaveLength(4);
+    const db = getSuppliesStore(admin);
+    db.suppliers[0]!.tradeName = "Comércio Ágil";
+    expect((await suppliers().list({ q: "COMERCIO" })).items).toHaveLength(0);
+    expect((await suppliers().list({ q: "COMÉRCIO" })).items.map((s) => s.id)).toEqual([supplyId(201)]);
   });
   it("busca documentos pelos dígitos separados do texto, sem vazio que acha tudo", async () => {
     expect((await catalog().listProducts({ q: "7891.2345.67895" })).items.map((p) => p.id)).toEqual([supplyId(101)]);

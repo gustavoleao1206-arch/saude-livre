@@ -114,11 +114,9 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
         )}
       </div>
       <SupplyError error={vaccines.error} reload={vaccines.reload} />
-      {message && (
-        <p role="status" tabIndex={-1} data-supply-result className="text-success">
-          {message}
-        </p>
-      )}
+      <p role="status" tabIndex={-1} data-supply-result className="text-success">
+        {message}
+      </p>
       <ul className="divide-y rounded-xl border bg-card">
         {list.items.map((row) => (
           <li key={row.id} className="space-y-3 p-4">

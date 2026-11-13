@@ -102,7 +102,7 @@ for (const theme of ["light", "dark"]) {
     await useProfile(context, "gerente");
     await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
     await page.goto("/compras/novo");
-    await page.getByLabel("Fornecedor", { exact: true }).selectOption({ label: "Distribuidora Sintética 1" });
+    await page.getByLabel("Fornecedor", { exact: true }).selectOption({ label: "Fornecedor Exemplo 1" });
     await page
       .getByLabel("Apresentação do item 1", { exact: true })
       .selectOption({ label: "Apresentação sintética 1 · Laboratório Exemplo 1" });

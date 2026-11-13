@@ -102,7 +102,10 @@ function PurchaseList() {
           label="Fornecedor"
           value={supplierId}
           onChange={setSupplierId}
-          options={{ "": "Todos", ...Object.fromEntries((sellers.data ?? []).map((s) => [s.id, s.corporateName])) }}
+          options={{
+            "": "Todos",
+            ...Object.fromEntries((sellers.data ?? []).map((s) => [s.id, s.tradeName ?? s.corporateName])),
+          }}
         />
         <Filter
           label="Unidade"

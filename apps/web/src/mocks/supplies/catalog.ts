@@ -6,6 +6,7 @@ import {
   fail,
   getSuppliesStore,
   matches,
+  matchesCatalogName,
   matchesDigits,
   now,
   paginate,
@@ -64,7 +65,10 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       const q = parse(C.VaccineListQuerySchema, input);
       return paginate(
         db.vaccines
-          .filter((v) => (!q.status || v.status === q.status) && matches(q.q, v.name, v.abbreviation))
+          .filter(
+            (v) =>
+              (!q.status || v.status === q.status) && (matchesCatalogName(q.q, v.name) || matches(q.q, v.abbreviation)),
+          )
           .map(viewVaccine)
           .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
         q,

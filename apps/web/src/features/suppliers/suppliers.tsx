@@ -77,11 +77,9 @@ function SuppliersList() {
           options={{ "": "Todas", ...C.SUPPLIER_LICENSE_STATUS_LABELS }}
         />
       </div>
-      {message && (
-        <p role="status" tabIndex={-1} data-supply-result className="text-success">
-          {message}
-        </p>
-      )}
+      <p role="status" tabIndex={-1} data-supply-result className="text-success">
+        {message}
+      </p>
       <ul className="divide-y rounded-xl border bg-card">
         {list.items.map((s) => (
           <li key={s.id} className="space-y-3 break-words p-4">
@@ -194,11 +192,9 @@ function SupplierDetail({ id }: { id: string }) {
           </div>
         )}
       </section>
-      {message && (
-        <p role="status" tabIndex={-1} data-supply-result className="text-success">
-          {message}
-        </p>
-      )}
+      <p role="status" tabIndex={-1} data-supply-result className="text-success">
+        {message}
+      </p>
       {edit && (
         <Modal title="Editar fornecedor" onClose={() => setEdit(false)}>
           <SupplierForm

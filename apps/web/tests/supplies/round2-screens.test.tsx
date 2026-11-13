@@ -100,7 +100,7 @@ it.each(["inactive", "expired", "missing"] as const)(
     db.products[0]!.status = "inactive";
     mount(<PurchaseFormPage id={supplyId(301)} />);
     await screen.findByRole("option", {
-      name: kind === "inactive" ? "Distribuidora Sintética 1 (desativado)" : "Distribuidora Sintética 1",
+      name: kind === "inactive" ? "Fornecedor Exemplo 1 (desativado)" : "Fornecedor Exemplo 1",
     });
     expect(screen.getByLabelText("Fornecedor")).toHaveValue(supplyId(201));
     if (kind !== "inactive") expect(screen.getByText(C.SUPPLIER_LICENSE_STATUS_LABELS[kind])).toBeVisible();
@@ -307,5 +307,5 @@ it("busca de vacina na tela distingue HPV4 de HPV9", async () => {
   await screen.findByRole("heading", { name: "HPV9" });
   fireEvent.change(screen.getByLabelText("Buscar por nome ou sigla"), { target: { value: "hpv4" } });
   await waitFor(() => expect(screen.queryByRole("heading", { name: "HPV9" })).not.toBeInTheDocument());
-  expect(screen.getByRole("heading", { name: "HPV4" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "HPV4" })).toBeVisible();
 });

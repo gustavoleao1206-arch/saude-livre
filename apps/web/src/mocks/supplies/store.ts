@@ -66,6 +66,8 @@ export function assertChanges(row: object, data: object) {
     noChanges();
 }
 export const matches = (q: string | undefined, ...values: (string | null)[]) =>
+  !q || values.some((v) => v?.toLocaleLowerCase("pt-BR").includes(q.toLocaleLowerCase("pt-BR")));
+export const matchesCatalogName = (q: string | undefined, ...values: (string | null)[]) =>
   !q ||
   (!!C.normalizeCatalogName(q) &&
     values.some((v) => C.normalizeCatalogName(v ?? "").includes(C.normalizeCatalogName(q))));

@@ -223,6 +223,7 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
     },
     async create(input) {
       await read();
+      await authorize(session, "purchases.write");
       const data = parse(C.PurchaseOrderCreateRequestSchema, input);
       if (
         !canUnit(data.unitId) ||

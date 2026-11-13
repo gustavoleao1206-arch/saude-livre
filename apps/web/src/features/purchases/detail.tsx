@@ -37,7 +37,9 @@ function PurchaseDetail({ id }: { id: string }) {
     useCallback(
       () =>
         load.data && session.permissions.includes("suppliers.read")
-          ? suppliers.get(load.data.supplier.id)
+          ? suppliers
+              .list({ q: load.data.supplier.cnpj, limit: 5 })
+              .then((page) => page.items.find((s) => s.id === load.data?.supplier.id) ?? null)
           : Promise.resolve(null),
       [suppliers, load.data, session.permissions],
     ),
@@ -96,11 +98,9 @@ function PurchaseDetail({ id }: { id: string }) {
         {o.notes && <p className="whitespace-pre-wrap break-words text-sm">{o.notes}</p>}
       </section>
       {o.splitOrderWarning && <Notice>{splitMessage}</Notice>}
-      {message && (
-        <p role="status" tabIndex={-1} data-supply-result className="text-success">
-          {message}
-        </p>
-      )}
+      <p role="status" tabIndex={-1} data-supply-result className="text-success">
+        {message}
+      </p>
       <section aria-label="Ações do pedido" className="space-y-3">
         <div className="flex flex-wrap gap-3">
           {o.status === "draft" && session.permissions.includes("purchases.write") && (
