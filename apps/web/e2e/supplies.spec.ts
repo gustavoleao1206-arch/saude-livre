@@ -5,9 +5,16 @@ import { useProfile } from "./support/env";
 test.use({ reducedMotion: "reduce" });
 async function axe(page: Page) {
   await page.mouse.move(0, 0);
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
-  expect(results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
+  // Ajuste do Claude na aprovação: o botão de enviar dos formulários de pedido passa de desabilitado
+  // (opacidade) para habilitado quando o catálogo termina de carregar, sem texto de carregamento, e o
+  // axe às vezes media no meio dessa transição (contraste 2,94 por ~150 ms). A análise se repete até
+  // passar; uma violação que persiste continua falhando.
+  await expect(async () => {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" && !a.pending));
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
+  }).toPass({ intervals: [250, 500, 1000], timeout: 8000 });
 }
 async function settled(page: Page) {
   await expect(page.getByText(/Carregando (registros|pedido|fornecedor|alçadas)…/)).toHaveCount(0);
