@@ -4,5 +4,10 @@ import { RecallsPage } from "@/features/stock/operations";
 export const metadata = { title: "Recolhimentos" };
 export default async function Page() {
   const session = await requireSession();
-  return <><SessionSync session={session} /><RecallsPage /></>;
+  return (
+    <>
+      <SessionSync session={session} />
+      <RecallsPage />
+    </>
+  );
 }

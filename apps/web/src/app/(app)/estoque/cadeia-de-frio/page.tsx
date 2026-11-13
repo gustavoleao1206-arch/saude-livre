@@ -4,5 +4,10 @@ import { ColdChainPage } from "@/features/stock/cold-chain";
 export const metadata = { title: "Cadeia de frio" };
 export default async function Page() {
   const session = await requireSession();
-  return <><SessionSync session={session} /><ColdChainPage /></>;
+  return (
+    <>
+      <SessionSync session={session} />
+      <ColdChainPage />
+    </>
+  );
 }
