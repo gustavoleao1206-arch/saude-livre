@@ -1,6 +1,6 @@
 # Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas
 
-> **PROPOSTA das fases A (análise), B (arquitetura) e C (contratos), aguardando a aprovação do proprietário.** As decisões de negócio estão na seção 5.
+> **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 12/11/2026**, com as 15 decisões da seção 5 exatamente como recomendadas. Execução a partir da C-08 (seção 6).
 >
 > Autor: Claude · 12/11/2026 · início autorizado pelo proprietário em 12/11/2026, logo após a homologação do M02.
 >
