@@ -219,6 +219,7 @@ Papéis do sistema:
     - **Cada contagem grava** o contado e o **esperado naquele instante** (saldo do lote quando a linha foi registrada). A diferença é contado − esperado; os movimentos que acontecem depois da contagem não contam duas vezes.
     - **Lote achado que não estava na lista:** entra com os dados do lote. Se o lote não existe na rede, exige número, validade e apresentação, e a aprovação.
     - **Aprovação:** só no aprovar saem os ajustes (ADJUST_IN/ADJUST_OUT, motivo "inventário"), por quem tem `stock.adjust` e não contou.
+    - **Quem contou** (C-11) inclui quem teve a contagem substituída (`counter_ids`). Essas pessoas não aprovam e não veem o esperado, nem depois de submetido.
 11. **Vencido e bloqueado nunca saem** por FEFO, reserva ou consumo: regra no domínio e, no consumo, na própria função `stock_post`.
 12. **Data:** "vencido" = `expires_on < hoje` no fuso da unidade. No FEFO para uma data futura, compara com aquela data.
 13. **Cadeia de frio:**

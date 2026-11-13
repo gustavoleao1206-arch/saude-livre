@@ -2,14 +2,21 @@
 //
 // Fachada de dados do catálogo de vacinas da rede (M04 2.4.2, rotas da seção 4.1): vacinas e
 // apresentações comerciais. Ler: `stock.read`; gerir: `stock.catalog.manage` de rede (MFA).
-// Até a integração (C-11), delega à API fictícia em memória `@/mocks/supplies/catalog` (T-0008);
-// a C-11 troca o corpo pela API real, sem mudar esta interface. Erros chegam como `ProblemError`.
 //
 // - Toda alteração envia a `version` lida (`resource.version_conflict` se outra pessoa mudou).
 // - Depois do primeiro uso (`locked`), fatores, faixa e validade depois de aberto não mudam
 //   (`catalog.locked_after_use`).
-import type * as C from "@sl/contracts";
-import { createCatalogMock } from "@/mocks/supplies/catalog";
+//
+// Integração (C-11): pela API real, com o cliente do navegador (cookies first-party, anti-CSRF,
+// erros como `ProblemError`), `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova em cada
+// criação. Corpos e filtros passam pelo esquema do contrato antes da rede; ids fora do formato
+// UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts`
+// troca esta fachada pela API fictícia em memória `@/mocks/supplies/*`; nos E2E com mocks, a mesma
+// API fictícia responde por HTTP (`e2e/support/fake-supplies-api.ts`).
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { parseData, parseInput } from "@/lib/api/response";
 
 export interface CatalogData {
   // --- Vacinas ---
@@ -43,5 +50,91 @@ export interface CatalogData {
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
 export function createCatalogData(session: C.SessionContext): CatalogData {
-  return createCatalogMock(session);
+  const header = unitHeaders(session);
+  const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  return {
+    listVaccines: async (query) =>
+      parseData(
+        C.VaccinePageSchema,
+        await browserApi.GET("/api/v1/vaccines", {
+          params: { query: queryOf(C.VaccineListQuerySchema, query), header },
+        }),
+      ),
+    getVaccine: async (id) =>
+      parseData(C.VaccineSchema, await browserApi.GET("/api/v1/vaccines/{id}", { params: byId(id) })),
+    createVaccine: async (input) =>
+      parseData(
+        C.VaccineSchema,
+        await browserApi.POST("/api/v1/vaccines", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.VaccineCreateRequestSchema, input),
+        }),
+      ),
+    updateVaccine: async (id, input) =>
+      parseData(
+        C.VaccineSchema,
+        await browserApi.PATCH("/api/v1/vaccines/{id}", {
+          params: byId(id),
+          body: parseInput(C.VaccineUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateVaccine: async (id, input) =>
+      parseData(
+        C.VaccineSchema,
+        await browserApi.POST("/api/v1/vaccines/{id}/deactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    reactivateVaccine: async (id, input) =>
+      parseData(
+        C.VaccineSchema,
+        await browserApi.POST("/api/v1/vaccines/{id}/reactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+
+    listProducts: async (query) =>
+      parseData(
+        C.VaccineProductPageSchema,
+        await browserApi.GET("/api/v1/vaccine-products", {
+          params: { query: queryOf(C.VaccineProductListQuerySchema, query), header },
+        }),
+      ),
+    getProduct: async (id) =>
+      parseData(C.VaccineProductSchema, await browserApi.GET("/api/v1/vaccine-products/{id}", { params: byId(id) })),
+    createProduct: async (input) =>
+      parseData(
+        C.VaccineProductSchema,
+        await browserApi.POST("/api/v1/vaccine-products", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.VaccineProductCreateRequestSchema, input),
+        }),
+      ),
+    updateProduct: async (id, input) =>
+      parseData(
+        C.VaccineProductSchema,
+        await browserApi.PATCH("/api/v1/vaccine-products/{id}", {
+          params: byId(id),
+          body: parseInput(C.VaccineProductUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateProduct: async (id, input) =>
+      parseData(
+        C.VaccineProductSchema,
+        await browserApi.POST("/api/v1/vaccine-products/{id}/deactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    reactivateProduct: async (id, input) =>
+      parseData(
+        C.VaccineProductSchema,
+        await browserApi.POST("/api/v1/vaccine-products/{id}/reactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+  };
 }

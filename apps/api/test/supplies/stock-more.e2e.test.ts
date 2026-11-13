@@ -15,6 +15,7 @@ import { expectNoInternalFields, signInAdmin } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
+import { StockReconciliationService } from '../../src/modules/stock/stock-reconciliation.service.js';
 import { chave } from '../support/patients.js';
 
 const DAY = 86_400_000;
@@ -194,6 +195,90 @@ describe('M04: estoque — inventário cego, mínimos, alertas e cadeia de frio 
         ['AB2', 11, 0],
       ]);
       expect(await divergences()).toEqual([]);
+    });
+  });
+
+  describe('inventário: quem contou não aprova nem vê o esperado (C-11)', () => {
+    it('quem teve a contagem substituída continua sem aprovar e sem ver o esperado', async () => {
+      await receive();
+      const [ab1, ab2] = await balances();
+      const boss = await manager();
+      let inv = StockInventorySchema.parse((await admin.post('/stock/inventories', { unitId }, chave())).body);
+      // O administrador conta AB1; o Gerente refaz AB1 e conta AB2 (a linha de AB1 passa a ser dele).
+      inv = StockInventorySchema.parse(
+        (
+          await admin.put(`/stock/inventories/${inv.id}/counts`, {
+            version: inv.version,
+            counts: [{ lotId: ab1!.lot.id, countedDoses: 7 }],
+          })
+        ).body,
+      );
+      inv = StockInventorySchema.parse(
+        (
+          await boss.put(`/stock/inventories/${inv.id}/counts`, {
+            version: inv.version,
+            counts: [
+              { lotId: ab1!.lot.id, countedDoses: 10 },
+              { lotId: ab2!.lot.id, countedDoses: 10 },
+            ],
+          })
+        ).body,
+      );
+      inv = StockInventorySchema.parse(
+        (await boss.post(`/stock/inventories/${inv.id}/submit`, { version: inv.version })).body,
+      );
+      const seen = StockInventorySchema.parse((await admin.get(`/stock/inventories/${inv.id}`)).body);
+      expect(seen.counts.map((c) => c.counted.userId)).toEqual([net.manager.id, net.manager.id]);
+      expect(seen.counts.map((c) => [c.expectedDoses, c.difference])).toEqual([
+        [null, null],
+        [null, null],
+      ]);
+      expect(seen.canApprove).toBe(false);
+      expectProblem(
+        await admin.post(`/stock/inventories/${inv.id}/approve`, { version: seen.version }),
+        403,
+        'stock.self_approval',
+      );
+      // O banco também recusa (gatilho), mesmo sem passar pela API.
+      await expect(
+        inTenant(owner, net.tenantId, (tx) =>
+          tx.stockInventory.update({
+            where: { id: inv.id },
+            data: { status: 'approved', approvedAt: new Date(), approvedBy: net.admin.id, version: { increment: 1 } },
+          }),
+        ),
+      ).rejects.toThrow(/stock_inventories_approver_not_counter/);
+    });
+  });
+
+  describe('conferência diária do razão (C-11)', () => {
+    it('grava a divergência na auditoria uma vez por dia, sem dado pessoal, e o alerta aparece na hora', async () => {
+      await receive();
+      const [ab1] = await balances();
+      const job = t.app.get(StockReconciliationService);
+      expect(await job.runOnce()).toEqual({ tenants: 1, unitsWithDivergence: 0, recorded: 0 });
+      // Divergência provocada pelo dono da tabela (a aplicação não altera saldo fora da stock_post).
+      await inTenant(
+        owner,
+        net.tenantId,
+        (tx) => tx.$executeRaw`UPDATE stock_balances SET on_hand = on_hand + 1 WHERE lot_id = ${ab1!.lot.id}::uuid`,
+      );
+      expect(await job.runOnce()).toEqual({ tenants: 1, unitsWithDivergence: 1, recorded: 1 });
+      const events = await inTenant(owner, net.tenantId, (tx) =>
+        tx.auditEvent.findMany({
+          where: { action: 'stock.ledger_divergence' },
+          select: { outcome: true, actorUserId: true, unitId: true, changes: true },
+        }),
+      );
+      expect(events).toEqual([{ outcome: 'failure', actorUserId: null, unitId, changes: { count: 1 } }]);
+      const alerts = StockAlertListSchema.parse((await admin.get(`/stock/alerts?unitId=${unitId}`)).body);
+      expect(alerts.items.filter((a) => a.kind === 'ledger_divergence')).toEqual([
+        expect.objectContaining({ severity: 'critical', entityId: ab1!.lot.id }),
+      ]);
+      // API reiniciada no mesmo dia: não grava de novo; no dia seguinte, grava.
+      expect(await job.runOnce()).toEqual({ tenants: 1, unitsWithDivergence: 1, recorded: 0 });
+      t.clock.advance(21 * 3_600_000);
+      expect((await job.runOnce()).recorded).toBe(1);
     });
   });
 

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { MaintenanceModule } from '../../core/maintenance/maintenance.module.js';
 import { ColdChainService } from './cold-chain.service.js';
 import { InventoriesService } from './inventories.service.js';
 import { ReceiptsService } from './receipts.service.js';
@@ -7,9 +8,14 @@ import { ColdEquipmentsController, StockInventoriesController } from './stock-mo
 import { StockAlertsService } from './stock-alerts.service.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { StockReadsService } from './stock-reads.service.js';
+import { StockReconciliationService } from './stock-reconciliation.service.js';
 
-/** M04 — estoque de vacinas (ADR-0010: a `stock_post` é o único escritor do saldo e do razão). */
+/**
+ * M04 — estoque de vacinas (ADR-0010: a `stock_post` é o único escritor do saldo e do razão), com a
+ * conferência diária do razão (C-11).
+ */
 @Module({
+  imports: [MaintenanceModule],
   controllers: [StockController, StockInventoriesController, ColdEquipmentsController],
   providers: [
     StockReadsService,
@@ -18,6 +24,7 @@ import { StockReadsService } from './stock-reads.service.js';
     InventoriesService,
     ColdChainService,
     StockAlertsService,
+    StockReconciliationService,
   ],
 })
 export class StockModule {}

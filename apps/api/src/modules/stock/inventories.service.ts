@@ -38,6 +38,7 @@ const INVENTORY_SELECT = {
   cancelledAt: true,
   cancelledBy: true,
   cancelReason: true,
+  counterIds: true,
   version: true,
   counts: {
     select: {
@@ -200,7 +201,14 @@ export class InventoriesService {
           update: { countedDoses: c.countedDoses, expectedDoses: expected, countedBy: auth.user.id, countedAt: now },
         });
       }
-      await tx.stockInventory.update({ where: { id }, data: { version: { increment: 1 } } });
+      // Quem contou entra na lista (e não aprova o inventário, mesmo que outra pessoa refaça a contagem).
+      await tx.stockInventory.update({
+        where: { id },
+        data: {
+          version: { increment: 1 },
+          ...(inv.counterIds.includes(auth.user.id) ? {} : { counterIds: { push: auth.user.id } }),
+        },
+      });
       await this.record(tx, auth, client, inv.unitId, 'stock.inventory_counted', id, {
         countedLots: input.counts.length,
       });
@@ -233,7 +241,8 @@ export class InventoriesService {
       } else if (to === 'approved') {
         if (!hasAt(auth.grants, inv.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
         if (inv.status !== 'submitted') throw new ProblemException('stock.request_decided');
-        if (inv.counts.some((c) => c.countedBy === me)) throw new ProblemException('stock.self_approval');
+        if (inv.counterIds.includes(me) || inv.counts.some((c) => c.countedBy === me))
+          throw new ProblemException('stock.self_approval');
         let adjustments = 0;
         for (const c of [...inv.counts].sort((a, b) => a.lotId.localeCompare(b.lotId))) {
           const diff = c.countedDoses - c.expectedDoses;
@@ -372,8 +381,10 @@ export class InventoriesService {
 
   private async view(tx: TenantTransactionClient, auth: RequestAuth, inv: InventoryRow): Promise<StockInventory> {
     const status = inv.status as StockInventoryStatus;
-    // Contagem cega: o esperado só aparece depois de submetido, e só a quem aprova ajustes.
-    const reveal = status !== 'open' && hasAt(auth.grants, inv.unitId, 'stock.adjust');
+    // Contagem cega: o esperado só aparece depois de submetido, e só a quem aprova ajustes e não contou
+    // (se o inventário for cancelado, a próxima contagem de quem contou continua cega).
+    const isCounter = inv.counterIds.includes(auth.user.id) || inv.counts.some((c) => c.countedBy === auth.user.id);
+    const reveal = status !== 'open' && hasAt(auth.grants, inv.unitId, 'stock.adjust') && !isCounter;
     const names = await userNames(tx, [
       inv.openedBy,
       inv.submittedBy,
@@ -406,10 +417,7 @@ export class InventoriesService {
       cancelled: inv.cancelledAt
         ? { ...stampOf(names, inv.cancelledAt, inv.cancelledBy)!, reason: inv.cancelReason ?? '' }
         : null,
-      canApprove:
-        status === 'submitted' &&
-        hasAt(auth.grants, inv.unitId, 'stock.adjust') &&
-        !inv.counts.some((c) => c.countedBy === auth.user.id),
+      canApprove: status === 'submitted' && hasAt(auth.grants, inv.unitId, 'stock.adjust') && !isCounter,
       version: inv.version,
     };
   }

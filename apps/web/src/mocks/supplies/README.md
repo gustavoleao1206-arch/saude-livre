@@ -1,6 +1,6 @@
 # Suprimentos e estoque — mock em memória (T-0008 / T-0009)
 
-As fachadas de catálogo, fornecedores e compras delegam a estes módulos. Dados são inteiramente sintéticos. Uma loja por `session.tenant.id`, compartilhada pelos perfis no mesmo contexto JavaScript. Navegação pelo Next preserva a loja; recarregar a página, abrir outra aba ou reiniciar o processo restaura as sementes. Nenhum dado é colocado em storage, URL ou console. A C-11 substitui as fachadas pela API real.
+Desde a C-11 as fachadas (`features/{catalog,suppliers,purchases}/data.ts` e `features/stock/{data,cold-chain-data}.ts`) falam com a API real. Estes módulos são a API fictícia em memória com as mesmas regras, usada pelos testes de componente (`src/test/setup.ts` troca as fachadas por eles) e, por HTTP, pelos E2E com mocks (`e2e/support/fake-supplies-api.ts`, uma massa por contexto do navegador). Dados são inteiramente sintéticos. Uma loja por `session.tenant.id`, compartilhada pelos perfis no mesmo contexto JavaScript. Navegação pelo Next preserva a loja; recarregar a página, abrir outra aba ou reiniciar o processo restaura as sementes. Nenhum dado é colocado em storage, URL ou console.
 
 ## Sementes
 

@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { nfeKeyMismatch } from "@sl/contracts";
 import { NfeXmlError, readNfeXml } from "@/lib/nfe/read-nfe-xml";
 
 /** NF-e sintética (dados fictícios), no formato do leiaute 4.00 com nfeProc. */
@@ -98,5 +101,27 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     expect(draft.warnings).toEqual(
       expect.arrayContaining([expect.stringContaining("Modelo 65"), expect.stringContaining("destinatário")]),
     );
+  });
+
+  it("a NF-e sintética do roteiro de homologação (docs/homologacao) é lida e coerente com a chave", () => {
+    // O Vitest do web roda em apps/web.
+    const file = resolve(process.cwd(), "../../docs/homologacao/nfe-sintetica-etapa3.xml");
+    const draft = readNfeXml(readFileSync(file, "utf8"));
+    expect(draft).toMatchObject({
+      number: 1001,
+      series: 1,
+      issuedOn: "2026-11-12",
+      issuerCnpj: "11444777000161",
+      recipientCnpj: "11222333000181",
+      total: "600.00",
+      warnings: [],
+    });
+    expect(nfeKeyMismatch(draft.accessKey, draft)).toBeNull();
+    expect(draft.items).toHaveLength(1);
+    expect(draft.items[0]).toMatchObject({ gtin: "7891234567895", commercialUnitText: "CX", quantity: "4.0000" });
+    expect(draft.items[0]!.lots.map((l) => [l.lotNumber, l.expiresOn])).toEqual([
+      ["HOMOL01", "2099-06-30"],
+      ["HOMOL02", "2099-08-31"],
+    ]);
   });
 });

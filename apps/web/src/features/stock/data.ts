@@ -1,16 +1,24 @@
 // ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M03/M04 3.5). O Codex pode IMPORTAR, não editar.
 //
 // Fachada de dados do ESTOQUE de vacinas (M04, rotas da seção 4.3; ADR-0010). Saldo sempre em DOSES
-// por unidade × lote, igual à soma do livro-razão. Até a integração (C-11), delega à API fictícia em
-// memória `@/mocks/supplies/stock` (T-0009); a C-11 troca o corpo pela API real, sem mudar a
-// interface. Erros chegam como `ProblemError` (`stock.*`, `resource.version_conflict`, …).
+// por unidade × lote, igual à soma do livro-razão. Erros chegam como `ProblemError` (`stock.*`,
+// `resource.version_conflict`, …).
 //
 // Permissões (2.3): ler `stock.read`; receber/recusar/devolver/saldo inicial `stock.receive`; perda
 // `stock.loss`; bloqueio manual `stock.block`; qualidade `stock.quality.release`; aprovar pedidos
 // do estoque e inventário `stock.adjust` (nunca quem pediu ou contou); contar `stock.count`; mínimos
 // `stock.settings.manage`; recolhimento `stock.recall.manage` (rede).
-import type * as C from "@sl/contracts";
-import { createStockMock } from "@/mocks/supplies/stock";
+//
+// Integração (C-11): pela API real, com o cliente do navegador (cookies first-party, anti-CSRF,
+// erros como `ProblemError`), `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova em cada
+// criação. Corpos e filtros passam pelo esquema do contrato antes da rede; ids fora do formato
+// UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts`
+// troca esta fachada pela API fictícia em memória `@/mocks/supplies/stock`; nos E2E com mocks, a
+// mesma API fictícia responde por HTTP (`e2e/support/fake-supplies-api.ts`).
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { parseData, parseInput } from "@/lib/api/response";
 
 export interface StockData {
   // --- Saldo e razão ---
@@ -96,5 +104,243 @@ export interface StockData {
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
 export function createStockData(session: C.SessionContext): StockData {
-  return createStockMock(session);
+  const header = unitHeaders(session);
+  const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  return {
+    summary: async (query) =>
+      parseData(
+        C.StockSummaryListSchema,
+        await browserApi.GET("/api/v1/stock/summary", {
+          params: { query: queryOf(C.StockSummaryQuerySchema, query), header },
+        }),
+      ),
+    balances: async (query) =>
+      parseData(
+        C.StockBalancePageSchema,
+        await browserApi.GET("/api/v1/stock/balances", {
+          params: { query: queryOf(C.StockBalanceListQuerySchema, query), header },
+        }),
+      ),
+    networkSummary: async () =>
+      parseData(
+        C.StockNetworkSummaryListSchema,
+        await browserApi.GET("/api/v1/stock/balances/network", { params: { header } }),
+      ),
+    movements: async (query) =>
+      parseData(
+        C.StockMovementPageSchema,
+        await browserApi.GET("/api/v1/stock/movements", {
+          params: { query: queryOf(C.StockMovementListQuerySchema, query), header },
+        }),
+      ),
+    alerts: async (query) =>
+      parseData(
+        C.StockAlertListSchema,
+        await browserApi.GET("/api/v1/stock/alerts", {
+          params: { query: queryOf(C.StockAlertListQuerySchema, query), header },
+        }),
+      ),
+
+    receipts: async (query) =>
+      parseData(
+        C.StockReceiptPageSchema,
+        await browserApi.GET("/api/v1/stock/receipts", {
+          params: { query: queryOf(C.StockReceiptListQuerySchema, query), header },
+        }),
+      ),
+    receipt: async (id) =>
+      parseData(C.StockReceiptSchema, await browserApi.GET("/api/v1/stock/receipts/{id}", { params: byId(id) })),
+    receiptOptions: async (query) =>
+      parseData(
+        C.StockReceiptOptionsSchema,
+        await browserApi.GET("/api/v1/stock/receipts/options", {
+          params: { query: queryOf(C.StockReceiptOptionsQuerySchema, query), header },
+        }),
+      ),
+    createReceipt: async (input) =>
+      parseData(
+        C.StockReceiptSchema,
+        await browserApi.POST("/api/v1/stock/receipts", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockReceiptCreateRequestSchema, input),
+        }),
+      ),
+
+    requestReversal: async (receiptId, input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/receipts/{id}/reversal", {
+          params: { path: { id: pathId(receiptId) }, header: creationHeaders(session) },
+          body: parseInput(C.StockReceiptReversalRequestSchema, input),
+        }),
+      ),
+    requestReturn: async (input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/returns", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockSupplierReturnRequestSchema, input),
+        }),
+      ),
+    requestOpening: async (input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/openings", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockOpeningRequestSchema, input),
+        }),
+      ),
+    requestExpiryCorrection: async (lotId, input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/lots/{id}/expiry-correction", {
+          params: { path: { id: pathId(lotId) }, header: creationHeaders(session) },
+          body: parseInput(C.StockLotExpiryCorrectionRequestSchema, input),
+        }),
+      ),
+    requests: async (query) =>
+      parseData(
+        C.StockRequestPageSchema,
+        await browserApi.GET("/api/v1/stock/requests", {
+          params: { query: queryOf(C.StockRequestListQuerySchema, query), header },
+        }),
+      ),
+    approveRequest: async (id, input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/requests/{id}/approve", {
+          params: byId(id),
+          body: parseInput(C.StockRequestDecisionRequestSchema, input),
+        }),
+      ),
+    rejectRequest: async (id, input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/requests/{id}/reject", {
+          params: byId(id),
+          body: parseInput(C.StockRequestRejectRequestSchema, input),
+        }),
+      ),
+
+    recordLoss: async (input) =>
+      parseData(
+        C.StockLossResultSchema,
+        await browserApi.POST("/api/v1/stock/losses", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockLossCreateRequestSchema, input),
+        }),
+      ),
+    blocks: async (query) =>
+      parseData(
+        C.StockBlockPageSchema,
+        await browserApi.GET("/api/v1/stock/blocks", {
+          params: { query: queryOf(C.StockBlockListQuerySchema, query), header },
+        }),
+      ),
+    createBlock: async (input) =>
+      parseData(
+        C.StockBlockSchema,
+        await browserApi.POST("/api/v1/stock/blocks", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockBlockCreateRequestSchema, input),
+        }),
+      ),
+    releaseBlock: async (id, input) =>
+      parseData(
+        C.StockBlockSchema,
+        await browserApi.POST("/api/v1/stock/blocks/{id}/release", {
+          params: byId(id),
+          body: parseInput(C.StockBlockReleaseRequestSchema, input),
+        }),
+      ),
+    recalls: async (query) =>
+      parseData(
+        C.StockRecallPageSchema,
+        await browserApi.GET("/api/v1/stock/recalls", {
+          params: { query: queryOf(C.StockRecallListQuerySchema, query), header },
+        }),
+      ),
+    createRecall: async (input) =>
+      parseData(
+        C.StockRecallSchema,
+        await browserApi.POST("/api/v1/stock/recalls", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockRecallCreateRequestSchema, input),
+        }),
+      ),
+    endRecall: async (id, input) =>
+      parseData(
+        C.StockRecallSchema,
+        await browserApi.POST("/api/v1/stock/recalls/{id}/end", {
+          params: byId(id),
+          body: parseInput(C.StockRecallEndRequestSchema, input),
+        }),
+      ),
+
+    inventories: async (query) =>
+      parseData(
+        C.StockInventoryPageSchema,
+        await browserApi.GET("/api/v1/stock/inventories", {
+          params: { query: queryOf(C.StockInventoryListQuerySchema, query), header },
+        }),
+      ),
+    inventory: async (id) =>
+      parseData(C.StockInventorySchema, await browserApi.GET("/api/v1/stock/inventories/{id}", { params: byId(id) })),
+    openInventory: async (input) =>
+      parseData(
+        C.StockInventorySchema,
+        await browserApi.POST("/api/v1/stock/inventories", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockInventoryCreateRequestSchema, input),
+        }),
+      ),
+    saveCounts: async (id, input) =>
+      parseData(
+        C.StockInventorySchema,
+        await browserApi.PUT("/api/v1/stock/inventories/{id}/counts", {
+          params: byId(id),
+          body: parseInput(C.StockInventoryCountsRequestSchema, input),
+        }),
+      ),
+    submitInventory: async (id, input) =>
+      parseData(
+        C.StockInventorySchema,
+        await browserApi.POST("/api/v1/stock/inventories/{id}/submit", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    approveInventory: async (id, input) =>
+      parseData(
+        C.StockInventorySchema,
+        await browserApi.POST("/api/v1/stock/inventories/{id}/approve", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    cancelInventory: async (id, input) =>
+      parseData(
+        C.StockInventorySchema,
+        await browserApi.POST("/api/v1/stock/inventories/{id}/cancel", {
+          params: byId(id),
+          body: parseInput(C.StockInventoryCancelRequestSchema, input),
+        }),
+      ),
+
+    minimums: async (query) =>
+      parseData(
+        C.StockMinimumListSchema,
+        await browserApi.GET("/api/v1/stock/minimums", {
+          params: { query: queryOf(C.StockSummaryQuerySchema, query), header },
+        }),
+      ),
+    updateMinimums: async (input) =>
+      parseData(
+        C.StockMinimumListSchema,
+        await browserApi.PUT("/api/v1/stock/minimums", {
+          params: { header },
+          body: parseInput(C.StockMinimumsUpdateRequestSchema, input),
+        }),
+      ),
+  };
 }

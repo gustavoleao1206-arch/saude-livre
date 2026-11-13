@@ -2,15 +2,23 @@
 //
 // Fachada de dados da CADEIA DE FRIO (M04 2.4.13, decisão 3): equipamentos de refrigeração da
 // unidade e leituras de temperatura. Ler: `stock.read`; equipamentos: `stock.settings.manage`;
-// leituras e correções: `stock.temperature.record`. Até a integração (C-11), delega à API fictícia
-// `@/mocks/supplies/cold-chain` (T-0009).
+// leituras e correções: `stock.temperature.record`.
 //
 // - A faixa do equipamento trava na primeira leitura (`stock.equipment_locked`).
 // - A leitura copia a faixa do equipamento e calcula `outOfRange` (na API, o banco calcula).
 // - Correção = leitura nova que aponta a errada, com motivo; a errada continua no histórico.
 // - `measuredAt` nas últimas 24 h e nunca no futuro (`stock.reading_out_of_window`).
-import type * as C from "@sl/contracts";
-import { createColdChainMock } from "@/mocks/supplies/cold-chain";
+//
+// Integração (C-11): pela API real, com o cliente do navegador (cookies first-party, anti-CSRF,
+// erros como `ProblemError`), `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova em cada
+// criação. Corpos e filtros passam pelo esquema do contrato antes da rede; ids fora do formato
+// UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts`
+// troca esta fachada pela API fictícia em memória `@/mocks/supplies/*`; nos E2E com mocks, a mesma
+// API fictícia responde por HTTP (`e2e/support/fake-supplies-api.ts`).
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { parseData, parseInput } from "@/lib/api/response";
 
 export interface ColdChainData {
   /** `GET /cold-equipments?unitId=`. */
@@ -37,5 +45,77 @@ export interface ColdChainData {
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
 export function createColdChainData(session: C.SessionContext): ColdChainData {
-  return createColdChainMock(session);
+  const header = unitHeaders(session);
+  const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  return {
+    equipments: async (query) =>
+      parseData(
+        C.ColdEquipmentListSchema,
+        await browserApi.GET("/api/v1/cold-equipments", {
+          params: { query: queryOf(C.ColdEquipmentListQuerySchema, query), header },
+        }),
+      ),
+    createEquipment: async (input) =>
+      parseData(
+        C.ColdEquipmentSchema,
+        await browserApi.POST("/api/v1/cold-equipments", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.ColdEquipmentCreateRequestSchema, input),
+        }),
+      ),
+    updateEquipment: async (id, input) =>
+      parseData(
+        C.ColdEquipmentSchema,
+        await browserApi.PATCH("/api/v1/cold-equipments/{id}", {
+          params: byId(id),
+          body: parseInput(C.ColdEquipmentUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateEquipment: async (id, input) =>
+      parseData(
+        C.ColdEquipmentSchema,
+        await browserApi.POST("/api/v1/cold-equipments/{id}/deactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    reactivateEquipment: async (id, input) =>
+      parseData(
+        C.ColdEquipmentSchema,
+        await browserApi.POST("/api/v1/cold-equipments/{id}/reactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    readings: async (equipmentId, query) =>
+      parseData(
+        C.TemperatureReadingPageSchema,
+        await browserApi.GET("/api/v1/cold-equipments/{id}/readings", {
+          params: {
+            path: { id: pathId(equipmentId) },
+            query: queryOf(C.TemperatureReadingListQuerySchema, query),
+            header,
+          },
+        }),
+      ),
+    recordReading: async (equipmentId, input) =>
+      parseData(
+        C.TemperatureReadingSchema,
+        await browserApi.POST("/api/v1/cold-equipments/{id}/readings", {
+          params: { path: { id: pathId(equipmentId) }, header: creationHeaders(session) },
+          body: parseInput(C.TemperatureReadingCreateRequestSchema, input),
+        }),
+      ),
+    correctReading: async (equipmentId, readingId, input) =>
+      parseData(
+        C.TemperatureReadingSchema,
+        await browserApi.POST("/api/v1/cold-equipments/{id}/readings/{readingId}/correction", {
+          params: {
+            path: { id: pathId(equipmentId), readingId: pathId(readingId) },
+            header: creationHeaders(session),
+          },
+          body: parseInput(C.TemperatureReadingCorrectionRequestSchema, input),
+        }),
+      ),
+  };
 }

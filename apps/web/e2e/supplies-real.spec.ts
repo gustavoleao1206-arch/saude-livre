@@ -1,0 +1,449 @@
+// E2E de ponta a ponta de SUPRIMENTOS E ESTOQUE contra a API REAL (só com E2E_FULLSTACK=1; ver README,
+// "Testes E2E"). Projeto `fullstack-supplies`: roda depois do patients-real.spec.ts e continua com a
+// conta do administrador do `bootstrap --demo` (support/fullstack-state.ts). Dados fictícios, com
+// CNPJ, GTIN e lotes sorteados a cada execução.
+//
+// Fluxo (testes em série, sobre os mesmos navegadores), com o controle duplo do M03/M04: quem pede
+// não aprova.
+// 1. O administrador entra. Ele cadastra pela API a vacina, a apresentação e o fornecedor, e um
+//    Gerente de unidade, que faz o primeiro acesso (troca de senha e MFA).
+// 2. Pedido: o administrador cria e submete; o Gerente aprova (dentro da alçada); o administrador
+//    marca como enviado.
+// 3. Recebimento: o administrador importa o XML da NF-e. O fornecedor e o item do pedido vêm de
+//    `GET /stock/receipts/options`. A nota entra com dois lotes e o pedido vira "recebido". O
+//    Idempotency-Key vai no POST, e o XML não aparece em URL, storage nem no corpo.
+// 4. Perda acima do limite do dia: vira pedido com as doses bloqueadas; o Gerente aprova.
+// 5. Inventário cego: o administrador conta sem ver o esperado e submete; o Gerente aprova e o ajuste
+//    entra no razão.
+// 6. Recolhimento: o administrador bloqueia o lote em toda a rede, e liberar o bloqueio é recusado
+//    (`stock.lot_recalled`). Ao encerrar, as doses voltam.
+import { randomInt, randomUUID } from "node:crypto";
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import {
+  CSRF_HEADER,
+  CSRF_HEADER_VALUE,
+  type CreateUserResponse,
+  isValidCnpj,
+  nfeAccessKeyCheckDigit,
+  type RoleList,
+  type SessionContext,
+  type StockBalancePage,
+  type StockBlockPage,
+  type StockReceipt,
+} from "@sl/contracts";
+import { WEB_ORIGIN } from "./support/env";
+import { readAdminState, writeAdminState, type FullstackAdminState } from "./support/fullstack-state";
+import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
+
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
+// IPs de documentação (RFC 5737), diferentes dos outros specs de ponta a ponta.
+const ADMIN_IP = "192.0.2.40";
+const MANAGER_IP = "192.0.2.41";
+
+test.describe.configure({ mode: "serial" });
+
+/** CNPJ numérico fictício com os dígitos verificadores calculados. */
+function fictitiousCnpj(): string {
+  const dv = (ds: number[]) => {
+    const weights = ds.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const r = ds.reduce((acc, d, i) => acc + d * weights[i]!, 0) % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  for (;;) {
+    const base = Array.from({ length: 12 }, () => randomInt(10));
+    const d1 = dv(base);
+    const cnpj = [...base, d1, dv([...base, d1])].join("");
+    if (isValidCnpj(cnpj)) return cnpj;
+  }
+}
+/** GTIN-13 fictício (prefixo 789) com o dígito verificador calculado. */
+function fictitiousGtin(): string {
+  const base = [7, 8, 9, ...Array.from({ length: 9 }, () => randomInt(10))];
+  const sum = base.reduce((acc, d, i) => acc + d * (i % 2 === 0 ? 1 : 3), 0);
+  return [...base, (10 - (sum % 10)) % 10].join("");
+}
+
+const tag = randomUUID()
+  .replace(/[^a-f]/g, "")
+  .slice(0, 4)
+  .padEnd(4, "x")
+  .toUpperCase();
+const data = {
+  vaccine: `Vacina Ponta a Ponta ${tag}`,
+  manufacturer: `Laboratório Ponta a Ponta ${tag}`,
+  product: `Apresentação Ponta a Ponta ${tag}`,
+  supplier: `Distribuidora Ponta a Ponta ${tag}`,
+  supplierCnpj: fictitiousCnpj(),
+  gtin: fictitiousGtin(),
+  lotA: `PP${tag}A`,
+  lotB: `PP${tag}B`,
+  manager: { name: `Gerente Ponta a Ponta ${tag}`, email: `gerente.pp.${tag.toLowerCase()}@rede-demo.test` },
+};
+const MANAGER_PASSWORD = `Senha do gerente ${randomUUID()}`;
+
+let account: FullstackAdminState;
+let adminContext: BrowserContext;
+let managerContext: BrowserContext;
+let admin: Page;
+let manager: Page;
+let managerSecret = "";
+let managerTotpStep = 0;
+let unitId = "";
+let recipientCnpj = "";
+let orderNumber = 0;
+const urls: string[] = [];
+
+async function newBrowser(browser: Browser, forwardedFor: string) {
+  const ctx = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "pt-BR",
+    timezoneId: "America/Recife",
+    extraHTTPHeaders: { "X-Forwarded-For": forwardedFor },
+  });
+  ctx.on("request", (request) => urls.push(decodeURIComponent(request.url())));
+  return ctx;
+}
+
+test.beforeAll(async ({ browser }) => {
+  account = readAdminState();
+  adminContext = await newBrowser(browser, ADMIN_IP);
+  managerContext = await newBrowser(browser, MANAGER_IP);
+  admin = await adminContext.newPage();
+  manager = await managerContext.newPage();
+});
+test.afterAll(async () => {
+  await adminContext?.close();
+  await managerContext?.close();
+});
+
+/** Próximo código TOTP aceitável (a API recusa repetir um passo); o passo usado fica gravado. */
+async function nextTotp(secret: string, last: () => number, save: (step: number) => void): Promise<string> {
+  let current = totpStep();
+  const step = Math.max(last() + 1, current);
+  while (step > current + 1) {
+    await new Promise((resolve) => setTimeout(resolve, secondsLeftInStep() * 1000 + 200));
+    current = totpStep();
+  }
+  save(step);
+  return totpAtStep(secret, step);
+}
+const adminTotp = () =>
+  nextTotp(
+    account.secret,
+    () => account.lastTotpStep,
+    (step) => {
+      account.lastTotpStep = step;
+      writeAdminState(account);
+    },
+  );
+const managerTotp = () =>
+  nextTotp(
+    managerSecret,
+    () => managerTotpStep,
+    (step) => (managerTotpStep = step),
+  );
+
+/** Chamada direta à API pela origem do web (cookies da sessão do contexto + cabeçalho anti-CSRF). */
+function api(ctx: BrowserContext) {
+  const headers = (extra: Record<string, string> = {}) => ({
+    [CSRF_HEADER]: CSRF_HEADER_VALUE,
+    Origin: WEB_ORIGIN,
+    ...(unitId ? { "X-Unit-Id": unitId } : {}),
+    ...extra,
+  });
+  return {
+    get: async <T>(path: string): Promise<T> => {
+      const res = await ctx.request.get(`/api/v1${path}`, { headers: headers() });
+      expect(res.status(), `GET ${path}`).toBe(200);
+      return (await res.json()) as T;
+    },
+    create: async <T>(path: string, body: object): Promise<T> => {
+      const res = await ctx.request.post(`/api/v1${path}`, {
+        headers: headers({ "Idempotency-Key": randomUUID() }),
+        data: body,
+      });
+      expect(res.status(), `POST ${path}: ${await res.text()}`).toBe(201);
+      return (await res.json()) as T;
+    },
+    post: (path: string, body: object) => ctx.request.post(`/api/v1${path}`, { headers: headers(), data: body }),
+  };
+}
+
+const settled = async (page: Page) => {
+  await expect(page.getByText(/Carregando (dados|registros|pedido|fornecedor|alçadas)…/)).toHaveCount(0);
+};
+async function confirm(page: Page, label = "Confirmar", scope: Page | Locator = page.getByRole("dialog")) {
+  await scope.getByLabel("Conferi os dados e confirmo esta operação", { exact: true }).check();
+  await scope.getByRole("button", { name: label, exact: true }).click();
+}
+async function lotBalance(lotNumber: string) {
+  const page = await api(adminContext).get<StockBalancePage>(`/stock/balances?unitId=${unitId}&includeEmpty=true`);
+  const balance = page.items.find((b) => b.lot.lotNumber === lotNumber);
+  expect(balance, `saldo do lote ${lotNumber}`).toBeDefined();
+  return balance!;
+}
+
+async function orderIdOf(number: number): Promise<string | undefined> {
+  const page = await api(adminContext).get<{ items: { id: string; number: number }[] }>(
+    `/purchase-orders?unitId=${unitId}&limit=100`,
+  );
+  return page.items.find((o) => o.number === number)?.id;
+}
+
+function nfeXml(): string {
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  // cUF 27 (AL) + AAMM da emissão + CNPJ do emitente + modelo 55, série 001, número, tpEmis 1 e código.
+  const first43 = `27${yesterday.slice(2, 4)}${yesterday.slice(5, 7)}${data.supplierCnpj}55001${String(4321).padStart(9, "0")}187654321`;
+  const key = first43 + String(nfeAccessKeyCheckDigit(first43));
+  return [
+    `<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe>`,
+    `<infNFe Id="NFe${key}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>4321</nNF>`,
+    `<dhEmi>${yesterday}T09:00:00-03:00</dhEmi></ide>`,
+    `<emit><CNPJ>${data.supplierCnpj}</CNPJ></emit><dest><CNPJ>${recipientCnpj}</CNPJ></dest>`,
+    `<det nItem="1"><prod><cEAN>${data.gtin}</cEAN><xProd>${data.product}</xProd><uCom>CX</uCom>`,
+    `<qCom>4.0000</qCom><vProd>600.00</vProd>`,
+    `<rastro><nLote>${data.lotA}</nLote><qLote>2.000</qLote><dVal>2099-06-30</dVal></rastro>`,
+    `<rastro><nLote>${data.lotB}</nLote><qLote>2.000</qLote><dVal>2099-08-31</dVal></rastro>`,
+    `</prod></det><total><ICMSTot><vNF>600.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`,
+  ].join("");
+}
+
+test("o administrador entra e cadastra a vacina, a apresentação, o fornecedor e um Gerente", async () => {
+  test.setTimeout(120_000);
+  await admin.goto("/login");
+  await admin.getByLabel("E-mail", { exact: true }).fill(ADMIN_EMAIL);
+  await admin.getByLabel("Senha", { exact: true }).fill(account.password);
+  await admin.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(admin).toHaveURL(/\/login\/mfa$/);
+  await admin.getByLabel("Código do autenticador").fill(await adminTotp());
+  await expect(admin).toHaveURL(/\/dashboard$/);
+
+  const me = await api(adminContext).get<SessionContext>("/me");
+  unitId = me.activeUnitId;
+  recipientCnpj = me.units.find((u) => u.id === unitId)!.legalEntityCnpj;
+
+  const a = api(adminContext);
+  const vaccine = await a.create<{ id: string }>("/vaccines", { name: data.vaccine, route: "intramuscular" });
+  await a.create("/vaccine-products", {
+    vaccineId: vaccine.id,
+    manufacturer: data.manufacturer,
+    tradeName: data.product,
+    anvisaRegistration: "1234567890123",
+    gtin: data.gtin,
+    dosesPerVial: 10,
+    vialsPerPack: 1,
+    openVialHours: 6,
+  });
+  await a.create("/suppliers", {
+    cnpj: data.supplierCnpj,
+    corporateName: data.supplier,
+    licenseValidUntil: "2099-12-31",
+  });
+  const roles = await a.get<RoleList>("/roles");
+  const role = roles.items.find((r) => r.isSystem && r.name === "Gerente de unidade")!;
+  const created = await a.create<CreateUserResponse>("/users", {
+    name: data.manager.name,
+    email: data.manager.email,
+    memberships: [{ roleId: role.id, unitId }],
+  });
+
+  // Primeiro acesso do Gerente: troca de senha e cadastro do MFA (o papel tem permissão sensível).
+  await manager.goto("/login");
+  await manager.getByLabel("E-mail", { exact: true }).fill(data.manager.email);
+  await manager.getByLabel("Senha", { exact: true }).fill(created.credentials.temporaryPassword);
+  await manager.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(manager).toHaveURL(/\/login\/nova-senha$/);
+  await manager.getByLabel("Nova senha", { exact: true }).fill(MANAGER_PASSWORD);
+  await manager.getByLabel("Confirme a nova senha").fill(MANAGER_PASSWORD);
+  await manager.getByRole("button", { name: "Salvar nova senha" }).click();
+  await expect(manager).toHaveURL(/\/login\/mfa\/cadastro$/);
+  managerSecret = (await manager.locator("code").first().textContent())?.trim() ?? "";
+  expect(managerSecret).toMatch(/^[A-Z2-7]{32}$/);
+  await manager.getByRole("button", { name: "Já adicionei ao aplicativo" }).click();
+  await manager.getByLabel("Código do autenticador").fill(await managerTotp());
+  await manager.getByRole("button", { name: "Ativar autenticador" }).click();
+  await manager.getByRole("checkbox", { name: "Guardei os códigos em local seguro" }).check();
+  await manager.getByRole("button", { name: "Continuar" }).click();
+  await expect(manager).toHaveURL(/\/dashboard$/);
+});
+
+test("pedido: o administrador cria e submete, o Gerente aprova e o administrador marca como enviado", async () => {
+  test.setTimeout(120_000);
+  await admin.goto("/compras/novo");
+  await settled(admin);
+  await admin.getByLabel("Fornecedor", { exact: true }).selectOption({ label: data.supplier });
+  await admin
+    .getByLabel("Apresentação do item 1", { exact: true })
+    .selectOption({ label: `${data.product} · ${data.manufacturer}` });
+  await admin.getByLabel("Embalagens do item 1", { exact: true }).fill("4");
+  await admin.getByLabel("Preço por embalagem do item 1", { exact: true }).fill("150,00");
+  await expect(admin.getByText("Total do pedido: R$ 600,00")).toBeVisible();
+  const created = admin.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/purchase-orders",
+  );
+  await admin.getByRole("button", { name: "Criar pedido" }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  expect(response.request().headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+  orderNumber = ((await response.json()) as { number: number }).number;
+  await admin.getByRole("button", { name: "Submeter para aprovação" }).click();
+  await admin.getByRole("button", { name: "Confirmar" }).click();
+  // Quem criou não aprova (controle duplo).
+  await expect(admin.getByRole("button", { name: "Aprovar", exact: true })).toBeDisabled();
+  const orderUrl = admin.url();
+
+  await manager.goto("/compras");
+  await settled(manager);
+  await manager.getByRole("button", { name: "Aguardando minha aprovação", exact: true }).click();
+  await manager.getByRole("link", { name: `Pedido ${String(orderNumber)}`, exact: true }).click();
+  await manager.getByRole("button", { name: "Aprovar", exact: true }).click();
+  await manager.getByRole("button", { name: "Confirmar" }).click();
+  await expect(manager.getByText("Aprovado", { exact: true }).first()).toBeVisible();
+
+  await admin.goto(orderUrl);
+  await settled(admin);
+  await admin.getByRole("button", { name: "Marcar como enviado", exact: true }).click();
+  await admin.getByRole("button", { name: "Confirmar" }).click();
+  await expect(admin.getByText("Enviado ao fornecedor", { exact: true }).first()).toBeVisible();
+});
+
+test("recebimento pelo XML da NF-e: fornecedor e item do pedido pelas opções, dois lotes, nada do XML guardado", async () => {
+  test.setTimeout(120_000);
+  await admin.goto("/estoque/recebimentos/novo");
+  await settled(admin);
+  const options = admin.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/stock/receipts/options");
+  await admin
+    .getByLabel("Importar XML da NF-e (opcional)", { exact: true })
+    .setInputFiles({ name: "nota-sintetica.xml", mimeType: "text/xml", buffer: Buffer.from(nfeXml()) });
+  await expect(admin.getByText(/Dados importados/)).toBeVisible();
+  expect((await options).status()).toBe(200);
+  await expect(admin.getByLabel("Fornecedor identificado pelo CNPJ", { exact: true })).toHaveValue(/.+/);
+  const orderItem = admin.getByLabel("Item do pedido (opcional)", { exact: true });
+  const option = orderItem.locator("option").filter({ hasText: `Pedido ${String(orderNumber)}` });
+  await expect(option).toHaveCount(1);
+  await orderItem.selectOption((await option.getAttribute("value"))!);
+  await admin.getByLabel("Temperatura de chegada (°C)", { exact: true }).fill("5");
+  await expect(admin.getByLabel("Doses do lote 1", { exact: true })).toHaveValue("20");
+  await expect(admin.getByLabel("Doses do lote 2", { exact: true })).toHaveValue("20");
+
+  const sent = admin.waitForRequest(
+    (r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/stock/receipts",
+  );
+  const answered = admin.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/stock/receipts",
+  );
+  await confirm(admin, "Confirmar recebimento", admin);
+  const request = await sent;
+  expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(request.postData()).not.toContain("nfeProc");
+  const response = await answered;
+  expect(response.status(), await response.text()).toBe(201);
+  const receipt = (await response.json()) as StockReceipt;
+  expect(receipt.withoutOrder).toBe(false);
+  expect(receipt.items[0]).toMatchObject({ orderNumber, priceVariancePercent: 0 });
+  await expect(admin.getByRole("heading", { name: "Detalhes do recebimento", exact: true })).toBeVisible();
+  await expect(admin.getByRole("cell", { name: data.lotA, exact: true })).toBeVisible();
+
+  expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 20, available: 20 });
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 20, available: 20 });
+  const orderId = await orderIdOf(orderNumber);
+  expect(orderId).toBeDefined();
+  const order = await api(adminContext).get<{ status: string }>(`/purchase-orders/${orderId!}`);
+  expect(order.status).toBe("received");
+  expect(await admin.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain("nfeProc");
+  // O XML e a chave da nota nunca vão para a URL. O CNPJ do fornecedor (empresa, dado público) entra
+  // como filtro em `suppliers?q=` e `receipts/options?issuerCnpj=`, e o log da API não grava a query.
+  expect(urls.filter((u) => u.includes("nfeProc") || u.includes(receipt.invoice.accessKey))).toEqual([]);
+});
+
+test("perda acima do limite do dia: as doses ficam bloqueadas até o Gerente aprovar", async () => {
+  test.setTimeout(120_000);
+  await admin.goto("/estoque");
+  await settled(admin);
+  const lot = admin
+    .locator("article")
+    .filter({ has: admin.getByRole("heading", { name: new RegExp(`· ${data.lotA}$`) }) });
+  await lot.getByRole("button", { name: `Registrar perda — lote ${data.lotA}`, exact: true }).click();
+  await admin.getByLabel("Quantidade de doses", { exact: true }).fill("11");
+  await confirm(admin);
+  await expect(admin.getByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
+  expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 20, blocked: 11, available: 9 });
+
+  await manager.goto("/estoque/aprovacoes");
+  await settled(manager);
+  const request = manager.locator("article").filter({ hasText: data.lotA }).filter({ hasText: "11 doses" });
+  await request.getByRole("button", { name: /^Aprovar pedido / }).click();
+  await confirm(manager);
+  await expect(manager.getByText("Pedido aprovado e estoque atualizado", { exact: true })).toBeVisible();
+  expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 9, blocked: 0, available: 9 });
+});
+
+test("inventário cego: o administrador conta sem ver o esperado e o Gerente aprova o ajuste", async () => {
+  test.setTimeout(120_000);
+  await admin.goto("/estoque/inventarios");
+  await settled(admin);
+  await admin.getByRole("button", { name: "Abrir inventário", exact: true }).click();
+  await confirm(admin);
+  await expect(admin.getByText(/Contagem cega:/)).toBeVisible();
+  await settled(admin);
+  await expect(admin.getByRole("columnheader", { name: /Esperado|Diferença/ })).toHaveCount(0);
+  // Conta só os lotes desta execução (os demais ficam sem contagem e sem ajuste).
+  await admin.getByRole("spinbutton", { name: new RegExp(`^Lote ${data.lotA} — .* — doses contadas$`) }).fill("9");
+  await admin.getByRole("spinbutton", { name: new RegExp(`^Lote ${data.lotB} — .* — doses contadas$`) }).fill("19");
+  await confirm(admin, "Salvar contagem parcial", admin);
+  await expect(admin.getByText("Contagem parcial salva", { exact: true })).toBeVisible();
+  await admin.getByRole("button", { name: "Submeter contagem", exact: true }).click();
+  await confirm(admin);
+  await expect(admin.getByText("Inventário submetido para aprovação", { exact: true })).toBeVisible();
+  await expect(admin.getByRole("columnheader", { name: "Esperado", exact: true })).toHaveCount(0);
+  const inventoryUrl = admin.url();
+
+  await manager.goto(inventoryUrl);
+  await settled(manager);
+  await expect(manager.getByRole("columnheader", { name: "Esperado", exact: true })).toBeVisible();
+  await manager.getByRole("button", { name: "Aprovar inventário", exact: true }).click();
+  await confirm(manager);
+  await expect(manager.getByText("Inventário aprovado e ajustes registrados", { exact: true })).toBeVisible();
+  expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 9 });
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 19, available: 19 });
+});
+
+test("recolhimento: bloqueia o lote, recusa liberar bloqueio do lote e devolve as doses ao encerrar", async () => {
+  test.setTimeout(120_000);
+  // Um bloqueio manual no lote antes do recolhimento (liberar depois tem de ser recusado).
+  const block = await api(adminContext).create<{ id: string }>("/stock/blocks", {
+    unitId,
+    lotId: (await lotBalance(data.lotB)).lot.id,
+    doses: 2,
+    origin: "manual",
+    reason: "Embalagem a conferir",
+  });
+
+  await admin.goto("/estoque/recolhimentos");
+  await settled(admin);
+  await admin.getByRole("button", { name: "Registrar recolhimento", exact: true }).click();
+  const dialog = admin.getByRole("dialog");
+  await dialog.getByLabel("Fabricante (alternativa à vacina)", { exact: true }).fill(data.manufacturer.toLowerCase());
+  await dialog.getByLabel("Número do lote", { exact: true }).fill(data.lotB);
+  await dialog.getByLabel("Motivo", { exact: true }).fill("Alerta sintético do fabricante");
+  await confirm(admin);
+  await expect(admin.getByText("Recolhimento registrado e lotes bloqueados", { exact: true })).toBeVisible();
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 19, blocked: 19, available: 0, recallActive: true });
+
+  const refused = await api(adminContext).post(`/stock/blocks/${block.id}/release`, { doses: 2, note: "Conferida" });
+  expect(refused.status()).toBe(409);
+  expect(((await refused.json()) as { code: string }).code).toBe("stock.lot_recalled");
+
+  const recall = admin.locator("article").filter({ hasText: data.lotB });
+  await recall.getByRole("button", { name: "Encerrar", exact: true }).click();
+  await admin
+    .getByRole("dialog")
+    .getByLabel("Motivo do encerramento", { exact: true })
+    .fill("Fabricante liberou o lote");
+  await confirm(admin);
+  await expect(admin.getByText(/Recolhimento encerrado/)).toBeVisible();
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 19, blocked: 2, available: 17, recallActive: false });
+
+  const blocks = await api(adminContext).get<StockBlockPage>(`/stock/blocks?unitId=${unitId}&active=true`);
+  expect(blocks.items.filter((b) => b.lot.lotNumber === data.lotB).map((b) => b.origin)).toEqual(["manual"]);
+});

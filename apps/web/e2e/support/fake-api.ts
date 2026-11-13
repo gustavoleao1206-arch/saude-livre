@@ -14,6 +14,10 @@
 // Pacientes (C-07): as rotas de e2e/support/fake-patients-api.ts, com o mock src/mocks/patients
 // por trás do HTTP e uma massa por sessão; exigem também o cabeçalho anti-CSRF no GET.
 //
+// Suprimentos e estoque (C-11): as rotas de e2e/support/fake-supplies-api.ts, com a API fictícia
+// em memória src/mocks/supplies por trás do HTTP e uma massa por MUNDO (contexto do navegador, que
+// vem no token de `useProfile`), compartilhada pelos perfis do mesmo teste.
+//
 // Administração (C-04b): as rotas de e2e/support/fake-admin-api.ts, com uma massa fictícia por
 // sessão (o mock src/mocks/admin/data.ts por trás do HTTP). Exigem sessão completa, como a API real.
 //
@@ -39,6 +43,15 @@ import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
 import { createFakePatientsApi } from "./fake-patients-api";
+import { createFakeSuppliesApi } from "./fake-supplies-api";
+
+/** Mundo do token `perfil-<perfil>-<mundo>-<sufixo>` (env.ts `useProfile`); sem mundo, o próprio token. */
+function worldOf(token: string): string {
+  const world = token.startsWith(PROFILE_TOKEN_PREFIX)
+    ? token.slice(PROFILE_TOKEN_PREFIX.length).split("-")[1]
+    : undefined;
+  return world !== undefined && /^[0-9a-f]{32}$/.test(world) ? world : token;
+}
 
 const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador", "financeiro"];
 const TOTP = "123456";
@@ -139,6 +152,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     throw new Fail(code);
   });
   const patients = createFakePatientsApi();
+  const supplies = createFakeSuppliesApi();
 
   function nextStep(account: Account, verified: boolean): AuthStatus {
     if (account.enrolled && !verified) return "mfa_required";
@@ -362,6 +376,18 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         unitHeader: header(req, UNIT_HEADER),
         idempotencyKey: header(req, "idempotency-key"),
         csrfHeader: header(req, CSRF_HEADER),
+      });
+      if (result) return send(res, result.status, result.body);
+    }
+    if (supplies.matches(path)) {
+      const { token, session } = requireStep(req, "authenticated");
+      const result = await supplies.handle(worldOf(token), context(session), {
+        method,
+        path,
+        search,
+        body,
+        unitHeader: header(req, UNIT_HEADER),
+        idempotencyKey: header(req, "idempotency-key"),
       });
       if (result) return send(res, result.status, result.body);
     }

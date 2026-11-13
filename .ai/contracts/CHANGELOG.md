@@ -25,7 +25,8 @@
 - **Inventário:**
   - o esperado é capturado na hora de cada contagem;
   - enquanto a contagem está aberta, o esperado e a diferença vêm nulos;
-  - depois, só quem tem `stock.adjust` os vê.
+  - depois, só os vê quem tem `stock.adjust` **e não contou** (C-11, paridade com a T-0009). Assim, se o inventário for cancelado, a próxima contagem de quem contou continua cega;
+  - **quem contou** inclui quem teve a contagem substituída por outra pessoa: o inventário guarda todos (`counter_ids`, migração `20261113190000_c11_inventario_quem_contou`), e nenhum deles aprova (`stock.self_approval`; o gatilho do banco também recusa).
 - **Leitura de temperatura:**
   - só dentro de uma janela de 24 horas (`stock.reading_out_of_window`);
   - a correção grava uma nova leitura (`correctsId`), sem apagar a errada;

@@ -1155,6 +1155,9 @@ model StockInventory {
   cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(6)
   cancelledBy  String?   @map("cancelled_by") @db.Uuid
   cancelReason String?   @map("cancel_reason")
+  /// Todas as pessoas que contaram (inclusive as que tiveram a contagem substituída). Só cresce;
+  /// nenhuma delas aprova o inventário (gatilho `stock_inventories_guard`).
+  counterIds   String[]  @default([]) @map("counter_ids") @db.Uuid
   version      Int       @default(1)
 
   counts StockInventoryCount[]
