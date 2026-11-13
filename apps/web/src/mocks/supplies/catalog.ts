@@ -1,26 +1,166 @@
-// API fictícia de catálogo de vacinas em memória — PONTO DE PARTIDA da T-0008 (o Codex substitui este arquivo pela
-// implementação completa, com as regras do M03/M04 2.4; ver o prompt da tarefa).
-// Enquanto isso, toda operação responde `internal_error`.
-import type * as C from "@sl/contracts";
+import * as C from "@sl/contracts";
 import type { CatalogData } from "@/features/catalog/data";
-import { ProblemError, problemFromCode } from "@/lib/api/problem";
-
-const notImplemented = (): Promise<never> => Promise.reject(new ProblemError(problemFromCode("internal_error")));
-
+import {
+  assertChanges,
+  authorize,
+  fail,
+  getSuppliesStore,
+  matches,
+  matchesCatalogName,
+  matchesDigits,
+  now,
+  paginate,
+  parse,
+  touch,
+  version,
+} from "./store";
 export function createCatalogMock(session: C.SessionContext): CatalogData {
-  void session;
+  const db = getSuppliesStore(session);
+  const read = () => authorize(session, "stock.read");
+  const manage = async () => {
+    await read();
+    await authorize(session, "stock.catalog.manage", true);
+  };
+  const vaccine = (id: string) => db.vaccines.find((v) => v.id === id) ?? fail("resource.not_found");
+  const product = (id: string) => db.products.find((p) => p.id === id) ?? fail("resource.not_found");
+  const viewVaccine = (v: C.Vaccine) =>
+    C.VaccineSchema.parse({
+      ...v,
+      productCount: db.products.filter((p) => p.vaccineId === v.id && p.status === "active").length,
+    });
+  const viewProduct = (p: C.VaccineProduct) =>
+    C.VaccineProductSchema.parse({ ...p, vaccineName: vaccine(p.vaccineId).name });
+  const uniqueName = (name: string, id?: string) => {
+    if (db.vaccines.some((v) => v.id !== id && C.normalizeCatalogName(v.name) === C.normalizeCatalogName(name)))
+      fail("catalog.name_duplicate", "name");
+  };
+  const uniqueGtin = (gtin: string | null, id?: string) => {
+    if (gtin && db.products.some((p) => p.id !== id && p.gtin === gtin)) fail("catalog.gtin_duplicate", "gtin");
+  };
+  const activeVaccine = (id: string) => {
+    if (vaccine(id).status !== "active") fail("catalog.product_inactive", "vaccineId");
+  };
+  async function vaccineStatus(id: string, input: C.VersionedRequest, status: C.ActiveStatus) {
+    await manage();
+    const row = vaccine(id);
+    version(row, input);
+    if (row.status === status) return viewVaccine(row);
+    row.status = status;
+    touch(row);
+    return viewVaccine(row);
+  }
+  async function productStatus(id: string, input: C.VersionedRequest, status: C.ActiveStatus) {
+    await manage();
+    const row = product(id);
+    version(row, input);
+    if (row.status === status) return viewProduct(row);
+    if (status === "active") activeVaccine(row.vaccineId);
+    row.status = status;
+    touch(row);
+    return viewProduct(row);
+  }
   return {
-    listVaccines: notImplemented,
-    getVaccine: notImplemented,
-    createVaccine: notImplemented,
-    updateVaccine: notImplemented,
-    deactivateVaccine: notImplemented,
-    reactivateVaccine: notImplemented,
-    listProducts: notImplemented,
-    getProduct: notImplemented,
-    createProduct: notImplemented,
-    updateProduct: notImplemented,
-    deactivateProduct: notImplemented,
-    reactivateProduct: notImplemented,
+    async listVaccines(input) {
+      await read();
+      const q = parse(C.VaccineListQuerySchema, input);
+      return paginate(
+        db.vaccines
+          .filter(
+            (v) =>
+              (!q.status || v.status === q.status) && (matchesCatalogName(q.q, v.name) || matches(q.q, v.abbreviation)),
+          )
+          .map(viewVaccine)
+          .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+        q,
+      );
+    },
+    async getVaccine(id) {
+      await read();
+      return viewVaccine(vaccine(id));
+    },
+    async createVaccine(input) {
+      await manage();
+      const data = parse(C.VaccineCreateRequestSchema, input);
+      uniqueName(data.name);
+      const row = C.VaccineSchema.parse({
+        ...data,
+        id: crypto.randomUUID(),
+        status: "active",
+        productCount: 0,
+        version: 1,
+        createdAt: now(),
+        updatedAt: now(),
+      });
+      db.vaccines.push(row);
+      return viewVaccine(row);
+    },
+    async updateVaccine(id, input) {
+      await manage();
+      const data = parse(C.VaccineUpdateRequestSchema, input);
+      const row = vaccine(id);
+      version(row, data);
+      assertChanges(row, data);
+      if (data.name) uniqueName(data.name, id);
+      Object.assign(row, data);
+      touch(row);
+      return viewVaccine(row);
+    },
+    deactivateVaccine: (id, input) => vaccineStatus(id, input, "inactive"),
+    reactivateVaccine: (id, input) => vaccineStatus(id, input, "active"),
+    async listProducts(input) {
+      await read();
+      const q = parse(C.VaccineProductListQuerySchema, input);
+      return paginate(
+        db.products
+          .filter(
+            (p) =>
+              (!q.status || p.status === q.status) &&
+              (!q.vaccineId || p.vaccineId === q.vaccineId) &&
+              (matches(q.q, p.tradeName, p.manufacturer) || matchesDigits(q.q, p.gtin, p.anvisaRegistration)),
+          )
+          .map(viewProduct)
+          .sort((a, b) => a.tradeName.localeCompare(b.tradeName) || a.id.localeCompare(b.id)),
+        q,
+      );
+    },
+    async getProduct(id) {
+      await read();
+      return viewProduct(product(id));
+    },
+    async createProduct(input) {
+      await manage();
+      const data = parse(C.VaccineProductCreateRequestSchema, input);
+      activeVaccine(data.vaccineId);
+      uniqueGtin(data.gtin);
+      const row = C.VaccineProductSchema.parse({
+        ...data,
+        id: crypto.randomUUID(),
+        vaccineName: vaccine(data.vaccineId).name,
+        locked: false,
+        status: "active",
+        version: 1,
+        createdAt: now(),
+        updatedAt: now(),
+      });
+      db.products.push(row);
+      return viewProduct(row);
+    },
+    async updateProduct(id, input) {
+      await manage();
+      const data = parse(C.VaccineProductUpdateRequestSchema, input);
+      const row = product(id);
+      version(row, data);
+      assertChanges(row, data);
+      for (const field of C.VACCINE_PRODUCT_LOCKED_FIELDS)
+        if (row.locked && data[field] !== undefined && data[field] !== row[field])
+          fail("catalog.locked_after_use", field);
+      const merged = parse(C.VaccineProductCreateRequestSchema, { ...row, ...data });
+      uniqueGtin(merged.gtin, id);
+      Object.assign(row, merged);
+      touch(row);
+      return viewProduct(row);
+    },
+    deactivateProduct: (id, input) => productStatus(id, input, "inactive"),
+    reactivateProduct: (id, input) => productStatus(id, input, "active"),
   };
 }

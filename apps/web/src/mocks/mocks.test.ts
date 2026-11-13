@@ -4,7 +4,7 @@ import { getMockSession, getMockProfile, mockNotifications, type MockProfile } f
 import { appointments, AppointmentSchema, stockAlerts, StockAlertSchema, sales, SalesPointSchema } from "./dashboard";
 import { navigation, visibleNavigation } from "@/config/navigation";
 describe("Mocks e permissões", () => {
-  it.each<MockProfile>(["admin", "recepcao", "aplicador", "gerente", "auditor"])(
+  it.each<MockProfile>(["admin", "recepcao", "aplicador", "gerente", "auditor", "financeiro"])(
     "valida sessão %s com contrato real",
     (profile) => {
       const session = SessionContextSchema.parse(getMockSession(profile));
@@ -33,7 +33,7 @@ describe("Mocks e permissões", () => {
     ).toEqual(["dashboard", "patients", "appointments", "sales"]);
     expect(
       visibleNavigation(getMockSession("aplicador").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "appointments", "applications", "stock"]);
+    ).toEqual(["dashboard", "appointments", "applications", "catalog", "stock"]);
   });
   it("ignora o perfil de URL em produção e valores desconhecidos", () => {
     expect(getMockProfile("recepcao", true)).toBe("admin");
@@ -65,4 +65,39 @@ it("aplica a matriz M02 nos perfis e restringe novo paciente à escrita", async 
   expect(getMockSession("auditor").permissions.filter((p) => p.startsWith("patients."))).toEqual(["patients.read"]);
   expect(getMockSession("aplicador").permissions.filter((p) => p.startsWith("patients."))).toEqual([]);
   expect(quickActions.find((a) => a.id === "new-patient")?.permission).toBe("patients.write");
+});
+
+it("distribui permissões de suprimentos conforme a matriz M03/M04", () => {
+  const finance = getMockSession("financeiro");
+  expect(finance.networkPermissions).toEqual(
+    expect.arrayContaining(["stock.read", "suppliers.read", "suppliers.manage", "purchases.read", "purchases.approve"]),
+  );
+  expect(finance.permissions).not.toContain("purchases.write");
+  expect(getMockProfile("financeiro", false)).toBe("financeiro");
+  const manager = getMockSession("gerente");
+  expect(manager.networkPermissions).toEqual([]);
+  expect(manager.permissions).toEqual(
+    expect.arrayContaining([
+      "stock.receive",
+      "stock.quality.release",
+      "stock.adjust",
+      "purchases.write",
+      "purchases.approve",
+    ]),
+  );
+  for (const code of ["stock.catalog.manage", "stock.recall.manage", "suppliers.manage"])
+    expect(manager.permissions).not.toContain(code);
+  const nurse = getMockSession("aplicador");
+  expect(nurse.networkPermissions).toEqual([]);
+  expect(nurse.permissions).toEqual(
+    expect.arrayContaining([
+      "stock.read",
+      "stock.receive",
+      "stock.loss",
+      "stock.block",
+      "stock.count",
+      "stock.temperature.record",
+    ]),
+  );
+  expect(nurse.permissions).not.toContain("purchases.read");
 });
