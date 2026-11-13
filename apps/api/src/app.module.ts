@@ -34,6 +34,7 @@ import { MeModule } from './modules/me/me.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { PatientsModule } from './modules/patients/patients.module.js';
+import { PurchasesModule } from './modules/purchases/purchases.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
@@ -68,6 +69,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     PatientsModule,
     CatalogModule,
     SuppliersModule,
+    PurchasesModule,
   ],
   providers: [
     // Guards globais — a ORDEM de registro é a ordem de execução:

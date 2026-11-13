@@ -126,5 +126,17 @@ export const SupplierListQuerySchema = CursorQuerySchema.extend({
 export type SupplierListQuery = z.input<typeof SupplierListQuerySchema>;
 export type SupplierListQueryParsed = z.output<typeof SupplierListQuerySchema>;
 
-export const SupplierPageSchema = pageOf(SupplierSchema).meta({ id: 'SupplierPage' });
+/**
+ * Item da LISTA de fornecedores (0.4.2): sem o contato comercial (dado de pessoa natural). A tela
+ * de escolha do fornecedor não precisa dele; só o detalhe (`GET /suppliers/:id`) o traz (LGPD,
+ * minimização).
+ */
+export const SupplierListItemSchema = SupplierSchema.omit({
+  contactName: true,
+  contactEmail: true,
+  contactPhone: true,
+}).meta({ id: 'SupplierListItem' });
+export type SupplierListItem = z.infer<typeof SupplierListItemSchema>;
+
+export const SupplierPageSchema = pageOf(SupplierListItemSchema).meta({ id: 'SupplierPage' });
 export type SupplierPage = z.infer<typeof SupplierPageSchema>;

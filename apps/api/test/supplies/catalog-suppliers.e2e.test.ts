@@ -72,6 +72,19 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
       expect(await events('vaccine.created')).toHaveLength(1);
     });
 
+    it('nomes que só diferem nos números são vacinas diferentes; a busca por número filtra', async () => {
+      await newVaccine('HPV4');
+      await newVaccine('HPV9');
+      await newVaccine('Pneumocócica 13-valente');
+      await newVaccine('Pneumocócica 23-valente');
+      const page = VaccinePageSchema.parse((await admin.get('/vaccines?q=13')).body);
+      expect(page.items.map((i) => i.name)).toEqual(['Pneumocócica 13-valente']);
+      const vazio = VaccinePageSchema.parse((await admin.get(`/vaccines?q=${encodeURIComponent('--')}`)).body);
+      expect(vazio.items).toEqual([]);
+      const curto = await admin.post('/vaccines', { name: '1.', route: 'oral' }, chave());
+      expect(expectProblem(curto, 400, 'validation_failed').errors?.[0]?.path).toBe('name');
+    });
+
     it('lista com busca, edita com a versão, recusa versão velha e alteração vazia; desativa e reativa', async () => {
       const v = await newVaccine('Hepatite B');
       await newVaccine('Tríplice Viral');
@@ -184,6 +197,15 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
         await admin.post('/suppliers', { ...body, corporateName: 'Outra' }, chave()),
         409,
         'supplier.cnpj_duplicate',
+      );
+
+      // A lista não traz o contato (LGPD, 0.4.2); só o detalhe.
+      const list = await admin.get('/suppliers');
+      const [item] = SupplierPageSchema.parse(list.body).items;
+      expect(item).not.toHaveProperty('contactName');
+      expect(JSON.stringify(list.body)).not.toContain('Pessoa de Contato');
+      expect(SupplierSchema.parse((await admin.get(`/suppliers/${supplier.id}`)).body).contactName).toBe(
+        'Pessoa de Contato',
       );
     });
 
