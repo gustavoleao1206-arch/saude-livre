@@ -8,6 +8,12 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 
 /** Intervalo da conferência (24 horas). */
 export const RECONCILIATION_INTERVAL_MS = 86_400_000;
+/**
+ * Primeira passada 15 minutos depois de subir, não na subida. A conferência é diária e não precisa
+ * disputar o banco com a partida da API. Os testes que sobem a API em produção também fecham antes
+ * disso: na CI, uma passada imediata concorreu com o TRUNCATE do teste seguinte (deadlock).
+ */
+export const RECONCILIATION_FIRST_RUN_MS = 15 * 60_000;
 /** Uma divergência já registrada nas últimas 20 h não é registrada de novo (API reiniciada no dia). */
 const DEDUP_MS = 20 * 3_600_000;
 
@@ -30,12 +36,13 @@ export interface ReconciliationResult {
  * Os alertas do estoque (`GET /stock/alerts`) já mostram a divergência na hora. O job deixa a prova
  * diária na auditoria.
  *
- * Roda ao subir e a cada 24 h. Nos testes não agenda (use `runOnce`).
+ * Roda 15 minutos depois de subir e, então, a cada 24 h. Nos testes não agenda (use `runOnce`).
  */
 @Injectable()
 export class StockReconciliationService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('StockReconciliation');
   private timer: NodeJS.Timeout | undefined;
+  private first: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly jobTenants: JobTenantsService,
@@ -48,12 +55,16 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
   onApplicationBootstrap(): void {
     if (this.env.NODE_ENV === 'test') return;
     const tick = () => void this.runOnce().catch(() => undefined);
-    this.timer = setInterval(tick, RECONCILIATION_INTERVAL_MS);
-    this.timer.unref();
-    tick();
+    this.first = setTimeout(() => {
+      tick();
+      this.timer = setInterval(tick, RECONCILIATION_INTERVAL_MS);
+      this.timer.unref();
+    }, RECONCILIATION_FIRST_RUN_MS);
+    this.first.unref();
   }
 
   onModuleDestroy(): void {
+    if (this.first) clearTimeout(this.first);
     if (this.timer) clearInterval(this.timer);
   }
 
