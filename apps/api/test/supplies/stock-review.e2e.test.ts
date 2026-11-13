@@ -172,6 +172,43 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
     });
   });
 
+  describe('pedidos de recolhimento e devolução (T-0010)', () => {
+    it('dois recolhimentos sobre uma entrada fora da faixa: ao encerrar os dois, volta o bloqueio de qualidade', async () => {
+      const first = await recallOf({ vaccineId });
+      await receive({ arrivalTemperatureC: 12.5, items: [{ ...receiptBody().items[0], lots: [lot('AB1', 20)] }] });
+      const second = await recallOf({ manufacturer: 'Fabricante Fictício' });
+      expectStatus(await admin.post(`/stock/recalls/${first.id}/end`, { reason: 'Fabricante liberou' }), 200);
+      expect(await lotAB1()).toMatchObject({ blocked: 20, available: 0, recallActive: true });
+      expectStatus(await admin.post(`/stock/recalls/${second.id}/end`, { reason: 'Fabricante liberou' }), 200);
+      const blocks = StockBlockPageSchema.parse(
+        (await admin.get(`/stock/blocks?unitId=${unitId}&active=true`)).body,
+      ).items;
+      expect(blocks.map((b) => [b.origin, b.dosesRemaining])).toEqual([['arrival_temperature', 20]]);
+      expect(await lotAB1()).toMatchObject({ blocked: 20, available: 0, recallActive: false });
+      expect(await divergences()).toEqual([]);
+    });
+
+    it('a devolução sem recebimento vinculado traz o fornecedor no pedido (sem o contato)', async () => {
+      await receive({ items: [{ ...receiptBody().items[0], lots: [lot('AB1', 20)] }] });
+      const res = await admin.post(
+        '/stock/returns',
+        {
+          unitId,
+          supplierId,
+          receiptId: null,
+          returnInvoiceKey: nfeKey(5001),
+          reason: 'Avaria na embalagem',
+          lines: [{ lotId: (await lotAB1()).lot.id, doses: 2 }],
+        },
+        chave(),
+      );
+      expectStatus(res, 201);
+      const request = StockRequestSchema.parse(res.body);
+      expect(request.supplier).toEqual({ id: supplierId, name: 'Distribuidora Fictícia Ltda', cnpj: SUPPLIER_CNPJ });
+      expect(JSON.stringify(res.body)).not.toContain('contact');
+    });
+  });
+
   describe('liberação e perda', () => {
     it('liberar bloqueio exige Idempotency-Key (liberação parcial sem versão)', async () => {
       await receive({ items: [{ ...receiptBody().items[0], lots: [lot('AB1', 20)] }] });

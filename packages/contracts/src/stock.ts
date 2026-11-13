@@ -608,6 +608,8 @@ export const StockRequestSchema = z
     reason: z.string(),
     lossReason: StockLossReasonSchema.nullable(),
     receiptId: UuidSchema.nullable(),
+    /** Devolução: o fornecedor que recebe as doses (sem o contato), com ou sem recebimento vinculado (0.4.4). */
+    supplier: z.object({ id: UuidSchema, name: z.string(), cnpj: CnpjValueSchema }).nullable(),
     returnInvoiceKey: NfeAccessKeyValueSchema.nullable(),
     newExpiresOn: IsoDateSchema.nullable(),
     requested: PersonStampSchema,

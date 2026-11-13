@@ -23096,6 +23096,30 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "supplier": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "cnpj"
+            ],
+            "additionalProperties": false
+          },
           "returnInvoiceKey": {
             "nullable": true,
             "type": "string",
@@ -23176,6 +23200,7 @@
           "reason",
           "lossReason",
           "receiptId",
+          "supplier",
           "returnInvoiceKey",
           "newExpiresOn",
           "requested",

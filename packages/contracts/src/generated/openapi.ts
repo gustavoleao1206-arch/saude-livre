@@ -4258,6 +4258,12 @@ export interface components {
         'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other' | null;
       /** Format: uuid */
       receiptId: string | null;
+      supplier: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        cnpj: string;
+      } | null;
       returnInvoiceKey: string | null;
       /** Format: date */
       newExpiresOn: string | null;

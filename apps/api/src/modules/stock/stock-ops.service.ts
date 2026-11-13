@@ -744,7 +744,8 @@ export class StockOpsService {
         const other = await activeRecallOf(tx, b.lotId);
         const hold = { tenantId: auth.session.tenantId, unitId: b.unitId, lotId: b.lotId, doses: b.dosesRemaining };
         if (other) {
-          await holdForRecall(tx, { ...hold, recall: other, recordedBy: auth.user.id });
+          // O vínculo com o recebimento segue junto: ao encerrar o outro, a qualidade ainda é conferida.
+          await holdForRecall(tx, { ...hold, recall: other, recordedBy: auth.user.id, receiptId: b.receiptId });
           continue;
         }
         const receipt = b.receiptId
@@ -1202,6 +1203,7 @@ export class StockOpsService {
       reason: string;
       lossReason: string | null;
       receiptId: string | null;
+      supplierId?: string | null;
       returnInvoiceKey: string | null;
       newExpiresOn: Date | null;
       lines: unknown;
@@ -1217,6 +1219,12 @@ export class StockOpsService {
     const lots = lotIds.length ? await tx.stockLot.findMany({ where: { id: { in: lotIds } }, select: LOT_SELECT }) : [];
     const lotOf = new Map(lots.map((l) => [l.id, l]));
     const names = await userNames(tx, [r.requestedBy, r.decidedBy]);
+    const supplier = r.supplierId
+      ? await tx.supplier.findUnique({
+          where: { id: r.supplierId },
+          select: { id: true, corporateName: true, tradeName: true, cnpj: true },
+        })
+      : null;
     return {
       id: r.id,
       kind: r.kind as StockRequestKind,
@@ -1234,6 +1242,9 @@ export class StockOpsService {
       reason: r.reason,
       lossReason: (r.lossReason as StockLossReason | null) ?? null,
       receiptId: r.receiptId,
+      supplier: supplier
+        ? { id: supplier.id, name: supplier.tradeName ?? supplier.corporateName, cnpj: supplier.cnpj }
+        : null,
       returnInvoiceKey: r.returnInvoiceKey,
       newExpiresOn: r.newExpiresOn ? dateOf(r.newExpiresOn) : null,
       requested: stampOf(names, r.requestedAt, r.requestedBy)!,

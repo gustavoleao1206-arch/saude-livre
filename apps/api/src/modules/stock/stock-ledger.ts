@@ -105,6 +105,8 @@ export async function holdForRecall(
     doses: number;
     recall: { id: string; reason: string };
     recordedBy: string;
+    /** Recebimento de origem das doses (a qualidade da entrada volta a valer quando o recolhimento termina). */
+    receiptId?: string | null;
   },
 ): Promise<void> {
   if (input.doses <= 0) return;
@@ -118,6 +120,7 @@ export async function holdForRecall(
       reason: input.recall.reason,
       dosesInitial: input.doses,
       recallId: input.recall.id,
+      receiptId: input.receiptId ?? null,
       createdBy: input.recordedBy,
     },
     select: { id: true },
