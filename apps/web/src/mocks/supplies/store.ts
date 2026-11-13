@@ -76,6 +76,7 @@ export function matchesDigits(q: string | undefined, ...values: (string | null)[
   return digits.length >= 4 && values.some((v) => v?.includes(digits));
 }
 export interface SuppliesStore {
+  stock?: import("./stock-state").StockState;
   vaccines: C.Vaccine[];
   products: C.VaccineProduct[];
   suppliers: C.Supplier[];

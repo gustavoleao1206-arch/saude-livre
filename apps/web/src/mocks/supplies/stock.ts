@@ -1,45 +1,247 @@
-// API fictícia de estoque em memória — PONTO DE PARTIDA da T-0009 (o Codex substitui este arquivo pela
-// implementação completa, com as regras do M04 2.4; ver o prompt da tarefa).
-// Enquanto isso, toda operação responde `internal_error`.
-import type * as C from "@sl/contracts";
+import * as C from "@sl/contracts";
 import type { StockData } from "@/features/stock/data";
-import { ProblemError, problemFromCode } from "@/lib/api/problem";
-
-const notImplemented = (): Promise<never> => Promise.reject(new ProblemError(problemFromCode("internal_error")));
+import { authorize, fail, getSuppliesStore, now, paginate, parse, today, version } from "./store";
+import { atomic, balance, balances, dateInUnit, ensureLot, getStockState, hasAt, inPeriod, lot, mayRelease, newBlock, post, recallFor, stamp, stockId, unit } from "./stock-state";
+import { receive, reversible } from "./stock-receipts";
+import { createColdChainMock } from "./cold-chain";
 
 export function createStockMock(session: C.SessionContext): StockData {
-  void session;
+  const supplies = getSuppliesStore(session), db = getStockState(session);
+  const read = () => authorize(session, "stock.read");
+  async function write(permission: C.PermissionCode, network = false) { await read(); await authorize(session, permission, network); }
+  const tx = <T>(fn: () => T) => atomic(supplies, db, fn);
+  const visible = (unitId: string, requested?: string) => hasAt(session, unitId, "stock.read") && (!requested || unitId === requested);
+  function findReceipt(id: string) { const r = db.receipts.find((r) => r.id === id) ?? fail("resource.not_found"); unit(session, r.unitId); return r; }
+  function findRequest(id: string) { const r = db.requests.find((r) => r.id === id) ?? fail("resource.not_found"); unit(session, r.unitId); return r; }
+  function findInventory(id: string) { const r = db.inventories.find((r) => r.id === id) ?? fail("resource.not_found"); unit(session, r.unitId); return r; }
+  const requestView = (r: C.StockRequest) => C.StockRequestSchema.parse({ ...r, canDecide: r.status === "pending" && hasAt(session, r.unitId, "stock.adjust") && r.requested.userId !== session.user.id });
+  const blockView = (b: C.StockBlock) => C.StockBlockSchema.parse({ ...b, canRelease: mayRelease(session, b) });
+  function inventoryView(r: C.StockInventory): C.StockInventory {
+    const canApprove = r.status === "submitted" && hasAt(session, r.unitId, "stock.adjust") && !(db.counters[r.id] ?? r.counts.map((c) => c.counted.userId)).includes(session.user.id);
+    const reveal = r.status !== "open" && hasAt(session, r.unitId, "stock.adjust") && !(db.counters[r.id] ?? r.counts.map((c) => c.counted.userId)).includes(session.user.id);
+    return C.StockInventorySchema.parse({ ...r, canApprove, counts: r.counts.map((c) => ({ ...c, expectedDoses: reveal ? c.expectedDoses : null, difference: reveal ? c.difference : null })), uncountedLots: balances(db, session, r.unitId).filter((b) => b.onHand > 0 && !r.counts.some((c) => c.lot.id === b.lot.id)).length });
+  }
+  function request(kind: C.StockRequestKind, unitId: string, reason: string, lines: C.StockRequest["lines"], extra: Partial<C.StockRequest> = {}) {
+    const r = C.StockRequestSchema.parse({ id: stockId(db), kind, unitId, unitName: unit(session, unitId).name, status: "pending", reason, lines, lossReason: null, receiptId: null, returnInvoiceKey: null, newExpiresOn: null, requested: stamp(session), decided: null, canDecide: false, ...extra });
+    db.requests.push(r); return requestView(r);
+  }
+  function line(l: C.StockLotRef, doses: number, blockId: string | null = null): C.StockRequest["lines"][number] { return { lot: l, productId: l.product.id, lotNumber: l.lotNumber, expiresOn: l.expiresOn, doses, blockId }; }
+  function source(unitId: string, l: C.StockLotRef, doses: number, blockId: string | null, allowExpired = false) {
+    if (blockId) {
+      const b = db.blocks.find((b) => b.id === blockId && b.unitId === unitId && b.lot.id === l.id) ?? fail("resource.not_found");
+      if (b.dosesRemaining < doses) fail("stock.insufficient_available", "doses");
+      return b;
+    }
+    const b = balance(db, session, unitId, l);
+    if ((allowExpired ? b.onHand - b.reserved - b.blocked : b.available) < doses) fail("stock.insufficient_available", "doses");
+    return null;
+  }
+  function block(unitId: string, l: C.StockLotRef, doses: number, origin: C.StockBlockOrigin, reason: string, recallId?: string) {
+    const b = balance(db, session, unitId, l);
+    // Recolhimento prevalece sobre reservas; os módulos M07/M08 usarão o mesmo razão.
+    if (origin === "recall" && b.reserved) post(db, session, { unitId, lot: l, kind: "release", onHandDelta: 0, reservedDelta: -b.reserved, reason });
+    source(unitId, l, doses, null, true);
+    const created = newBlock(db, session, unitId, l, doses, origin, reason, { recallId });
+    post(db, session, { unitId, lot: l, kind: "block", onHandDelta: 0, blockedDelta: doses, blockId: created.id, reason });
+    return created;
+  }
+  function remove(r: C.StockRequest, l: C.StockRequest["lines"][number], kind: "loss" | "return_to_supplier") {
+    const ref = lot(db, l.lot!.id); source(r.unitId, ref, l.doses, l.blockId, kind === "loss");
+    post(db, session, { unitId: r.unitId, lot: ref, kind, onHandDelta: -l.doses, blockedDelta: l.blockId ? -l.doses : 0, blockId: l.blockId, requestId: r.id, receiptId: r.receiptId, reason: r.reason });
+  }
+  function summary(unitId: string): C.StockVaccineSummary[] {
+    const rows = balances(db, session, unitId);
+    return supplies.vaccines.map((v) => {
+      const bs = rows.filter((b) => b.lot.product.vaccineId === v.id), minimumDoses = db.minimums[unitId]?.find((m) => m.vaccineId === v.id)?.minDoses ?? null;
+      const total = (key: "onHand" | "reserved" | "blocked" | "available") => bs.reduce((n, b) => n + b[key], 0);
+      return { vaccineId: v.id, vaccineName: v.name, onHand: total("onHand"), reserved: total("reserved"), blocked: total("blocked"), available: total("available"), minimumDoses, belowMinimum: minimumDoses !== null && total("available") < minimumDoses, nextFefoLot: bs.find((b) => b.available > 0 && !b.recallActive)?.lot ?? null, nearestExpiry: bs.find((b) => b.onHand > 0)?.lot.expiresOn ?? null, expiredWithBalance: bs.filter((b) => b.expired).reduce((n, b) => n + b.onHand, 0) };
+    });
+  }
   return {
-    summary: notImplemented,
-    balances: notImplemented,
-    networkSummary: notImplemented,
-    movements: notImplemented,
-    alerts: notImplemented,
-    receipts: notImplemented,
-    receipt: notImplemented,
-    createReceipt: notImplemented,
-    requestReversal: notImplemented,
-    requestReturn: notImplemented,
-    requestOpening: notImplemented,
-    requestExpiryCorrection: notImplemented,
-    requests: notImplemented,
-    approveRequest: notImplemented,
-    rejectRequest: notImplemented,
-    recordLoss: notImplemented,
-    blocks: notImplemented,
-    createBlock: notImplemented,
-    releaseBlock: notImplemented,
-    recalls: notImplemented,
-    createRecall: notImplemented,
-    endRecall: notImplemented,
-    inventories: notImplemented,
-    inventory: notImplemented,
-    openInventory: notImplemented,
-    saveCounts: notImplemented,
-    submitInventory: notImplemented,
-    approveInventory: notImplemented,
-    cancelInventory: notImplemented,
-    minimums: notImplemented,
-    updateMinimums: notImplemented,
+    async summary(input) { await read(); const q = parse(C.StockSummaryQuerySchema, input); unit(session, q.unitId); return C.StockSummaryListSchema.parse({ items: summary(q.unitId) }); },
+    async balances(input) {
+      await read(); const q = parse(C.StockBalanceListQuerySchema, input); unit(session, q.unitId);
+      const rows = balances(db, session, q.unitId).filter((b) => (q.includeEmpty === "true" || b.onHand > 0) && (!q.vaccineId || q.vaccineId === b.lot.product.vaccineId) && (!q.productId || q.productId === b.lot.product.id) && (q.expiringWithinDays === undefined || b.daysToExpiry <= q.expiringWithinDays));
+      const page = paginate(rows.map((b) => ({ ...b, id: b.lot.id })), q); return C.StockBalancePageSchema.parse(page);
+    },
+    async networkSummary() {
+      await read(); await authorize(session, "stock.read", true);
+      return C.StockNetworkSummaryListSchema.parse({ items: supplies.vaccines.map((v) => {
+        const units = session.units.map((u) => { const row = summary(u.id).find((r) => r.vaccineId === v.id)!; return { unitId: u.id, unitName: u.name, onHand: row.onHand, available: row.available, blocked: row.blocked, belowMinimum: row.belowMinimum }; });
+        return { vaccineId: v.id, vaccineName: v.name, units, onHand: units.reduce((n, u) => n + u.onHand, 0), available: units.reduce((n, u) => n + u.available, 0), blocked: units.reduce((n, u) => n + u.blocked, 0) };
+      }) });
+    },
+    async movements(input) { await read(); const q = parse(C.StockMovementListQuerySchema, input); return C.StockMovementPageSchema.parse(paginate(db.movements.filter((m) => visible(m.unitId, q.unitId) && (!q.lotId || m.lot.id === q.lotId) && (!q.kind || m.kind === q.kind) && inPeriod(session, m.recorded.at, m.unitId, q)).slice().reverse(), q)); },
+    async receipts(input) {
+      await read(); const q = parse(C.StockReceiptListQuerySchema, input);
+      return C.StockReceiptPageSchema.parse(paginate(db.receipts.filter((r) => visible(r.unitId, q.unitId) && (!q.supplierId || q.supplierId === r.supplier.id) && (q.withoutOrder === undefined || r.withoutOrder === (q.withoutOrder === "true")) && inPeriod(session, r.received.at, r.unitId, q)).slice().reverse().map((r) => ({ ...r, invoiceNumber: r.invoice.number, invoiceTotal: r.invoice.total, doses: r.items.reduce((n, i) => n + i.doses, 0), itemCount: r.items.length })), q));
+    },
+    async receipt(id) { await read(); return C.StockReceiptSchema.parse(findReceipt(id)); },
+    async createReceipt(input) { await write("stock.receive"); return tx(() => receive(db, supplies, session, input)); },
+    async requestReversal(id, input) {
+      await write("stock.receive"); const data = parse(C.StockReceiptReversalRequestSchema, input), r = findReceipt(id); unit(session, r.unitId, "stock.receive");
+      return tx(() => { reversible(db, session, r); if (r.pendingRequestId) fail("stock.request_decided");
+        const req = request("receipt_reversal", r.unitId, data.reason, r.items.flatMap((i) => i.lots.map((v) => line(v.lot, v.doses))), { receiptId: r.id }); r.pendingRequestId = req.id; return req; });
+    },
+    async requestReturn(input) {
+      await write("stock.receive"); const data = parse(C.StockSupplierReturnRequestSchema, input); unit(session, data.unitId, "stock.receive");
+      return tx(() => {
+        if (!supplies.suppliers.some((s) => s.id === data.supplierId)) fail("validation_failed", "supplierId");
+        const receipt = data.receiptId ? findReceipt(data.receiptId) : null;
+        if (receipt && (receipt.unitId !== data.unitId || receipt.supplier.id !== data.supplierId)) fail("validation_failed", "receiptId");
+        if (receipt?.pendingRequestId) fail("stock.request_decided");
+        const lines = data.lines.map((v) => { const l = lot(db, v.lotId); source(data.unitId, l, v.doses, v.blockId); if (receipt && !receipt.items.some((i) => i.lots.some((x) => x.lot.id === l.id))) fail("validation_failed", "lines"); return line(l, v.doses, v.blockId); });
+        const r = request("supplier_return", data.unitId, data.reason, lines, { receiptId: data.receiptId, returnInvoiceKey: data.returnInvoiceKey }); if (receipt) receipt.pendingRequestId = r.id; return r;
+      });
+    },
+    async requestOpening(input) {
+      await write("stock.receive"); const data = parse(C.StockOpeningRequestSchema, input); unit(session, data.unitId, "stock.receive");
+      return tx(() => { const lines = data.lines.map((v) => { if (!supplies.products.some((p) => p.id === v.productId)) fail("validation_failed", "lines"); const existing = db.lots.find((l) => l.product.id === v.productId && l.lotNumber === v.lotNumber) ?? null; if (existing && existing.expiresOn !== v.expiresOn) fail("stock.lot_mismatch", "lines"); return { lot: existing, productId: v.productId, lotNumber: v.lotNumber, expiresOn: v.expiresOn, doses: v.doses, blockId: null }; });
+        const r = request("opening", data.unitId, data.reason, lines); db.openings[r.id] = data; return r; });
+    },
+    async requestExpiryCorrection(id, input) { await write("stock.receive"); const data = parse(C.StockLotExpiryCorrectionRequestSchema, input), l = lot(db, id); const unitId = session.activeUnitId!; unit(session, unitId, "stock.receive"); if (!db.movements.some((m) => m.lot.id === id && m.unitId === unitId)) fail("resource.not_found"); return tx(() => request("lot_expiry_correction", unitId, data.reason, [line(l, Math.max(1, balance(db, session, unitId, l).onHand))], { newExpiresOn: data.expiresOn })); },
+    async requests(input) { await read(); const q = parse(C.StockRequestListQuerySchema, input); return C.StockRequestPageSchema.parse(paginate(db.requests.filter((r) => visible(r.unitId, q.unitId) && (!q.kind || q.kind === r.kind) && (!q.status || q.status === r.status)).map(requestView).filter((r) => q.awaitingMyDecision !== "true" || r.canDecide).reverse(), q)); },
+    async approveRequest(id, input) {
+      await write("stock.adjust"); const data = parse(C.StockRequestDecisionRequestSchema, input), r = findRequest(id); unit(session, r.unitId, "stock.adjust");
+      return tx(() => {
+        if (r.status !== "pending") fail("stock.request_decided"); if (r.requested.userId === session.user.id) fail("stock.self_approval");
+        if (r.kind === "receipt_reversal") {
+          const receipt = findReceipt(r.receiptId!); reversible(db, session, receipt);
+          const entries = db.movements.filter((m) => m.kind === "entry" && m.receiptId === receipt.id);
+          for (const entry of entries) {
+            let remaining = entry.onHandDelta;
+            for (const b of db.blocks.filter((b) => b.receiptId === receipt.id && b.lot.id === entry.lot.id && b.dosesRemaining > 0)) {
+              const doses = Math.min(remaining, b.dosesRemaining); if (!doses) continue;
+              post(db, session, { unitId: r.unitId, lot: entry.lot, kind: "reversal", onHandDelta: -doses, blockedDelta: -doses, blockId: b.id, receiptId: receipt.id, requestId: r.id, reversesId: entry.id, reason: r.reason }); remaining -= doses;
+            }
+            if (remaining) post(db, session, { unitId: r.unitId, lot: entry.lot, kind: "reversal", onHandDelta: -remaining, receiptId: receipt.id, requestId: r.id, reversesId: entry.id, reason: r.reason });
+          }
+          receipt.reversed = { ...stamp(session), reason: r.reason };
+          for (const i of receipt.items) if (i.orderItemId) { const o = supplies.orders.find((o) => o.items.some((oi) => oi.id === i.orderItemId))!; o.items.find((oi) => oi.id === i.orderItemId)!.receivedDoses -= i.doses; if (o.status !== "closed") o.status = o.items.some((oi) => oi.receivedDoses > 0) ? "partially_received" : o.sent ? "sent" : "approved"; o.version++; o.updatedAt = now(); }
+        } else if (r.kind === "loss" || r.kind === "supplier_return") r.lines.forEach((l) => remove(r, l, r.kind === "loss" ? "loss" : "return_to_supplier"));
+        else if (r.kind === "opening") {
+          for (const v of db.openings[r.id]!.lines) { const l = ensureLot(db, supplies, v), recall = recallFor(db, l); const b = recall ? newBlock(db, session, r.unitId, l, v.doses, "recall", recall.reason, { recallId: recall.id }) : null; post(db, session, { unitId: r.unitId, lot: l, kind: "opening", onHandDelta: v.doses, blockedDelta: b ? v.doses : 0, blockId: b?.id ?? null, requestId: r.id, reason: r.reason }); }
+        } else if (r.kind === "lot_expiry_correction") {
+          const l = lot(db, r.lines[0]!.lot!.id); l.expiresOn = r.newExpiresOn!;
+          // Atualiza projeções de lote; movimentos preservam seus deltas e referências.
+          for (const b of db.blocks.filter((b) => b.lot.id === l.id)) b.lot = structuredClone(l);
+        }
+        r.status = "approved"; r.decided = { ...stamp(session), reason: data.reason ?? "Aprovado" };
+        if (r.receiptId) findReceipt(r.receiptId).pendingRequestId = null;
+        return requestView(r);
+      });
+    },
+    async rejectRequest(id, input) {
+      await write("stock.adjust"); const data = parse(C.StockRequestRejectRequestSchema, input), r = findRequest(id); unit(session, r.unitId, "stock.adjust");
+      return tx(() => {
+        if (r.status !== "pending") fail("stock.request_decided"); if (r.requested.userId === session.user.id) fail("stock.self_approval");
+        if (r.kind === "loss") for (const v of r.lines) {
+          const b = db.blocks.find((b) => b.id === v.blockId)!;
+          if (b.origin === "pending_loss" && b.dosesRemaining > 0) {
+            const l = lot(db, b.lot.id);
+            if (balance(db, session, b.unitId, l).expired) {
+              // Rejeição não torna vencidos disponíveis: reclassifica a retenção para qualidade.
+              b.origin = "quarantine"; b.reason = "Perda rejeitada; lote vencido aguardando descarte";
+            } else post(db, session, { unitId: b.unitId, lot: l, kind: "unblock", onHandDelta: 0, blockedDelta: -v.doses, blockId: b.id, requestId: r.id, reason: data.reason });
+          }
+        }
+        r.status = "rejected"; r.decided = { ...stamp(session), reason: data.reason }; if (r.receiptId) findReceipt(r.receiptId).pendingRequestId = null; return requestView(r);
+      });
+    },
+    async recordLoss(input) {
+      await write("stock.loss"); const data = parse(C.StockLossCreateRequestSchema, input); unit(session, data.unitId, "stock.loss");
+      return tx(() => {
+        const l = lot(db, data.lotId), b = source(data.unitId, l, data.doses, data.blockId, true);
+        if (b && !mayRelease(session, b)) fail("stock.block_origin_forbidden", "blockId");
+        if (b && db.requests.some((r) => r.status === "pending" && r.kind === "loss" && r.lines.some((v) => v.blockId === b.id))) fail("stock.request_decided");
+        const used = db.movements.filter((m) => m.unitId === data.unitId && m.lot.id === data.lotId && ["loss", "return_to_supplier", "reversal"].includes(m.kind) && dateInUnit(session, m.recorded.at, data.unitId) === today(session, data.unitId)).reduce((n, m) => n - m.onHandDelta, 0);
+        const reason = data.note ?? C.STOCK_LOSS_REASON_LABELS[data.reason];
+        if (used + data.doses > C.STOCK_LOSS_AUTO_LIMIT_DOSES) {
+          const held = b ?? block(data.unitId, l, data.doses, "pending_loss", reason);
+          const r = request("loss", data.unitId, reason, [line(l, data.doses, held.id)], { lossReason: data.reason });
+          return C.StockLossResultSchema.parse({ outcome: "pending_approval", movementId: null, request: r });
+        }
+        const m = post(db, session, { unitId: data.unitId, lot: l, kind: "loss", onHandDelta: -data.doses, blockedDelta: b ? -data.doses : 0, blockId: b?.id ?? null, reason: data.reason, note: data.note });
+        return C.StockLossResultSchema.parse({ outcome: "posted", movementId: m.id, request: null });
+      });
+    },
+    async blocks(input) { await read(); const q = parse(C.StockBlockListQuerySchema, input); return C.StockBlockPageSchema.parse(paginate(db.blocks.filter((b) => visible(b.unitId, q.unitId) && (!q.lotId || b.lot.id === q.lotId) && (!q.origin || b.origin === q.origin) && (q.active === undefined || (b.dosesRemaining > 0) === (q.active === "true"))).map(blockView), q)); },
+    async createBlock(input) { const data = parse(C.StockBlockCreateRequestSchema, input); const permission = data.origin === "manual" ? "stock.block" : "stock.quality.release"; await write(permission); unit(session, data.unitId, permission); return tx(() => blockView(block(data.unitId, lot(db, data.lotId), data.doses, data.origin, data.reason))); },
+    async releaseBlock(id, input) {
+      await read(); const data = parse(C.StockBlockReleaseRequestSchema, input), b = db.blocks.find((b) => b.id === id) ?? fail("resource.not_found"); unit(session, b.unitId);
+      return tx(() => {
+        if (!mayRelease(session, b)) fail("stock.block_origin_forbidden");
+        if (db.requests.some((r) => r.status === "pending" && r.kind === "loss" && r.lines.some((v) => v.blockId === b.id))) fail("stock.request_decided");
+        const l = lot(db, b.lot.id); if (recallFor(db, l)) fail("stock.block_origin_forbidden");
+        post(db, session, { unitId: b.unitId, lot: l, kind: "unblock", onHandDelta: 0, blockedDelta: -data.doses, blockId: id, reason: data.note }); return blockView(b);
+      });
+    },
+    async recalls(input) { await read(); const q = parse(C.StockRecallListQuerySchema, input); return C.StockRecallPageSchema.parse(paginate(db.recalls.filter((r) => q.active === undefined || r.active === (q.active === "true")).map((r) => ({ ...r, affectedBalances: new Set(db.blocks.filter((b) => b.recallId === r.id && b.dosesRemaining).map((b) => `${b.unitId}:${b.lot.id}`)).size })), q)); },
+    async createRecall(input) {
+      await write("stock.recall.manage", true); const data = parse(C.StockRecallCreateRequestSchema, input);
+      return tx(() => {
+        const r = C.StockRecallSchema.parse({ ...data, id: stockId(db), vaccineName: data.vaccineId ? supplies.vaccines.find((v) => v.id === data.vaccineId)?.name ?? fail("validation_failed", "vaccineId") : null, active: true, affectedBalances: 0, created: stamp(session), ended: null }); db.recalls.push(r);
+        for (const l of db.lots.filter((l) => l.lotNumber === r.lotNumber && (l.product.vaccineId === r.vaccineId || l.product.manufacturer === r.manufacturer))) {
+          for (const unitId of new Set(db.movements.filter((m) => m.lot.id === l.id).map((m) => m.unitId))) { const b = balance(db, session, unitId, l), doses = b.onHand - b.blocked; if (doses) { block(unitId, l, doses, "recall", r.reason, r.id); r.affectedBalances++; } }
+        }
+        return r;
+      });
+    },
+    async endRecall(id, input) {
+      await write("stock.recall.manage", true); const data = parse(C.StockRecallEndRequestSchema, input), r = db.recalls.find((r) => r.id === id) ?? fail("resource.not_found");
+      return tx(() => { if (!r.active) fail("stock.request_decided"); r.active = false; r.ended = { ...stamp(session), reason: data.reason };
+        for (const b of db.blocks.filter((b) => b.recallId === id && b.dosesRemaining > 0)) { const l = lot(db, b.lot.id); if (!balance(db, session, b.unitId, l).expired && !recallFor(db, l)) post(db, session, { unitId: b.unitId, lot: l, kind: "unblock", onHandDelta: 0, blockedDelta: -b.dosesRemaining, blockId: b.id, reason: data.reason }); }
+        return C.StockRecallSchema.parse(r); });
+    },
+    async inventories(input) { await read(); const q = parse(C.StockInventoryListQuerySchema, input); return C.StockInventoryPageSchema.parse(paginate(db.inventories.filter((r) => visible(r.unitId, q.unitId) && (!q.status || r.status === q.status)).map(inventoryView), q)); },
+    async inventory(id) { await read(); return inventoryView(findInventory(id)); },
+    async openInventory(input) {
+      await write("stock.count"); const data = parse(C.StockInventoryCreateRequestSchema, input), u = unit(session, data.unitId, "stock.count");
+      return tx(() => { if (db.inventories.some((i) => i.unitId === u.id && ["open", "submitted"].includes(i.status))) fail("stock.inventory_open");
+        const r: C.StockInventory = { id: stockId(db), unitId: u.id, unitName: u.name, status: "open", counts: [], uncountedLots: 0, opened: stamp(session), submitted: null, approved: null, cancelled: null, canApprove: false, version: 1 }; db.inventories.push(r); return inventoryView(r); });
+    },
+    async saveCounts(id, input) {
+      await write("stock.count"); const data = parse(C.StockInventoryCountsRequestSchema, input), r = findInventory(id); unit(session, r.unitId, "stock.count"); version(r, data);
+      return tx(() => { if (r.status !== "open") fail("stock.request_decided"); const seen = new Set<string>();
+        for (const c of data.counts) {
+          const l = "lotId" in c ? lot(db, c.lotId) : (() => {
+            const existing = db.lots.find((l) => l.product.id === c.newLot.productId && l.lotNumber === c.newLot.lotNumber);
+            if (existing) { if (existing.expiresOn !== c.newLot.expiresOn) fail("stock.lot_mismatch", "counts"); return existing; }
+            const p = supplies.products.find((p) => p.id === c.newLot.productId) ?? fail("validation_failed", "counts");
+            const previous = r.counts.find((v) => v.lot.product.id === p.id && v.lot.lotNumber === c.newLot.lotNumber);
+            return C.StockLotRefSchema.parse({ id: previous?.lot.id ?? stockId(db), ...c.newLot, manufacturedOn: null, product: p });
+          })();
+          if (seen.has(l.id)) fail("validation_failed", "counts"); seen.add(l.id);
+          const expectedDoses = balance(db, session, r.unitId, l).onHand;
+          const old = r.counts.findIndex((v) => v.lot.id === l.id);
+          const count = { id: old >= 0 ? r.counts[old]!.id : stockId(db), lot: l, countedDoses: c.countedDoses, expectedDoses, difference: c.countedDoses - expectedDoses, foundLot: "newLot" in c, counted: stamp(session) };
+          if (old >= 0) r.counts[old] = count; else r.counts.push(count);
+        } db.counters[r.id] = [...new Set([...(db.counters[r.id] ?? []), session.user.id])]; r.version++; return inventoryView(r); });
+    },
+    async submitInventory(id, input) { await write("stock.count"); const r = findInventory(id); unit(session, r.unitId, "stock.count"); version(r, input); return tx(() => { if (r.status !== "open") fail("stock.request_decided"); if (!r.counts.length || inventoryView(r).uncountedLots) fail("validation_failed", "counts"); r.status = "submitted"; r.submitted = stamp(session); r.version++; return inventoryView(r); }); },
+    async approveInventory(id, input) {
+      await write("stock.adjust"); const r = findInventory(id); unit(session, r.unitId, "stock.adjust"); version(r, input);
+      return tx(() => { if (r.status !== "submitted") fail("stock.request_decided"); if ((db.counters[r.id] ?? r.counts.map((c) => c.counted.userId)).includes(session.user.id)) fail("stock.self_approval");
+        for (const c of r.counts) { const delta = c.difference!; if (!delta) continue; const l = c.foundLot ? ensureLot(db, supplies, { productId: c.lot.product.id, lotNumber: c.lot.lotNumber, expiresOn: c.lot.expiresOn }) : lot(db, c.lot.id), recall = delta > 0 ? recallFor(db, l) : null; const b = recall ? newBlock(db, session, r.unitId, l, delta, "recall", recall.reason, { recallId: recall.id }) : null; post(db, session, { unitId: r.unitId, lot: l, kind: delta > 0 ? "adjust_in" : "adjust_out", onHandDelta: delta, blockedDelta: b ? delta : 0, blockId: b?.id ?? null, inventoryId: id, reason: "Inventário" }); }
+        r.status = "approved"; r.approved = stamp(session); r.version++; return inventoryView(r); });
+    },
+    async cancelInventory(id, input) { await write("stock.adjust"); const data = parse(C.StockInventoryCancelRequestSchema, input), r = findInventory(id); unit(session, r.unitId, "stock.adjust"); version(r, data); return tx(() => { if (!["open", "submitted"].includes(r.status)) fail("stock.request_decided"); if (r.status === "submitted" && !inventoryView(r).canApprove) fail("stock.self_approval"); r.status = "cancelled"; r.cancelled = { ...stamp(session), reason: data.reason }; r.version++; return inventoryView(r); }); },
+    async minimums(input) { await read(); const q = parse(C.StockSummaryQuerySchema, input); unit(session, q.unitId); return C.StockMinimumListSchema.parse({ items: supplies.vaccines.map((v) => ({ vaccineId: v.id, vaccineName: v.name, minDoses: db.minimums[q.unitId]?.find((m) => m.vaccineId === v.id)?.minDoses ?? null })) }); },
+    async updateMinimums(input) { await write("stock.settings.manage"); const data = parse(C.StockMinimumsUpdateRequestSchema, input); unit(session, data.unitId, "stock.settings.manage"); return tx(() => { const items = data.minimums.map((m) => ({ ...m, vaccineName: supplies.vaccines.find((v) => v.id === m.vaccineId)?.name ?? fail("validation_failed", "minimums") })); db.minimums[data.unitId] = items; return C.StockMinimumListSchema.parse({ items }); }); },
+    async alerts(input) {
+      await read(); const q = parse(C.StockAlertListQuerySchema, input), items: C.StockAlert[] = [];
+      function add(kind: C.StockAlertKind, entityType: C.StockAlert["entityType"], entityId: string, unitId: string | null, severity: C.StockAlert["severity"] = "warning", dueOn: string | null = null) { items.push({ kind, severity, entityType, entityId, unitId, unitName: session.units.find((u) => u.id === unitId)?.name ?? null, dueOn, message: C.STOCK_ALERT_KIND_LABELS[kind] }); }
+      for (const u of session.units.filter((u) => visible(u.id, q.unitId))) {
+        for (const b of balances(db, session, u.id).filter((b) => b.onHand)) { if (b.expired) add("lot_expired_with_balance", "lot", b.lot.id, u.id, "critical", b.lot.expiresOn); else if (b.daysToExpiry <= 90) add("lot_expiring", "lot", b.lot.id, u.id, "warning", b.lot.expiresOn); if (b.recallActive) add("recall_active", "lot", b.lot.id, u.id, "critical"); }
+        for (const v of summary(u.id).filter((v) => v.belowMinimum)) add("below_minimum", "vaccine", v.vaccineId, u.id);
+        for (const r of db.receipts.filter((r) => r.unitId === u.id && !r.reversed)) { if (r.withoutOrder) add("receipt_without_order", "receipt", r.id, u.id); if (r.items.some((i) => (i.priceVariancePercent ?? 0) > 5)) add("receipt_price_above_order", "receipt", r.id, u.id); }
+        for (const r of db.requests.filter((r) => r.unitId === u.id && r.status === "pending")) add("stock_request_pending", "stock_request", r.id, u.id, "info");
+        const equipment = await createColdChainMock(session).equipments({ unitId: u.id });
+        for (const e of equipment.items.filter((e) => e.status === "active")) { if (e.readingLate) add("temperature_reading_late", "cold_equipment", e.id, u.id); if (e.lastReading?.outOfRange) add("temperature_out_of_range", "cold_equipment", e.id, u.id, "critical"); }
+        if (hasAt(session, u.id, "purchases.read")) for (const o of supplies.orders.filter((o) => o.unitId === u.id && o.status === "submitted")) add("purchase_awaiting_approval", "purchase_order", o.id, u.id, "info");
+      }
+      if (session.permissions.includes("suppliers.read")) for (const s of supplies.suppliers) { const status = C.supplierLicenseStatus(s.licenseValidUntil, today(session)); if (status !== "valid") add(status === "expiring" ? "supplier_license_expiring" : "supplier_license_expired", "supplier", s.id, null, "warning", s.licenseValidUntil); }
+      return C.StockAlertListSchema.parse({ items });
+    },
   };
 }

@@ -1,0 +1,155 @@
+import * as C from "@sl/contracts";
+import { receive } from "./stock-receipts";
+import { fail, getSuppliesStore, now, supplyId, today, type SuppliesStore } from "./store";
+
+export interface StockState {
+  sequence: number;
+  lots: C.StockLotRef[];
+  movements: C.StockMovement[];
+  blocks: C.StockBlock[];
+  receipts: C.StockReceipt[];
+  requests: C.StockRequest[];
+  openings: Record<string, C.StockOpeningRequest>;
+  inventories: C.StockInventory[];
+  counters: Record<string, string[]>;
+  minimums: Record<string, C.StockMinimum[]>;
+  recalls: C.StockRecall[];
+  equipments: C.ColdEquipment[];
+  readings: C.TemperatureReading[];
+}
+export const stamp = (s: C.SessionContext): C.PersonStamp => ({ userId: s.user.id, name: s.user.name, at: now() });
+export const hasAt = (s: C.SessionContext, unitId: string, code: C.PermissionCode) =>
+  s.units.some((u) => u.id === unitId) && (unitId === s.activeUnitId ? s.permissions : s.networkPermissions).includes(code);
+export function unit(s: C.SessionContext, id: string, code: C.PermissionCode = "stock.read") {
+  if (!hasAt(s, id, "stock.read") || !hasAt(s, id, code)) fail("access.forbidden");
+  return s.units.find((u) => u.id === id)!;
+}
+export const stockId = (db: StockState) => supplyId(++db.sequence);
+export const daysUntil = (s: C.SessionContext, date: string, unitId: string) =>
+  Math.round((Date.parse(date) - Date.parse(today(s, unitId))) / 86400000);
+export const dateInUnit = (s: C.SessionContext, at: string, id: string) => new Intl.DateTimeFormat("en-CA", {
+  timeZone: s.units.find((u) => u.id === id)?.timezone ?? "America/Maceio", year: "numeric", month: "2-digit", day: "2-digit",
+}).format(new Date(at));
+export const inPeriod = (s: C.SessionContext, at: string, id: string, q: { from?: string; to?: string }) => {
+  const day = dateInUnit(s, at, id);
+  return (!q.from || day >= q.from) && (!q.to || day <= q.to);
+};
+export function lot(db: StockState, id: string) { return db.lots.find((l) => l.id === id) ?? fail("resource.not_found"); }
+export function ensureLot(db: StockState, supplies: SuppliesStore, input: { productId: string; lotNumber: string; expiresOn: string; manufacturedOn?: unknown }, path = "lotNumber") {
+  const number = C.normalizeLotNumber(input.lotNumber);
+  const existing = db.lots.find((l) => l.product.id === input.productId && l.lotNumber === number);
+  if (existing) {
+    if (existing.expiresOn !== input.expiresOn) fail("stock.lot_mismatch", path);
+    return existing;
+  }
+  const p = supplies.products.find((p) => p.id === input.productId) ?? fail("validation_failed", "productId");
+  p.locked = true;
+  const created = C.StockLotRefSchema.parse({ id: stockId(db), lotNumber: number, expiresOn: input.expiresOn,
+    manufacturedOn: input.manufacturedOn || null, product: { ...p, id: p.id } });
+  db.lots.push(created);
+  return created;
+}
+export function recallFor(db: StockState, l: C.StockLotRef) {
+  return db.recalls.find((r) => r.active && r.lotNumber === l.lotNumber &&
+    ((r.vaccineId !== null && r.vaccineId === l.product.vaccineId) || (r.manufacturer !== null && r.manufacturer === l.product.manufacturer)));
+}
+export function balance(db: StockState, s: C.SessionContext, unitId: string, l: C.StockLotRef): C.StockBalance {
+  const sums = db.movements.filter((m) => m.unitId === unitId && m.lot.id === l.id).reduce((a, m) => ({
+    onHand: a.onHand + m.onHandDelta, reserved: a.reserved + m.reservedDelta, blocked: a.blocked + m.blockedDelta,
+  }), { onHand: 0, reserved: 0, blocked: 0 });
+  const daysToExpiry = daysUntil(s, l.expiresOn, unitId);
+  return C.StockBalanceSchema.parse({ unitId, unitName: s.units.find((u) => u.id === unitId)?.name ?? "Unidade sintética",
+    lot: l, ...sums, available: daysToExpiry < 0 ? 0 : sums.onHand - sums.reserved - sums.blocked,
+    expired: daysToExpiry < 0, daysToExpiry, recallActive: !!recallFor(db, l) });
+}
+export function balances(db: StockState, s: C.SessionContext, unitId: string) {
+  return db.lots.filter((l) => db.movements.some((m) => m.unitId === unitId && m.lot.id === l.id)).map((l) => balance(db, s, unitId, l))
+    .sort((a, b) => a.lot.expiresOn.localeCompare(b.lot.expiresOn) || a.lot.id.localeCompare(b.lot.id));
+}
+export function mayRelease(s: C.SessionContext, b: C.StockBlock) {
+  const permission = C.STOCK_BLOCK_RELEASE_PERMISSION[b.origin] as C.PermissionCode | null;
+  return b.dosesRemaining > 0 && permission !== null && (b.origin === "recall" ? s.networkPermissions.includes(permission) : hasAt(s, b.unitId, permission));
+}
+export function newBlock(db: StockState, s: C.SessionContext, unitId: string, l: C.StockLotRef, doses: number, origin: C.StockBlockOrigin, reason: string, refs: { receiptId?: string; recallId?: string } = {}) {
+  const b = C.StockBlockSchema.parse({ id: stockId(db), scope: origin === "recall" ? "network" : "unit", unitId,
+    unitName: s.units.find((u) => u.id === unitId)?.name ?? "Unidade sintética", lot: l, origin, reason,
+    dosesInitial: doses, dosesRemaining: 0, recallId: refs.recallId ?? null, receiptId: refs.receiptId ?? null,
+    created: stamp(s), ended: null, canRelease: false });
+  db.blocks.push(b); return b;
+}
+/** Único escritor do razão e das doses restantes de cada bloqueio. */
+export function post(db: StockState, s: C.SessionContext, input: Pick<C.StockMovement, "unitId" | "lot" | "kind" | "onHandDelta"> & Partial<C.StockMovement>) {
+  const m = C.StockMovementSchema.parse({ id: stockId(db), unitName: s.units.find((u) => u.id === input.unitId)?.name ?? "Unidade sintética",
+    reservedDelta: 0, blockedDelta: 0, reason: null, note: null, receiptId: null, blockId: null, inventoryId: null,
+    requestId: null, reversesId: null, recorded: stamp(s), ...input });
+  const signs = C.STOCK_MOVEMENT_SIGNS[m.kind];
+  for (const [column, sign] of Object.entries(signs)) {
+    const n = m[`${column}Delta` as "onHandDelta" | "reservedDelta" | "blockedDelta"];
+    if (!({ "+": n > 0, "-": n < 0, "0": n === 0, "+0": n >= 0, "-0": n <= 0 }[sign])) fail("validation_failed");
+  }
+  const b = balance(db, s, m.unitId, m.lot);
+  if (b.expired && ["reserve", "consume", "unblock"].includes(m.kind)) fail("stock.lot_expired");
+  const hand = b.onHand + m.onHandDelta, reserved = b.reserved + m.reservedDelta, blocked = b.blocked + m.blockedDelta;
+  if (Math.min(hand, reserved, blocked) < 0 || reserved + blocked > hand) fail("stock.insufficient_available", "doses");
+  if (m.blockedDelta) {
+    const block = db.blocks.find((v) => v.id === m.blockId && v.unitId === m.unitId && v.lot.id === m.lot.id);
+    if (!block || block.ended || block.dosesRemaining + m.blockedDelta < 0 || block.dosesRemaining + m.blockedDelta > block.dosesInitial) fail("stock.insufficient_available", "doses");
+    block.dosesRemaining += m.blockedDelta;
+    if (!block.dosesRemaining) block.ended = stamp(s);
+  }
+  db.movements.push(m); return m;
+}
+/** Síncrona após autorização: falha em qualquer linha desfaz a operação inteira e os pedidos vinculados. */
+export function atomic<T>(supplies: SuppliesStore, db: StockState, action: () => T): T {
+  const stockBefore = structuredClone(db), orders = structuredClone(supplies.orders), products = structuredClone(supplies.products);
+  try { return structuredClone(action()); } catch (e) { Object.assign(db, stockBefore); supplies.orders = orders; supplies.products = products; throw e; }
+}
+export function getStockState(s: C.SessionContext): StockState {
+  const supplies = getSuppliesStore(s);
+  if (supplies.stock) return supplies.stock;
+  const db: StockState = { sequence: 1000, lots: [], movements: [], blocks: [], receipts: [], requests: [], openings: {}, inventories: [], counters: {}, minimums: {}, recalls: [], equipments: [], readings: [] };
+  supplies.stock = db;
+  const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);
+  [20, 45, 80, -1, 150, 180, 200].forEach((days, i) => {
+    const l = ensureLot(db, supplies, { productId: supplies.products[i % 3]!.id, lotNumber: `DEMO-${i + 1}`, expiresOn: date(days) });
+    post(db, s, { unitId: s.activeUnitId!, lot: l, kind: "opening", onHandDelta: 100, reason: "Implantação sintética" });
+    if (i >= 4) {
+      const origin = (["recall", "temperature_excursion", "pending_loss"] as const)[i - 4]!;
+      const b = newBlock(db, s, s.activeUnitId!, l, 20, origin, "Bloqueio sintético");
+      post(db, s, { unitId: b.unitId, lot: l, kind: "block", onHandDelta: 0, blockedDelta: 20, blockId: b.id, reason: b.reason });
+      if (origin === "recall") {
+        const r: C.StockRecall = { id: stockId(db), vaccineId: l.product.vaccineId, vaccineName: l.product.vaccineName, manufacturer: null, lotNumber: l.lotNumber, reason: "Recolhimento sintético", active: true, affectedBalances: 1, created: stamp(s), ended: null };
+        db.recalls.push(r); b.recallId = r.id;
+      }
+      if (origin === "pending_loss") db.requests.push({ id: stockId(db), kind: "loss", status: "pending", unitId: b.unitId, unitName: b.unitName, lines: [{ lot: l, productId: l.product.id, lotNumber: l.lotNumber, expiresOn: l.expiresOn, doses: 20, blockId: b.id }], reason: "Perda sintética", lossReason: "broken", receiptId: null, returnInvoiceKey: null, newExpiresOn: null, requested: { userId: supplyId(999), name: "Operador sintético", at: now() }, decided: null, canDecide: false });
+    }
+  });
+  const other = s.units.find((u) => u.id !== s.activeUnitId);
+  if (other) {
+    post(db, s, { unitId: other.id, lot: db.lots[0]!, kind: "opening", onHandDelta: 50, reason: "Implantação sintética" });
+    db.inventories.push({ id: stockId(db), unitId: other.id, unitName: other.name, status: "open", counts: [], uncountedLots: 1, opened: stamp(s), submitted: null, approved: null, cancelled: null, canApprove: false, version: 1 });
+  }
+  db.minimums[s.activeUnitId!] = supplies.vaccines.map((v) => ({ vaccineId: v.id, vaccineName: v.name, minDoses: 300 }));
+  for (let i = 0; i < 2; i++) {
+    const e: C.ColdEquipment = { id: stockId(db), unitId: s.activeUnitId!, unitName: s.units.find((u) => u.id === s.activeUnitId)!.name,
+      name: `Câmara sintética ${i + 1}`, kind: "refrigerator", minC: 2, maxC: 8, locked: i === 0, status: "active", lastReading: null, readingLate: i === 1, version: 1 };
+    if (!i) {
+      const r: C.TemperatureReading = { id: stockId(db), equipmentId: e.id, currentC: 9, minC: 3, maxC: 10, rangeMinC: 2, rangeMaxC: 8, outOfRange: true, measuredAt: now(), recorded: stamp(s), correctsId: null, correctionReason: null, correctedById: null };
+      db.readings.push(r); e.lastReading = r;
+    }
+    db.equipments.push(e);
+  }
+  const seedSession = { ...s, permissions: [...s.permissions, "stock.receive", "stock.read"] as C.PermissionCode[], user: { ...s.user, id: supplyId(999), name: "Operador sintético" } };
+  const order = supplies.orders.find((o) => o.status === "sent" && o.unitId === s.activeUnitId);
+  for (let i = 0; i < 2; i++) {
+    const issuer = supplies.suppliers[0]!;
+    const prefix = `272611${issuer.cnpj}55001${String(9001 + i).padStart(9, "0")}100001234`;
+    const doses = 10;
+    receive(db, supplies, seedSession, { unitId: s.activeUnitId!, supplierId: issuer.id,
+      invoice: { accessKey: prefix + C.nfeAccessKeyCheckDigit(prefix), number: 9001 + i, series: 1, issuedOn: today(s), issuerCnpj: issuer.cnpj, recipientCnpj: s.units.find((u) => u.id === s.activeUnitId)!.legalEntityCnpj, total: "150.00" },
+      arrivalTemperatureC: 5, withoutOrderReason: i === 1 || !order ? "Urgência sintética" : null,
+      items: [{ productId: supplies.products[0]!.id, orderItemId: i === 0 ? order?.items[0]?.id ?? null : null, commercialUnit: "dose", quantity: doses, costs: { product: "150.00" }, lots: [{ lotNumber: `NF-DEMO-${i + 1}`, expiresOn: date(240), doses }] }],
+    });
+  }
+  return db;
+}

@@ -1,0 +1,27 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import * as C from "@sl/contracts";
+import { Button } from "@/components/ui/button";
+import { Field, Modal, StockForm, useStock, doseLabel, Result, Notice } from "./shared";
+export function LotActions({ balance, block, onDone }: { balance: C.StockBalance; block?: C.StockBlock; onDone: () => void }) {
+  const { stock, can, unitId } = useStock();
+  const [action, setAction] = useState<"loss" | "block" | "expiry" | "release" | null>(null);
+  const [result, setResult] = useState<{ text: string; id?: string }>();
+  function done(text: string, id?: string) { setResult({ text, id }); setAction(null); onDone(); }
+  return <div className="space-y-2"><div className="flex flex-wrap gap-2">
+    {can("stock.loss") && (!block || block.canRelease) && <Button size="sm" variant="outline" onClick={() => setAction("loss")}>{block ? "Descartar doses bloqueadas" : "Registrar perda"}</Button>}
+    {!block && (can("stock.block") || can("stock.quality.release")) && <Button size="sm" variant="outline" onClick={() => setAction("block")}>Bloquear</Button>}
+    {block?.canRelease && !balance.expired && <Button size="sm" variant="outline" onClick={() => setAction("release")}>Liberar</Button>}
+    {block && balance.expired && <p>Lote vencido não pode ser liberado. Registre o descarte.</p>}
+    {!block && can("stock.receive") && <Button size="sm" variant="ghost" onClick={() => setAction("expiry")}>Pedir correção de validade</Button>}
+    {!block && <Link className="underline" href={`/estoque?lote=${balance.lot.id}#movimentos`}>Ver movimentos</Link>}
+  </div><Result>{result?.text} {result?.id && <Link className="underline" href={`/estoque/aprovacoes#${result.id}`}>Ver aprovação</Link>}</Result>
+  {action && <Modal title={action === "loss" ? "Registrar perda" : action === "block" ? "Bloquear doses" : action === "release" ? "Liberar doses" : "Pedir correção de validade"} onClose={() => setAction(null)}>
+    <p>Lote {balance.lot.lotNumber} · {doseLabel(block?.dosesRemaining ?? balance.onHand)}</p>
+    {action === "loss" && <StockForm schema={C.StockLossCreateRequestSchema} defaults={{ unitId, lotId: balance.lot.id, doses: 1, reason: balance.expired ? "expired" : "broken", note: "", blockId: block?.id ?? null }} onSave={async (v) => { const r = await stock.recordLoss(v); done(r.outcome === "posted" ? "Perda registrada" : "Acima do limite de 10 doses no dia: as doses ficaram bloqueadas até a aprovação", r.request?.id); }}><Field name="doses" label="Quantidade de doses" type="number" /><Field name="reason" label="Motivo da perda" options={C.STOCK_LOSS_REASON_LABELS} /><Field name="note" label="Descrição (obrigatória para outro motivo)" type="textarea" /></StockForm>}
+    {action === "block" && <StockForm schema={C.StockBlockCreateRequestSchema} defaults={{ unitId, lotId: balance.lot.id, doses: 1, origin: can("stock.block") ? "manual" : "temperature_excursion", reason: "" }} onSave={async (v) => { await stock.createBlock(v); done("Doses bloqueadas"); }}><Field name="doses" label="Quantidade de doses" type="number" /><Field name="origin" label="Origem" options={{ ...(can("stock.block") ? { manual: "Bloqueio manual" } : {}), ...(can("stock.quality.release") ? { temperature_excursion: "Excursão de temperatura" } : {}) }} /><Field name="reason" label="Motivo" type="textarea" /></StockForm>}
+    {action === "release" && block && <StockForm schema={C.StockBlockReleaseRequestSchema} defaults={{ doses: block.dosesRemaining, note: "" }} onSave={async (v) => { await stock.releaseBlock(block.id, v); done("Doses liberadas"); }}><Field name="doses" label="Quantidade de doses" type="number" /><Field name="note" label="Motivo da liberação" type="textarea" /></StockForm>}
+    {action === "expiry" && <StockForm schema={C.StockLotExpiryCorrectionRequestSchema} defaults={{ expiresOn: balance.lot.expiresOn, reason: "" }} onSave={async (v) => { const r = await stock.requestExpiryCorrection(balance.lot.id, v); done("Correção enviada para aprovação", r.id); }}><Notice>Outra pessoa com permissão de ajuste precisa aprovar a correção.</Notice><Field name="expiresOn" label="Validade correta" type="date" /><Field name="reason" label="Motivo" type="textarea" /></StockForm>}
+  </Modal>}</div>;
+}
