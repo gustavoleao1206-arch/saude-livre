@@ -10,6 +10,8 @@ contrato: "@sl/contracts 0.5.4"
 escopo: .ai/scope/T-0016.json
 depende_de: [T-0015]
 criada_em: 2026-11-14
+concluida_em: 2026-11-14
+revisao: .ai/reports/T-0016-review.md
 ---
 
 # T-0016 — Telas e mock das decisões 20 a 27
@@ -26,3 +28,4 @@ Ver o prompt.
 
 ## Histórico
 - 2026-11-14: criada e iniciada (in-progress)
+- 2026-11-14: aprovada na rodada 1 (com ajuste do Claude no E2E) e integrada

@@ -109,7 +109,10 @@ _Atualizado em 13/11/2026 pelo Claude._
   - O Claude corrigiu o banco, a API, os contratos (0.5.3) e o cliente do navegador.
   - As telas vieram na T-0015 (Codex, aprovada na rodada 1; `.ai/reports/T-0015-review.md`), com a tela do resumo de vendas.
   - Decisões 20 a 27 com o proprietário.
-- **Próximo:** as decisões 20 a 27 do proprietário e a homologação (J).
+- **Decisões 20 a 27** aprovadas pelo proprietário em 14/11/2026 ("Aprovo"):
+  - API e banco: contratos 0.5.4 e migração `20261114190000_m05_decisoes_4a`;
+  - telas: T-0016 (Codex, aprovada na rodada 1; `.ai/reports/T-0016-review.md`).
+- **Próximo:** homologação da Etapa 4a pelo proprietário (J), pelo roteiro "Testar a Etapa 4a sozinho" do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

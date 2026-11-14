@@ -423,8 +423,9 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
 ### 3. Abrir o caixa (Caixa)
 
 **Vendas e caixa → Caixa:** escolha "Caixa 1", informe R$ 0,00 e **Confirmar abertura**.
-- A tela **não mostra** o saldo esperado do caixa.
+- A tela **não mostra** o saldo esperado do caixa. Enquanto o caixa está em uso, nem o Gerente vê esse saldo (decisão 20).
 - Contado diferente do saldo: a abertura fica **em revisão** até o Gerente recontar. A conferência mostra as duas contagens.
+- **Suprimento** (troco do cofre): o Caixa pede, e o dinheiro só entra quando o Gerente **entrega** pela conferência (decisão 21). O Gerente também pode **recusar**, com uma nota. O caixa não fecha com suprimento esperando.
 
 ### 4. Venda do fluxo A: aplicar agora, dentro da alçada (Caixa)
 
@@ -437,7 +438,7 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
 5. **Receber** duas vezes:
    - R$ 100,00 em dinheiro;
    - R$ 90,00 no crédito, "Maquininha Fictícia", um NSU qualquer (`123456`), **parcelado da loja** em 3 vezes.
-6. Abra o **Recibo**. Ele traz o aviso "Este documento não é nota fiscal" e nenhum CPF. A segunda impressão sai marcada como **2ª via**.
+6. Abra o **Recibo**. Ele traz o aviso "Este documento não é nota fiscal" e nenhum CPF. A segunda impressão sai marcada como **2ª via**. Como o Pedro não é a pagadora, o recibo mostra só "Vacina" e a quantidade. Com a Juliana como responsável dele no cadastro, ou numa vacina para ela mesma, aparecem o nome da vacina e o do beneficiário (decisão 26).
 
 ### 5. Venda do fluxo B: agendar, acima da alçada (Caixa e Gerente)
 
@@ -468,7 +469,11 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
 3. **Recusas para conferir:**
    - o Gerente que também opera um caixa não vê o esperado da própria sessão;
    - depois da meia-noite, a sessão do dia anterior só aceita sangria e fechamento;
-   - um operador com caixa aberto não abre outro.
+   - um operador com caixa aberto não abre outro;
+   - **fechamento forçado** só para caixa de outro dia ou sem movimento há 2 horas, e às cegas: quem fecha conta antes de ver o esperado (decisão 20);
+   - quem recebeu um pagamento não aprova a correção nem a devolução dele, e quem aprovou um cancelamento não troca a forma da devolução (decisões 22 e 23);
+   - as despesas de uma sessão vão até 3× o limite por lançamento, e um comprovante repetido na unidade aparece como aviso na conferência (decisão 24);
+   - tolerância acima de R$ 10,00 ou limite da despesa acima de R$ 1.000,00, só o Administrador da rede (decisão 25).
 4. O **resumo de vendas** e os **alertas** da unidade ficam em **Vendas**: vendas sem pagamento há 24 h, pedidos pendentes, devoluções a executar e fechamentos a conferir.
 
 ## Primeiro acesso (referência técnica)
