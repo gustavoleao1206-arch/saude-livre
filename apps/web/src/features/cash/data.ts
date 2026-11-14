@@ -10,10 +10,16 @@
 // pelo relatório, nem pelo resumo de vendas por forma. `current()` devolve `CashSessionMine`, sem esses
 // campos; `sessions()`, `session()` e `report()` são só para quem confere.
 //
-// T-0012: esta fachada delega à API fictícia em memória `@/mocks/commerce/cash` (o Codex implementa).
-// Na integração (C-15a), o Claude troca pela API real.
-import type * as C from "@sl/contracts";
-import { createCashMock } from "@/mocks/commerce/cash";
+// Integração (C-15a): pela API real, com o cliente do navegador (cookies first-party, anti-CSRF, erros
+// como `ProblemError`), `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova a cada envio nas rotas
+// que a exigem. Corpos e filtros passam pelo esquema do contrato antes da rede; ids fora do formato
+// UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts` troca
+// esta fachada pela API fictícia em memória `@/mocks/commerce/*`; nos E2E com mocks, a mesma API
+// fictícia responde por HTTP (`e2e/support/fake-commerce-api.ts`).
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { parseData, parseInput } from "@/lib/api/response";
 
 export interface CashData {
   /**
@@ -55,6 +61,128 @@ export interface CashData {
   receiveTransfer(id: string, input: C.CashTransferReceiveRequest): Promise<C.CashTransfer>;
 }
 
+/** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
 export function createCashData(session: C.SessionContext): CashData {
-  return createCashMock(session);
+  const header = unitHeaders(session);
+  const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  /** Rotas com `Idempotency-Key` obrigatória: uma chave nova a cada envio. */
+  const once = (id: string) => ({ path: { id: pathId(id) }, header: creationHeaders(session) });
+  return {
+    options: async (query) =>
+      parseData(
+        C.CashOptionsSchema,
+        await browserApi.GET("/api/v1/cash/options", {
+          params: { query: queryOf(C.CashOptionsQuerySchema, query), header },
+        }),
+      ),
+    current: async (query) =>
+      parseData(
+        C.CashSessionCurrentSchema,
+        await browserApi.GET("/api/v1/cash/sessions/current", {
+          params: { query: queryOf(C.CashSessionCurrentQuerySchema, query), header },
+        }),
+      ),
+    open: async (input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.CashSessionOpenRequestSchema, input),
+        }),
+      ),
+    withdraw: async (sessionId, input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/withdrawals", {
+          params: once(sessionId),
+          body: parseInput(C.CashTransferCreateRequestSchema, input),
+        }),
+      ),
+    supply: async (sessionId, input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/supplies", {
+          params: once(sessionId),
+          body: parseInput(C.CashTransferCreateRequestSchema, input),
+        }),
+      ),
+    expense: async (sessionId, input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/expenses", {
+          params: once(sessionId),
+          body: parseInput(C.CashExpenseCreateRequestSchema, input),
+        }),
+      ),
+    submit: async (sessionId, input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/submit", {
+          params: once(sessionId),
+          body: parseInput(C.CashSessionSubmitRequestSchema, input),
+        }),
+      ),
+
+    sessions: async (query) =>
+      parseData(
+        C.CashSessionPageSchema,
+        await browserApi.GET("/api/v1/cash/sessions", {
+          params: { query: queryOf(C.CashSessionListQuerySchema, query), header },
+        }),
+      ),
+    session: async (id) =>
+      parseData(C.CashSessionSchema, await browserApi.GET("/api/v1/cash/sessions/{id}", { params: byId(id) })),
+    report: async (id) =>
+      parseData(
+        C.CashSessionReportSchema,
+        await browserApi.GET("/api/v1/cash/sessions/{id}/report", { params: byId(id) }),
+      ),
+    reviewOpening: async (id, input) =>
+      parseData(
+        C.CashSessionSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/opening-review", {
+          params: once(id),
+          body: parseInput(C.CashOpeningReviewRequestSchema, input),
+        }),
+      ),
+    confirm: async (id, input) =>
+      parseData(
+        C.CashSessionSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/confirm", {
+          params: once(id),
+          body: parseInput(C.CashSessionDecisionRequestSchema, input),
+        }),
+      ),
+    recount: async (id, input) =>
+      parseData(
+        C.CashSessionSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/recount", {
+          params: once(id),
+          body: parseInput(C.CashSessionDecisionRequestSchema, input),
+        }),
+      ),
+    forceClose: async (id, input) =>
+      parseData(
+        C.CashSessionSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/force-close", {
+          params: once(id),
+          body: parseInput(C.CashSessionForceCloseRequestSchema, input),
+        }),
+      ),
+    transfers: async (query) =>
+      parseData(
+        C.CashTransferPageSchema,
+        await browserApi.GET("/api/v1/cash/transfers", {
+          params: { query: queryOf(C.CashTransferListQuerySchema, query), header },
+        }),
+      ),
+    receiveTransfer: async (id, input) =>
+      parseData(
+        C.CashTransferSchema,
+        await browserApi.POST("/api/v1/cash/transfers/{id}/receive", {
+          params: once(id),
+          body: parseInput(C.CashTransferReceiveRequestSchema, input),
+        }),
+      ),
+  };
 }

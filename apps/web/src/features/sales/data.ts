@@ -11,10 +11,16 @@
 // LGPD (2.4.16): a venda liga a pessoa à vacina (dado de saúde). Pessoa só por id nos filtros; nada de
 // CPF nas respostas; a chave PIX da devolução vai no corpo do pedido e nunca volta inteira.
 //
-// T-0012: esta fachada delega à API fictícia em memória `@/mocks/commerce/sales` (o Codex implementa).
-// Na integração (C-15a), o Claude troca pela API real, como no M04.
-import type * as C from "@sl/contracts";
-import { createSalesMock } from "@/mocks/commerce/sales";
+// Integração (C-15a): pela API real, com o cliente do navegador (cookies first-party, anti-CSRF, erros
+// como `ProblemError`), `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova a cada envio nas rotas
+// que a exigem (criações e ações). Corpos e filtros passam pelo esquema do contrato antes da rede; ids
+// fora do formato UUID viram `resource.not_found` sem chamar a API. Nos testes de componente,
+// `src/test/setup.ts` troca esta fachada pela API fictícia em memória `@/mocks/commerce/*`; nos E2E com
+// mocks, a mesma API fictícia responde por HTTP (`e2e/support/fake-commerce-api.ts`).
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { parseData, parseInput } from "@/lib/api/response";
 
 export interface SalesData {
   // --- Serviços vendáveis (2.1.1) ---
@@ -104,6 +110,257 @@ export interface SalesData {
   alerts(query: C.SalesAlertQuery): Promise<C.SalesAlertList>;
 }
 
+/** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
 export function createSalesData(session: C.SessionContext): SalesData {
-  return createSalesMock(session);
+  const header = unitHeaders(session);
+  const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  /** Rotas com `Idempotency-Key` obrigatória: uma chave nova a cada envio. */
+  const once = (id: string) => ({ path: { id: pathId(id) }, header: creationHeaders(session) });
+  return {
+    services: async (query) =>
+      parseData(
+        C.SaleServicePageSchema,
+        await browserApi.GET("/api/v1/sale-services", {
+          params: { query: queryOf(C.SaleServiceListQuerySchema, query), header },
+        }),
+      ),
+    service: async (id) =>
+      parseData(C.SaleServiceSchema, await browserApi.GET("/api/v1/sale-services/{id}", { params: byId(id) })),
+    createService: async (input) =>
+      parseData(
+        C.SaleServiceSchema,
+        await browserApi.POST("/api/v1/sale-services", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.SaleServiceCreateRequestSchema, input),
+        }),
+      ),
+    updateService: async (id, input) =>
+      parseData(
+        C.SaleServiceSchema,
+        await browserApi.PATCH("/api/v1/sale-services/{id}", {
+          params: byId(id),
+          body: parseInput(C.SaleServiceUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateService: async (id, input) =>
+      parseData(
+        C.SaleServiceSchema,
+        await browserApi.POST("/api/v1/sale-services/{id}/deactivate", {
+          params: byId(id),
+          body: parseInput(C.SaleVersionRequestSchema, input),
+        }),
+      ),
+    reactivateService: async (id, input) =>
+      parseData(
+        C.SaleServiceSchema,
+        await browserApi.POST("/api/v1/sale-services/{id}/reactivate", {
+          params: byId(id),
+          body: parseInput(C.SaleVersionRequestSchema, input),
+        }),
+      ),
+
+    currentPrices: async (query) =>
+      parseData(
+        C.SaleCurrentPriceListSchema,
+        await browserApi.GET("/api/v1/sale-prices/current", {
+          params: { query: queryOf(C.SaleCurrentPriceQuerySchema, query), header },
+        }),
+      ),
+    priceHistory: async (query) =>
+      parseData(
+        C.SalePriceHistoryPageSchema,
+        await browserApi.GET("/api/v1/sale-prices/history", {
+          params: { query: queryOf(C.SalePriceHistoryQuerySchema, query), header },
+        }),
+      ),
+    createPrice: async (input) =>
+      parseData(
+        C.SalePriceEntrySchema,
+        await browserApi.POST("/api/v1/sale-prices", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.SalePriceCreateRequestSchema, input),
+        }),
+      ),
+
+    discountLimits: async () =>
+      parseData(
+        C.SaleDiscountLimitListSchema,
+        await browserApi.GET("/api/v1/settings/sale-discount-limits", { params: { header } }),
+      ),
+    updateDiscountLimits: async (input) =>
+      parseData(
+        C.SaleDiscountLimitListSchema,
+        await browserApi.PUT("/api/v1/settings/sale-discount-limits", {
+          params: { header },
+          body: parseInput(C.SaleDiscountLimitsUpdateRequestSchema, input),
+        }),
+      ),
+
+    list: async (query) =>
+      parseData(
+        C.SalePageSchema,
+        await browserApi.GET("/api/v1/sales", { params: { query: queryOf(C.SaleListQuerySchema, query), header } }),
+      ),
+    get: async (id) => parseData(C.SaleSchema, await browserApi.GET("/api/v1/sales/{id}", { params: byId(id) })),
+    create: async (input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.POST("/api/v1/sales", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.SaleCreateRequestSchema, input),
+        }),
+      ),
+    update: async (id, input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.PATCH("/api/v1/sales/{id}", {
+          params: byId(id),
+          body: parseInput(C.SaleUpdateRequestSchema, input),
+        }),
+      ),
+    confirm: async (id, input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.POST("/api/v1/sales/{id}/confirm", {
+          params: once(id),
+          body: parseInput(C.SaleVersionRequestSchema, input),
+        }),
+      ),
+    discard: async (id, input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.POST("/api/v1/sales/{id}/discard", {
+          params: once(id),
+          body: parseInput(C.SaleVersionRequestSchema, input),
+        }),
+      ),
+    cancel: async (id, input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.POST("/api/v1/sales/{id}/cancel", {
+          params: once(id),
+          body: parseInput(C.SaleCancelRequestSchema, input),
+        }),
+      ),
+
+    pay: async (id, input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.POST("/api/v1/sales/{id}/payments", {
+          params: once(id),
+          body: parseInput(C.SalePaymentCreateRequestSchema, input),
+        }),
+      ),
+
+    exchange: async (id, input) =>
+      parseData(
+        C.SaleSchema,
+        await browserApi.POST("/api/v1/sales/{id}/exchanges", {
+          params: once(id),
+          body: parseInput(C.SaleExchangeRequestSchema, input),
+        }),
+      ),
+    changeBeneficiary: async (entitlementId, input) =>
+      parseData(
+        C.DoseEntitlementSchema,
+        await browserApi.POST("/api/v1/dose-entitlements/{id}/beneficiary", {
+          params: once(entitlementId),
+          body: parseInput(C.EntitlementBeneficiaryRequestSchema, input),
+        }),
+      ),
+    createRequest: async (saleId, input) =>
+      parseData(
+        C.SaleRequestSchema,
+        await browserApi.POST("/api/v1/sales/{id}/requests", {
+          params: once(saleId),
+          body: parseInput(C.SaleRequestCreateRequestSchema, input),
+        }),
+      ),
+    requests: async (query) =>
+      parseData(
+        C.SaleRequestPageSchema,
+        await browserApi.GET("/api/v1/sale-requests", {
+          params: { query: queryOf(C.SaleRequestListQuerySchema, query), header },
+        }),
+      ),
+    approveRequest: async (id, input) =>
+      parseData(
+        C.SaleRequestSchema,
+        await browserApi.POST("/api/v1/sale-requests/{id}/approve", {
+          params: once(id),
+          body: parseInput(C.SaleRequestApproveRequestSchema, input),
+        }),
+      ),
+    rejectRequest: async (id, input) =>
+      parseData(
+        C.SaleRequestSchema,
+        await browserApi.POST("/api/v1/sale-requests/{id}/reject", {
+          params: once(id),
+          body: parseInput(C.SaleRequestRejectRequestSchema, input),
+        }),
+      ),
+    withdrawRequest: async (id) =>
+      parseData(
+        C.SaleRequestSchema,
+        await browserApi.POST("/api/v1/sale-requests/{id}/withdraw", { params: once(id) }),
+      ),
+
+    refunds: async (query) =>
+      parseData(
+        C.SaleRefundPageSchema,
+        await browserApi.GET("/api/v1/sale-refunds", {
+          params: { query: queryOf(C.SaleRefundListQuerySchema, query), header },
+        }),
+      ),
+    executeRefund: async (id, input) =>
+      parseData(
+        C.SaleRefundSchema,
+        await browserApi.POST("/api/v1/sale-refunds/{id}/execute", {
+          params: once(id),
+          body: parseInput(C.SaleRefundExecuteRequestSchema, input),
+        }),
+      ),
+    rerouteRefund: async (id, input) =>
+      parseData(
+        C.SaleRefundSchema,
+        await browserApi.POST("/api/v1/sale-refunds/{id}/reroute", {
+          params: once(id),
+          body: parseInput(C.SaleRefundRerouteRequestSchema, input),
+        }),
+      ),
+
+    entitlements: async (query) =>
+      parseData(
+        C.DoseEntitlementPageSchema,
+        await browserApi.GET("/api/v1/dose-entitlements", {
+          params: { query: queryOf(C.DoseEntitlementListQuerySchema, query), header },
+        }),
+      ),
+    printPaymentReceipt: async (saleId, paymentId) =>
+      parseData(
+        C.SaleReceiptSchema,
+        await browserApi.POST("/api/v1/sales/{id}/receipts/{paymentId}/print", {
+          params: { path: { id: pathId(saleId), paymentId: pathId(paymentId) }, header },
+        }),
+      ),
+    printRefundReceipt: async (refundId) =>
+      parseData(
+        C.SaleReceiptSchema,
+        await browserApi.POST("/api/v1/sale-refunds/{id}/receipt/print", { params: byId(refundId) }),
+      ),
+    summary: async (query) =>
+      parseData(
+        C.SalesSummarySchema,
+        await browserApi.GET("/api/v1/sales/summary", {
+          params: { query: queryOf(C.SalesSummaryQuerySchema, query), header },
+        }),
+      ),
+    alerts: async (query) =>
+      parseData(
+        C.SalesAlertListSchema,
+        await browserApi.GET("/api/v1/sales/alerts", {
+          params: { query: queryOf(C.SalesAlertQuerySchema, query), header },
+        }),
+      ),
+  };
 }

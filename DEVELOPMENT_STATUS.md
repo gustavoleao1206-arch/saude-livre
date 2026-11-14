@@ -98,7 +98,14 @@ _Atualizado em 13/11/2026 pelo Claude._
   - migração `20261114130000` (a conferência do razão desconta o estorno no cartão);
   - achados da revisão da T-0012 na API corrigidos (sigilo do esperado para quem confere e também opera caixa, sessão aberta preferida, período no fuso da unidade, suprimento depois da meia-noite, cancelamento com pagamento corrigido).
 - **T-0012 concluída** (Codex, aprovada na rodada 2; `.ai/reports/T-0012-review.md`): telas da 4a sobre mocks alinhados à API real; 1.282 testes do web e 200 E2E com axe.
-- **Próximo:** C-15a (fachadas da 4a na API real, API fictícia dos E2E e E2E de ponta a ponta), depois a revisão da 4a e a homologação (J).
+- **C-15a concluída** (14/11/2026):
+  - contratos 0.5.2: o desconto do item como foi informado, a alçada de quem vende e a recontagem da abertura;
+  - fachadas de vendas, caixa e financeiro na API real (78 operações conferidas em `tests/api/commerce-data-layer.test.ts`, inclusive contra o OpenAPI);
+  - API fictícia HTTP dos E2E com mocks (`e2e/support/fake-commerce-api.ts`);
+  - E2E de ponta a ponta `e2e/commerce-real.spec.ts` (fluxos A e B, pagamentos, troca, correção, cancelamento com devolução e fechamento cego com diferença);
+  - roteiro "Testar a Etapa 4a sozinho" no README.
+- **T-0013 concluída** (Codex, aprovada na rodada 2; `.ai/reports/T-0013-review.md`): reedição do desconto, aviso da alçada, recontagem da abertura e a correção de uma corrida no detalhe da venda achada pelo E2E.
+- **Próximo:** revisão da 4a (segurança/LGPD e funcional, independente) e a homologação pelo proprietário (J).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

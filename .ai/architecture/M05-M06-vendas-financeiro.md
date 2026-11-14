@@ -8,7 +8,7 @@
 > - **Configurações da unidade:** sem linha gravada, valem os padrões das decisões 6 e 19 com a versão 1; a primeira gravação nasce na versão 2.
 > - **Filtro por unidade:** também para quem tem permissão de rede, só aceita unidade da própria rede (achado pela suíte de isolamento).
 >
-> **C-13 em andamento** (venda, caixa, pagamentos e recibos). Ajustes de implementação:
+> **C-13 concluída em 14/11/2026** (venda, caixa, pagamentos e recibos). Ajustes de implementação:
 > - **Dia útil do recebível (2.4.10):** além de sábado, domingo e feriados nacionais, também os dias sem expediente bancário que dependem da Páscoa (segunda e terça de Carnaval, Sexta-feira Santa e Corpus Christi). Continua sendo estimativa.
 > - **Maquininha sem taxa vigente** para o modo e as parcelas, e **unidade sem conta de recebimento** de PIX e transferência: recusa `validation_failed` no campo (`installments`/`acquirerId` e `method`), com o motivo para a recepção; nenhum código novo.
 > - **Conta que vai receber** (a de liquidação do adquirente e a de recebimento da unidade): ativa e do CNPJ da venda, senão `finance.account_inactive` ou `finance.entity_mismatch` (decisão 5).
@@ -19,6 +19,13 @@
 > - **Devolução por PIX ou transferência:** ao executar, vira conta a pagar ao pagador (`origin = refund`, a pessoa como contraparte, categoria "Devoluções a clientes") e fica "com o Financeiro". Se o pagamento original foi PIX ou transferência, só depois da confirmação dele (`sale.payment_unconfirmed`).
 > - **Revisão da T-0012 (achados na API, corrigidos):** quem confere não vê a própria sessão não fechada (lista, detalhe, relatório) nem o saldo do caixa que opera (`/finance/accounts`); o pagamento usa a sessão **aberta** da pessoa quando há também uma submetida; o período da lista de vendas é em dias da unidade; o suprimento não entra depois da meia-noite; o cancelamento sem pagamento ignora os pagamentos corrigidos.
 > - **Chave PIX:** subchave própria (`sl:payment-key:v1`), com dados associados presos ao pedido e, na aprovação, cifrada de novo para cada devolução; a tela recebe só os 4 últimos caracteres.
+>
+> **C-15a concluída em 14/11/2026** (integração da 4a). Ajustes de implementação:
+> - **Contratos 0.5.2:** `SaleItem.discount` (o desconto do item como foi informado, para a reedição), `SaleCurrentPriceList.discountLimitPercent` (a alçada de quem consulta na unidade, para o aviso antes de confirmar) e `CashSession.openingReview` (a recontagem de quem conferiu a abertura). Fecham as pendências de contrato da revisão da T-0012; as telas vieram na T-0013.
+> - **Fachadas** de vendas, caixa e financeiro na API real, com `Idempotency-Key` nova a cada envio nas rotas que a exigem (criações e ações). Um teste confere a lista contra o OpenAPI.
+> - **API fictícia HTTP** dos E2E com mocks (`e2e/support/fake-commerce-api.ts`): por mundo, no mesmo tenant fictício de suprimentos.
+> - **E2E de ponta a ponta** (`e2e/commerce-real.spec.ts`): fluxos A e B, pagamentos, troca, correção, cancelamento com devolução em dinheiro e no cartão, e fechamento cego com diferença.
+> - **Corrida no detalhe da venda** (achada pelo E2E e corrigida na T-0013-r2): logo depois de um recebimento, o pedido de cancelamento aberto durante a recarga ia sem o pagamento no plano de devolução.
 >
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 >

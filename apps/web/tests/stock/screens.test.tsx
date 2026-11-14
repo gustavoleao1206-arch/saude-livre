@@ -501,7 +501,8 @@ it("falha ao carregar lotes de Movimentos aparece e lote desconhecido não vira 
   vi.spyOn(stockData, "createStockData").mockReturnValue(api);
   mount(<OverviewPage lotId="ausente" />);
   const section = (await screen.findByText("Livro-razão")).closest("section")!;
-  expect(await within(section).findByRole("alert")).toBeVisible();
+  // A falha da lista e a recusa do lote desconhecido podem aparecer juntas (dois avisos).
+  expect((await within(section).findAllByRole("alert"))[0]).toBeVisible();
   expect(within(section).getByLabelText("Lote")).toHaveValue("ausente");
   expect(within(section).getByRole("option", { name: "Lote não encontrado" })).toBeInTheDocument();
 });

@@ -8,10 +8,16 @@
 // inicial: `finance.write` pede, `finance.approve` (rede) aprova — nunca a mesma pessoa.
 // Saldos (2.4.12): `balance` nulo para quem não pode vê-lo (o saldo total de conta bancária é só da rede).
 //
-// T-0012: esta fachada delega à API fictícia em memória `@/mocks/commerce/finance` (o Codex implementa).
-// Na integração (C-15a), o Claude troca pela API real (as rotas já existem desde a C-12).
-import type * as C from "@sl/contracts";
-import { createFinanceMock } from "@/mocks/commerce/finance";
+// Integração (C-15a): pela API real, com o cliente do navegador (cookies first-party, anti-CSRF, erros
+// como `ProblemError`), `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova a cada envio nas rotas
+// que a exigem. Corpos e filtros passam pelo esquema do contrato antes da rede; ids fora do formato
+// UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts` troca
+// esta fachada pela API fictícia em memória `@/mocks/commerce/*`; nos E2E com mocks, a mesma API
+// fictícia responde por HTTP (`e2e/support/fake-commerce-api.ts`).
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { parseData, parseInput } from "@/lib/api/response";
 
 export interface FinanceData {
   // --- Contas ---
@@ -63,6 +69,164 @@ export interface FinanceData {
   reactivateCategory(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceCategory>;
 }
 
+/** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
 export function createFinanceData(session: C.SessionContext): FinanceData {
-  return createFinanceMock(session);
+  const header = unitHeaders(session);
+  const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  /** Rotas com `Idempotency-Key` obrigatória: uma chave nova a cada envio. */
+  const once = (id: string) => ({ path: { id: pathId(id) }, header: creationHeaders(session) });
+  const version = (input: C.FinanceVersionRequest) => parseInput(C.FinanceVersionRequestSchema, input);
+  return {
+    accounts: async (query) =>
+      parseData(
+        C.FinanceAccountListSchema,
+        await browserApi.GET("/api/v1/finance/accounts", {
+          params: { query: queryOf(C.FinanceAccountListQuerySchema, query), header },
+        }),
+      ),
+    account: async (id) =>
+      parseData(C.FinanceAccountSchema, await browserApi.GET("/api/v1/finance/accounts/{id}", { params: byId(id) })),
+    createAccount: async (input) =>
+      parseData(
+        C.FinanceAccountSchema,
+        await browserApi.POST("/api/v1/finance/accounts", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceAccountCreateRequestSchema, input),
+        }),
+      ),
+    updateAccount: async (id, input) =>
+      parseData(
+        C.FinanceAccountSchema,
+        await browserApi.PATCH("/api/v1/finance/accounts/{id}", {
+          params: byId(id),
+          body: parseInput(C.FinanceAccountUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateAccount: async (id, input) =>
+      parseData(
+        C.FinanceAccountSchema,
+        await browserApi.POST("/api/v1/finance/accounts/{id}/deactivate", { params: byId(id), body: version(input) }),
+      ),
+    reactivateAccount: async (id, input) =>
+      parseData(
+        C.FinanceAccountSchema,
+        await browserApi.POST("/api/v1/finance/accounts/{id}/reactivate", { params: byId(id), body: version(input) }),
+      ),
+
+    openings: async (query) =>
+      parseData(
+        C.FinanceOpeningPageSchema,
+        await browserApi.GET("/api/v1/finance/openings", {
+          params: { query: queryOf(C.FinanceOpeningListQuerySchema, query), header },
+        }),
+      ),
+    requestOpening: async (input) =>
+      parseData(
+        C.FinanceOpeningSchema,
+        await browserApi.POST("/api/v1/finance/openings", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceOpeningCreateRequestSchema, input),
+        }),
+      ),
+    approveOpening: async (id) =>
+      parseData(
+        C.FinanceOpeningSchema,
+        await browserApi.POST("/api/v1/finance/openings/{id}/approve", { params: once(id) }),
+      ),
+    rejectOpening: async (id, input) =>
+      parseData(
+        C.FinanceOpeningSchema,
+        await browserApi.POST("/api/v1/finance/openings/{id}/reject", {
+          params: once(id),
+          body: parseInput(C.FinanceRejectRequestSchema, input),
+        }),
+      ),
+
+    unitSettings: async (unitId) =>
+      parseData(
+        C.FinanceUnitSettingsSchema,
+        await browserApi.GET("/api/v1/finance/unit-settings/{unitId}", {
+          params: { path: { unitId: pathId(unitId) }, header },
+        }),
+      ),
+    updateUnitSettings: async (unitId, input) =>
+      parseData(
+        C.FinanceUnitSettingsSchema,
+        await browserApi.PUT("/api/v1/finance/unit-settings/{unitId}", {
+          params: { path: { unitId: pathId(unitId) }, header },
+          body: parseInput(C.FinanceUnitSettingsUpdateRequestSchema, input),
+        }),
+      ),
+
+    acquirers: async () =>
+      parseData(C.CardAcquirerListSchema, await browserApi.GET("/api/v1/finance/acquirers", { params: { header } })),
+    createAcquirer: async (input) =>
+      parseData(
+        C.CardAcquirerSchema,
+        await browserApi.POST("/api/v1/finance/acquirers", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.CardAcquirerCreateRequestSchema, input),
+        }),
+      ),
+    updateAcquirer: async (id, input) =>
+      parseData(
+        C.CardAcquirerSchema,
+        await browserApi.PATCH("/api/v1/finance/acquirers/{id}", {
+          params: byId(id),
+          body: parseInput(C.CardAcquirerUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateAcquirer: async (id, input) =>
+      parseData(
+        C.CardAcquirerSchema,
+        await browserApi.POST("/api/v1/finance/acquirers/{id}/deactivate", { params: byId(id), body: version(input) }),
+      ),
+    reactivateAcquirer: async (id, input) =>
+      parseData(
+        C.CardAcquirerSchema,
+        await browserApi.POST("/api/v1/finance/acquirers/{id}/reactivate", { params: byId(id), body: version(input) }),
+      ),
+    createFeeRule: async (acquirerId, input) =>
+      parseData(
+        C.CardAcquirerSchema,
+        await browserApi.POST("/api/v1/finance/acquirers/{id}/fee-rules", {
+          params: once(acquirerId),
+          body: parseInput(C.CardFeeRuleCreateRequestSchema, input),
+        }),
+      ),
+
+    categories: async (query) =>
+      parseData(
+        C.FinanceCategoryListSchema,
+        await browserApi.GET("/api/v1/finance/categories", {
+          params: { query: queryOf(C.FinanceCategoryListQuerySchema, query), header },
+        }),
+      ),
+    createCategory: async (input) =>
+      parseData(
+        C.FinanceCategorySchema,
+        await browserApi.POST("/api/v1/finance/categories", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceCategoryCreateRequestSchema, input),
+        }),
+      ),
+    updateCategory: async (id, input) =>
+      parseData(
+        C.FinanceCategorySchema,
+        await browserApi.PATCH("/api/v1/finance/categories/{id}", {
+          params: byId(id),
+          body: parseInput(C.FinanceCategoryUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateCategory: async (id, input) =>
+      parseData(
+        C.FinanceCategorySchema,
+        await browserApi.POST("/api/v1/finance/categories/{id}/deactivate", { params: byId(id), body: version(input) }),
+      ),
+    reactivateCategory: async (id, input) =>
+      parseData(
+        C.FinanceCategorySchema,
+        await browserApi.POST("/api/v1/finance/categories/{id}/reactivate", { params: byId(id), body: version(input) }),
+      ),
+  };
 }

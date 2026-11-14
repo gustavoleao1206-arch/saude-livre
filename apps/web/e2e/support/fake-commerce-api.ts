@@ -1,0 +1,173 @@
+// Rotas de VENDAS, CAIXA e CONFIGURAÇÃO DO FINANCEIRO da API fictícia dos E2E com mocks (somente
+// testes; ver fake-api.ts), seções 4.1 a 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`.
+// Mesmas rotas, métodos e status da API real. As regras e a massa vêm da API fictícia em memória
+// `src/mocks/commerce/*`, a mesma dos testes de componente.
+//
+// Massa por MUNDO (contexto do navegador), como em suprimentos: os fluxos trocam de perfil no meio do
+// teste (o Caixa pede, o Gerente aprova, o Caixa devolve). O tenant fictício do mundo é o MESMO de
+// suprimentos (`tenantOf`), porque a venda lê as vacinas do catálogo fictício; as pessoas vêm da massa
+// semeada do mock de pacientes (os mesmos ids em todo tenant).
+//
+// Como a API real:
+// - `X-Unit-Id` precisa ser uma unidade da sessão (`access.unit_not_allowed`) e vira a unidade da
+//   requisição;
+// - `Idempotency-Key` é obrigatório nas rotas que o exigem (`validation_failed`); a repetição não é
+//   simulada.
+import type { SessionContext } from "@sl/contracts";
+import type { CashData } from "../../src/features/cash/data";
+import type { FinanceData } from "../../src/features/finance/data";
+import type { SalesData } from "../../src/features/sales/data";
+import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
+import { createCashMock } from "../../src/mocks/commerce/cash";
+import { createFinanceMock } from "../../src/mocks/commerce/finance";
+import { createSalesMock } from "../../src/mocks/commerce/sales";
+import { commerceMockControls } from "../../src/mocks/commerce/store";
+
+interface Apis {
+  sales: SalesData;
+  cash: CashData;
+  finance: FinanceData;
+}
+type Query = Record<string, string>;
+type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
+
+const ID = "([0-9a-fA-F-]{36})";
+const route = (method: string, path: string, status: number, handler: Handler, idempotent = false) =>
+  ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
+const IDEM = true;
+
+// As rotas fixas (`sales/summary`, `cash/sessions/current`, …) vêm antes das com `:id`, como na API real.
+const ROUTES = [
+  // --- serviços, preços e alçadas (4.1)
+  route("GET", "sale-services", 200, (a, _i, q) => a.sales.services(q)),
+  route("POST", "sale-services", 201, (a, _i, _q, b) => a.sales.createService(b), IDEM),
+  route("GET", "sale-services/:id", 200, (a, [id]) => a.sales.service(id!)),
+  route("PATCH", "sale-services/:id", 200, (a, [id], _q, b) => a.sales.updateService(id!, b)),
+  route("POST", "sale-services/:id/deactivate", 200, (a, [id], _q, b) => a.sales.deactivateService(id!, b)),
+  route("POST", "sale-services/:id/reactivate", 200, (a, [id], _q, b) => a.sales.reactivateService(id!, b)),
+  route("GET", "sale-prices/current", 200, (a, _i, q) => a.sales.currentPrices(q as never)),
+  route("GET", "sale-prices/history", 200, (a, _i, q) => a.sales.priceHistory(q as never)),
+  route("POST", "sale-prices", 201, (a, _i, _q, b) => a.sales.createPrice(b), IDEM),
+  route("GET", "settings/sale-discount-limits", 200, (a) => a.sales.discountLimits()),
+  route("PUT", "settings/sale-discount-limits", 200, (a, _i, _q, b) => a.sales.updateDiscountLimits(b)),
+  // --- vendas (4.2)
+  route("GET", "sales", 200, (a, _i, q) => a.sales.list(q as never)),
+  route("POST", "sales", 201, (a, _i, _q, b) => a.sales.create(b), IDEM),
+  route("GET", "sales/summary", 200, (a, _i, q) => a.sales.summary(q as never)),
+  route("GET", "sales/alerts", 200, (a, _i, q) => a.sales.alerts(q as never)),
+  route("GET", "sales/:id", 200, (a, [id]) => a.sales.get(id!)),
+  route("PATCH", "sales/:id", 200, (a, [id], _q, b) => a.sales.update(id!, b)),
+  route("POST", "sales/:id/confirm", 200, (a, [id], _q, b) => a.sales.confirm(id!, b), IDEM),
+  route("POST", "sales/:id/discard", 200, (a, [id], _q, b) => a.sales.discard(id!, b), IDEM),
+  route("POST", "sales/:id/cancel", 200, (a, [id], _q, b) => a.sales.cancel(id!, b), IDEM),
+  route("POST", "sales/:id/payments", 201, (a, [id], _q, b) => a.sales.pay(id!, b), IDEM),
+  route("POST", "sales/:id/exchanges", 200, (a, [id], _q, b) => a.sales.exchange(id!, b), IDEM),
+  route("POST", "sales/:id/requests", 201, (a, [id], _q, b) => a.sales.createRequest(id!, b), IDEM),
+  route("POST", "sales/:id/receipts/:id/print", 200, (a, [id, payment]) => a.sales.printPaymentReceipt(id!, payment!)),
+  route("GET", "sale-requests", 200, (a, _i, q) => a.sales.requests(q as never)),
+  route("POST", "sale-requests/:id/approve", 200, (a, [id], _q, b) => a.sales.approveRequest(id!, b), IDEM),
+  route("POST", "sale-requests/:id/reject", 200, (a, [id], _q, b) => a.sales.rejectRequest(id!, b), IDEM),
+  route("POST", "sale-requests/:id/withdraw", 200, (a, [id]) => a.sales.withdrawRequest(id!), IDEM),
+  route("GET", "dose-entitlements", 200, (a, _i, q) => a.sales.entitlements(q as never)),
+  route("POST", "dose-entitlements/:id/beneficiary", 200, (a, [id], _q, b) => a.sales.changeBeneficiary(id!, b), IDEM),
+  route("GET", "sale-refunds", 200, (a, _i, q) => a.sales.refunds(q as never)),
+  route("POST", "sale-refunds/:id/execute", 200, (a, [id], _q, b) => a.sales.executeRefund(id!, b), IDEM),
+  route("POST", "sale-refunds/:id/reroute", 200, (a, [id], _q, b) => a.sales.rerouteRefund(id!, b), IDEM),
+  route("POST", "sale-refunds/:id/receipt/print", 200, (a, [id]) => a.sales.printRefundReceipt(id!)),
+  // --- caixa (4.3)
+  route("GET", "cash/options", 200, (a, _i, q) => a.cash.options(q as never)),
+  route("GET", "cash/sessions/current", 200, (a, _i, q) => a.cash.current(q as never)),
+  route("POST", "cash/sessions", 201, (a, _i, _q, b) => a.cash.open(b), IDEM),
+  route("GET", "cash/sessions", 200, (a, _i, q) => a.cash.sessions(q as never)),
+  route("POST", "cash/sessions/:id/withdrawals", 201, (a, [id], _q, b) => a.cash.withdraw(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/supplies", 201, (a, [id], _q, b) => a.cash.supply(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/expenses", 201, (a, [id], _q, b) => a.cash.expense(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/submit", 200, (a, [id], _q, b) => a.cash.submit(id!, b), IDEM),
+  route("GET", "cash/sessions/:id", 200, (a, [id]) => a.cash.session(id!)),
+  route("GET", "cash/sessions/:id/report", 200, (a, [id]) => a.cash.report(id!)),
+  route("POST", "cash/sessions/:id/opening-review", 200, (a, [id], _q, b) => a.cash.reviewOpening(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/confirm", 200, (a, [id], _q, b) => a.cash.confirm(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/recount", 200, (a, [id], _q, b) => a.cash.recount(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/force-close", 200, (a, [id], _q, b) => a.cash.forceClose(id!, b), IDEM),
+  route("GET", "cash/transfers", 200, (a, _i, q) => a.cash.transfers(q as never)),
+  route("POST", "cash/transfers/:id/receive", 200, (a, [id], _q, b) => a.cash.receiveTransfer(id!, b), IDEM),
+  // --- configuração do financeiro (4.4)
+  route("GET", "finance/accounts", 200, (a, _i, q) => a.finance.accounts(q)),
+  route("POST", "finance/accounts", 201, (a, _i, _q, b) => a.finance.createAccount(b), IDEM),
+  route("GET", "finance/accounts/:id", 200, (a, [id]) => a.finance.account(id!)),
+  route("PATCH", "finance/accounts/:id", 200, (a, [id], _q, b) => a.finance.updateAccount(id!, b)),
+  route("POST", "finance/accounts/:id/deactivate", 200, (a, [id], _q, b) => a.finance.deactivateAccount(id!, b)),
+  route("POST", "finance/accounts/:id/reactivate", 200, (a, [id], _q, b) => a.finance.reactivateAccount(id!, b)),
+  route("GET", "finance/openings", 200, (a, _i, q) => a.finance.openings(q)),
+  route("POST", "finance/openings", 201, (a, _i, _q, b) => a.finance.requestOpening(b), IDEM),
+  route("POST", "finance/openings/:id/approve", 200, (a, [id]) => a.finance.approveOpening(id!), IDEM),
+  route("POST", "finance/openings/:id/reject", 200, (a, [id], _q, b) => a.finance.rejectOpening(id!, b), IDEM),
+  route("GET", "finance/unit-settings/:id", 200, (a, [id]) => a.finance.unitSettings(id!)),
+  route("PUT", "finance/unit-settings/:id", 200, (a, [id], _q, b) => a.finance.updateUnitSettings(id!, b)),
+  route("GET", "finance/acquirers", 200, (a) => a.finance.acquirers()),
+  route("POST", "finance/acquirers", 201, (a, _i, _q, b) => a.finance.createAcquirer(b), IDEM),
+  route("PATCH", "finance/acquirers/:id", 200, (a, [id], _q, b) => a.finance.updateAcquirer(id!, b)),
+  route("POST", "finance/acquirers/:id/deactivate", 200, (a, [id], _q, b) => a.finance.deactivateAcquirer(id!, b)),
+  route("POST", "finance/acquirers/:id/reactivate", 200, (a, [id], _q, b) => a.finance.reactivateAcquirer(id!, b)),
+  route("POST", "finance/acquirers/:id/fee-rules", 201, (a, [id], _q, b) => a.finance.createFeeRule(id!, b), IDEM),
+  route("GET", "finance/categories", 200, (a, _i, q) => a.finance.categories(q)),
+  route("POST", "finance/categories", 201, (a, _i, _q, b) => a.finance.createCategory(b), IDEM),
+  route("PATCH", "finance/categories/:id", 200, (a, [id], _q, b) => a.finance.updateCategory(id!, b)),
+  route("POST", "finance/categories/:id/deactivate", 200, (a, [id], _q, b) => a.finance.deactivateCategory(id!, b)),
+  route("POST", "finance/categories/:id/reactivate", 200, (a, [id], _q, b) => a.finance.reactivateCategory(id!, b)),
+];
+
+/** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
+const IDEMPOTENCY_KEY = /^[!-~]{8,255}$/;
+
+export interface CommerceRequest {
+  method: string;
+  path: string;
+  search: URLSearchParams;
+  body: unknown;
+  unitHeader: string | null;
+  idempotencyKey: string | null;
+}
+
+/** `tenantOf(mundo)`: o tenant fictício do mundo, o mesmo da API fictícia de suprimentos. */
+export function createFakeCommerceApi(tenantOf: (world: string) => string) {
+  // Sem espera artificial: a latência do mock é para a navegação no navegador, não para os E2E.
+  commerceMockControls.latencyMs = 0;
+
+  const matches = (path: string) => ROUTES.some((r) => r.pattern.test(path));
+
+  async function handle(
+    world: string,
+    session: SessionContext,
+    request: CommerceRequest,
+  ): Promise<{ status: number; body: unknown } | null> {
+    const found = ROUTES.map((r) => ({ r, match: r.pattern.exec(request.path) })).find(
+      ({ r, match }) => r.method === request.method && match,
+    );
+    if (!found) return null;
+    if (request.unitHeader !== null) {
+      const unit = request.unitHeader.toLowerCase();
+      if (!session.units.some((u) => u.id === unit)) throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+      session = { ...session, activeUnitId: unit };
+    }
+    if (found.r.idempotent && (request.idempotencyKey === null || !IDEMPOTENCY_KEY.test(request.idempotencyKey))) {
+      throw new ProblemError(
+        problemFromCode("validation_failed", {
+          errors: [{ path: "Idempotency-Key", message: "Envie o cabeçalho Idempotency-Key" }],
+        }),
+      );
+    }
+    const scoped: SessionContext = { ...session, tenant: { ...session.tenant, id: tenantOf(world) } };
+    const apis: Apis = {
+      sales: createSalesMock(scoped),
+      cash: createCashMock(scoped),
+      finance: createFinanceMock(scoped),
+    };
+    const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
+    const query = Object.fromEntries(request.search);
+    const result = await found.r.handler(apis, ids, query, request.body as never);
+    return { status: found.r.status, body: result };
+  }
+
+  return { matches, handle };
+}

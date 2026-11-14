@@ -30,3 +30,16 @@ vi.mock("@/features/stock/data", async () => ({
 vi.mock("@/features/stock/cold-chain-data", async () => ({
   createColdChainData: (await import("@/mocks/supplies/cold-chain")).createColdChainMock,
 }));
+
+// Vendas, caixa e configuração do financeiro (C-15a): as fachadas falam com a API real; nos testes de
+// componente as telas usam a API fictícia em memória `@/mocks/commerce/*` (a mesma da API fictícia dos
+// E2E). `tests/api/commerce-data-layer.test.ts` desfaz esta troca e confere as requisições à API.
+vi.mock("@/features/sales/data", async () => ({
+  createSalesData: (await import("@/mocks/commerce/sales")).createSalesMock,
+}));
+vi.mock("@/features/cash/data", async () => ({
+  createCashData: (await import("@/mocks/commerce/cash")).createCashMock,
+}));
+vi.mock("@/features/finance/data", async () => ({
+  createFinanceData: (await import("@/mocks/commerce/finance")).createFinanceMock,
+}));

@@ -20,6 +20,8 @@ const ADMIN_REAL_SPEC = /admin-real\.spec\.ts$/;
 const PATIENTS_REAL_SPEC = /patients-real\.spec\.ts$/;
 // (M03/M04) Suprimentos e estoque contra a API real: continua com a conta do administrador.
 const SUPPLIES_REAL_SPEC = /supplies-real\.spec\.ts$/;
+// (M05/M06, Etapa 4a) Vendas e caixa contra a API real: continua com a conta do administrador.
+const COMMERCE_REAL_SPEC = /commerce-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -58,11 +60,17 @@ export default defineConfig({
           dependencies: ["fullstack-patients"],
           use: { ...devices["Desktop Chrome"] },
         },
+        {
+          name: "fullstack-commerce",
+          testMatch: COMMERCE_REAL_SPEC,
+          dependencies: ["fullstack-supplies"],
+          use: { ...devices["Desktop Chrome"] },
+        },
       ]
     : [
         {
           name: "chromium",
-          testIgnore: [FLUXO_REAL_SPEC, ADMIN_REAL_SPEC, PATIENTS_REAL_SPEC, SUPPLIES_REAL_SPEC],
+          testIgnore: [FLUXO_REAL_SPEC, ADMIN_REAL_SPEC, PATIENTS_REAL_SPEC, SUPPLIES_REAL_SPEC, COMMERCE_REAL_SPEC],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
         },
