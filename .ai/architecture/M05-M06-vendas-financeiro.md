@@ -8,6 +8,17 @@
 > - **Configurações da unidade:** sem linha gravada, valem os padrões das decisões 6 e 19 com a versão 1; a primeira gravação nasce na versão 2.
 > - **Filtro por unidade:** também para quem tem permissão de rede, só aceita unidade da própria rede (achado pela suíte de isolamento).
 >
+> **C-13 em andamento** (venda, caixa, pagamentos e recibos). Ajustes de implementação:
+> - **Dia útil do recebível (2.4.10):** além de sábado, domingo e feriados nacionais, também os dias sem expediente bancário que dependem da Páscoa (segunda e terça de Carnaval, Sexta-feira Santa e Corpus Christi). Continua sendo estimativa.
+> - **Maquininha sem taxa vigente** para o modo e as parcelas, e **unidade sem conta de recebimento** de PIX e transferência: recusa `validation_failed` no campo (`installments`/`acquirerId` e `method`), com o motivo para a recepção; nenhum código novo.
+> - **Conta que vai receber** (a de liquidação do adquirente e a de recebimento da unidade): ativa e do CNPJ da venda, senão `finance.account_inactive` ou `finance.entity_mismatch` (decisão 5).
+> - **Recibo:** numeração própria por unidade para pagamentos e outra para devoluções; o saldo em aberto mostrado é o do momento da impressão.
+> - **Impressão do recibo e do comprovante:** `POST /sales/:id/receipts/:paymentId/print` e `POST /sale-refunds/:id/receipt/print` (a impressão conta e vai para a auditoria, então não é `GET`).
+> - **Estorno no cartão:** o valor do título não muda depois de criado (gatilho e `GRANT` por coluna). Por isso, o estorno cancela as parcelas em aberto inteiras, da última para a primeira, enquanto couberem; o que sobra vira **débito do adquirente** (título a pagar, compensado na próxima baixa). A conferência do razão desconta os estornos (migração `20261114130000_m05_conferencia_estorno_cartao`).
+> - **Plano de devolução:** a forma de cada linha é a do pagamento (decisão 4); outra forma só pela troca de forma, por outra pessoa com `sales.approve` que não é autora da venda nem pediu o cancelamento.
+> - **Devolução por PIX ou transferência:** ao executar, vira conta a pagar ao pagador (`origin = refund`, a pessoa como contraparte, categoria "Devoluções a clientes") e fica "com o Financeiro". Se o pagamento original foi PIX ou transferência, só depois da confirmação dele (`sale.payment_unconfirmed`).
+> - **Chave PIX:** subchave própria (`sl:payment-key:v1`), com dados associados presos ao pedido e, na aprovação, cifrada de novo para cada devolução; a tela recebe só os 4 últimos caracteres.
+>
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 >
 > **Revisada em 13/11/2026 depois de duas revisões independentes adversariais**, só de leitura:

@@ -35,6 +35,7 @@ import { OrganizationModule } from './modules/organization/organization.module.j
 import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
+import { CashModule } from './modules/cash/cash.module.js';
 import { PatientsModule } from './modules/patients/patients.module.js';
 import { PurchasesModule } from './modules/purchases/purchases.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
@@ -76,6 +77,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     StockModule,
     FinanceModule,
     SalesModule,
+    CashModule,
   ],
   providers: [
     // Guards globais — a ORDEM de registro é a ordem de execução:

@@ -1,0 +1,342 @@
+import type {
+  BankConfirmation,
+  CardBrand,
+  CardMode,
+  PaymentMethod,
+  RefundMethod,
+  RefundStatus,
+  Sale,
+  SaleItemIntent,
+  SaleItemKind,
+  SalePayment,
+  SalePaymentStatus,
+  SaleRefund,
+  SaleRequest,
+  SaleRequestKind,
+  SaleRequestStatus,
+  SaleStatus,
+} from '@sl/contracts';
+import { centsToMoney, moneyToCents } from '@sl/contracts';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { displayNameOf } from '../patients/patient-rules.js';
+
+export const SALE_INCLUDE = {
+  items: { orderBy: { position: 'asc' } },
+  payments: { orderBy: { receivedAt: 'asc' } },
+  refunds: { orderBy: { createdAt: 'asc' } },
+  requests: { orderBy: { requestedAt: 'asc' } },
+} as const satisfies Prisma.SaleInclude;
+export type SaleRow = Prisma.SaleGetPayload<{ include: typeof SALE_INCLUDE }>;
+
+type PaymentRow = SaleRow['payments'][number];
+type RefundRow = SaleRow['refunds'][number];
+type RequestRow = SaleRow['requests'][number];
+
+export interface RequestItemJson {
+  readonly itemId: string;
+  readonly quantity: number;
+  readonly amount: string;
+}
+export interface RefundPlanJson {
+  readonly paymentId: string;
+  readonly method: RefundMethod;
+  readonly amount: string;
+}
+
+const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
+
+/** Nomes que a visão precisa (pessoas, usuários, itens, maquininhas), numa leitura só. */
+async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) {
+  const personIds = new Set<string>();
+  const userIds = new Set<string>();
+  const vaccineIds = new Set<string>();
+  const serviceIds = new Set<string>();
+  const acquirerIds = new Set<string>();
+  for (const s of sales) {
+    if (s.payerPersonId) personIds.add(s.payerPersonId);
+    for (const u of [s.createdBy, s.confirmedBy, s.cancelledBy]) if (u) userIds.add(u);
+    for (const i of s.items) {
+      if (i.beneficiaryPersonId) personIds.add(i.beneficiaryPersonId);
+      if (i.vaccineId) vaccineIds.add(i.vaccineId);
+      if (i.serviceId) serviceIds.add(i.serviceId);
+    }
+    for (const p of s.payments) {
+      userIds.add(p.receivedBy);
+      if (p.correctedBy) userIds.add(p.correctedBy);
+      if (p.acquirerId) acquirerIds.add(p.acquirerId);
+    }
+    for (const r of s.refunds) for (const u of [r.createdBy, r.executedBy, r.reroutedBy]) if (u) userIds.add(u);
+    for (const r of s.requests) for (const u of [r.requestedBy, r.decidedBy]) if (u) userIds.add(u);
+  }
+  const [people, users, vaccines, services, acquirers, units] = await Promise.all([
+    tx.patient.findMany({
+      where: { id: { in: [...personIds] } },
+      select: { id: true, fullName: true, socialName: true },
+    }),
+    tx.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true } }),
+    tx.vaccine.findMany({ where: { id: { in: [...vaccineIds] } }, select: { id: true, name: true } }),
+    tx.saleService.findMany({ where: { id: { in: [...serviceIds] } }, select: { id: true, name: true } }),
+    tx.cardAcquirer.findMany({ where: { id: { in: [...acquirerIds] } }, select: { id: true, name: true } }),
+    tx.unit.findMany({ select: { id: true, name: true } }),
+  ]);
+  return {
+    person: new Map(people.map((p) => [p.id, displayNameOf(p)])),
+    user: new Map(users.map((u) => [u.id, u.name])),
+    item: new Map([...vaccines, ...services].map((x) => [x.id, x.name])),
+    acquirer: new Map(acquirers.map((a) => [a.id, a.name])),
+    unit: new Map(units.map((u) => [u.id, u.name])),
+  };
+}
+type Names = Awaited<ReturnType<typeof namesFor>>;
+
+const stamp = (names: Names, at: Date | null, userId: string | null) =>
+  at && userId ? { at: at.toISOString(), userId, name: names.user.get(userId) ?? '' } : null;
+
+/** Confirmação bancária do pagamento (2.4.6): dinheiro não tem; os outros, pelos títulos baixados. */
+async function confirmations(
+  tx: TenantTransactionClient,
+  payments: readonly PaymentRow[],
+): Promise<Map<string, BankConfirmation>> {
+  const ids = payments.filter((p) => p.method !== 'cash').map((p) => p.id);
+  const titles = ids.length
+    ? await tx.financeTitle.findMany({
+        where: { paymentId: { in: ids }, status: { not: 'cancelled' } },
+        select: { paymentId: true, status: true },
+      })
+    : [];
+  const out = new Map<string, BankConfirmation>();
+  for (const p of payments) {
+    if (p.method === 'cash') {
+      out.set(p.id, 'not_applicable');
+      continue;
+    }
+    const own = titles.filter((t) => t.paymentId === p.id);
+    out.set(p.id, own.length > 0 && own.every((t) => t.status === 'settled') ? 'confirmed' : 'pending');
+  }
+  return out;
+}
+
+function toPayment(
+  p: PaymentRow,
+  names: Names,
+  bank: Map<string, BankConfirmation>,
+  correctionReason?: string,
+): SalePayment {
+  return {
+    id: p.id,
+    method: p.method as PaymentMethod,
+    amount: m2(p.amount),
+    tendered: p.tendered ? m2(p.tendered) : null,
+    change: p.changeAmount ? m2(p.changeAmount) : null,
+    acquirerName: p.acquirerId ? (names.acquirer.get(p.acquirerId) ?? null) : null,
+    cardBrand: (p.cardBrand as CardBrand | null) ?? null,
+    cardMode: (p.cardMode as CardMode | null) ?? null,
+    installments: p.installments,
+    nsu: p.nsu,
+    pixE2eId: p.pixE2eId,
+    bankReference: p.bankReference,
+    receiptNumber: p.receiptNumber,
+    unitId: p.unitId,
+    sessionId: p.sessionId,
+    received: stamp(names, p.receivedAt, p.receivedBy)!,
+    bankConfirmation: bank.get(p.id) ?? 'pending',
+    corrected:
+      p.correctedAt && p.correctedBy
+        ? { ...stamp(names, p.correctedAt, p.correctedBy)!, reason: correctionReason ?? p.correctionReason ?? '' }
+        : null,
+  };
+}
+
+function toRefund(r: RefundRow, sale: SaleRow, names: Names, payments: Map<string, PaymentRow>): SaleRefund {
+  return {
+    id: r.id,
+    saleId: r.saleId,
+    saleNumber: sale.number ?? 0,
+    unitId: r.unitId,
+    paymentId: r.paymentId,
+    paymentMethod: (payments.get(r.paymentId)?.method ?? 'cash') as PaymentMethod,
+    method: r.method as RefundMethod,
+    amount: m2(r.amount),
+    status: r.status as RefundStatus,
+    pixKeyMasked: r.paymentKeyHint ? `•••• ${r.paymentKeyHint}` : null,
+    reversalNsu: r.reversalNsu,
+    receiptNumber: r.receiptNumber,
+    created: stamp(names, r.createdAt, r.createdBy)!,
+    executed: stamp(names, r.executedAt, r.executedBy),
+    rerouted:
+      r.reroutedAt && r.reroutedBy
+        ? { ...stamp(names, r.reroutedAt, r.reroutedBy)!, reason: r.rerouteReason ?? '' }
+        : null,
+  };
+}
+
+function toRequest(
+  r: RequestRow,
+  sale: SaleRow,
+  names: Names,
+  payments: Map<string, PaymentRow>,
+  bank: Map<string, BankConfirmation>,
+): SaleRequest {
+  const items = (r.items as unknown as RequestItemJson[]).map((i) => {
+    const item = sale.items.find((x) => x.id === i.itemId);
+    const itemId = item?.vaccineId ?? item?.serviceId ?? '';
+    return {
+      itemId: i.itemId,
+      itemName: names.item.get(itemId) ?? '',
+      beneficiaryName: item?.beneficiaryPersonId ? (names.person.get(item.beneficiaryPersonId) ?? null) : null,
+      quantity: i.quantity,
+      amount: i.amount,
+    };
+  });
+  const plan = (r.refundPlan as unknown as RefundPlanJson[]).map((p) => ({
+    paymentId: p.paymentId,
+    paymentMethod: (payments.get(p.paymentId)?.method ?? 'cash') as PaymentMethod,
+    method: p.method,
+    amount: p.amount,
+  }));
+  const payment = r.paymentId ? payments.get(r.paymentId) : undefined;
+  return {
+    id: r.id,
+    saleId: sale.id,
+    saleNumber: sale.number,
+    unitId: r.unitId,
+    kind: r.kind as SaleRequestKind,
+    status: r.status as SaleRequestStatus,
+    saleVersion: r.saleVersion,
+    payerName: sale.payerPersonId ? (names.person.get(sale.payerPersonId) ?? '') : '',
+    grossTotal: m2(sale.grossTotal),
+    discountTotal: m2(sale.discountTotal),
+    total: m2(sale.total),
+    discountPercent: r.requestedPercent ? m2(r.requestedPercent) : null,
+    courtesy: r.courtesy,
+    payment: payment ? toPayment(payment, names, bank) : null,
+    items,
+    newTotal: r.newTotal ? m2(r.newTotal) : null,
+    refundPlan: plan,
+    refundTotal: m2(r.refundTotal),
+    hasPixKey: r.paymentKeyCiphertext !== null,
+    reason: r.reason,
+    requested: stamp(names, r.requestedAt, r.requestedBy)!,
+    decided: stamp(names, r.decidedAt, r.decidedBy),
+    decisionNote: r.decisionNote,
+  };
+}
+
+/** Visão completa da venda (2.4.16: nada de CPF; pessoas só por nome de exibição). */
+export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Promise<Sale> {
+  const names = await namesFor(tx, [sale]);
+  const bank = await confirmations(tx, sale.payments);
+  const payments = new Map(sale.payments.map((p) => [p.id, p]));
+  const counts = await tx.doseEntitlement.groupBy({
+    by: ['status'],
+    where: { saleId: sale.id },
+    _count: { _all: true },
+  });
+  const count = (s: string) => counts.find((c) => c.status === s)?._count._all ?? 0;
+  const paidNet =
+    moneyToCents(m2(sale.paidTotal)) - moneyToCents(m2(sale.refundedTotal)) - moneyToCents(m2(sale.refundPendingTotal));
+  const open = moneyToCents(m2(sale.total)) - paidNet;
+  return {
+    id: sale.id,
+    unitId: sale.unitId,
+    unitName: names.unit.get(sale.unitId) ?? '',
+    legalEntityId: sale.legalEntityId,
+    number: sale.number,
+    customerKind: sale.customerKind as 'person' | 'company',
+    payer: sale.payerPersonId
+      ? { personId: sale.payerPersonId, name: names.person.get(sale.payerPersonId) ?? '' }
+      : null,
+    status: sale.status as SaleStatus,
+    paymentStatus: sale.paymentStatus as SalePaymentStatus,
+    grossTotal: m2(sale.grossTotal),
+    discountTotal: m2(sale.discountTotal),
+    total: m2(sale.total),
+    paidTotal: m2(sale.paidTotal),
+    refundedTotal: m2(sale.refundedTotal),
+    refundPendingTotal: m2(sale.refundPendingTotal),
+    openBalance: centsToMoney(open > 0n ? open : 0n),
+    saleDiscount:
+      sale.saleDiscountKind && sale.saleDiscountValue
+        ? { kind: sale.saleDiscountKind as 'percent' | 'amount', value: m2(sale.saleDiscountValue) }
+        : null,
+    items: sale.items.map((i) => {
+      const itemId = (i.vaccineId ?? i.serviceId)!;
+      return {
+        id: i.id,
+        itemKind: i.itemKind as SaleItemKind,
+        itemId,
+        itemName: names.item.get(itemId) ?? '',
+        beneficiary: i.beneficiaryPersonId
+          ? { personId: i.beneficiaryPersonId, name: names.person.get(i.beneficiaryPersonId) ?? '' }
+          : null,
+        quantity: i.quantity,
+        cancelledQuantity: i.cancelledQuantity,
+        intent: (i.intent as SaleItemIntent | null) ?? null,
+        listPrice: m2(i.listPrice),
+        discountAmount: m2(i.discountAmount),
+        total: m2(i.total),
+      };
+    }),
+    payments: sale.payments.map((p) => toPayment(p, names, bank)),
+    refunds: sale.refunds.map((r) => toRefund(r, sale, names, payments)),
+    requests: sale.requests.map((r) => toRequest(r, sale, names, payments, bank)),
+    entitlements: {
+      pending: count('pending'),
+      cancelled: count('cancelled'),
+      other: counts.reduce((a, c) => a + c._count._all, 0) - count('pending') - count('cancelled'),
+    },
+    notes: sale.notes,
+    created: stamp(names, sale.createdAt, sale.createdBy)!,
+    confirmed: stamp(names, sale.confirmedAt, sale.confirmedBy),
+    cancelled:
+      sale.cancelledAt && sale.cancelledBy
+        ? { ...stamp(names, sale.cancelledAt, sale.cancelledBy)!, reason: sale.cancelReason ?? '' }
+        : null,
+    version: sale.version,
+  };
+}
+
+/** Pedidos com a venda de cada um (fila de aprovações). */
+export async function requestViews(
+  tx: TenantTransactionClient,
+  sales: readonly SaleRow[],
+  requests: readonly RequestRow[],
+) {
+  const names = await namesFor(tx, sales);
+  const out: SaleRequest[] = [];
+  for (const r of requests) {
+    const sale = sales.find((s) => s.id === r.saleId)!;
+    const bank = await confirmations(tx, sale.payments);
+    out.push(toRequest(r, sale, names, new Map(sale.payments.map((p) => [p.id, p])), bank));
+  }
+  return out;
+}
+
+export async function refundViews(
+  tx: TenantTransactionClient,
+  sales: readonly SaleRow[],
+  refunds: readonly RefundRow[],
+) {
+  const names = await namesFor(tx, sales);
+  return refunds.map((r) => {
+    const sale = sales.find((s) => s.id === r.saleId)!;
+    return toRefund(r, sale, names, new Map(sale.payments.map((p) => [p.id, p])));
+  });
+}
+
+/** Venda visível para quem tem a permissão na unidade dela; senão, como inexistente. */
+export async function loadSale(
+  tx: TenantTransactionClient,
+  id: string,
+  canSee: (unitId: string) => boolean,
+  lock = false,
+): Promise<SaleRow> {
+  if (lock) await tx.$queryRaw`SELECT id FROM sales WHERE id = ${id}::uuid FOR UPDATE`;
+  const sale = await tx.sale.findUnique({ where: { id }, include: SALE_INCLUDE });
+  if (!sale || !canSee(sale.unitId)) throw new ProblemException('resource.not_found');
+  return sale;
+}
+
+export const personNames = (tx: TenantTransactionClient, sales: readonly SaleRow[]) => namesFor(tx, sales);
