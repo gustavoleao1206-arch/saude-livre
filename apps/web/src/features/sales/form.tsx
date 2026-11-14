@@ -61,6 +61,14 @@ export function newItem() {
     discount: { kind: "percent", value: "0,00" },
   };
 }
+function discountDefaults(discount?: C.Sale["saleDiscount"]) {
+  return discount
+    ? {
+        kind: discount.kind,
+        value: discount.kind === "percent" ? discount.value.replace(".", ",") : moneyInput(discount.value),
+      }
+    : { kind: "percent", value: "0,00" };
+}
 export function draftDefaults(sale?: C.Sale) {
   return {
     payerPersonId: sale?.payer?.personId ?? "",
@@ -70,9 +78,9 @@ export function draftDefaults(sale?: C.Sale) {
       beneficiaryPersonId: i.beneficiary?.personId ?? "",
       quantity: i.quantity,
       intent: i.intent ?? "",
-      discount: { kind: "amount", value: moneyInput(i.discountAmount) },
+      discount: discountDefaults(i.discount),
     })) ?? [newItem()],
-    saleDiscount: { kind: "percent", value: "0,00" },
+    saleDiscount: discountDefaults(sale?.saleDiscount),
     notes: sale?.notes ?? "",
   };
 }
@@ -132,11 +140,6 @@ function SaleEditor({ id }: { id?: string }) {
                     confirmar.
                   </Notice>
                 ))}
-              {sale && (
-                <p className="text-sm text-muted-foreground">
-                  Os descontos salvos estão consolidados por item, incluindo o rateio do desconto da venda.
-                </p>
-              )}
               <ItemsFields prices={prices.data.items} initialItems={sale?.items} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
@@ -146,7 +149,7 @@ function SaleEditor({ id }: { id?: string }) {
                 />
                 <DiscountValue name="saleDiscount" label="Desconto na venda" />
               </div>
-              <SalePreview prices={prices.data.items} />
+              <SalePreview prices={prices.data.items} discountLimitPercent={prices.data.discountLimitPercent} />
               <Field name="notes" label="Observações" type="textarea" />
             </SupplyForm>
             {sale && (
@@ -260,7 +263,7 @@ function ItemFields({
     </>
   );
 }
-function SalePreview({ prices }: { prices: C.SaleCurrentPrice[] }) {
+function SalePreview({ prices, discountLimitPercent }: { prices: C.SaleCurrentPrice[]; discountLimitPercent: string }) {
   const { control } = useFormContext();
   const values = useWatch({ control });
   const parsed = formSchema.safeParse(values);
@@ -295,21 +298,23 @@ function SalePreview({ prices }: { prices: C.SaleCurrentPrice[] }) {
     <Section title="Resumo da venda">
       <p>Bruto: {formatMoney(C.centsToMoney(gross))}</p>
       <p>
-        Desconto: {formatMoney(C.centsToMoney(discount))} · percentual efetivo {effective.replace(".", ",")}%
+        Desconto: {formatMoney(C.centsToMoney(discount))} · percentual efetivo {effective.replace(".", ",")} %
       </p>
       <p className="text-xl font-semibold">Total: {formatMoney(C.centsToMoney(gross - discount))}</p>
-      <Notice>
-        {gross === discount
-          ? "Cortesia: sempre exige aprovação de outra pessoa."
-          : `A confirmação verifica a maior alçada dos seus papéis. Acima dela, a venda fica aguardando aprovação. Padrões: ${Object.entries(
-              C.DEFAULT_SALE_DISCOUNT_LIMITS,
-            )
-              .map(
-                ([role, limit]) =>
-                  `${({ network_admin: "Administrador", unit_manager: "Gerente", reception: "Recepção", cashier: "Caixa" } as Record<string, string>)[role] ?? role} ${limit}%`,
-              )
-              .join(", ")}.`}
-      </Notice>
+      {gross > 0n && gross === discount ? (
+        <Notice>Cortesia: sempre exige aprovação de outra pessoa.</Notice>
+      ) : discount > 0n ? (
+        C.percentToBasisPoints(effective) > C.percentToBasisPoints(discountLimitPercent) ? (
+          <Notice>
+            Desconto de {effective.replace(".", ",")} % acima da sua alçada ({discountLimitPercent.replace(".", ",")}{" "}
+            %): ao confirmar, a venda vai para aprovação de outra pessoa.
+          </Notice>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Dentro da sua alçada ({discountLimitPercent.replace(".", ",")} %).
+          </p>
+        )
+      ) : null}
     </Section>
   );
 }
