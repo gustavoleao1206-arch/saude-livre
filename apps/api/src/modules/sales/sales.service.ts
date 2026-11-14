@@ -12,6 +12,7 @@ import {
   type Sale,
   type SaleCancelRequestSchema,
   type SaleCreateRequestSchema,
+  type SaleExchangeRequestSchema,
   type SaleItemIntent,
   type SaleItemRequest,
   type SaleListQuerySchema,
@@ -39,6 +40,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { applyCancellation, cancellationOf } from './sale-cancellation.js';
 import { priceSale, withinPercent } from './sale-pricing.js';
 import { loadSale, personNames, requestViews, SALE_INCLUDE, type SaleRow, saleView } from './sale-views.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
@@ -46,6 +48,7 @@ import { currentPrices, priceKey } from './sales-config.service.js';
 export type SaleCreateInput = z.output<typeof SaleCreateRequestSchema>;
 export type SaleUpdateInput = z.output<typeof SaleUpdateRequestSchema>;
 export type SaleCancelInput = z.output<typeof SaleCancelRequestSchema>;
+export type SaleExchangeInput = z.output<typeof SaleExchangeRequestSchema>;
 export type SaleListQueryParsed = z.output<typeof SaleListQuerySchema>;
 export type SaleRequestListQueryParsed = z.output<typeof SaleRequestListQuerySchema>;
 export type SaleRequestApproveInput = z.output<typeof SaleRequestApproveRequestSchema>;
@@ -589,6 +592,83 @@ export class SalesService {
     await tx.sale.update({
       where: { id: sale.id },
       data: { status: 'cancelled', cancelledAt: now, cancelledBy: by, cancelReason: reason, version: { increment: 1 } },
+    });
+  }
+
+  /**
+   * Troca sem devolução (2.4.8, N10): cancela doses pendentes de itens e inclui itens novos, na mesma
+   * transação e sem aprovação, quando o novo total cobre o que já foi pago e o desconto dos itens novos
+   * cabe na alçada. Se sobrar valor a devolver, é pedido de cancelamento (`sale.exchange_requires_refund`).
+   */
+  async exchange(auth: RequestAuth, client: ClientInfo, id: string, input: SaleExchangeInput): Promise<Sale> {
+    return this.db.run(async (tx) => {
+      const sale = await this.writable(tx, auth, id);
+      if (sale.status !== 'confirmed' || sale.customerKind !== 'person')
+        throw new ProblemException('sale.invalid_transition');
+      assertVersion(sale, input.version);
+      if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
+      const { lines, total: cancelled } = await cancellationOf(tx, sale, input.cancel, 'cancel');
+      await this.assertPeople(tx, sale.payerPersonId!, input.add, false);
+      const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.add, null);
+      const courtesy = totals.gross > 0n && totals.total === 0n;
+      const limit = await discountLimitAt(tx, auth, sale.unitId);
+      if (courtesy || !withinPercent(totals.percent, limit)) throw new ProblemException('sale.over_discount_limit');
+      const newTotal = moneyToCents(m2(sale.total)) - cancelled + totals.total;
+      const paidNet =
+        moneyToCents(m2(sale.paidTotal)) -
+        moneyToCents(m2(sale.refundedTotal)) -
+        moneyToCents(m2(sale.refundPendingTotal));
+      if (newTotal < paidNet) throw new ProblemException('sale.exchange_requires_refund');
+
+      const now = this.clock.now();
+      // O total só é regravado no fim, já com a troca inteira (o novo total cobre o pago).
+      const first = Math.max(0, ...sale.items.map((i) => i.position)) + 1;
+      await this.writeItems(tx, sale.tenantId, sale.id, input.add, listPrices, totals, first);
+      const added = await tx.saleItem.findMany({ where: { saleId: sale.id, position: { gte: first } } });
+      const rows: Prisma.DoseEntitlementCreateManyInput[] = [];
+      for (const item of added) {
+        if (item.itemKind !== 'vaccine') continue;
+        for (let dose = 1; dose <= item.quantity; dose += 1) {
+          rows.push({
+            tenantId: sale.tenantId,
+            saleId: sale.id,
+            saleItemId: item.id,
+            vaccineId: item.vaccineId!,
+            beneficiaryPersonId: item.beneficiaryPersonId,
+            doseIndex: dose,
+            intent: item.intent!,
+            soldUnitId: sale.unitId,
+          });
+        }
+      }
+      if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
+      await applyCancellation(tx, lines, auth.user.id, now);
+      await recomputeSaleTotals(tx, sale.id, auth.user.id);
+      if (!sale.authorIds.includes(auth.user.id)) {
+        await tx.sale.update({
+          where: { id: sale.id },
+          data: { authorIds: [...sale.authorIds, auth.user.id], updatedBy: auth.user.id, version: { increment: 1 } },
+        });
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: sale.unitId,
+          unitName: null,
+          action: 'sale.exchanged',
+          entityType: 'sale',
+          entityId: sale.id,
+          changes: {
+            number: sale.number,
+            cancelledItems: lines.length,
+            addedItems: added.length,
+            total: centsToMoney(newTotal),
+            reason: input.reason,
+          },
+        },
+        tx,
+      );
+      return saleView(tx, await loadSale(tx, sale.id, () => true));
     });
   }
 

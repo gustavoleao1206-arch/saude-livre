@@ -169,8 +169,8 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
     });
     expect(await balance(registerId)).toBe('100.00');
 
-    const receiptPath = `/sales/${sale.id}/receipts/${partial.payments[0]!.id}`;
-    const first = SaleReceiptSchema.parse((await reception.get(receiptPath, opts())).body);
+    const receiptPath = `/sales/${sale.id}/receipts/${partial.payments[0]!.id}/print`;
+    const first = SaleReceiptSchema.parse((await post(reception, receiptPath, {})).body);
     expect(first).toMatchObject({
       kind: 'payment',
       number: 1,
@@ -188,7 +188,7 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
       { itemName: 'Influenza tetravalente', beneficiaryName: 'Criança Sintética', quantity: 2, total: '300.00' },
     ]);
     expect(JSON.stringify(first)).not.toMatch(/cpf/i);
-    expect(SaleReceiptSchema.parse((await reception.get(receiptPath, opts())).body).copy).toBe(true);
+    expect(SaleReceiptSchema.parse((await post(reception, receiptPath, {})).body).copy).toBe(true);
 
     expectProblem(
       await pay(reception, sale.id, { method: 'pix', amount: '200.01', pixE2eId: E2E(1) }),

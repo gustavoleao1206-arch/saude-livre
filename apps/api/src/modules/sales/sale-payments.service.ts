@@ -76,6 +76,29 @@ export function cardInstallments(
 }
 
 /**
+ * Sessão de caixa ABERTA da pessoa na unidade, no dia (trava de leitura até o fim da transação):
+ * pagamento e devolução no balcão só acontecem nela (2.4.6, 2.4.7).
+ */
+export async function counterSession(tx: TenantTransactionClient, auth: RequestAuth, unitId: string) {
+  if (!hasAt(auth.grants, unitId, 'sales.cash.operate')) throw new ProblemException('cash.session_required');
+  const [session] = await tx.$queryRaw<{ id: string; status: string; business_date: Date }[]>`
+    SELECT id, status, business_date FROM cash_sessions
+     WHERE unit_id = ${unitId}::uuid AND operator_id = ${auth.user.id}::uuid AND status <> 'closed'
+     FOR SHARE`;
+  if (!session) throw new ProblemException('cash.session_required');
+  if (session.status !== 'open') throw new ProblemException('cash.session_not_open');
+  const today = await unitToday(tx, unitId);
+  if (session.business_date.getTime() !== today.getTime()) throw new ProblemException('cash.session_day_over');
+  return { id: session.id, today };
+}
+
+/** Pedido no balcão vem da unidade da venda (decisão 5). */
+export function assertSaleUnit(auth: RequestAuth, sale: { unitId: string }): void {
+  const requestUnit = auth.requestUnitId ?? auth.activeUnitId;
+  if (requestUnit && requestUnit !== sale.unitId) throw new ProblemException('sale.unit_mismatch');
+}
+
+/**
  * Pagamento no balcão e recibos (Etapa 4a, 2.4.6). Só em venda confirmada a pessoa, na unidade da
  * venda, numa sessão de caixa ABERTA da própria pessoa, no dia da sessão. O dinheiro entra no caixa
  * pela `finance_post`; PIX e transferência viram título "a confirmar" na conta de recebimento da
@@ -88,20 +111,6 @@ export class SalePaymentsService {
     private readonly audit: AuditService,
     private readonly clock: ClockService,
   ) {}
-
-  /** Sessão aberta da pessoa na unidade, no dia (trava de leitura até o fim da transação). */
-  private async openSession(tx: TenantTransactionClient, auth: RequestAuth, unitId: string) {
-    if (!hasAt(auth.grants, unitId, 'sales.cash.operate')) throw new ProblemException('cash.session_required');
-    const [session] = await tx.$queryRaw<{ id: string; status: string; business_date: Date }[]>`
-      SELECT id, status, business_date FROM cash_sessions
-       WHERE unit_id = ${unitId}::uuid AND operator_id = ${auth.user.id}::uuid AND status <> 'closed'
-       FOR SHARE`;
-    if (!session) throw new ProblemException('cash.session_required');
-    if (session.status !== 'open') throw new ProblemException('cash.session_not_open');
-    const today = await unitToday(tx, unitId);
-    if (session.business_date.getTime() !== today.getTime()) throw new ProblemException('cash.session_day_over');
-    return { id: session.id, today };
-  }
 
   /** Conta que vai receber o dinheiro: ativa e do CNPJ da venda (decisão 5: sem cruzar CNPJ). */
   private async expectedAccount(tx: TenantTransactionClient, sale: SaleRow, accountId: string): Promise<string> {
@@ -158,8 +167,7 @@ export class SalePaymentsService {
     return this.db.run(async (tx) => {
       const sale = await loadSale(tx, saleId, (u) => hasAt(auth.grants, u, 'sales.read'), true);
       if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
-      const requestUnit = auth.requestUnitId ?? auth.activeUnitId;
-      if (requestUnit && requestUnit !== sale.unitId) throw new ProblemException('sale.unit_mismatch');
+      assertSaleUnit(auth, sale);
       if (sale.status !== 'confirmed') throw new ProblemException('sale.invalid_transition');
       if (sale.customerKind !== 'person' || !sale.legalEntityId) {
         throw new ProblemException('sale.invalid_transition', { detail: 'Venda à empresa é paga pela fatura.' });
@@ -172,7 +180,7 @@ export class SalePaymentsService {
       const [last] = await tx.$queryRaw<{ n: number | null }[]>`
         SELECT max(receipt_number) AS n FROM sale_payments WHERE unit_id = ${sale.unitId}::uuid`;
       const receiptNumber = (last?.n ?? 0) + 1;
-      const session = await this.openSession(tx, auth, sale.unitId);
+      const session = await counterSession(tx, auth, sale.unitId);
 
       const card =
         input.method === 'debit_card' || input.method === 'credit_card' ? await this.cardRule(tx, sale, input) : null;
@@ -317,12 +325,31 @@ export class SalePaymentsService {
     });
   }
 
-  /** Recibo do pagamento ou comprovante da devolução; a partir da segunda impressão, "2ª via". */
-  async receipt(auth: RequestAuth, client: ClientInfo, saleId: string, id: string): Promise<SaleReceipt> {
+  /** Recibo do pagamento; a partir da segunda impressão, "2ª via". */
+  paymentReceipt(auth: RequestAuth, client: ClientInfo, saleId: string, paymentId: string): Promise<SaleReceipt> {
+    return this.receipt(auth, client, saleId, 'payment', paymentId);
+  }
+
+  /** Comprovante da devolução feita em dinheiro (para a assinatura do cliente). */
+  async refundReceipt(auth: RequestAuth, client: ClientInfo, refundId: string): Promise<SaleReceipt> {
+    const head = await this.db.run((tx) =>
+      tx.saleRefund.findUnique({ where: { id: refundId }, select: { saleId: true } }),
+    );
+    if (!head) throw new ProblemException('resource.not_found');
+    return this.receipt(auth, client, head.saleId, 'refund', refundId);
+  }
+
+  private async receipt(
+    auth: RequestAuth,
+    client: ClientInfo,
+    saleId: string,
+    kind: 'payment' | 'refund',
+    id: string,
+  ): Promise<SaleReceipt> {
     return this.db.run(async (tx) => {
       const sale = await loadSale(tx, saleId, (u) => hasAt(auth.grants, u, 'sales.read'));
-      const payment = sale.payments.find((p) => p.id === id);
-      const refund = payment ? undefined : sale.refunds.find((r) => r.id === id && r.receiptNumber !== null);
+      const payment = kind === 'payment' ? sale.payments.find((p) => p.id === id) : undefined;
+      const refund = kind === 'refund' ? sale.refunds.find((r) => r.id === id && r.receiptNumber !== null) : undefined;
       if ((!payment && !refund) || !sale.number || !sale.legalEntityId)
         throw new ProblemException('resource.not_found');
       const names = await personNames(tx, [sale]);

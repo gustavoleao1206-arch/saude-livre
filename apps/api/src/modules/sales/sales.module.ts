@@ -5,7 +5,13 @@ import {
   SaleServicesController,
 } from './sales-config.controller.js';
 import { SalesConfigService } from './sales-config.service.js';
-import { DoseEntitlementsController, SaleRequestsController, SalesController } from './sales.controller.js';
+import {
+  DoseEntitlementsController,
+  SaleRefundsController,
+  SaleRequestsController,
+  SalesController,
+} from './sales.controller.js';
+import { SaleAdjustmentsService } from './sale-adjustments.service.js';
 import { SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
 import { SalesService } from './sales.service.js';
@@ -19,8 +25,9 @@ import { SalesService } from './sales.service.js';
     SalesController,
     SaleRequestsController,
     DoseEntitlementsController,
+    SaleRefundsController,
   ],
-  providers: [SalesConfigService, SalesService, SalePaymentsService, SaleRequestsDispatcher],
+  providers: [SalesConfigService, SalesService, SalePaymentsService, SaleAdjustmentsService, SaleRequestsDispatcher],
   exports: [SalesConfigService, SalesService],
 })
 export class SalesModule {}

@@ -9,6 +9,15 @@ import {
   EntitlementBeneficiaryRequestSchema,
   type Sale,
   SaleCancelRequestSchema,
+  SaleExchangeRequestSchema,
+  type SaleRefund,
+  SaleRefundExecuteRequestSchema,
+  SaleRefundListQuerySchema,
+  type SaleRefundPage,
+  SaleRefundPageSchema,
+  SaleRefundRerouteRequestSchema,
+  SaleRefundSchema,
+  SaleRequestCreateRequestSchema,
   SalePaymentCreateRequestSchema,
   type SaleReceipt,
   SaleReceiptSchema,
@@ -37,6 +46,13 @@ import { IdempotencyService } from '../../core/idempotency/idempotency.service.j
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import {
+  SaleAdjustmentsService,
+  type SaleRefundExecuteInput,
+  type SaleRefundListQueryParsed,
+  type SaleRefundRerouteInput,
+  type SaleRequestCreateInput,
+} from './sale-adjustments.service.js';
 import { type SalePaymentCreateInput, SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
 import {
@@ -44,6 +60,7 @@ import {
   type EntitlementBeneficiaryInput,
   type SaleCancelInput,
   type SaleCreateInput,
+  type SaleExchangeInput,
   type SaleListQueryParsed,
   type SaleRequestApproveInput,
   type SaleRequestListQueryParsed,
@@ -73,6 +90,7 @@ export class SalesController {
   constructor(
     private readonly sales: SalesService,
     private readonly payments: SalePaymentsService,
+    private readonly adjustments: SaleAdjustmentsService,
     private readonly idempotency: IdempotencyService,
   ) {}
 
@@ -267,20 +285,94 @@ export class SalesController {
     );
   }
 
-  @Get(':id/receipts/:paymentId')
+  @Post(':id/exchanges')
+  @RequirePermission('sales.write')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
   @ApiOperation({
-    operationId: 'getSaleReceipt',
-    summary: 'Recibo do pagamento (ou comprovante da devolução); a partir da segunda impressão, 2ª via',
+    operationId: 'exchangeSaleItems',
+    summary: 'Troca de itens sem devolução (o novo total cobre o pago; desconto na alçada)',
   })
-  @ResponseSchema(SaleReceiptSchema, { description: 'Recibo para impressão (não é nota fiscal)' })
+  @ResponseSchema(SaleSchema, { description: 'Venda com a troca' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    ...SALE_PROBLEMS,
+    'sale.request_pending',
+    'sale.entitlement_not_cancellable',
+    'sale.exchange_requires_refund',
+    'sale.over_discount_limit',
+    'conflict.idempotency',
+  )
+  exchange(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SaleExchangeRequestSchema }) body: SaleExchangeInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<Sale> {
+    return this.run(
+      auth,
+      meta,
+      body,
+      200,
+      () => this.sales.exchange(auth, meta.client, id, body),
+      (sid) => this.sales.get(auth, sid),
+    );
+  }
+
+  @Post(':id/requests')
+  @RequirePermission('sales.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createSaleRequest',
+    summary: 'Pede a correção de um pagamento ou o cancelamento com devolução (aprova outra pessoa)',
+  })
+  @ResponseSchema(SaleRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido pendente' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    ...SALE_PROBLEMS,
+    'sale.request_pending',
+    'sale.entitlement_not_cancellable',
+    'sale.refund_plan_mismatch',
+    'cash.session_not_open',
+    'conflict.idempotency',
+  )
+  createRequest(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SaleRequestCreateRequestSchema }) body: SaleRequestCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleRequest> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.adjustments.createRequest(auth, meta.client, id, body),
+      { idOf: (r) => r.id, reload: (rid) => this.sales.getRequest(auth, rid) },
+    );
+  }
+
+  @Post(':id/receipts/:paymentId/print')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'printSalePaymentReceipt',
+    summary: 'Recibo do pagamento para impressão; a partir da segunda impressão, 2ª via',
+  })
+  @ResponseSchema(SaleReceiptSchema, { description: 'Recibo (não é nota fiscal)' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
-  receipt(
+  printReceipt(
     @Param('id', { schema: UuidSchema }) id: string,
     @Param('paymentId', { schema: UuidSchema }) paymentId: string,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<SaleReceipt> {
-    return this.payments.receipt(auth, meta.client, id, paymentId);
+    return this.payments.paymentReceipt(auth, meta.client, id, paymentId);
   }
 }
 
@@ -462,5 +554,119 @@ export class DoseEntitlementsController {
       () => this.sales.changeBeneficiary(auth, meta.client, id, body),
       { idOf: (e) => e.id, reload: (eid) => this.sales.getEntitlement(auth, eid) },
     );
+  }
+}
+
+/** Devoluções (2.4.8): executar no balcão (`sales.write`) e trocar a forma (`sales.approve`, outra pessoa). */
+@ApiTags('vendas')
+@ApiUnitHeader()
+@Controller({ path: 'sale-refunds', version: '1' })
+@RequirePermission('sales.read')
+export class SaleRefundsController {
+  constructor(
+    private readonly adjustments: SaleAdjustmentsService,
+    private readonly payments: SalePaymentsService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
+
+  private run(
+    auth: RequestAuth,
+    meta: RequestMeta,
+    body: unknown,
+    work: () => Promise<SaleRefund>,
+  ): Promise<SaleRefund> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      work,
+      { idOf: (r) => r.id, reload: (id) => this.adjustments.getRefund(auth, id) },
+    );
+  }
+
+  @Get()
+  @ApiOperation({ operationId: 'listSaleRefunds', summary: 'Devoluções da unidade (situação)' })
+  @ResponseSchema(SaleRefundPageSchema, { description: 'Devoluções, da mais nova para a mais antiga' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  list(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: SaleRefundListQuerySchema }) query: SaleRefundListQueryParsed,
+  ): Promise<SaleRefundPage> {
+    return this.adjustments.refunds(auth, query);
+  }
+
+  @Post(':id/execute')
+  @RequirePermission('sales.write')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'executeSaleRefund',
+    summary: 'Executa a devolução: dinheiro do caixa, estorno no cartão (NSU) ou conta a pagar por PIX',
+  })
+  @ResponseSchema(SaleRefundSchema, { description: 'Devolução feita ou com o Financeiro' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'sale.invalid_transition',
+    'sale.unit_mismatch',
+    'sale.payment_unconfirmed',
+    'cash.session_required',
+    'cash.session_not_open',
+    'cash.session_day_over',
+    'cash.insufficient_balance',
+    'conflict.idempotency',
+  )
+  execute(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SaleRefundExecuteRequestSchema }) body: SaleRefundExecuteInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleRefund> {
+    return this.run(auth, meta, body, () => this.adjustments.execute(auth, meta.client, id, body));
+  }
+
+  @Post(':id/reroute')
+  @RequirePermission('sales.approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({ operationId: 'rerouteSaleRefund', summary: 'Troca a forma de uma devolução pendente (outra pessoa)' })
+  @ResponseSchema(SaleRefundSchema, { description: 'A nova devolução pendente' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'sale.invalid_transition',
+    'sale.self_approval',
+    'conflict.idempotency',
+  )
+  reroute(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SaleRefundRerouteRequestSchema }) body: SaleRefundRerouteInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleRefund> {
+    return this.run(auth, meta, body, () => this.adjustments.reroute(auth, meta.client, id, body));
+  }
+
+  @Post(':id/receipt/print')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'printSaleRefundReceipt',
+    summary: 'Comprovante da devolução em dinheiro, para a assinatura do cliente (2ª via marcada)',
+  })
+  @ResponseSchema(SaleReceiptSchema, { description: 'Comprovante (não é nota fiscal)' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  printReceipt(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleReceipt> {
+    return this.payments.refundReceipt(auth, meta.client, id);
   }
 }
