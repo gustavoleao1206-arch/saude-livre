@@ -79,8 +79,9 @@ _Atualizado em 13/11/2026 pelo Claude._
 ## Próxima etapa
 
 **Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)**, com as empresas clientes (decisão 2 do M02). Autorizada pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
-- **Fases A–C:** proposta em `.ai/architecture/M05-M06-vendas-financeiro.md`, revisada por duas revisões independentes (negócio e finanças, 26 achados; segurança, LGPD e arquitetura, 26 achados), com a seção 8 dizendo o que entrou e o que não entrou.
-- **Aguardando:** a aprovação do proprietário e as 19 decisões da seção 5. Entre elas: dividir a etapa em 4a (comercial) e 4b (financeiro), e a correção do aprovador "sósia" (decisão 17), que vale também para o estoque e as compras.
+- **Fases A–C aprovadas em 14/11/2026** (`.ai/architecture/M05-M06-vendas-financeiro.md`), com as 19 decisões como recomendadas. A proposta passou por duas revisões independentes (negócio e finanças; segurança, LGPD e arquitetura; 52 achados, seção 8).
+- **Dividida em 4a e 4b** (decisão 18), cada uma com homologação. Em execução: **C-12** (ADR-0011, contratos 0.5.0, migração da 4a, permissões e a decisão 17, APIs de configuração).
+- **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
 - documentos jurídicos da LGPD;

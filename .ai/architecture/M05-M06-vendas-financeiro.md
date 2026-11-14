@@ -1,6 +1,6 @@
 # Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)
 
-> **Proposta das fases A (análise), B (arquitetura) e C (contratos) — aguardando a aprovação do proprietário.**
+> **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 14/11/2026**, com as 19 decisões da seção 5 exatamente como recomendadas. A etapa é dividida em 4a e 4b (decisão 18). Execução a partir da C-12 (seção 6).
 >
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 >
@@ -684,7 +684,9 @@ Prefixo `/api/v1`, convenções do M01 ao M04:
 
 ## 5. Decisões do proprietário
 
-| # | Pergunta | Recomendação do Claude |
+Aprovadas pelo proprietário em 14/11/2026, todas como recomendadas.
+
+| # | Pergunta | Recomendação do Claude (aprovada) |
 |---|---|---|
 | 1 | **Preço** igual na rede ou por unidade? Quem altera? | **Tabela da rede, com preço próprio opcional por unidade.** Altera quem tem `sales.prices.manage` (Administrador), sem preço retroativo. A venda copia o preço. |
 | 2 | **Desconto:** até quanto sem aprovação? | **Alçada por papel em Configurações:** Recepção e Caixa até 5 %, Gerente até 15 %, Administrador até 100 %. Acima, outra pessoa aprova, com MFA. **Cortesia (total zero) sempre com aprovação.** |
