@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0016 (telas e mock das decisões 20 a 27 da 4a: fechamento forçado às cegas, suprimento confirmado, controle duplo, tetos e recibo). Os arquivos do Claude (fachadas, lib, setup dos testes, E2E de suporte e de ponta a ponta) ficam fora.",
+  "allowed": [
+    "apps/web/src/app/(app)/vendas/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/tests/commerce/**",
+    "apps/web/e2e/commerce.spec.ts",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/sales/data.ts",
+    "apps/web/src/features/cash/data.ts",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts",
+    "apps/web/tests/api/**"
+  ]
+}

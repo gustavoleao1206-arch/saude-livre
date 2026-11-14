@@ -759,6 +759,7 @@ Sem dependência nova: `numeric`, `Decimal`, a cifragem do ADR-0009 e a leitura 
 | C-15a | Claude | Fachadas da 4a na API real, API fictícia dos E2E, E2E de ponta a ponta (venda fluxos A e B → pagamentos → correção → troca → fechamento com diferença → cancelamento com devolução), roteiro do README | C-13, T-0012 |
 | T-0013 | Codex | Reedição do desconto como foi informado, aviso da alçada de quem vende e recontagem da abertura na conferência (contratos 0.5.2) | contratos 0.5.2 |
 | T-0015 | Codex | Telas e mock da revisão independente da 4a: resumo de vendas, recibos, sangria com nota, chave PIX e mensagens novas (contratos 0.5.3) | revisão da 4a |
+| T-0016 | Codex | Telas e mock das decisões 20 a 27: fechamento forçado às cegas, suprimento confirmado, controle duplo, despesas e recibo (contratos 0.5.4) | decisões 20 a 27 |
 | Revisão 4a | Claude + revisão independente | Segurança/LGPD e funcional | C-15a |
 | J 4a | Proprietário | Homologação da Etapa 4a | Revisão 4a |
 | **4b** | | | |
