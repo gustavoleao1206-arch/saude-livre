@@ -2,6 +2,12 @@
 
 > **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 14/11/2026**, com as 19 decisões da seção 5 exatamente como recomendadas. A etapa é dividida em 4a e 4b (decisão 18). Execução a partir da C-12 (seção 6).
 >
+> **C-12 concluída em 14/11/2026** (ADR-0011 aceito; contratos 0.5.0; migração `20261114100000_m05_m06_vendas_caixa_base`). Ajustes de implementação em relação a esta proposta:
+> - **Decisão 17:** a recusa reaproveita `access.cannot_grant_permission` e `access.cannot_manage_target`, com a regra `approval_network_only` nos detalhes; o código `access.approval_grant_network_only` da seção 4.5 não foi criado.
+> - **Tipos da `finance_post`:** `opening`, `sale_payment`, `sale_refund`, `cash_expense`, `payment_reversal`, `transfer_dispatch` (para o trânsito), `transfer_direct`, `transfer_receive` (do trânsito) e as diferenças da sessão (abertura e fechamento). A sangria já passa pela conta de trânsito na 4a.
+> - **Configurações da unidade:** sem linha gravada, valem os padrões das decisões 6 e 19 com a versão 1; a primeira gravação nasce na versão 2.
+> - **Filtro por unidade:** também para quem tem permissão de rede, só aceita unidade da própria rede (achado pela suíte de isolamento).
+>
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 >
 > **Revisada em 13/11/2026 depois de duas revisões independentes adversariais**, só de leitura:

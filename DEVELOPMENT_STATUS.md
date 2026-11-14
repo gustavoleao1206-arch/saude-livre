@@ -80,7 +80,16 @@ _Atualizado em 13/11/2026 pelo Claude._
 
 **Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)**, com as empresas clientes (decisão 2 do M02). Autorizada pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 - **Fases A–C aprovadas em 14/11/2026** (`.ai/architecture/M05-M06-vendas-financeiro.md`), com as 19 decisões como recomendadas. A proposta passou por duas revisões independentes (negócio e finanças; segurança, LGPD e arquitetura; 52 achados, seção 8).
-- **Dividida em 4a e 4b** (decisão 18), cada uma com homologação. Em execução: **C-12** (ADR-0011, contratos 0.5.0, migração da 4a, permissões e a decisão 17, APIs de configuração).
+- **Dividida em 4a e 4b** (decisão 18), cada uma com homologação.
+- **C-12 concluída** (14/11/2026):
+  - ADR-0011: `finance_post()` é o único escritor do saldo e tira valor, conta e unidade da referência;
+  - contratos 0.5.0 (`sales.ts`, `cash.ts`, `finance.ts`, rateios em `money.ts`);
+  - migração `20261114100000` (21 tabelas, RLS, gatilhos, privilégios por coluna);
+  - seed das permissões novas nas redes existentes (com alçadas de desconto e categorias do sistema);
+  - decisão 17;
+  - APIs de configuração: contas, saldo inicial, configurações da unidade, adquirentes e taxas, categorias, serviços, preços e alçadas de desconto;
+  - suíte de isolamento com as 34 rotas novas.
+- **Próximo:** C-13 (vendas, pagamentos e caixa) e o prompt da T-0012 (telas da 4a).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
