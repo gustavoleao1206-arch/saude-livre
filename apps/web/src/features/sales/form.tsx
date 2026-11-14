@@ -1,4 +1,5 @@
 "use client";
+import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import Link from "next/link";
 import { useCallback, useState } from "react";
@@ -14,7 +15,6 @@ import {
   LoadState,
   Field,
   PersonField,
-  SupplyForm,
   Section,
   Notice,
   Result,

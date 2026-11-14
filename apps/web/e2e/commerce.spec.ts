@@ -93,7 +93,13 @@ test("abre caixa, vende dentro da alçada, recebe dinheiro/cartão e imprime rec
   await expect(d.getByText("Troco: R$ 5,00")).toBeVisible();
   await confirm(d, "Confirmar recebimento");
   await expect(page.getByText("Pagamento registrado. O recibo está disponível na seção Pagamentos.")).toBeVisible();
-  await settled(page);
+  await expect(
+    page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Pagamentos", exact: true }) })
+      .getByRole("heading", { name: /^Recibo / }),
+  ).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Receber", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Receber", exact: true }).click();
   d = page.getByRole("dialog");
   await d.getByLabel("Forma de pagamento", { exact: true }).selectOption("credit_card");
@@ -102,7 +108,12 @@ test("abre caixa, vende dentro da alçada, recebe dinheiro/cartão e imprime rec
   await d.getByLabel("Modo do crédito", { exact: true }).selectOption("installment_merchant");
   await d.getByLabel("Parcelas", { exact: true }).fill("3");
   await confirm(d, "Confirmar recebimento");
-  await settled(page);
+  const payments = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Pagamentos", exact: true }) });
+  await expect(payments.getByRole("heading", { name: /^Recibo / })).toHaveCount(2);
+  await expect(payments.getByRole("button", { name: /^Recibo / }).first()).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true })).toBeEnabled();
   await expect(page.getByText("A confirmar pelo banco")).toBeVisible();
   await expect(page.getByRole("button", { name: "Receber", exact: true })).toHaveCount(0);
   await page
@@ -158,7 +169,11 @@ test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", as
   await newSale(page);
   await page.getByRole("button", { name: "Receber", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar recebimento");
-  await settled(page);
+  const payments = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Pagamentos", exact: true }) });
+  await expect(payments.getByRole("heading", { name: /^Recibo / })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true })).toBeEnabled();
   const saleUrl = page.url();
   await page.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true }).click();
   let d = page.getByRole("dialog");

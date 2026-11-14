@@ -256,7 +256,7 @@ it("telefone só é exigido na confirmação com link condicionado à edição d
   await userEvent.click(await screen.findByRole("button", { name: "Confirmar venda" }));
   await confirm("Confirmar operação", screen.getByRole("dialog"));
   expect(await screen.findByRole("link", { name: "Completar cadastro" })).toHaveAttribute("href", "/pacientes");
-  expect(screen.getByText(/Complete CPF e telefone no cadastro de pacientes antes de confirmar/)).toBeVisible();
+  expect(screen.getByText(C.problemCodeInfo("sale.payer_incomplete").message)).toBeVisible();
 });
 it("Financeiro consulta caixas sem fila clínica ou ações de aprovar", async () => {
   mount(<ApprovalsPage />, getMockSession("financeiro"));

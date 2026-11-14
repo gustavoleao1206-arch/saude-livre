@@ -1,4 +1,5 @@
 "use client";
+import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import Link from "next/link";
 import { useCallback } from "react";
@@ -6,7 +7,6 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import {
-  CommerceForm,
   Field,
   useCommerce,
   useLoad,
