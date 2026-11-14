@@ -1,13 +1,13 @@
 # Revisão da T-0012 (Claude): telas da Etapa 4a — vendas, caixa, aprovações e configuração financeira
 
-**Parecer da rodada 1: pedir correções** (rodada 2 em `.ai/prompts/codex/T-0012-r2.md`).
+**Parecer: aprovada na rodada 2 (14/11/2026).** Commit `032cdcd`, mesclado no `develop` em `2dfc80d`.
 
 ## Rodadas
 
 | Rodada | O que houve |
 |---|---|
 | 1 | Entrega completa sobre os mocks, sem commits: 46 arquivos, 1.246 testes. O Claude salvou no WIP `39bdc00` e mesclou o `develop` com a API das partes 1 a 4 da C-13 (`692e1ec`). |
-| 2 (`T-0012-r2`) | Correções da revisão abaixo e alinhamento do mock à API real. |
+| 2 (`T-0012-r2`) | Correções da revisão abaixo e alinhamento do mock à API real: 25 arquivos, 1.282 testes. Aprovada. |
 
 ## Conferido pelo Claude (rodada 1)
 
@@ -17,6 +17,18 @@
 | Lint, tipos, prettier | ✅ (o prettier pegou só `e2e/support/fake-api.ts`, que o Claude editou para incluir o perfil Caixa) |
 | Vitest | ✅ 1.246 de 1.246 em 67 arquivos |
 | E2E com mocks e axe (fora do sandbox, porta 3212, build de produção) | ⚠️ 199 aprovados e 1 instável (`commerce.spec.ts:150`, aviso passageiro não encontrado em 5 s; passou na repetição) |
+
+## Conferido pelo Claude (rodada 2)
+
+| Verificação | Resultado |
+|---|---|
+| Escopo (`scope-guard --files`, 25 arquivos) | ✅ todos no escopo; fachadas, `lib/**`, contratos e API intactos |
+| Lint, tipos, prettier | ✅ |
+| Vitest | ✅ 1.282 de 1.282 em 69 arquivos |
+| E2E com mocks e axe (fora do sandbox, porta 3212, build de produção) | ✅ 200 de 200, sem instabilidade (o cenário que oscilava agora espera o cabeçalho persistente do pedido) |
+| Leitura dirigida | seletor de pessoa só com o item da busca (sem `patients.get`); conflito de versão com a mensagem decidida e só "Rejeitar"; troca de forma recusa autores e quem pediu; chave PIX com `autoComplete="off"` e limpa quando o campo some; nenhum armazenamento no navegador; mocks só pelas fachadas |
+
+Pendências para a C-15a (integração): reedição do desconto com o tipo e o valor originais (contrato) e o aviso antecipado da alçada personalizada (contrato).
 
 ## Revisões independentes (só leitura)
 

@@ -97,8 +97,8 @@ _Atualizado em 13/11/2026 pelo Claude._
   - resumo de vendas, alertas da 4a, unificação com doses pendentes (`sales.approve`), matriz de isolamento com as 39 rotas novas;
   - migração `20261114130000` (a conferência do razão desconta o estorno no cartão);
   - achados da revisão da T-0012 na API corrigidos (sigilo do esperado para quem confere e também opera caixa, sessão aberta preferida, período no fuso da unidade, suprimento depois da meia-noite, cancelamento com pagamento corrigido).
-- **T-0012 (Codex):** rodada 1 revisada (`.ai/reports/T-0012-review.md`), rodada 2 entregue e em verificação.
-- **Próximo:** aprovar a T-0012 e a C-15a (fachadas da 4a na API real, E2E de ponta a ponta).
+- **T-0012 concluída** (Codex, aprovada na rodada 2; `.ai/reports/T-0012-review.md`): telas da 4a sobre mocks alinhados à API real; 1.282 testes do web e 200 E2E com axe.
+- **Próximo:** C-15a (fachadas da 4a na API real, API fictícia dos E2E e E2E de ponta a ponta), depois a revisão da 4a e a homologação (J).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
