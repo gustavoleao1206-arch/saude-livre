@@ -1,4 +1,5 @@
 "use client";
+import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
 import { z } from "zod";
@@ -11,7 +12,6 @@ import {
   Section,
   Table,
   Modal,
-  CommerceForm,
   Field,
   useLoad,
   LoadState,
@@ -146,7 +146,20 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
             <tr>
               <td>Abertura</td>
               <td>{formatMoney(r.openingExpected)}</td>
-              <td>{formatMoney(r.openingCounted)}</td>
+              <td>
+                {r.openingReview ? (
+                  <div className="space-y-2">
+                    <p>Contagem do operador: {formatMoney(r.openingCounted)}</p>
+                    <p>Recontagem: {formatMoney(r.openingReview.counted)}</p>
+                    <p>
+                      <Stamp value={r.openingReview.reviewed} />
+                    </p>
+                    {r.openingReview.note && <p>Observação: {r.openingReview.note}</p>}
+                  </div>
+                ) : (
+                  formatMoney(r.openingCounted)
+                )}
+              </td>
               <td>{formatMoney(r.openingDifference)}</td>
             </tr>
             <tr>

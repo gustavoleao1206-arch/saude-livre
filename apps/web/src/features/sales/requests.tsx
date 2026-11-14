@@ -1,4 +1,5 @@
 "use client";
+import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import { useCallback, useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,6 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import {
-  CommerceForm,
   Field,
   GroupError,
   Notice,
@@ -25,29 +25,40 @@ const cancelRows = z
   .transform((v) => v.filter((i) => i.quantity > 0));
 export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () => void }) {
   const { sales } = useCommerce();
+  const items = sale.items.filter((i) => i.quantity > i.cancelledQuantity),
+    payments = sale.payments.filter((p) => !p.corrected);
   const schema = z
     .object({
       items: cancelRows,
-      refundPlan: z
-        .array(z.object({ paymentId: z.string(), method: C.RefundMethodSchema, amount: brazilianMoneySchema() }))
-        .transform((v) => v.filter((p) => C.moneyToCents(p.amount) > 0n)),
+      refundPlan: z.preprocess(
+        (value, ctx) => {
+          if (Array.isArray(value) && value.length !== payments.length) {
+            ctx.addIssue({ code: "custom", path: ["root"], message: "A venda mudou. Feche e abra de novo o pedido." });
+            return z.NEVER;
+          }
+          return value;
+        },
+        z.array(z.object({ amount: brazilianMoneySchema() })).transform((rows) =>
+          rows
+            .map((row, index) => ({
+              ...row,
+              paymentId: payments[index]!.id,
+              method: refundMethod(payments[index]!.method),
+            }))
+            .filter((row) => C.moneyToCents(row.amount) > 0n),
+        ),
+      ),
       pixKey: z.string().transform((v) => v || null),
       reason: z.string(),
     })
     .transform((v) => ({ ...v, kind: "cancellation" as const, version: sale.version }))
     .transform(contractInput(C.SaleRequestCreateRequestSchema));
-  const items = sale.items.filter((i) => i.quantity > i.cancelledQuantity),
-    payments = sale.payments.filter((p) => !p.corrected);
   return (
     <CommerceForm
       schema={schema}
       defaults={{
         items: items.map((i) => ({ itemId: i.id, quantity: 0 })),
-        refundPlan: payments.map((p) => ({
-          paymentId: p.id,
-          method: p.method === "cash" ? "cash" : p.method.endsWith("card") ? "card_reversal" : p.method,
-          amount: "0,00",
-        })),
+        refundPlan: payments.map(() => ({ amount: "0,00" })),
         pixKey: "",
         reason: "",
       }}
@@ -90,30 +101,24 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
             <Notice>A execução aguardará a confirmação deste pagamento pelo Financeiro.</Notice>
           )}
           <Field name={`refundPlan.${index}.amount`} label={`Devolver do recibo ${p.receiptNumber}`} type="money" />
-          <p>
-            Forma original:{" "}
-            {
-              C.REFUND_METHOD_LABELS[
-                p.method === "cash"
-                  ? "cash"
-                  : p.method.endsWith("card")
-                    ? "card_reversal"
-                    : (p.method as "pix" | "bank_transfer")
-              ]
-            }
-          </p>
+          <p>Forma original: {C.REFUND_METHOD_LABELS[refundMethod(p.method)]}</p>
         </fieldset>
       ))}
-      <RefundKey />
+      <RefundKey payments={payments} />
       <Field name="reason" label="Motivo do cancelamento" type="textarea" />
     </CommerceForm>
   );
 }
-function RefundKey() {
+function refundMethod(method: C.PaymentMethod): C.RefundMethod {
+  return method === "credit_card" || method === "debit_card" ? "card_reversal" : method;
+}
+function RefundKey({ payments }: { payments: C.SalePayment[] }) {
   const { control, setValue } = useFormContext();
-  const plan = useWatch({ control, name: "refundPlan" }) as { method: C.RefundMethod; amount: string }[];
+  const plan = useWatch({ control, name: "refundPlan" }) as { amount: string }[];
   const needsKey = plan.some(
-    (p) => (p.method === "pix" || p.method === "bank_transfer") && !/^[0,\.]+$/.test(p.amount),
+    (row, index) =>
+      (payments[index]?.method === "pix" || payments[index]?.method === "bank_transfer") &&
+      !/^[0,\.]+$/.test(row.amount),
   );
   useEffect(() => {
     if (!needsKey) setValue("pixKey", "");

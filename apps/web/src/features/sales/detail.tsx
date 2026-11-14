@@ -1,4 +1,5 @@
 "use client";
+import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
@@ -17,7 +18,6 @@ import {
   Notice,
   Result,
   Modal,
-  CommerceForm,
   Field,
   formatMoney,
   Stamp,
@@ -209,14 +209,18 @@ function SaleDetail({ id }: { id: string }) {
               </p>
             </div>
             {sale.notes && <p>{sale.notes}</p>}
-            <SaleActions sale={sale} onChange={() => done("Venda atualizada com sucesso.")} />
+            <SaleActions disabled={state.loading} sale={sale} onChange={() => done("Venda atualizada com sucesso.")} />
             {can("sales.write") && sale.status === "confirmed" && (
               <div className="flex flex-wrap gap-2">
-                {C.moneyToCents(sale.openBalance) > 0n && <Button onClick={() => setAction("pay")}>Receber</Button>}
-                <Button disabled={pending} variant="outline" onClick={() => setAction("exchange")}>
+                {C.moneyToCents(sale.openBalance) > 0n && (
+                  <Button disabled={state.loading} onClick={() => setAction("pay")}>
+                    Receber
+                  </Button>
+                )}
+                <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("exchange")}>
                   Trocar item ou vacina
                 </Button>
-                <Button disabled={pending} variant="outline" onClick={() => setAction("cancel")}>
+                <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("cancel")}>
                   Pedir cancelamento com devolução
                 </Button>
               </div>
@@ -254,7 +258,7 @@ function SaleDetail({ id }: { id: string }) {
                   {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
                 </p>
                 {can("sales.write") && e.status === "pending" && (
-                  <Button variant="outline" onClick={() => setBeneficiary(e)}>
+                  <Button disabled={state.loading} variant="outline" onClick={() => setBeneficiary(e)}>
                     Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
                   </Button>
                 )}
@@ -294,7 +298,7 @@ function SaleDetail({ id }: { id: string }) {
                       current.data?.session?.id === p.sessionId &&
                       current.data.session.status === "open" &&
                       !current.data.session.dayOver && (
-                        <Button variant="outline" onClick={() => setCorrection(p)}>
+                        <Button disabled={state.loading} variant="outline" onClick={() => setCorrection(p)}>
                           Pedir correção do recibo {p.receiptNumber}
                         </Button>
                       )}
@@ -313,7 +317,7 @@ function SaleDetail({ id }: { id: string }) {
                 <SupplyBadge>{C.REFUND_STATUS_LABELS[r.status]}</SupplyBadge>
                 {r.pixKeyMasked && <p>Chave do pagador: {r.pixKeyMasked}</p>}
                 {can("sales.write") && r.status === "pending" && (
-                  <Button onClick={() => setRefund(r)}>
+                  <Button disabled={state.loading} onClick={() => setRefund(r)}>
                     Executar devolução do recibo {sale.payments.find((p) => p.id === r.paymentId)?.receiptNumber} ·{" "}
                     {C.REFUND_METHOD_LABELS[r.method]} · {formatMoney(r.amount)}
                   </Button>
@@ -344,7 +348,7 @@ function SaleDetail({ id }: { id: string }) {
                 </h3>
                 <RequestDetails request={r} />
                 {can("sales.write") && r.status === "pending" && r.requested.userId === session.user.id && (
-                  <Button variant="outline" onClick={() => setWithdraw(r)}>
+                  <Button disabled={state.loading} variant="outline" onClick={() => setWithdraw(r)}>
                     Retirar pedido
                   </Button>
                 )}
@@ -364,28 +368,39 @@ function SaleDetail({ id }: { id: string }) {
             >
               {action === "pay" ? (
                 <PaymentForm
+                  key={sale.version}
                   sale={sale}
                   onSave={() => done("Pagamento registrado. O recibo está disponível na seção Pagamentos.")}
                 />
               ) : action === "exchange" ? (
                 <ExchangeForm
+                  key={sale.version}
                   sale={sale}
                   onSave={() => done("Troca realizada e direitos de dose atualizados.")}
                   onRequestCancellation={() => setAction("cancel")}
                 />
               ) : (
-                <CancellationForm sale={sale} onSave={() => done("Pedido de cancelamento enviado para aprovação.")} />
+                <CancellationForm
+                  key={sale.version}
+                  sale={sale}
+                  onSave={() => done("Pedido de cancelamento enviado para aprovação.")}
+                />
               )}
             </Modal>
           )}
           {beneficiary && (
             <Modal title="Trocar beneficiário" onClose={() => setBeneficiary(null)}>
-              <BeneficiaryForm entitlement={beneficiary} onSave={() => done("Beneficiário atualizado.")} />
+              <BeneficiaryForm
+                key={sale.version}
+                entitlement={beneficiary}
+                onSave={() => done("Beneficiário atualizado.")}
+              />
             </Modal>
           )}
           {correction && (
             <Modal title="Pedir correção de pagamento" onClose={() => setCorrection(null)}>
               <PaymentCorrectionForm
+                key={sale.version}
                 sale={sale}
                 payment={correction}
                 onSave={() => done("Pedido de correção enviado para aprovação.")}
@@ -395,6 +410,7 @@ function SaleDetail({ id }: { id: string }) {
           {refund && (
             <Modal title="Executar devolução" onClose={() => setRefund(null)}>
               <RefundExecutionForm
+                key={sale.version}
                 refund={refund}
                 onSave={(r) =>
                   done(
@@ -411,6 +427,7 @@ function SaleDetail({ id }: { id: string }) {
           {withdraw && (
             <Modal title="Retirar pedido" onClose={() => setWithdraw(null)}>
               <CommerceForm
+                key={sale.version}
                 schema={C.SaleVersionRequestSchema}
                 defaults={{ version: sale.version }}
                 label="Confirmar retirada"
@@ -433,10 +450,12 @@ export function SaleActions({
   sale,
   onChange,
   onPriceChange,
+  disabled = false,
 }: {
   sale: C.Sale;
   onChange: (r: C.Sale) => void;
   onPriceChange?: () => void;
+  disabled?: boolean;
 }) {
   const { sales, can } = useCommerce();
   const [payerIncomplete, setPayerIncomplete] = useState(false);
@@ -450,8 +469,10 @@ export function SaleActions({
             <Button asChild variant="outline">
               <Link href={`/vendas/${sale.id}/editar`}>Editar rascunho</Link>
             </Button>
-            <Button onClick={() => setAction("confirm")}>Confirmar venda</Button>
-            <Button variant="outline" onClick={() => setAction("discard")}>
+            <Button disabled={disabled} onClick={() => setAction("confirm")}>
+              Confirmar venda
+            </Button>
+            <Button disabled={disabled} variant="outline" onClick={() => setAction("discard")}>
               Descartar rascunho
             </Button>
           </>
@@ -461,7 +482,7 @@ export function SaleActions({
           sale.entitlements.cancelled === 0 &&
           sale.entitlements.other === 0 &&
           !sale.requests.some((r) => r.status === "pending") && (
-            <Button variant="outline" onClick={() => setAction("cancel")}>
+            <Button disabled={disabled} variant="outline" onClick={() => setAction("cancel")}>
               Cancelar sem pagamento
             </Button>
           )}
@@ -478,6 +499,7 @@ export function SaleActions({
           onClose={() => setAction(null)}
         >
           <CommerceForm
+            key={sale.version}
             schema={action === "cancel" ? C.SaleCancelRequestSchema : C.SaleVersionRequestSchema}
             defaults={{ version: sale.version, reason: "" }}
             label="Confirmar operação"

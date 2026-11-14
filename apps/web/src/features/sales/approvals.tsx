@@ -1,4 +1,5 @@
 "use client";
+import { CommerceForm } from "@/features/sales/form-errors";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,7 +12,6 @@ import {
   useCursor,
   ListState,
   Modal,
-  CommerceForm,
   Field,
   Result,
   Notice,
@@ -206,7 +206,7 @@ function RerouteAction({ refund, onClick }: { refund: C.SaleRefund; onClick: () 
         r.refundPlan.some((p) => p.paymentId === refund.paymentId),
     );
   return sale && !own ? (
-    <Button variant="outline" onClick={onClick}>
+    <Button disabled={state.loading} variant="outline" onClick={onClick}>
       Trocar forma da devolução da venda {refund.saleNumber}
     </Button>
   ) : (
