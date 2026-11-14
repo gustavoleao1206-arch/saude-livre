@@ -296,20 +296,14 @@ export function getStockState(s: C.SessionContext): StockState {
   });
   const other = s.units.find((u) => u.id !== s.activeUnitId);
   if (other) {
-    post(db, s, {
-      unitId: other.id,
-      lot: db.lots[0]!,
-      kind: "opening",
-      onHandDelta: 50,
-      reason: "Implantação sintética",
-    });
+    // Unidade de demonstração ainda em implantação: nenhum movimento no razão.
     db.inventories.push({
       id: stockId(db),
       unitId: other.id,
       unitName: other.name,
       status: "open",
       counts: [],
-      uncountedLots: 1,
+      uncountedLots: 0,
       opened: stamp(s),
       submitted: null,
       approved: null,

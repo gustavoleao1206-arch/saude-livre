@@ -44,6 +44,9 @@ export function createStockMock(session: C.SessionContext): StockData {
       ...r,
       items: r.items.map((i) => ({ ...i, lots: i.lots.map((v) => ({ ...v, lot: currentLot(v.lot) })) })),
     });
+  function assertOpeningAllowed(unitId: string) {
+    if (db.movements.some((m) => m.unitId === unitId && m.kind !== "opening")) fail("stock.opening_closed");
+  }
   function findReceipt(id: string) {
     const r = db.receipts.find((r) => r.id === id) ?? fail("resource.not_found");
     unit(session, r.unitId);
@@ -407,6 +410,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       const data = parse(C.StockOpeningRequestSchema, input);
       inputUnit(data.unitId, "stock.receive");
       return tx(() => {
+        assertOpeningAllowed(data.unitId);
         const lines = data.lines.map((v) => {
           if (!supplies.products.some((p) => p.id === v.productId)) fail("validation_failed", "lines");
           const existing = db.lots.find((l) => l.product.id === v.productId && l.lotNumber === v.lotNumber) ?? null;
@@ -522,6 +526,7 @@ export function createStockMock(session: C.SessionContext): StockData {
         } else if (r.kind === "loss" || r.kind === "supplier_return")
           r.lines.forEach((l) => remove(r, l, r.kind === "loss" ? "loss" : "return_to_supplier"));
         else if (r.kind === "opening") {
+          assertOpeningAllowed(r.unitId);
           for (const v of db.openings[r.id]!.lines) {
             const l = ensureLot(db, supplies, v),
               recall = recallFor(db, l);
@@ -1112,7 +1117,23 @@ export function createStockMock(session: C.SessionContext): StockData {
         const equipment = await createColdChainMock(session).equipments({ unitId: u.id });
         for (const e of equipment.items.filter((e) => e.status === "active")) {
           if (e.readingLate) add("temperature_reading_late", "cold_equipment", e.id, u.id);
-          if (e.lastReading?.outOfRange) add("temperature_out_of_range", "cold_equipment", e.id, u.id, "critical");
+          const last = db.readings
+            .filter((r) => r.equipmentId === e.id)
+            .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt) || b.id.localeCompare(a.id))[0];
+          const outside = last?.outOfRange && !last.correctedById;
+          const pending = db.readings.some((r) => r.equipmentId === e.id && r.awaitingConfirmation);
+          if (outside || pending)
+            add(
+              "temperature_out_of_range",
+              "cold_equipment",
+              e.id,
+              u.id,
+              "critical",
+              null,
+              outside
+                ? `${e.name}: última leitura fora da faixa`
+                : `${e.name}: correção de leitura fora da faixa aguardando a confirmação de outra pessoa`,
+            );
         }
         if (hasAt(session, u.id, "purchases.approve"))
           for (const o of supplies.orders.filter(

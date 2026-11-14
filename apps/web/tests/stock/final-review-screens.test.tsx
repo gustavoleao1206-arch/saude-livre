@@ -50,6 +50,9 @@ it("fila mostra os dados específicos dos cinco tipos; validade não mostra dose
     lines: [{ lotId: db.receipts[1]!.items[0]!.lots[0]!.lot.id, doses: 2 }],
   });
   const product = getSuppliesStore(admin()).products[0]!;
+  // Pedido feito durante a implantação, ainda pendente quando os movimentos começaram.
+  const movements = db.movements;
+  db.movements = [];
   await api.requestOpening({
     unitId,
     reason: "Implantação",
@@ -58,6 +61,7 @@ it("fila mostra os dados específicos dos cinco tipos; validade não mostra dose
       { productId: product.id, lotNumber: "ABERTURA-DOIS", expiresOn: "2028-06-30", doses: 47 },
     ],
   });
+  db.movements = movements;
   const lot = db.lots[0]!;
   await api.requestExpiryCorrection(lot.id, { expiresOn: "2028-04-30", reason: "Validade digitada incorretamente" });
   mount(<ApprovalsPage />, manager());

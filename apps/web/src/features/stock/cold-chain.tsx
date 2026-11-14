@@ -155,9 +155,10 @@ export function ReadingsPage({ id }: { id: string }) {
   );
 }
 function Readings({ id }: { id: string }) {
-  const { cold, stock, unitId, can, timezone } = useStock();
+  const { cold, stock, unitId, can, timezone, session } = useStock();
   const [out, setOut] = useState(false),
     [editing, setEditing] = useState<C.TemperatureReading | "new" | null>(null),
+    [confirming, setConfirming] = useState<C.TemperatureReading | null>(null),
     [excursion, setExcursion] = useState(false),
     [offer, setOffer] = useState(false),
     [result, setResult] = useState("");
@@ -191,7 +192,7 @@ function Readings({ id }: { id: string }) {
     );
   return (
     <>
-      <Result>{result}</Result>
+      <Result focusKey={result}>{result}</Result>
       <LoadState state={equipment} />
       {e && (
         <Section title={e.name}>
@@ -235,6 +236,29 @@ function Readings({ id }: { id: string }) {
               <Link className="underline" href={`#${r.correctsId}`}>
                 Ver leitura original
               </Link>
+            </p>
+          )}
+          {r.awaitingConfirmation && (
+            <div className="space-y-3">
+              <SupplyBadge warning>Aguardando confirmação de outra pessoa</SupplyBadge>
+              {r.recorded.userId === session.user.id ? (
+                <p>A confirmação é de outra pessoa com permissão de liberar a qualidade</p>
+              ) : can("stock.quality.release") && e?.unitId === unitId ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setResult("");
+                    setConfirming(r);
+                  }}
+                >
+                  Confirmar correção
+                </Button>
+              ) : null}
+            </div>
+          )}
+          {r.confirmed && (
+            <p>
+              Confirmada por <Stamp value={r.confirmed} />
             </p>
           )}
           {r.outOfRange && !r.correctedById && can("stock.quality.release") && (
@@ -299,6 +323,34 @@ function Readings({ id }: { id: string }) {
               }
             />
             {editing !== "new" && <Field name="reason" label="Motivo da correção" type="textarea" />}
+          </StockForm>
+        </Modal>
+      )}
+      {confirming && (
+        <Modal title="Confirmar correção" onClose={() => setConfirming(null)}>
+          <StockForm
+            schema={z.object({})}
+            defaults={{}}
+            onSave={async () => {
+              await cold.confirmCorrection(id, confirming.id);
+              setConfirming(null);
+              setResult("Correção confirmada");
+              list.reload();
+              equipment.reload();
+            }}
+          >
+            <p>
+              {e?.name} · {dateTime(confirming.measuredAt, timezone)}
+            </p>
+            <p>
+              Temperatura corrigida: {temperatureLabel(confirming.currentC)} °C · Mínima:{" "}
+              {confirming.minC === null ? "—" : temperatureLabel(confirming.minC)} °C · Máxima:{" "}
+              {confirming.maxC === null ? "—" : temperatureLabel(confirming.maxC)} °C
+            </p>
+            <p>Motivo: {confirming.correctionReason}</p>
+            <p>
+              Registrada por <Stamp value={confirming.recorded} />
+            </p>
           </StockForm>
         </Modal>
       )}

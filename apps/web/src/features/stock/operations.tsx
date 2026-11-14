@@ -450,6 +450,10 @@ function Opening() {
     .pipe(C.StockOpeningRequestSchema);
   return (
     <Section title="Entrada de implantação">
+      <Notice>
+        O saldo inicial só vale na implantação da unidade, antes do primeiro movimento. Depois, corrija as diferenças
+        pelo inventário.
+      </Notice>
       <Notice>O saldo só muda após aprovação de outra pessoa com permissão de ajuste.</Notice>
       <LoadState state={products} />
       <Result>
