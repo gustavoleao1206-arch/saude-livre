@@ -212,6 +212,16 @@ export class SaleAdjustmentsService {
   ): Promise<void> {
     const { sale, request } = await this.sales.lockDecision(tx, auth, id);
     this.sales.assertDecider(auth, sale, request);
+    // Quem recebeu o pagamento não aprova a correção nem a devolução dele (decisão 22).
+    const touched =
+      request.kind === 'payment_correction'
+        ? [request.paymentId]
+        : (request.refundPlan as unknown as RefundPlanJson[]).map((p) => p.paymentId);
+    if (sale.payments.some((p) => touched.includes(p.id) && p.receivedBy === auth.user.id)) {
+      throw new ProblemException('sale.self_approval', {
+        detail: 'Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa.',
+      });
+    }
     if (sale.status !== 'confirmed' || sale.version !== input.saleVersion || sale.version !== request.saleVersion) {
       throw new ProblemException('resource.version_conflict');
     }
@@ -572,6 +582,12 @@ export class SaleAdjustmentsService {
       const { sale, refund } = await this.lockRefund(tx, auth, id);
       const request = sale.requests.find((r) => r.id === refund.requestId)!;
       this.sales.assertDecider(auth, sale, request);
+      // Quem aprovou o cancelamento não troca a forma da devolução: é uma terceira pessoa (decisão 23).
+      if (request.decidedBy === auth.user.id) {
+        throw new ProblemException('sale.self_approval', {
+          detail: 'Você aprovou este cancelamento: a troca da forma da devolução é feita por outra pessoa.',
+        });
+      }
       if (input.method === 'cash' && refund.method === 'cash') {
         throw fieldError('method', 'Escolha uma forma diferente da atual');
       }

@@ -262,16 +262,25 @@ export class SalesReportsService {
         }
       }
       if (approver || can('finance.write')) {
+        // Sangria a receber no cofre e suprimento a entregar (decisão 21), de outra pessoa.
         const transfers = await tx.financeTransfer.findMany({
-          where: { unitId, kind: 'cash_withdrawal', status: 'pending_receipt', recordedBy: { not: me } },
+          where: {
+            unitId,
+            kind: { in: ['cash_withdrawal', 'cash_supply'] },
+            status: 'pending_receipt',
+            recordedBy: { not: me },
+          },
           orderBy: { recordedAt: 'asc' },
         });
         for (const t of transfers) {
+          const supply = t.kind === 'cash_supply';
           out.push({
-            kind: 'cash_withdrawal_to_receive',
+            kind: supply ? 'cash_supply_to_confirm' : 'cash_withdrawal_to_receive',
             unitId,
             refId: t.id,
-            message: `Sangria de ${brMoney(t.amount.toFixed(2))} a receber no cofre`,
+            message: supply
+              ? `Suprimento de ${brMoney(t.amount.toFixed(2))} a entregar do cofre`
+              : `Sangria de ${brMoney(t.amount.toFixed(2))} a receber no cofre`,
             createdAt: t.recordedAt.toISOString(),
           });
         }

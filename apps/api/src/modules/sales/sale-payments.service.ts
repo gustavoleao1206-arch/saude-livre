@@ -369,6 +369,16 @@ export class SalePaymentsService {
         });
       }
       const names = await personNames(tx, [sale]);
+      // Beneficiários que o recibo pode nomear: o próprio pagador e os dependentes dele (o pagador é
+      // responsável ativo no cadastro), decisão 26.
+      const beneficiaries = [...new Set(sale.items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x))];
+      const dependents = sale.payerPersonId
+        ? await tx.patientGuardian.findMany({
+            where: { guardianId: sale.payerPersonId, patientId: { in: beneficiaries }, endedAt: null },
+            select: { patientId: true },
+          })
+        : [];
+      const visible = new Set([sale.payerPersonId ?? '', ...dependents.map((d) => d.patientId)]);
       const entity = await tx.legalEntity.findUniqueOrThrow({
         where: { id: sale.legalEntityId },
         select: { corporateName: true, cnpj: true },
@@ -434,22 +444,23 @@ export class SalePaymentsService {
         saleNumber: sale.number,
         payerName: sale.payerPersonId ? (names.person.get(sale.payerPersonId) ?? '') : '',
         // Recibo: os itens vigentes. Comprovante da devolução: o que foi cancelado no pedido que gerou a
-        // devolução, com o valor de cada item (revisão da 4a, N3).
-        items: refund
-          ? requestItems(sale, refund.requestId).map(({ item, quantity, amount }) => ({
-              itemName: names.item.get((item.vaccineId ?? item.serviceId)!) ?? '',
-              beneficiaryName: item.beneficiaryPersonId ? (names.person.get(item.beneficiaryPersonId) ?? null) : null,
-              quantity,
-              total: amount,
-            }))
+        // devolução, com o valor de cada item (revisão da 4a, N3). A vacina e o beneficiário só aparecem
+        // quando o beneficiário é o pagador ou dependente dele (decisão 26, LGPD); senão, "Vacina".
+        items: (refund
+          ? requestItems(sale, refund.requestId)
           : sale.items
               .filter((i) => i.quantity > i.cancelledQuantity)
-              .map((i) => ({
-                itemName: names.item.get((i.vaccineId ?? i.serviceId)!) ?? '',
-                beneficiaryName: i.beneficiaryPersonId ? (names.person.get(i.beneficiaryPersonId) ?? null) : null,
-                quantity: i.quantity - i.cancelledQuantity,
-                total: m2(i.total),
-              })),
+              .map((item) => ({ item, quantity: item.quantity - item.cancelledQuantity, amount: m2(item.total) }))
+        ).map(({ item, quantity, amount }) => {
+          const hidden = item.itemKind === 'vaccine' && !visible.has(item.beneficiaryPersonId ?? '');
+          return {
+            itemName: hidden ? 'Vacina' : (names.item.get((item.vaccineId ?? item.serviceId)!) ?? ''),
+            beneficiaryName:
+              hidden || !item.beneficiaryPersonId ? null : (names.person.get(item.beneficiaryPersonId) ?? null),
+            quantity,
+            total: amount,
+          };
+        }),
         saleTotal: m2(sale.total),
         openBalance: centsToMoney(openBalanceCents(sale)),
         notice: RECEIPT_NOTICE,

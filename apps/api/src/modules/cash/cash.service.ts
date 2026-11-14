@@ -58,6 +58,8 @@ export type CashTransferListQueryParsed = z.output<typeof CashTransferListQueryS
 type SessionRow = Prisma.CashSessionGetPayload<object>;
 type TransferRow = Prisma.FinanceTransferGetPayload<object>;
 
+/** Fechamento forçado: sem movimento há 2 horas (decisão 20). */
+const IDLE_FOR_FORCED_CLOSE_MS = 2 * 3_600_000;
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 
@@ -142,12 +144,23 @@ export class CashService {
       }),
     ]);
     const category = new Map(categories.map((c) => [c.id, c.name]));
+    // Comprovante com o mesmo número em outro lançamento da unidade: aviso para quem confere (decisão 24).
+    const key = (doc: string) => doc.trim().toUpperCase();
+    const sameDoc = rows.length
+      ? await tx.cashExpense.findMany({
+          where: { unitId: rows[0]!.unitId, documentNumber: { in: [...new Set(rows.map((r) => r.documentNumber))] } },
+          select: { id: true, documentNumber: true },
+        })
+      : [];
+    const seen = new Map<string, number>();
+    for (const e of sameDoc) seen.set(key(e.documentNumber), (seen.get(key(e.documentNumber)) ?? 0) + 1);
     return rows.map((r) => ({
       id: r.id,
       amount: r.amount.toFixed(2),
       categoryName: category.get(r.categoryId) ?? '',
       description: r.description,
       documentNumber: r.documentNumber,
+      duplicateDocument: (seen.get(key(r.documentNumber)) ?? 0) > 1,
       created: this.stamp(names, r.recordedAt, r.recordedBy)!,
     }));
   }
@@ -208,7 +221,9 @@ export class CashService {
           ? { counted: row.openingReviewedCounted.toFixed(2), note: row.openingNote, reviewed }
           : null,
       closingCounted: money(row.closingCounted),
-      closingExpected: live ?? row.closingExpected!.toFixed(2),
+      // Em uso (aberta ou em recontagem): o esperado fica em sigilo para todos, e o fechamento forçado é
+      // às cegas (decisão 20). Ele aparece na conferência, depois da contagem.
+      closingExpected: ['open', 'recount'].includes(row.status) ? null : (live ?? row.closingExpected!.toFixed(2)),
       difference: money(row.difference),
       closeKind: (row.closeKind as CashCloseKind | null) ?? null,
       confirmationNote: row.confirmationNote,
@@ -428,6 +443,9 @@ export class CashService {
         throw new ProblemException('cash.session_day_over');
       }
       const safeId = await this.safeOf(tx, session.unitId);
+      // Sangria: o dinheiro sai do caixa já, e o cofre confirma a chegada. Suprimento (decisão 21): o
+      // operador só pede; o dinheiro sai do cofre quando outra pessoa entrega, e o pedido não revela o
+      // saldo do cofre.
       const transfer = await tx.financeTransfer.create({
         data: {
           tenantId: auth.session.tenantId,
@@ -436,15 +454,17 @@ export class CashService {
           toAccountId: withdrawal ? safeId : session.accountId,
           unitId: session.unitId,
           amount: input.amount,
-          status: withdrawal ? 'pending_receipt' : 'done',
+          status: 'pending_receipt',
           sessionId: session.id,
           note: input.note,
           recordedBy: auth.user.id,
         },
       });
-      await postFinance(tx, withdrawal ? 'transfer_dispatch' : 'transfer_direct', transfer.id, auth.user.id, {
-        insufficient: 'cash.insufficient_balance',
-      });
+      if (withdrawal) {
+        await postFinance(tx, 'transfer_dispatch', transfer.id, auth.user.id, {
+          insufficient: 'cash.insufficient_balance',
+        });
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -474,6 +494,14 @@ export class CashService {
       if (moneyToCents(input.amount) > moneyToCents(settings.expenseLimit)) {
         throw new ProblemException('cash.expense_over_limit', {
           detail: `O limite por lançamento desta unidade é R$ ${settings.expenseLimit.replace('.', ',')}.`,
+        });
+      }
+      // Teto por sessão: 3× o limite por lançamento (decisão 24).
+      const spent = await tx.cashExpense.aggregate({ where: { sessionId: session.id }, _sum: { amount: true } });
+      const cap = moneyToCents(settings.expenseLimit) * 3n;
+      if (moneyToCents(spent._sum.amount?.toFixed(2) ?? '0') + moneyToCents(input.amount) > cap) {
+        throw new ProblemException('cash.expense_over_limit', {
+          detail: `As despesas desta sessão passariam do teto de R$ ${centsToMoney(cap).replace('.', ',')} (3× o limite por lançamento).`,
         });
       }
       const category = await tx.financeCategory.findUnique({ where: { id: input.categoryId } });
@@ -524,6 +552,7 @@ export class CashService {
       if (session.status !== 'open' && session.status !== 'recount')
         throw new ProblemException('cash.session_not_open');
       assertVersion(session, input.version);
+      await this.assertNoPendingSupply(tx, session.id);
       let row = await tx.cashSession.update({
         where: { id: session.id },
         data: {
@@ -613,6 +642,8 @@ export class CashService {
   async report(auth: RequestAuth, id: string): Promise<CashSessionReport> {
     return this.db.run(async (tx) => {
       const row = await this.reviewable(tx, auth, id);
+      // O relatório soma o esperado: só depois da contagem (decisão 20).
+      if (row.status === 'open' || row.status === 'recount') throw new ProblemException('cash.session_active');
       const payments = await tx.salePayment.groupBy({
         by: ['method'],
         where: { sessionId: id, correctedAt: null },
@@ -798,6 +829,8 @@ export class CashService {
       if (session.status !== 'open' && session.status !== 'recount')
         throw new ProblemException('cash.session_not_open');
       assertVersion(session, input.version);
+      await this.assertIdle(tx, session);
+      await this.assertNoPendingSupply(tx, session.id);
       await tx.cashSession.update({
         where: { id },
         data: {
@@ -822,6 +855,33 @@ export class CashService {
       );
       return this.toSession(tx, await tx.cashSession.findUniqueOrThrow({ where: { id } }));
     });
+  }
+
+  /** O caixa não fecha com suprimento esperando a entrega ou a recusa (decisão 21). */
+  private async assertNoPendingSupply(tx: TenantTransactionClient, sessionId: string): Promise<void> {
+    const pending = await tx.financeTransfer.count({
+      where: { sessionId, kind: 'cash_supply', status: 'pending_receipt' },
+    });
+    if (pending > 0) throw new ProblemException('cash.supply_pending');
+  }
+
+  /**
+   * Fechamento forçado só tira das mãos de quem não está trabalhando (decisão 20): sessão de outro dia
+   * ou sem movimento há 2 horas (abertura, recebimentos, sangrias, suprimentos, despesas e devoluções).
+   */
+  private async assertIdle(tx: TenantTransactionClient, session: SessionRow): Promise<void> {
+    if (session.businessDate.getTime() < (await unitToday(tx, session.unitId)).getTime()) return;
+    const [row] = await tx.$queryRaw<{ last: Date }[]>`
+      SELECT greatest(
+        cs.opened_at,
+        (SELECT max(p.received_at) FROM sale_payments p WHERE p.session_id = cs.id),
+        (SELECT max(t.recorded_at) FROM finance_transfers t WHERE t.session_id = cs.id),
+        (SELECT max(e.recorded_at) FROM cash_expenses e WHERE e.session_id = cs.id),
+        (SELECT max(r.executed_at) FROM sale_refunds r WHERE r.session_id = cs.id)) AS last
+        FROM cash_sessions cs WHERE cs.id = ${session.id}::uuid`;
+    if (row && this.clock.now().getTime() - row.last.getTime() < IDLE_FOR_FORCED_CLOSE_MS) {
+      throw new ProblemException('cash.session_active');
+    }
   }
 
   // ---------------------------------------------------------------- sangrias a receber no cofre
@@ -858,7 +918,12 @@ export class CashService {
     });
   }
 
-  /** Confirma no cofre a sangria, por outra pessoa; a diferença vira movimento (a `finance_post` lança). */
+  /**
+   * Confirma, por outra pessoa (`sales.approve` ou `finance.write` na unidade):
+   * - a SANGRIA no cofre, com o valor que chegou (até o enviado); a diferença vira movimento;
+   * - o SUPRIMENTO (decisão 21): entrega o valor pedido (o dinheiro sai do cofre para o caixa, com a
+   *   sessão aberta e no dia) ou recusa com R$ 0,00 e nota (nada se move).
+   */
   async receiveTransfer(
     auth: RequestAuth,
     client: ClientInfo,
@@ -870,7 +935,7 @@ export class CashService {
       const row = await tx.financeTransfer.findUnique({ where: { id } });
       if (
         !row ||
-        row.kind !== 'cash_withdrawal' ||
+        (row.kind !== 'cash_withdrawal' && row.kind !== 'cash_supply') ||
         !row.unitId ||
         !['sales.approve', 'finance.write'].some((c) => hasAt(auth.grants, row.unitId!, c))
       ) {
@@ -878,13 +943,31 @@ export class CashService {
       }
       if (row.status !== 'pending_receipt') throw new ProblemException('finance.invalid_transition');
       if (row.recordedBy === auth.user.id) throw new ProblemException('cash.self_confirmation');
-      // O cofre não recebe mais do que saiu do caixa (revisão da 4a, S1): um valor maior criaria saldo do
-      // nada no cofre, e a falta cairia depois no caixa de quem recebesse o suprimento.
-      if (moneyToCents(input.receivedAmount) > moneyToCents(row.amount.toFixed(2))) {
-        throw fieldError('receivedAmount', 'O valor recebido não pode passar do valor da sangria');
+      const amount = moneyToCents(row.amount.toFixed(2));
+      const received = moneyToCents(input.receivedAmount);
+      const supply = row.kind === 'cash_supply';
+      if (supply) {
+        if (received !== amount && received !== 0n) {
+          throw fieldError('receivedAmount', 'Entregue o valor pedido ou recuse com R$ 0,00');
+        }
+        if (received === 0n && !input.note) throw fieldError('note', 'Explique por que o suprimento foi recusado');
+        if (received > 0n) {
+          const [session] = await tx.$queryRaw<{ status: string; business_date: Date }[]>`
+            SELECT status, business_date FROM cash_sessions WHERE id = ${row.sessionId}::uuid FOR SHARE`;
+          if (session?.status !== 'open') throw new ProblemException('cash.session_not_open');
+          if (session.business_date.getTime() !== (await unitToday(tx, row.unitId)).getTime()) {
+            throw new ProblemException('cash.session_day_over');
+          }
+        }
+      } else {
+        // O cofre não recebe mais do que saiu do caixa (revisão da 4a, S1): um valor maior criaria saldo do
+        // nada no cofre, e a falta cairia depois no caixa de quem recebesse o suprimento.
+        if (received > amount)
+          throw fieldError('receivedAmount', 'O valor recebido não pode passar do valor da sangria');
+        if (received !== amount && !input.note) {
+          throw fieldError('note', 'Explique a diferença entre o enviado e o recebido');
+        }
       }
-      const different = moneyToCents(input.receivedAmount) !== moneyToCents(row.amount.toFixed(2));
-      if (different && !input.note) throw fieldError('note', 'Explique a diferença entre o enviado e o recebido');
       const updated = await tx.financeTransfer.update({
         where: { id },
         data: {
@@ -895,20 +978,23 @@ export class CashService {
           receiveNote: input.note,
         },
       });
-      await postFinance(tx, 'transfer_receive', id, auth.user.id);
+      if (!supply) await postFinance(tx, 'transfer_receive', id, auth.user.id);
+      else if (received > 0n) {
+        await postFinance(tx, 'transfer_direct', id, auth.user.id, { insufficient: 'finance.insufficient_balance' });
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
           unitId: row.unitId,
           unitName: null,
-          action: 'cash.withdrawal_received',
+          action: supply ? 'cash.supply_confirmed' : 'cash.withdrawal_received',
           entityType: 'cash_transfer',
           entityId: id,
           changes: {
             transferId: id,
             amount: row.amount.toFixed(2),
             receivedAmount: input.receivedAmount,
-            difference: centsToMoney(moneyToCents(input.receivedAmount) - moneyToCents(row.amount.toFixed(2))),
+            ...(supply ? {} : { difference: centsToMoney(received - amount) }),
           },
         },
         tx,

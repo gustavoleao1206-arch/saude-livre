@@ -10,6 +10,8 @@ const DAY_MS = 86_400_000;
 
 /** Feriados nacionais de data fixa (MM-DD). 20/11 é nacional desde 2024 (Lei 14.759/2023). */
 const FIXED = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '12-25'] as const;
+/** Sem expediente bancário, mas não feriados: véspera de Natal e último dia do ano (decisão 27). */
+const NO_BANKING = ['12-24', '12-31'] as const;
 
 const key = (d: Date): string => d.toISOString().slice(5, 10);
 
@@ -48,7 +50,7 @@ function movableOf(year: number): Set<string> {
 
 export function isBankHoliday(d: Date): boolean {
   const k = key(d);
-  if ((FIXED as readonly string[]).includes(k)) return true;
+  if ((FIXED as readonly string[]).includes(k) || (NO_BANKING as readonly string[]).includes(k)) return true;
   if (k === '11-20' && d.getUTCFullYear() >= 2024) return true;
   return movableOf(d.getUTCFullYear()).has(d.toISOString().slice(0, 10));
 }

@@ -4913,6 +4913,7 @@
                 "cash.withdrawal",
                 "cash.withdrawal_received",
                 "cash.supply",
+                "cash.supply_confirmed",
                 "cash.expense",
                 "cash.session_submitted",
                 "cash.session_confirmed",
@@ -24039,7 +24040,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `cash.supply_pending`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24246,6 +24247,21 @@
           },
           "404": {
             "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `cash.session_active`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24793,7 +24809,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `cash.session_active`, `cash.supply_pending`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -25051,7 +25067,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `finance.invalid_transition`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `finance.invalid_transition`, `cash.session_not_open`, `cash.session_day_over`, `finance.insufficient_balance`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -25066,7 +25082,7 @@
             }
           }
         },
-        "summary": "Confirma no cofre o valor da sangria (outra pessoa)",
+        "summary": "Confirma, por outra pessoa, a sangria no cofre ou a entrega do suprimento",
         "tags": [
           "vendas: caixa"
         ]
@@ -25293,6 +25309,8 @@
               "cash.expense_over_limit",
               "cash.session_not_owner",
               "cash.self_confirmation",
+              "cash.supply_pending",
+              "cash.session_active",
               "finance.invalid_transition",
               "finance.account_inactive",
               "finance.account_has_balance",
@@ -27277,6 +27295,7 @@
               "cash.withdrawal",
               "cash.withdrawal_received",
               "cash.supply",
+              "cash.supply_confirmed",
               "cash.expense",
               "cash.session_submitted",
               "cash.session_confirmed",
@@ -37159,6 +37178,7 @@
               "cash_opening_review",
               "cash_closing_to_confirm",
               "cash_withdrawal_to_receive",
+              "cash_supply_to_confirm",
               "sale_request_pending",
               "refund_to_execute",
               "sale_unpaid_24h"
@@ -38600,6 +38620,9 @@
           "documentNumber": {
             "type": "string"
           },
+          "duplicateDocument": {
+            "type": "boolean"
+          },
           "created": {
             "type": "object",
             "properties": {
@@ -38632,6 +38655,7 @@
           "categoryName",
           "description",
           "documentNumber",
+          "duplicateDocument",
           "created"
         ],
         "additionalProperties": false
@@ -38881,6 +38905,7 @@
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
           "closingExpected": {
+            "nullable": true,
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },

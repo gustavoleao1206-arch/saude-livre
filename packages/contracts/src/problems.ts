@@ -553,6 +553,18 @@ export const PROBLEM_CODES = [
     status: 403,
     message: 'Quem operou a sessão não confere o próprio caixa. Peça a outra pessoa.',
   },
+  // 0.5.4 (decisão 21): o caixa não fecha com suprimento esperando a confirmação.
+  {
+    code: 'cash.supply_pending',
+    status: 409,
+    message: 'Há um suprimento esperando a confirmação de outra pessoa. Peça a entrega ou a recusa antes de fechar.',
+  },
+  // 0.5.4 (decisão 20): o fechamento forçado não tira das mãos de quem está trabalhando.
+  {
+    code: 'cash.session_active',
+    status: 409,
+    message: 'Este caixa está em uso. O fechamento forçado vale para sessão de outro dia ou sem movimento há 2 horas.',
+  },
 
   // ------------------------------------------------------------------ financeiro (M06, 0.5.0)
   {

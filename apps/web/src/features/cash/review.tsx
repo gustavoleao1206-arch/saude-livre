@@ -175,7 +175,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
             </tr>
             <tr>
               <td>Fechamento</td>
-              <td>{formatMoney(r.closingExpected)}</td>
+              <td>{r.closingExpected ? formatMoney(r.closingExpected) : "Em sigilo até a contagem"}</td>
               <td>{r.closingCounted ? formatMoney(r.closingCounted) : "—"}</td>
               <td>{r.difference ? formatMoney(r.difference) : "—"}</td>
             </tr>

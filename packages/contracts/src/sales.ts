@@ -913,6 +913,7 @@ export const SALES_ALERT_KINDS = [
   'cash_opening_review',
   'cash_closing_to_confirm',
   'cash_withdrawal_to_receive',
+  'cash_supply_to_confirm',
   'sale_request_pending',
   'refund_to_execute',
   'sale_unpaid_24h',

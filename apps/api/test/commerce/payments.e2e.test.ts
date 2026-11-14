@@ -184,9 +184,8 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
       notice: 'Este documento não é nota fiscal.',
     });
     expect(first.unit.cnpj).toMatch(/^\w{2}\.\w{3}\.\w{3}\/\w{4}-\d{2}$/);
-    expect(first.items).toEqual([
-      { itemName: 'Influenza tetravalente', beneficiaryName: 'Criança Sintética', quantity: 2, total: '300.00' },
-    ]);
+    // A criança não é dependente da pagadora no cadastro: o recibo não nomeia a vacina nem ela (decisão 26).
+    expect(first.items).toEqual([{ itemName: 'Vacina', beneficiaryName: null, quantity: 2, total: '300.00' }]);
     expect(JSON.stringify(first)).not.toMatch(/cpf/i);
     expect(SaleReceiptSchema.parse((await post(reception, receiptPath, {})).body).copy).toBe(true);
 

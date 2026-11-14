@@ -1,11 +1,14 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  CashSessionMineSchema,
+  CashSessionReportSchema,
   CashSessionSchema,
   FinanceOpeningSchema,
   SaleReceiptSchema,
   SaleRefundPageSchema,
   SaleRequestPageSchema,
   SaleSchema,
+  SalesAlertListSchema,
   SalesSummarySchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -368,10 +371,12 @@ describe('Etapa 4a: correções da revisão independente (sl_test)', () => {
     const [refund] = await refunds(sale.id);
     expect(refund).toMatchObject({ method: 'pix', status: 'pending', pixKeyMasked: '•••• test' });
 
-    const rerouted = await post(manager, `/sale-refunds/${refund!.id}/reroute`, {
-      method: 'cash',
-      reason: 'Em dinheiro',
-    });
+    // Quem aprovou o cancelamento não troca a forma (decisão 23): o administrador troca.
+    const rerouted = await admin.post(
+      `/sale-refunds/${refund!.id}/reroute`,
+      { method: 'cash', reason: 'Em dinheiro' },
+      opts(),
+    );
     expectStatus(rerouted, 200);
     const old = await inT((tx) =>
       tx.saleRefund.findUniqueOrThrow({
@@ -480,5 +485,192 @@ describe('Etapa 4a: correções da revisão independente (sl_test)', () => {
     );
     expect(events).toEqual([{ outcome: 'failure', actorUserId: null, changes: { count: 1, checks: ['balance'] } }]);
     expect((await job.runOnce()).recorded).toBe(0);
+  });
+
+  describe('decisões 20 a 27 do proprietário', () => {
+    it('21: suprimento pedido pelo operador e entregue ou recusado por outra pessoa; o caixa não fecha com ele pendente', async () => {
+      const session = await currentSession();
+      const requested = CashSessionMineSchema.parse(
+        (await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '50.00', note: 'Troco' })).body,
+      );
+      const pending = requested.supplies.find((x) => x.status === 'pending_receipt')!;
+      expect(pending).toMatchObject({ kind: 'cash_supply', amount: '50.00', receivedAmount: null });
+      // O pedido não move dinheiro nem revela o saldo do cofre (que está zerado).
+      expect(await divergences()).toEqual([]);
+      const alerts = SalesAlertListSchema.parse((await manager.get(`/sales/alerts?unitId=${MCZ()}`, opts())).body);
+      expect(alerts.items.map((a) => [a.kind, a.refId])).toContainEqual(['cash_supply_to_confirm', pending.id]);
+      const current = await currentSession();
+      expectProblem(
+        await post(reception, `/cash/sessions/${session.id}/submit`, {
+          countedAmount: '0.00',
+          version: current.version,
+        }),
+        409,
+        'cash.supply_pending',
+      );
+      expectProblem(
+        await post(reception, `/cash/transfers/${pending.id}/receive`, { receivedAmount: '50.00' }),
+        403,
+        'access.forbidden',
+      );
+      // Valor diferente do pedido não vale; o cofre sem dinheiro recusa a entrega; R$ 0,00 com nota recusa.
+      expect(
+        expectProblem(
+          await post(manager, `/cash/transfers/${pending.id}/receive`, { receivedAmount: '20.00' }),
+          400,
+          'validation_failed',
+        ).errors?.[0]?.path,
+      ).toBe('receivedAmount');
+      expectProblem(
+        await post(manager, `/cash/transfers/${pending.id}/receive`, { receivedAmount: '50.00' }),
+        409,
+        'finance.insufficient_balance',
+      );
+      expectStatus(
+        await post(manager, `/cash/transfers/${pending.id}/receive`, { receivedAmount: '0.00', note: 'Cofre vazio' }),
+        200,
+      );
+      expect(await divergences()).toEqual([]);
+      const after = await currentSession();
+      expectStatus(
+        await post(reception, `/cash/sessions/${session.id}/submit`, { countedAmount: '0.00', version: after.version }),
+        200,
+      );
+    });
+
+    it('22: quem recebeu o pagamento não aprova a correção dele; a rede aprova', async () => {
+      // O Gerente abre o próprio caixa e recebe; a Recepção pede a correção.
+      const register2 = await create('/finance/accounts', { kind: 'cash_register', name: 'Caixa 2', unitId: MCZ() });
+      expectStatus(
+        await post(manager, '/cash/sessions', { unitId: MCZ(), registerId: register2, countedAmount: '0.00' }),
+        201,
+      );
+      const sale = await confirmedSale(1);
+      const paid = await post(manager, `/sales/${sale.id}/payments`, {
+        method: 'cash',
+        amount: '150.00',
+        tendered: '150.00',
+      });
+      expectStatus(paid, 201);
+      const withPayment = SaleSchema.parse(paid.body);
+      expectStatus(
+        await post(reception, `/sales/${sale.id}/requests`, {
+          kind: 'payment_correction',
+          version: withPayment.version,
+          paymentId: withPayment.payments[0]!.id,
+          reason: 'Pagou no cartão',
+        }),
+        201,
+      );
+      const refused = await approve(sale.id);
+      expect((refused.body as { code: string }).code).toBe('sale.self_approval');
+      const request = await pendingRequest(sale.id);
+      expectStatus(
+        await admin.post(`/sale-requests/${request.id}/approve`, { saleVersion: request.saleVersion }, opts()),
+        200,
+      );
+    });
+
+    it('24/26: teto de despesas por sessão e comprovante repetido; o recibo nomeia a vacina do próprio pagador', async () => {
+      const categoryId = (
+        await inT((tx) =>
+          tx.financeCategory.findFirstOrThrow({ where: { systemKey: 'cash_expenses' }, select: { id: true } }),
+        )
+      ).id;
+      await pay((await confirmedSale(2)).id, { method: 'cash', amount: '300.00', tendered: '300.00' });
+      const session = await currentSession();
+      const expense = (n: number, doc: string) =>
+        post(reception, `/cash/sessions/${session.id}/expenses`, {
+          amount: '100.00',
+          categoryId,
+          description: `Despesa ${String(n)}`,
+          documentNumber: doc,
+        });
+      expectStatus(await expense(1, 'NF 1'), 201);
+      expectStatus(await expense(2, 'nf 1'), 201);
+      expectStatus(await expense(3, 'NF 3'), 201);
+      // Limite de R$ 100 por lançamento: o teto da sessão é R$ 300.
+      expectProblem(await expense(4, 'NF 4'), 422, 'cash.expense_over_limit');
+      const current = await currentSession();
+      expectStatus(
+        await post(reception, `/cash/sessions/${session.id}/submit`, {
+          countedAmount: '0.00',
+          version: current.version,
+        }),
+        200,
+      );
+      const report = CashSessionReportSchema.parse(
+        (await manager.get(`/cash/sessions/${session.id}/report`, opts())).body,
+      );
+      expect(report.expenses.map((e) => [e.documentNumber, e.duplicateDocument])).toEqual([
+        ['NF 1', true],
+        ['nf 1', true],
+        ['NF 3', false],
+      ]);
+
+      // A pagadora compra a vacina para si: o recibo nomeia a vacina e ela.
+      const own = SaleSchema.parse(
+        (
+          await post(reception, '/sales', {
+            unitId: MCZ(),
+            payerPersonId: payerId,
+            items: [
+              {
+                itemKind: 'vaccine',
+                itemId: vaccineId,
+                beneficiaryPersonId: payerId,
+                quantity: 1,
+                intent: 'scheduled',
+              },
+            ],
+          })
+        ).body,
+      );
+      const confirmed = SaleSchema.parse(
+        (await post(reception, `/sales/${own.id}/confirm`, { version: own.version })).body,
+      );
+      const register2 = await create('/finance/accounts', { kind: 'cash_register', name: 'Caixa 2', unitId: MCZ() });
+      expectStatus(
+        await post(reception, '/cash/sessions', { unitId: MCZ(), registerId: register2, countedAmount: '0.00' }),
+        201,
+      );
+      const paidOwn = await pay(confirmed.id, { method: 'cash', amount: '150.00', tendered: '150.00' });
+      const receipt = SaleReceiptSchema.parse(
+        (await post(reception, `/sales/${own.id}/receipts/${paidOwn.payments[0]!.id}/print`, {})).body,
+      );
+      expect(receipt.items).toEqual([
+        { itemName: 'Influenza tetravalente', beneficiaryName: 'Mãe Sintética', quantity: 1, total: '150.00' },
+      ]);
+    });
+
+    it('25: tolerância acima de R$ 10 e limite acima de R$ 1.000 só com o Administrador da rede', async () => {
+      const roles = await systemRoleIds(owner, net.tenantId);
+      const finance = (
+        await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true })
+      ).browser!;
+      const settings = (await finance.get(`/finance/unit-settings/${MCZ()}`)).body as { version: number };
+      const body = {
+        receivingAccountId: bankId,
+        cashTolerance: '11.00',
+        cashExpenseLimit: '100.00',
+        version: settings.version,
+      };
+      expect(
+        expectProblem(await finance.put(`/finance/unit-settings/${MCZ()}`, body), 400, 'validation_failed').errors?.[0]
+          ?.path,
+      ).toBe('cashTolerance');
+      expect(
+        expectProblem(
+          await finance.put(`/finance/unit-settings/${MCZ()}`, {
+            ...body,
+            cashTolerance: '5.00',
+            cashExpenseLimit: '1500.00',
+          }),
+          400,
+          'validation_failed',
+        ).errors?.[0]?.path,
+      ).toBe('cashExpenseLimit');
+      expectStatus(await admin.put(`/finance/unit-settings/${MCZ()}`, body), 200);
+    });
   });
 });

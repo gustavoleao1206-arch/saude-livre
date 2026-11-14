@@ -338,10 +338,11 @@ describe('Etapa 4a: correções, cancelamentos, devoluções e trocas (sl_test)'
     expect(pending).toMatchObject({ method: 'pix', pixKeyMasked: '•••• 4321', status: 'pending' });
     expectProblem(await post(reception, `/sale-refunds/${pending.id}/execute`, {}), 409, 'sale.payment_unconfirmed');
 
-    // Chave errada: outra pessoa troca a forma (quem pediu não pode).
+    // Chave errada: uma terceira pessoa troca a forma (quem pediu e quem aprovou não podem; decisão 23).
     const reroute = { method: 'bank_transfer', pixKey: 'pagadora@exemplo.test', reason: 'Chave informada errada' };
     expectProblem(await post(reception, `/sale-refunds/${pending.id}/reroute`, reroute), 403, 'access.forbidden');
-    const rr = await post(manager, `/sale-refunds/${pending.id}/reroute`, reroute);
+    expectProblem(await post(manager, `/sale-refunds/${pending.id}/reroute`, reroute), 403, 'sale.self_approval');
+    const rr = await admin.post(`/sale-refunds/${pending.id}/reroute`, reroute, opts());
     const rerouted = SaleRefundSchema.parse(rr.body);
     expect(rerouted).toMatchObject({ method: 'bank_transfer', status: 'pending', pixKeyMasked: '•••• test' });
 

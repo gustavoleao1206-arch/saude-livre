@@ -80,6 +80,8 @@ Há sobreposições: S6 = N5, S7 = N4, S9 = D2 e S13 ≈ D4/D13/D14. O Claude ac
 
 ## 4. Decisões do proprietário
 
+**Aprovadas como recomendadas em 14/11/2026** ("Aprovo"). Na API e no banco: contratos 0.5.4 e migração `20261114190000_m05_decisoes_4a`; nas telas: T-0016.
+
 | # | Questão | Recomendação |
 |---|---|---|
 | 20 (S2) | **Fechamento forçado** hoje vale para qualquer sessão aberta, e quem fecha vê o esperado antes de contar | Só para sessão de outro dia ou sem movimento há 2 h, e quem fecha conta às cegas: o esperado aparece depois de informar o contado |

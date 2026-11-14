@@ -20,5 +20,8 @@ describe('dias úteis bancários (2.4.10)', () => {
     expect(iso(nextBusinessDay(d('2026-04-03')))).toBe('2026-04-06'); // Sexta-feira Santa
     expect(iso(nextBusinessDay(d('2026-06-04')))).toBe('2026-06-05'); // Corpus Christi
     expect(isBusinessDay(d('2023-11-20'))).toBe(true); // antes da lei, 20/11 não era nacional
+    // Decisão 27: véspera de Natal e último dia do ano sem expediente bancário.
+    expect(iso(nextBusinessDay(d('2026-12-24')))).toBe('2026-12-28');
+    expect(iso(nextBusinessDay(d('2026-12-31')))).toBe('2027-01-04');
   });
 });

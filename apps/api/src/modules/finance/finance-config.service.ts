@@ -29,6 +29,7 @@ import {
   type FinanceOpeningStatus,
   type FinanceUnitSettings,
   type FinanceUnitSettingsUpdateRequestSchema,
+  moneyToCents,
   normalizeCatalogName,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -59,6 +60,9 @@ export type CardFeeRuleCreateInput = z.output<typeof CardFeeRuleCreateRequestSch
 export type FinanceCategoryCreateInput = z.output<typeof FinanceCategoryCreateRequestSchema>;
 export type FinanceCategoryUpdateInput = z.output<typeof FinanceCategoryUpdateRequestSchema>;
 
+/** Tetos da configuração do caixa sem o Administrador da rede (decisão 25). */
+const TOLERANCE_CAP_CENTS = 1_000n;
+const EXPENSE_LIMIT_CAP_CENTS = 100_000n;
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 
@@ -130,10 +134,20 @@ export class FinanceConfigService {
     };
   }
 
-  /** Caixas com sessão não fechada da própria pessoa: o saldo deles é o esperado (contagem cega, S1). */
+  /**
+   * Caixas cujo saldo é o esperado de uma contagem cega:
+   * - os da própria pessoa com sessão não fechada (S1);
+   * - os de qualquer pessoa com sessão em uso (aberta ou em recontagem), para o fechamento forçado
+   *   ser às cegas (decisão 20).
+   */
   private async ownActiveRegisters(tx: TenantTransactionClient, auth: RequestAuth): Promise<Set<string>> {
     const rows = await tx.cashSession.findMany({
-      where: { operatorId: auth.user.id, status: { not: 'closed' } },
+      where: {
+        OR: [
+          { operatorId: auth.user.id, status: { not: 'closed' } },
+          { status: { in: ['open', 'recount'] } },
+        ],
+      },
       select: { accountId: true },
     });
     return new Set(rows.map((r) => r.accountId));
@@ -643,6 +657,16 @@ export class FinanceConfigService {
     return this.db.run(async (tx) => {
       const unit = await tx.unit.findUnique({ where: { id: unitId }, select: { legalEntityId: true, name: true } });
       if (!unit) throw new ProblemException('resource.not_found');
+      // Tetos da configuração (decisão 25): tolerância até R$ 10,00 e limite da despesa até R$ 1.000,00;
+      // acima disso, só o Administrador da rede.
+      if (!networkPermissions(auth.grants).includes('admin.settings.manage')) {
+        if (moneyToCents(input.cashTolerance) > TOLERANCE_CAP_CENTS) {
+          throw fieldError('cashTolerance', 'Acima de R$ 10,00, só o Administrador da rede altera a tolerância');
+        }
+        if (moneyToCents(input.cashExpenseLimit) > EXPENSE_LIMIT_CAP_CENTS) {
+          throw fieldError('cashExpenseLimit', 'Acima de R$ 1.000,00, só o Administrador da rede altera o limite');
+        }
+      }
       if (input.receivingAccountId) {
         const account = await tx.financeAccount.findUnique({
           where: { id: input.receivingAccountId },

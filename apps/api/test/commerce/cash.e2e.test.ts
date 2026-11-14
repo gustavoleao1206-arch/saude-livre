@@ -74,6 +74,13 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
     await owner.$disconnect();
   });
 
+  /** Suprimento (decisão 21): o operador pede e outra pessoa entrega o valor do cofre. */
+  const supply = async (b: TestBrowser, sessionId: string, amount: string, by: () => TestBrowser = () => manager) => {
+    const res = await post(b, `/cash/sessions/${sessionId}/supplies`, { amount, note: 'Troco' });
+    expectStatus(res, 201);
+    const pending = CashSessionMineSchema.parse(res.body).supplies.find((x) => x.status === 'pending_receipt')!;
+    expectStatus(await post(by(), `/cash/transfers/${pending.id}/receive`, { receivedAmount: amount }), 200);
+  };
   const openSession = async (b: TestBrowser, counted = '0.00') => {
     const res = await post(b, '/cash/sessions', { unitId: MCZ(), registerId, countedAmount: counted });
     expectStatus(res, 201);
@@ -93,7 +100,7 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
       'cash.register_busy',
     );
 
-    await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '100.00', note: 'Troco' });
+    await supply(reception, session.id, '100.00');
     const withdrawal = await post(reception, `/cash/sessions/${session.id}/withdrawals`, {
       amount: '30.00',
       note: 'Para o cofre',
@@ -110,9 +117,10 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
 
     expect(await balance(registerId)).toBe('70.00');
     expect(await balance(safeId)).toBe('400.00');
-    // Quem confere vê o esperado ao vivo.
+    // Em uso, o esperado fica em sigilo também para quem confere (decisão 20): aparece depois da contagem.
     const live = CashSessionSchema.parse((await manager.get(`/cash/sessions/${session.id}`, headers())).body);
-    expect(live.closingExpected).toBe('70.00');
+    expect(live.closingExpected).toBeNull();
+    expectProblem(await manager.get(`/cash/sessions/${session.id}/report`, headers()), 409, 'cash.session_active');
 
     // Chegou R$ 28 no cofre: a diferença exige nota e vira movimento do trânsito.
     const transferId = mine.withdrawals[0]!.id;
@@ -137,7 +145,7 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
 
   it('fechamento cego: dentro da tolerância fecha sozinho; com despesa ou fora dela, o Gerente confere ou pede recontagem', async () => {
     const session = await openSession(reception);
-    await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '50.00', note: 'Troco' });
+    await supply(reception, session.id, '50.00');
     // Dentro da tolerância (R$ 1,00): fecha na hora, com a diferença lançada.
     const auto = await post(reception, `/cash/sessions/${session.id}/submit`, { countedAmount: '49.50', version: 1 });
     expectStatus(auto, 200);
@@ -215,11 +223,15 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
       },
     });
     expect(await balance(registerId)).toBe('10.00');
-    const forced = await post(manager, `/cash/sessions/${session.id}/force-close`, {
-      countedAmount: '10.00',
-      note: 'Operador saiu sem fechar',
-      version: 2,
-    });
+    // Em uso não fecha à força (decisão 20); sem movimento há 2 h, fecha às cegas.
+    const force = { countedAmount: '10.00', note: 'Operador saiu sem fechar', version: 2 };
+    expectProblem(await post(manager, `/cash/sessions/${session.id}/force-close`, force), 409, 'cash.session_active');
+    // 2 h 20 min sem movimento no caixa, com o Gerente ativo (a sessão dele não expira por inatividade).
+    for (let i = 0; i < 7; i += 1) {
+      t.clock.advance(20 * 60_000);
+      expectStatus(await manager.get('/me'), 200);
+    }
+    const forced = await post(manager, `/cash/sessions/${session.id}/force-close`, force);
     expect(CashSessionSchema.parse(forced.body)).toMatchObject({
       status: 'closed',
       closeKind: 'forced',
@@ -237,7 +249,7 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
 
   it('o Gerente que opera um caixa não vê o esperado da própria sessão por nenhuma rota (S1)', async () => {
     const session = await openSession(manager);
-    await post(manager, `/cash/sessions/${session.id}/supplies`, { amount: '40.00', note: 'Troco' });
+    await supply(manager, session.id, '40.00', () => admin);
     expectProblem(await manager.get(`/cash/sessions/${session.id}`, headers()), 404, 'resource.not_found');
     expectProblem(await manager.get(`/cash/sessions/${session.id}/report`, headers()), 404, 'resource.not_found');
     const list = (await manager.get(`/cash/sessions?unitId=${MCZ()}`, headers())).body as { items: { id: string }[] };
@@ -250,9 +262,13 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
       items: { id: string; balance: string | null }[];
     };
     expect(accounts.items.find((a) => a.id === registerId)?.balance).toBeNull();
-    // Outra pessoa que confere vê.
+    // Em uso, nem outra pessoa que confere vê o esperado (decisão 20); a sessão aparece para ela.
     expect(
       CashSessionSchema.parse((await admin.get(`/cash/sessions/${session.id}`, headers())).body).closingExpected,
-    ).toBe('40.00');
+    ).toBeNull();
+    const adminAccount = (await admin.get(`/finance/accounts/${registerId}`, headers())).body as {
+      balance: string | null;
+    };
+    expect(adminAccount.balance).toBeNull();
   });
 });

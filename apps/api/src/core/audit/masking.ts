@@ -241,6 +241,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'cash.withdrawal': ['transferId', 'amount'],
   'cash.withdrawal_received': ['transferId', 'amount', 'receivedAmount', 'difference'],
   'cash.supply': ['transferId', 'amount'],
+  'cash.supply_confirmed': ['transferId', 'amount', 'receivedAmount'],
   'cash.expense': ['expenseId', 'amount', 'categoryId'],
   'cash.session_submitted': ['counted', 'closeKind', 'difference'],
   'cash.session_confirmed': ['counted', 'expected', 'difference', 'note'],

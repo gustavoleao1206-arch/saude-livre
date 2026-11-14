@@ -191,6 +191,8 @@ export function createCashMock(s: C.SessionContext): CashData {
           categoryName: c.name,
           description: v.description,
           documentNumber: v.documentNumber,
+          // Decisão 24 (C-15/revisão): o mock completo do aviso vem na T-0016.
+          duplicateDocument: false,
           created: stamp(s),
         };
         r.expenses.push(expense);

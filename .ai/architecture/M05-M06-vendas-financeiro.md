@@ -737,6 +737,14 @@ Aprovadas pelo proprietário em 14/11/2026, todas como recomendadas.
 | 17 | **Quem cria usuários com poder de aprovação?** Hoje o Gerente pode criar outro usuário com o mesmo papel e aprovar os próprios pedidos por meio dele (vale também para estoque e compras). | **Só o Administrador (vínculo de rede)** concede papel com permissão de aprovação. O Gerente continua criando Recepção, Caixa e Aplicador. A correção vale para todos os módulos. |
 | 18 | **Dividir a Etapa 4?** | **Sim:** **4a** (vendas, caixa, pagamentos, correções, trocas, devoluções, livro-razão e recebíveis do balcão) com homologação própria, depois **4b** (empresas e contratos, contas a receber e a pagar, baixas, depósitos, notas do M04, fluxo de caixa). |
 | 19 | **Despesa paga com dinheiro do caixa** (motoboy, material) | **Permitida até R$ 100 por lançamento** (configurável por unidade), com categoria e comprovante. Aparece no fechamento, e o Gerente confere toda sessão com despesa. |
+| 20 | **Fechamento forçado** (revisão da 4a, S2; aprovada em 14/11/2026) | **Só para sessão de outro dia ou sem movimento há 2 h**, e quem fecha **conta às cegas**: informa o contado antes de ver o esperado. Sessão em uso → `cash.session_active`. |
+| 21 | **Suprimento** (S3) | **Confirmado por outra pessoa** (`sales.approve` ou `finance.write`), como a sangria: o operador pede, o dinheiro só sai do cofre na confirmação, e o pedido não revela o saldo do cofre. |
+| 22 | **Quem recebeu o pagamento** (S4) | **Não aprova a correção nem o cancelamento com devolução daquele pagamento.** Com um só aprovador na unidade, decide o Administrador da rede. |
+| 23 | **Troca da forma da devolução** (S5) | **Não é feita por quem aprovou o cancelamento** (nem pelos autores da venda nem por quem pediu): é uma terceira pessoa. Na 4b, o Financeiro confere o titular da chave antes de pagar. |
+| 24 | **Despesa do caixa** (S10) | **Teto por sessão de 3× o limite por lançamento.** Comprovante com número repetido na unidade gera aviso para quem confere (não recusa). |
+| 25 | **Tetos da configuração** (S11) | **Tolerância do caixa até R$ 10,00 e limite da despesa até R$ 1.000,00**; acima disso, só o Administrador da rede (`admin.settings.manage`). |
+| 26 | **Recibo com vacina e beneficiário** (S15, LGPD) | O nome da vacina e o beneficiário aparecem **só quando o beneficiário é o próprio pagador ou dependente dele** (o pagador é responsável ativo no cadastro). Para outra pessoa, "Vacina" e a quantidade de doses. |
+| 27 | **24/12 e 31/12** (N13) | **Sem expediente bancário** na previsão do recebível do cartão. |
 
 Sem dependência nova: `numeric`, `Decimal`, a cifragem do ADR-0009 e a leitura do XML no navegador já existem. Sem serviço pago.
 

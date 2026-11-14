@@ -2999,7 +2999,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Confirma no cofre o valor da sangria (outra pessoa) */
+    /** Confirma, por outra pessoa, a sangria no cofre ou a entrega do suprimento */
     post: operations['receiveCashTransfer'];
     delete?: never;
     options?: never;
@@ -3145,6 +3145,8 @@ export interface components {
         | 'cash.expense_over_limit'
         | 'cash.session_not_owner'
         | 'cash.self_confirmation'
+        | 'cash.supply_pending'
+        | 'cash.session_active'
         | 'finance.invalid_transition'
         | 'finance.account_inactive'
         | 'finance.account_has_balance'
@@ -4040,6 +4042,7 @@ export interface components {
         | 'cash.withdrawal'
         | 'cash.withdrawal_received'
         | 'cash.supply'
+        | 'cash.supply_confirmed'
         | 'cash.expense'
         | 'cash.session_submitted'
         | 'cash.session_confirmed'
@@ -6671,6 +6674,7 @@ export interface components {
         | 'cash_opening_review'
         | 'cash_closing_to_confirm'
         | 'cash_withdrawal_to_receive'
+        | 'cash_supply_to_confirm'
         | 'sale_request_pending'
         | 'refund_to_execute'
         | 'sale_unpaid_24h';
@@ -7094,6 +7098,7 @@ export interface components {
       categoryName: string;
       description: string;
       documentNumber: string;
+      duplicateDocument: boolean;
       created: {
         /** Format: date-time */
         at: string;
@@ -7178,7 +7183,7 @@ export interface components {
         };
       } | null;
       closingCounted: string | null;
-      closingExpected: string;
+      closingExpected: string | null;
       difference: string | null;
       /** @enum {string|null} */
       closeKind: 'auto' | 'confirmed' | 'forced' | null;
@@ -10368,6 +10373,7 @@ export interface operations {
           | 'cash.withdrawal'
           | 'cash.withdrawal_received'
           | 'cash.supply'
+          | 'cash.supply_confirmed'
           | 'cash.expense'
           | 'cash.session_submitted'
           | 'cash.session_confirmed'
@@ -21595,7 +21601,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `cash.supply_pending`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21727,6 +21733,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `cash.session_active` */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -22049,7 +22065,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `cash.session_active`, `cash.supply_pending`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -22188,7 +22204,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `finance.invalid_transition`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `finance.invalid_transition`, `cash.session_not_open`, `cash.session_day_over`, `finance.insufficient_balance`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;

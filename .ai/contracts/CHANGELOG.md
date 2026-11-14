@@ -1,5 +1,29 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
+
+Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.
+
+### Mudado
+- **`CashSession.closingExpected`** passa a ser nulo enquanto a sessão está em uso (aberta ou em recontagem): o fechamento forçado é às cegas (decisão 20). `GET /cash/sessions/:id/report` de sessão em uso responde `cash.session_active`. O saldo do caixa em uso também sai de `/finance/accounts` para todos.
+- **Suprimento** (decisão 21): `POST /cash/sessions/:id/supplies` só pede, com a situação `pending_receipt` e sem mover dinheiro. Outra pessoa (`sales.approve` ou `finance.write`) entrega pelo mesmo `POST /cash/transfers/:id/receive`, com `receivedAmount` igual ao pedido, ou recusa com `0.00` e nota.
+- **`CashExpense.duplicateDocument`:** outro lançamento da unidade tem o mesmo número de comprovante (decisão 24).
+
+### Acrescentado
+- **Problemas:**
+  - `cash.session_active` (409): fechamento forçado de caixa em uso. Vale para sessão de outro dia ou sem movimento há 2 h.
+  - `cash.supply_pending` (409): o caixa não fecha com suprimento pendente.
+- **Alerta** `cash_supply_to_confirm`.
+- **Auditoria** `cash.supply_confirmed`.
+
+### Regras na API (sem mudar a forma)
+- **Decisão 22:** quem recebeu o pagamento não aprova a correção nem a devolução dele (`sale.self_approval`).
+- **Decisão 23:** quem aprovou o cancelamento não troca a forma da devolução (`sale.self_approval`).
+- **Decisão 24:** teto de despesas por sessão de 3× o limite por lançamento (`cash.expense_over_limit`).
+- **Decisão 25:** tolerância acima de R$ 10,00 e limite da despesa acima de R$ 1.000,00 só com `admin.settings.manage` (`validation_failed` no campo).
+- **Decisão 26:** o recibo nomeia a vacina e o beneficiário só quando ele é o pagador ou dependente dele; senão, "Vacina".
+- **Decisão 27:** 24/12 e 31/12 sem expediente bancário na previsão do recebível.
+
 ## 0.5.3 — 2026-11-14 (Etapa 4a, revisão independente)
 
 Achados em `.ai/reports/etapa4a-revisao.md`.

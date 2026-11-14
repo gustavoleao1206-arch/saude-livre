@@ -249,6 +249,7 @@ export class CashController {
     'resource.version_conflict',
     'cash.session_not_owner',
     'cash.session_not_open',
+    'cash.supply_pending',
     'conflict.idempotency',
   )
   submit(
@@ -295,7 +296,7 @@ export class CashController {
     summary: 'Relatório da sessão (totais por forma, sangrias, despesas)',
   })
   @ResponseSchema(CashSessionReportSchema, { description: 'Relatório' })
-  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found', 'cash.session_active')
   report(
     @CurrentAuth() auth: RequestAuth,
     @Param('id', { schema: UuidSchema }) id: string,
@@ -415,6 +416,8 @@ export class CashController {
     'resource.version_conflict',
     'cash.self_confirmation',
     'cash.session_not_open',
+    'cash.session_active',
+    'cash.supply_pending',
     'conflict.idempotency',
   )
   forceClose(
@@ -449,13 +452,19 @@ export class CashController {
   @RequirePermission(['sales.approve', 'finance.write'])
   @HttpCode(HttpStatus.OK)
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'receiveCashTransfer', summary: 'Confirma no cofre o valor da sangria (outra pessoa)' })
+  @ApiOperation({
+    operationId: 'receiveCashTransfer',
+    summary: 'Confirma, por outra pessoa, a sangria no cofre ou a entrega do suprimento',
+  })
   @ResponseSchema(CashTransferSchema, { description: 'Sangria recebida' })
   @ApiProblems(
     ...ADMIN_WRITE_PROBLEMS,
     'resource.not_found',
     'finance.invalid_transition',
     'cash.self_confirmation',
+    'cash.session_not_open',
+    'cash.session_day_over',
+    'finance.insufficient_balance',
     'conflict.idempotency',
   )
   receive(

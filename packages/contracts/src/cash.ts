@@ -63,7 +63,10 @@ export const CashTransferSchema = z
     sessionId: UuidSchema,
     unitId: UuidSchema,
     amount: MoneyValueSchema,
-    /** Sangria: o que chegou no cofre (pode diferir; a diferença vira diferença de caixa). */
+    /**
+     * Sangria: o que chegou no cofre (pode ser menos; a diferença vira diferença de caixa). Suprimento
+     * (decisão 21): o que saiu do cofre na confirmação de outra pessoa, igual ao pedido.
+     */
     receivedAmount: MoneyValueSchema.nullable(),
     status: CashTransferStatusSchema,
     note: z.string().nullable(),
@@ -80,6 +83,8 @@ export const CashExpenseSchema = z
     categoryName: z.string(),
     description: z.string(),
     documentNumber: z.string(),
+    /** Outro lançamento da unidade tem o mesmo número de comprovante: aviso para quem confere (decisão 24). */
+    duplicateDocument: z.boolean(),
     created: PersonStampSchema,
   })
   .meta({ id: 'CashExpense' });
@@ -132,8 +137,11 @@ export const CashSessionSchema = z
       .object({ counted: MoneyValueSchema, note: z.string().nullable(), reviewed: PersonStampSchema })
       .nullable(),
     closingCounted: MoneyValueSchema.nullable(),
-    /** Saldo do caixa no razão: ao vivo enquanto aberta; o do fechamento depois. */
-    closingExpected: MoneyValueSchema,
+    /**
+     * Saldo do caixa no razão, para quem confere: nulo enquanto a sessão está em uso (aberta ou em
+     * recontagem), para o fechamento forçado ser às cegas (decisão 20); o do fechamento depois.
+     */
+    closingExpected: MoneyValueSchema.nullable(),
     difference: SignedMoneyValueSchema.nullable(),
     closeKind: CashCloseKindSchema.nullable(),
     confirmationNote: z.string().nullable(),
