@@ -307,11 +307,19 @@ describe('administração: usuários e vínculos (sl_test)', () => {
     });
 
     it('operador com menos permissões: não gerencia nem concede além do que tem (3.6.2/3.6.4)', async () => {
-      // Papel personalizado: gerencia usuários, mas só vê o painel e as vendas.
+      // Papel personalizado: gerencia usuários, mas só tem o que o Caixa tem (painel, vendas, caixa e a
+      // consulta de pacientes da decisão 14 da Etapa 4).
       const res = await admin.post('/roles', {
         name: 'Supervisor de caixa',
         scope: 'unit',
-        permissions: ['admin.users.manage', 'dashboard.view', 'sales.read'],
+        permissions: [
+          'admin.users.manage',
+          'dashboard.view',
+          'patients.read',
+          'sales.read',
+          'sales.write',
+          'sales.cash.operate',
+        ],
       });
       expectStatus(res, 201);
       const supervisorRole = (res.body as { id: string }).id;
@@ -323,7 +331,7 @@ describe('administração: usuários e vínculos (sl_test)', () => {
       );
       const supervisor = browser!;
 
-      // Recepção tem pacientes e agendamentos: além do supervisor.
+      // Recepção cadastra pacientes e tem agendamentos: além do supervisor.
       expectStatus(await supervisor.get(`/users/${net.reception.id}`), 200);
       expectProblem(await supervisor.post(`/users/${net.reception.id}/deactivate`), 403, 'access.cannot_manage_target');
       const grant = await supervisor.post('/users', {
@@ -334,7 +342,7 @@ describe('administração: usuários e vínculos (sl_test)', () => {
       expect(expectProblem(grant, 403, 'access.cannot_grant_permission').errors?.[0]?.message).toBe(
         'Este papel tem permissões que você não tem nesta unidade',
       );
-      // Caixa (painel + vendas) está contido.
+      // Caixa (painel, vendas, caixa e consulta de pacientes) está contido.
       const cashier = await createUser(t, supervisor, { memberships: [{ roleId: roles.cashier, unitId: MCZ }] });
       expectStatus(await supervisor.post(`/users/${cashier.created.user.id}/deactivate`), 200);
       // assignable-roles já vem filtrado pela mesma regra.

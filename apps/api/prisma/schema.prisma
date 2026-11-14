@@ -1233,21 +1233,21 @@ model ColdEquipment {
 /// Leitura de temperatura (livro-razão): faixa do equipamento copiada; correção por leitura nova que
 /// aponta a errada (a errada continua no histórico).
 model TemperatureReading {
-  tenantId         String   @map("tenant_id") @db.Uuid
-  id               String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  equipmentId      String   @map("equipment_id") @db.Uuid
-  unitId           String   @map("unit_id") @db.Uuid
-  currentC         Decimal  @map("current_c") @db.Decimal(4, 1)
-  minC             Decimal? @map("min_c") @db.Decimal(4, 1)
-  maxC             Decimal? @map("max_c") @db.Decimal(4, 1)
-  rangeMinC        Decimal  @map("range_min_c") @db.Decimal(4, 1)
-  rangeMaxC        Decimal  @map("range_max_c") @db.Decimal(4, 1)
-  outOfRange       Boolean  @map("out_of_range")
-  measuredAt       DateTime @map("measured_at") @db.Timestamptz(6)
-  recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
-  recordedBy       String   @map("recorded_by") @db.Uuid
-  correctsId       String?  @map("corrects_id") @db.Uuid
-  correctionReason String?  @map("correction_reason")
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  equipmentId      String    @map("equipment_id") @db.Uuid
+  unitId           String    @map("unit_id") @db.Uuid
+  currentC         Decimal   @map("current_c") @db.Decimal(4, 1)
+  minC             Decimal?  @map("min_c") @db.Decimal(4, 1)
+  maxC             Decimal?  @map("max_c") @db.Decimal(4, 1)
+  rangeMinC        Decimal   @map("range_min_c") @db.Decimal(4, 1)
+  rangeMaxC        Decimal   @map("range_max_c") @db.Decimal(4, 1)
+  outOfRange       Boolean   @map("out_of_range")
+  measuredAt       DateTime  @map("measured_at") @db.Timestamptz(6)
+  recordedAt       DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy       String    @map("recorded_by") @db.Uuid
+  correctsId       String?   @map("corrects_id") @db.Uuid
+  correctionReason String?   @map("correction_reason")
   /// Decisão 18: a correção de uma leitura fora da faixa é confirmada por outra pessoa com
   /// `stock.quality.release` (única alteração aceita; gatilho `temperature_readings_confirmation_guard`).
   confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(6)
@@ -1258,4 +1258,619 @@ model TemperatureReading {
   @@unique([tenantId, id])
   @@index([tenantId, equipmentId, measuredAt(sort: Desc)])
   @@map("temperature_readings")
+}
+
+// ---------------------------------------------------------------- Vendas e caixa (M05, Etapa 4a)
+// Documento: .ai/architecture/M05-M06-vendas-financeiro.md; livro-razão financeiro no ADR-0011.
+// Como no M03/M04, as FKs para tenants, unidades, usuários, pessoas e cadastros de outros módulos
+// ficam só na migração (seção MANUAL).
+
+/// Serviço vendável da rede, sem estoque (ex.: taxa de aplicação domiciliar).
+model SaleService {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String
+  nameKey     String   @map("name_key")
+  description String?
+  /// active | inactive
+  status      String   @default("active")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?  @map("created_by") @db.Uuid
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String?  @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, nameKey])
+  @@map("sale_services")
+}
+
+/// Preço de venda (só inclusão): da rede (`unit_id` nulo) ou da unidade, com o início da vigência.
+model SalePrice {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// vaccine | service
+  itemKind  String   @map("item_kind")
+  vaccineId String?  @map("vaccine_id") @db.Uuid
+  serviceId String?  @map("service_id") @db.Uuid
+  unitId    String?  @map("unit_id") @db.Uuid
+  price     Decimal  @db.Decimal(14, 2)
+  validFrom DateTime @map("valid_from") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, itemKind, vaccineId, serviceId, unitId, validFrom(sort: Desc)])
+  @@map("sale_prices")
+}
+
+/// Alçada de desconto por papel (decisão 2), em percentual efetivo. Sem linha = 0 %.
+model SaleDiscountLimit {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  maxPercent Decimal  @map("max_percent") @db.Decimal(5, 2)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?  @map("updated_by") @db.Uuid
+
+  @@id([tenantId, roleId])
+  @@map("sale_discount_limits")
+}
+
+/// Venda (2.4.5): rascunho → [aguardando aprovação] → confirmada → cancelada; rascunho → descartada.
+/// Totais de pagamento calculados por gatilho a partir de pagamentos e devoluções (ADR-0011 §4).
+model Sale {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId             String    @map("unit_id") @db.Uuid
+  legalEntityId      String    @map("legal_entity_id") @db.Uuid
+  /// Número por unidade, dado na confirmação.
+  number             Int?
+  /// person | company
+  customerKind       String    @default("person") @map("customer_kind")
+  payerPersonId      String?   @map("payer_person_id") @db.Uuid
+  companyId          String?   @map("company_id") @db.Uuid
+  contractId         String?   @map("contract_id") @db.Uuid
+  /// counter | invoice
+  billing            String    @default("counter")
+  /// draft | awaiting_approval | confirmed | discarded | cancelled
+  status             String    @default("draft")
+  /// unpaid | partial | paid | partially_refunded | refunded
+  paymentStatus      String    @default("unpaid") @map("payment_status")
+  grossTotal         Decimal   @default(0) @map("gross_total") @db.Decimal(14, 2)
+  discountTotal      Decimal   @default(0) @map("discount_total") @db.Decimal(14, 2)
+  total              Decimal   @default(0) @db.Decimal(14, 2)
+  paidTotal          Decimal   @default(0) @map("paid_total") @db.Decimal(14, 2)
+  refundedTotal      Decimal   @default(0) @map("refunded_total") @db.Decimal(14, 2)
+  refundPendingTotal Decimal   @default(0) @map("refund_pending_total") @db.Decimal(14, 2)
+  /// percent | amount (desconto da venda, rateado nos itens)
+  saleDiscountKind   String?   @map("sale_discount_kind")
+  saleDiscountValue  Decimal?  @map("sale_discount_value") @db.Decimal(14, 2)
+  /// Quem criou, editou ou pediu a aprovação: nenhum deles aprova (2.4.3; CHECK no pedido).
+  authorIds          String[]  @default([]) @map("author_ids") @db.Uuid
+  notes              String?
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy          String    @map("created_by") @db.Uuid
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String?   @map("updated_by") @db.Uuid
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedBy        String?   @map("confirmed_by") @db.Uuid
+  discardedAt        DateTime? @map("discarded_at") @db.Timestamptz(6)
+  discardedBy        String?   @map("discarded_by") @db.Uuid
+  cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy        String?   @map("cancelled_by") @db.Uuid
+  cancelReason       String?   @map("cancel_reason")
+  version            Int       @default(1)
+
+  items        SaleItem[]
+  payments     SalePayment[]
+  refunds      SaleRefund[]
+  requests     SaleRequest[]
+  entitlements DoseEntitlement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, number])
+  @@index([tenantId, unitId, status, createdAt(sort: Desc)])
+  @@index([tenantId, payerPersonId])
+  @@map("sales")
+}
+
+/// Item da venda. Editável só no rascunho; depois, só `cancelled_quantity` e `total` (por cancelamento).
+model SaleItem {
+  tenantId            String   @map("tenant_id") @db.Uuid
+  id                  String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId              String   @map("sale_id") @db.Uuid
+  position            Int
+  /// vaccine | service
+  itemKind            String   @map("item_kind")
+  vaccineId           String?  @map("vaccine_id") @db.Uuid
+  serviceId           String?  @map("service_id") @db.Uuid
+  beneficiaryPersonId String?  @map("beneficiary_person_id") @db.Uuid
+  quantity            Int
+  cancelledQuantity   Int      @default(0) @map("cancelled_quantity")
+  /// immediate | scheduled (só vacina)
+  intent              String?
+  listPrice           Decimal  @map("list_price") @db.Decimal(14, 2)
+  /// percent | amount (desconto do próprio item)
+  itemDiscountKind    String?  @map("item_discount_kind")
+  itemDiscountValue   Decimal? @map("item_discount_value") @db.Decimal(14, 2)
+  /// Desconto total do item (o próprio mais o rateio do desconto da venda).
+  discountAmount      Decimal  @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  /// Total vigente do item (cai com as doses canceladas).
+  total               Decimal  @db.Decimal(14, 2)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sale         Sale              @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  entitlements DoseEntitlement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, saleId, position])
+  @@map("sale_items")
+}
+
+/// Direito de dose: uma linha por dose vendida (2.1.4). Nesta etapa: pending | cancelled.
+model DoseEntitlement {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId              String    @map("sale_id") @db.Uuid
+  saleItemId          String    @map("sale_item_id") @db.Uuid
+  vaccineId           String    @map("vaccine_id") @db.Uuid
+  beneficiaryPersonId String?   @map("beneficiary_person_id") @db.Uuid
+  companyId           String?   @map("company_id") @db.Uuid
+  doseIndex           Int       @map("dose_index")
+  /// immediate | scheduled
+  intent              String
+  /// pending | scheduled | reserved | applied | cancelled | expired
+  status              String    @default("pending")
+  soldUnitId          String    @map("sold_unit_id") @db.Uuid
+  applicationUnitId   String?   @map("application_unit_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy         String?   @map("cancelled_by") @db.Uuid
+
+  sale Sale     @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  item SaleItem @relation(fields: [tenantId, saleItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, saleItemId, doseIndex])
+  @@index([tenantId, beneficiaryPersonId, status])
+  @@index([tenantId, soldUnitId, status])
+  @@map("dose_entitlements")
+}
+
+/// Pedido de aprovação da venda (desconto, correção de pagamento, cancelamento): decide outra pessoa.
+model SaleRequest {
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId               String    @map("sale_id") @db.Uuid
+  unitId               String    @map("unit_id") @db.Uuid
+  /// discount | payment_correction | cancellation
+  kind                 String
+  /// pending | approved | rejected | withdrawn
+  status               String    @default("pending")
+  saleVersion          Int       @map("sale_version")
+  requestedPercent     Decimal?  @map("requested_percent") @db.Decimal(5, 2)
+  courtesy             Boolean   @default(false)
+  paymentId            String?   @map("payment_id") @db.Uuid
+  /// Cancelamento: [{ itemId, quantity, amount }] (validado na API; sem dado pessoal).
+  items                Json      @default("[]")
+  /// Cancelamento: [{ paymentId, method, amount }] (sem a chave PIX, que fica cifrada à parte).
+  refundPlan           Json      @default("[]") @map("refund_plan")
+  /// Chave PIX do pagador, cifrada (ADR-0009); nunca no JSON nem na auditoria.
+  paymentKeyCiphertext Bytes?    @map("payment_key_ciphertext")
+  newTotal             Decimal?  @map("new_total") @db.Decimal(14, 2)
+  refundTotal          Decimal   @default(0) @map("refund_total") @db.Decimal(14, 2)
+  reason               String?
+  requestedAt          DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  requestedBy          String    @map("requested_by") @db.Uuid
+  decidedAt            DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy            String?   @map("decided_by") @db.Uuid
+  decisionNote         String?   @map("decision_note")
+
+  sale Sale @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status, requestedAt(sort: Desc)])
+  @@map("sale_requests")
+}
+
+/// Pagamento no balcão (só inclusão; a correção preenche as colunas `corrected_*` uma vez).
+model SalePayment {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId              String    @map("sale_id") @db.Uuid
+  unitId              String    @map("unit_id") @db.Uuid
+  sessionId           String    @map("session_id") @db.Uuid
+  businessDate        DateTime  @map("business_date") @db.Date
+  /// cash | pix | debit_card | credit_card | bank_transfer
+  method              String
+  /// debit | credit | installment_merchant | installment_issuer
+  cardMode            String?   @map("card_mode")
+  amount              Decimal   @db.Decimal(14, 2)
+  tendered            Decimal?  @db.Decimal(14, 2)
+  changeAmount        Decimal?  @map("change_amount") @db.Decimal(14, 2)
+  acquirerId          String?   @map("acquirer_id") @db.Uuid
+  cardBrand           String?   @map("card_brand")
+  installments        Int?
+  nsu                 String?
+  pixE2eId            String?   @map("pix_e2e_id")
+  bankReference       String?   @map("bank_reference")
+  receiptNumber       Int       @map("receipt_number")
+  printedCount        Int       @default(0) @map("printed_count")
+  receivedAt          DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  receivedBy          String    @map("received_by") @db.Uuid
+  correctedAt         DateTime? @map("corrected_at") @db.Timestamptz(6)
+  correctedBy         String?   @map("corrected_by") @db.Uuid
+  correctionRequestId String?   @map("correction_request_id") @db.Uuid
+  correctionReason    String?   @map("correction_reason")
+
+  sale Sale @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, receiptNumber])
+  @@index([tenantId, sessionId])
+  @@index([tenantId, saleId])
+  @@map("sale_payments")
+}
+
+/// Devolução ao cliente: pendente → feita | com o Financeiro (PIX) | trocada por outra forma.
+model SaleRefund {
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId               String    @map("sale_id") @db.Uuid
+  unitId               String    @map("unit_id") @db.Uuid
+  paymentId            String    @map("payment_id") @db.Uuid
+  requestId            String    @map("request_id") @db.Uuid
+  /// cash | card_reversal | pix | bank_transfer
+  method               String
+  amount               Decimal   @db.Decimal(14, 2)
+  /// pending | sent_to_finance | done | rerouted
+  status               String    @default("pending")
+  paymentKeyCiphertext Bytes?    @map("payment_key_ciphertext")
+  /// Os últimos 4 caracteres da chave, para a máscara.
+  paymentKeyHint       String?   @map("payment_key_hint")
+  sessionId            String?   @map("session_id") @db.Uuid
+  reversalNsu          String?   @map("reversal_nsu")
+  payableTitleId       String?   @map("payable_title_id") @db.Uuid
+  receiptNumber        Int?      @map("receipt_number")
+  printedCount         Int       @default(0) @map("printed_count")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy            String    @map("created_by") @db.Uuid
+  executedAt           DateTime? @map("executed_at") @db.Timestamptz(6)
+  executedBy           String?   @map("executed_by") @db.Uuid
+  reroutedAt           DateTime? @map("rerouted_at") @db.Timestamptz(6)
+  reroutedBy           String?   @map("rerouted_by") @db.Uuid
+  rerouteReason        String?   @map("reroute_reason")
+
+  sale Sale @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, receiptNumber])
+  @@index([tenantId, unitId, status])
+  @@index([tenantId, saleId])
+  @@map("sale_refunds")
+}
+
+/// Sessão de caixa (2.4.7): revisão da abertura → aberta → [recontagem] → submetida → fechada.
+model CashSession {
+  tenantId               String    @map("tenant_id") @db.Uuid
+  id                     String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId              String    @map("account_id") @db.Uuid
+  unitId                 String    @map("unit_id") @db.Uuid
+  operatorId             String    @map("operator_id") @db.Uuid
+  businessDate           DateTime  @map("business_date") @db.Date
+  /// opening_review | open | recount | submitted | closed
+  status                 String
+  openingCounted         Decimal   @map("opening_counted") @db.Decimal(14, 2)
+  openingExpected        Decimal   @map("opening_expected") @db.Decimal(14, 2)
+  /// Recontagem de quem revisou a abertura (vale sobre a contagem do operador).
+  openingReviewedCounted Decimal?  @map("opening_reviewed_counted") @db.Decimal(14, 2)
+  openingReviewedAt      DateTime? @map("opening_reviewed_at") @db.Timestamptz(6)
+  openingReviewedBy      String?   @map("opening_reviewed_by") @db.Uuid
+  openingNote            String?   @map("opening_note")
+  closingCounted         Decimal?  @map("closing_counted") @db.Decimal(14, 2)
+  closingExpected        Decimal?  @map("closing_expected") @db.Decimal(14, 2)
+  difference             Decimal?  @db.Decimal(14, 2)
+  /// auto | confirmed | forced
+  closeKind              String?   @map("close_kind")
+  confirmationNote       String?   @map("confirmation_note")
+  openedAt               DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  submittedAt            DateTime? @map("submitted_at") @db.Timestamptz(6)
+  closedAt               DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedBy               String?   @map("closed_by") @db.Uuid
+  version                Int       @default(1)
+
+  expenses CashExpense[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status])
+  @@index([tenantId, unitId, businessDate(sort: Desc)])
+  @@map("cash_sessions")
+}
+
+/// Despesa paga pelo caixa (decisão 19). Só inclusão.
+model CashExpense {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  sessionId      String   @map("session_id") @db.Uuid
+  unitId         String   @map("unit_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  categoryId     String   @map("category_id") @db.Uuid
+  description    String
+  documentNumber String   @map("document_number")
+  recordedAt     DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy     String   @map("recorded_by") @db.Uuid
+
+  session CashSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sessionId])
+  @@map("cash_expenses")
+}
+
+// ---------------------------------------------------------------- Financeiro (M06, base da Etapa 4a)
+
+/// Conta financeira: banco (do CNPJ), caixa e cofre (da unidade), trânsito (do CNPJ, do sistema).
+/// Tipo, CNPJ e unidade imutáveis depois do primeiro movimento (gatilho).
+model FinanceAccount {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  unitId        String?  @map("unit_id") @db.Uuid
+  /// bank | cash_register | safe | transit
+  kind          String
+  name          String
+  nameKey       String   @map("name_key")
+  bankCode      String?  @map("bank_code")
+  branch        String?
+  accountNumber String?  @map("account_number")
+  /// active | inactive
+  status        String   @default("active")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String?  @map("created_by") @db.Uuid
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String?  @map("updated_by") @db.Uuid
+
+  balance FinanceBalance?
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, kind, status])
+  @@index([tenantId, legalEntityId, kind])
+  @@map("finance_accounts")
+}
+
+/// Saldo da conta, igual à soma do razão. Escrito só pela função finance_post (sl_app só lê).
+model FinanceBalance {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  nonNegative Boolean  @map("non_negative")
+  balance     Decimal  @default(0) @db.Decimal(14, 2)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  account FinanceAccount @relation(fields: [tenantId, accountId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, accountId])
+  @@map("finance_balances")
+}
+
+/// Livro-razão financeiro (ADR-0011): só inclusão, pela função finance_post; CHECK de sinal e de
+/// referência por tipo; valor derivado da referência.
+model FinanceMovement {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId    String   @map("account_id") @db.Uuid
+  unitId       String?  @map("unit_id") @db.Uuid
+  kind         String
+  amount       Decimal  @db.Decimal(14, 2)
+  businessDate DateTime @map("business_date") @db.Date
+  paymentId    String?  @map("payment_id") @db.Uuid
+  refundId     String?  @map("refund_id") @db.Uuid
+  expenseId    String?  @map("expense_id") @db.Uuid
+  transferId   String?  @map("transfer_id") @db.Uuid
+  openingId    String?  @map("opening_id") @db.Uuid
+  sessionId    String?  @map("session_id") @db.Uuid
+  reversesId   String?  @map("reverses_id") @db.Uuid
+  /// Diferença de caixa: opening | closing | transfer_receipt.
+  stage        String?
+  note         String?
+  recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy   String?  @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, accountId, recordedAt])
+  @@index([tenantId, sessionId])
+  @@map("finance_movements")
+}
+
+/// Transferência entre contas do mesmo CNPJ: sangria (caixa → cofre, recebida por outra pessoa),
+/// suprimento (cofre → caixa), transferência e depósito (4b). Gera os movimentos pela finance_post.
+model FinanceTransfer {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// transfer | cash_withdrawal | cash_supply | deposit
+  kind           String
+  fromAccountId  String    @map("from_account_id") @db.Uuid
+  toAccountId    String    @map("to_account_id") @db.Uuid
+  unitId         String?   @map("unit_id") @db.Uuid
+  amount         Decimal   @db.Decimal(14, 2)
+  receivedAmount Decimal?  @map("received_amount") @db.Decimal(14, 2)
+  /// pending_receipt | in_transit | done
+  status         String
+  sessionId      String?   @map("session_id") @db.Uuid
+  note           String?
+  recordedAt     DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy     String    @map("recorded_by") @db.Uuid
+  receivedAt     DateTime? @map("received_at") @db.Timestamptz(6)
+  receivedBy     String?   @map("received_by") @db.Uuid
+  receiveNote    String?   @map("receive_note")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status])
+  @@index([tenantId, sessionId])
+  @@map("finance_transfers")
+}
+
+/// Saldo inicial da conta (implantação): pedido por uma pessoa, decidido por outra.
+model FinanceOpening {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId      String    @map("account_id") @db.Uuid
+  amount         Decimal   @db.Decimal(14, 2)
+  note           String?
+  /// pending | approved | rejected
+  status         String    @default("pending")
+  requestedAt    DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  requestedBy    String    @map("requested_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decisionReason String?   @map("decision_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, requestedAt(sort: Desc)])
+  @@map("finance_openings")
+}
+
+/// Configurações financeiras da unidade (conta de recebimento, tolerância do caixa, limite da despesa).
+model FinanceUnitSettings {
+  tenantId           String   @map("tenant_id") @db.Uuid
+  unitId             String   @map("unit_id") @db.Uuid
+  receivingAccountId String?  @map("receiving_account_id") @db.Uuid
+  cashTolerance      Decimal  @default(1.00) @map("cash_tolerance") @db.Decimal(14, 2)
+  cashExpenseLimit   Decimal  @default(100.00) @map("cash_expense_limit") @db.Decimal(14, 2)
+  version            Int      @default(1)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String?  @map("updated_by") @db.Uuid
+
+  @@id([tenantId, unitId])
+  @@map("finance_unit_settings")
+}
+
+/// Categoria de receita ou despesa (dois níveis). As do sistema (`system_key`) são imutáveis.
+model FinanceCategory {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// income | expense
+  direction String
+  name      String
+  nameKey   String   @map("name_key")
+  parentId  String?  @map("parent_id") @db.Uuid
+  systemKey String?  @map("system_key")
+  /// active | inactive
+  status    String   @default("active")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?  @map("created_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  parent   FinanceCategory?  @relation("FinanceCategoryParent", fields: [tenantId, parentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  children FinanceCategory[] @relation("FinanceCategoryParent")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, direction, status])
+  @@map("finance_categories")
+}
+
+/// Adquirente (maquininha) com a conta que recebe as liquidações.
+model CardAcquirer {
+  tenantId            String   @map("tenant_id") @db.Uuid
+  id                  String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name                String
+  nameKey             String   @map("name_key")
+  settlementAccountId String   @map("settlement_account_id") @db.Uuid
+  /// active | inactive
+  status              String   @default("active")
+  version             Int      @default(1)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy           String?  @map("created_by") @db.Uuid
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy           String?  @map("updated_by") @db.Uuid
+
+  feeRules CardFeeRule[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, nameKey])
+  @@map("card_acquirers")
+}
+
+/// Regra de taxa e prazo do adquirente (só inclusão; vigente = a mais recente com início ≤ agora).
+model CardFeeRule {
+  tenantId            String   @map("tenant_id") @db.Uuid
+  id                  String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  acquirerId          String   @map("acquirer_id") @db.Uuid
+  /// debit | credit | installment_merchant | installment_issuer
+  mode                String
+  installmentsFrom    Int      @map("installments_from")
+  installmentsTo      Int      @map("installments_to")
+  feePercent          Decimal  @map("fee_percent") @db.Decimal(5, 2)
+  firstSettlementDays Int      @map("first_settlement_days")
+  intervalDays        Int      @map("interval_days")
+  validFrom           DateTime @map("valid_from") @db.Timestamptz(6)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy           String   @map("created_by") @db.Uuid
+
+  acquirer CardAcquirer @relation(fields: [tenantId, acquirerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, acquirerId, mode, validFrom(sort: Desc)])
+  @@map("card_fee_rules")
+}
+
+/// Título a receber ou a pagar. Na 4a nascem os recebíveis do balcão (cartão, PIX e transferência a
+/// confirmar); a 4b acrescenta faturas, notas do M04, manuais, baixas e aprovação.
+model FinanceTitle {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// receivable | payable
+  direction         String
+  unitId            String    @map("unit_id") @db.Uuid
+  legalEntityId     String    @map("legal_entity_id") @db.Uuid
+  /// sale_invoice | card | counter_pix | counter_transfer | acquirer_debit | stock_receipt | refund | manual | legacy
+  origin            String
+  saleId            String?   @map("sale_id") @db.Uuid
+  paymentId         String?   @map("payment_id") @db.Uuid
+  refundId          String?   @map("refund_id") @db.Uuid
+  stockReceiptId    String?   @map("stock_receipt_id") @db.Uuid
+  contractId        String?   @map("contract_id") @db.Uuid
+  /// acquirer | bank | person | company | supplier | other
+  counterpartyKind  String    @map("counterparty_kind")
+  personId          String?   @map("person_id") @db.Uuid
+  companyId         String?   @map("company_id") @db.Uuid
+  supplierId        String?   @map("supplier_id") @db.Uuid
+  acquirerId        String?   @map("acquirer_id") @db.Uuid
+  counterpartyName  String    @map("counterparty_name")
+  documentNumber    String?   @map("document_number")
+  description       String
+  categoryId        String?   @map("category_id") @db.Uuid
+  /// Conta onde o dinheiro é esperado (conta de recebimento do PIX, conta do adquirente).
+  expectedAccountId String?   @map("expected_account_id") @db.Uuid
+  issuedOn          DateTime  @map("issued_on") @db.Date
+  dueOn             DateTime? @map("due_on") @db.Date
+  amount            Decimal   @db.Decimal(14, 2)
+  feeAmount         Decimal?  @map("fee_amount") @db.Decimal(14, 2)
+  netAmount         Decimal?  @map("net_amount") @db.Decimal(14, 2)
+  settledAmount     Decimal   @default(0) @map("settled_amount") @db.Decimal(14, 2)
+  installmentNumber Int       @default(1) @map("installment_number")
+  installmentCount  Int       @default(1) @map("installment_count")
+  groupId           String?   @map("group_id") @db.Uuid
+  flags             String[]  @default([])
+  /// to_review | open | approved | partially_settled | settled | cancelled
+  status            String
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String?   @map("created_by") @db.Uuid
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy        String?   @map("reviewed_by") @db.Uuid
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy        String?   @map("approved_by") @db.Uuid
+  cancelledAt       DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy       String?   @map("cancelled_by") @db.Uuid
+  cancelReason      String?   @map("cancel_reason")
+  version           Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, direction, status, dueOn])
+  @@index([tenantId, unitId, direction, status])
+  @@index([tenantId, paymentId])
+  @@index([tenantId, saleId])
+  @@map("finance_titles")
 }

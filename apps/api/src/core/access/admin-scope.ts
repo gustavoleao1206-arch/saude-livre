@@ -1,4 +1,4 @@
-import type { RoleScope } from '@sl/contracts';
+import { isApprovalPermission, type RoleScope } from '@sl/contracts';
 import type { AccessGrant, RequestAuth } from '../auth/request-auth.js';
 import { effectivePermissions, networkPermissions } from './effective-permissions.js';
 
@@ -23,8 +23,16 @@ export interface OperatorScope {
 }
 
 /** Motivo de recusa gravado na auditoria (`changes.rule`). */
-export type ManageRefusal = 'self' | 'network_target' | 'unit_out_of_scope' | 'permissions_exceed';
-export type GrantRefusal = 'network_role' | 'unit_out_of_scope' | 'permissions_exceed';
+export type ManageRefusal =
+  'self' | 'network_target' | 'unit_out_of_scope' | 'permissions_exceed' | 'approval_network_only';
+export type GrantRefusal = 'network_role' | 'unit_out_of_scope' | 'permissions_exceed' | 'approval_network_only';
+
+/**
+ * Decisão 17 da Etapa 4 (aprovador "sósia"): papel com permissão de APROVAÇÃO (controle duplo de
+ * outra pessoa) só é concedido — e quem o tem só é gerenciado — por quem gerencia a rede. Senão o
+ * Gerente criaria um segundo usuário com o próprio papel para aprovar os próprios pedidos.
+ */
+const hasApproval = (permissions: readonly string[]): boolean => permissions.some(isApprovalPermission);
 
 const asGrants = (grants: readonly GrantLike[]): AccessGrant[] =>
   grants.map((g, i) => ({
@@ -81,8 +89,9 @@ export function canSeeUser(scope: OperatorScope, target: readonly GrantLike[]): 
 
 /**
  * Escrita sobre o alvo (3.6.3–3.6.5): nunca sobre a própria conta; alvo com vínculo de rede só
- * por quem gerencia a rede; todos os vínculos do alvo em unidades gerenciadas; permissões
- * efetivas do alvo contidas nas do operador, unidade a unidade (e nas de rede).
+ * por quem gerencia a rede; todos os vínculos do alvo em unidades gerenciadas; alvo com permissão
+ * de aprovação só por quem gerencia a rede (decisão 17); permissões efetivas do alvo contidas nas
+ * do operador, unidade a unidade (e nas de rede).
  */
 export function manageRefusal(
   scope: OperatorScope,
@@ -92,6 +101,7 @@ export function manageRefusal(
   if (targetId === scope.userId) return 'self';
   if (target.some((g) => g.unitId === null) && !scope.networkManager) return 'network_target';
   if (target.some((g) => g.unitId !== null && !managesUnit(scope, g.unitId))) return 'unit_out_of_scope';
+  if (!scope.networkManager && target.some((g) => hasApproval(g.permissions))) return 'approval_network_only';
   const units = [null, ...new Set(target.map((g) => g.unitId).filter((id): id is string => id !== null))];
   for (const unitId of units) {
     if (!isSubset(permissionsAt(target, unitId), permissionsAt(scope.grants, unitId))) return 'permissions_exceed';
@@ -101,8 +111,8 @@ export function manageRefusal(
 
 /**
  * Concessão de um papel (3.6.2): papel de rede só por quem gerencia a rede e com permissões
- * contidas nas de rede do operador; papel de unidade só numa unidade gerenciada e com permissões
- * contidas nas efetivas do operador naquela unidade.
+ * contidas nas de rede do operador; papel de unidade só numa unidade gerenciada, sem permissão de
+ * aprovação (decisão 17), e com permissões contidas nas efetivas do operador naquela unidade.
  */
 export function grantRefusal(
   scope: OperatorScope,
@@ -114,5 +124,6 @@ export function grantRefusal(
     return isSubset(role.permissions, permissionsAt(scope.grants, null)) ? null : 'permissions_exceed';
   }
   if (!managesUnit(scope, unitId)) return 'unit_out_of_scope';
+  if (!scope.networkManager && hasApproval(role.permissions)) return 'approval_network_only';
   return isSubset(role.permissions, permissionsAt(scope.grants, unitId)) ? null : 'permissions_exceed';
 }

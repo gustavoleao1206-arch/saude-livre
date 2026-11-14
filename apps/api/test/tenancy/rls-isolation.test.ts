@@ -148,7 +148,40 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_requests',
       'stock_blocks',
     ];
-    const NO_UPDATE = new Set<TenantTable>(['audit_events', 'consent_events', 'consent_terms', ...M04_LEDGERS]);
+    // M05/M06: só inclusão, ou UPDATE só de colunas que não são o tenant (privilégio por coluna).
+    const M05_NO_UPDATE: TenantTable[] = [
+      'sale_prices',
+      'card_fee_rules',
+      'cash_expenses',
+      'finance_balances',
+      'finance_movements',
+      'sales',
+      'sale_items',
+      'dose_entitlements',
+      'sale_requests',
+      'sale_payments',
+      'sale_refunds',
+      'finance_transfers',
+      'finance_openings',
+      'finance_titles',
+    ];
+    // M05/M06: só a alçada de desconto e os itens do rascunho se apagam.
+    const M05_NO_DELETE: TenantTable[] = [
+      ...M05_NO_UPDATE.filter((t) => t !== 'sale_items'),
+      'sale_services',
+      'cash_sessions',
+      'finance_accounts',
+      'finance_unit_settings',
+      'finance_categories',
+      'card_acquirers',
+    ];
+    const NO_UPDATE = new Set<TenantTable>([
+      'audit_events',
+      'consent_events',
+      'consent_terms',
+      ...M04_LEDGERS,
+      ...M05_NO_UPDATE,
+    ]);
     const NO_DELETE = new Set<TenantTable>([
       'audit_events',
       'consent_events',
@@ -163,6 +196,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_inventories',
       'stock_inventory_counts',
       'cold_equipments',
+      ...M05_NO_DELETE,
     ]);
     const updatable = TENANT_TABLES.filter((t) => !NO_UPDATE.has(t));
     const deletable = TENANT_TABLES.filter((t) => !NO_DELETE.has(t));
@@ -234,6 +268,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_minimums: 1,
         cold_equipments: 1,
         temperature_readings: 1,
+        sale_services: 1,
+        sale_prices: 1,
+        sale_discount_limits: 1,
+        sales: 1,
+        sale_items: 1,
+        dose_entitlements: 1,
+        sale_requests: 1,
+        sale_payments: 2,
+        sale_refunds: 1,
+        cash_sessions: 1,
+        cash_expenses: 1,
+        // banco, caixa, cofre e a conta de trânsito criada pela sangria
+        finance_accounts: 4,
+        finance_balances: 3,
+        // saldo inicial, pagamento, despesa e os dois lados da sangria
+        finance_movements: 5,
+        finance_transfers: 1,
+        finance_openings: 1,
+        finance_unit_settings: 1,
+        finance_categories: 1,
+        card_acquirers: 1,
+        card_fee_rules: 1,
+        finance_titles: 1,
       });
     });
 
@@ -250,12 +307,36 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
 
   describe('tenant A não insere linhas no tenant B', () => {
     const hash = () => randomBytes(32);
-    // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010).
-    const LEDGER_POST_ONLY = new Set<TenantTable>(['stock_balances', 'stock_movements']);
-    const inserts: Record<
-      Exclude<TenantTable, 'stock_balances' | 'stock_movements'>,
-      (t: TenantFixture) => [string, ...unknown[]]
-    > = {
+    // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010, e a
+    // finance_post, ADR-0011).
+    type LedgerTable = 'stock_balances' | 'stock_movements' | 'finance_balances' | 'finance_movements';
+    const LEDGER_INSERTS: Record<LedgerTable, (t: TenantFixture) => [string, ...unknown[]]> = {
+      stock_balances: (t) => [
+        `INSERT INTO stock_balances (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.lotId,
+      ],
+      stock_movements: (t) => [
+        `INSERT INTO stock_movements (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.lotId,
+      ],
+      finance_balances: (t) => [
+        `INSERT INTO finance_balances (tenant_id, account_id, non_negative) VALUES ($1::uuid, $2::uuid, false)`,
+        t.tenantId,
+        t.bankAccountId,
+      ],
+      finance_movements: (t) => [
+        `INSERT INTO finance_movements (tenant_id, account_id, kind, amount, business_date)
+         VALUES ($1::uuid, $2::uuid, 'transfer_in', 1, current_date)`,
+        t.tenantId,
+        t.bankAccountId,
+      ],
+    };
+    const LEDGER_POST_ONLY = new Set<TenantTable>(Object.keys(LEDGER_INSERTS) as LedgerTable[]);
+    const inserts: Record<Exclude<TenantTable, LedgerTable>, (t: TenantFixture) => [string, ...unknown[]]> = {
       tenants: () => [`INSERT INTO tenants (id, name, slug) VALUES (uuidv7(), 'Rede intrusa', 'rede-intrusa')`],
       legal_entities: (t) => [
         `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, '11444777000161', 'Intrusa Ltda')`,
@@ -504,24 +585,169 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.userId,
       ],
+      // M05/M06 (Etapa 4a). Onde a fixture já ocupa a chave única, um CTE cria o registro pai antes.
+      sale_services: (t) => [
+        `INSERT INTO sale_services (tenant_id, name, name_key) VALUES ($1::uuid, 'Serviço intruso', 'servico intruso')`,
+        t.tenantId,
+      ],
+      sale_prices: (t) => [
+        `INSERT INTO sale_prices (tenant_id, item_kind, vaccine_id, price, valid_from, created_by)
+         VALUES ($1::uuid, 'vaccine', $2::uuid, 10, now() + interval '1 day', $3::uuid)`,
+        t.tenantId,
+        t.vaccineId,
+        t.userId,
+      ],
+      sale_discount_limits: (t) => [
+        `INSERT INTO sale_discount_limits (tenant_id, role_id, max_percent) VALUES ($1::uuid, $2::uuid, 5)`,
+        t.tenantId,
+        t.networkRoleId,
+      ],
+      sales: (t) => [
+        `INSERT INTO sales (tenant_id, unit_id, legal_entity_id, payer_person_id, author_ids, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, ARRAY[$5::uuid], $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.patientId,
+        t.userId,
+      ],
+      sale_items: (t) => [
+        `INSERT INTO sale_items (tenant_id, sale_id, position, item_kind, vaccine_id, beneficiary_person_id, quantity,
+           intent, list_price, total)
+         VALUES ($1::uuid, $2::uuid, 99, 'vaccine', $3::uuid, $4::uuid, 1, 'immediate', 0, 0)`,
+        t.tenantId,
+        t.saleId,
+        t.vaccineId,
+        t.patientId,
+      ],
+      dose_entitlements: (t) => [
+        `INSERT INTO dose_entitlements (tenant_id, sale_id, sale_item_id, vaccine_id, beneficiary_person_id, dose_index,
+           intent, sold_unit_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 99, 'immediate', $6::uuid)`,
+        t.tenantId,
+        t.saleId,
+        t.saleItemId,
+        t.vaccineId,
+        t.patientId,
+        t.unitId,
+      ],
+      sale_requests: (t) => [
+        `INSERT INTO sale_requests (tenant_id, sale_id, unit_id, kind, status, sale_version, requested_by, decided_at, decided_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'discount', 'withdrawn', 1, $4::uuid, now(), $4::uuid)`,
+        t.tenantId,
+        t.saleId,
+        t.unitId,
+        t.userId,
+      ],
+      sale_payments: (t) => [
+        `INSERT INTO sale_payments (tenant_id, sale_id, unit_id, session_id, business_date, method, amount, pix_e2e_id,
+           receipt_number, received_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $5::uuid, current_date, 'pix', 1, 'E00000000000000000000000INTRUSO1', 99, $4::uuid)`,
+        t.tenantId,
+        t.saleId,
+        t.unitId,
+        t.userId,
+        t.cashSessionId,
+      ],
+      sale_refunds: (t) => [
+        `INSERT INTO sale_refunds (tenant_id, sale_id, unit_id, payment_id, request_id, method, amount, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'card_reversal', 1, $6::uuid)`,
+        t.tenantId,
+        t.saleId,
+        t.unitId,
+        t.cardPaymentId,
+        t.saleRequestId,
+        t.userId,
+      ],
+      cash_sessions: (t) => [
+        `WITH a AS (
+           INSERT INTO finance_accounts (tenant_id, legal_entity_id, unit_id, kind, name, name_key)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, 'cash_register', 'Caixa intruso', 'caixa intruso') RETURNING id)
+         INSERT INTO cash_sessions (tenant_id, account_id, unit_id, operator_id, business_date, status, opening_counted,
+           opening_expected)
+         SELECT $1::uuid, a.id, $3::uuid, $4::uuid, current_date, 'open', 0, 0 FROM a`,
+        t.tenantId,
+        t.legalEntityId,
+        t.unitId,
+        t.user2Id,
+      ],
+      cash_expenses: (t) => [
+        `INSERT INTO cash_expenses (tenant_id, session_id, unit_id, amount, category_id, description, document_number, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, $4::uuid, 'Despesa intrusa', '9', $5::uuid)`,
+        t.tenantId,
+        t.cashSessionId,
+        t.unitId,
+        t.expenseCategoryId,
+        t.userId,
+      ],
+      finance_accounts: (t) => [
+        `INSERT INTO finance_accounts (tenant_id, legal_entity_id, unit_id, kind, name, name_key)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'cash_register', 'Caixa intruso 2', 'caixa intruso 2')`,
+        t.tenantId,
+        t.legalEntityId,
+        t.unitId,
+      ],
+      finance_transfers: (t) => [
+        `INSERT INTO finance_transfers (tenant_id, kind, from_account_id, to_account_id, unit_id, amount, status, recorded_by)
+         VALUES ($1::uuid, 'transfer', $2::uuid, $3::uuid, $4::uuid, 1, 'done', $5::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.safeAccountId,
+        t.unitId,
+        t.userId,
+      ],
+      finance_openings: (t) => [
+        `INSERT INTO finance_openings (tenant_id, account_id, amount, requested_by) VALUES ($1::uuid, $2::uuid, 1, $3::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.userId,
+      ],
+      finance_unit_settings: (t) => [
+        `WITH u AS (
+           INSERT INTO units (tenant_id, legal_entity_id, name, code, city, uf, timezone)
+           VALUES ($1::uuid, $2::uuid, 'Intrusa', 'INT-03', 'Recife', 'PE', 'America/Recife') RETURNING id)
+         INSERT INTO finance_unit_settings (tenant_id, unit_id) SELECT $1::uuid, u.id FROM u`,
+        t.tenantId,
+        t.legalEntityId,
+      ],
+      finance_categories: (t) => [
+        `INSERT INTO finance_categories (tenant_id, direction, name, name_key)
+         VALUES ($1::uuid, 'income', 'Categoria intrusa', 'categoria intrusa')`,
+        t.tenantId,
+      ],
+      card_acquirers: (t) => [
+        `INSERT INTO card_acquirers (tenant_id, name, name_key, settlement_account_id)
+         VALUES ($1::uuid, 'Adquirente intrusa', 'adquirente intrusa', $2::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+      ],
+      card_fee_rules: (t) => [
+        `INSERT INTO card_fee_rules (tenant_id, acquirer_id, mode, installments_from, installments_to, fee_percent,
+           first_settlement_days, interval_days, valid_from, created_by)
+         VALUES ($1::uuid, $2::uuid, 'debit', 1, 1, 1, 1, 0, now() + interval '1 day', $3::uuid)`,
+        t.tenantId,
+        t.acquirerId,
+        t.userId,
+      ],
+      finance_titles: (t) => [
+        `INSERT INTO finance_titles (tenant_id, direction, unit_id, legal_entity_id, origin, counterparty_kind,
+           counterparty_name, description, issued_on, amount, status)
+         VALUES ($1::uuid, 'payable', $2::uuid, $3::uuid, 'manual', 'other', 'Intrusa', 'Teste', current_date, 1, 'open')`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+      ],
     };
-    const insertable = TENANT_TABLES.filter(
-      (t): t is Exclude<TenantTable, 'stock_balances' | 'stock_movements'> => !LEDGER_POST_ONLY.has(t),
-    );
+    const insertable = TENANT_TABLES.filter((t): t is Exclude<TenantTable, LedgerTable> => !LEDGER_POST_ONLY.has(t));
 
-    it.each([...LEDGER_POST_ONLY])('%s: o sl_app não insere nem no próprio tenant (só a stock_post)', async (table) => {
-      const error = await dbError(
-        asTenant(b, (tx) =>
-          tx.$executeRawUnsafe(
-            `INSERT INTO ${table} (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
-            b.tenantId,
-            b.unitId,
-            b.lotId,
-          ),
-        ),
-      );
-      expect(error).toMatch(/permission denied/);
-    });
+    it.each([...LEDGER_POST_ONLY] as LedgerTable[])(
+      '%s: o sl_app não insere nem no próprio tenant (só a função de lançamento)',
+      async (table) => {
+        const [sql, ...params] = LEDGER_INSERTS[table](b);
+        const error = await dbError(asTenant(b, (tx) => tx.$executeRawUnsafe(sql, ...params)));
+        expect(error).toMatch(/permission denied/);
+      },
+    );
 
     it.each(insertable)('%s: INSERT com tenant do B (no contexto do A) é recusado pelo RLS', async (table) => {
       const [sql, ...params] = inserts[table](b);

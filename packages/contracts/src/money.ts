@@ -115,3 +115,82 @@ export const priceVariancePercent = (paidTicks: bigint, approvedTicks: bigint): 
 
 /** Decisão 8: preço acima do aprovado além de 5% gera alerta (não bloqueia). */
 export const PRICE_VARIANCE_ALERT_PERCENT = 5;
+
+// ---------------------------------------------------------------- rateios da Etapa 4 (M05/M06, 0.5.0)
+
+/** Percentual "2.49" em centésimos de ponto percentual (249n). Só para textos que casam com `PERCENT_PATTERN`. */
+export const percentToBasisPoints = (percent: string): bigint => scaled(percent, 2);
+/** 1500n → "15.00". */
+export const basisPointsToPercent = (basisPoints: bigint): string => formatScaled(basisPoints, 2);
+
+/** `percent` de um valor em centavos, arredondado meio para cima (taxa de cartão, desconto percentual). */
+export const percentOfCents = (cents: bigint, percent: string): bigint => {
+  if (cents < 0n) throw new RangeError('valor negativo');
+  return divRound(cents * percentToBasisPoints(percent), 10000n);
+};
+
+/**
+ * Percentual efetivo do desconto sobre a referência, com 2 casas, arredondado meio para cima
+ * (alçada, 2.4.3). Referência zero → "0.00".
+ */
+export const effectiveDiscountPercent = (discountCents: bigint, referenceCents: bigint): string => {
+  if (referenceCents <= 0n || discountCents <= 0n) return '0.00';
+  return basisPointsToPercent(divRound(discountCents * 10000n, referenceCents));
+};
+
+/**
+ * Rateia `totalCents` proporcionalmente aos pesos pelo MAIOR RESTO (2.4.3, N12): cada parte recebe o
+ * piso proporcional, e os centavos que sobram vão às partes de maior resto (empate: a primeira). A
+ * soma sempre fecha. Pesos não negativos; todos zero → tudo na primeira parte.
+ */
+export const allocateLargestRemainder = (totalCents: bigint, weights: readonly bigint[]): bigint[] => {
+  if (weights.length === 0) return [];
+  if (totalCents < 0n || weights.some((w) => w < 0n)) throw new RangeError('valores negativos');
+  const sum = weights.reduce((a, b) => a + b, 0n);
+  if (sum === 0n) return weights.map((_, i) => (i === 0 ? totalCents : 0n));
+  const parts = weights.map((w) => (totalCents * w) / sum);
+  const remainders = weights.map((w, i) => ({ i, r: (totalCents * w) % sum }));
+  let left = totalCents - parts.reduce((a, b) => a + b, 0n);
+  remainders.sort((a, b) => (a.r === b.r ? a.i - b.i : a.r > b.r ? -1 : 1));
+  for (const { i } of remainders) {
+    if (left === 0n) break;
+    parts[i] = (parts[i] ?? 0n) + 1n;
+    left -= 1n;
+  }
+  return parts;
+};
+
+/** Divide em `n` parcelas iguais; os centavos que sobram vão para a PRIMEIRA (2.4.9, 2.4.10). */
+export const splitInstallments = (totalCents: bigint, n: number): bigint[] => {
+  if (!Number.isInteger(n) || n < 1) throw new RangeError('parcelas deve ser inteiro positivo');
+  if (totalCents < 0n) throw new RangeError('valor negativo');
+  const base = totalCents / BigInt(n);
+  const rest = totalCents - base * BigInt(n);
+  return Array.from({ length: n }, (_, i) => (i === 0 ? base + rest : base));
+};
+
+/**
+ * Valor de `doses` doses canceladas de um item cujo total vigente é `itemTotalCents` com
+ * `remainingDoses` doses (N12): proporcional, e quem cancela a última dose leva o saldo do item.
+ */
+export const cancelledDosesValue = (itemTotalCents: bigint, remainingDoses: number, doses: number): bigint => {
+  if (!Number.isInteger(remainingDoses) || !Number.isInteger(doses) || doses < 1 || doses > remainingDoses) {
+    throw new RangeError('doses fora do item');
+  }
+  if (doses === remainingDoses) return itemTotalCents;
+  return (itemTotalCents * BigInt(doses)) / BigInt(remainingDoses);
+};
+
+/**
+ * Quanto devolver ao reduzir o total da venda para `newTotalCents` (2.4.8, N2):
+ * `max(0, pago − devolvido − devolução pendente − novo total)`.
+ */
+export const refundDueCents = (
+  paidCents: bigint,
+  refundedCents: bigint,
+  pendingCents: bigint,
+  newTotalCents: bigint,
+): bigint => {
+  const due = paidCents - refundedCents - pendingCents - newTotalCents;
+  return due > 0n ? due : 0n;
+};

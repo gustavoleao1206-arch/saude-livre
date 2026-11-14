@@ -1,5 +1,43 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.5.0 — 2026-11-14 (Etapa 4a: M05 vendas e caixa + base do M06; C-12)
+
+Proposta aprovada em 14/11/2026 (`.ai/architecture/M05-M06-vendas-financeiro.md`); livro-razão financeiro no ADR-0011. As rotas chegam com a C-12 (configuração) e a C-13 (vendas e caixa); a venda à empresa, os títulos, as baixas e o fluxo de caixa chegam na 0.6.0 (4b).
+
+### Acrescentado
+- **Permissões:**
+  - `sales.write`, `sales.cash.operate`, `sales.approve` (sensível) e `sales.prices.manage` (sensível, rede);
+  - `finance.write` (sensível), `finance.approve` e `finance.settings.manage` (sensíveis, rede).
+- **`APPROVAL_PERMISSION_CODES` e `isApprovalPermission` (decisão 17):**
+  - os códigos são `stock.adjust`, `stock.quality.release`, `purchases.approve`, `sales.approve` e `finance.approve`;
+  - só quem gerencia usuários da rede concede papel com algum deles, ou gerencia quem os tem;
+  - a recusa reaproveita `access.cannot_grant_permission` e `access.cannot_manage_target`, com a regra `approval_network_only` nos detalhes (sem código novo).
+- **`finance.ts`:**
+  - contas: banco, caixa, cofre e trânsito, com o saldo nulo para quem não pode vê-lo;
+  - saldo inicial com controle duplo;
+  - configurações da unidade: conta de recebimento, tolerância do caixa e limite da despesa;
+  - adquirentes e regras de taxa por inclusão;
+  - categorias, com as do sistema;
+  - tipos e sinais do razão (`FINANCE_MOVEMENT_SIGNS`);
+  - origens e situações dos títulos;
+  - `PercentSchema` e `SignedMoneyValueSchema`.
+- **`sales.ts`:**
+  - serviços vendáveis, preços vigentes e histórico, e alçadas de desconto (padrão da decisão 2);
+  - venda a pessoa: rascunho sem preço vindo do cliente, desconto por item e na venda, intenção aplicar agora ou agendar;
+  - pagamentos por forma: troco, E2E do PIX obrigatório e NSU;
+  - pedidos de desconto, correção e cancelamento, com tudo o que se aprova;
+  - devoluções com a chave PIX cifrada e mascarada;
+  - direitos de dose, recibos, resumo e alertas.
+- **`cash.ts`:**
+  - sessão do operador sem o esperado (`CashSessionMine`) e sessão para quem confere;
+  - relatório, abertura com revisão, sangria para o cofre com recebimento confirmado, suprimento e despesa;
+  - fechamento cego, conferência, recontagem e fechamento forçado.
+- **Contas puras em `money.ts`,** usadas pela API e pelo mock, para os centavos fecharem igual:
+  - `allocateLargestRemainder`, `splitInstallments`, `percentOfCents` e `effectiveDiscountPercent`;
+  - `cancelledDosesValue` e `refundDueCents`.
+- **Códigos de erro:** `sale.*` (15), `cash.*` (10) e `finance.*` (9). A aprovação sobre versão velha usa o `resource.version_conflict`, que já existe.
+- **Auditoria:** ações `sale_service.*`, `sale_price.created`, `sale_discount_limit.updated`, `sale.*`, `dose_entitlement.beneficiary_changed`, `cash.*` e `finance.*`, e as entidades novas.
+
 ## 0.4.5 — 2026-11-13 (M03/M04, decisões 16 a 20 do proprietário)
 
 ### Acrescentado

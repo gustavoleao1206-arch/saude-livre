@@ -1,6 +1,6 @@
-import { DEFAULT_PURCHASE_APPROVAL_LIMITS, PERMISSION_CATALOG } from '@sl/contracts';
+import { DEFAULT_PURCHASE_APPROVAL_LIMITS, DEFAULT_SALE_DISCOUNT_LIMITS, PERMISSION_CATALOG } from '@sl/contracts';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
-import { SYSTEM_ROLES, systemRolePermissions } from './system-roles.js';
+import { seedFinanceSystemCategories, SYSTEM_ROLES, systemRolePermissions } from './system-roles.js';
 
 export interface PermissionSeedResult {
   inserted: string[];
@@ -30,10 +30,29 @@ type OwnerTransaction = Prisma.TransactionClient;
  * ganha nada além disso).
  * - M03/M04 (2.3): o Financeiro passa a ler estoque, compras e fornecedores, para aprovar pedidos e
  *   gerir fornecedores.
+ * - M05 (decisão 14 da Etapa 4): o Caixa passa a consultar pacientes, para escolher o pagador e o
+ *   beneficiário.
  */
 export const ROLE_RULE_ROLLOUTS: readonly { introducedWith: string; role: string; codes: readonly string[] }[] = [
   { introducedWith: 'purchases.approve', role: 'finance', codes: ['stock.read', 'purchases.read', 'suppliers.read'] },
+  { introducedWith: 'sales.write', role: 'cashier', codes: ['patients.read'] },
 ];
+
+/** Alçadas padrão de desconto (decisão 2 da Etapa 4) para os papéis do sistema que ainda não têm. */
+export async function seedDefaultDiscountLimits(
+  tx: OwnerTransaction,
+  tenantId: string,
+  roles: readonly { id: string; systemKey: string | null }[],
+): Promise<void> {
+  for (const role of roles) {
+    const maxPercent = role.systemKey ? DEFAULT_SALE_DISCOUNT_LIMITS[role.systemKey] : undefined;
+    if (maxPercent === undefined) continue;
+    await tx.$executeRaw`
+      INSERT INTO sale_discount_limits (tenant_id, role_id, max_percent)
+      VALUES (${tenantId}::uuid, ${role.id}::uuid, ${maxPercent}::numeric)
+      ON CONFLICT DO NOTHING`;
+  }
+}
 
 /** Alçadas padrão (decisão 4 do M03) para os papéis do sistema que ainda não têm alçada. */
 export async function seedDefaultApprovalLimits(
@@ -60,6 +79,8 @@ export async function seedDefaultApprovalLimits(
  *   não ganha `patients.write`. Um código `.read` novo não depende de nada.
  * - Leituras que já existiam entram junto quando a regra do papel mudou (`ROLE_RULE_ROLLOUTS`).
  * - Com `purchases.approve` (M03), semeia as alçadas padrão dos papéis do sistema (decisão 4).
+ * - Com `sales.write` (Etapa 4a), semeia as alçadas de desconto (decisão 2) e as categorias
+ *   financeiras do sistema.
  * - Grava `role.updated` na auditoria, com o sistema como autor (`changes.source`).
  * Roda na transação do seed (papel de migração), tenant a tenant com `app.tenant_id`: as tabelas de
  * papéis têm RLS forçado sem política para o dono.
@@ -119,6 +140,11 @@ async function grantIntroducedCodes(
     }
     if (changedRoles > 0) granted.push({ tenantId, roles: changedRoles });
     if (introduced.has('purchases.approve')) await seedDefaultApprovalLimits(tx, tenantId, roles);
+    // Etapa 4a: alçadas de desconto e categorias financeiras do sistema nos tenants existentes.
+    if (introduced.has('sales.write')) {
+      await seedDefaultDiscountLimits(tx, tenantId, roles);
+      await seedFinanceSystemCategories(tx, tenantId);
+    }
   }
   await tx.$executeRaw`SELECT set_config('app.tenant_id', '', true)`;
   return granted;

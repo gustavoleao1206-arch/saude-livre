@@ -43,6 +43,25 @@ export interface TenantFixture {
   stockBlockId: string;
   inventoryId: string;
   coldEquipmentId: string;
+  /**
+   * M05/M06 (Etapa 4a): contas (banco, caixa, cofre), saldo inicial do cofre, sessão de caixa aberta,
+   * venda confirmada (R$ 150: R$ 100 em dinheiro e R$ 50 no cartão) com direito de dose, pedido e
+   * devolução pendentes, despesa do caixa e sangria a receber no cofre. Saldos e razão pela
+   * finance_post, como na API (ADR-0011).
+   */
+  bankAccountId: string;
+  registerAccountId: string;
+  safeAccountId: string;
+  expenseCategoryId: string;
+  acquirerId: string;
+  saleServiceId: string;
+  cashSessionId: string;
+  saleId: string;
+  saleItemId: string;
+  cashPaymentId: string;
+  cardPaymentId: string;
+  saleRequestId: string;
+  financeTitleId: string;
 }
 
 const HOUR = 3_600_000;
@@ -422,6 +441,254 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       data: { tenantId, unitId: unit.id, vaccineId: vaccine.id, minDoses: 5, updatedBy: user.id },
     });
 
+    // M05/M06 (Etapa 4a): uma linha em cada tabela nova; saldo e razão pela finance_post (ADR-0011).
+    const post = async (kind: string, refId: string, by: string) => {
+      await tx.$queryRaw`SELECT finance_post(${kind}, ${refId}::uuid, ${by}::uuid)`;
+    };
+    const bank = await tx.financeAccount.create({
+      data: {
+        tenantId,
+        legalEntityId: legalEntity.id,
+        kind: 'bank',
+        name: `Banco ${label}`,
+        nameKey: `banco ${label}`,
+        bankCode: '001',
+        branch: '1234',
+        accountNumber: '12345-6',
+        createdBy: user.id,
+      },
+    });
+    const register = await tx.financeAccount.create({
+      data: {
+        tenantId,
+        legalEntityId: legalEntity.id,
+        unitId: unit.id,
+        kind: 'cash_register',
+        name: 'Caixa 1',
+        nameKey: 'caixa 1',
+        createdBy: user.id,
+      },
+    });
+    const safe = await tx.financeAccount.create({
+      data: {
+        tenantId,
+        legalEntityId: legalEntity.id,
+        unitId: unit.id,
+        kind: 'safe',
+        name: 'Cofre',
+        nameKey: 'cofre',
+        createdBy: user.id,
+      },
+    });
+    await tx.financeUnitSettings.create({ data: { tenantId, unitId: unit.id, receivingAccountId: bank.id } });
+    const opening = await tx.financeOpening.create({
+      data: { tenantId, accountId: safe.id, amount: '50.00', requestedBy: user.id },
+    });
+    await tx.financeOpening.update({
+      where: { id: opening.id },
+      data: { status: 'approved', decidedAt: new Date(), decidedBy: user2.id },
+    });
+    await post('opening', opening.id, user2.id);
+    const expenseCategory = await tx.financeCategory.create({
+      data: { tenantId, direction: 'expense', name: 'Despesas sintéticas', nameKey: 'despesas sinteticas' },
+    });
+    const acquirer = await tx.cardAcquirer.create({
+      data: { tenantId, name: `Adquirente ${label}`, nameKey: `adquirente ${label}`, settlementAccountId: bank.id },
+    });
+    await tx.cardFeeRule.create({
+      data: {
+        tenantId,
+        acquirerId: acquirer.id,
+        mode: 'debit',
+        installmentsFrom: 1,
+        installmentsTo: 1,
+        feePercent: '2.50',
+        firstSettlementDays: 1,
+        intervalDays: 0,
+        validFrom: new Date(),
+        createdBy: user.id,
+      },
+    });
+    const saleService = await tx.saleService.create({
+      data: { tenantId, name: 'Taxa domiciliar', nameKey: 'taxa domiciliar', createdBy: user.id, updatedBy: user.id },
+    });
+    await tx.salePrice.create({
+      data: {
+        tenantId,
+        itemKind: 'vaccine',
+        vaccineId: vaccine.id,
+        price: '150.00',
+        validFrom: new Date(),
+        createdBy: user.id,
+      },
+    });
+    await tx.saleDiscountLimit.create({ data: { tenantId, roleId: unitRole.id, maxPercent: '5.00' } });
+    const [today] = await tx.$queryRaw<{ d: Date }[]>`
+      SELECT (now() AT TIME ZONE u.timezone)::date AS d FROM units u WHERE u.id = ${unit.id}::uuid`;
+    const cashSession = await tx.cashSession.create({
+      data: {
+        tenantId,
+        accountId: register.id,
+        unitId: unit.id,
+        operatorId: user.id,
+        businessDate: today!.d,
+        status: 'open',
+        openingCounted: '0.00',
+        openingExpected: '0.00',
+      },
+    });
+    const sale = await tx.sale.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        number: 1,
+        payerPersonId: patient.id,
+        status: 'confirmed',
+        grossTotal: '150.00',
+        total: '150.00',
+        authorIds: [user.id],
+        createdBy: user.id,
+        confirmedAt: new Date(),
+        confirmedBy: user.id,
+      },
+    });
+    const saleItem = await tx.saleItem.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        position: 1,
+        itemKind: 'vaccine',
+        vaccineId: vaccine.id,
+        beneficiaryPersonId: patient.id,
+        quantity: 1,
+        intent: 'immediate',
+        listPrice: '150.00',
+        total: '150.00',
+      },
+    });
+    await tx.doseEntitlement.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        saleItemId: saleItem.id,
+        vaccineId: vaccine.id,
+        beneficiaryPersonId: patient.id,
+        doseIndex: 1,
+        intent: 'immediate',
+        soldUnitId: unit.id,
+      },
+    });
+    const cashPayment = await tx.salePayment.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        unitId: unit.id,
+        sessionId: cashSession.id,
+        businessDate: today!.d,
+        method: 'cash',
+        amount: '100.00',
+        tendered: '100.00',
+        changeAmount: '0.00',
+        receiptNumber: 1,
+        receivedBy: user.id,
+      },
+    });
+    await post('sale_payment', cashPayment.id, user.id);
+    const cardPayment = await tx.salePayment.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        unitId: unit.id,
+        sessionId: cashSession.id,
+        businessDate: today!.d,
+        method: 'debit_card',
+        cardMode: 'debit',
+        amount: '50.00',
+        acquirerId: acquirer.id,
+        cardBrand: 'visa',
+        installments: 1,
+        nsu: `NSU${label.toUpperCase()}1`,
+        receiptNumber: 2,
+        receivedBy: user.id,
+      },
+    });
+    const financeTitle = await tx.financeTitle.create({
+      data: {
+        tenantId,
+        direction: 'receivable',
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        origin: 'card',
+        saleId: sale.id,
+        paymentId: cardPayment.id,
+        counterpartyKind: 'acquirer',
+        acquirerId: acquirer.id,
+        counterpartyName: acquirer.name,
+        description: 'Venda 1 — cartão de débito',
+        expectedAccountId: bank.id,
+        issuedOn: today!.d,
+        dueOn: today!.d,
+        amount: '50.00',
+        feeAmount: '1.25',
+        netAmount: '48.75',
+        status: 'open',
+        createdBy: user.id,
+      },
+    });
+    const saleRequest = await tx.saleRequest.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        unitId: unit.id,
+        kind: 'cancellation',
+        saleVersion: 1,
+        newTotal: '140.00',
+        refundTotal: '10.00',
+        reason: 'Pedido sintético',
+        requestedBy: user.id,
+      },
+    });
+    await tx.saleRefund.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        unitId: unit.id,
+        paymentId: cardPayment.id,
+        requestId: saleRequest.id,
+        method: 'card_reversal',
+        amount: '10.00',
+        createdBy: user.id,
+      },
+    });
+    const expense = await tx.cashExpense.create({
+      data: {
+        tenantId,
+        sessionId: cashSession.id,
+        unitId: unit.id,
+        amount: '5.00',
+        categoryId: expenseCategory.id,
+        description: 'Despesa sintética',
+        documentNumber: '1',
+        recordedBy: user.id,
+      },
+    });
+    await post('cash_expense', expense.id, user.id);
+    const withdrawal = await tx.financeTransfer.create({
+      data: {
+        tenantId,
+        kind: 'cash_withdrawal',
+        fromAccountId: register.id,
+        toAccountId: safe.id,
+        unitId: unit.id,
+        amount: '20.00',
+        status: 'pending_receipt',
+        sessionId: cashSession.id,
+        recordedBy: user.id,
+      },
+    });
+    await post('transfer_dispatch', withdrawal.id, user.id);
+
     return {
       label,
       tenantId,
@@ -456,6 +723,19 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       stockBlockId: block.id,
       inventoryId: inventory.id,
       coldEquipmentId: equipment.id,
+      bankAccountId: bank.id,
+      registerAccountId: register.id,
+      safeAccountId: safe.id,
+      expenseCategoryId: expenseCategory.id,
+      acquirerId: acquirer.id,
+      saleServiceId: saleService.id,
+      cashSessionId: cashSession.id,
+      saleId: sale.id,
+      saleItemId: saleItem.id,
+      cashPaymentId: cashPayment.id,
+      cardPaymentId: cardPayment.id,
+      saleRequestId: saleRequest.id,
+      financeTitleId: financeTitle.id,
     };
   });
 }

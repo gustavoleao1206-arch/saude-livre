@@ -358,11 +358,15 @@ async function cursorAlheio(
     stock_recalls: '/stock/recalls',
     stock_inventories: '/stock/inventories',
     temperature_readings: '/cold-equipments',
+    sale_services: '/sale-services',
+    // O histórico exige o item: o atacante pede o da própria rede.
+    sale_price_history: `/sale-prices/history?itemKind=vaccine&itemId=${atk.suprimentos.vacinaId}`,
+    finance_openings: '/finance/openings',
   }[lista];
   const alvo = await comoInexistente(
     v,
     contexto,
-    (id) => atk.admin.get(`${rota}?cursor=${cursorDe(m, vic, lista, id)}`),
+    (id) => atk.admin.get(`${rota}${rota.includes('?') ? '&' : '?'}cursor=${cursorDe(m, vic, lista, id)}`),
     idDaVitima,
   );
   v.problema(contexto, alvo, 'validation_failed', 'cursor');

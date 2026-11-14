@@ -54,6 +54,35 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar vendas e caixa',
   },
+  // M05 (0.5.0, Etapa 4a). Escrever ou aprovar num módulo exige a leitura dele (regra 0.3.3).
+  {
+    code: 'sales.write',
+    module: 'sales',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Vender, receber no próprio caixa, trocar itens e pedir desconto, correção e cancelamento',
+  },
+  {
+    code: 'sales.cash.operate',
+    module: 'sales',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Abrir e fechar o próprio caixa, sangria, suprimento e despesa do caixa',
+  },
+  {
+    code: 'sales.approve',
+    module: 'sales',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Aprovar descontos, cortesias, correções e cancelamentos, e conferir os caixas da unidade',
+  },
+  {
+    code: 'sales.prices.manage',
+    module: 'sales',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Gerenciar serviços vendáveis e a tabela de preços',
+  },
   {
     code: 'packages.read',
     module: 'packages',
@@ -182,6 +211,28 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar o financeiro',
   },
+  // M06 (0.5.0, Etapa 4a).
+  {
+    code: 'finance.write',
+    module: 'finance',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Lançar e conferir títulos, baixas, transferências e pedidos de saldo inicial',
+  },
+  {
+    code: 'finance.approve',
+    module: 'finance',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Aprovar contas a pagar, cancelamentos, estornos de baixa e saldos iniciais',
+  },
+  {
+    code: 'finance.settings.manage',
+    module: 'finance',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Gerenciar contas financeiras, categorias, adquirentes e as configurações das unidades',
+  },
   {
     code: 'reports.read',
     module: 'reports',
@@ -247,3 +298,20 @@ export const SENSITIVE_PERMISSION_CODES: readonly PermissionCatalogEntry['code']
 const NETWORK_ONLY_SET = new Set<string>(NETWORK_ONLY_PERMISSION_CODES);
 
 export const isNetworkOnlyPermission = (code: string): boolean => NETWORK_ONLY_SET.has(code);
+
+/**
+ * Permissões de APROVAÇÃO (decisão 17 da Etapa 4, 0.5.0): controle duplo de outra pessoa. Só quem
+ * gerencia usuários da rede concede um papel que tenha alguma delas, e só ele gerencia quem as tem
+ * — senão o Gerente criaria um segundo usuário ("sósia") para aprovar os próprios pedidos.
+ */
+export const APPROVAL_PERMISSION_CODES = [
+  'stock.adjust',
+  'stock.quality.release',
+  'purchases.approve',
+  'sales.approve',
+  'finance.approve',
+] as const satisfies readonly PermissionCatalogEntry['code'][];
+
+const APPROVAL_SET = new Set<string>(APPROVAL_PERMISSION_CODES);
+
+export const isApprovalPermission = (code: string): boolean => APPROVAL_SET.has(code);

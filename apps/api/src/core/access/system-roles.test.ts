@@ -33,6 +33,8 @@ const MANAGER_SUPPLIES = [
   'purchases.approve',
   'purchases.write',
 ];
+/** M05 (2.3): vender, operar o caixa (Recepção, Caixa e Gerente) e aprovar (só o Gerente na unidade). */
+const SALES_DAILY = ['sales.cash.operate', 'sales.write'];
 
 describe('papéis do sistema (M01, seção 2.3)', () => {
   it('são 7, com chaves e nomes únicos', () => {
@@ -44,12 +46,23 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
   it('permissões padrão com o catálogo atual', () => {
     expect(byKey.network_admin).toEqual(sorted(PERMISSION_CATALOG.map((p) => p.code)));
     expect(byKey.unit_manager).toEqual(
-      sorted(['dashboard.view', 'admin.users.manage', ...READS_BY_UNIT, ...PATIENT_WRITES, ...MANAGER_SUPPLIES]),
+      sorted([
+        'dashboard.view',
+        'admin.users.manage',
+        ...READS_BY_UNIT,
+        ...PATIENT_WRITES,
+        ...MANAGER_SUPPLIES,
+        ...SALES_DAILY,
+        'sales.approve',
+      ]),
     );
     expect(byKey.finance).toEqual(
       sorted([
         'dashboard.view',
         'finance.read',
+        'finance.write',
+        'finance.approve',
+        'finance.settings.manage',
         'reports.read',
         'stock.read',
         'purchases.read',
@@ -59,9 +72,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
       ]),
     );
     expect(byKey.reception).toEqual(
-      sorted(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read', ...PATIENT_WRITES]),
+      sorted(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read', ...PATIENT_WRITES, ...SALES_DAILY]),
     );
-    expect(byKey.cashier).toEqual(['dashboard.view', 'sales.read']);
+    expect(byKey.cashier).toEqual(sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY]));
     expect(byKey.vaccinator).toEqual(
       sorted(['applications.read', 'appointments.read', 'dashboard.view', 'stock.read', ...STOCK_DAILY]),
     );
@@ -94,6 +107,21 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
   it('Gerente contém a Recepção (contenção do M01, 3.6): continua criando e gerindo recepcionistas', () => {
     const manager = new Set(byKey.unit_manager);
     expect(byKey.reception?.filter((code) => !manager.has(code))).toEqual([]);
+  });
+
+  it('Gerente contém o Caixa (contenção do M01, 3.6): continua criando e gerindo caixas', () => {
+    const manager = new Set(byKey.unit_manager);
+    expect(byKey.cashier?.filter((code) => !manager.has(code))).toEqual([]);
+  });
+
+  it('M05: aprovar vendas fica com o Gerente; preços e a aprovação do financeiro, só na rede', () => {
+    const holders = (code: string) => SYSTEM_ROLES.filter((r) => byKey[r.key]?.includes(code)).map((r) => r.key);
+    expect(holders('sales.approve')).toEqual(['network_admin', 'unit_manager']);
+    expect(holders('sales.prices.manage')).toEqual(['network_admin']);
+    expect(holders('finance.approve')).toEqual(['network_admin', 'finance']);
+    expect(holders('finance.write')).toEqual(['network_admin', 'finance']);
+    // Recepção e Caixa sem MFA: nunca recebem permissão sensível (aprovar fica com quem tem MFA).
+    for (const key of ['reception', 'cashier']) expect(requiresMfa(byKey[key] ?? []), key).toBe(false);
   });
 
   it('Gerente contém o Aplicador (contenção do M01, 3.6): continua criando e gerindo aplicadores', () => {

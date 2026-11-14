@@ -74,12 +74,14 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
   describe('lookups', () => {
     it('assignable-roles: rede sem unitId, unidade com unitId, filtrado pelo alcance do operador', async () => {
       const UNIT_ROLES = ['Aplicador (enfermagem)', 'Caixa', 'Gerente de unidade', 'Recepção'];
+      const MANAGER_ROLES = UNIT_ROLES.filter((name) => name !== 'Gerente de unidade');
       expect(await roleNames(admin)).toEqual(['Administrador da rede', 'Auditor', 'Financeiro']);
       expect(await roleNames(admin, `?unitId=${unitId(net, 'SSA-01')}`)).toEqual(UNIT_ROLES);
 
       const manager = await signInWith(t, net.manager.email, net.manager.password);
       expect(await roleNames(manager)).toEqual([]);
-      expect(await roleNames(manager, `?unitId=${unitId(net, 'MCZ-01')}`)).toEqual(UNIT_ROLES);
+      // Decisão 17 (Etapa 4): o Gerente não concede o papel de Gerente (tem permissão de aprovação).
+      expect(await roleNames(manager, `?unitId=${unitId(net, 'MCZ-01')}`)).toEqual(MANAGER_ROLES);
       expect(await roleNames(manager, `?unitId=${unitId(net, 'SSA-01')}`)).toEqual([]);
 
       expectStatus(await admin.post(`/units/${unitId(net, 'FOR-01')}/deactivate`), 200);
@@ -93,6 +95,7 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
 
     it('assignable-roles/by-unit: um item por entrada, na ordem pedida, com a mesma regra da rota de uma unidade', async () => {
       const UNIT_ROLES = ['Aplicador (enfermagem)', 'Caixa', 'Gerente de unidade', 'Recepção'];
+      const MANAGER_ROLES = UNIT_ROLES.filter((name) => name !== 'Gerente de unidade');
       expectStatus(await admin.post(`/units/${unitId(net, 'FOR-01')}/deactivate`), 200);
       const missing = '019a0000-0000-7000-8000-000000000999';
       const entries: (string | null)[] = [
@@ -128,7 +131,7 @@ describe('administração: opções, auditoria e configurações (sl_test)', () 
 
       const manager = await signInWith(t, net.manager.email, net.manager.password);
       const fromManager = await batch(manager);
-      expect(fromManager).toEqual([[], [], UNIT_ROLES, UNIT_ROLES, [], []]);
+      expect(fromManager).toEqual([[], [], MANAGER_ROLES, MANAGER_ROLES, [], []]);
       expect(fromManager).toEqual(await single(manager));
 
       // Entrada: obrigatória, até 50, sem repetição, só UUID ou `network`.
