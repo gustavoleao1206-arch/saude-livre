@@ -2,7 +2,7 @@
 
 _Atualizado em 13/11/2026 pelo Claude._
 
-## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · em execução
+## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
 |---|---|---|
@@ -16,7 +16,7 @@ _Atualizado em 13/11/2026 pelo Claude._
 | C-11 (integração: telas na API real, API fictícia dos E2E, E2E de ponta a ponta, conferência diária, roteiro) | ✅ Concluída em 13/11/2026 | **Fachadas:** as 5 fachadas (catálogo, fornecedores, compras, estoque, cadeia de frio) estão na API real, com `src/lib/api/params.ts`; `tests/api/supplies-data-layer.test.ts` cobre as 70 operações (rota, filtros, X-Unit-Id, CSRF, Idempotency-Key só nas criações, corpo pelo contrato, id fora do formato). **Testes de componente:** continuam na API fictícia em memória pelo `src/test/setup.ts`. **E2E com mocks:** `e2e/support/fake-supplies-api.ts` serve as mesmas rotas por HTTP, com uma massa por contexto do navegador. **E2E de ponta a ponta:** `e2e/supplies-real.spec.ts` (projeto `fullstack-supplies`) percorre pedido → aprovação pelo Gerente → envio → recebimento pelo XML com o item do pedido → perda aprovada → inventário cego aprovado → recolhimento, com `stock.lot_recalled`. **Conferência diária do razão:** `StockReconciliationService`, com a função `job_tenant_ids()` da migração `20261113180000_c11_conferencia_diaria_do_razao`; grava a divergência na auditoria uma vez por dia. **Inventário:** o E2E de ponta a ponta mostrou que a API revelava o esperado a quem contou. Agora quem contou (inclusive quem teve a contagem substituída, `counter_ids`, migração `20261113190000_c11_inventario_quem_contou`) não vê o esperado e não aprova; o gatilho do banco também recusa. **Roteiro:** README, "Testar a Etapa 3 sozinho", com a NF-e sintética `docs/homologacao/nfe-sintetica-etapa3.xml` |
 | Revisão final independente (segurança/LGPD e funcional) | ✅ Corrigida em 13/11/2026 (API, banco e roteiro pelo Claude; telas e mock na T-0010, Codex, aprovada na rodada 1) | `.ai/reports/etapa3-revisao-final.md`: 35 achados (2 ALTOS). Correções da API e do banco em `f26e7f0` (migração `20261113200000_revisao_final_etapa3`, 9 testes em `stock-review.e2e.test.ts`). Roteiro do README corrigido, com a segunda NF-e sintética. Pendências e **5 decisões do proprietário** nas seções 3 e 4 do relatório |
 | Decisões 16 a 20 do proprietário (bonificação justificada, saldo inicial na implantação, confirmação da correção de temperatura, auditoria do contato do fornecedor, alerta de 12 h) | ✅ Concluídas em 13/11/2026: API em `3eed3c4` (contratos 0.4.5); telas e mock na T-0011 (Codex, aprovada na rodada 1) | Documento de arquitetura, decisões 16 a 20 (aprovadas em 13/11/2026) |
-| Homologação pelo proprietário | — | Roteiro "Testar a Etapa 3 sozinho" no `README.md` |
+| Homologação pelo proprietário | ✅ "homologo" (13/11/2026) | Roteiro "Testar a Etapa 3 sozinho" no `README.md` |
 
 **Deploy (M03/M04):** depois das migrações, `pnpm --filter @sl/api db:seed` concede os 13 códigos novos aos papéis do sistema das redes existentes (e as leituras de estoque, compras e fornecedores do Financeiro) e semeia as alçadas padrão (Gerente até R$ 20 mil; Financeiro e Administrador sem limite).
 
@@ -78,7 +78,7 @@ _Atualizado em 13/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-**Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas**, autorizada pelo proprietário em 12/11/2026. Fases A–C (análise, arquitetura e contratos) propostas em `.ai/architecture/M03-M04-suprimentos-estoque.md`, já com os 22 achados da revisão independente adversarial incorporados. **Aprovadas pelo proprietário em 12/11/2026**, com as 15 decisões da seção 5 como recomendadas. C-08 concluída; próxima: C-09 (pedidos e aprovação), com a T-0008 do Codex em paralelo.
+**Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)**, com as empresas clientes (decisão 2 do M02), conforme o `ROADMAP.md`. Só começa com a autorização do proprietário. A Etapa 3 foi homologada em 13/11/2026.
 
 Antes de dados reais (ROADMAP):
 - documentos jurídicos da LGPD;
