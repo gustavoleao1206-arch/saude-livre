@@ -38,14 +38,14 @@ import { actorOf, diffFields } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
-import { isUniqueViolation, violatedConstraintOf } from '../../core/db/db-errors.js';
+import { databaseCodeOf, isUniqueViolation } from '../../core/db/db-errors.js';
 import { assertVersion } from '../../core/db/optimistic.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
-import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { unitsWith } from '../purchases/purchase-rules.js';
 import { postFinance } from './finance-ledger.js';
 
 export type FinanceAccountCreateInput = z.output<typeof FinanceAccountCreateRequestSchema>;
@@ -93,6 +93,10 @@ const scopeOf = (auth: RequestAuth, code = 'finance.read'): FinanceScope => ({
   network: networkPermissions(auth.grants).includes(code as never),
   unitIds: new Set(unitsWith(auth.grants, auth.units, code)),
 });
+
+/** Filtro por unidade: só uma unidade da sessão com a permissão (para a rede, uma unidade da própria rede). */
+const unitAllowed = (auth: RequestAuth, scope: FinanceScope, unitId: string): boolean =>
+  scope.network ? auth.units.some((u) => u.id === unitId) : scope.unitIds.has(unitId);
 
 const canSeeAccount = (scope: FinanceScope, row: { unitId: string | null; kind: string }): boolean =>
   scope.network || (row.unitId !== null && row.kind !== 'transit' && scope.unitIds.has(row.unitId));
@@ -164,7 +168,7 @@ export class FinanceConfigService {
 
   async listAccounts(auth: RequestAuth, query: FinanceAccountListQuery): Promise<FinanceAccountList> {
     const scope = scopeOf(auth);
-    if (query.unitId && !scope.network && !scope.unitIds.has(query.unitId)) {
+    if (query.unitId && !unitAllowed(auth, scope, query.unitId)) {
       throw fieldError('unitId', 'Selecione uma unidade em que você consulta o financeiro');
     }
     return this.db.run(async (tx) => {
@@ -179,7 +183,13 @@ export class FinanceConfigService {
         orderBy: [{ kind: 'asc' }, { nameKey: 'asc' }, { id: 'asc' }],
       });
       const visible = rows.filter((r) => canSeeAccount(scope, r));
-      const [names, moved] = await Promise.all([this.names(tx), this.movedAccounts(tx, visible.map((r) => r.id))]);
+      const [names, moved] = await Promise.all([
+        this.names(tx),
+        this.movedAccounts(
+          tx,
+          visible.map((r) => r.id),
+        ),
+      ]);
       return { items: visible.map((r) => this.toAccount(r, scope, names, moved.has(r.id))) };
     });
   }
@@ -194,12 +204,19 @@ export class FinanceConfigService {
     });
   }
 
-  async createAccount(auth: RequestAuth, client: ClientInfo, input: FinanceAccountCreateInput): Promise<FinanceAccount> {
+  async createAccount(
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: FinanceAccountCreateInput,
+  ): Promise<FinanceAccount> {
     return this.db.run(async (tx) => {
       let legalEntityId: string;
       let unitId: string | null = input.unitId;
       if (input.kind === 'bank') {
-        const entity = await tx.legalEntity.findUnique({ where: { id: input.legalEntityId! }, select: { status: true } });
+        const entity = await tx.legalEntity.findUnique({
+          where: { id: input.legalEntityId! },
+          select: { status: true },
+        });
         if (!entity || entity.status !== 'active') throw fieldError('legalEntityId', 'Selecione um CNPJ ativo');
         legalEntityId = input.legalEntityId!;
       } else {
@@ -282,7 +299,12 @@ export class FinanceConfigService {
       try {
         row = await tx.financeAccount.update({
           where: { id },
-          data: { ...after, nameKey: normalizeCatalogName(input.name), version: { increment: 1 }, updatedBy: auth.user.id },
+          data: {
+            ...after,
+            nameKey: normalizeCatalogName(input.name),
+            version: { increment: 1 },
+            updatedBy: auth.user.id,
+          },
           select: ACCOUNT_SELECT,
         });
       } catch (error) {
@@ -384,7 +406,10 @@ export class FinanceConfigService {
     const accountIds = [...new Set(rows.map((r) => r.accountId))];
     const userIds = [...new Set(rows.flatMap((r) => [r.requestedBy, r.decidedBy].filter((u): u is string => !!u)))];
     const [accounts, users, units] = await Promise.all([
-      tx.financeAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, name: true, kind: true, unitId: true } }),
+      tx.financeAccount.findMany({
+        where: { id: { in: accountIds } },
+        select: { id: true, name: true, kind: true, unitId: true },
+      }),
       tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
       tx.unit.findMany({ select: { id: true, name: true } }),
     ]);
@@ -393,10 +418,18 @@ export class FinanceConfigService {
     const unit = new Map(units.map((u) => [u.id, u.name]));
     return rows.map((r) => {
       const a = account.get(r.accountId)!;
-      const decided = r.decidedAt && r.decidedBy ? { at: r.decidedAt.toISOString(), userId: r.decidedBy, name: user.get(r.decidedBy) ?? '' } : null;
+      const decided =
+        r.decidedAt && r.decidedBy
+          ? { at: r.decidedAt.toISOString(), userId: r.decidedBy, name: user.get(r.decidedBy) ?? '' }
+          : null;
       return {
         id: r.id,
-        account: { id: a.id, name: a.name, kind: a.kind as FinanceAccountKind, unitName: a.unitId ? (unit.get(a.unitId) ?? null) : null },
+        account: {
+          id: a.id,
+          name: a.name,
+          kind: a.kind as FinanceAccountKind,
+          unitName: a.unitId ? (unit.get(a.unitId) ?? null) : null,
+        },
         amount: r.amount.toFixed(2),
         note: r.note,
         status: r.status as FinanceOpeningStatus,
@@ -409,7 +442,7 @@ export class FinanceConfigService {
 
   async listOpenings(auth: RequestAuth, query: FinanceOpeningListQueryParsed): Promise<FinanceOpeningPage> {
     const scope = scopeOf(auth);
-    if (query.unitId && !scope.network && !scope.unitIds.has(query.unitId)) {
+    if (query.unitId && !unitAllowed(auth, scope, query.unitId)) {
       throw fieldError('unitId', 'Selecione uma unidade em que você consulta o financeiro');
     }
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
@@ -436,14 +469,33 @@ export class FinanceConfigService {
     });
   }
 
-  async requestOpening(auth: RequestAuth, client: ClientInfo, input: FinanceOpeningCreateInput): Promise<FinanceOpening> {
+  async getOpening(auth: RequestAuth, id: string): Promise<FinanceOpening> {
+    const scope = scopeOf(auth);
+    return this.db.run(async (tx) => {
+      const row = await tx.financeOpening.findUnique({ where: { id }, select: this.openingSelect });
+      if (!row) throw new ProblemException('resource.not_found');
+      const account = await tx.financeAccount.findUnique({
+        where: { id: row.accountId },
+        select: { unitId: true, kind: true },
+      });
+      if (!account || !canSeeAccount(scope, account)) throw new ProblemException('resource.not_found');
+      return (await this.toOpenings(tx, [row]))[0]!;
+    });
+  }
+
+  async requestOpening(
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: FinanceOpeningCreateInput,
+  ): Promise<FinanceOpening> {
     const scope = scopeOf(auth, 'finance.write');
     return this.db.run(async (tx) => {
       const account = await tx.financeAccount.findUnique({
         where: { id: input.accountId },
         select: { id: true, name: true, kind: true, unitId: true, status: true },
       });
-      if (!account || !canSeeAccount(scope, account)) throw fieldError('accountId', 'Selecione uma conta da sua alçada');
+      if (!account || !canSeeAccount(scope, account))
+        throw fieldError('accountId', 'Selecione uma conta da sua alçada');
       if (account.kind === 'transit') throw fieldError('accountId', 'A conta de trânsito não tem saldo inicial');
       if (account.status !== 'active') throw new ProblemException('finance.account_inactive');
       await tx.$queryRaw`SELECT id FROM finance_accounts WHERE id = ${account.id}::uuid FOR UPDATE`;
@@ -453,7 +505,9 @@ export class FinanceConfigService {
       ]);
       if (moved > 0) throw new ProblemException('finance.opening_closed');
       if (pending > 0) {
-        throw new ProblemException('finance.opening_closed', { detail: 'Já há um pedido de saldo inicial pendente para esta conta.' });
+        throw new ProblemException('finance.opening_closed', {
+          detail: 'Já há um pedido de saldo inicial pendente para esta conta.',
+        });
       }
       const row = await tx.financeOpening.create({
         data: {
@@ -550,7 +604,7 @@ export class FinanceConfigService {
 
   async getUnitSettings(auth: RequestAuth, unitId: string): Promise<FinanceUnitSettings> {
     const scope = scopeOf(auth);
-    if (!scope.network && !scope.unitIds.has(unitId)) throw new ProblemException('resource.not_found');
+    if (!unitAllowed(auth, scope, unitId)) throw new ProblemException('resource.not_found');
     return this.db.run((tx) => this.unitSettings(tx, unitId));
   }
 
@@ -568,7 +622,12 @@ export class FinanceConfigService {
           where: { id: input.receivingAccountId },
           select: { kind: true, status: true, legalEntityId: true },
         });
-        if (!account || account.kind !== 'bank' || account.status !== 'active' || account.legalEntityId !== unit.legalEntityId) {
+        if (
+          !account ||
+          account.kind !== 'bank' ||
+          account.status !== 'active' ||
+          account.legalEntityId !== unit.legalEntityId
+        ) {
           throw fieldError('receivingAccountId', 'Selecione uma conta bancária ativa do CNPJ da unidade');
         }
       }
@@ -583,7 +642,8 @@ export class FinanceConfigService {
       };
       const exists = await tx.financeUnitSettings.count({ where: { unitId } });
       if (exists === 0) {
-        await tx.financeUnitSettings.create({ data: { tenantId: auth.session.tenantId, unitId, ...data } });
+        // A versão 1 é a dos padrões (nunca alterada): a primeira gravação já nasce na 2.
+        await tx.financeUnitSettings.create({ data: { tenantId: auth.session.tenantId, unitId, ...data, version: 2 } });
       } else {
         await tx.financeUnitSettings.updateMany({ where: { unitId }, data: { ...data, version: { increment: 1 } } });
       }
@@ -630,7 +690,10 @@ export class FinanceConfigService {
     const accountIds = [...new Set(rows.map((r) => r.settlementAccountId))];
     const userIds = [...new Set(rows.flatMap((r) => r.feeRules.map((f) => f.createdBy)))];
     const [accounts, users, entities] = await Promise.all([
-      tx.financeAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, name: true, legalEntityId: true } }),
+      tx.financeAccount.findMany({
+        where: { id: { in: accountIds } },
+        select: { id: true, name: true, legalEntityId: true },
+      }),
       tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
       tx.legalEntity.findMany({ select: { id: true, corporateName: true } }),
     ]);
@@ -673,6 +736,12 @@ export class FinanceConfigService {
 
   async listAcquirers(): Promise<CardAcquirerList> {
     return this.db.run(async (tx) => ({ items: await this.toAcquirers(tx) }));
+  }
+
+  async getAcquirer(id: string): Promise<CardAcquirer> {
+    const [row] = await this.db.run((tx) => this.toAcquirers(tx, [id]));
+    if (!row) throw new ProblemException('resource.not_found');
+    return row;
   }
 
   private async assertSettlementAccount(tx: TenantTransactionClient, id: string): Promise<void> {
@@ -806,14 +875,19 @@ export class FinanceConfigService {
       throw fieldError('validFrom', 'A vigência começa agora ou depois (nunca retroativa)');
     }
     return this.db.run(async (tx) => {
-      const acquirer = await tx.cardAcquirer.findUnique({ where: { id: acquirerId }, select: { id: true, name: true } });
+      const acquirer = await tx.cardAcquirer.findUnique({
+        where: { id: acquirerId },
+        select: { id: true, name: true },
+      });
       if (!acquirer) throw new ProblemException('resource.not_found');
       // Faixas da mesma vigência e do mesmo modo não se sobrepõem.
       const sameStart = await tx.cardFeeRule.findMany({
         where: { acquirerId, mode: input.mode, validFrom },
         select: { installmentsFrom: true, installmentsTo: true },
       });
-      if (sameStart.some((r) => r.installmentsFrom <= input.installmentsTo && input.installmentsFrom <= r.installmentsTo)) {
+      if (
+        sameStart.some((r) => r.installmentsFrom <= input.installmentsTo && input.installmentsFrom <= r.installmentsTo)
+      ) {
         throw fieldError('installmentsFrom', 'Já há uma regra deste modo para estas parcelas com a mesma vigência');
       }
       try {
@@ -854,7 +928,10 @@ export class FinanceConfigService {
 
   // ---------------------------------------------------------------- categorias (2.1.18)
 
-  private async toCategories(tx: TenantTransactionClient, where: Prisma.FinanceCategoryWhereInput): Promise<FinanceCategory[]> {
+  private async toCategories(
+    tx: TenantTransactionClient,
+    where: Prisma.FinanceCategoryWhereInput,
+  ): Promise<FinanceCategory[]> {
     const rows = await tx.financeCategory.findMany({
       where,
       include: { parent: { select: { name: true } } },
@@ -881,7 +958,17 @@ export class FinanceConfigService {
     }));
   }
 
-  async createCategory(auth: RequestAuth, client: ClientInfo, input: FinanceCategoryCreateInput): Promise<FinanceCategory> {
+  async getCategory(id: string): Promise<FinanceCategory> {
+    const [row] = await this.db.run((tx) => this.toCategories(tx, { id }));
+    if (!row) throw new ProblemException('resource.not_found');
+    return row;
+  }
+
+  async createCategory(
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: FinanceCategoryCreateInput,
+  ): Promise<FinanceCategory> {
     return this.db.run(async (tx) => {
       let id: string;
       try {
@@ -899,7 +986,7 @@ export class FinanceConfigService {
         }));
       } catch (error) {
         if (isUniqueViolation(error)) throw new ProblemException('finance.name_duplicate');
-        if (violatedConstraintOf(error) === 'finance_category_parent' || String(error).includes('finance_category_parent')) {
+        if (databaseCodeOf(error) === 'finance_category_parent') {
           throw fieldError('parentId', 'A categoria-mãe é de primeiro nível e do mesmo tipo');
         }
         throw error;
@@ -933,7 +1020,12 @@ export class FinanceConfigService {
       try {
         await tx.financeCategory.update({
           where: { id },
-          data: { name: input.name, nameKey: normalizeCatalogName(input.name), version: { increment: 1 }, updatedBy: auth.user.id },
+          data: {
+            name: input.name,
+            nameKey: normalizeCatalogName(input.name),
+            version: { increment: 1 },
+            updatedBy: auth.user.id,
+          },
         });
       } catch (error) {
         if (isUniqueViolation(error)) throw new ProblemException('finance.name_duplicate');
@@ -985,10 +1077,5 @@ export class FinanceConfigService {
       );
       return (await this.toCategories(tx, { id }))[0]!;
     });
-  }
-
-  /** Para o controller: a unidade da requisição permite a ação? (escopo da unidade no corpo/rota). */
-  static allowedAt(auth: RequestAuth, unitId: string, code: string): boolean {
-    return hasAt(auth.grants, unitId, code);
   }
 }

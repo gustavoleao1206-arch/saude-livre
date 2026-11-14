@@ -17,6 +17,7 @@ import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
+import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
 import {
   administradoresAtivos,
@@ -72,6 +73,8 @@ export interface Lado {
   readonly familia: Familia;
   /** (M03/M04) Vacina, apresentação e fornecedor da rede. */
   readonly suprimentos: Suprimentos;
+  /** (Etapa 4a) Serviço, preço, contas, categoria, adquirente e saldo inicial pendente da rede. */
+  readonly comercial: Comercial;
 }
 
 export type PersonaChave =
@@ -226,6 +229,13 @@ const EST_CONTAR = permissao('stock.count');
 const EST_CANCELAR_INV = permissao(['stock.count', 'stock.adjust']);
 const EST_CONFIG = permissao('stock.settings.manage');
 const EST_TEMPERATURA = permissao('stock.temperature.record');
+// Etapa 4a
+const VENDAS_LER = permissao('sales.read');
+const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
+const FIN_LER = permissao('finance.read');
+const FIN_ESCREVER = permissao('finance.write');
+const FIN_APROVAR = permissao('finance.approve', 'network');
+const FIN_CONFIG = permissao('finance.settings.manage', 'network');
 
 // ------------------------------------------------------------------ apoio das provas
 
@@ -421,6 +431,7 @@ function semIdsDe(v: Verificador, contexto: string, res: Resposta, vic: Lado): v
     s.vacinaId,
     s.apresentacaoId,
     s.fornecedorId,
+    ...idsComerciais(vic.comercial),
   ]) {
     if (texto.includes(id)) v.falha(contexto, `a resposta traz o id ${id} do tenant ${vic.nome}`);
   }
@@ -3666,6 +3677,558 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/consent-terms/${id}/publish`,
         vic.familia.termoId,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- Etapa 4a: financeiro
+  'GET /finance/accounts': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/accounts?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /finance/accounts', await atk.admin.get('/finance/accounts'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /finance/accounts com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/accounts?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/accounts': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: '/finance/accounts', corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'cofre na unidade de outro tenant',
+        (unitId) => atk.admin.post('/finance/accounts', { kind: 'safe', name: 'Cofre intruso', unitId }, chave()),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/accounts/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/accounts/{id}',
+        atk.admin,
+        'get',
+        (id) => `/finance/accounts/${id}`,
+        vic.comercial.contaBancoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/accounts/{id}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/accounts/${rnd()}`,
+      corpo: { version: 1, name: 'Invasão', bankCode: '001', branch: '1', accountNumber: '1' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/accounts/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/finance/accounts/${id}`,
+        vic.comercial.contaBancoId,
+        { version: 1, name: 'Invasão', bankCode: '001', branch: '1', accountNumber: '1' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/accounts/{id}/deactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/accounts/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/accounts/${id}/deactivate`,
+        vic.comercial.contaBancoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/accounts/{id}/reactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/accounts/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/accounts/${id}/reactivate`,
+        vic.comercial.contaBancoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/openings': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/openings?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /finance/openings', await atk.admin.get('/finance/openings'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /finance/openings com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/openings?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/openings': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/openings', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'saldo inicial numa conta de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.post('/finance/openings', { accountId: id, amount: '1.00' }, chave()),
+        vic.comercial.cofreId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'accountId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/openings/{id}/approve': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({ caminho: `/finance/openings/${rnd()}/approve`, status: [404], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/openings/{id}/approve',
+        atk.admin,
+        'post',
+        (id) => `/finance/openings/${id}/approve`,
+        vic.comercial.saldoInicialId,
+        undefined,
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/openings/{id}/reject': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/openings/${rnd()}/reject`,
+      corpo: { reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/openings/{id}/reject',
+        atk.admin,
+        'post',
+        (id) => `/finance/openings/${id}/reject`,
+        vic.comercial.saldoInicialId,
+        { reason: 'Teste de isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/unit-settings/{unitId}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/unit-settings/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/unit-settings/:unitId',
+        atk.admin,
+        'get',
+        (id) => `/finance/unit-settings/${id}`,
+        vic.unitId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /finance/unit-settings/{unitId}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/unit-settings/${rnd()}`,
+      corpo: { receivingAccountId: null, cashTolerance: '1.00', cashExpenseLimit: '100.00', version: 1 },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /finance/unit-settings/:unitId',
+        atk.admin,
+        'put',
+        (id) => `/finance/unit-settings/${id}`,
+        vic.unitId,
+        {
+          receivingAccountId: null,
+          cashTolerance: '1.00',
+          cashExpenseLimit: '100.00',
+          version: 1,
+        },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/acquirers': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/acquirers', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /finance/acquirers', await atk.admin.get('/finance/acquirers'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: '/finance/acquirers', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'adquirente com a conta de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.post('/finance/acquirers', { name: 'Intrusa', settlementAccountId: id }, chave()),
+        vic.comercial.contaBancoId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'settlementAccountId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/acquirers/{id}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/acquirers/${rnd()}`,
+      corpo: { version: 1, name: 'Invasão', settlementAccountId: rnd() },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/acquirers/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/finance/acquirers/${id}`,
+        vic.comercial.adquirenteId,
+        { version: 1, name: 'Invasão', settlementAccountId: rnd() },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers/{id}/deactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/acquirers/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/acquirers/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/acquirers/${id}/deactivate`,
+        vic.comercial.adquirenteId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers/{id}/reactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/acquirers/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/acquirers/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/acquirers/${id}/reactivate`,
+        vic.comercial.adquirenteId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers/{id}/fee-rules': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/acquirers/${rnd()}/fee-rules`,
+      corpo: {
+        mode: 'debit',
+        installmentsFrom: 1,
+        installmentsTo: 1,
+        feePercent: '1.00',
+        firstSettlementDays: 1,
+        intervalDays: 0,
+      },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/acquirers/{id}/fee-rules',
+        atk.admin,
+        'post',
+        (id) => `/finance/acquirers/${id}/fee-rules`,
+        vic.comercial.adquirenteId,
+        {
+          mode: 'debit',
+          installmentsFrom: 1,
+          installmentsTo: 1,
+          feePercent: '1.00',
+          firstSettlementDays: 1,
+          intervalDays: 0,
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/categories': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/categories', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /finance/categories', await atk.admin.get('/finance/categories'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/categories': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: '/finance/categories', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'categoria filha de uma categoria de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) =>
+          atk.admin.post(
+            '/finance/categories',
+            { direction: 'expense', name: `Filha ${rnd()}`, parentId: id },
+            chave(),
+          ),
+        vic.comercial.categoriaId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'parentId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/categories/{id}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/categories/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/categories/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/finance/categories/${id}`,
+        vic.comercial.categoriaId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/categories/{id}/deactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/categories/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/categories/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/categories/${id}/deactivate`,
+        vic.comercial.categoriaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/categories/{id}/reactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/categories/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/categories/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/categories/${id}/reactivate`,
+        vic.comercial.categoriaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- Etapa 4a: vendas
+  'GET /sale-services': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: '/sale-services', status: [200] }),
+    tenant: async (_m, v, atk, vic) => semIdsDe(v, 'GET /sale-services', await atk.admin.get('/sale-services'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-services': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: '/sale-services', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      // O nome é único POR tenant: o de outra rede não aparece como duplicado (não revela a existência).
+      const res = await atk.admin.post('/sale-services', { name: vic.comercial.servicoNome }, chave());
+      v.status('serviço com o nome de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-services/{id}': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /sale-services/{id}',
+        atk.admin,
+        'get',
+        (id) => `/sale-services/${id}`,
+        vic.comercial.servicoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /sale-services/{id}': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /sale-services/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/sale-services/${id}`,
+        vic.comercial.servicoId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-services/{id}/deactivate': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sale-services/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/sale-services/${id}/deactivate`,
+        vic.comercial.servicoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-services/{id}/reactivate': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sale-services/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/sale-services/${id}/reactivate`,
+        vic.comercial.servicoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-prices/current': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-prices/current?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /sale-prices/current (própria unidade)',
+        await atk.admin.get(`/sale-prices/current?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'preços da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/sale-prices/current?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-prices/history': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-prices/history?itemKind=vaccine&itemId=${rnd()}`, status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'histórico de preço da vacina de outro tenant',
+        (id) => atk.admin.get(`/sale-prices/history?itemKind=vaccine&itemId=${id}`),
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'histórico de preço na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.get(`/sale-prices/history?itemKind=vaccine&itemId=${atk.suprimentos.vacinaId}&unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-prices': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: '/sale-prices', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'preço para a vacina de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) =>
+          atk.admin.post('/sale-prices', { itemKind: 'vaccine', itemId: id, unitId: null, price: '1.00' }, chave()),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'itemId');
+      await unidadeAlheia(
+        v,
+        'preço na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.post(
+            '/sale-prices',
+            { itemKind: 'vaccine', itemId: atk.suprimentos.vacinaId, unitId, price: '1.00' },
+            chave(),
+          ),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /settings/sale-discount-limits': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/settings/sale-discount-limits', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/settings/sale-discount-limits');
+      if (!v.status('GET /settings/sale-discount-limits', res, 200)) return;
+      const [proprios, alheios] = await Promise.all([
+        idsDe(m.owner, atk.tenantId, 'roles'),
+        idsDe(m.owner, vic.tenantId, 'roles'),
+      ]);
+      const ids = (res.body as { items: { roleId: string }[] }).items.map((i) => i.roleId);
+      v.verdade(
+        'alçadas de desconto: lista com os papéis da rede',
+        ids.length > 0,
+        'lista vazia: a prova não exercitou nada',
+      );
+      for (const id of ids) {
+        if (!proprios.has(id)) v.falha('alçadas de desconto', `papel ${id} não pertence ao tenant ${atk.nome}`);
+        if (alheios.has(id)) v.falha('alçadas de desconto', `papel ${id} é do tenant ${vic.nome}`);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /settings/sale-discount-limits': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/settings/sale-discount-limits', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'alçada de desconto para o papel de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.put('/settings/sale-discount-limits', { limits: [{ roleId: id, maxPercent: '1' }] }),
+        vic.papeis.cashier,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'limits.0.roleId');
+    },
     contencao: na(SEM_ALVO),
   },
 };
