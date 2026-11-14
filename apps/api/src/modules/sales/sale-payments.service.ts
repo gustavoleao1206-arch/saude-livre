@@ -84,6 +84,8 @@ export async function counterSession(tx: TenantTransactionClient, auth: RequestA
   const [session] = await tx.$queryRaw<{ id: string; status: string; business_date: Date }[]>`
     SELECT id, status, business_date FROM cash_sessions
      WHERE unit_id = ${unitId}::uuid AND operator_id = ${auth.user.id}::uuid AND status <> 'closed'
+     ORDER BY (status = 'open') DESC, opened_at DESC
+     LIMIT 1
      FOR SHARE`;
   if (!session) throw new ProblemException('cash.session_required');
   if (session.status !== 'open') throw new ProblemException('cash.session_not_open');

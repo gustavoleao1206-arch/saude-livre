@@ -130,11 +130,21 @@ export class FinanceConfigService {
     };
   }
 
+  /** Caixas com sessão não fechada da própria pessoa: o saldo deles é o esperado (contagem cega, S1). */
+  private async ownActiveRegisters(tx: TenantTransactionClient, auth: RequestAuth): Promise<Set<string>> {
+    const rows = await tx.cashSession.findMany({
+      where: { operatorId: auth.user.id, status: { not: 'closed' } },
+      select: { accountId: true },
+    });
+    return new Set(rows.map((r) => r.accountId));
+  }
+
   private toAccount(
     row: AccountRow,
     scope: FinanceScope,
     names: { entity: Map<string, string>; unit: Map<string, string> },
     hasMovements: boolean,
+    blind: ReadonlySet<string> = new Set(),
   ): FinanceAccount {
     return {
       id: row.id,
@@ -148,7 +158,7 @@ export class FinanceConfigService {
       branch: row.branch,
       accountNumber: row.accountNumber,
       status: row.status as ActiveStatus,
-      balance: canSeeBalance(scope, row) ? (row.balance?.balance.toFixed(2) ?? '0.00') : null,
+      balance: canSeeBalance(scope, row) && !blind.has(row.id) ? (row.balance?.balance.toFixed(2) ?? '0.00') : null,
       hasMovements,
       version: row.version,
       createdAt: row.createdAt.toISOString(),
@@ -183,14 +193,15 @@ export class FinanceConfigService {
         orderBy: [{ kind: 'asc' }, { nameKey: 'asc' }, { id: 'asc' }],
       });
       const visible = rows.filter((r) => canSeeAccount(scope, r));
-      const [names, moved] = await Promise.all([
+      const [names, moved, blind] = await Promise.all([
         this.names(tx),
         this.movedAccounts(
           tx,
           visible.map((r) => r.id),
         ),
+        this.ownActiveRegisters(tx, auth),
       ]);
-      return { items: visible.map((r) => this.toAccount(r, scope, names, moved.has(r.id))) };
+      return { items: visible.map((r) => this.toAccount(r, scope, names, moved.has(r.id), blind)) };
     });
   }
 
@@ -199,8 +210,12 @@ export class FinanceConfigService {
     return this.db.run(async (tx) => {
       const row = await tx.financeAccount.findUnique({ where: { id }, select: ACCOUNT_SELECT });
       if (!row || !canSeeAccount(scope, row)) throw new ProblemException('resource.not_found');
-      const [names, moved] = await Promise.all([this.names(tx), this.movedAccounts(tx, [row.id])]);
-      return this.toAccount(row, scope, names, moved.has(row.id));
+      const [names, moved, blind] = await Promise.all([
+        this.names(tx),
+        this.movedAccounts(tx, [row.id]),
+        this.ownActiveRegisters(tx, auth),
+      ]);
+      return this.toAccount(row, scope, names, moved.has(row.id), blind);
     });
   }
 

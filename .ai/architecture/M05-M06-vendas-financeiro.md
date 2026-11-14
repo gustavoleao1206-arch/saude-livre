@@ -17,6 +17,7 @@
 > - **Estorno no cartão:** o valor do título não muda depois de criado (gatilho e `GRANT` por coluna). Por isso, o estorno cancela as parcelas em aberto inteiras, da última para a primeira, enquanto couberem; o que sobra vira **débito do adquirente** (título a pagar, compensado na próxima baixa). A conferência do razão desconta os estornos (migração `20261114130000_m05_conferencia_estorno_cartao`).
 > - **Plano de devolução:** a forma de cada linha é a do pagamento (decisão 4); outra forma só pela troca de forma, por outra pessoa com `sales.approve` que não é autora da venda nem pediu o cancelamento.
 > - **Devolução por PIX ou transferência:** ao executar, vira conta a pagar ao pagador (`origin = refund`, a pessoa como contraparte, categoria "Devoluções a clientes") e fica "com o Financeiro". Se o pagamento original foi PIX ou transferência, só depois da confirmação dele (`sale.payment_unconfirmed`).
+> - **Revisão da T-0012 (achados na API, corrigidos):** quem confere não vê a própria sessão não fechada (lista, detalhe, relatório) nem o saldo do caixa que opera (`/finance/accounts`); o pagamento usa a sessão **aberta** da pessoa quando há também uma submetida; o período da lista de vendas é em dias da unidade; o suprimento não entra depois da meia-noite; o cancelamento sem pagamento ignora os pagamentos corrigidos.
 > - **Chave PIX:** subchave própria (`sl:payment-key:v1`), com dados associados presos ao pedido e, na aprovação, cifrada de novo para cada devolução; a tela recebe só os 4 últimos caracteres.
 >
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
@@ -762,6 +763,7 @@ Sem dependência nova: `numeric`, `Decimal`, a cifragem do ADR-0009 e a leitura 
 | Arredondamento | `numeric` e `Decimal` ponta a ponta, regras de rateio definidas, conferência dos totais |
 | Dado de saúde exposto ao financeiro ou à empresa | O Financeiro não lê vendas; saldos de pessoas só agregados; a empresa vê só quantidades; chave PIX cifrada; nada pessoal em URL |
 | Operação simultânea quebra saldo ou total | Ordem global de travas, índices únicos parciais, testes de transações cruzadas |
+| **Residual:** o operador descobre o esperado por tentativas (a sangria e a despesa recusam por saldo insuficiente) | Aceito na 4a: cada tentativa recusada exige uma sangria ou despesa que o próprio operador inicia, e as aceitas ficam no relatório da sessão. A revisão da 4a avalia auditar as recusas e alertar o Gerente quando se repetem. |
 | Etapa grande demais | Divisão em 4a e 4b, cada uma com homologação (decisão 18) |
 
 ## 8. Revisão independente: o que entrou e o que não entrou

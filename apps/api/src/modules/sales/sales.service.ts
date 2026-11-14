@@ -70,6 +70,24 @@ export async function discountLimitAt(tx: TenantTransactionClient, auth: Request
   return rows.reduce((best, r) => (withinPercent(best, m2(r.maxPercent)) ? m2(r.maxPercent) : best), '0.00');
 }
 
+/**
+ * Período em dias da unidade (`from` e `to` inclusivos) como intervalo de instantes: meia-noite no fuso
+ * da unidade, e não em UTC.
+ */
+export async function unitDayRange(
+  tx: TenantTransactionClient,
+  auth: RequestAuth,
+  unitId: string,
+  from: string | undefined,
+  to: string | undefined,
+): Promise<{ gte?: Date; lt?: Date }> {
+  const tz = auth.units.find((u) => u.id === unitId)?.timezone ?? 'America/Sao_Paulo';
+  const [row] = await tx.$queryRaw<{ start: Date | null; stop: Date | null }[]>`
+    SELECT CASE WHEN ${from ?? null}::date IS NULL THEN NULL ELSE (${from ?? null}::date::timestamp AT TIME ZONE ${tz}) END AS start,
+           CASE WHEN ${to ?? null}::date IS NULL THEN NULL ELSE ((${to ?? null}::date + 1)::timestamp AT TIME ZONE ${tz}) END AS stop`;
+  return { ...(row?.start ? { gte: row.start } : {}), ...(row?.stop ? { lt: row.stop } : {}) };
+}
+
 /** Recalcula os totais vigentes da venda a partir dos itens (cancelamento e troca, 2.4.8). */
 export async function recomputeSaleTotals(tx: TenantTransactionClient, saleId: string, by: string): Promise<void> {
   const items = await tx.saleItem.findMany({ where: { saleId } });
@@ -133,12 +151,7 @@ export class SalesService {
           ? { OR: [{ payerPersonId: query.personId }, { items: { some: { beneficiaryPersonId: query.personId } } }] }
           : {}),
         ...(query.from || query.to
-          ? {
-              createdAt: {
-                ...(query.from ? { gte: new Date(`${query.from}T00:00:00Z`) } : {}),
-                ...(query.to ? { lt: new Date(new Date(`${query.to}T00:00:00Z`).getTime() + 86_400_000) } : {}),
-              },
-            }
+          ? { createdAt: await unitDayRange(tx, auth, query.unitId, query.from, query.to) }
           : {}),
         ...(query.unpaidOver24h === 'true'
           ? {
@@ -552,7 +565,7 @@ export class SalesService {
       const sale = await this.writable(tx, auth, id);
       if (sale.status !== 'confirmed') throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, input.version);
-      if (sale.payments.length > 0 || sale.requests.some((r) => r.status === 'pending')) {
+      if (sale.payments.some((p) => !p.correctedAt) || sale.requests.some((r) => r.status === 'pending')) {
         throw new ProblemException('sale.invalid_transition', {
           detail: 'A venda tem pagamento ou pedido pendente: use o pedido de cancelamento com devolução.',
         });

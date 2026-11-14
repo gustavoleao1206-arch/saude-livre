@@ -413,4 +413,20 @@ describe('Etapa 4a: correções, cancelamentos, devoluções e trocas (sl_test)'
     );
     expect(await divergences()).toEqual([]);
   });
+
+  it('cancelar sem pagamento vale quando o único pagamento foi corrigido', async () => {
+    const sale = await pay((await confirmedSale(1)).id, { method: 'cash', amount: '50.00', tendered: '50.00' });
+    const res = await post(reception, `/sales/${sale.id}/requests`, {
+      kind: 'payment_correction',
+      version: sale.version,
+      paymentId: sale.payments[0]!.id,
+      reason: 'Lançado na venda errada',
+    });
+    expectStatus(await approve(manager, SaleRequestSchema.parse(res.body).id), 200);
+    const fresh = await getSale(sale.id);
+    const cancelled = await post(reception, `/sales/${sale.id}/cancel`, { version: fresh.version, reason: 'Desistiu' });
+    expectStatus(cancelled, 200);
+    expect(SaleSchema.parse(cancelled.body)).toMatchObject({ status: 'cancelled', total: '0.00', paidTotal: '0.00' });
+    expect(await divergences()).toEqual([]);
+  });
 });

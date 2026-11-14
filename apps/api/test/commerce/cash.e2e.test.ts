@@ -221,4 +221,25 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
         tx.financeCategory.findFirstOrThrow({ where: { systemKey: 'cash_expenses' }, select: { id: true } }),
       )
     ).id;
+
+  it('o Gerente que opera um caixa não vê o esperado da própria sessão por nenhuma rota (S1)', async () => {
+    const session = await openSession(manager);
+    await post(manager, `/cash/sessions/${session.id}/supplies`, { amount: '40.00', note: 'Troco' });
+    expectProblem(await manager.get(`/cash/sessions/${session.id}`, headers()), 404, 'resource.not_found');
+    expectProblem(await manager.get(`/cash/sessions/${session.id}/report`, headers()), 404, 'resource.not_found');
+    const list = (await manager.get(`/cash/sessions?unitId=${MCZ()}`, headers())).body as { items: { id: string }[] };
+    expect(list.items.map((i) => i.id)).not.toContain(session.id);
+    const account = (await manager.get(`/finance/accounts/${registerId}`, headers())).body as {
+      balance: string | null;
+    };
+    expect(account.balance).toBeNull();
+    const accounts = (await manager.get(`/finance/accounts?unitId=${MCZ()}`, headers())).body as {
+      items: { id: string; balance: string | null }[];
+    };
+    expect(accounts.items.find((a) => a.id === registerId)?.balance).toBeNull();
+    // Outra pessoa que confere vê.
+    expect(
+      CashSessionSchema.parse((await admin.get(`/cash/sessions/${session.id}`, headers())).body).closingExpected,
+    ).toBe('40.00');
+  });
 });

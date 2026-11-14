@@ -234,6 +234,8 @@ export class CashService {
     if (!row || !['sales.approve', 'finance.read'].some((c) => hasAt(auth.grants, row.unitId, c))) {
       throw new ProblemException('resource.not_found');
     }
+    // Contagem cega (S1): quem confere não vê o esperado da própria sessão enquanto ela não fecha.
+    if (row.operatorId === auth.user.id && row.status !== 'closed') throw new ProblemException('resource.not_found');
     return row;
   }
 
@@ -415,8 +417,12 @@ export class CashService {
     return this.db.run(async (tx) => {
       const session = await this.mine(tx, auth, sessionId);
       if (session.status !== 'open') throw new ProblemException('cash.session_not_open');
-      const safeId = await this.safeOf(tx, session.unitId);
       const withdrawal = kind === 'cash_withdrawal';
+      // Depois da meia-noite, só sangria e fechamento (2.4.7, N4).
+      if (!withdrawal && session.businessDate.getTime() !== (await unitToday(tx, session.unitId)).getTime()) {
+        throw new ProblemException('cash.session_day_over');
+      }
+      const safeId = await this.safeOf(tx, session.unitId);
       const transfer = await tx.financeTransfer.create({
         data: {
           tenantId: auth.session.tenantId,
@@ -572,6 +578,7 @@ export class CashService {
           unitId: query.unitId,
           ...(query.status ? { status: query.status } : {}),
           ...(query.operatorId ? { operatorId: query.operatorId } : {}),
+          NOT: { operatorId: auth.user.id, status: { not: 'closed' } },
           ...(query.from || query.to
             ? {
                 businessDate: {
