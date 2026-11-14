@@ -103,7 +103,8 @@ describe("Componentes administrativos", () => {
     render(<PermissionMatrix catalog={[...C.PERMISSION_CATALOG]} scope="unit" value={[]} onChange={vi.fn()} />);
     expect(screen.getByRole("checkbox", { name: /Gerenciar papéis e permissões/ })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: /Gerenciar usuários e vínculos/ })).toBeEnabled();
-    expect(screen.getAllByText(/indisponível neste escopo/)).toHaveLength(4);
+    // Uma por permissão só de rede do catálogo (M01: 4; M03/M04 acrescentou catálogo, recolhimento e fornecedores).
+    expect(screen.getAllByText(/indisponível neste escopo/)).toHaveLength(C.NETWORK_ONLY_PERMISSION_CODES.length);
   });
 });
 

@@ -1,0 +1,196 @@
+// Rotas de SUPRIMENTOS E ESTOQUE da API fictícia dos E2E com mocks (somente testes; ver fake-api.ts):
+// catálogo, fornecedores, compras e alçadas, estoque e cadeia de frio (M03/M04 4.1–4.3). Mesmas
+// rotas, métodos e status da API real. As regras e a massa vêm da API fictícia em memória
+// `src/mocks/supplies/*`, a mesma dos testes de componente.
+//
+// Massa por MUNDO, não por sessão: o fluxo do estoque troca de perfil no meio do teste (o Aplicador
+// registra a perda e o Gerente aprova). `useProfile` põe no token um identificador do contexto do
+// navegador (env.ts), e os perfis do mesmo contexto veem a mesma loja. Testes em paralelo não se
+// misturam.
+//
+// Como a API real:
+// - `X-Unit-Id` precisa ser uma unidade da sessão (`access.unit_not_allowed`) e vira a unidade da
+//   requisição;
+// - `Idempotency-Key` é obrigatório nas criações (`validation_failed`); a repetição não é simulada.
+import { randomUUID } from "node:crypto";
+import type { SessionContext } from "@sl/contracts";
+import type { CatalogData } from "../../src/features/catalog/data";
+import type { PurchasesData } from "../../src/features/purchases/data";
+import type { ColdChainData } from "../../src/features/stock/cold-chain-data";
+import type { StockData } from "../../src/features/stock/data";
+import type { SuppliersData } from "../../src/features/suppliers/data";
+import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
+import { createCatalogMock } from "../../src/mocks/supplies/catalog";
+import { createColdChainMock } from "../../src/mocks/supplies/cold-chain";
+import { createPurchasesMock } from "../../src/mocks/supplies/purchases";
+import { createStockMock } from "../../src/mocks/supplies/stock";
+import { suppliesMockControls } from "../../src/mocks/supplies/store";
+import { createSuppliersMock } from "../../src/mocks/supplies/suppliers";
+
+interface Apis {
+  catalog: CatalogData;
+  suppliers: SuppliersData;
+  purchases: PurchasesData;
+  stock: StockData;
+  cold: ColdChainData;
+}
+type Query = Record<string, string>;
+type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
+
+const ID = "([0-9a-fA-F-]{36})";
+const route = (method: string, path: string, status: number, handler: Handler, idempotent = false) =>
+  ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
+
+const ROUTES = [
+  // --- catálogo (4.1)
+  route("GET", "vaccines", 200, (a, _i, q) => a.catalog.listVaccines(q)),
+  route("POST", "vaccines", 201, (a, _i, _q, b) => a.catalog.createVaccine(b), true),
+  route("GET", "vaccines/:id", 200, (a, [id]) => a.catalog.getVaccine(id!)),
+  route("PATCH", "vaccines/:id", 200, (a, [id], _q, b) => a.catalog.updateVaccine(id!, b)),
+  route("POST", "vaccines/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateVaccine(id!, b)),
+  route("POST", "vaccines/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateVaccine(id!, b)),
+  route("GET", "vaccine-products", 200, (a, _i, q) => a.catalog.listProducts(q)),
+  route("POST", "vaccine-products", 201, (a, _i, _q, b) => a.catalog.createProduct(b), true),
+  route("GET", "vaccine-products/:id", 200, (a, [id]) => a.catalog.getProduct(id!)),
+  route("PATCH", "vaccine-products/:id", 200, (a, [id], _q, b) => a.catalog.updateProduct(id!, b)),
+  route("POST", "vaccine-products/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateProduct(id!, b)),
+  route("POST", "vaccine-products/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateProduct(id!, b)),
+  // --- fornecedores (4.1)
+  route("GET", "suppliers", 200, (a, _i, q) => a.suppliers.list(q)),
+  route("POST", "suppliers", 201, (a, _i, _q, b) => a.suppliers.create(b), true),
+  route("GET", "suppliers/:id", 200, (a, [id]) => a.suppliers.get(id!)),
+  route("PATCH", "suppliers/:id", 200, (a, [id], _q, b) => a.suppliers.update(id!, b)),
+  route("POST", "suppliers/:id/deactivate", 200, (a, [id], _q, b) => a.suppliers.deactivate(id!, b)),
+  route("POST", "suppliers/:id/reactivate", 200, (a, [id], _q, b) => a.suppliers.reactivate(id!, b)),
+  // --- compras (4.2)
+  route("GET", "purchase-orders", 200, (a, _i, q) => a.purchases.list(q)),
+  route("POST", "purchase-orders", 201, (a, _i, _q, b) => a.purchases.create(b), true),
+  route("GET", "purchase-orders/:id", 200, (a, [id]) => a.purchases.get(id!)),
+  route("PATCH", "purchase-orders/:id", 200, (a, [id], _q, b) => a.purchases.update(id!, b)),
+  route("POST", "purchase-orders/:id/submit", 200, (a, [id], _q, b) => a.purchases.submit(id!, b)),
+  route("POST", "purchase-orders/:id/approve", 200, (a, [id], _q, b) => a.purchases.approve(id!, b)),
+  route("POST", "purchase-orders/:id/reject", 200, (a, [id], _q, b) => a.purchases.reject(id!, b)),
+  route("POST", "purchase-orders/:id/send", 200, (a, [id], _q, b) => a.purchases.send(id!, b)),
+  route("POST", "purchase-orders/:id/cancel", 200, (a, [id], _q, b) => a.purchases.cancel(id!, b)),
+  route("POST", "purchase-orders/:id/close", 200, (a, [id], _q, b) => a.purchases.close(id!, b)),
+  route("GET", "settings/purchase-approval-limits", 200, (a) => a.purchases.approvalLimits()),
+  route("PUT", "settings/purchase-approval-limits", 200, (a, _i, _q, b) => a.purchases.updateApprovalLimits(b)),
+  // --- estoque (4.3)
+  route("GET", "stock/summary", 200, (a, _i, q) => a.stock.summary(q as never)),
+  route("GET", "stock/balances", 200, (a, _i, q) => a.stock.balances(q as never)),
+  route("GET", "stock/balances/network", 200, (a) => a.stock.networkSummary()),
+  route("GET", "stock/movements", 200, (a, _i, q) => a.stock.movements(q as never)),
+  route("GET", "stock/alerts", 200, (a, _i, q) => a.stock.alerts(q)),
+  route("GET", "stock/receipts", 200, (a, _i, q) => a.stock.receipts(q)),
+  route("POST", "stock/receipts", 201, (a, _i, _q, b) => a.stock.createReceipt(b), true),
+  route("GET", "stock/receipts/options", 200, (a, _i, q) => a.stock.receiptOptions(q as never)),
+  route("GET", "stock/receipts/:id", 200, (a, [id]) => a.stock.receipt(id!)),
+  route("POST", "stock/receipts/:id/reversal", 201, (a, [id], _q, b) => a.stock.requestReversal(id!, b), true),
+  route("POST", "stock/returns", 201, (a, _i, _q, b) => a.stock.requestReturn(b), true),
+  route("POST", "stock/openings", 201, (a, _i, _q, b) => a.stock.requestOpening(b), true),
+  route(
+    "POST",
+    "stock/lots/:id/expiry-correction",
+    201,
+    (a, [id], _q, b) => a.stock.requestExpiryCorrection(id!, b),
+    true,
+  ),
+  route("GET", "stock/requests", 200, (a, _i, q) => a.stock.requests(q)),
+  route("POST", "stock/requests/:id/approve", 200, (a, [id], _q, b) => a.stock.approveRequest(id!, b)),
+  route("POST", "stock/requests/:id/reject", 200, (a, [id], _q, b) => a.stock.rejectRequest(id!, b)),
+  route("POST", "stock/losses", 201, (a, _i, _q, b) => a.stock.recordLoss(b), true),
+  route("GET", "stock/blocks", 200, (a, _i, q) => a.stock.blocks(q)),
+  route("POST", "stock/blocks", 201, (a, _i, _q, b) => a.stock.createBlock(b), true),
+  route("POST", "stock/blocks/:id/release", 200, (a, [id], _q, b) => a.stock.releaseBlock(id!, b), true),
+  route("GET", "stock/recalls", 200, (a, _i, q) => a.stock.recalls(q)),
+  route("POST", "stock/recalls", 201, (a, _i, _q, b) => a.stock.createRecall(b), true),
+  route("POST", "stock/recalls/:id/end", 200, (a, [id], _q, b) => a.stock.endRecall(id!, b)),
+  route("GET", "stock/inventories", 200, (a, _i, q) => a.stock.inventories(q)),
+  route("POST", "stock/inventories", 201, (a, _i, _q, b) => a.stock.openInventory(b), true),
+  route("GET", "stock/inventories/:id", 200, (a, [id]) => a.stock.inventory(id!)),
+  route("PUT", "stock/inventories/:id/counts", 200, (a, [id], _q, b) => a.stock.saveCounts(id!, b)),
+  route("POST", "stock/inventories/:id/submit", 200, (a, [id], _q, b) => a.stock.submitInventory(id!, b)),
+  route("POST", "stock/inventories/:id/approve", 200, (a, [id], _q, b) => a.stock.approveInventory(id!, b)),
+  route("POST", "stock/inventories/:id/cancel", 200, (a, [id], _q, b) => a.stock.cancelInventory(id!, b)),
+  route("GET", "stock/minimums", 200, (a, _i, q) => a.stock.minimums(q as never)),
+  route("PUT", "stock/minimums", 200, (a, _i, _q, b) => a.stock.updateMinimums(b)),
+  // --- cadeia de frio (4.3)
+  route("GET", "cold-equipments", 200, (a, _i, q) => a.cold.equipments(q as never)),
+  route("POST", "cold-equipments", 201, (a, _i, _q, b) => a.cold.createEquipment(b), true),
+  route("PATCH", "cold-equipments/:id", 200, (a, [id], _q, b) => a.cold.updateEquipment(id!, b)),
+  route("POST", "cold-equipments/:id/deactivate", 200, (a, [id], _q, b) => a.cold.deactivateEquipment(id!, b)),
+  route("POST", "cold-equipments/:id/reactivate", 200, (a, [id], _q, b) => a.cold.reactivateEquipment(id!, b)),
+  route("GET", "cold-equipments/:id/readings", 200, (a, [id], q) => a.cold.readings(id!, q)),
+  route("POST", "cold-equipments/:id/readings", 201, (a, [id], _q, b) => a.cold.recordReading(id!, b), true),
+  route(
+    "POST",
+    "cold-equipments/:id/readings/:id/correction",
+    201,
+    (a, [id, reading], _q, b) => a.cold.correctReading(id!, reading!, b),
+    true,
+  ),
+  route("POST", "cold-equipments/:id/readings/:id/confirm", 200, (a, [id, reading]) =>
+    a.cold.confirmCorrection(id!, reading!),
+  ),
+];
+
+/** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
+const IDEMPOTENCY_KEY = /^[!-~]{8,255}$/;
+
+export interface SuppliesRequest {
+  method: string;
+  path: string;
+  search: URLSearchParams;
+  body: unknown;
+  unitHeader: string | null;
+  idempotencyKey: string | null;
+}
+
+export function createFakeSuppliesApi() {
+  // Sem espera artificial: a latência do mock é para a navegação no navegador, não para os E2E.
+  suppliesMockControls.latencyMs = 0;
+  /** Um tenant fictício por mundo (contexto do navegador): o mock guarda a massa por tenant. */
+  const tenants = new Map<string, string>();
+
+  const matches = (path: string) => ROUTES.some((r) => r.pattern.test(path));
+
+  async function handle(
+    world: string,
+    session: SessionContext,
+    request: SuppliesRequest,
+  ): Promise<{ status: number; body: unknown } | null> {
+    // `receipts/options` vem antes de `receipts/:id` na tabela (como na API real).
+    const found = ROUTES.map((r) => ({ r, match: r.pattern.exec(request.path) })).find(
+      ({ r, match }) => r.method === request.method && match,
+    );
+    if (!found) return null;
+    if (request.unitHeader !== null) {
+      const unit = request.unitHeader.toLowerCase();
+      if (!session.units.some((u) => u.id === unit)) throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+      session = { ...session, activeUnitId: unit };
+    }
+    if (found.r.idempotent && (request.idempotencyKey === null || !IDEMPOTENCY_KEY.test(request.idempotencyKey))) {
+      throw new ProblemError(
+        problemFromCode("validation_failed", {
+          errors: [{ path: "Idempotency-Key", message: "Envie o cabeçalho Idempotency-Key" }],
+        }),
+      );
+    }
+    let tenantId = tenants.get(world);
+    if (!tenantId) tenants.set(world, (tenantId = randomUUID()));
+    const scoped: SessionContext = { ...session, tenant: { ...session.tenant, id: tenantId } };
+    const apis: Apis = {
+      catalog: createCatalogMock(scoped),
+      suppliers: createSuppliersMock(scoped),
+      purchases: createPurchasesMock(scoped),
+      stock: createStockMock(scoped),
+      cold: createColdChainMock(scoped),
+    };
+    const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
+    const query = Object.fromEntries(request.search);
+    const result = await found.r.handler(apis, ids, query, request.body as never);
+    return { status: found.r.status, body: result };
+  }
+
+  return { matches, handle };
+}

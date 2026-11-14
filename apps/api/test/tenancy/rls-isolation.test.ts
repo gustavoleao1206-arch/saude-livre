@@ -11,6 +11,7 @@ import {
   TENANT_TABLES,
   type TenantTable,
 } from '../support/db.js';
+import { fakeInvoiceKey } from '../support/stock.js';
 import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture } from '../support/fixtures.js';
 
 /**
@@ -133,13 +134,35 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
 
   describe('tenant A não altera nem apaga dados do tenant B', () => {
     // Livros-razão e tabelas sem exclusão: o privilégio já nega a operação (testado à parte).
-    const NO_UPDATE = new Set<TenantTable>(['audit_events', 'consent_events', 'consent_terms']);
+    const M04_LEDGERS: TenantTable[] = [
+      'stock_balances',
+      'stock_movements',
+      'stock_receipt_items',
+      'stock_receipt_item_lots',
+      'stock_receipt_refusals',
+      'temperature_readings',
+      // só colunas do fechamento (privilégio por coluna)
+      'stock_lots',
+      'stock_recalls',
+      'stock_receipts',
+      'stock_requests',
+      'stock_blocks',
+    ];
+    const NO_UPDATE = new Set<TenantTable>(['audit_events', 'consent_events', 'consent_terms', ...M04_LEDGERS]);
     const NO_DELETE = new Set<TenantTable>([
       'audit_events',
       'consent_events',
       'consent_terms',
       'patients',
       'patient_guardians',
+      ...M04_LEDGERS,
+      'vaccines',
+      'vaccine_products',
+      'suppliers',
+      'purchase_orders',
+      'stock_inventories',
+      'stock_inventory_counts',
+      'cold_equipments',
     ]);
     const updatable = TENANT_TABLES.filter((t) => !NO_UPDATE.has(t));
     const deletable = TENANT_TABLES.filter((t) => !NO_DELETE.has(t));
@@ -190,6 +213,27 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         patient_recent_views: 1,
         usage_counters: 1,
         usage_subjects: 1,
+        vaccines: 1,
+        vaccine_products: 1,
+        suppliers: 1,
+        purchase_approval_limits: 1,
+        purchase_orders: 1,
+        purchase_order_items: 1,
+        stock_lots: 1,
+        stock_recalls: 1,
+        stock_receipts: 1,
+        stock_receipt_items: 1,
+        stock_receipt_item_lots: 1,
+        stock_receipt_refusals: 1,
+        stock_requests: 1,
+        stock_blocks: 1,
+        stock_balances: 1,
+        stock_movements: 3,
+        stock_inventories: 1,
+        stock_inventory_counts: 1,
+        stock_minimums: 1,
+        cold_equipments: 1,
+        temperature_readings: 1,
       });
     });
 
@@ -206,7 +250,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
 
   describe('tenant A não insere linhas no tenant B', () => {
     const hash = () => randomBytes(32);
-    const inserts: Record<TenantTable, (t: TenantFixture) => [string, ...unknown[]]> = {
+    // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010).
+    const LEDGER_POST_ONLY = new Set<TenantTable>(['stock_balances', 'stock_movements']);
+    const inserts: Record<
+      Exclude<TenantTable, 'stock_balances' | 'stock_movements'>,
+      (t: TenantFixture) => [string, ...unknown[]]
+    > = {
       tenants: () => [`INSERT INTO tenants (id, name, slug) VALUES (uuidv7(), 'Rede intrusa', 'rede-intrusa')`],
       legal_entities: (t) => [
         `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, '11444777000161', 'Intrusa Ltda')`,
@@ -318,15 +367,169 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.user2Id,
         t.patientId,
       ],
+      // M03/M04. Onde a fixture já ocupa a chave única, um CTE cria o registro pai antes.
+      vaccines: (t) => [
+        `INSERT INTO vaccines (tenant_id, name, name_key, route) VALUES ($1::uuid, 'Vacina intrusa', 'vacina intrusa', 'oral')`,
+        t.tenantId,
+      ],
+      vaccine_products: (t) => [
+        `INSERT INTO vaccine_products (tenant_id, vaccine_id, manufacturer, trade_name, anvisa_registration, doses_per_vial, vials_per_pack)
+         VALUES ($1::uuid, $2::uuid, 'Fabricante intruso', 'Produto intruso', '1234567890123', 1, 1)`,
+        t.tenantId,
+        t.vaccineId,
+      ],
+      suppliers: (t) => [
+        `INSERT INTO suppliers (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, '11222333000181', 'Intrusa Ltda')`,
+        t.tenantId,
+      ],
+      purchase_approval_limits: (t) => [
+        `INSERT INTO purchase_approval_limits (tenant_id, role_id, max_total) VALUES ($1::uuid, $2::uuid, 10)`,
+        t.tenantId,
+        t.unitRoleId,
+      ],
+      purchase_orders: (t) => [
+        `INSERT INTO purchase_orders (tenant_id, number, unit_id, legal_entity_id, supplier_id, created_by)
+         VALUES ($1::uuid, 2, $2::uuid, $3::uuid, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.supplierId,
+        t.userId,
+      ],
+      purchase_order_items: (t) => [
+        `WITH p AS (
+           INSERT INTO vaccine_products (tenant_id, vaccine_id, manufacturer, trade_name, anvisa_registration, doses_per_vial, vials_per_pack)
+           VALUES ($1::uuid, $2::uuid, 'Fabricante intruso', 'Produto intruso', '1234567890123', 1, 1) RETURNING id)
+         INSERT INTO purchase_order_items (tenant_id, order_id, product_id, packs, pack_price, doses_per_pack, doses, line_total)
+         SELECT $1::uuid, $3::uuid, p.id, 1, 1, 1, 1, 1 FROM p`,
+        t.tenantId,
+        t.vaccineId,
+        t.purchaseOrderId,
+      ],
+      stock_lots: (t) => [
+        `INSERT INTO stock_lots (tenant_id, product_id, lot_number, expires_on) VALUES ($1::uuid, $2::uuid, 'INTRUSO1', '2099-01-31')`,
+        t.tenantId,
+        t.productId,
+      ],
+      stock_recalls: (t) => [
+        `INSERT INTO stock_recalls (tenant_id, manufacturer, lot_number, reason) VALUES ($1::uuid, 'Fabricante X', 'INTRUSO1', 'Teste')`,
+        t.tenantId,
+      ],
+      stock_receipts: (t) => [
+        `INSERT INTO stock_receipts (tenant_id, unit_id, supplier_id, invoice_key, invoice_number, invoice_series, issued_on,
+           issuer_cnpj, recipient_cnpj, invoice_total, arrival_temperature_c, arrival_out_of_range, received_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, 2, 1, '2026-11-10', '11444777000161', '11222333000181', 0, 5, false, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.supplierId,
+        fakeInvoiceKey(2),
+        t.userId,
+      ],
+      stock_receipt_items: (t) => [
+        `INSERT INTO stock_receipt_items (tenant_id, receipt_id, product_id, commercial_unit, quantity, doses_per_unit, doses,
+           is_bonus, product_value, acquisition_cost, unit_cost_per_dose)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'dose', 1, 1, 1, true, 0, 0, 0)`,
+        t.tenantId,
+        t.receiptId,
+        t.productId,
+      ],
+      stock_receipt_item_lots: (t) => [
+        `WITH i AS (
+           INSERT INTO stock_receipt_items (tenant_id, receipt_id, product_id, commercial_unit, quantity, doses_per_unit, doses,
+             is_bonus, product_value, acquisition_cost, unit_cost_per_dose)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, 'dose', 1, 1, 1, true, 0, 0, 0) RETURNING id)
+         INSERT INTO stock_receipt_item_lots (tenant_id, receipt_item_id, lot_id, doses) SELECT $1::uuid, i.id, $4::uuid, 1 FROM i`,
+        t.tenantId,
+        t.receiptId,
+        t.productId,
+        t.lotId,
+      ],
+      stock_receipt_refusals: (t) => [
+        `INSERT INTO stock_receipt_refusals (tenant_id, receipt_id, product_id, commercial_unit, quantity, reason)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'vial', 1, 'other')`,
+        t.tenantId,
+        t.receiptId,
+        t.productId,
+      ],
+      stock_requests: (t) => [
+        `INSERT INTO stock_requests (tenant_id, kind, unit_id, reason, requested_by) VALUES ($1::uuid, 'opening', $2::uuid, 'Teste', $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
+      stock_blocks: (t) => [
+        `INSERT INTO stock_blocks (tenant_id, scope, unit_id, lot_id, origin, reason, doses_initial)
+         VALUES ($1::uuid, 'unit', $2::uuid, $3::uuid, 'manual', 'Teste', 1)`,
+        t.tenantId,
+        t.unitId,
+        t.lotId,
+      ],
+      stock_inventories: (t) => [
+        `WITH u AS (
+           INSERT INTO units (tenant_id, legal_entity_id, name, code, city, uf, timezone)
+           VALUES ($1::uuid, $2::uuid, 'Intrusa', 'INT-02', 'Recife', 'PE', 'America/Recife') RETURNING id)
+         INSERT INTO stock_inventories (tenant_id, unit_id, opened_by) SELECT $1::uuid, u.id, $3::uuid FROM u`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      stock_inventory_counts: (t) => [
+        `WITH l AS (
+           INSERT INTO stock_lots (tenant_id, product_id, lot_number, expires_on) VALUES ($1::uuid, $2::uuid, 'INTRUSO2', '2099-01-31') RETURNING id)
+         INSERT INTO stock_inventory_counts (tenant_id, inventory_id, lot_id, counted_doses, expected_doses, counted_by)
+         SELECT $1::uuid, $3::uuid, l.id, 1, 0, $4::uuid FROM l`,
+        t.tenantId,
+        t.productId,
+        t.inventoryId,
+        t.userId,
+      ],
+      stock_minimums: (t) => [
+        `WITH v AS (
+           INSERT INTO vaccines (tenant_id, name, name_key, route) VALUES ($1::uuid, 'Vacina intrusa', 'vacina intrusa', 'oral') RETURNING id)
+         INSERT INTO stock_minimums (tenant_id, unit_id, vaccine_id, min_doses) SELECT $1::uuid, $2::uuid, v.id, 1 FROM v`,
+        t.tenantId,
+        t.unitId,
+      ],
+      cold_equipments: (t) => [
+        `INSERT INTO cold_equipments (tenant_id, unit_id, name, kind, min_c, max_c) VALUES ($1::uuid, $2::uuid, 'Intrusa', 'other', 2, 8)`,
+        t.tenantId,
+        t.unitId,
+      ],
+      temperature_readings: (t) => [
+        `INSERT INTO temperature_readings (tenant_id, equipment_id, unit_id, current_c, range_min_c, range_max_c, out_of_range,
+           measured_at, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 5, 2, 8, false, now() - interval '1 hour', $4::uuid)`,
+        t.tenantId,
+        t.coldEquipmentId,
+        t.unitId,
+        t.userId,
+      ],
     };
+    const insertable = TENANT_TABLES.filter(
+      (t): t is Exclude<TenantTable, 'stock_balances' | 'stock_movements'> => !LEDGER_POST_ONLY.has(t),
+    );
 
-    it.each(TENANT_TABLES)('%s: INSERT com tenant do B (no contexto do A) é recusado pelo RLS', async (table) => {
+    it.each([...LEDGER_POST_ONLY])('%s: o sl_app não insere nem no próprio tenant (só a stock_post)', async (table) => {
+      const error = await dbError(
+        asTenant(b, (tx) =>
+          tx.$executeRawUnsafe(
+            `INSERT INTO ${table} (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+            b.tenantId,
+            b.unitId,
+            b.lotId,
+          ),
+        ),
+      );
+      expect(error).toMatch(/permission denied/);
+    });
+
+    it.each(insertable)('%s: INSERT com tenant do B (no contexto do A) é recusado pelo RLS', async (table) => {
       const [sql, ...params] = inserts[table](b);
       const error = await dbError(asTenant(a, (tx) => tx.$executeRawUnsafe(sql, ...params)));
       expect(error).toMatch(/row-level security/);
     });
 
-    it.each(TENANT_TABLES.filter((t) => t !== 'tenants'))(
+    it.each(insertable.filter((t) => t !== 'tenants'))(
       '%s: o mesmo INSERT no contexto do próprio B é aceito (controle do teste)',
       async (table) => {
         const [sql, ...params] = inserts[table](b);

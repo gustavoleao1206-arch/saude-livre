@@ -55,3 +55,13 @@ export function isForeignKeyViolation(error: unknown): boolean {
 export function isCheckViolation(error: unknown): boolean {
   return sqlStateOf(error) === '23514';
 }
+
+/**
+ * Código estável que as funções e gatilhos do banco põem no INÍCIO da mensagem (M03/M04: "stock_…:
+ * texto"). O adaptador do driver não repassa o CONSTRAINT do RAISE; a mensagem sim.
+ */
+export function databaseCodeOf(error: unknown): string | undefined {
+  const cause = causeOf(error);
+  const message = typeof cause?.originalMessage === 'string' ? cause.originalMessage : '';
+  return /^([a-z][a-z0-9_]*):/.exec(message)?.[1];
+}

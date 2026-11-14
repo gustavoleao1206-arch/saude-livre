@@ -1,6 +1,11 @@
 # Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas
 
-> **PROPOSTA das fases A (análise), B (arquitetura) e C (contratos), aguardando a aprovação do proprietário.** As decisões de negócio estão na seção 5.
+> **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 12/11/2026**, com as 15 decisões da seção 5 exatamente como recomendadas. Execução a partir da C-08 (seção 6).
+>
+> **C-08 concluída em 12/11/2026** (ADR-0010 aceito). Ajustes de implementação em relação a esta proposta, registrados no ADR:
+> - os pedidos com controle duplo ficam numa tabela só, `stock_requests` com `kind` (estorno, devolução, perda acima do limite, saldo inicial, correção de validade), no lugar de `stock_loss_requests` e `stock_returns`;
+> - as FKs para tenants, unidades e usuários ficam só na migração;
+> - as recusas do banco levam o código estável no começo da mensagem.
 >
 > Autor: Claude · 12/11/2026 · início autorizado pelo proprietário em 12/11/2026, logo após a homologação do M02.
 >
@@ -214,6 +219,7 @@ Papéis do sistema:
     - **Cada contagem grava** o contado e o **esperado naquele instante** (saldo do lote quando a linha foi registrada). A diferença é contado − esperado; os movimentos que acontecem depois da contagem não contam duas vezes.
     - **Lote achado que não estava na lista:** entra com os dados do lote. Se o lote não existe na rede, exige número, validade e apresentação, e a aprovação.
     - **Aprovação:** só no aprovar saem os ajustes (ADJUST_IN/ADJUST_OUT, motivo "inventário"), por quem tem `stock.adjust` e não contou.
+    - **Quem contou** (C-11) inclui quem teve a contagem substituída (`counter_ids`). Essas pessoas não aprovam e não veem o esperado, nem depois de submetido.
 11. **Vencido e bloqueado nunca saem** por FEFO, reserva ou consumo: regra no domínio e, no consumo, na própria função `stock_post`.
 12. **Data:** "vencido" = `expires_on < hoje` no fuso da unidade. No FEFO para uma data futura, compara com aquela data.
 13. **Cadeia de frio:**
@@ -399,6 +405,7 @@ Prefixo `/api/v1`, convenções do M01 e do M02:
 | `GET /stock/alerts` | `stock.read` | filtrados pela permissão |
 | `GET /stock/receipts` · `GET /:id` | `stock.read` | |
 | `POST /stock/receipts` | `stock.receive` | regras 2.4.5; recusas no mesmo corpo |
+| `GET /stock/receipts/options?unitId=&issuerCnpj=` | `stock.receive` | 0.4.3 (C-10): fornecedor do emitente e itens de pedido a receber, para o Aplicador, que não lê fornecedores nem compras (2.3); sem o contato do fornecedor |
 | `POST /stock/receipts/:id/reversal` | `stock.receive` (pedido) → `stock.adjust` (aprovação, outra pessoa) | 2.4.6 |
 | `POST /stock/returns` · `POST /:id/approve` | `stock.receive` / `stock.adjust` | devolução com a NF de devolução |
 | `POST /stock/losses` · `POST /stock/loss-requests/:id/approve|reject` | `stock.loss` / `stock.adjust` | limite acumulado |
@@ -452,6 +459,18 @@ Prefixo `/api/v1`, convenções do M01 e do M02:
 | 13 | O **Administrador e o Financeiro** precisam da **visão consolidada da rede**? | **Sim, só leitura**, para quem tem `stock.read` de rede. |
 | 14 | **Quem libera** um lote bloqueado por temperatura ou quarentena? | **O Gerente** (`stock.quality.release`, com MFA). Se a rede tiver um responsável técnico, ele pode receber um papel próprio com essa permissão. |
 | 15 | **Inventário com contagem cega** (sem ver o saldo esperado)? | **Sim.** É o que dá valor à contagem. |
+
+### Decisões da revisão final (proprietário, 13/11/2026)
+
+As decisões abaixo foram aprovadas como recomendadas, depois da revisão final independente (`.ai/reports/etapa3-revisao-final.md`, seção 4).
+
+| # | Pergunta | Decisão |
+|---|---|---|
+| 16 | **Bonificação ou doação** precisa de justificativa? | **Sim**, um texto curto obrigatório, como no recebimento sem pedido (complementa a decisão 10). O alerta ao Gerente continua. |
+| 17 | **Saldo inicial** a qualquer momento? | **Não: só na implantação da unidade**, enquanto ela não tiver movimento que não seja o próprio saldo inicial. Depois, diferenças se corrigem pelo inventário. |
+| 18 | A **correção de uma leitura fora da faixa** precisa de outra pessoa? | **Sim.** O alerta de temperatura fica aceso até alguém com `stock.quality.release`, que não registrou a correção, confirmá-la. |
+| 19 | Quem vê o **contato do fornecedor** (pessoa natural)? | **Continua como está**, e a leitura do detalhe com contato passa a ser **registrada na auditoria** (como "quem abriu" no cadastro de paciente). |
+| 20 | **Horário do alerta de temperatura** atrasada? | **12 h sem leitura, provisório**, até o responsável técnico definir os horários do expediente (decisão 3). |
 
 Sem dependência nova: o XML da NF-e é lido no navegador (`DOMParser`); `numeric` e `Decimal` já existem. Sem serviço pago.
 

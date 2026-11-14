@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NF-e SINTÉTICA (segunda nota, para o teste de temperatura de chegada) para a homologação da Etapa 3 (README, "Testar a Etapa 3"). Não é uma nota real:
+     emitente = fornecedor fictício 11.444.777/0001-61; destinatário = Rede Demo Vacinas Nordeste Ltda
+     (11.222.333/0001-81, unidades Demo Maceió e Demo Recife); GTIN 7891234567895. -->
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe>
+    <infNFe Id="NFe27261111444777000161550010000010021202611120" versao="4.00">
+      <ide><mod>55</mod><serie>1</serie><nNF>1002</nNF><dhEmi>2026-11-12T09:00:00-03:00</dhEmi></ide>
+      <emit><CNPJ>11444777000161</CNPJ><xNome>Distribuidora Fictícia de Vacinas Ltda</xNome></emit>
+      <dest><CNPJ>11222333000181</CNPJ><xNome>Rede Demo Vacinas Nordeste Ltda</xNome></dest>
+      <det nItem="1">
+        <prod>
+          <cEAN>7891234567895</cEAN>
+          <xProd>Hepatite B adulto 10 doses (sintética)</xProd>
+          <uCom>CX</uCom>
+          <qCom>2.0000</qCom>
+          <vProd>300.00</vProd>
+          <rastro><nLote>HOMOL03</nLote><qLote>2.000</qLote><dVal>2099-10-31</dVal></rastro>
+        </prod>
+      </det>
+      <total><ICMSTot><vNF>300.00</vNF></ICMSTot></total>
+    </infNFe>
+  </NFe>
+</nfeProc>

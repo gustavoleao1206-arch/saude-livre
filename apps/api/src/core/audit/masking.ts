@@ -11,6 +11,19 @@ export const MASK = '[oculto]';
  * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
  * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
  */
+const PRODUCT_FIELDS = [
+  'manufacturer',
+  'tradeName',
+  'anvisaRegistration',
+  'gtin',
+  'dosesPerVial',
+  'vialsPerPack',
+  'openVialHours',
+  'storageMinC',
+  'storageMaxC',
+];
+const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'afeNumber', 'licenseNumber', 'licenseValidUntil'];
+
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
   // `scope` (revisão final do M01): origem do bloqueio — `ip`, `device` (dispositivo confiável) ou `mfa`.
@@ -128,6 +141,77 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'patient.usage_limit_reached': ['bucket', 'limit', 'windowHours'],
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
+  // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
+  'vaccine.created': ['name', 'abbreviation', 'route'],
+  'vaccine.updated': ['name', 'abbreviation', 'route'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine.deactivated': [],
+  'vaccine.reactivated': [],
+  'vaccine_product.created': ['vaccineId', ...PRODUCT_FIELDS],
+  'vaccine_product.updated': PRODUCT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine_product.deactivated': [],
+  'vaccine_product.reactivated': [],
+  // O contato do fornecedor (pessoa natural) nunca entra: só a lista dos campos alterados.
+  'supplier.created': [...SUPPLIER_FIELDS, 'contactFieldsChanged'],
+  'supplier.updated': [...SUPPLIER_FIELDS, 'contactFieldsChanged'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'supplier.deactivated': [],
+  'supplier.reactivated': [],
+  // ---------------------------------------------------------------- M03/M04: compras, estoque e cadeia de frio
+  // Listas mínimas declaradas na C-08; a C-09 e a C-10 ampliam ao gravar os eventos. Observações livres
+  // (notes) nunca entram; motivos (reason) entram cortados pelo clip.
+  'purchase_approval_limits.updated': ['limits.roleId', 'limits.maxTotal'],
+  'purchase_order.created': ['number', 'unitId', 'supplierId', 'total', 'itemCount'],
+  'purchase_order.updated': ['supplierId', 'total', 'expectedOn', 'itemCount'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'purchase_order.submitted': ['number', 'total'],
+  'purchase_order.approved': ['number', 'total', 'approvalLimit'],
+  'purchase_order.rejected': ['number', 'total', 'reason'],
+  'purchase_order.sent': ['number'],
+  'purchase_order.cancelled': ['number', 'reason'],
+  'purchase_order.closed': ['number', 'reason', 'pendingDoses'],
+  'stock.received': [
+    'invoiceNumber',
+    'supplierId',
+    'doses',
+    'itemCount',
+    'withoutOrder',
+    'quarantine',
+    'arrivalOutOfRange',
+    'priceAboveOrder',
+  ],
+  'stock.request_created': ['kind', 'doses', 'lossReason', 'receiptId', 'reason'],
+  'stock.request_approved': ['kind', 'doses', 'reason', 'lotId', 'expiresOnBefore', 'expiresOnAfter'],
+  'stock.request_rejected': ['kind', 'doses', 'reason'],
+  'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId'],
+  'stock.block_created': ['lotId', 'doses', 'origin', 'reason'],
+  'stock.block_released': ['lotId', 'doses', 'origin', 'reason'],
+  'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason'],
+  'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
+  'stock.recall_ended': ['lotNumber', 'reason'],
+  'stock.inventory_opened': [],
+  'stock.inventory_counted': ['countedLots'],
+  'stock.inventory_submitted': ['countedLots'],
+  'stock.inventory_approved': ['adjustments'],
+  'stock.inventory_cancelled': ['reason'],
+  'stock.minimums_updated': ['minimums.vaccineId', 'minimums.minDoses'],
+  'stock.ledger_divergence': ['count'],
+  'cold_equipment.created': ['name', 'kind', 'minC', 'maxC'],
+  'cold_equipment.updated': ['name', 'kind', 'minC', 'maxC'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'cold_equipment.deactivated': [],
+  'cold_equipment.reactivated': [],
+  'cold_chain.reading_out_of_range': [
+    'equipmentId',
+    'currentC',
+    'minC',
+    'maxC',
+    'rangeMinC',
+    'rangeMaxC',
+    'measuredAt',
+  ],
+  'cold_chain.reading_corrected': ['equipmentId', 'currentC', 'minC', 'maxC', 'measuredAt', 'correctsId', 'reason'],
+  'cold_chain.correction_confirmed': ['equipmentId', 'correctsId'],
+  'supplier.contact_viewed': [],
 };
 
 /**

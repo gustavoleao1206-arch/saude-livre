@@ -1,0 +1,138 @@
+import type { ProblemCode, StockMovementKind } from '@sl/contracts';
+import { databaseCodeOf } from '../../core/db/db-errors.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+
+/** Um lançamento no razão (ADR-0010): deltas com o sinal do tipo e as referências obrigatórias. */
+export interface StockPost {
+  unitId: string;
+  lotId: string;
+  kind: StockMovementKind;
+  onHand?: number;
+  reserved?: number;
+  blocked?: number;
+  blockId?: string | null;
+  reason?: string | null;
+  note?: string | null;
+  receiptId?: string | null;
+  receiptItemLotId?: string | null;
+  inventoryId?: string | null;
+  requestId?: string | null;
+  reversesId?: string | null;
+  recordedBy: string;
+}
+
+/** Recusas da `stock_post` → Problem (o código vem no início da mensagem do banco). */
+const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
+  stock_insufficient_available: 'stock.insufficient_available',
+  stock_lot_expired: 'stock.lot_expired',
+  // Bloqueio que acabou de ser esvaziado por outra transação: para quem lança, faltam doses.
+  stock_block_mismatch: 'stock.insufficient_available',
+  stock_post_not_found: 'resource.not_found',
+};
+
+/**
+ * Lança no estoque pela ÚNICA porta do saldo e do razão (`stock_post`, SECURITY DEFINER). Quem lança
+ * vários lotes numa transação lança em ordem crescente de (lot_id, unit_id) — ordem global do ADR-0010.
+ */
+export async function postStock(tx: TenantTransactionClient, a: StockPost): Promise<string> {
+  try {
+    const [row] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT stock_post(
+        ${a.unitId}::uuid, ${a.lotId}::uuid, ${a.kind}::text,
+        ${a.onHand ?? 0}::int, ${a.reserved ?? 0}::int, ${a.blocked ?? 0}::int,
+        ${a.blockId ?? null}::uuid, ${a.reason ?? null}::text, ${a.note ?? null}::text,
+        ${a.receiptId ?? null}::uuid, ${a.receiptItemLotId ?? null}::uuid, ${a.inventoryId ?? null}::uuid,
+        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${a.recordedBy}::uuid
+      )::text AS id`;
+    return row!.id;
+  } catch (error) {
+    const code = databaseCodeOf(error);
+    const problem = code ? POST_REFUSALS[code] : undefined;
+    if (problem) throw new ProblemException(problem);
+    throw error;
+  }
+}
+
+/** Ordem global de lançamento (ADR-0010): por lote e depois por unidade. */
+export const byLotThenUnit = <T extends { lotId: string; unitId: string }>(a: T, b: T): number =>
+  a.lotId === b.lotId ? a.unitId.localeCompare(b.unitId) : a.lotId.localeCompare(b.lotId);
+
+/**
+ * Serializa, por número de lote, o registro de recolhimento e as entradas desse lote: sem isso, um
+ * recolhimento criado durante um recebimento não bloquearia as doses que entram.
+ */
+export async function lockLotNumber(tx: TenantTransactionClient, tenantId: string, lotNumber: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:lot-number:${tenantId}:${lotNumber}`}))`;
+}
+
+/**
+ * Recolhimento ativo que atinge o lote (mesmo número, da vacina ou do fabricante, sem diferenciar
+ * maiúsculas; 2.4.9). Usado para que nenhuma dose de lote recolhido volte ao disponível.
+ */
+export async function activeRecallOf(
+  tx: TenantTransactionClient,
+  lotId: string,
+): Promise<{ id: string; reason: string } | null> {
+  const lot = await tx.stockLot.findUnique({
+    where: { id: lotId },
+    select: { lotNumber: true, product: { select: { vaccineId: true, manufacturer: true } } },
+  });
+  if (!lot) return null;
+  return tx.stockRecall.findFirst({
+    where: {
+      active: true,
+      lotNumber: lot.lotNumber,
+      OR: [
+        { vaccineId: lot.product.vaccineId },
+        { manufacturer: { equals: lot.product.manufacturer, mode: 'insensitive' } },
+      ],
+    },
+    select: { id: true, reason: true },
+  });
+}
+
+/**
+ * Doses que voltariam ao disponível num lote em recolhimento (perda rejeitada, ajuste positivo de
+ * inventário) ficam num bloqueio novo do recolhimento, liberado quando ele termina.
+ */
+export async function holdForRecall(
+  tx: TenantTransactionClient,
+  input: {
+    tenantId: string;
+    unitId: string;
+    lotId: string;
+    doses: number;
+    recall: { id: string; reason: string };
+    recordedBy: string;
+    /** Recebimento de origem das doses (a qualidade da entrada volta a valer quando o recolhimento termina). */
+    receiptId?: string | null;
+  },
+): Promise<void> {
+  if (input.doses <= 0) return;
+  const block = await tx.stockBlock.create({
+    data: {
+      tenantId: input.tenantId,
+      scope: 'network',
+      unitId: input.unitId,
+      lotId: input.lotId,
+      origin: 'recall',
+      reason: input.recall.reason,
+      dosesInitial: input.doses,
+      recallId: input.recall.id,
+      receiptId: input.receiptId ?? null,
+      createdBy: input.recordedBy,
+    },
+    select: { id: true },
+  });
+  await postStock(tx, {
+    unitId: input.unitId,
+    lotId: input.lotId,
+    kind: 'block',
+    blocked: input.doses,
+    blockId: block.id,
+    reason: 'recall',
+    note: input.recall.reason,
+    recordedBy: input.recordedBy,
+  });
+}

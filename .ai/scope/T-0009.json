@@ -1,0 +1,32 @@
+{
+  "$comment": "T-0009 (telas de estoque e cadeia de frio, M04). Roda em paralelo com a C-10 do Claude (API em apps/api): os caminhos não se sobrepõem. As fachadas features/stock/{data,cold-chain-data}.ts e a leitura do XML (src/lib/nfe) são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/**",
+    "apps/web/src/features/stock/**",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/stock*.spec.ts",
+    "apps/web/tests/stock/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/stock/data.ts",
+    "apps/web/src/features/stock/cold-chain-data.ts",
+    "apps/web/src/features/catalog/data.ts",
+    "apps/web/src/features/suppliers/data.ts",
+    "apps/web/src/features/purchases/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/features/patients/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts"
+  ]
+}

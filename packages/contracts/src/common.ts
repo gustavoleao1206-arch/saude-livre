@@ -139,3 +139,33 @@ export const listOf = <T extends z.ZodType>(item: T) => z.object({ items: z.arra
 
 /** Rejeita valores repetidos num array (ex.: permissões). */
 export const hasNoDuplicates = (items: readonly unknown[]): boolean => new Set(items).size === items.length;
+
+/**
+ * Texto numérico de ENTRADA que pode vir com máscara (GTIN, registro ANVISA): remove espaços,
+ * pontos, hífens e barras e exige só dígitos.
+ */
+export const onlyDigitsText = (max: number, message: string) =>
+  z
+    .string({ error: message })
+    .max(max, { message, abort: true })
+    .overwrite((v) => v.replace(/[\s./-]/g, ''))
+    .regex(/^\d+$/, { message, abort: true });
+
+/** Número com no máximo 1 casa decimal (temperaturas em °C). */
+export const hasOneDecimal = (value: number): boolean => Math.abs(value * 10 - Math.round(value * 10)) < 1e-9;
+
+/**
+ * Booleano em query string (`?x=true`). Fica como texto também na saída (transform não cabe no
+ * OpenAPI de resposta): a API compara com `'true'`.
+ */
+export const booleanQuery = () => z.enum(['true', 'false'], { error: 'Use true ou false' });
+
+/** Quem fez e quando (respostas). `userId` nulo = sistema. */
+export const PersonStampSchema = z.object({ at: IsoDateTimeSchema, userId: UuidSchema.nullable(), name: z.string() });
+export type PersonStamp = z.infer<typeof PersonStampSchema>;
+/** Quem fez, quando e por quê (rejeição, cancelamento, estorno). */
+export const ReasonStampSchema = PersonStampSchema.extend({ reason: z.string() });
+export type ReasonStamp = z.infer<typeof ReasonStampSchema>;
+
+/** Trava otimista nas alterações (`resource.version_conflict`). */
+export const VersionSchema = z.number({ error: 'Versão inválida' }).int().min(1);

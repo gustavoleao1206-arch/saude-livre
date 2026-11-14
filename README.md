@@ -47,12 +47,19 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
 
 | Modo | Comando | API | Specs |
 |---|---|---|---|
-| Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos `fluxo-real` e `admin-real` |
-| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts` e, depois dele, `e2e/admin-real.spec.ts` |
+| Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos os `*-real` |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real` e `supplies-real`, nessa ordem |
 
 - `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
 - Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
 - `admin-real.spec.ts` (projeto `fullstack-admin`, dependente do `fullstack`) continua com a conta do administrador que o `fluxo-real` preparou: a senha atual, o segredo TOTP e o último passo usado vão num arquivo 0600 ao lado do arquivo de credenciais (`<E2E_CREDENTIALS_FILE>.estado.json`, ou `E2E_STATE_FILE`; `e2e/support/fullstack-state.ts`). Cobre CNPJ e unidade, usuário de Recepção com a senha provisória exibida uma vez (primeiro acesso, menu sem Administração, `/usuarios` sem acesso), nova senha provisória e desativação, papel de unidade (permissões só de rede bloqueadas), configurações de segurança e a auditoria dessas ações.
+- `supplies-real.spec.ts` (projeto `fullstack-supplies`, depois do `fullstack-patients`) cobre a Etapa 3 de ponta a ponta com duas pessoas. O administrador cadastra pela API a vacina, a apresentação, o fornecedor e um Gerente de unidade, que faz o primeiro acesso com MFA. Depois:
+  - pedido criado e submetido pelo administrador, aprovado pelo Gerente e marcado como enviado;
+  - recebimento pelo XML da NF-e com o item do pedido de `GET /stock/receipts/options` (Idempotency-Key no POST; nada do XML em URL, storage ou corpo);
+  - perda acima do limite aprovada pelo Gerente;
+  - inventário cego aprovado pelo Gerente;
+  - recolhimento que recusa liberar bloqueio do lote (`stock.lot_recalled`) e devolve as doses ao encerrar.
+- Suprimentos e estoque nos E2E com mocks (`e2e/support/fake-supplies-api.ts`): a massa da API fictícia em memória `src/mocks/supplies` é **por mundo** (o contexto do navegador, que vai no token do `useProfile`) e é compartilhada pelos perfis do mesmo teste. É assim que o Aplicador registra e o Gerente aprova.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
 - Perfis de demonstração nos E2E com mocks: a API fictícia aceita o cookie de sessão `perfil-<admin|gerente|auditor|recepcao|aplicador>` (helper `useProfile` em `e2e/support/env.ts`). As rotas de administração da API fictícia (`e2e/support/fake-admin-api.ts`) usam o mock `src/mocks/admin/data.ts` com uma massa fictícia **por sessão**: cada teste que precisa de massa limpa abre a própria sessão (`useProfile`). O parâmetro `?profile=` da URL não vale mais. O cookie `falha-<forbidden|internal|limite>` faz o `GET /me` responder 403/500/429 (helper `useFailingSession`), e `GET /api/v1/e2e/echo` (só na API fictícia) mostra os cabeçalhos que chegaram à API.
 
@@ -272,6 +279,104 @@ Em **Administração → Configurações**:
 Em **Administração → Auditoria**, filtre por "Busca de pacientes", "Cadastro de paciente aberto" ou "Documentos completos exibidos".
 - Os eventos mostram o tipo de busca e a quantidade de resultados, **nunca o termo buscado**.
 - Na lista geral, a pessoa aparece só como "Paciente". O nome só aparece ao filtrar um cadastro específico (**Quem abriu este cadastro**), e só para quem tem acesso a pacientes.
+
+## Testar a Etapa 3 sozinho (fornecedores, compras e estoque)
+
+Roteiro para homologar o M03 (fornecedores e compras) e o M04 (estoque de vacinas), com o sistema ligado (`pnpm dev`). Use só **dados fictícios**: o CNPJ do fornecedor, o GTIN e a nota abaixo são sintéticos.
+
+### 1. Preparar a rede e uma segunda pessoa
+
+1. Zere o banco e crie a rede de demonstração (passo 3 do Módulo 01 e passo 1 do Módulo 02).
+2. Entre como administrador na unidade **Demo Maceió - Ponta Verde**.
+3. Numa janela anônima, crie um usuário com o papel **Gerente de unidade** na mesma unidade (passo 6 do Módulo 01) e faça o primeiro acesso dele. Ele precisa de MFA, porque aprova pedidos e ajustes.
+
+O estoque tem **controle duplo**: quem pede não aprova. Por isso o roteiro alterna entre o administrador (janela normal) e o Gerente (janela anônima).
+
+Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e confirmo esta operação**. Marque-a em cada passo abaixo.
+
+### 2. Catálogo e fornecedor
+
+1. **Suprimentos → Catálogo de vacinas**:
+   - **Nova vacina:** "Hepatite B adulto", via intramuscular;
+   - aba **Apresentações**, **Nova apresentação:** essa vacina, fabricante "Laboratório Fictício", nome comercial "Hepatite B adulto 10 doses", registro ANVISA `1234567890123`, **GTIN `7891234567895`**, 10 doses por frasco, 1 frasco por embalagem, validade depois de aberto de 6 horas.
+2. **Suprimentos → Fornecedores**, **Novo fornecedor:**
+   - CNPJ `11.444.777/0001-61`, razão social "Distribuidora Fictícia de Vacinas Ltda";
+   - licença sanitária válida até `31/12/2099`;
+   - um contato de teste.
+
+   Confira que o contato **não** aparece na lista, só no detalhe do fornecedor.
+3. **Recusa:** mude a validade da licença para ontem e tente criar um pedido. O sistema recusa (licença vencida). Volte a validade para 2099.
+
+### 3. Pedido de compra com aprovação
+
+1. Administrador, **Suprimentos → Compras**, **Novo pedido:**
+   - o fornecedor e a apresentação acima;
+   - 4 embalagens a R$ 150,00 (total R$ 600,00).
+
+   **Criar pedido**, depois **Submeter para aprovação**. O botão **Aprovar** fica desabilitado: quem criou não aprova.
+2. Gerente: **Compras → Aguardando minha aprovação**, abra o pedido e **Aprovar**. A alçada do Gerente vai até R$ 20 mil. Acima disso, o sistema recusa e pede a aprovação do Financeiro ou do Administrador.
+3. Administrador: no pedido, **Marcar como enviado**.
+
+### 4. Recebimento pela NF-e (XML)
+
+1. Administrador: **Suprimentos → Estoque de vacinas → Recebimentos → Novo recebimento**.
+2. Em **Importar XML da NF-e**, escolha o arquivo `docs/homologacao/nfe-sintetica-etapa3.xml` (nota sintética: 4 caixas, lotes `HOMOL01` e `HOMOL02`). O sistema:
+   - lê a nota no navegador, sem enviar nem guardar o arquivo;
+   - identifica o fornecedor pelo CNPJ do emitente;
+   - acha a apresentação pelo GTIN;
+   - oferece o **item do pedido** com o saldo a receber.
+3. Escolha o item do pedido, informe a temperatura de chegada (por exemplo, 5 °C), marque a caixa de confirmação e **Confirmar recebimento**:
+   - entram 20 doses em cada lote;
+   - o pedido passa a **Recebido**.
+4. **Regras que o sistema tem de recusar ou destacar.** O pedido já foi recebido: nos testes abaixo, os itens entram **sem pedido**, e o campo de justificativa precisa ser preenchido (por exemplo, "Teste de homologação").
+   - **A mesma nota de novo:** importe o mesmo arquivo e confirme. O sistema recusa: a chave já foi recebida.
+   - **Outra unidade, outro CNPJ:** troque a unidade ativa para **Demo Salvador - Pituba**, que é do outro CNPJ da rede (12.ABC.345/01DE-35), e importe o mesmo arquivo. A tela avisa que o destinatário não é a unidade, e o sistema recusa. Volte para a Demo Maceió.
+   - **Bonificação ou doação** (decisão 16): marque o item como bonificação. O sistema exige a justificativa (quem doou e por quê) e alerta o Gerente.
+   - **Temperatura de chegada fora da faixa:** importe a segunda nota, `docs/homologacao/nfe-sintetica-etapa3-temperatura.xml` (lote `HOMOL03`, 20 doses), e informe 12 °C. As doses entram **bloqueadas**:
+     - aparecem em **Estoque → Bloqueios**, como "Chegou fora da faixa";
+     - só quem libera a qualidade (o Gerente) pode liberá-las.
+
+### 5. Perda com controle duplo
+
+1. Administrador: **Estoque de vacinas**, no lote `HOMOL01`, **Registrar perda** de 11 doses (caixa de confirmação marcada).
+2. Acima de 10 doses no dia, a perda vira um **pedido**. As 11 doses ficam bloqueadas até a decisão.
+3. Gerente: **Estoque → Aprovações**, **Aprovar** o pedido. O lote fica com 9 doses.
+
+### 6. Inventário cego
+
+1. Administrador: **Estoque → Inventários**, **Abrir inventário**. A tela **não mostra** o saldo esperado.
+2. Conte `HOMOL01` = 9 e `HOMOL02` = 19. **Salvar contagem parcial** e depois **Submeter contagem**. Os outros lotes ficam sem contagem e não recebem ajuste.
+3. Gerente: abra o inventário. Só depois de submetido aparecem o esperado e a diferença (−1 em `HOMOL02`). **Aprovar inventário**: o ajuste entra no livro-razão.
+
+### 6b. Saldo inicial (implantação)
+
+O saldo inicial só vale na **implantação** da unidade, antes do primeiro movimento (decisão 17).
+- Troque a unidade ativa para a **Demo Recife - Boa Viagem**, que ainda não teve movimento. Lá, **Estoque → Saldo inicial** aceita um lote, e o Gerente aprova em **Aprovações**. O Gerente também precisa de vínculo com a Recife; se não tiver, aprove com outro usuário que tenha.
+- Na **Demo Maceió**, que já recebeu notas, o sistema recusa: as diferenças se corrigem pelo inventário.
+
+### 7. Recolhimento
+
+1. Administrador: **Estoque → Recolhimentos**, **Registrar recolhimento**: fabricante "Laboratório Fictício", lote `HOMOL02` e um motivo.
+2. O lote fica **bloqueado em todas as unidades**, inclusive para entradas futuras. Tentar liberar qualquer bloqueio desse lote é recusado ("Este lote está em recolhimento").
+3. **Encerrar** o recolhimento devolve as doses ao disponível. Lotes vencidos continuam bloqueados para o descarte.
+
+### 8. Cadeia de frio e alertas
+
+1. **Estoque → Cadeia de frio:** cadastre uma câmara (a faixa padrão é de 2 a 8 °C) e registre uma leitura de 9 °C. Ela aparece **fora da faixa**, e a tela oferece o bloqueio dos lotes por excursão.
+2. Uma leitura errada se corrige com **outra leitura**, no mesmo horário da errada. Vale até depois das 24 h. A original fica no histórico, riscada.
+3. **A correção de uma leitura fora da faixa precisa de outra pessoa** (decisão 18):
+   - o administrador corrige a leitura de 9 °C para 5 °C;
+   - a correção aparece como **aguardando confirmação**, e o alerta de temperatura continua;
+   - o Gerente abre o equipamento e clica em **Confirmar correção**: o alerta some;
+   - quem registrou a correção não consegue confirmá-la.
+4. Na visão geral do estoque, os alertas mostram:
+   - validade próxima;
+   - abaixo do mínimo;
+   - recolhimento;
+   - temperatura;
+   - pendências de decisão.
+
+   A conferência diária do saldo com o livro-razão grava qualquer divergência na **auditoria**.
 
 ## Primeiro acesso (referência técnica)
 

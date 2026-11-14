@@ -1,0 +1,640 @@
+// Camada de dados REAL de suprimentos e estoque (C-11): catálogo, fornecedores, compras, estoque e
+// cadeia de frio contra um fetch simulado. Confere em cada operação:
+// - rota, método e filtros na URL;
+// - X-Unit-Id da unidade ativa e o cabeçalho anti-CSRF;
+// - Idempotency-Key nova em cada criação (e só nelas);
+// - corpo pelo esquema do contrato, ids fora do formato UUID e validação da resposta.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as C from "@sl/contracts";
+import { createCatalogData } from "@/features/catalog/data";
+import { createPurchasesData } from "@/features/purchases/data";
+import { createColdChainData } from "@/features/stock/cold-chain-data";
+import { createStockData } from "@/features/stock/data";
+import { createSuppliersData } from "@/features/suppliers/data";
+import { createStockMock } from "@/mocks/supplies/stock";
+import { getMockSession } from "@/mocks/session";
+
+// O setup troca as fachadas pela API fictícia em memória; aqui valem as fachadas reais.
+vi.unmock("@/features/catalog/data");
+vi.unmock("@/features/suppliers/data");
+vi.unmock("@/features/purchases/data");
+vi.unmock("@/features/stock/data");
+vi.unmock("@/features/stock/cold-chain-data");
+
+const fetchMock = vi.fn<typeof fetch>();
+const session = getMockSession("gerente");
+const unitId = session.activeUnitId;
+const ID = "01890000-0000-7000-8000-000000000001";
+const ID2 = "01890000-0000-7000-8000-000000000002";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const requests = () => fetchMock.mock.calls.map(([input]) => input as Request);
+const last = () => requests().at(-1)!;
+
+const apis = () => ({
+  catalog: createCatalogData(session),
+  suppliers: createSuppliersData(session),
+  purchases: createPurchasesData(session),
+  stock: createStockData(session),
+  cold: createColdChainData(session),
+});
+type Apis = ReturnType<typeof apis>;
+
+const SUPPLIER_CNPJ = "11444777000161";
+const nfeKey = (cnpj: string, number: number) => {
+  const first43 = `272611${cnpj}55001${String(number).padStart(9, "0")}112345678`;
+  return first43 + String(C.nfeAccessKeyCheckDigit(first43));
+};
+const RECEIPT: C.StockReceiptCreateRequest = {
+  unitId,
+  supplierId: ID,
+  invoice: {
+    accessKey: nfeKey(SUPPLIER_CNPJ, 1001),
+    number: 1001,
+    series: 1,
+    issuedOn: "2026-11-12",
+    issuerCnpj: SUPPLIER_CNPJ,
+    recipientCnpj: "11222333000181",
+    total: "200.00",
+  },
+  arrivalTemperatureC: 5,
+  withoutOrderReason: "Urgência sintética",
+  items: [
+    {
+      productId: ID,
+      commercialUnit: "vial",
+      quantity: 2,
+      costs: { product: "200.00" },
+      lots: [{ lotNumber: "AB1", expiresOn: "2099-12-31", doses: 20 }],
+    },
+  ],
+};
+
+interface Case {
+  readonly name: string;
+  readonly call: (a: Apis) => Promise<unknown>;
+  readonly method: string;
+  readonly path: string;
+  /** Filtros esperados na URL (na ordem que o cliente gera). */
+  readonly query?: Record<string, string>;
+  readonly creation?: true;
+  readonly body?: unknown;
+}
+
+const reason = { reason: "Motivo sintético" };
+const CASES: readonly Case[] = [
+  // --- catálogo
+  {
+    name: "catalog.listVaccines",
+    call: (a) => a.catalog.listVaccines({ q: "hep", status: "active" }),
+    method: "GET",
+    path: "vaccines",
+    query: { status: "active", q: "hep" },
+  },
+  { name: "catalog.getVaccine", call: (a) => a.catalog.getVaccine(ID), method: "GET", path: `vaccines/${ID}` },
+  {
+    name: "catalog.createVaccine",
+    call: (a) => a.catalog.createVaccine({ name: "Hepatite B", route: "intramuscular" }),
+    method: "POST",
+    path: "vaccines",
+    creation: true,
+  },
+  {
+    name: "catalog.updateVaccine",
+    call: (a) => a.catalog.updateVaccine(ID, { version: 1, name: "Hepatite B" }),
+    method: "PATCH",
+    path: `vaccines/${ID}`,
+    body: { version: 1, name: "Hepatite B" },
+  },
+  {
+    name: "catalog.deactivateVaccine",
+    call: (a) => a.catalog.deactivateVaccine(ID, { version: 1 }),
+    method: "POST",
+    path: `vaccines/${ID}/deactivate`,
+  },
+  {
+    name: "catalog.reactivateVaccine",
+    call: (a) => a.catalog.reactivateVaccine(ID, { version: 1 }),
+    method: "POST",
+    path: `vaccines/${ID}/reactivate`,
+  },
+  {
+    name: "catalog.listProducts",
+    call: (a) => a.catalog.listProducts({ vaccineId: ID }),
+    method: "GET",
+    path: "vaccine-products",
+    query: { vaccineId: ID },
+  },
+  { name: "catalog.getProduct", call: (a) => a.catalog.getProduct(ID), method: "GET", path: `vaccine-products/${ID}` },
+  {
+    name: "catalog.createProduct",
+    call: (a) =>
+      a.catalog.createProduct({
+        vaccineId: ID,
+        manufacturer: "Fabricante Fictício",
+        tradeName: "Hepatite B 10 doses",
+        anvisaRegistration: "1234567890123",
+        dosesPerVial: 10,
+        vialsPerPack: 1,
+        openVialHours: 6,
+      }),
+    method: "POST",
+    path: "vaccine-products",
+    creation: true,
+  },
+  {
+    name: "catalog.updateProduct",
+    call: (a) => a.catalog.updateProduct(ID, { version: 2, tradeName: "Hepatite B 20 doses" }),
+    method: "PATCH",
+    path: `vaccine-products/${ID}`,
+  },
+  {
+    name: "catalog.deactivateProduct",
+    call: (a) => a.catalog.deactivateProduct(ID, { version: 2 }),
+    method: "POST",
+    path: `vaccine-products/${ID}/deactivate`,
+  },
+  {
+    name: "catalog.reactivateProduct",
+    call: (a) => a.catalog.reactivateProduct(ID, { version: 2 }),
+    method: "POST",
+    path: `vaccine-products/${ID}/reactivate`,
+  },
+  // --- fornecedores
+  {
+    name: "suppliers.list",
+    call: (a) => a.suppliers.list({ q: "11.444.777/0001-61" }),
+    method: "GET",
+    path: "suppliers",
+  },
+  { name: "suppliers.get", call: (a) => a.suppliers.get(ID), method: "GET", path: `suppliers/${ID}` },
+  {
+    name: "suppliers.create",
+    call: (a) => a.suppliers.create({ cnpj: SUPPLIER_CNPJ, corporateName: "Distribuidora Fictícia Ltda" }),
+    method: "POST",
+    path: "suppliers",
+    creation: true,
+  },
+  {
+    name: "suppliers.update",
+    call: (a) => a.suppliers.update(ID, { version: 1, tradeName: "Fictícia" }),
+    method: "PATCH",
+    path: `suppliers/${ID}`,
+  },
+  {
+    name: "suppliers.deactivate",
+    call: (a) => a.suppliers.deactivate(ID, { version: 1 }),
+    method: "POST",
+    path: `suppliers/${ID}/deactivate`,
+  },
+  {
+    name: "suppliers.reactivate",
+    call: (a) => a.suppliers.reactivate(ID, { version: 1 }),
+    method: "POST",
+    path: `suppliers/${ID}/reactivate`,
+  },
+  // --- compras
+  {
+    name: "purchases.list",
+    call: (a) => a.purchases.list({ awaitingMyApproval: "true", status: "submitted" }),
+    method: "GET",
+    path: "purchase-orders",
+    query: { status: "submitted", awaitingMyApproval: "true" },
+  },
+  { name: "purchases.get", call: (a) => a.purchases.get(ID), method: "GET", path: `purchase-orders/${ID}` },
+  {
+    name: "purchases.create",
+    call: (a) =>
+      a.purchases.create({ unitId, supplierId: ID, items: [{ productId: ID2, packs: 3, packPrice: "100.00" }] }),
+    method: "POST",
+    path: "purchase-orders",
+    creation: true,
+  },
+  {
+    name: "purchases.update",
+    call: (a) => a.purchases.update(ID, { version: 1, notes: "Entrega pela manhã" }),
+    method: "PATCH",
+    path: `purchase-orders/${ID}`,
+  },
+  {
+    name: "purchases.submit",
+    call: (a) => a.purchases.submit(ID, { version: 1 }),
+    method: "POST",
+    path: `purchase-orders/${ID}/submit`,
+  },
+  {
+    name: "purchases.approve",
+    call: (a) => a.purchases.approve(ID, { version: 2 }),
+    method: "POST",
+    path: `purchase-orders/${ID}/approve`,
+  },
+  {
+    name: "purchases.reject",
+    call: (a) => a.purchases.reject(ID, { version: 2, ...reason }),
+    method: "POST",
+    path: `purchase-orders/${ID}/reject`,
+  },
+  {
+    name: "purchases.send",
+    call: (a) => a.purchases.send(ID, { version: 3 }),
+    method: "POST",
+    path: `purchase-orders/${ID}/send`,
+  },
+  {
+    name: "purchases.cancel",
+    call: (a) => a.purchases.cancel(ID, { version: 3, ...reason }),
+    method: "POST",
+    path: `purchase-orders/${ID}/cancel`,
+  },
+  {
+    name: "purchases.close",
+    call: (a) => a.purchases.close(ID, { version: 4, ...reason }),
+    method: "POST",
+    path: `purchase-orders/${ID}/close`,
+  },
+  {
+    name: "purchases.approvalLimits",
+    call: (a) => a.purchases.approvalLimits(),
+    method: "GET",
+    path: "settings/purchase-approval-limits",
+  },
+  {
+    name: "purchases.updateApprovalLimits",
+    call: (a) => a.purchases.updateApprovalLimits({ limits: [{ roleId: ID, maxTotal: null }] }),
+    method: "PUT",
+    path: "settings/purchase-approval-limits",
+  },
+  // --- estoque: saldo e razão
+  {
+    name: "stock.summary",
+    call: (a) => a.stock.summary({ unitId }),
+    method: "GET",
+    path: "stock/summary",
+    query: { unitId },
+  },
+  {
+    name: "stock.balances",
+    call: (a) => a.stock.balances({ unitId, includeEmpty: "true", cursor: "abc" }),
+    method: "GET",
+    path: "stock/balances",
+    query: { cursor: "abc", unitId, includeEmpty: "true" },
+  },
+  {
+    name: "stock.networkSummary",
+    call: (a) => a.stock.networkSummary(),
+    method: "GET",
+    path: "stock/balances/network",
+  },
+  {
+    name: "stock.movements",
+    call: (a) => a.stock.movements({ unitId, lotId: ID }),
+    method: "GET",
+    path: "stock/movements",
+    query: { unitId, lotId: ID },
+  },
+  {
+    name: "stock.alerts",
+    call: (a) => a.stock.alerts({ unitId }),
+    method: "GET",
+    path: "stock/alerts",
+    query: { unitId },
+  },
+  // --- recebimento
+  {
+    name: "stock.receipts",
+    call: (a) => a.stock.receipts({ withoutOrder: "true" }),
+    method: "GET",
+    path: "stock/receipts",
+    query: { withoutOrder: "true" },
+  },
+  { name: "stock.receipt", call: (a) => a.stock.receipt(ID), method: "GET", path: `stock/receipts/${ID}` },
+  {
+    name: "stock.receiptOptions",
+    call: (a) => a.stock.receiptOptions({ unitId, issuerCnpj: "11.444.777/0001-61" }),
+    method: "GET",
+    path: "stock/receipts/options",
+    query: { unitId, issuerCnpj: SUPPLIER_CNPJ },
+  },
+  {
+    name: "stock.createReceipt",
+    call: (a) => a.stock.createReceipt(RECEIPT),
+    method: "POST",
+    path: "stock/receipts",
+    creation: true,
+  },
+  // --- pedidos do estoque
+  {
+    name: "stock.requestReversal",
+    call: (a) => a.stock.requestReversal(ID, reason),
+    method: "POST",
+    path: `stock/receipts/${ID}/reversal`,
+    creation: true,
+  },
+  {
+    name: "stock.requestReturn",
+    call: (a) =>
+      a.stock.requestReturn({
+        unitId,
+        supplierId: ID,
+        returnInvoiceKey: nfeKey(SUPPLIER_CNPJ, 2001),
+        ...reason,
+        lines: [{ lotId: ID2, doses: 2 }],
+      }),
+    method: "POST",
+    path: "stock/returns",
+    creation: true,
+  },
+  {
+    name: "stock.requestOpening",
+    call: (a) =>
+      a.stock.requestOpening({
+        unitId,
+        ...reason,
+        lines: [{ productId: ID, lotNumber: "AB1", expiresOn: "2099-12-31", doses: 10 }],
+      }),
+    method: "POST",
+    path: "stock/openings",
+    creation: true,
+  },
+  {
+    name: "stock.requestExpiryCorrection",
+    call: (a) => a.stock.requestExpiryCorrection(ID, { expiresOn: "2099-12-31", ...reason }),
+    method: "POST",
+    path: `stock/lots/${ID}/expiry-correction`,
+    creation: true,
+  },
+  {
+    name: "stock.requests",
+    call: (a) => a.stock.requests({ awaitingMyDecision: "true" }),
+    method: "GET",
+    path: "stock/requests",
+    query: { awaitingMyDecision: "true" },
+  },
+  {
+    name: "stock.approveRequest",
+    call: (a) => a.stock.approveRequest(ID, {}),
+    method: "POST",
+    path: `stock/requests/${ID}/approve`,
+  },
+  {
+    name: "stock.rejectRequest",
+    call: (a) => a.stock.rejectRequest(ID, reason),
+    method: "POST",
+    path: `stock/requests/${ID}/reject`,
+  },
+  // --- perdas, bloqueios e recolhimentos
+  {
+    name: "stock.recordLoss",
+    call: (a) => a.stock.recordLoss({ unitId, lotId: ID, doses: 2, reason: "broken" }),
+    method: "POST",
+    path: "stock/losses",
+    creation: true,
+  },
+  {
+    name: "stock.blocks",
+    call: (a) => a.stock.blocks({ unitId, active: "true" }),
+    method: "GET",
+    path: "stock/blocks",
+    query: { unitId, active: "true" },
+  },
+  {
+    name: "stock.createBlock",
+    call: (a) => a.stock.createBlock({ unitId, lotId: ID, doses: 2, ...reason }),
+    method: "POST",
+    path: "stock/blocks",
+    creation: true,
+  },
+  {
+    name: "stock.releaseBlock",
+    call: (a) => a.stock.releaseBlock(ID, { doses: 2, note: "Conferida" }),
+    method: "POST",
+    path: `stock/blocks/${ID}/release`,
+    creation: true,
+  },
+  {
+    name: "stock.recalls",
+    call: (a) => a.stock.recalls({ active: "true" }),
+    method: "GET",
+    path: "stock/recalls",
+    query: { active: "true" },
+  },
+  {
+    name: "stock.createRecall",
+    call: (a) => a.stock.createRecall({ manufacturer: "Fabricante Fictício", lotNumber: "AB1", ...reason }),
+    method: "POST",
+    path: "stock/recalls",
+    creation: true,
+  },
+  {
+    name: "stock.endRecall",
+    call: (a) => a.stock.endRecall(ID, reason),
+    method: "POST",
+    path: `stock/recalls/${ID}/end`,
+  },
+  // --- inventário
+  {
+    name: "stock.inventories",
+    call: (a) => a.stock.inventories({ unitId, status: "open" }),
+    method: "GET",
+    path: "stock/inventories",
+    query: { unitId, status: "open" },
+  },
+  { name: "stock.inventory", call: (a) => a.stock.inventory(ID), method: "GET", path: `stock/inventories/${ID}` },
+  {
+    name: "stock.openInventory",
+    call: (a) => a.stock.openInventory({ unitId }),
+    method: "POST",
+    path: "stock/inventories",
+    creation: true,
+  },
+  {
+    name: "stock.saveCounts",
+    call: (a) => a.stock.saveCounts(ID, { version: 1, counts: [{ lotId: ID2, countedDoses: 8 }] }),
+    method: "PUT",
+    path: `stock/inventories/${ID}/counts`,
+  },
+  {
+    name: "stock.submitInventory",
+    call: (a) => a.stock.submitInventory(ID, { version: 2 }),
+    method: "POST",
+    path: `stock/inventories/${ID}/submit`,
+  },
+  {
+    name: "stock.approveInventory",
+    call: (a) => a.stock.approveInventory(ID, { version: 3 }),
+    method: "POST",
+    path: `stock/inventories/${ID}/approve`,
+  },
+  {
+    name: "stock.cancelInventory",
+    call: (a) => a.stock.cancelInventory(ID, { version: 3, ...reason }),
+    method: "POST",
+    path: `stock/inventories/${ID}/cancel`,
+  },
+  // --- mínimos
+  {
+    name: "stock.minimums",
+    call: (a) => a.stock.minimums({ unitId }),
+    method: "GET",
+    path: "stock/minimums",
+    query: { unitId },
+  },
+  {
+    name: "stock.updateMinimums",
+    call: (a) => a.stock.updateMinimums({ unitId, minimums: [{ vaccineId: ID, minDoses: 30 }] }),
+    method: "PUT",
+    path: "stock/minimums",
+  },
+  // --- cadeia de frio
+  {
+    name: "cold.equipments",
+    call: (a) => a.cold.equipments({ unitId }),
+    method: "GET",
+    path: "cold-equipments",
+    query: { unitId },
+  },
+  {
+    name: "cold.createEquipment",
+    call: (a) => a.cold.createEquipment({ unitId, name: "Câmara 1", kind: "refrigerator" }),
+    method: "POST",
+    path: "cold-equipments",
+    creation: true,
+  },
+  {
+    name: "cold.updateEquipment",
+    call: (a) => a.cold.updateEquipment(ID, { version: 1, name: "Câmara 2" }),
+    method: "PATCH",
+    path: `cold-equipments/${ID}`,
+  },
+  {
+    name: "cold.deactivateEquipment",
+    call: (a) => a.cold.deactivateEquipment(ID, { version: 1 }),
+    method: "POST",
+    path: `cold-equipments/${ID}/deactivate`,
+  },
+  {
+    name: "cold.reactivateEquipment",
+    call: (a) => a.cold.reactivateEquipment(ID, { version: 1 }),
+    method: "POST",
+    path: `cold-equipments/${ID}/reactivate`,
+  },
+  {
+    name: "cold.readings",
+    call: (a) => a.cold.readings(ID, { outOfRange: "true" }),
+    method: "GET",
+    path: `cold-equipments/${ID}/readings`,
+    query: { outOfRange: "true" },
+  },
+  {
+    name: "cold.recordReading",
+    call: (a) => a.cold.recordReading(ID, { currentC: 5, measuredAt: "2026-11-13T08:00:00.000Z" }),
+    method: "POST",
+    path: `cold-equipments/${ID}/readings`,
+    creation: true,
+  },
+  {
+    name: "cold.correctReading",
+    call: (a) => a.cold.correctReading(ID, ID2, { currentC: 4.5, measuredAt: "2026-11-13T08:00:00.000Z", ...reason }),
+    method: "POST",
+    path: `cold-equipments/${ID}/readings/${ID2}/correction`,
+    creation: true,
+  },
+  {
+    name: "cold.confirmCorrection",
+    call: (a) => a.cold.confirmCorrection(ID, ID2),
+    method: "POST",
+    path: `cold-equipments/${ID}/readings/${ID2}/confirm`,
+  },
+];
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("fachadas de suprimentos e estoque (API real)", () => {
+  it("cobre exatamente as operações das cinco fachadas", () => {
+    const operations = Object.entries(apis()).flatMap(([api, ops]) => Object.keys(ops).map((op) => `${api}.${op}`));
+    expect(CASES.map((c) => c.name).sort()).toEqual(operations.sort());
+  });
+
+  it.each(CASES)("$name: rota, método, filtros, unidade, CSRF e idempotência", async (c) => {
+    // Resposta fora do contrato: a fachada recusa (`internal_error`), mas a requisição já saiu.
+    fetchMock.mockImplementation(async () => Response.json({ inesperado: true }, { status: c.creation ? 201 : 200 }));
+    await expect(c.call(apis())).rejects.toMatchObject({ problem: { code: "internal_error" } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const request = last();
+    const url = new URL(request.url);
+    expect([request.method, url.pathname]).toEqual([c.method, `/api/v1/${c.path}`]);
+    // As listas com cursor levam o `limit` padrão do contrato (25).
+    const { limit, ...filters } = Object.fromEntries(url.searchParams);
+    if (c.query) expect(filters).toEqual(c.query);
+    if (limit !== undefined) expect(limit).toBe("25");
+    expect(request.headers.get(C.UNIT_HEADER)).toBe(unitId);
+    expect(request.headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
+    if (c.creation) expect(request.headers.get("idempotency-key")).toMatch(uuid);
+    else expect(request.headers.get("idempotency-key")).toBeNull();
+    if (c.body !== undefined) expect(await request.clone().json()).toEqual(c.body);
+  });
+
+  it("cada criação leva uma Idempotency-Key nova", async () => {
+    fetchMock.mockImplementation(async () => Response.json({}, { status: 201 }));
+    const a = apis();
+    await a.stock.recordLoss({ unitId, lotId: ID, doses: 2, reason: "broken" }).catch(() => undefined);
+    await a.stock.recordLoss({ unitId, lotId: ID, doses: 2, reason: "broken" }).catch(() => undefined);
+    const [first, second] = requests();
+    expect(first!.headers.get("idempotency-key")).not.toBe(second!.headers.get("idempotency-key"));
+  });
+
+  it("corpo pelo contrato: normaliza antes da rede e recusa o inválido sem chamar a API", async () => {
+    fetchMock.mockImplementation(async () => Response.json({}, { status: 201 }));
+    await apis()
+      .suppliers.create({ cnpj: "11.444.777/0001-61", corporateName: "  Distribuidora Fictícia Ltda " })
+      .catch(() => undefined);
+    expect(await last().clone().json()).toMatchObject({
+      cnpj: SUPPLIER_CNPJ,
+      corporateName: "Distribuidora Fictícia Ltda",
+    });
+    fetchMock.mockClear();
+    await expect(apis().stock.recordLoss({ unitId, lotId: ID, doses: 0, reason: "broken" })).rejects.toMatchObject({
+      problem: { code: "validation_failed", errors: [{ path: "doses" }] },
+    });
+    await expect(
+      apis().purchases.create({ unitId, supplierId: ID, items: [{ productId: ID2, packs: 3, packPrice: "100,00" }] }),
+    ).rejects.toMatchObject({ problem: { code: "validation_failed", errors: [{ path: "items.0.packPrice" }] } });
+    await expect(apis().stock.receiptOptions({ unitId, issuerCnpj: "123" })).rejects.toMatchObject({
+      problem: { code: "validation_failed" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("id fora do formato UUID vira resource.not_found sem chamar a API (nada além de um UUID no caminho)", async () => {
+    const a = apis();
+    for (const call of [
+      () => a.stock.receipt("../../admin"),
+      () => a.stock.releaseBlock("abc", { doses: 1, note: "Conferida" }),
+      () => a.cold.correctReading(ID, "x", { currentC: 4, measuredAt: "2026-11-13T08:00:00.000Z", ...reason }),
+      () => a.purchases.get("1 OR 1=1"),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ problem: { code: "resource.not_found" } });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("resposta válida do contrato chega à tela; erro da API vira ProblemError com o código", async () => {
+    const mock = createStockMock({ ...session, tenant: { ...session.tenant, id: crypto.randomUUID() } });
+    const summary = await mock.summary({ unitId });
+    fetchMock.mockResolvedValueOnce(Response.json(summary));
+    await expect(apis().stock.summary({ unitId })).resolves.toEqual(summary);
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { type: "about:blank", title: "Lote em recolhimento", status: 409, code: "stock.lot_recalled" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    );
+    await expect(apis().stock.releaseBlock(ID, { doses: 1, note: "Conferida" })).rejects.toMatchObject({
+      problem: { code: "stock.lot_recalled" },
+    });
+  });
+});

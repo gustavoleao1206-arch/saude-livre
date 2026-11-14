@@ -1,5 +1,137 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.4.5 — 2026-11-13 (M03/M04, decisões 16 a 20 do proprietário)
+
+### Acrescentado
+- **`POST /cold-equipments/:id/readings/:readingId/confirm`** (`stock.quality.release`): confirma a correção de uma leitura fora da faixa.
+  - Quem registrou a correção não confirma (`stock.self_approval`). Confirmar duas vezes, ou algo que não é correção pendente, dá `stock.request_decided`.
+  - `TemperatureReading` ganha `awaitingConfirmation` e `confirmed` (decisão 18). Enquanto houver correção pendente, o alerta `temperature_out_of_range` continua.
+  - No banco, só a confirmação muda a leitura (gatilho `temperature_readings_confirmation_guard`, migrações `20261113210000` e `20261113211000`).
+- **`stock.opening_closed`** (409): o saldo inicial só vale na implantação da unidade, enquanto ela não tiver movimento que não seja o próprio saldo inicial. A regra vale no pedido e na aprovação (decisão 17).
+- **Auditoria `supplier.contact_viewed`:** a leitura do detalhe de um fornecedor com contato (pessoa natural) fica registrada, sem o contato no evento (decisão 19).
+- **Auditoria `cold_chain.correction_confirmed`.**
+
+### Alterado
+- **`StockReceiptCreateRequest`:** bonificação ou doação também exige `withoutOrderReason`, com a mensagem "Explique a bonificação ou doação (quem doou e por quê)" (decisão 16).
+- **Horário do alerta de temperatura atrasada:** continua em 12 h, provisório (decisão 20).
+
+## 0.4.4 — 2026-11-13 (M03/M04, revisão final independente)
+
+### Acrescentado
+- **`StockRequest.supplier`** (`{ id, name, cnpj }` ou nulo, sem o contato): na devolução, o fornecedor que recebe as doses, com ou sem recebimento vinculado. Antes a fila de aprovações não tinha como mostrá-lo sem recebimento (pedido da T-0010).
+
+### Alterado (revisão final independente da Etapa 3)
+- `POST /stock/blocks/:id/release` exige `Idempotency-Key`: é liberação parcial sem versão, e uma repetição de rede liberava duas vezes;
+- encerrar um recolhimento não libera doses que outro recolhimento ativo do mesmo lote segura. Elas também voltam ao bloqueio de qualidade quando a entrada chegou fora da faixa ou de fornecedor em quarentena;
+- limite diário de perda e liberação de bloqueio serializados (corridas);
+- correção de validade: lote recolhido não muda; quem aprova precisa de `stock.adjust` em todas as unidades com saldo do lote; a auditoria guarda o lote e as datas antes e depois;
+- falta no inventário sai do disponível e depois dos bloqueios do lote;
+- total da nota com recusas: a soma do que entrou não passa do total;
+- a correção de uma leitura de temperatura pode vir depois das 24 h, mantendo o horário da leitura corrigida;
+- a visão da rede mostra a unidade zerada que tem mínimo;
+- alertas de recebimento sem pedido, com bonificação ou com preço acima só para quem tem `stock.adjust`;
+- `stock.conversion_invalid` aponta `items.N.lots.0.doses`;
+- licença do fornecedor no fuso da unidade do pedido;
+- a leitura do XML recusa DOCTYPE e ENTITY;
+- encerrar o segundo recolhimento ainda confere a qualidade da entrada: a transferência entre recolhimentos guarda o recebimento de origem.
+
+## 0.4.3 — 2026-11-13 (M04, C-10)
+
+### Acrescentado
+- **Rotas publicadas (C-10):**
+  - `/stock/*`:
+    - resumo, saldo FEFO, visão da rede e razão;
+    - recebimento pela NF-e;
+    - pedidos com controle duplo (estorno, devolução, saldo inicial, correção de validade);
+    - perdas, bloqueios e recolhimentos;
+    - alertas;
+    - inventário cego;
+    - mínimos;
+  - `/cold-equipments/*`: equipamentos, leituras e correção de leitura.
+- **`GET /stock/receipts/options?unitId=&issuerCnpj=`** (`stock.receive` na unidade; `StockReceiptOptions`):
+  - o Aplicador recebe, mas não tem `suppliers.read` nem `purchases.read` (2.3);
+  - a rota devolve só o que o formulário precisa:
+    - o fornecedor do CNPJ do emitente, com situação e licença e sem o contato;
+    - os itens com saldo a receber dos pedidos `approved`, `sent` e `partially_received` desse fornecedor na unidade, com o preço da embalagem para o destaque de preço acima do pedido;
+  - fornecedor não cadastrado: `supplier: null`; inativo: sem itens.
+
+### Regras da API (sem mudança de esquema)
+- **Estorno do recebimento:** o pedido volta para `partially_received`, `sent` ou `approved` (o gatilho `purchase_orders_guard` passa a aceitar essas voltas).
+- **Inventário:**
+  - o esperado é capturado na hora de cada contagem;
+  - enquanto a contagem está aberta, o esperado e a diferença vêm nulos;
+  - depois, só os vê quem tem `stock.adjust` **e não contou** (C-11, paridade com a T-0009). Assim, se o inventário for cancelado, a próxima contagem de quem contou continua cega;
+  - **quem contou** inclui quem teve a contagem substituída por outra pessoa: o inventário guarda todos (`counter_ids`, migração `20261113190000_c11_inventario_quem_contou`), e nenhum deles aprova (`stock.self_approval`; o gatilho do banco também recusa).
+- **Leitura de temperatura:**
+  - só dentro de uma janela de 24 horas (`stock.reading_out_of_window`);
+  - a correção grava uma nova leitura (`correctsId`), sem apagar a errada;
+  - alerta de registro atrasado após 12 horas.
+- **Lote em recolhimento ativo** (revisão independente da T-0009). Nenhuma dose volta ao disponível:
+  - liberar qualquer bloqueio do lote responde **`stock.lot_recalled`** (409, código novo); as doses saem quando o recolhimento termina, e o descarte continua pela perda;
+  - a perda rejeitada e a sobra de inventário passam a um bloqueio novo do recolhimento.
+- **Conferência do razão:** os alertas mostram na hora o `ledger_divergence` (`stock_ledger_divergences()`). A rotina diária de conferência fica para a implantação (C-11).
+
+## 0.4.2 — 2026-11-13 (M03/M04, revisão independente da T-0008)
+
+### Alterado
+- **`normalizeCatalogName`** (novo) passa a gerar a chave do nome da vacina (`vaccines.name_key`) e a busca por nome:
+  - minúsculas, sem acento, **com os dígitos**;
+  - antes era `normalizePersonName`, que descartava os números: "HPV4" e "HPV9", "Pneumocócica 13-valente" e "23-valente" viravam a mesma vacina, e buscar "13" achava todas;
+  - o nome precisa ter ao menos 2 letras ou números na forma normalizada ("1." dava erro 500 pelo CHECK do banco).
+- **`SupplierPageSchema`** passa a listar **`SupplierListItem`**, sem `contactName`, `contactEmail` e `contactPhone`:
+  - o contato do fornecedor é dado de pessoa natural (LGPD, minimização);
+  - a escolha do fornecedor no pedido não precisa dele; só o detalhe (`GET /suppliers/:id`) o traz.
+
+## 0.4.1 — 2026-11-13 (M03, C-09)
+
+### Acrescentado
+- **Rotas publicadas (C-09):**
+  - `/purchase-orders`:
+    - lista com cursor (número decrescente), filtros e a fila `awaitingMyApproval=true`;
+    - rascunho com `Idempotency-Key` obrigatório;
+    - detalhe com `allowedActions`, `approvalBlockedBy` e `splitOrderWarning` calculados para o usuário atual;
+    - alteração do rascunho;
+    - `submit`, `approve`, `reject`, `send`, `cancel` e `close`;
+  - `GET/PUT /settings/purchase-approval-limits` (`admin.settings.manage` de rede).
+- **Regras da API** (sem mudança de esquema):
+  - as permissões valem na unidade DO pedido;
+  - fornecedor com licença vencida ou sem validade recusa pedido novo, a submissão e a aprovação;
+  - a rejeição põe quem submeteu entre os autores (ele continua sem aprovar);
+  - o aviso de pedido fracionado aparece para quem aprova dentro da alçada quando a soma dos pedidos do fornecedor na unidade em 30 dias passa dela.
+
+## 0.4.0 — 2026-11-12 (M03/M04, C-08)
+
+### Acrescentado
+- **Permissões (13 códigos; o catálogo vai de 20 para 33):**
+  - **estoque:**
+    - `stock.receive`, `stock.loss`, `stock.block`, `stock.count`, `stock.settings.manage`, `stock.temperature.record`;
+    - sensíveis: `stock.quality.release` e `stock.adjust`;
+    - sensíveis e só de rede: `stock.recall.manage` e `stock.catalog.manage`;
+  - **compras e fornecedores:** `purchases.write`, `purchases.approve` (sensível) e `suppliers.manage` (só de rede).
+  - Todo código de escrita tem o `<módulo>.read` do mesmo prefixo (regra 0.3.3 e rollout do seed).
+- **Módulos novos:**
+  - `money.ts`: valores como texto decimal, contas em inteiros, custo de aquisição e por dose, variação de preço;
+  - `nfe.ts`:
+    - chave de acesso com CNPJ alfanumérico e dígito verificador;
+    - conferência com emitente, série e número;
+    - lote normalizado;
+    - validade "mês/ano";
+    - unidade comercial;
+    - rascunho lido do XML;
+  - `catalog.ts`: vacinas e apresentações, GTIN e registro ANVISA, fatores travados no primeiro uso;
+  - `suppliers.ts`: fornecedores e situação da licença sanitária;
+  - `purchases.ts`: pedido, tabela de transições, alçadas e o padrão da decisão 4;
+  - `stock.ts`:
+    - saldo, resumo por vacina, visão da rede e livro-razão com os sinais por tipo;
+    - recebimento (vários lotes por item, sem pedido, bonificação, recusas);
+    - pedidos com controle duplo (`/stock/requests`: estorno, devolução, perda acima do limite, saldo inicial, correção de validade);
+    - perdas, bloqueios identificados e recolhimentos;
+    - inventário cego, mínimos, cadeia de frio e alertas.
+- **Comuns (`common.ts`):** `booleanQuery` (texto `'true'`/`'false'` na query, também na saída), `PersonStampSchema`, `ReasonStampSchema`, `VersionSchema`, `onlyDigitsText`, `hasOneDecimal`.
+- **Erros (`PROBLEM_CODES`):** `catalog.*`, `supplier.*`, `purchase.*` e `stock.*` (seção 4.4 do documento do M03/M04, mais `stock.request_decided`, `stock.equipment_locked` e `stock.reading_out_of_window`).
+- **Auditoria:** ações de vacina, apresentação, fornecedor, alçadas, pedido, estoque e cadeia de frio, com rótulos pt-BR e 11 tipos de entidade.
+- **Rotas publicadas (C-08):** `/vaccines`, `/vaccine-products` e `/suppliers` (lista com cursor, detalhe, cadastro com `Idempotency-Key` obrigatório, alteração com `version`, desativar/reativar com `version`). As rotas de compras e estoque entram com a C-09 e a C-10, sobre os esquemas já publicados aqui.
+
 ## 0.3.4 — 2026-11-12 (M02, sessão para a revisão final)
 
 ### Acrescentado

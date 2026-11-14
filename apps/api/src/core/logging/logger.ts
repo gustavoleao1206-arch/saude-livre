@@ -26,6 +26,10 @@ const SENSITIVE_LOG_KEYS = [
   'address',
   'newGuardian',
   'guardians',
+  // M03: contato comercial do fornecedor (pessoa natural).
+  'contactName',
+  'contactEmail',
+  'contactPhone',
 ];
 
 /**

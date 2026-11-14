@@ -1,6 +1,7 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { fakeInvoiceKey, postStock } from './stock.js';
 
 /** Hash argon2id sintético (formato PHC válido para o CHECK; não corresponde a senha nenhuma). */
 export const FAKE_PASSWORD_HASH = '$argon2id$v=19$m=19456,t=2,p=1$ZmFrZXNhbHQ$ZmFrZWhhc2hmYWtlaGFzaA';
@@ -30,6 +31,18 @@ export interface TenantFixture {
   guardianLinkId: string;
   consentTermId: string;
   consentEventId: string;
+  /** M03/M04: catálogo, fornecedor, pedido, lote com saldo (entrada, saldo inicial e bloqueio), etc. */
+  vaccineId: string;
+  productId: string;
+  supplierId: string;
+  purchaseOrderId: string;
+  lotId: string;
+  recallId: string;
+  receiptId: string;
+  stockRequestId: string;
+  stockBlockId: string;
+  inventoryId: string;
+  coldEquipmentId: string;
 }
 
 const HOUR = 3_600_000;
@@ -206,6 +219,209 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       data: { tenantId, userId: user.id, bucket: 'patient_view', subjectId: patient.id },
     });
 
+    // M03/M04: uma linha em cada tabela nova. Saldo e razão pela stock_post, como na API (ADR-0010):
+    // entrada de 1 dose (recebimento bonificado), saldo inicial de 10 e bloqueio manual de 2.
+    const vaccine = await tx.vaccine.create({
+      data: {
+        tenantId,
+        name: `Vacina ${label}`,
+        nameKey: `vacina ${label}`,
+        route: 'intramuscular',
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    const product = await tx.vaccineProduct.create({
+      data: {
+        tenantId,
+        vaccineId: vaccine.id,
+        manufacturer: 'Fabricante Sintético',
+        tradeName: `Produto ${label}`,
+        anvisaRegistration: '1234567890123',
+        dosesPerVial: 1,
+        vialsPerPack: 10,
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    const supplier = await tx.supplier.create({
+      data: {
+        tenantId,
+        cnpj: '11444777000161',
+        corporateName: `Distribuidora ${label} Ltda`,
+        licenseValidUntil: new Date('2099-12-31'),
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    await tx.purchaseApprovalLimit.create({ data: { tenantId, roleId: networkRole.id, updatedBy: user.id } });
+    const order = await tx.purchaseOrder.create({
+      data: {
+        tenantId,
+        number: 1,
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        supplierId: supplier.id,
+        total: '100.00',
+        createdBy: user.id,
+      },
+    });
+    await tx.purchaseOrderItem.create({
+      data: {
+        tenantId,
+        orderId: order.id,
+        productId: product.id,
+        packs: 1,
+        packPrice: '100.0000',
+        dosesPerPack: 10,
+        doses: 10,
+        lineTotal: '100.00',
+      },
+    });
+    const lot = await tx.stockLot.create({
+      data: {
+        tenantId,
+        productId: product.id,
+        lotNumber: `L${label.toUpperCase().replace(/[^0-9A-Z]/g, '')}1`,
+        expiresOn: new Date('2099-06-30'),
+        createdBy: user.id,
+      },
+    });
+    const recall = await tx.stockRecall.create({
+      data: {
+        tenantId,
+        vaccineId: vaccine.id,
+        lotNumber: 'RECALL1',
+        reason: 'Recolhimento sintético',
+        createdBy: user.id,
+      },
+    });
+    const equipment = await tx.coldEquipment.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        name: `Câmara ${label}`,
+        kind: 'refrigerator',
+        minC: 2,
+        maxC: 8,
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    await tx.temperatureReading.create({
+      data: {
+        tenantId,
+        equipmentId: equipment.id,
+        unitId: unit.id,
+        currentC: 5,
+        rangeMinC: 2,
+        rangeMaxC: 8,
+        outOfRange: false,
+        measuredAt: new Date(now - HOUR),
+        recordedBy: user.id,
+      },
+    });
+    const receipt = await tx.stockReceipt.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        supplierId: supplier.id,
+        invoiceKey: fakeInvoiceKey(1),
+        invoiceNumber: 1,
+        invoiceSeries: 1,
+        issuedOn: new Date('2026-11-10'),
+        issuerCnpj: '11444777000161',
+        recipientCnpj: '11222333000181',
+        invoiceTotal: '0.00',
+        arrivalTemperatureC: 5,
+        arrivalOutOfRange: false,
+        storageEquipmentId: equipment.id,
+        receivedBy: user.id,
+      },
+    });
+    const receiptItem = await tx.stockReceiptItem.create({
+      data: {
+        tenantId,
+        receiptId: receipt.id,
+        productId: product.id,
+        commercialUnit: 'dose',
+        quantity: 1,
+        dosesPerUnit: 1,
+        doses: 1,
+        isBonus: true,
+        productValue: '0.00',
+        acquisitionCost: '0.00',
+        unitCostPerDose: '0.0000',
+      },
+    });
+    const itemLot = await tx.stockReceiptItemLot.create({
+      data: { tenantId, receiptItemId: receiptItem.id, lotId: lot.id, doses: 1 },
+    });
+    await tx.stockReceiptRefusal.create({
+      data: {
+        tenantId,
+        receiptId: receipt.id,
+        productId: product.id,
+        commercialUnit: 'dose',
+        quantity: 1,
+        reason: 'damaged',
+      },
+    });
+    await postStock(tx, {
+      unitId: unit.id,
+      lotId: lot.id,
+      kind: 'entry',
+      onHand: 1,
+      receiptId: receipt.id,
+      receiptItemLotId: itemLot.id,
+      recordedBy: user.id,
+    });
+    const request = await tx.stockRequest.create({
+      data: { tenantId, kind: 'opening', unitId: unit.id, reason: 'Saldo inicial sintético', requestedBy: user.id },
+    });
+    await postStock(tx, {
+      unitId: unit.id,
+      lotId: lot.id,
+      kind: 'opening',
+      onHand: 10,
+      requestId: request.id,
+      recordedBy: user.id,
+    });
+    const block = await tx.stockBlock.create({
+      data: {
+        tenantId,
+        scope: 'unit',
+        unitId: unit.id,
+        lotId: lot.id,
+        origin: 'manual',
+        reason: 'Bloqueio sintético',
+        dosesInitial: 2,
+        createdBy: user.id,
+      },
+    });
+    await postStock(tx, {
+      unitId: unit.id,
+      lotId: lot.id,
+      kind: 'block',
+      blocked: 2,
+      blockId: block.id,
+      recordedBy: user.id,
+    });
+    const inventory = await tx.stockInventory.create({ data: { tenantId, unitId: unit.id, openedBy: user.id } });
+    await tx.stockInventoryCount.create({
+      data: {
+        tenantId,
+        inventoryId: inventory.id,
+        lotId: lot.id,
+        countedDoses: 11,
+        expectedDoses: 11,
+        countedBy: user.id,
+      },
+    });
+    await tx.stockMinimum.create({
+      data: { tenantId, unitId: unit.id, vaccineId: vaccine.id, minDoses: 5, updatedBy: user.id },
+    });
+
     return {
       label,
       tenantId,
@@ -229,6 +445,17 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       guardianLinkId: guardianLink.id,
       consentTermId: consentTerm.id,
       consentEventId: consentEvent.id,
+      vaccineId: vaccine.id,
+      productId: product.id,
+      supplierId: supplier.id,
+      purchaseOrderId: order.id,
+      lotId: lot.id,
+      recallId: recall.id,
+      receiptId: receipt.id,
+      stockRequestId: request.id,
+      stockBlockId: block.id,
+      inventoryId: inventory.id,
+      coldEquipmentId: equipment.id,
     };
   });
 }

@@ -22,6 +22,17 @@ const READS_BY_UNIT = [
 
 /** M02 (decisão 5): Recepção e Gerente cadastram e mostram o CPF completo; o Auditor só lê. */
 const PATIENT_WRITES = ['patients.identifiers.reveal', 'patients.write'];
+/** M03/M04 (2.3): o dia a dia do estoque (Aplicador e Gerente). */
+const STOCK_DAILY = ['stock.block', 'stock.count', 'stock.loss', 'stock.receive', 'stock.temperature.record'];
+/** M03/M04 (2.3): o que só o Gerente tem na unidade (qualidade, ajustes, mínimos e equipamentos, compras). */
+const MANAGER_SUPPLIES = [
+  ...STOCK_DAILY,
+  'stock.adjust',
+  'stock.quality.release',
+  'stock.settings.manage',
+  'purchases.approve',
+  'purchases.write',
+];
 
 describe('papéis do sistema (M01, seção 2.3)', () => {
   it('são 7, com chaves e nomes únicos', () => {
@@ -33,14 +44,27 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
   it('permissões padrão com o catálogo atual', () => {
     expect(byKey.network_admin).toEqual(sorted(PERMISSION_CATALOG.map((p) => p.code)));
     expect(byKey.unit_manager).toEqual(
-      sorted(['dashboard.view', 'admin.users.manage', ...READS_BY_UNIT, ...PATIENT_WRITES]),
+      sorted(['dashboard.view', 'admin.users.manage', ...READS_BY_UNIT, ...PATIENT_WRITES, ...MANAGER_SUPPLIES]),
     );
-    expect(byKey.finance).toEqual(['dashboard.view', 'finance.read', 'reports.read']);
+    expect(byKey.finance).toEqual(
+      sorted([
+        'dashboard.view',
+        'finance.read',
+        'reports.read',
+        'stock.read',
+        'purchases.read',
+        'purchases.approve',
+        'suppliers.read',
+        'suppliers.manage',
+      ]),
+    );
     expect(byKey.reception).toEqual(
       sorted(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read', ...PATIENT_WRITES]),
     );
     expect(byKey.cashier).toEqual(['dashboard.view', 'sales.read']);
-    expect(byKey.vaccinator).toEqual(['applications.read', 'appointments.read', 'dashboard.view', 'stock.read']);
+    expect(byKey.vaccinator).toEqual(
+      sorted(['applications.read', 'appointments.read', 'dashboard.view', 'stock.read', ...STOCK_DAILY]),
+    );
     expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', ...READS_BY_UNIT]));
   });
 
@@ -70,6 +94,19 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
   it('Gerente contém a Recepção (contenção do M01, 3.6): continua criando e gerindo recepcionistas', () => {
     const manager = new Set(byKey.unit_manager);
     expect(byKey.reception?.filter((code) => !manager.has(code))).toEqual([]);
+  });
+
+  it('Gerente contém o Aplicador (contenção do M01, 3.6): continua criando e gerindo aplicadores', () => {
+    const manager = new Set(byKey.unit_manager);
+    expect(byKey.vaccinator?.filter((code) => !manager.has(code))).toEqual([]);
+  });
+
+  it('quem cria pedido na rede não é o Financeiro (quem pede não aprova); catálogo e recolhimento só no Administrador', () => {
+    expect(byKey.finance).not.toContain('purchases.write');
+    for (const code of ['stock.catalog.manage', 'stock.recall.manage']) {
+      const holders = SYSTEM_ROLES.filter((r) => byKey[r.key]?.includes(code)).map((r) => r.key);
+      expect(holders, code).toEqual(['network_admin']);
+    }
   });
 
   it('MFA obrigatório para administrador, gerente, financeiro e auditor; opcional para os demais', () => {

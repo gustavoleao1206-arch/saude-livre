@@ -1,0 +1,353 @@
+"use client";
+import { useCallback, useState } from "react";
+import * as C from "@sl/contracts";
+import { useSession } from "@/lib/session/session-provider";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ds/status-badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  allPages,
+  Field,
+  Filter,
+  ListState,
+  lockedMessage,
+  Modal,
+  Notice,
+  statuses,
+  SupplyBadge,
+  SupplyError,
+  SupplyForm,
+  SupplyPage,
+  useCursor,
+  useLoad,
+  useSupplies,
+} from "@/features/purchases/shared";
+export const formatAnvisa = (value: string) => value.replace(/^(\d)(\d{4})(\d{4})(\d{3})(\d)$/, "$1.$2.$3.$4-$5");
+export function CatalogPage() {
+  return (
+    <SupplyPage title="Catálogo de vacinas" permission="stock.read">
+      <Tabs defaultValue="vaccines">
+        <TabsList aria-label="Catálogo" className="mb-4 min-h-11">
+          <TabsTrigger value="vaccines" className="px-4">
+            Vacinas
+          </TabsTrigger>
+          <TabsTrigger value="products" className="px-4">
+            Apresentações
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="vaccines">
+          <CatalogList kind="vaccines" />
+        </TabsContent>
+        <TabsContent value="products">
+          <CatalogList kind="products" />
+        </TabsContent>
+      </Tabs>
+    </SupplyPage>
+  );
+}
+function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
+  const { catalog } = useSupplies();
+  const session = useSession();
+  const manage = session.networkPermissions.includes("stock.catalog.manage");
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("active");
+  const [vaccineId, setVaccineId] = useState("");
+  const [editing, setEditing] = useState<C.Vaccine | C.VaccineProduct | "new" | null>(null);
+  const [changing, setChanging] = useState<C.Vaccine | C.VaccineProduct | null>(null);
+  const [message, setMessage] = useState("");
+  const vaccines = useLoad(
+    useCallback(() => allPages((cursor) => catalog.listVaccines({ cursor, limit: 100 })), [catalog]),
+  );
+  const list = useCursor<C.Vaccine | C.VaccineProduct>(
+    useCallback(
+      (cursor) =>
+        kind === "vaccines"
+          ? catalog.listVaccines({ q, status: (status as C.ActiveStatus) || undefined, cursor })
+          : catalog.listProducts({
+              q,
+              status: (status as C.ActiveStatus) || undefined,
+              vaccineId: vaccineId || undefined,
+              cursor,
+            }),
+      [catalog, q, status, vaccineId, kind],
+    ),
+  );
+  function done(text: string) {
+    setEditing(null);
+    setChanging(null);
+    setMessage(text);
+    list.reload();
+    vaccines.reload();
+  }
+  const reload = () => {
+    setEditing(null);
+    setChanging(null);
+    list.reload();
+    vaccines.reload();
+  };
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {kind === "vaccines"
+            ? "Vacinas e vias de administração da rede"
+            : "Embalagens, fatores de conversão e conservação"}
+        </p>
+        {manage && (
+          <Button onClick={() => setEditing("new")}>{kind === "vaccines" ? "Nova vacina" : "Nova apresentação"}</Button>
+        )}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Filter
+          label={kind === "vaccines" ? "Buscar por nome ou sigla" : "Buscar nome comercial, fabricante, GTIN ou ANVISA"}
+          value={q}
+          onChange={setQ}
+        />
+        <Filter label="Situação" value={status} onChange={setStatus} options={statuses} />
+        {kind === "products" && (
+          <Filter
+            label="Vacina"
+            value={vaccineId}
+            onChange={setVaccineId}
+            options={{ "": "Todas", ...Object.fromEntries((vaccines.data ?? []).map((v) => [v.id, v.name])) }}
+          />
+        )}
+      </div>
+      <SupplyError error={vaccines.error} reload={vaccines.reload} />
+      <p role="status" tabIndex={-1} data-supply-result className="text-success">
+        {message}
+      </p>
+      <ul className="divide-y rounded-xl border bg-card">
+        {list.items.map((row) => (
+          <li key={row.id} className="space-y-3 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="break-words font-semibold">{"tradeName" in row ? row.tradeName : row.name}</h2>
+                {"tradeName" in row ? (
+                  <p className="text-sm text-muted-foreground">
+                    {row.vaccineName} · {row.manufacturer}
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {row.abbreviation ?? "Sem sigla"} · {C.VACCINE_ROUTE_LABELS[row.route]} · {row.productCount}{" "}
+                    apresentações ativas
+                  </p>
+                )}
+              </div>
+              <StatusBadge status={row.status === "active" ? "Ativo" : "Desativado"} />
+            </div>
+            {"tradeName" in row && (
+              <>
+                <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                  {Object.entries({
+                    "Registro ANVISA": formatAnvisa(row.anvisaRegistration),
+                    GTIN: row.gtin ?? "Não informado",
+                    "Doses por frasco": row.dosesPerVial,
+                    "Frascos por embalagem": row.vialsPerPack,
+                    "Validade depois de aberto": row.openVialHours ? `${row.openVialHours} horas` : "Não informada",
+                    Conservação: `${row.storageMinC.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} a ${row.storageMaxC.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} °C`,
+                  }).map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="font-medium">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {row.locked && (
+                  <Notice>
+                    <SupplyBadge>Em uso</SupplyBadge>
+                    <p className="mt-2">{lockedMessage}</p>
+                  </Notice>
+                )}
+              </>
+            )}
+            {manage && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setEditing(row)}
+                  aria-label={`Editar ${"tradeName" in row ? row.tradeName : row.name}`}
+                >
+                  Editar
+                </Button>
+                <Button
+                  variant="outline"
+                  aria-label={`${row.status === "active" ? "Desativar" : "Reativar"} ${"tradeName" in row ? row.tradeName : row.name}`}
+                  onClick={() => setChanging(row)}
+                >
+                  {row.status === "active" ? "Desativar" : "Reativar"}
+                </Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ListState list={list} />
+      {editing && (
+        <Modal
+          title={
+            kind === "vaccines"
+              ? editing === "new"
+                ? "Nova vacina"
+                : "Editar vacina"
+              : editing === "new"
+                ? "Nova apresentação"
+                : "Editar apresentação"
+          }
+          onClose={() => setEditing(null)}
+        >
+          {kind === "vaccines" ? (
+            <VaccineForm
+              vaccine={editing === "new" ? undefined : (editing as C.Vaccine)}
+              onSaved={() => done("Vacina salva com sucesso.")}
+              onReload={reload}
+            />
+          ) : (
+            <ProductForm
+              product={editing === "new" ? undefined : (editing as C.VaccineProduct)}
+              vaccines={vaccines.data ?? []}
+              onSaved={() => done("Apresentação salva com sucesso.")}
+              onReload={reload}
+            />
+          )}
+        </Modal>
+      )}
+      {changing && (
+        <Modal
+          title={`${changing.status === "active" ? "Desativar" : "Reativar"} ${kind === "vaccines" ? "vacina" : "apresentação"}`}
+          onClose={() => setChanging(null)}
+        >
+          <p>{"tradeName" in changing ? changing.tradeName : changing.name}</p>
+          <SupplyForm
+            schema={C.VersionedRequestSchema}
+            defaults={{ version: changing.version }}
+            label="Confirmar"
+            onReload={reload}
+            onSave={async (input) => {
+              const method =
+                kind === "vaccines"
+                  ? changing.status === "active"
+                    ? catalog.deactivateVaccine
+                    : catalog.reactivateVaccine
+                  : changing.status === "active"
+                    ? catalog.deactivateProduct
+                    : catalog.reactivateProduct;
+              await method(changing.id, input);
+              done("Situação atualizada com sucesso.");
+            }}
+          >
+            <p className="text-sm">
+              {changing.status === "active"
+                ? "O cadastro deixará de estar disponível para novos pedidos."
+                : "O cadastro voltará a estar disponível."}
+            </p>
+          </SupplyForm>
+        </Modal>
+      )}
+    </div>
+  );
+}
+export function VaccineForm({
+  vaccine,
+  onSaved,
+  onReload,
+}: {
+  vaccine?: C.Vaccine;
+  onSaved: () => void;
+  onReload: () => void;
+}) {
+  const { catalog } = useSupplies();
+  return (
+    <SupplyForm
+      preventUnchanged={!!vaccine}
+      schema={C.VaccineCreateRequestSchema}
+      defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular" }}
+      onReload={onReload}
+      onSave={async (data) => {
+        if (vaccine) await catalog.updateVaccine(vaccine.id, { ...data, version: vaccine.version });
+        else await catalog.createVaccine(data);
+        onSaved();
+      }}
+    >
+      <Field name="name" label="Nome da vacina" required />
+      <Field name="abbreviation" label="Sigla" />
+      <Field name="route" label="Via de administração" options={C.VACCINE_ROUTE_LABELS} required />
+    </SupplyForm>
+  );
+}
+export function ProductForm({
+  product,
+  vaccines,
+  onSaved,
+  onReload,
+}: {
+  product?: C.VaccineProduct;
+  vaccines: C.Vaccine[];
+  onSaved: () => void;
+  onReload: () => void;
+}) {
+  const { catalog } = useSupplies();
+  return (
+    <SupplyForm
+      preventUnchanged={!!product}
+      schema={C.VaccineProductCreateRequestSchema}
+      defaults={
+        product ?? {
+          vaccineId: "",
+          manufacturer: "",
+          tradeName: "",
+          anvisaRegistration: "",
+          gtin: "",
+          dosesPerVial: 1,
+          vialsPerPack: 1,
+          openVialHours: null,
+          storageMinC: 2,
+          storageMaxC: 8,
+        }
+      }
+      onReload={onReload}
+      onSave={async (data) => {
+        if (product) {
+          const { vaccineId: _vaccineId, ...fields } = data;
+          void _vaccineId;
+          await catalog.updateProduct(product.id, { ...fields, version: product.version });
+        } else await catalog.createProduct(data);
+        onSaved();
+      }}
+    >
+      {product?.locked && <Notice>{lockedMessage}</Notice>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          name="vaccineId"
+          label="Vacina"
+          disabled={!!product}
+          options={Object.fromEntries(
+            vaccines.map((v) => [v.id, `${v.name}${v.status === "inactive" ? " (desativada)" : ""}`]),
+          )}
+          required
+        />
+        <Field name="manufacturer" label="Fabricante" required />
+        <Field name="tradeName" label="Nome comercial" required />
+        <Field
+          name="anvisaRegistration"
+          label="Registro ANVISA"
+          format={formatAnvisa}
+          help="13 dígitos: 1.2345.6789.012-3"
+          required
+        />
+        <Field name="gtin" label="GTIN" help="8, 12, 13 ou 14 dígitos, com dígito verificador." />
+        <Field name="dosesPerVial" label="Doses por frasco" type="number" disabled={product?.locked} required />
+        <Field name="vialsPerPack" label="Frascos por embalagem" type="number" disabled={product?.locked} required />
+        <Field
+          name="openVialHours"
+          label="Validade depois de aberto (horas)"
+          type="number"
+          disabled={product?.locked}
+          help="Obrigatória quando houver mais de uma dose por frasco."
+        />
+        <Field name="storageMinC" label="Conservação mínima (°C)" type="number" disabled={product?.locked} required />
+        <Field name="storageMaxC" label="Conservação máxima (°C)" type="number" disabled={product?.locked} required />
+      </div>
+    </SupplyForm>
+  );
+}

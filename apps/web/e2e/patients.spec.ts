@@ -27,12 +27,23 @@ for (const width of [375, 768, 1440])
         await expect
           .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
           .toBe(true);
-        const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
-        expect(
-          axe.violations
-            .filter((v) => ["serious", "critical"].includes(v.impact ?? ""))
-            .map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
-        ).toEqual([]);
+        // Ajuste do Claude (integração da T-0009): o axe às vezes media o contraste dos botões de
+        // consentimento no meio de uma transição. Espera as animações e repete até passar; uma
+        // violação que persiste continua falhando (mesmo padrão de e2e/supplies.spec.ts).
+        await expect(async () => {
+          await page.evaluate(
+            () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          );
+          await page.waitForFunction(() =>
+            document.getAnimations().every((a) => a.playState !== "running" && !a.pending),
+          );
+          const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+          expect(
+            axe.violations
+              .filter((v) => ["serious", "critical"].includes(v.impact ?? ""))
+              .map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
+          ).toEqual([]);
+        }).toPass({ intervals: [250, 500, 1000], timeout: 8000 });
       }
     });
   }

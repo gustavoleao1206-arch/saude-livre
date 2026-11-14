@@ -61,8 +61,20 @@ export async function useFailingSession(context: BrowserContext, failure: MeFail
   await context.addCookies([sessionCookie(`${FAILURE_TOKEN_PREFIX}${failure}-${randomUUID()}`)]);
 }
 
+/**
+ * Mundo de cada contexto do navegador: a API fictícia de suprimentos e estoque guarda UMA massa por
+ * mundo, compartilhada pelos perfis do mesmo teste (o Aplicador registra, o Gerente aprova).
+ * Contextos diferentes (testes em paralelo) não se misturam.
+ */
+const worlds = new WeakMap<BrowserContext, string>();
+function worldOf(context: BrowserContext): string {
+  let world = worlds.get(context);
+  if (!world) worlds.set(context, (world = randomUUID().replaceAll("-", "")));
+  return world;
+}
+
 /** Troca a sessão do contexto por uma nova, só deste teste, no perfil de demonstração. */
 export async function useProfile(context: BrowserContext, profile: MockProfile): Promise<void> {
   await context.clearCookies();
-  await context.addCookies([profileCookie(profile, randomUUID())]);
+  await context.addCookies([profileCookie(profile, `${worldOf(context)}-${randomUUID()}`)]);
 }

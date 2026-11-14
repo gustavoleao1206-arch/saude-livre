@@ -254,6 +254,169 @@ export const PROBLEM_CODES = [
     message: 'Escolha uma versão publicada do termo desta finalidade.',
     field: 'termId',
   },
+
+  // ------------------------------------------------------------------ catálogo e fornecedores (0.4.0)
+  { code: 'catalog.name_duplicate', status: 409, message: 'Já existe uma vacina com este nome.', field: 'name' },
+  {
+    code: 'catalog.gtin_duplicate',
+    status: 409,
+    message: 'Já existe uma apresentação com este GTIN.',
+    field: 'gtin',
+  },
+  {
+    code: 'catalog.product_inactive',
+    status: 409,
+    message: 'Esta apresentação (ou a vacina dela) está desativada.',
+    field: 'productId',
+  },
+  {
+    code: 'catalog.locked_after_use',
+    status: 409,
+    message:
+      'Esta apresentação já foi usada: doses por frasco, frascos por embalagem, validade depois de aberto e faixa de conservação não mudam. Cadastre uma apresentação nova.',
+  },
+  {
+    code: 'supplier.cnpj_duplicate',
+    status: 409,
+    message: 'Já existe um fornecedor com este CNPJ.',
+    field: 'cnpj',
+  },
+  {
+    code: 'supplier.inactive',
+    status: 409,
+    message: 'Este fornecedor está desativado.',
+    field: 'supplierId',
+  },
+  {
+    code: 'supplier.license_expired',
+    status: 409,
+    message: 'A licença sanitária deste fornecedor está vencida ou sem validade. Atualize o cadastro antes do pedido.',
+    field: 'supplierId',
+  },
+
+  // ------------------------------------------------------------------ compras (0.4.0)
+  {
+    code: 'purchase.invalid_transition',
+    status: 409,
+    message: 'Esta ação não vale para a situação atual do pedido. Recarregue a página.',
+  },
+  {
+    code: 'purchase.self_approval',
+    status: 403,
+    message: 'Quem criou, editou ou submeteu o pedido não pode aprová-lo.',
+  },
+  {
+    code: 'purchase.over_limit',
+    status: 403,
+    message: 'O total do pedido passa da sua alçada de aprovação.',
+  },
+  {
+    code: 'purchase.no_limit_configured',
+    status: 403,
+    message: 'Seu papel não tem alçada de aprovação configurada. Peça ao administrador.',
+  },
+  {
+    code: 'purchase.over_received',
+    status: 422,
+    message: 'A quantidade passa do saldo a receber do item do pedido.',
+  },
+
+  // ------------------------------------------------------------------ estoque (0.4.0)
+  {
+    code: 'stock.insufficient_available',
+    status: 409,
+    message: 'Não há doses disponíveis suficientes neste lote.',
+    field: 'doses',
+  },
+  { code: 'stock.lot_expired', status: 409, message: 'Este lote está vencido.' },
+  { code: 'stock.lot_blocked', status: 409, message: 'Este lote está bloqueado.' },
+  {
+    code: 'stock.lot_mismatch',
+    status: 422,
+    message: 'Este lote já existe na rede com outra validade. Confira a validade ou peça a correção do lote.',
+  },
+  {
+    code: 'stock.short_expiry_unconfirmed',
+    status: 422,
+    message: 'O lote vence em menos de 30 dias. Confirme o recebimento com validade curta.',
+  },
+  {
+    code: 'stock.conversion_invalid',
+    status: 422,
+    message: 'A quantidade não corresponde às doses dos lotes. Confira a unidade e as doses por lote.',
+  },
+  {
+    code: 'stock.receipt_duplicate',
+    status: 409,
+    message: 'Esta nota fiscal já foi recebida.',
+    field: 'invoice.accessKey',
+  },
+  {
+    code: 'stock.receipt_not_reversible',
+    status: 409,
+    message: 'O recebimento não pode ser estornado: parte das doses já saiu do estoque. Use a devolução ou a perda.',
+  },
+  {
+    code: 'stock.receipt_recipient_mismatch',
+    status: 422,
+    message: 'O destinatário da nota não é o CNPJ desta unidade.',
+    field: 'invoice.recipientCnpj',
+  },
+  {
+    code: 'stock.receipt_issuer_mismatch',
+    status: 422,
+    message: 'O emitente da nota não é o CNPJ do fornecedor escolhido.',
+    field: 'invoice.issuerCnpj',
+  },
+  {
+    code: 'stock.invoice_total_mismatch',
+    status: 422,
+    message: 'O total da nota não confere com a soma dos itens.',
+    field: 'invoice.total',
+  },
+  {
+    code: 'stock.inventory_open',
+    status: 409,
+    message: 'Já há um inventário aberto nesta unidade.',
+  },
+  {
+    code: 'stock.block_origin_forbidden',
+    status: 403,
+    message: 'Você não pode liberar este bloqueio: a origem dele exige outra permissão.',
+  },
+  {
+    code: 'stock.self_approval',
+    status: 403,
+    message: 'Quem pediu (ou contou) não pode aprovar. Peça a outra pessoa com permissão de ajuste.',
+  },
+  {
+    code: 'stock.request_decided',
+    status: 409,
+    message: 'Este pedido já foi decidido. Recarregue a página.',
+  },
+  {
+    code: 'stock.opening_closed',
+    status: 409,
+    message:
+      'O saldo inicial só vale na implantação da unidade, antes do primeiro movimento. Depois, corrija as diferenças pelo inventário.',
+  },
+  {
+    code: 'stock.lot_recalled',
+    status: 409,
+    message:
+      'Este lote está em recolhimento: as doses continuam bloqueadas até o recolhimento ser encerrado. O descarte continua permitido.',
+  },
+  {
+    code: 'stock.equipment_locked',
+    status: 409,
+    message: 'Este equipamento já tem leituras: a faixa não muda. Cadastre outro equipamento.',
+  },
+  {
+    code: 'stock.reading_out_of_window',
+    status: 422,
+    message: 'O horário da medição deve estar nas últimas 24 horas e não pode ser no futuro.',
+    field: 'measuredAt',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

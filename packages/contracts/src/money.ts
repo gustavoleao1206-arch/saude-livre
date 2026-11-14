@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+/*
+ * Valores em reais (0.4.0). No banco `numeric(14,2)` (valores) e `numeric(14,4)` (preço unitário e
+ * custo por dose); na API `Prisma.Decimal`; no contrato, texto decimal com ponto, sem separador de
+ * milhar ("1234.50"). Nunca `number`: o arredondamento de ponto flutuante muda centavos.
+ * As contas puras daqui usam inteiros (BigInt) em centavos ou décimos de milésimo.
+ */
+
+/** Valor em reais: até 12 dígitos inteiros e 2 decimais (`numeric(14,2)`). */
+export const MONEY_PATTERN = /^\d{1,12}(\.\d{1,2})?$/;
+/** Preço unitário ou custo por dose: até 10 dígitos inteiros e 4 decimais (`numeric(14,4)`). */
+export const UNIT_PRICE_PATTERN = /^\d{1,10}(\.\d{1,4})?$/;
+/** Forma devolvida pela API: sempre com 2 casas. */
+export const MONEY_VALUE_PATTERN = /^\d{1,12}\.\d{2}$/;
+/** Forma devolvida pela API: sempre com 4 casas. */
+export const UNIT_PRICE_VALUE_PATTERN = /^\d{1,10}\.\d{4}$/;
+
+/** Valor em reais na ENTRADA ("1234.5" ou "1234.50"). */
+export const MoneySchema = z
+  .string({ error: 'Informe o valor' })
+  .trim()
+  .regex(MONEY_PATTERN, 'Use até 2 casas decimais, com ponto (ex.: 1234.50)')
+  .meta({ description: 'Valor em reais, texto decimal com ponto', example: '1234.50' });
+/** Valor em reais nas RESPOSTAS (sempre 2 casas). */
+export const MoneyValueSchema = z.string().regex(MONEY_VALUE_PATTERN);
+
+/** Preço unitário na ENTRADA (até 4 casas). */
+export const UnitPriceSchema = z
+  .string({ error: 'Informe o preço' })
+  .trim()
+  .regex(UNIT_PRICE_PATTERN, 'Use até 4 casas decimais, com ponto (ex.: 89.9000)')
+  .meta({ description: 'Preço unitário, texto decimal com ponto', example: '89.9000' });
+/** Preço unitário nas RESPOSTAS (sempre 4 casas). */
+export const UnitPriceValueSchema = z.string().regex(UNIT_PRICE_VALUE_PATTERN);
+
+const scaled = (value: string, places: number): bigint => {
+  const [int, frac = ''] = value.split('.');
+  return BigInt(int ?? '0') * 10n ** BigInt(places) + BigInt((frac + '0'.repeat(places)).slice(0, places) || '0');
+};
+
+const formatScaled = (value: bigint, places: number): string => {
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const base = 10n ** BigInt(places);
+  const int = abs / base;
+  const frac = (abs % base).toString().padStart(places, '0');
+  return `${negative ? '-' : ''}${int.toString()}.${frac}`;
+};
+
+/** "1234.5" → 123450n (centavos). Só para textos que casam com `MONEY_PATTERN`. */
+export const moneyToCents = (value: string): bigint => scaled(value, 2);
+/** 123450n → "1234.50". */
+export const centsToMoney = (cents: bigint): string => formatScaled(cents, 2);
+/** "89.9" → 899000n (décimos de milésimo). Só para textos que casam com `UNIT_PRICE_PATTERN`. */
+export const unitPriceToTicks = (value: string): bigint => scaled(value, 4);
+/** 899000n → "89.9000". */
+export const ticksToUnitPrice = (ticks: bigint): string => formatScaled(ticks, 4);
+
+/** Divisão com arredondamento "meio para cima" (valores não negativos). */
+const divRound = (numerator: bigint, denominator: bigint): bigint =>
+  (numerator * 2n + denominator) / (denominator * 2n);
+
+/**
+ * Componentes do custo de aquisição de um item da nota (2.4.5). O que entra no custo fica a
+ * confirmar com o contador (ROADMAP): a fórmula é produto − desconto + frete + seguro + outras
+ * despesas + IPI + ICMS-ST.
+ */
+export interface AcquisitionCostParts {
+  product: string;
+  discount: string;
+  freight: string;
+  insurance: string;
+  other: string;
+  ipi: string;
+  icmsSt: string;
+}
+
+/** Custo de aquisição do item em centavos (pode ser negativo se o desconto passar do resto). */
+export const acquisitionCostCents = (parts: AcquisitionCostParts): bigint =>
+  moneyToCents(parts.product) -
+  moneyToCents(parts.discount) +
+  moneyToCents(parts.freight) +
+  moneyToCents(parts.insurance) +
+  moneyToCents(parts.other) +
+  moneyToCents(parts.ipi) +
+  moneyToCents(parts.icmsSt);
+
+/** Custo por dose em décimos de milésimo de real, arredondado meio para cima. `doses` ≥ 1. */
+export const costPerDoseTicks = (costCents: bigint, doses: number): bigint => {
+  if (!Number.isInteger(doses) || doses < 1) throw new RangeError('doses deve ser inteiro positivo');
+  if (costCents <= 0n) return 0n;
+  return divRound(costCents * 100n, BigInt(doses));
+};
+
+/** Valor de uma linha de pedido: quantidade × preço unitário, arredondado para centavos. */
+export const lineTotalCents = (quantity: number, unitPrice: string): bigint => {
+  if (!Number.isInteger(quantity) || quantity < 0) throw new RangeError('quantidade deve ser inteira');
+  return divRound(BigInt(quantity) * unitPriceToTicks(unitPrice), 100n);
+};
+
+/** Tolerância na conferência do total da nota com a soma dos itens (R$ 0,05). */
+export const INVOICE_TOTAL_TOLERANCE_CENTS = 5n;
+
+/**
+ * Variação do preço da nota sobre o preço aprovado, em pontos percentuais com 1 casa
+ * (ex.: 5.2 = 5,2% acima). `null` sem preço aprovado (bonificação, sem pedido).
+ */
+export const priceVariancePercent = (paidTicks: bigint, approvedTicks: bigint): number | null => {
+  if (approvedTicks <= 0n) return null;
+  const diff = paidTicks - approvedTicks;
+  const tenths = divRound((diff < 0n ? -diff : diff) * 1000n, approvedTicks);
+  return ((diff < 0n ? -1 : 1) * Number(tenths)) / 10;
+};
+
+/** Decisão 8: preço acima do aprovado além de 5% gera alerta (não bloqueia). */
+export const PRICE_VARIANCE_ALERT_PERCENT = 5;

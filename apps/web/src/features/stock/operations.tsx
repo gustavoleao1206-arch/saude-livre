@@ -1,0 +1,567 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import * as C from "@sl/contracts";
+import { useFieldArray, useFormContext } from "react-hook-form";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { LotActions } from "./lot-actions";
+import {
+  StockPage,
+  useStock,
+  useCursor,
+  ListState,
+  Section,
+  Field,
+  Filter,
+  Modal,
+  StockForm,
+  Notice,
+  Result,
+  Stamp,
+  doseLabel,
+  dateLabel,
+  SupplyBadge,
+  useLoad,
+  LoadState,
+  useSupplies,
+  allPages,
+  optionsFor,
+  brazilianMoneySchema,
+  Table,
+} from "./shared";
+export function ApprovalsPage() {
+  return (
+    <StockPage title="Aprovações do estoque">
+      <Approvals />
+    </StockPage>
+  );
+}
+function Approvals() {
+  const { stock, unitId, session } = useStock();
+  const [kind, setKind] = useState(""),
+    [status, setStatus] = useState("pending"),
+    [mine, setMine] = useState(() => session.permissions.includes("stock.adjust")),
+    [targetId, setTargetId] = useState(""),
+    [decision, setDecision] = useState<{ row: C.StockRequest; approve: boolean } | null>(null),
+    [result, setResult] = useState("");
+  const scrolledTarget = useRef("");
+  useEffect(() => {
+    const syncHash = () => {
+      const id = window.location.hash.slice(1);
+      scrolledTarget.current = "";
+      setTargetId(id);
+      if (id) {
+        setMine(false);
+        setStatus("");
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+  const list = useCursor(
+    useCallback(
+      (cursor?: string) =>
+        stock.requests({
+          unitId,
+          kind: (kind || undefined) as C.StockRequestKind | undefined,
+          status: (status || undefined) as C.StockRequestStatus | undefined,
+          awaitingMyDecision: mine ? "true" : undefined,
+          cursor,
+        }),
+      [stock, unitId, kind, status, mine],
+    ),
+  );
+  useEffect(() => {
+    if (!targetId || list.busy || scrolledTarget.current === targetId) return;
+    const target = document.getElementById(targetId);
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+      scrolledTarget.current = targetId;
+    } else if (list.next) void list.more();
+  }, [targetId, list]);
+  return (
+    <>
+      <Result>{result}</Result>
+      <Notice>A decisão altera o estoque. Quem pediu não aprova.</Notice>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Filter
+          label="Tipo de pedido"
+          value={kind}
+          onChange={setKind}
+          options={{ "": "Todos", ...C.STOCK_REQUEST_KIND_LABELS }}
+        />
+        <Filter
+          label="Situação"
+          value={status}
+          onChange={setStatus}
+          options={{ "": "Todas", ...C.STOCK_REQUEST_STATUS_LABELS }}
+        />
+      </div>
+      <label className="flex gap-2 font-medium">
+        <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+        Aguardando minha decisão
+      </label>
+      <ListState list={list} />
+      {list.items.map((r) => (
+        <article id={r.id} key={r.id} className="surface space-y-3 p-5">
+          <h2 className="text-lg font-semibold">{C.STOCK_REQUEST_KIND_LABELS[r.kind]}</h2>
+          <p>
+            {r.unitName} · {C.STOCK_REQUEST_STATUS_LABELS[r.status]}
+          </p>
+          <p>{r.reason}</p>
+          <RequestDetails request={r} />
+          <p>
+            <Stamp value={r.requested} />
+          </p>
+          {r.canDecide ? (
+            <div className="flex gap-2">
+              <Button
+                aria-label={`Aprovar pedido ${r.id} — ${r.unitName}`}
+                onClick={() => setDecision({ row: r, approve: true })}
+              >
+                Aprovar
+              </Button>
+              <Button
+                aria-label={`Rejeitar pedido ${r.id} — ${r.unitName}`}
+                variant="outline"
+                onClick={() => setDecision({ row: r, approve: false })}
+              >
+                Rejeitar
+              </Button>
+            </div>
+          ) : (
+            r.status === "pending" && (
+              <Notice>
+                {r.requested.userId === session.user.id ? "Quem pediu não aprova" : "Precisa da permissão de ajuste"}
+              </Notice>
+            )
+          )}
+        </article>
+      ))}
+      {decision && (
+        <Modal
+          title={decision.approve ? "Aprovar pedido do estoque" : "Rejeitar pedido do estoque"}
+          onClose={() => setDecision(null)}
+        >
+          <p>
+            {C.STOCK_REQUEST_KIND_LABELS[decision.row.kind]} · {decision.row.reason}
+          </p>
+          <StockForm
+            schema={decision.approve ? C.StockRequestDecisionRequestSchema : C.StockRequestRejectRequestSchema}
+            defaults={{ reason: "" }}
+            onSave={async (v) => {
+              if (decision.approve) await stock.approveRequest(decision.row.id, v);
+              else await stock.rejectRequest(decision.row.id, { reason: v.reason! });
+              setDecision(null);
+              setResult(decision.approve ? "Pedido aprovado e estoque atualizado" : "Pedido rejeitado");
+              list.reload();
+            }}
+          >
+            <Field
+              name="reason"
+              label={decision.approve ? "Motivo (opcional)" : "Motivo da rejeição"}
+              type="textarea"
+            />
+          </StockForm>
+        </Modal>
+      )}
+    </>
+  );
+}
+function RequestDetails({ request: r }: { request: C.StockRequest }) {
+  const { stock } = useStock();
+  const { catalog } = useSupplies();
+  const details = useLoad(
+    useCallback(async () => {
+      const [receipt, products] = await Promise.all([
+        r.receiptId && (r.kind === "receipt_reversal" || r.kind === "supplier_return")
+          ? stock.receipt(r.receiptId)
+          : Promise.resolve(null),
+        r.kind === "opening"
+          ? Promise.all(
+              [...new Set(r.lines.filter((l) => !l.lot).map((l) => l.productId))].map((id) => catalog.getProduct(id)),
+            )
+          : Promise.resolve([]),
+      ]);
+      return { receipt, products };
+    }, [stock, catalog, r]),
+  );
+  return (
+    <div className="space-y-3">
+      <LoadState state={details} />
+      {r.kind === "lot_expiry_correction" && (
+        <>
+          {r.lines.map((l, i) => (
+            <p key={i}>
+              Lote {l.lotNumber} · Validade atual {dateLabel(l.lot?.expiresOn ?? l.expiresOn)} → nova{" "}
+              {dateLabel(r.newExpiresOn)}
+            </p>
+          ))}
+          <Notice>Vale para o lote em toda a rede</Notice>
+        </>
+      )}
+      {r.kind === "supplier_return" && (
+        <>
+          <p className="break-words">
+            Chave da NF de devolução: {r.returnInvoiceKey?.match(/.{1,4}/g)?.join(" ") ?? "Não informada"}
+          </p>
+          <p>
+            Fornecedor:{" "}
+            {r.supplier?.name ??
+              details.data?.receipt?.supplier.name ??
+              (r.receiptId
+                ? details.loading
+                  ? "Carregando recebimento…"
+                  : "Não foi possível consultar o recebimento"
+                : "Não informado no pedido; sem recebimento vinculado")}
+          </p>
+        </>
+      )}
+      {r.kind === "loss" && r.lossReason && <p>Motivo da perda: {C.STOCK_LOSS_REASON_LABELS[r.lossReason]}</p>}
+      {r.kind === "receipt_reversal" && r.receiptId && (
+        <Link className="underline" href={`/estoque/recebimentos/${r.receiptId}`}>
+          {details.data?.receipt ? `NF ${details.data.receipt.invoice.number} — ver recebimento` : "Ver recebimento"}
+        </Link>
+      )}
+      {r.kind !== "lot_expiry_correction" && (
+        <ul className="space-y-2">
+          {r.lines.map((l, i) => {
+            const product = l.lot?.product ?? details.data?.products.find((p) => p.id === l.productId);
+            return (
+              <li key={i}>
+                {r.kind === "opening" && (
+                  <span>
+                    Apresentação:{" "}
+                    {product
+                      ? `${product.tradeName} · ${product.manufacturer} · ${doseLabel(product.dosesPerVial)} por frasco`
+                      : details.loading
+                        ? "Carregando apresentação…"
+                        : "Não foi possível consultar a apresentação"}{" "}
+                    ·{" "}
+                  </span>
+                )}
+                Lote {l.lotNumber} · Validade {dateLabel(l.expiresOn)} · {doseLabel(l.doses)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+export function BlocksPage() {
+  return (
+    <StockPage title="Bloqueios de estoque">
+      <Blocks />
+    </StockPage>
+  );
+}
+function Blocks() {
+  const { stock, unitId } = useStock();
+  const [origin, setOrigin] = useState("");
+  const [result, setResult] = useState<{ text: string; id?: string }>();
+  const list = useCursor(
+    useCallback(
+      (cursor?: string) =>
+        stock.blocks({
+          unitId,
+          origin: (origin || undefined) as C.StockBlockOrigin | undefined,
+          active: "true",
+          cursor,
+        }),
+      [stock, unitId, origin],
+    ),
+  );
+  const bs = useLoad(
+    useCallback(
+      () => allPages(async (cursor) => stock.balances({ unitId, includeEmpty: "true", cursor })),
+      [stock, unitId],
+    ),
+  );
+  return (
+    <>
+      <Result focusKey={result}>
+        {result && (
+          <>
+            {result.text}{" "}
+            {result.id && (
+              <Link className="underline" href={`/estoque/aprovacoes#${result.id}`}>
+                Ver aprovação
+              </Link>
+            )}
+          </>
+        )}
+      </Result>
+      <Filter
+        label="Origem do bloqueio"
+        value={origin}
+        onChange={setOrigin}
+        options={{ "": "Todas", ...C.STOCK_BLOCK_ORIGIN_LABELS }}
+      />
+      <ListState list={list} />
+      <LoadState state={bs} />
+      {list.items.map((b) => (
+        <article key={b.id} className="surface space-y-3 p-5">
+          <h2 className="font-semibold">
+            {b.lot.product.vaccineName} · {b.lot.lotNumber}
+          </h2>
+          <SupplyBadge warning>{C.STOCK_BLOCK_ORIGIN_LABELS[b.origin]}</SupplyBadge>
+          <p>
+            {doseLabel(b.dosesRemaining)} restantes · {b.reason}
+          </p>
+          <p>
+            <Stamp value={b.created} />
+          </p>
+          {bs.data?.find((v) => v.lot.id === b.lot.id) && (
+            <LotActions
+              balance={bs.data.find((v) => v.lot.id === b.lot.id)!}
+              block={b}
+              onResult={setResult}
+              onDone={() => {
+                list.reload();
+                bs.reload();
+              }}
+            />
+          )}
+          {!b.canRelease && (
+            <p className="text-sm text-muted-foreground">
+              A liberação depende da permissão da origem
+              {b.origin === "pending_loss" ? "; decida o pedido em Aprovações" : ""}.
+            </p>
+          )}
+        </article>
+      ))}
+    </>
+  );
+}
+export function RecallsPage() {
+  return (
+    <StockPage title="Recolhimentos">
+      <Recalls />
+    </StockPage>
+  );
+}
+function Recalls() {
+  const { stock, session } = useStock(),
+    { catalog } = useSupplies();
+  const can = session.networkPermissions.includes("stock.recall.manage");
+  const [edit, setEdit] = useState<C.StockRecall | "new" | null>(null),
+    [result, setResult] = useState("");
+  const list = useCursor(useCallback((cursor?: string) => stock.recalls({ cursor }), [stock]));
+  const vaccines = useLoad(useCallback(() => allPages((cursor) => catalog.listVaccines({ cursor })), [catalog]));
+  return (
+    <>
+      <Result>{result}</Result>
+      {can && <Button onClick={() => setEdit("new")}>Registrar recolhimento</Button>}
+      <ListState list={list} />
+      {list.items.map((r) => (
+        <article id={r.id} key={r.id} className="surface space-y-3 p-5">
+          <h2 className="font-semibold">
+            {r.vaccineName ?? r.manufacturer} · {r.lotNumber}
+          </h2>
+          <p>{r.reason}</p>
+          <SupplyBadge warning={r.active}>{r.active ? "Ativo" : "Encerrado"}</SupplyBadge>
+          <p>{r.affectedBalances} saldos afetados</p>
+          <Stamp value={r.created} />
+          {can && r.active && (
+            <div>
+              <Button variant="outline" onClick={() => setEdit(r)}>
+                Encerrar
+              </Button>
+            </div>
+          )}
+        </article>
+      ))}
+      {edit && (
+        <Modal
+          title={edit === "new" ? "Registrar recolhimento" : "Encerrar recolhimento"}
+          onClose={() => setEdit(null)}
+        >
+          {edit === "new" ? (
+            <StockForm
+              schema={C.StockRecallCreateRequestSchema}
+              defaults={{ vaccineId: null, manufacturer: "", lotNumber: "", reason: "" }}
+              onSave={async (v) => {
+                await stock.createRecall(v);
+                setEdit(null);
+                setResult("Recolhimento registrado e lotes bloqueados");
+                list.reload();
+              }}
+            >
+              <Notice>Bloqueia o lote em todas as unidades, inclusive entradas futuras.</Notice>
+              <Field name="vaccineId" label="Vacina" options={optionsFor(vaccines.data ?? [])} />
+              <Field name="manufacturer" label="Fabricante (alternativa à vacina)" />
+              <Field name="lotNumber" label="Número do lote" format={C.normalizeLotNumber} />
+              <Field name="reason" label="Motivo" type="textarea" />
+            </StockForm>
+          ) : (
+            <StockForm
+              schema={C.StockRecallEndRequestSchema}
+              defaults={{ reason: "" }}
+              onSave={async (v) => {
+                await stock.endRecall(edit.id, v);
+                setEdit(null);
+                setResult(
+                  "Recolhimento encerrado. Outros recolhimentos, bloqueios de qualidade e lotes vencidos continuam retendo doses.",
+                );
+                list.reload();
+              }}
+            >
+              <Field name="reason" label="Motivo do encerramento" type="textarea" />
+            </StockForm>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+export function OpeningPage() {
+  return (
+    <StockPage title="Saldo inicial" permission="stock.receive">
+      <Opening />
+    </StockPage>
+  );
+}
+function Opening() {
+  const { stock, unitId } = useStock(),
+    { catalog } = useSupplies();
+  const [result, setResult] = useState<string>();
+  const products = useLoad(
+    useCallback(() => allPages((cursor) => catalog.listProducts({ cursor, status: "active" })), [catalog]),
+  );
+  const schema = z
+    .object({
+      unitId: z.string(),
+      reason: z.string(),
+      lines: z.array(
+        z.object({
+          productId: z.string(),
+          lotNumber: z.string(),
+          expiresOn: z.string().transform((v) => C.expiryFromMonthYear(v) ?? v),
+          manufacturedOn: z.string(),
+          doses: z.number(),
+          unitCostPerDose: z.union([z.literal(""), brazilianMoneySchema(4)]),
+        }),
+      ),
+    })
+    .transform((v): C.StockOpeningRequest => v)
+    .pipe(C.StockOpeningRequestSchema);
+  return (
+    <Section title="Entrada de implantação">
+      <Notice>
+        O saldo inicial só vale na implantação da unidade, antes do primeiro movimento. Depois, corrija as diferenças
+        pelo inventário.
+      </Notice>
+      <Notice>O saldo só muda após aprovação de outra pessoa com permissão de ajuste.</Notice>
+      <LoadState state={products} />
+      <Result>
+        {result && (
+          <>
+            Saldo inicial enviado para aprovação.{" "}
+            <Link className="underline" href={`/estoque/aprovacoes#${result}`}>
+              Ver aprovação
+            </Link>
+          </>
+        )}
+      </Result>
+      <StockForm
+        schema={schema}
+        defaults={{ unitId, reason: "", lines: [openingLine] }}
+        onSave={async (v) => {
+          const r = await stock.requestOpening(v);
+          setResult(r.id);
+        }}
+      >
+        <OpeningLines products={products.data ?? []} />
+        <Field name="reason" label="Motivo" type="textarea" />
+      </StockForm>
+    </Section>
+  );
+}
+const openingLine = { productId: "", lotNumber: "", expiresOn: "", manufacturedOn: "", doses: 1, unitCostPerDose: "" };
+function OpeningLines({ products }: { products: C.VaccineProduct[] }) {
+  const { control } = useFormContext(),
+    { fields, append, remove } = useFieldArray({ control, name: "lines" });
+  return (
+    <>
+      {fields.map((f, i) => (
+        <fieldset key={f.id} className="rounded-lg border p-4 space-y-3">
+          <legend>Linha {i + 1}</legend>
+          <Field name={`lines.${i}.productId`} label="Apresentação" options={optionsFor(products)} />
+          <Field name={`lines.${i}.lotNumber`} label="Lote" format={C.normalizeLotNumber} />
+          <Field name={`lines.${i}.expiresOn`} label="Validade (aaaa-mm-dd ou mês/ano)" />
+          <Field name={`lines.${i}.manufacturedOn`} label="Fabricação" type="date" />
+          <Field name={`lines.${i}.doses`} label="Quantidade de doses" type="number" />
+          <Field name={`lines.${i}.unitCostPerDose`} label="Custo por dose (opcional)" type="money" />
+          {fields.length > 1 && (
+            <Button type="button" variant="ghost" onClick={() => remove(i)}>
+              Remover linha {i + 1}
+            </Button>
+          )}
+        </fieldset>
+      ))}
+      <Button type="button" variant="outline" onClick={() => append(openingLine)}>
+        Adicionar linha
+      </Button>
+    </>
+  );
+}
+export function MinimumsPage() {
+  return (
+    <StockPage title="Estoque mínimo">
+      <Minimums />
+    </StockPage>
+  );
+}
+function Minimums() {
+  const { stock, unitId, can } = useStock(),
+    [result, setResult] = useState("");
+  const data = useLoad(useCallback(() => stock.minimums({ unitId }), [stock, unitId]));
+  const schema = z
+    .object({ values: z.array(z.object({ vaccineId: z.string(), minDoses: z.number().int().min(0).nullable() })) })
+    .transform((v) => ({
+      unitId,
+      minimums: v.values
+        .filter((m) => m.minDoses !== null)
+        .map((m) => ({ vaccineId: m.vaccineId, minDoses: m.minDoses! })),
+    }))
+    .pipe(C.StockMinimumsUpdateRequestSchema);
+  return (
+    <Section title="Mínimo por vacina da unidade">
+      <LoadState state={data} />
+      <Result>{result}</Result>
+      {data.data &&
+        (can("stock.settings.manage") ? (
+          <StockForm
+            schema={schema}
+            defaults={{ values: data.data.items }}
+            onSave={async (v) => {
+              await stock.updateMinimums(v);
+              setResult("Tabela de mínimos salva");
+              data.reload();
+            }}
+          >
+            <p className="text-sm text-muted-foreground">
+              Deixe vazio para não definir mínimo. A tabela inteira será salva.
+            </p>
+            {data.data.items.map((m, i) => (
+              <div key={m.vaccineId} id={m.vaccineId}>
+                <Field name={`values.${i}.minDoses`} label={`${m.vaccineName} — mínimo em doses`} type="number" />
+              </div>
+            ))}
+          </StockForm>
+        ) : (
+          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo"]}>
+            {data.data.items.map((m) => (
+              <tr key={m.vaccineId}>
+                <td>{m.vaccineName}</td>
+                <td>{m.minDoses === null ? "Sem mínimo" : doseLabel(m.minDoses)}</td>
+              </tr>
+            ))}
+          </Table>
+        ))}
+    </Section>
+  );
+}
