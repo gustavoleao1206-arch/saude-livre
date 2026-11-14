@@ -737,12 +737,13 @@ Sem dependência nova: `numeric`, `Decimal`, a cifragem do ADR-0009 e a leitura 
 | C-13 | Claude | Vendas a pessoa (rascunho, confirmação, alçada, cortesia, direitos de dose), pagamentos e recibos, recebíveis do balcão, caixa completo (sessão, revisão de abertura, sangria a receber, suprimento, despesa, fechamento cego, tolerância, conferência, recontagem, fechamento forçado), correção, troca, cancelamento e devolução, unificação, alertas da 4a; concorrência e conferência | C-12 |
 | T-0012 | Codex | Telas da 4a: nova venda, vendas, caixa, conferência, aprovações, recibos e comprovantes, preços e serviços, sobre contratos e mocks | contratos 0.5.0 |
 | C-15a | Claude | Fachadas da 4a na API real, API fictícia dos E2E, E2E de ponta a ponta (venda fluxos A e B → pagamentos → correção → troca → fechamento com diferença → cancelamento com devolução), roteiro do README | C-13, T-0012 |
+| T-0013 | Codex | Reedição do desconto como foi informado, aviso da alçada de quem vende e recontagem da abertura na conferência (contratos 0.5.2) | contratos 0.5.2 |
 | Revisão 4a | Claude + revisão independente | Segurança/LGPD e funcional | C-15a |
 | J 4a | Proprietário | Homologação da Etapa 4a | Revisão 4a |
 | **4b** | | | |
 | C-14 | Claude | Contratos 0.6.0; migração da 4b; empresas e contratos com fatura; títulos, conferência, aprovação, baixas e lotes, estorno, débito do adquirente, transferências e depósitos, contas a pagar das notas (duplicatas em `lib/nfe`, marcas, `replayById` no recebimento), fluxo de caixa, alertas da 4b, conferência completa | J 4a |
-| T-0013 | Codex | Telas da 4b: empresas e contratos, fluxo de caixa, a receber, a pagar, contas e extratos, configurações financeiras; o recebimento do M04 passa adiante as duplicatas | contratos 0.6.0 |
-| C-15b | Claude | Fachadas da 4b, E2E (venda à empresa → fatura → baixa agrupada; PIX a confirmar → baixa; cartão → baixa do adquirente com ajuste; nota de vacina → conta a pagar → aprovação → pagamento; depósito em trânsito), roteiro do README | C-14, T-0013 |
+| T-0014 | Codex | Telas da 4b: empresas e contratos, fluxo de caixa, a receber, a pagar, contas e extratos, configurações financeiras; o recebimento do M04 passa adiante as duplicatas | contratos 0.6.0 |
+| C-15b | Claude | Fachadas da 4b, E2E (venda à empresa → fatura → baixa agrupada; PIX a confirmar → baixa; cartão → baixa do adquirente com ajuste; nota de vacina → conta a pagar → aprovação → pagamento; depósito em trânsito), roteiro do README | C-14, T-0014 |
 | Revisão 4b · J 4b | Claude + revisão independente · Proprietário | Revisão e homologação da Etapa 4 completa | C-15b |
 
 ## 7. Riscos e mitigação
