@@ -34,7 +34,7 @@ export function ApprovalsPage() {
 }
 function Approvals() {
   const { sales, unitId, session } = useCommerce();
-  const [stale, setStale] = useState<string[]>([]);
+  const [stale, setStale] = useState<Record<string, string>>({});
   const [mine, setMine] = useState(true),
     [kind, setKind] = useState("");
   const list = useCursor(
@@ -89,7 +89,7 @@ function Approvals() {
               {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {r.saleNumber ? `Venda ${r.saleNumber}` : "Rascunho"}
             </h3>
             <RequestDetails request={r} />
-            {stale.includes(r.id) && <Notice>{STALE_REQUEST_MESSAGE}</Notice>}
+            {stale[r.id] && <Notice>{stale[r.id]}</Notice>}
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (
                 <>
@@ -100,7 +100,7 @@ function Approvals() {
                 </>
               ) : r.eligible ? (
                 <>
-                  {!stale.includes(r.id) && (
+                  {!stale[r.id] && (
                     <Button onClick={() => setDecision({ r, action: "approve" })}>Aprovar pedido</Button>
                   )}
                   <Button variant="outline" onClick={() => setDecision({ r, action: "reject" })}>
@@ -158,11 +158,12 @@ function Approvals() {
                 refunds.reload();
                 setResult("Decisão registrada com sucesso.");
               } catch (e) {
-                if (e instanceof ProblemError && e.code === "resource.version_conflict") {
-                  setStale((ids) => [...ids, decision.r.id]);
+                if (e instanceof ProblemError && ["resource.version_conflict", "sale.price_changed"].includes(e.code)) {
+                  const message = e.code === "sale.price_changed" ? PRICE_CHANGED_MESSAGE : STALE_REQUEST_MESSAGE;
+                  setStale((messages) => ({ ...messages, [decision.r.id]: message }));
                   setDecision(null);
                   list.reload();
-                  setResult(STALE_REQUEST_MESSAGE);
+                  setResult(message);
                 }
                 throw e;
               }
@@ -188,6 +189,9 @@ function Approvals() {
     </>
   );
 }
+
+export const PRICE_CHANGED_MESSAGE =
+  "A tabela de preços mudou desde o pedido. Rejeite; quem pediu salva o rascunho de novo.";
 
 export const STALE_REQUEST_MESSAGE =
   "A venda mudou depois do pedido (por exemplo, um pagamento). Rejeite este pedido; quem pediu pode retirar e pedir de novo.";

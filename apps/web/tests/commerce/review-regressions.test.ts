@@ -216,7 +216,7 @@ it("erros de desconto, beneficiário, taxa, conta e plano usam os caminhos da AP
     expect(e).toMatchObject(error("amount", "sale.payment_exceeds_balance"));
   }
 });
-it("recibos usam itens vigentes, data e operador originais, com sales.read", async () => {
+it("recibos preservam data e operador originais e exigem sales.write", async () => {
   const api = createSalesMock(reception());
   const sale = await confirmed();
   const paid = await api.pay(sale.id, { method: "cash", amount: "100", tendered: "100" });
@@ -232,12 +232,16 @@ it("recibos usam itens vigentes, data e operador originais, com sales.read", asy
   const executed = await api.executeRefund(refund.id, {});
   commerceMockControls.now = "2026-11-15T15:00:00Z";
   const reader = createSalesMock(getMockSession("auditor"));
-  expect(await reader.printPaymentReceipt(sale.id, paid.payments[0]!.id)).toMatchObject({
+  await expect(reader.printPaymentReceipt(sale.id, paid.payments[0]!.id)).rejects.toMatchObject({
+    code: "access.forbidden",
+  });
+  await expect(reader.printRefundReceipt(refund.id)).rejects.toMatchObject({ code: "access.forbidden" });
+  expect(await api.printPaymentReceipt(sale.id, paid.payments[0]!.id)).toMatchObject({
     items: [{ quantity: 1, total: "50.00" }],
     issuedAt: paid.payments[0]!.received.at,
     operatorName: reception().user.name,
   });
-  expect(await reader.printRefundReceipt(refund.id)).toMatchObject({
+  expect(await api.printRefundReceipt(refund.id)).toMatchObject({
     issuedAt: executed.executed!.at,
     operatorName: reception().user.name,
     items: [{ quantity: 1 }],

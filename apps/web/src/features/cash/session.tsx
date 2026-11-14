@@ -210,7 +210,7 @@ function MySession() {
               schema={z
                 .object({
                   amount: brazilianMoneySchema(),
-                  note: z.string().min(3, "Informe uma nota com pelo menos 3 caracteres"),
+                  note: z.string(),
                 })
                 .transform(contractInput(C.CashTransferCreateRequestSchema))}
               defaults={{ amount: "", note: "" }}

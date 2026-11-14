@@ -54,6 +54,7 @@ export function CommercePage({
       ]
     : [
         ["/vendas", "Vendas"],
+        ["/vendas/relatorios", "Relatórios"],
         ["/vendas/caixa", "Caixa"],
         ["/vendas/aprovacoes", "Aprovações"],
         ["/vendas/precos", "Preços e serviços"],
@@ -79,6 +80,7 @@ export function CommercePage({
                   session.permissions.includes("finance.read"),
               )
               .filter(([href]) => href !== "/vendas/caixa" || session.permissions.includes("sales.cash.operate"))
+              .filter(([href]) => href !== "/vendas/relatorios" || session.permissions.includes("sales.read"))
               .map(([href, label]) => (
                 <Link
                   key={href}
@@ -234,7 +236,12 @@ export function GroupError({ name }: { name: string }) {
 export function PixKeyField({ help }: { help?: string }) {
   const { control } = useFormContext();
   return (
-    <FormField control={control} name="pixKey" label="Chave PIX do pagador" help={help}>
+    <FormField
+      control={control}
+      name="pixKey"
+      label="Chave PIX do pagador"
+      help={["CPF, CNPJ, telefone com +55, e-mail ou chave aleatória.", help].filter(Boolean).join(" ")}
+    >
       {(field, a11y) => <Input {...field} {...a11y} value={field.value ?? ""} autoComplete="off" />}
     </FormField>
   );

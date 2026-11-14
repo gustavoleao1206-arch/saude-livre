@@ -304,7 +304,7 @@ function SalePreview({ prices, discountLimitPercent }: { prices: C.SaleCurrentPr
       {gross > 0n && gross === discount ? (
         <Notice>Cortesia: sempre exige aprovação de outra pessoa.</Notice>
       ) : discount > 0n ? (
-        C.percentToBasisPoints(effective) > C.percentToBasisPoints(discountLimitPercent) ? (
+        discount * 10_000n > gross * C.percentToBasisPoints(discountLimitPercent) ? (
           <Notice>
             Desconto de {effective.replace(".", ",")} % acima da sua alçada ({discountLimitPercent.replace(".", ",")}{" "}
             %): ao confirmar, a venda vai para aprovação de outra pessoa.
