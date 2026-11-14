@@ -34,6 +34,13 @@ import {
   SaleRequestSchema,
   SaleSchema,
   SaleUpdateRequestSchema,
+  type SalesAlertList,
+  SalesAlertListSchema,
+  type SalesAlertQuery,
+  SalesAlertQuerySchema,
+  type SalesSummary,
+  SalesSummaryQuerySchema,
+  SalesSummarySchema,
   type SaleVersionRequest,
   SaleVersionRequestSchema,
   UuidSchema,
@@ -55,6 +62,7 @@ import {
 } from './sale-adjustments.service.js';
 import { type SalePaymentCreateInput, SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
+import { SalesReportsService, type SalesSummaryQueryParsed } from './sales-reports.service.js';
 import {
   type DoseEntitlementListQueryParsed,
   type EntitlementBeneficiaryInput,
@@ -91,6 +99,7 @@ export class SalesController {
     private readonly sales: SalesService,
     private readonly payments: SalePaymentsService,
     private readonly adjustments: SaleAdjustmentsService,
+    private readonly reports: SalesReportsService,
     private readonly idempotency: IdempotencyService,
   ) {}
 
@@ -148,6 +157,34 @@ export class SalesController {
       () => this.sales.create(auth, meta.client, body),
       (id) => this.sales.get(auth, id),
     );
+  }
+
+  @Get('summary')
+  @ApiOperation({
+    operationId: 'getSalesSummary',
+    summary: 'Resumo do vendido (dia, item) e do recebido (operador e forma, só `sales.approve`)',
+  })
+  @ResponseSchema(SalesSummarySchema, { description: 'Linhas do agrupamento e o total' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  summary(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: SalesSummaryQuerySchema }) query: SalesSummaryQueryParsed,
+  ): Promise<SalesSummary> {
+    return this.reports.summary(auth, query);
+  }
+
+  @Get('alerts')
+  @ApiOperation({
+    operationId: 'getSalesAlerts',
+    summary: 'Alertas de vendas e caixa da unidade, para quem age sobre eles',
+  })
+  @ResponseSchema(SalesAlertListSchema, { description: 'Alertas' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  alerts(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: SalesAlertQuerySchema }) query: SalesAlertQuery,
+  ): Promise<SalesAlertList> {
+    return this.reports.alerts(auth, query.unitId);
   }
 
   @Get(':id')
@@ -365,7 +402,7 @@ export class SalesController {
     summary: 'Recibo do pagamento para impressão; a partir da segunda impressão, 2ª via',
   })
   @ResponseSchema(SaleReceiptSchema, { description: 'Recibo (não é nota fiscal)' })
-  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
   printReceipt(
     @Param('id', { schema: UuidSchema }) id: string,
     @Param('paymentId', { schema: UuidSchema }) paymentId: string,
@@ -661,7 +698,7 @@ export class SaleRefundsController {
     summary: 'Comprovante da devolução em dinheiro, para a assinatura do cliente (2ª via marcada)',
   })
   @ResponseSchema(SaleReceiptSchema, { description: 'Comprovante (não é nota fiscal)' })
-  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
   printReceipt(
     @Param('id', { schema: UuidSchema }) id: string,
     @CurrentAuth() auth: RequestAuth,

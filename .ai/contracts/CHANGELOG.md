@@ -9,6 +9,7 @@
 - **Rotas previstas para a C-13, que as fachadas do web já descrevem:**
   - `POST /sale-requests/:id/withdraw` (o autor retira o pedido);
   - `POST /sales/:id/receipts/:paymentId/print` e `POST /sale-refunds/:id/receipt/print` (impressão conta a 2ª via, por isso POST).
+- **OpenAPI com as rotas da C-13** (sem mudança nos esquemas): caixa, vendas, pagamentos, pedidos, devoluções, troca, direitos de dose, recibos, `GET /sales/summary` e `GET /sales/alerts`.
 
 ## 0.5.0 — 2026-11-14 (Etapa 4a: M05 vendas e caixa + base do M06; C-12)
 

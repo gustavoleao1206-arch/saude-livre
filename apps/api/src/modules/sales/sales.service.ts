@@ -70,6 +70,17 @@ export async function discountLimitAt(tx: TenantTransactionClient, auth: Request
   return rows.reduce((best, r) => (withinPercent(best, m2(r.maxPercent)) ? m2(r.maxPercent) : best), '0.00');
 }
 
+/** A pessoa e as marcadas como duplicadas dela (2.1.22, S19): os registros guardam a pessoa original. */
+export async function personAliases(tx: TenantTransactionClient, personId: string): Promise<string[]> {
+  const duplicates = await tx.patient.findMany({ where: { duplicateOfId: personId }, select: { id: true } });
+  return [personId, ...duplicates.map((d) => d.id)];
+}
+
+async function personFilter(tx: TenantTransactionClient, personId: string): Promise<Prisma.SaleWhereInput> {
+  const ids = await personAliases(tx, personId);
+  return { OR: [{ payerPersonId: { in: ids } }, { items: { some: { beneficiaryPersonId: { in: ids } } } }] };
+}
+
 /**
  * Período em dias da unidade (`from` e `to` inclusivos) como intervalo de instantes: meia-noite no fuso
  * da unidade, e não em UTC.
@@ -147,9 +158,7 @@ export class SalesService {
         ...(query.status ? { status: query.status } : {}),
         ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
         ...(query.operatorId ? { createdBy: query.operatorId } : {}),
-        ...(query.personId
-          ? { OR: [{ payerPersonId: query.personId }, { items: { some: { beneficiaryPersonId: query.personId } } }] }
-          : {}),
+        ...(query.personId ? await personFilter(tx, query.personId) : {}),
         ...(query.from || query.to
           ? { createdAt: await unitDayRange(tx, auth, query.unitId, query.from, query.to) }
           : {}),
@@ -852,7 +861,7 @@ export class SalesService {
         where: {
           soldUnitId: query.unitId,
           ...(query.saleId ? { saleId: query.saleId } : {}),
-          ...(query.personId ? { beneficiaryPersonId: query.personId } : {}),
+          ...(query.personId ? { beneficiaryPersonId: { in: await personAliases(tx, query.personId) } } : {}),
           ...(query.status ? { status: query.status } : {}),
           ...(after ? { id: { lt: after.id } } : {}),
         },

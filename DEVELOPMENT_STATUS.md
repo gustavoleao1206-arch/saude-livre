@@ -89,7 +89,16 @@ _Atualizado em 13/11/2026 pelo Claude._
   - decisão 17;
   - APIs de configuração: contas, saldo inicial, configurações da unidade, adquirentes e taxas, categorias, serviços, preços e alçadas de desconto;
   - suíte de isolamento com as 34 rotas novas.
-- **Próximo:** C-13 (vendas, pagamentos e caixa) e o prompt da T-0012 (telas da 4a).
+- **C-13 concluída** (14/11/2026), em cinco partes:
+  - caixa da unidade: sessão, revisão da abertura, sangria pela conta de trânsito com recebimento no cofre por outra pessoa, suprimento, despesa, fechamento cego com tolerância, conferência, recontagem e fechamento forçado;
+  - venda a pessoa: preço da tabela, desconto com alçada e rateio, cortesia, pedido de desconto, confirmação com número e direitos de dose, cancelamento sem pagamento, troca de beneficiário;
+  - pagamento no balcão (dinheiro pela `finance_post`; PIX e transferência a confirmar; cartão em recebíveis por parcela com a taxa vigente e a data em dia útil bancário), recibos e comprovantes com 2ª via;
+  - correção de pagamento, cancelamento com devolução (dinheiro, estorno no cartão com débito do adquirente, PIX como conta a pagar), troca da forma da devolução, troca de itens; chave PIX cifrada com subchave própria;
+  - resumo de vendas, alertas da 4a, unificação com doses pendentes (`sales.approve`), matriz de isolamento com as 39 rotas novas;
+  - migração `20261114130000` (a conferência do razão desconta o estorno no cartão);
+  - achados da revisão da T-0012 na API corrigidos (sigilo do esperado para quem confere e também opera caixa, sessão aberta preferida, período no fuso da unidade, suprimento depois da meia-noite, cancelamento com pagamento corrigido).
+- **T-0012 (Codex):** rodada 1 revisada (`.ai/reports/T-0012-review.md`), rodada 2 entregue e em verificação.
+- **Próximo:** aprovar a T-0012 e a C-15a (fachadas da 4a na API real, E2E de ponta a ponta).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

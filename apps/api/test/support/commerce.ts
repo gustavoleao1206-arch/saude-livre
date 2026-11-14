@@ -1,5 +1,7 @@
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestBrowser } from './auth-app.js';
-import { chave } from './patients.js';
+import { inTenant } from './auth-fixtures.js';
+import { chave, type Familia } from './patients.js';
 
 /**
  * (Etapa 4a) Configuração comercial e financeira de uma rede, criada pela API pelo administrador:
@@ -15,6 +17,20 @@ export interface Comercial {
   readonly adquirenteId: string;
   /** Pedido de saldo inicial pendente no cofre. */
   readonly saldoInicialId: string;
+  /** (C-13) Caixa da unidade com uma sessão aberta pelo administrador. */
+  readonly caixaId: string;
+  readonly sessaoId: string;
+  /** Venda confirmada (mãe paga, filho recebe 2 doses), com um pagamento em dinheiro de R$ 300. */
+  readonly vendaId: string;
+  readonly itemId: string;
+  readonly direitoId: string;
+  readonly pagamentoId: string;
+  /** Sangria de R$ 10 a receber no cofre. */
+  readonly sangriaId: string;
+  /** Pedido de cancelamento (1 dose) pendente, com devolução em dinheiro no plano. */
+  readonly pedidoId: string;
+  /** Devolução pendente (gravada direto no banco: a aprovação exigiria outra pessoa). */
+  readonly devolucaoId: string;
 }
 
 async function created<T>(promise: Promise<{ status: number; body: unknown }>, what: string): Promise<T> {
@@ -29,6 +45,7 @@ export async function semearComercial(
   unitId: string,
   legalEntityId: string,
   vacinaId: string,
+  familia: Familia,
 ): Promise<Comercial> {
   const servicoNome = `Taxa domiciliar ${rotulo}`;
   const servico = await created<{ id: string }>(
@@ -70,6 +87,64 @@ export async function semearComercial(
     nav.post('/finance/openings', { accountId: cofre.id, amount: '10.00' }, chave()),
     'saldo inicial',
   );
+  // (C-13) Caixa, sessão, venda, pagamento, sangria e pedido, pela API.
+  const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unitId } });
+  const caixa = await created<{ id: string }>(
+    nav.post('/finance/accounts', { kind: 'cash_register', name: `Caixa ${rotulo}`, unitId }, chave()),
+    'caixa',
+  );
+  const sessao = await created<{ id: string }>(
+    nav.post('/cash/sessions', { unitId, registerId: caixa.id, countedAmount: '0.00' }, naUnidade()),
+    'sessão de caixa',
+  );
+  const rascunho = await created<{ id: string; version: number }>(
+    nav.post(
+      '/sales',
+      {
+        unitId,
+        payerPersonId: familia.maeId,
+        items: [
+          {
+            itemKind: 'vaccine',
+            itemId: vacinaId,
+            beneficiaryPersonId: familia.filhoId,
+            quantity: 2,
+            intent: 'scheduled',
+          },
+        ],
+      },
+      naUnidade(),
+    ),
+    'rascunho de venda',
+  );
+  const confirmada = await nav.post(`/sales/${rascunho.id}/confirm`, { version: rascunho.version }, naUnidade());
+  if (confirmada.status !== 200)
+    throw new Error(`confirmação: ${confirmada.status} ${JSON.stringify(confirmada.body)}`);
+  const paga = await created<{ version: number; items: { id: string }[]; payments: { id: string }[] }>(
+    nav.post(`/sales/${rascunho.id}/payments`, { method: 'cash', amount: '300.00', tendered: '300.00' }, naUnidade()),
+    'pagamento',
+  );
+  const direitos = (await nav.get(`/dose-entitlements?unitId=${unitId}&saleId=${rascunho.id}`, naUnidade())).body as {
+    items: { id: string }[];
+  };
+  const sangria = await created<{ withdrawals: { id: string }[] }>(
+    nav.post(`/cash/sessions/${sessao.id}/withdrawals`, { amount: '10.00' }, naUnidade()),
+    'sangria',
+  );
+  const pedido = await created<{ id: string }>(
+    nav.post(
+      `/sales/${rascunho.id}/requests`,
+      {
+        kind: 'cancellation',
+        version: paga.version,
+        items: [{ itemId: paga.items[0]!.id, quantity: 1 }],
+        refundPlan: [{ paymentId: paga.payments[0]!.id, method: 'cash', amount: '150.00' }],
+        reason: `Cancelamento ${rotulo}`,
+      },
+      naUnidade(),
+    ),
+    'pedido de cancelamento',
+  );
   return {
     servicoId: servico.id,
     servicoNome,
@@ -79,7 +154,34 @@ export async function semearComercial(
     categoriaId: categoria.id,
     adquirenteId: adquirente.id,
     saldoInicialId: saldo.id,
+    caixaId: caixa.id,
+    sessaoId: sessao.id,
+    vendaId: rascunho.id,
+    itemId: paga.items[0]!.id,
+    direitoId: direitos.items[0]!.id,
+    pagamentoId: paga.payments[0]!.id,
+    sangriaId: sangria.withdrawals[0]!.id,
+    pedidoId: pedido.id,
+    devolucaoId: '',
   };
+}
+
+/**
+ * Devolução pendente da venda semeada, gravada direto no banco (a aprovação do cancelamento exigiria
+ * outra pessoa com `sales.approve`, que a rede B não tem): alvo das provas das rotas de devolução.
+ */
+export async function semearDevolucao(owner: PrismaClient, tenantId: string, c: Comercial): Promise<Comercial> {
+  const [row] = await inTenant(
+    owner,
+    tenantId,
+    (tx) =>
+      tx.$queryRaw<{ id: string }[]>`
+      INSERT INTO sale_refunds (tenant_id, sale_id, unit_id, payment_id, request_id, method, amount, created_by)
+      SELECT s.tenant_id, s.id, s.unit_id, ${c.pagamentoId}::uuid, ${c.pedidoId}::uuid, 'cash', 150.00, s.created_by
+        FROM sales s WHERE s.id = ${c.vendaId}::uuid
+      RETURNING id::text`,
+  );
+  return { ...c, devolucaoId: row!.id };
 }
 
 /** Ids da configuração comercial (para conferir que nenhuma resposta do outro tenant os traz). */
@@ -91,4 +193,13 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.categoriaId,
   c.adquirenteId,
   c.saldoInicialId,
+  c.caixaId,
+  c.sessaoId,
+  c.vendaId,
+  c.itemId,
+  c.direitoId,
+  c.pagamentoId,
+  c.sangriaId,
+  c.pedidoId,
+  c.devolucaoId,
 ];

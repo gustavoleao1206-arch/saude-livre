@@ -55,7 +55,7 @@ import {
   vinculosDe,
 } from './support.js';
 import { semearFamilia } from '../support/patients.js';
-import { semearComercial } from '../support/commerce.js';
+import { semearComercial, semearDevolucao } from '../support/commerce.js';
 import { semearSuprimentos } from '../support/supplies.js';
 
 /**
@@ -755,8 +755,16 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const suprimentosA = await semearSuprimentos(admin, 'A', un.MCZ, t.clock.now());
   const suprimentosB = await semearSuprimentos(adminB, 'B', redeB.unidades.BEL, t.clock.now());
   // (Etapa 4a) Configuração comercial e financeira em cada rede, pela API.
-  const comercialA = await semearComercial(admin, 'A', un.MCZ, leA.id, suprimentosA.vacinaId);
-  const comercialB = await semearComercial(adminB, 'B', redeB.unidades.BEL, redeB.legalEntityId, suprimentosB.vacinaId);
+  const comercialA = await semearDevolucao(
+    owner,
+    tenantA,
+    await semearComercial(admin, 'A', un.MCZ, leA.id, suprimentosA.vacinaId, familiaA),
+  );
+  const comercialB = await semearDevolucao(
+    owner,
+    redeB.tenantId,
+    await semearComercial(adminB, 'B', redeB.unidades.BEL, redeB.legalEntityId, suprimentosB.vacinaId, familiaB),
+  );
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
