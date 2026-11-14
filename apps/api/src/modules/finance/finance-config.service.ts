@@ -143,10 +143,7 @@ export class FinanceConfigService {
   private async ownActiveRegisters(tx: TenantTransactionClient, auth: RequestAuth): Promise<Set<string>> {
     const rows = await tx.cashSession.findMany({
       where: {
-        OR: [
-          { operatorId: auth.user.id, status: { not: 'closed' } },
-          { status: { in: ['open', 'recount'] } },
-        ],
+        OR: [{ operatorId: auth.user.id, status: { not: 'closed' } }, { status: { in: ['open', 'recount'] } }],
       },
       select: { accountId: true },
     });
