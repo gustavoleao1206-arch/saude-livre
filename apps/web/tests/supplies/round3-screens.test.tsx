@@ -44,8 +44,14 @@ it("total acima do limite não derruba o formulário e bloqueia o envio até cor
   vi.spyOn(purchasesData, "createPurchasesData").mockReturnValue(api);
   render(wrap(<PurchaseFormPage />));
   const user = userEvent.setup();
-  await user.selectOptions(await screen.findByLabelText("Fornecedor"), supplyId(201));
-  await user.selectOptions(await screen.findByLabelText("Apresentação do item 1"), supplyId(101));
+  // O seletor aparece antes das opções: espera a opção carregar (corrida vista na CI sob carga).
+  const choose = async (label: string, value: string) => {
+    const select = await screen.findByLabelText(label);
+    await waitFor(() => expect(select.querySelector(`option[value="${value}"]`)).not.toBeNull());
+    await user.selectOptions(select, value);
+  };
+  await choose("Fornecedor", supplyId(201));
+  await choose("Apresentação do item 1", supplyId(101));
   fireEvent.change(screen.getByLabelText("Embalagens do item 1"), { target: { value: "100000" } });
   fireEvent.change(screen.getByLabelText("Preço por embalagem do item 1"), { target: { value: "100.000.000,00" } });
   expect(screen.getByText("Total do pedido: —")).toBeVisible();
