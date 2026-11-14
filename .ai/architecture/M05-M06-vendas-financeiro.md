@@ -8,6 +8,12 @@
 > - **Configurações da unidade:** sem linha gravada, valem os padrões das decisões 6 e 19 com a versão 1; a primeira gravação nasce na versão 2.
 > - **Filtro por unidade:** também para quem tem permissão de rede, só aceita unidade da própria rede (achado pela suíte de isolamento).
 >
+> **C-13 em andamento** (venda, caixa, pagamentos e recibos). Ajustes de implementação:
+> - **Dia útil do recebível (2.4.10):** além de sábado, domingo e feriados nacionais, também os dias sem expediente bancário que dependem da Páscoa (segunda e terça de Carnaval, Sexta-feira Santa e Corpus Christi). Continua sendo estimativa.
+> - **Maquininha sem taxa vigente** para o modo e as parcelas, e **unidade sem conta de recebimento** de PIX e transferência: recusa `validation_failed` no campo (`installments`/`acquirerId` e `method`), com o motivo para a recepção; nenhum código novo.
+> - **Conta que vai receber** (a de liquidação do adquirente e a de recebimento da unidade): ativa e do CNPJ da venda, senão `finance.account_inactive` ou `finance.entity_mismatch` (decisão 5).
+> - **Recibo:** numeração própria por unidade para pagamentos e outra para devoluções; o saldo em aberto mostrado é o do momento da impressão.
+>
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 >
 > **Revisada em 13/11/2026 depois de duas revisões independentes adversariais**, só de leitura:

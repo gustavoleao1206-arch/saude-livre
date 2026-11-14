@@ -9,6 +9,9 @@ import {
   EntitlementBeneficiaryRequestSchema,
   type Sale,
   SaleCancelRequestSchema,
+  SalePaymentCreateRequestSchema,
+  type SaleReceipt,
+  SaleReceiptSchema,
   SaleCreateRequestSchema,
   SaleListQuerySchema,
   type SalePage,
@@ -34,6 +37,7 @@ import { IdempotencyService } from '../../core/idempotency/idempotency.service.j
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { type SalePaymentCreateInput, SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
 import {
   type DoseEntitlementListQueryParsed,
@@ -68,6 +72,7 @@ const SALE_PROBLEMS = [
 export class SalesController {
   constructor(
     private readonly sales: SalesService,
+    private readonly payments: SalePaymentsService,
     private readonly idempotency: IdempotencyService,
   ) {}
 
@@ -222,6 +227,60 @@ export class SalesController {
       () => this.sales.cancel(auth, meta.client, id, body),
       (sid) => this.sales.get(auth, sid),
     );
+  }
+
+  @Post(':id/payments')
+  @RequirePermission('sales.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'receiveSalePayment',
+    summary: 'Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda)',
+  })
+  @ResponseSchema(SaleSchema, { status: HttpStatus.CREATED, description: 'Venda com o pagamento' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'sale.invalid_transition',
+    'sale.unit_mismatch',
+    'sale.payment_exceeds_balance',
+    'sale.duplicate_payment_reference',
+    'cash.session_required',
+    'cash.session_not_open',
+    'cash.session_day_over',
+    'finance.account_inactive',
+    'finance.entity_mismatch',
+    'conflict.idempotency',
+  )
+  receivePayment(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SalePaymentCreateRequestSchema }) body: SalePaymentCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<Sale> {
+    return this.run(
+      auth,
+      meta,
+      body,
+      201,
+      () => this.payments.receive(auth, meta.client, id, body),
+      (sid) => this.sales.get(auth, sid),
+    );
+  }
+
+  @Get(':id/receipts/:paymentId')
+  @ApiOperation({
+    operationId: 'getSaleReceipt',
+    summary: 'Recibo do pagamento (ou comprovante da devolução); a partir da segunda impressão, 2ª via',
+  })
+  @ResponseSchema(SaleReceiptSchema, { description: 'Recibo para impressão (não é nota fiscal)' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  receipt(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Param('paymentId', { schema: UuidSchema }) paymentId: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleReceipt> {
+    return this.payments.receipt(auth, meta.client, id, paymentId);
   }
 }
 

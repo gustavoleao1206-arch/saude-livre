@@ -6,10 +6,11 @@ import {
 } from './sales-config.controller.js';
 import { SalesConfigService } from './sales-config.service.js';
 import { DoseEntitlementsController, SaleRequestsController, SalesController } from './sales.controller.js';
+import { SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
 import { SalesService } from './sales.service.js';
 
-/** M05 — vendas (Etapa 4a): configuração (C-12), venda, pedidos e direitos de dose (C-13). */
+/** M05 — vendas (Etapa 4a): configuração (C-12), venda, pedidos e direitos de dose, pagamentos e recibos (C-13). */
 @Module({
   controllers: [
     SaleServicesController,
@@ -19,7 +20,7 @@ import { SalesService } from './sales.service.js';
     SaleRequestsController,
     DoseEntitlementsController,
   ],
-  providers: [SalesConfigService, SalesService, SaleRequestsDispatcher],
+  providers: [SalesConfigService, SalesService, SalePaymentsService, SaleRequestsDispatcher],
   exports: [SalesConfigService, SalesService],
 })
 export class SalesModule {}
