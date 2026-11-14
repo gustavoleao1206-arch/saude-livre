@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 13/11/2026 pelo Claude._
+_Atualizado em 14/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -79,6 +79,7 @@ _Atualizado em 13/11/2026 pelo Claude._
 ## Próxima etapa
 
 **Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)**, com as empresas clientes (decisão 2 do M02). Autorizada pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
+- ✅ **Etapa 4a homologada pelo proprietário em 14/11/2026** ("Homologado"), com a CI verde do `develop` em `fafa518`.
 - **Fases A–C aprovadas em 14/11/2026** (`.ai/architecture/M05-M06-vendas-financeiro.md`), com as 19 decisões como recomendadas. A proposta passou por duas revisões independentes (negócio e finanças; segurança, LGPD e arquitetura; 52 achados, seção 8).
 - **Dividida em 4a e 4b** (decisão 18), cada uma com homologação.
 - **C-12 concluída** (14/11/2026):
@@ -112,7 +113,7 @@ _Atualizado em 13/11/2026 pelo Claude._
 - **Decisões 20 a 27** aprovadas pelo proprietário em 14/11/2026 ("Aprovo"):
   - API e banco: contratos 0.5.4 e migração `20261114190000_m05_decisoes_4a`;
   - telas: T-0016 (Codex, aprovada na rodada 1; `.ai/reports/T-0016-review.md`).
-- **Próximo:** homologação da Etapa 4a pelo proprietário (J), pelo roteiro "Testar a Etapa 4a sozinho" do README.
+- **Próximo:** release da 4a na `main` (merge do `develop`, com a confirmação do proprietário para o push); depois a 4b (C-14: contratos 0.6.0, empresas, títulos, baixas e fluxo de caixa).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
