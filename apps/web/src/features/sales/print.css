@@ -1,0 +1,23 @@
+.commerce-receipt {
+  display: none;
+}
+@media print {
+  body.commerce-printing > * {
+    display: none !important;
+  }
+  body.commerce-printing > .commerce-receipt {
+    display: block !important;
+    position: static;
+    color: #000;
+    background: #fff;
+    padding: 12mm;
+    font: 12pt sans-serif;
+  }
+  .commerce-receipt h2 {
+    font-size: 16pt;
+    margin-bottom: 8mm;
+  }
+  .commerce-receipt p {
+    margin: 4mm 0;
+  }
+}

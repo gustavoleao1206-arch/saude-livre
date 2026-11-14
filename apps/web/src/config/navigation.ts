@@ -215,7 +215,7 @@ export const quickActions: NavigationItem[] = [
     label: "Nova venda",
     href: "/vendas/nova",
     icon: ShoppingBag,
-    permission: "sales.read",
+    permission: "sales.write",
     status: "available",
   },
   {

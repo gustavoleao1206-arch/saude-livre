@@ -1,7 +1,7 @@
 import { PERMISSION_CODES, type SessionContext, type PermissionCode, type NotificationItem } from "@sl/contracts";
-export type MockProfile = "financeiro" | "admin" | "recepcao" | "aplicador" | "gerente" | "auditor";
+export type MockProfile = "caixa" | "financeiro" | "admin" | "recepcao" | "aplicador" | "gerente" | "auditor";
 const profileUserIds: Record<MockProfile, string> = Object.fromEntries(
-  Object.entries({ admin: 1, financeiro: 3, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }).map(
+  Object.entries({ admin: 1, caixa: 5, financeiro: 3, gerente: 2, auditor: 7, recepcao: 4, aplicador: 6 }).map(
     ([profile, id]) => [profile, `10000000-0000-4000-8000-${id.toString().padStart(12, "0")}`],
   ),
 ) as Record<MockProfile, string>;
@@ -11,7 +11,12 @@ export function isNetworkProfile(session: SessionContext): boolean {
 }
 export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   admin: [...PERMISSION_CODES],
+  caixa: ["dashboard.view", "patients.read", "sales.read", "sales.write", "sales.cash.operate"],
   financeiro: [
+    "finance.read",
+    "finance.write",
+    "finance.approve",
+    "finance.settings.manage",
     "dashboard.view",
     "stock.read",
     "purchases.read",
@@ -20,6 +25,9 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "suppliers.manage",
   ],
   gerente: [
+    "sales.write",
+    "sales.cash.operate",
+    "sales.approve",
     ...PERMISSION_CODES.filter((code) => code.endsWith(".read") && code !== "admin.audit.read"),
     "dashboard.view",
     "admin.users.manage",
@@ -38,6 +46,8 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   ],
   auditor: [...PERMISSION_CODES.filter((code) => code.endsWith(".read")), "dashboard.view"],
   recepcao: [
+    "sales.write",
+    "sales.cash.operate",
     "dashboard.view",
     "patients.read",
     "patients.write",
@@ -59,7 +69,8 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
 };
 export function getMockProfile(value: string | null, production = process.env.NODE_ENV === "production"): MockProfile {
   return !production &&
-    (value === "financeiro" ||
+    (value === "caixa" ||
+      value === "financeiro" ||
       value === "recepcao" ||
       value === "aplicador" ||
       value === "gerente" ||
@@ -72,6 +83,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
     user: {
       id: profileUserIds[profile],
       name: {
+        caixa: "Eva Caixa Exemplo",
         admin: "Marina Exemplo",
         financeiro: "Carla Financeiro Exemplo",
         gerente: "Bruno Modelo",
@@ -80,6 +92,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
         aplicador: "Felipe Teste",
       }[profile],
       email: {
+        caixa: "pessoa5@example.test",
         admin: "marina@example.test",
         financeiro: "pessoa3@example.test",
         gerente: "pessoa2@example.test",
@@ -89,6 +102,7 @@ export function getMockSession(profile: MockProfile = "admin"): SessionContext {
       }[profile],
       avatarUrl: null,
       roleLabel: {
+        caixa: "Caixa",
         admin: "Administradora",
         financeiro: "Financeiro",
         recepcao: "Recepção",

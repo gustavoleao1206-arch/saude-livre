@@ -1,0 +1,224 @@
+import * as C from "@sl/contracts";
+import {
+  cents,
+  currentPrice,
+  discountLimit,
+  fail,
+  find,
+  id,
+  money,
+  now,
+  person,
+  stamp,
+  sum,
+  type CommerceStore,
+  type StoredSale,
+} from "./store";
+
+export function priceItems(
+  db: CommerceStore,
+  s: C.SessionContext,
+  unitId: string,
+  items: C.SaleItemRequest[],
+  saleDiscount: C.DiscountRequest | null = null,
+): C.SaleItem[] {
+  const discount = (base: bigint, d: C.DiscountRequest | null | undefined, path: string) => {
+    const amount = !d ? 0n : d.kind === "amount" ? cents(d.value) : C.percentOfCents(base, d.value);
+    if (amount > base) fail("validation_failed", path, "O desconto não pode ultrapassar o valor dos itens.");
+    return amount;
+  };
+  const rows = items.map((v, i) => {
+    const p = currentPrice(db, s, unitId, v.itemKind, v.itemId),
+      gross = cents(p.price) * BigInt(v.quantity),
+      d = discount(gross, v.discount, `items.${i}.discount.value`);
+    return {
+      id: id(),
+      itemKind: v.itemKind,
+      itemId: v.itemId,
+      itemName: p.itemName,
+      beneficiary: v.itemKind === "vaccine" ? person(s, v.beneficiaryPersonId!, true) : null,
+      quantity: v.quantity,
+      cancelledQuantity: 0,
+      intent: v.intent ?? null,
+      listPrice: p.price,
+      discountAmount: money(d),
+      total: money(gross - d),
+    };
+  });
+  const weights = rows.map((i) => cents(i.total)),
+    total = weights.reduce((a, b) => a + b, 0n);
+  const parts = C.allocateLargestRemainder(discount(total, saleDiscount, "saleDiscount.value"), weights);
+  return rows.map((r, i) => ({
+    ...r,
+    discountAmount: money(cents(r.discountAmount) + parts[i]!),
+    total: money(cents(r.total) - parts[i]!),
+  }));
+}
+export function exceedsLimit(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
+  return (
+    C.percentToBasisPoints(C.effectiveDiscountPercent(cents(sale.discountTotal), cents(sale.grossTotal))) >
+    C.percentToBasisPoints(discountLimit(db, s, sale.unitId))
+  );
+}
+export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sale.items) {
+  for (const i of items)
+    if (i.itemKind === "vaccine")
+      for (let dose = 1; dose <= i.quantity; dose++)
+        db.entitlements.push({
+          id: id(),
+          saleId: sale.id,
+          saleNumber: sale.number!,
+          saleItemId: i.id,
+          soldUnitId: sale.unitId,
+          vaccineId: i.itemId,
+          vaccineName: i.itemName,
+          beneficiary: i.beneficiary,
+          doseIndex: dose,
+          intent: i.intent!,
+          status: "pending",
+          applicationUnitId: null,
+          createdAt: now(),
+          cancelledAt: null,
+        });
+}
+export function confirmSale(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
+  sale.number = Math.max(0, ...db.sales.filter((r) => r.unitId === sale.unitId).map((r) => r.number ?? 0)) + 1;
+  sale.status = "confirmed";
+  sale.confirmed = stamp(s);
+  sale.version++;
+  addEntitlements(db, sale);
+}
+export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleRequestKind): C.SaleRequest {
+  return {
+    id: id(),
+    saleId: sale.id,
+    saleNumber: sale.number,
+    unitId: sale.unitId,
+    kind,
+    status: "pending",
+    saleVersion: sale.version,
+    payerName: sale.payer!.name,
+    grossTotal: sale.grossTotal,
+    discountTotal: sale.discountTotal,
+    total: sale.total,
+    discountPercent:
+      kind === "discount" ? C.effectiveDiscountPercent(cents(sale.discountTotal), cents(sale.grossTotal)) : null,
+    courtesy: cents(sale.total) === 0n,
+    payment: null,
+    items: [],
+    newTotal: null,
+    refundPlan: [],
+    refundTotal: "0.00",
+    hasPixKey: false,
+    reason: null,
+    requested: stamp(s),
+    decided: null,
+    decisionNote: null,
+  };
+}
+export function cancellation(db: CommerceStore, sale: StoredSale, items: { itemId: string; quantity: number }[]) {
+  return items.map((v, index) => {
+    const i = find(sale.items, v.itemId),
+      remaining = i.quantity - i.cancelledQuantity;
+    if (v.quantity > remaining) fail("sale.entitlement_not_cancellable", `items.${index}.quantity`);
+    if (
+      i.itemKind === "vaccine" &&
+      db.entitlements.filter((e) => e.saleItemId === i.id && e.status === "pending").length < v.quantity
+    )
+      fail("sale.entitlement_not_cancellable", `items.${index}.quantity`);
+    return {
+      itemId: i.id,
+      itemName: i.itemName,
+      beneficiaryName: i.beneficiary?.name ?? null,
+      quantity: v.quantity,
+      amount: money(C.cancelledDosesValue(cents(i.total), remaining, v.quantity)),
+    };
+  });
+}
+export function applyCancellation(db: CommerceStore, sale: StoredSale, items: C.SaleRequest["items"]) {
+  for (const v of items) {
+    const i = find(sale.items, v.itemId);
+    i.cancelledQuantity += v.quantity;
+    i.total = money(cents(i.total) - cents(v.amount));
+    i.discountAmount = money(cents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity) - cents(i.total));
+    db.entitlements
+      .filter((e) => e.saleItemId === i.id && e.status === "pending")
+      .slice(0, v.quantity)
+      .forEach((e) => {
+        e.status = "cancelled";
+        e.cancelledAt = now();
+      });
+  }
+}
+export function validateRefundPlan(
+  sale: StoredSale,
+  items: C.SaleRequest["items"],
+  plan: Extract<C.SaleRequestCreateRequest, { kind: "cancellation" }>["refundPlan"],
+) {
+  const newTotal = cents(sale.total) - sum(items.map((i) => i.amount));
+  const due = C.refundDueCents(
+    cents(sale.paidTotal),
+    cents(sale.refundedTotal),
+    cents(sale.refundPendingTotal),
+    newTotal,
+  );
+  if (sum(plan.map((p) => p.amount)) !== due)
+    fail("sale.refund_plan_mismatch", "refundPlan", `O plano deve somar exatamente ${money(due)} reais.`);
+  const result = plan.map((p, index) => {
+    const payment = find(sale.payments, p.paymentId);
+    if (payment.corrected || payment.bankConfirmation === "pending")
+      fail("sale.payment_unconfirmed", `refundPlan.${index}.paymentId`);
+    const expected =
+      payment.method === "cash" ? "cash" : payment.method.endsWith("card") ? "card_reversal" : payment.method;
+    if (p.method !== expected)
+      fail(
+        "sale.refund_plan_mismatch",
+        `refundPlan.${index}.method`,
+        "Planeje a devolução na forma original do pagamento. O aprovador pode trocar a forma depois.",
+      );
+    const used = sum(
+      sale.refunds.filter((r) => r.paymentId === payment.id && r.status !== "rerouted").map((r) => r.amount),
+    );
+    if (cents(p.amount) <= 0n || cents(p.amount) + used > cents(payment.amount))
+      fail("sale.refund_plan_mismatch", `refundPlan.${index}.amount`);
+    return { ...p, amount: money(cents(p.amount)), paymentMethod: payment.method };
+  });
+  return { newTotal: money(newTotal), refundTotal: money(due), refundPlan: result };
+}
+export function nextReceipt(db: CommerceStore, unitId: string) {
+  return (
+    Math.max(
+      0,
+      ...db.sales
+        .filter((s) => s.unitId === unitId)
+        .flatMap((s) => [...s.payments.map((p) => p.receiptNumber), ...s.refunds.map((r) => r.receiptNumber ?? 0)]),
+    ) + 1
+  );
+}
+/** Weekend and fixed national holiday adjustment. Easter-derived national holidays are included. */
+export function settlementDate(start: string, days: number) {
+  const d = new Date(`${start}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  const holiday = (date: Date) => {
+    const md = date.toISOString().slice(5, 10);
+    if (["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"].includes(md)) return true;
+    const y = date.getUTCFullYear(),
+      a = y % 19,
+      b = Math.floor(y / 100),
+      c = y % 100,
+      e = b % 4,
+      f = Math.floor((b + 8) / 25),
+      g = Math.floor((b - f + 1) / 3),
+      h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30,
+      i = Math.floor(c / 4),
+      k = c % 4,
+      l = (32 + 2 * e + 2 * i - h - k) % 7,
+      m = Math.floor((a + 11 * h + 22 * l) / 451),
+      month = Math.floor((h + l - 7 * m + 114) / 31),
+      day = ((h + l - 7 * m + 114) % 31) + 1;
+    const friday = new Date(Date.UTC(y, month - 1, day - 2, 12));
+    return date.toISOString().slice(0, 10) === friday.toISOString().slice(0, 10);
+  };
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6 || holiday(d)) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}

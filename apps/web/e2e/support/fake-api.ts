@@ -53,7 +53,15 @@ function worldOf(token: string): string {
   return world !== undefined && /^[0-9a-f]{32}$/.test(world) ? world : token;
 }
 
-const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador", "financeiro"];
+const PROFILES: readonly MockProfile[] = [
+  "admin",
+  "gerente",
+  "auditor",
+  "recepcao",
+  "aplicador",
+  "financeiro",
+  "caixa",
+];
 const TOTP = "123456";
 const HOUR = 3_600_000;
 
