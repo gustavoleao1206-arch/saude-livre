@@ -104,7 +104,15 @@ export type SaleCurrentPrice = z.infer<typeof SaleCurrentPriceSchema>;
 
 export const SaleCurrentPriceQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
 export type SaleCurrentPriceQuery = z.input<typeof SaleCurrentPriceQuerySchema>;
-export const SaleCurrentPriceListSchema = listOf(SaleCurrentPriceSchema).meta({ id: 'SaleCurrentPriceList' });
+export const SaleCurrentPriceListSchema = listOf(SaleCurrentPriceSchema)
+  .extend({
+    /**
+     * Alçada de desconto de quem consulta, nesta unidade (a maior dos vínculos da unidade e de rede; sem
+     * linha = 0 %), para o aviso antes de confirmar. A confirmação confere de novo com a tabela vigente.
+     */
+    discountLimitPercent: PercentValueSchema,
+  })
+  .meta({ id: 'SaleCurrentPriceList' });
 export type SaleCurrentPriceList = z.infer<typeof SaleCurrentPriceListSchema>;
 
 export const SalePriceEntrySchema = z
@@ -225,6 +233,15 @@ export const DiscountRequestSchema = z.discriminatedUnion('kind', [
 ]);
 export type DiscountRequest = z.input<typeof DiscountRequestSchema>;
 
+/** Desconto como foi informado, na resposta (percentual ou reais, em texto decimal). */
+export const DiscountValueSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('percent'), value: PercentValueSchema }),
+    z.object({ kind: z.literal('amount'), value: MoneyValueSchema }),
+  ])
+  .meta({ id: 'DiscountValue' });
+export type DiscountValue = z.infer<typeof DiscountValueSchema>;
+
 export const MAX_SALE_ITEMS = 30;
 export const MAX_DOSES_PER_ITEM = 50;
 
@@ -298,6 +315,8 @@ export const SaleItemSchema = z
     intent: SaleItemIntentSchema.nullable(),
     /** Preço de tabela (ou do contrato) por unidade, copiado no rascunho. */
     listPrice: MoneyValueSchema,
+    /** Desconto do próprio item como foi informado no rascunho (para reeditar); o da venda está em `saleDiscount`. */
+    discount: DiscountValueSchema.nullable(),
     /** Desconto total do item (o do próprio item mais o rateio do desconto da venda). */
     discountAmount: MoneyValueSchema,
     /** Total do item ainda vigente (sem as doses canceladas). */
@@ -484,12 +503,7 @@ export const SaleSchema = z
     /** total − (pago − devolvido − devolução pendente): quanto ainda falta receber. */
     openBalance: MoneyValueSchema,
     /** Desconto da venda informado no rascunho (para reeditar). */
-    saleDiscount: z
-      .discriminatedUnion('kind', [
-        z.object({ kind: z.literal('percent'), value: PercentValueSchema }),
-        z.object({ kind: z.literal('amount'), value: MoneyValueSchema }),
-      ])
-      .nullable(),
+    saleDiscount: DiscountValueSchema.nullable(),
     items: z.array(SaleItemSchema),
     payments: z.array(SalePaymentSchema),
     refunds: z.array(SaleRefundSchema),

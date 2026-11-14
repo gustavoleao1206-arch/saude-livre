@@ -59,6 +59,7 @@ export function priceItems(
       cancelledQuantity: 0,
       intent: v.intent ?? null,
       listPrice: p.price,
+      discount: v.discount ? { ...v.discount, value: money(cents(v.discount.value)) } : null,
       discountAmount: money(d),
       total: money(gross - d),
     };

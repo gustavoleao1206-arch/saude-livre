@@ -1,5 +1,13 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.5.2 — 2026-11-14 (Etapa 4a, C-15a)
+
+### Acrescentado
+- **`SaleItem.discount`** (`DiscountValue` ou nulo): o desconto do próprio item como foi informado no rascunho, para a reedição manter o tipo (percentual ou reais) e o valor. O desconto da venda continua em `Sale.saleDiscount`; `discountAmount` segue com o total (o do item mais o rateio).
+- **`SaleCurrentPriceList.discountLimitPercent`** (`GET /sale-prices/current?unitId=`): a alçada de desconto de quem consulta, na unidade (a maior dos vínculos da unidade e de rede; sem linha, 0 %), para o aviso antes de confirmar. A confirmação confere de novo com a tabela vigente.
+- **`CashSession.openingReview`** (`{ counted, note, reviewed }` ou nulo): a recontagem da abertura feita por quem conferiu; a contagem do operador continua em `openingCounted`.
+- **`DiscountValue`**: esquema nomeado do desconto na resposta, também usado em `Sale.saleDiscount` (sem mudança de forma).
+
 ## 0.5.1 — 2026-11-14 (Etapa 4a, pacote da T-0012)
 
 ### Acrescentado

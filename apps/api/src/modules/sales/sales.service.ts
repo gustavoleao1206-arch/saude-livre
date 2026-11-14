@@ -41,7 +41,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
-import { priceSale, withinPercent } from './sale-pricing.js';
+import { discountLimitAt, priceSale, withinPercent } from './sale-pricing.js';
 import { loadSale, personNames, requestViews, SALE_INCLUDE, type SaleRow, saleView } from './sale-views.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
 
@@ -59,16 +59,6 @@ export type EntitlementBeneficiaryInput = z.output<typeof EntitlementBeneficiary
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
-
-/** Maior alçada de desconto da pessoa na unidade (vínculos da unidade e de rede; sem linha = 0 %). */
-export async function discountLimitAt(tx: TenantTransactionClient, auth: RequestAuth, unitId: string): Promise<string> {
-  const roleIds = auth.grants.filter((g) => g.unitId === null || g.unitId === unitId).map((g) => g.roleId);
-  const rows = await tx.saleDiscountLimit.findMany({
-    where: { roleId: { in: roleIds } },
-    select: { maxPercent: true },
-  });
-  return rows.reduce((best, r) => (withinPercent(best, m2(r.maxPercent)) ? m2(r.maxPercent) : best), '0.00');
-}
 
 /** A pessoa e as marcadas como duplicadas dela (2.1.22, S19): os registros guardam a pessoa original. */
 export async function personAliases(tx: TenantTransactionClient, personId: string): Promise<string[]> {

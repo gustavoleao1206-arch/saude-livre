@@ -157,6 +157,7 @@ export function createCashMock(s: C.SessionContext): CashData {
           openingCounted: money(counted),
           openingExpected: money(expected),
           openingDifference: money(counted - expected),
+          openingReview: null,
           closingCounted: null,
           closingExpected: money(expected),
           difference: null,
@@ -278,6 +279,11 @@ export function createCashMock(s: C.SessionContext): CashData {
         version(r, v);
         if (r.status !== "opening_review") fail("cash.session_not_open");
         r.openingReviewedCounted = money(cents(v.countedAmount));
+        r.openingReview = {
+          counted: r.openingReviewedCounted,
+          note: v.note,
+          reviewed: { at: now(), userId: s.user.id, name: s.user.name },
+        };
         post(db(), "opening_difference", r.id);
         r.status = "open";
         r.confirmationNote = v.note;

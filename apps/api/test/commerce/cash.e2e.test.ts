@@ -200,7 +200,17 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
       note: 'Recontado: R$ 10 a mais no caixa',
       version: 1,
     });
-    expect(CashSessionSchema.parse(reviewed.body).status).toBe('open');
+    // As duas contagens ficam: a do operador e a recontagem de quem conferiu.
+    expect(CashSessionSchema.parse(reviewed.body)).toMatchObject({
+      status: 'open',
+      openingCounted: '10.00',
+      openingDifference: '10.00',
+      openingReview: {
+        counted: '10.00',
+        note: 'Recontado: R$ 10 a mais no caixa',
+        reviewed: { userId: net.manager.id },
+      },
+    });
     expect(await balance(registerId)).toBe('10.00');
     const forced = await post(manager, `/cash/sessions/${session.id}/force-close`, {
       countedAmount: '10.00',

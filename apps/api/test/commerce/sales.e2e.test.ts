@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { SaleRequestPageSchema, SaleSchema } from '@sl/contracts';
+import { SaleCurrentPriceListSchema, SaleRequestPageSchema, SaleSchema } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
@@ -102,7 +102,45 @@ describe('Etapa 4a: vendas (sl_test)', () => {
       total: '270.00',
     });
     expect(sale.items[0]).toMatchObject({ listPrice: '150.00', discountAmount: '30.00', total: '270.00' });
+    expect(sale.items[0]!.discount).toBeNull();
+    expect(sale.saleDiscount).toEqual({ kind: 'percent', value: '10.00' });
     expect(JSON.stringify(sale)).not.toMatch(/cpf/i);
+
+    // A reedição recebe o desconto como foi informado (o do item e o da venda, separados).
+    const other = await draft(reception);
+    const edited = SaleSchema.parse(
+      (
+        await reception.patch(
+          `/sales/${other.id}`,
+          {
+            payerPersonId: payerId,
+            items: [
+              {
+                itemKind: 'vaccine',
+                itemId: vaccineId,
+                beneficiaryPersonId: childId,
+                quantity: 2,
+                intent: 'scheduled',
+                discount: { kind: 'amount', value: '20.00' },
+              },
+            ],
+            saleDiscount: { kind: 'percent', value: '10' },
+            version: other.version,
+          },
+          opts(),
+        )
+      ).body,
+    );
+    expect(edited.items[0]).toMatchObject({ discount: { kind: 'amount', value: '20.00' }, discountAmount: '48.00' });
+    expect(edited.saleDiscount).toEqual({ kind: 'percent', value: '10.00' });
+
+    // O aviso antes de confirmar: a alçada de quem vende nesta unidade (Recepção 5 %, Gerente 15 %).
+    const limitOf = async (b: TestBrowser) =>
+      SaleCurrentPriceListSchema.parse((await b.get(`/sale-prices/current?unitId=${MCZ()}`, opts())).body)
+        .discountLimitPercent;
+    expect(await limitOf(reception)).toBe('5.00');
+    expect(await limitOf(manager)).toBe('15.00');
+    expect(await limitOf(admin)).toBe('100.00');
 
     // Recepção: alçada de 5 % → aguardando aprovação.
     const confirmed = SaleSchema.parse(

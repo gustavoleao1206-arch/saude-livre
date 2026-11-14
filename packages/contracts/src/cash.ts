@@ -127,6 +127,10 @@ export const CashSessionSchema = z
     openingCounted: MoneyValueSchema,
     openingExpected: MoneyValueSchema,
     openingDifference: SignedMoneyValueSchema,
+    /** Revisão da abertura com diferença: a recontagem de quem conferiu (a do operador fica em `openingCounted`). */
+    openingReview: z
+      .object({ counted: MoneyValueSchema, note: z.string().nullable(), reviewed: PersonStampSchema })
+      .nullable(),
     closingCounted: MoneyValueSchema.nullable(),
     /** Saldo do caixa no razão: ao vivo enquanto aberta; o do fechamento depois. */
     closingExpected: MoneyValueSchema,

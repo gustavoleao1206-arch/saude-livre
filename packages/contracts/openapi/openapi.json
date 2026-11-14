@@ -35451,10 +35451,15 @@
             "items": {
               "$ref": "#/components/schemas/SaleCurrentPrice"
             }
+          },
+          "discountLimitPercent": {
+            "type": "string",
+            "pattern": "^\\d{1,3}\\.\\d{2}$"
           }
         },
         "required": [
-          "items"
+          "items",
+          "discountLimitPercent"
         ],
         "additionalProperties": false
       },
@@ -36108,46 +36113,9 @@
           },
           "saleDiscount": {
             "nullable": true,
-            "oneOf": [
+            "allOf": [
               {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "percent"
-                    ]
-                  },
-                  "value": {
-                    "type": "string",
-                    "pattern": "^\\d{1,3}\\.\\d{2}$"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "amount"
-                    ]
-                  },
-                  "value": {
-                    "type": "string",
-                    "pattern": "^\\d{1,12}\\.\\d{2}$"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "value"
-                ],
-                "additionalProperties": false
+                "$ref": "#/components/schemas/DiscountValue"
               }
             ]
           },
@@ -36323,6 +36291,50 @@
         ],
         "additionalProperties": false
       },
+      "DiscountValue": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "percent"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "amount"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "SaleItem": {
         "type": "object",
         "properties": {
@@ -36387,6 +36399,14 @@
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
+          "discount": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiscountValue"
+              }
+            ]
+          },
           "discountAmount": {
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
@@ -36406,6 +36426,7 @@
           "cancelledQuantity",
           "intent",
           "listPrice",
+          "discount",
           "discountAmount",
           "total"
         ],
@@ -38772,6 +38793,51 @@
             "type": "string",
             "pattern": "^-?\\d{1,12}\\.\\d{2}$"
           },
+          "openingReview": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "counted": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "note": {
+                "nullable": true,
+                "type": "string"
+              },
+              "reviewed": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "userId": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "at",
+                  "userId",
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "counted",
+              "note",
+              "reviewed"
+            ],
+            "additionalProperties": false
+          },
           "closingCounted": {
             "nullable": true,
             "type": "string",
@@ -38852,6 +38918,7 @@
           "openingCounted",
           "openingExpected",
           "openingDifference",
+          "openingReview",
           "closingCounted",
           "closingExpected",
           "difference",

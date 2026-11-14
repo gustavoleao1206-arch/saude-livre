@@ -185,6 +185,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             ),
           )
           .map((i) => currentPrice(db(), s, q.unitId, i.kind, i.id)),
+        discountLimitPercent: discountLimit(db(), s, q.unitId),
       };
     },
     async priceHistory(input) {

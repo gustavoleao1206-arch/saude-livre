@@ -182,6 +182,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
       openingCounted: "100.00",
       openingExpected: "100.00",
       openingDifference: "0.00",
+      openingReview: null,
       closingCounted: status === "submitted" ? "95.00" : null,
       closingExpected: "100.00",
       difference: status === "submitted" ? "-5.00" : null,
@@ -211,6 +212,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
       cancelledQuantity: i === 5 ? 1 : 0,
       intent: "scheduled",
       listPrice: u.id === units[1]!.id ? "90.00" : "100.00",
+      discount: i === 1 ? { kind: "amount", value: "20.00" } : null,
       discountAmount: i === 1 ? "20.00" : "0.00",
       total: i === 5 ? "0.00" : i === 1 ? "80.00" : u.id === units[1]!.id ? "90.00" : "100.00",
     };

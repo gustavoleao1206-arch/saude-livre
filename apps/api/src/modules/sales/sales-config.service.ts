@@ -32,6 +32,7 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
+import { discountLimitAt } from './sale-pricing.js';
 
 export type SaleServiceCreateInput = z.output<typeof SaleServiceCreateRequestSchema>;
 export type SaleServiceUpdateInput = z.output<typeof SaleServiceUpdateRequestSchema>;
@@ -287,6 +288,7 @@ export class SalesConfigService {
           validFrom: price.validFrom.toISOString(),
           unitPriceOlderThanNetwork: price.unitPriceOlderThanNetwork,
         })),
+        discountLimitPercent: await discountLimitAt(tx, auth, unitId),
       };
     });
   }

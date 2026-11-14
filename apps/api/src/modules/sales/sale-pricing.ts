@@ -7,7 +7,9 @@ import {
   percentOfCents,
   percentToBasisPoints,
 } from '@sl/contracts';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 
 /** Item já com o preço de tabela (centavos por dose) e o desconto pedido. */
 export interface PricedLine {
@@ -66,3 +68,16 @@ export const withinPercent = (percent: string, limit: string): boolean =>
   percentToBasisPoints(percent) <= percentToBasisPoints(limit);
 
 export { centsToMoney };
+
+/** Maior alçada de desconto da pessoa na unidade (vínculos da unidade e de rede; sem linha = 0 %). */
+export async function discountLimitAt(tx: TenantTransactionClient, auth: RequestAuth, unitId: string): Promise<string> {
+  const roleIds = auth.grants.filter((g) => g.unitId === null || g.unitId === unitId).map((g) => g.roleId);
+  const rows = await tx.saleDiscountLimit.findMany({
+    where: { roleId: { in: roleIds } },
+    select: { maxPercent: true },
+  });
+  return rows.reduce(
+    (best, r) => (withinPercent(best, r.maxPercent.toFixed(2)) ? r.maxPercent.toFixed(2) : best),
+    '0.00',
+  );
+}

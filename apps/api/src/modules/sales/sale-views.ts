@@ -275,6 +275,10 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
         cancelledQuantity: i.cancelledQuantity,
         intent: (i.intent as SaleItemIntent | null) ?? null,
         listPrice: m2(i.listPrice),
+        discount:
+          i.itemDiscountKind && i.itemDiscountValue
+            ? { kind: i.itemDiscountKind as 'percent' | 'amount', value: m2(i.itemDiscountValue) }
+            : null,
         discountAmount: m2(i.discountAmount),
         total: m2(i.total),
       };

@@ -6238,6 +6238,7 @@ export interface components {
     };
     SaleCurrentPriceList: {
       items: components['schemas']['SaleCurrentPrice'][];
+      discountLimitPercent: string;
     };
     SaleCurrentPrice: {
       /** @enum {string} */
@@ -6440,20 +6441,7 @@ export interface components {
       refundedTotal: string;
       refundPendingTotal: string;
       openBalance: string;
-      saleDiscount:
-        | (
-            | {
-                /** @enum {string} */
-                kind: 'percent';
-                value: string;
-              }
-            | {
-                /** @enum {string} */
-                kind: 'amount';
-                value: string;
-              }
-          )
-        | null;
+      saleDiscount: components['schemas']['DiscountValue'] | null;
       items: components['schemas']['SaleItem'][];
       payments: components['schemas']['SalePayment'][];
       refunds: components['schemas']['SaleRefund'][];
@@ -6488,6 +6476,17 @@ export interface components {
       } | null;
       version: number;
     };
+    DiscountValue:
+      | {
+          /** @enum {string} */
+          kind: 'percent';
+          value: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'amount';
+          value: string;
+        };
     SaleItem: {
       /** Format: uuid */
       id: string;
@@ -6506,6 +6505,7 @@ export interface components {
       /** @enum {string|null} */
       intent: 'immediate' | 'scheduled' | null;
       listPrice: string;
+      discount: components['schemas']['DiscountValue'] | null;
       discountAmount: string;
       total: string;
     };
@@ -7166,6 +7166,17 @@ export interface components {
       openingCounted: string;
       openingExpected: string;
       openingDifference: string;
+      openingReview: {
+        counted: string;
+        note: string | null;
+        reviewed: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      } | null;
       closingCounted: string | null;
       closingExpected: string;
       difference: string | null;

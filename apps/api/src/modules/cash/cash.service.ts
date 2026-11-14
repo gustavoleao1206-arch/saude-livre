@@ -187,9 +187,10 @@ export class CashService {
   private async toSession(tx: TenantTransactionClient, row: SessionRow): Promise<CashSession> {
     const [register, names, live] = await Promise.all([
       this.registerOf(tx, row.accountId),
-      this.userNames(tx, [row.operatorId, row.closedBy]),
+      this.userNames(tx, [row.operatorId, row.closedBy, row.openingReviewedBy]),
       row.status === 'closed' ? Promise.resolve(null) : balanceOf(tx, row.accountId),
     ]);
+    const reviewed = this.stamp(names, row.openingReviewedAt, row.openingReviewedBy);
     const openingCounted = moneyToCents(row.openingCounted.toFixed(2));
     const openingExpected = moneyToCents(row.openingExpected.toFixed(2));
     return {
@@ -202,6 +203,10 @@ export class CashService {
       openingCounted: row.openingCounted.toFixed(2),
       openingExpected: row.openingExpected.toFixed(2),
       openingDifference: centsToMoney(openingCounted - openingExpected),
+      openingReview:
+        reviewed && row.openingReviewedCounted
+          ? { counted: row.openingReviewedCounted.toFixed(2), note: row.openingNote, reviewed }
+          : null,
       closingCounted: money(row.closingCounted),
       closingExpected: live ?? row.closingExpected!.toFixed(2),
       difference: money(row.difference),
