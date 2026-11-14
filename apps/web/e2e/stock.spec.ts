@@ -160,6 +160,37 @@ for (const theme of ["light", "dark"])
         await expect(page.locator("article").filter({ hasText: "DEMO-1" })).toContainText("Excursão de temperatura");
         await axe(page);
       });
+      test("Aplicador corrige leitura fora da faixa e Gerente confirma a correção", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/cadeia-de-frio");
+        await page.getByRole("link", { name: "Câmara sintética 1", exact: true }).click();
+        await page.getByRole("button", { name: "Corrigir leitura", exact: true }).click();
+        await page.getByLabel("Temperatura atual (°C)", { exact: true }).fill("5");
+        await page.getByLabel("Temperatura máxima (°C)", { exact: true }).fill("7");
+        await page.getByLabel("Motivo da correção", { exact: true }).fill("Erro de digitação na leitura");
+        await confirm(page);
+        await expect(page.getByText("Aguardando confirmação de outra pessoa", { exact: true })).toBeVisible();
+        await expect(
+          page.getByText("A confirmação é de outra pessoa com permissão de liberar a qualidade", { exact: true }),
+        ).toBeVisible();
+        await expect(page.getByRole("button", { name: "Confirmar correção", exact: true })).toHaveCount(0);
+        await axe(page);
+        await useProfile(context, "gerente");
+        await page.reload();
+        await page.getByRole("button", { name: "Confirmar correção", exact: true }).click();
+        await expect(page.getByRole("dialog")).toContainText("Erro de digitação na leitura");
+        await confirm(page);
+        await expect(page.getByRole("status").filter({ hasText: "Correção confirmada" })).toBeFocused();
+        await expect(page.getByText("Aguardando confirmação de outra pessoa", { exact: true })).toHaveCount(0);
+        const confirmed = page.locator("article p").filter({ hasText: /^Confirmada por/ });
+        await expect(confirmed).toContainText("Bruno Modelo");
+        await expect(confirmed).toContainText(/\d{2}\/\d{2}\/\d{4}/);
+        await expect(page.getByRole("button", { name: "Confirmar correção", exact: true })).toHaveCount(0);
+        await axe(page);
+        await page.reload();
+        await expect(confirmed).toBeVisible();
+        await expect(page.getByRole("link", { name: "Leitura corrigida — ver correção", exact: true })).toBeVisible();
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");

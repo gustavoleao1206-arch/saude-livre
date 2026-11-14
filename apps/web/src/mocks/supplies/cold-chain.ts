@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import type { ColdChainData } from "@/features/stock/cold-chain-data";
 import { authorize, fail, now, paginate, parse, version } from "./store";
 import { getStockState, inPeriod, stamp, stockId, unit } from "./stock-state";
@@ -66,7 +67,7 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
       correctsId,
       correctionReason: "reason" in data ? data.reason : null,
       correctedById: null,
-      // Integração (decisão 18, Claude): correção de leitura fora da faixa aguarda outra pessoa.
+      // A pendência depende da leitura original, mesmo se esta correção também for corrigida.
       awaitingConfirmation: previous?.outOfRange === true,
       confirmed: null,
     });
@@ -143,14 +144,18 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
     },
     recordReading: (id, input) => record(id, input),
     correctReading: (id, readingId, input) => record(id, input, readingId),
-    // Integração (decisão 18, Claude): ponto de partida; a T-0011 completa telas e alertas.
     async confirmCorrection(id, readingId) {
       await read();
       await authorize(session, "stock.quality.release");
       const e = find(id);
       unit(session, e.unitId, "stock.quality.release");
       const r = db.readings.find((v) => v.id === readingId && v.equipmentId === id) ?? fail("resource.not_found");
-      if (!r.awaitingConfirmation) fail("stock.request_decided");
+      if (!r.awaitingConfirmation)
+        throw new ProblemError(
+          problemFromCode("stock.request_decided", {
+            detail: "Esta leitura não é uma correção de leitura fora da faixa aguardando confirmação.",
+          }),
+        );
       if (r.recorded.userId === session.user.id) fail("stock.self_approval");
       r.awaitingConfirmation = false;
       r.confirmed = stamp(session);

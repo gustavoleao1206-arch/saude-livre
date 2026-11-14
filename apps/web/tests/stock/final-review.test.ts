@@ -98,6 +98,7 @@ it("encerramento mantém vencidos bloqueados para descarte", async () => {
 it("validade exige ajuste em todas as unidades com saldo, inclusive fora da sessão", async () => {
   const db = getStockState(admin()),
     l = db.lots[0]!;
+  post(db, admin(), { unitId: admin().units[1]!.id, lot: l, kind: "opening", onHandDelta: 50 });
   const original = l.expiresOn;
   const req = await api.requestExpiryCorrection(l.id, { expiresOn: "2028-01-01", reason: "Conferência documental" });
   const limited = manager();

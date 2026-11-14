@@ -317,19 +317,25 @@ describe("controle duplo e saídas", () => {
     });
   });
   it("saldo inicial só cria movimento e lote ao aprovar, correção muda validade", async () => {
-    const q = await api.requestOpening({
-      unitId,
+    const openingSession = { ...admin(), activeUnitId: admin().units[1]!.id };
+    const openingApi = createStockMock(openingSession);
+    const approver = createStockMock({ ...openingSession, user: manager().user });
+    const q = await openingApi.requestOpening({
+      unitId: openingSession.activeUnitId,
       reason: "Implantação",
       lines: [
         { productId: supplyId(101), lotNumber: "NOVO", expiresOn: "2027-12-31", doses: 30, unitCostPerDose: "0.1234" },
       ],
     });
     expect(getStockState(admin()).lots.some((l) => l.lotNumber === "NOVO")).toBe(false);
-    await createStockMock(manager()).approveRequest(q.id, {});
+    await approver.approveRequest(q.id, {});
     invariant();
     const l = getStockState(admin()).lots.find((l) => l.lotNumber === "NOVO")!;
-    const fix = await api.requestExpiryCorrection(l.id, { expiresOn: "2028-01-31", reason: "Correção de digitação" });
-    await createStockMock(manager()).approveRequest(fix.id, {});
+    const fix = await openingApi.requestExpiryCorrection(l.id, {
+      expiresOn: "2028-01-31",
+      reason: "Correção de digitação",
+    });
+    await approver.approveRequest(fix.id, {});
     expect(getStockState(admin()).lots.find((v) => v.id === l.id)?.expiresOn).toBe("2028-01-31");
   });
   it("perda acumula por lote e dia; acima bloqueia até aprovação", async () => {
@@ -418,6 +424,12 @@ describe("controle duplo e saídas", () => {
 });
 describe("recolhimentos, inventário, mínimos e permissões", () => {
   it("recolhimento bloqueia em várias unidades, entradas futuras e mantém vencidos ao encerrar", async () => {
+    post(getStockState(admin()), admin(), {
+      unitId: admin().units[1]!.id,
+      lot: firstLot(),
+      kind: "opening",
+      onHandDelta: 50,
+    });
     const l = firstLot(),
       r = await api.createRecall({ vaccineId: l.product.vaccineId, lotNumber: l.lotNumber, reason: "Alerta da rede" });
     expect(r.affectedBalances).toBe(2);
