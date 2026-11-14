@@ -10,6 +10,8 @@ contrato: "@sl/contracts 0.5.3"
 escopo: .ai/scope/T-0015.json
 depende_de: [T-0013]
 criada_em: 2026-11-14
+concluida_em: 2026-11-14
+revisao: .ai/reports/T-0015-review.md
 ---
 
 # T-0015 — Telas e mock da revisão da 4a
@@ -27,3 +29,4 @@ Achados em `.ai/reports/etapa4a-revisao.md`. Ver o prompt.
 
 ## Histórico
 - 2026-11-14: criada e iniciada (in-progress)
+- 2026-11-14: aprovada na rodada 1 e integrada

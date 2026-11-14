@@ -107,9 +107,9 @@ _Atualizado em 13/11/2026 pelo Claude._
 - **T-0013 concluída** (Codex, aprovada na rodada 2; `.ai/reports/T-0013-review.md`): reedição do desconto, aviso da alçada, recontagem da abertura e a correção de uma corrida no detalhe da venda achada pelo E2E.
 - **Revisão independente da 4a** (14/11/2026; `.ai/reports/etapa4a-revisao.md`): três revisores, 50 achados (3 de gravidade alta: o total da venda com a impressão do recibo, a chave contra envio duplicado e o cofre recebendo a mais).
   - O Claude corrigiu o banco, a API, os contratos (0.5.3) e o cliente do navegador.
-  - As telas vão na T-0015.
+  - As telas vieram na T-0015 (Codex, aprovada na rodada 1; `.ai/reports/T-0015-review.md`), com a tela do resumo de vendas.
   - Decisões 20 a 27 com o proprietário.
-- **Próximo:** T-0015 (telas da revisão), as decisões 20 a 27 e a homologação pelo proprietário (J).
+- **Próximo:** as decisões 20 a 27 do proprietário e a homologação (J).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

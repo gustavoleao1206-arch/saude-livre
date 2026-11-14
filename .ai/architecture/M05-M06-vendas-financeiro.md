@@ -29,7 +29,7 @@
 >
 > **Revisão independente da 4a (14/11/2026)**: `.ai/reports/etapa4a-revisao.md`, com 50 achados de três revisores (segurança e LGPD; negócio e finanças; banco e concorrência).
 > - **Corrigido pelo Claude:** migração `20261114170000_m05_revisao_4a`, contratos 0.5.3, a chave contra envio duplicado por intenção no navegador e a conferência diária do razão.
-> - **Telas:** na T-0015.
+> - **Telas:** T-0015, com a tela do resumo de vendas.
 > - **Decisões 20 a 27:** aguardam o proprietário (seção 4 do relatório).
 >
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
