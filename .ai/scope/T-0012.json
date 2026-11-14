@@ -1,0 +1,35 @@
+{
+  "$comment": "T-0012 (telas da Etapa 4a: vendas, caixa, aprovações, preços e configuração do financeiro). Roda em paralelo com a C-13 do Claude (API em apps/api): os caminhos não se sobrepõem. As fachadas features/{sales,cash,finance}/data.ts são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/vendas/**",
+    "apps/web/src/app/(app)/financeiro/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/commerce*.spec.ts",
+    "apps/web/tests/commerce/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/sales/data.ts",
+    "apps/web/src/features/cash/data.ts",
+    "apps/web/src/features/finance/data.ts",
+    "apps/web/src/features/catalog/data.ts",
+    "apps/web/src/features/patients/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts"
+  ]
+}

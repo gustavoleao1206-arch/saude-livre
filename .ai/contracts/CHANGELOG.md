@@ -1,5 +1,15 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.5.1 — 2026-11-14 (Etapa 4a, pacote da T-0012)
+
+### Acrescentado
+- **`CashOptions` e `CashOptionsQuery`** (`GET /cash/options?unitId=`, `sales.write` ou `sales.cash.operate`):
+  - o que o balcão precisa sem ler o financeiro: caixas da unidade (sem saldo), maquininhas ativas, categorias de despesa ativas, limite da despesa do caixa e se há conta de recebimento do PIX;
+  - a rota chega com a C-13.
+- **Rotas previstas para a C-13, que as fachadas do web já descrevem:**
+  - `POST /sale-requests/:id/withdraw` (o autor retira o pedido);
+  - `POST /sales/:id/receipts/:paymentId/print` e `POST /sale-refunds/:id/receipt/print` (impressão conta a 2ª via, por isso POST).
+
 ## 0.5.0 — 2026-11-14 (Etapa 4a: M05 vendas e caixa + base do M06; C-12)
 
 Proposta aprovada em 14/11/2026 (`.ai/architecture/M05-M06-vendas-financeiro.md`); livro-razão financeiro no ADR-0011. As rotas chegam com a C-12 (configuração) e a C-13 (vendas e caixa); a venda à empresa, os títulos, as baixas e o fluxo de caixa chegam na 0.6.0 (4b).

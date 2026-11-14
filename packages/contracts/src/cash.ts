@@ -249,3 +249,23 @@ export const CashRegisterOptionSchema = z
 export type CashRegisterOption = z.infer<typeof CashRegisterOptionSchema>;
 export const CashRegisterOptionListSchema = listOf(CashRegisterOptionSchema).meta({ id: 'CashRegisterOptionList' });
 export type CashRegisterOptionList = z.infer<typeof CashRegisterOptionListSchema>;
+
+/**
+ * `GET /cash/options?unitId=` (0.5.1; `sales.write` ou `sales.cash.operate` na unidade): o que o balcão
+ * precisa sem ler o financeiro — os caixas da unidade (sem saldo), as maquininhas ativas, as categorias
+ * de despesa ativas, o limite da despesa do caixa e se a unidade tem conta de recebimento do PIX.
+ */
+export const CashOptionsQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type CashOptionsQuery = z.input<typeof CashOptionsQuerySchema>;
+
+export const CashOptionsSchema = z
+  .object({
+    registers: z.array(CashRegisterOptionSchema),
+    acquirers: z.array(z.object({ id: UuidSchema, name: z.string() })),
+    expenseCategories: z.array(z.object({ id: UuidSchema, name: z.string(), parentName: z.string().nullable() })),
+    cashExpenseLimit: MoneyValueSchema,
+    /** Sem conta de recebimento configurada, PIX e transferência não são aceitos (`validation_failed`). */
+    pixReceivingConfigured: z.boolean(),
+  })
+  .meta({ id: 'CashOptions' });
+export type CashOptions = z.infer<typeof CashOptionsSchema>;
