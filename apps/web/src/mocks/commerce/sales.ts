@@ -1,48 +1,981 @@
-// API fictícia de vendas em memória — PONTO DE PARTIDA da T-0012 (o Codex substitui este arquivo pela
-// implementação completa, com as regras da Etapa 4a; ver o prompt da tarefa).
-// Enquanto isso, toda operação responde `internal_error`.
-import type * as C from "@sl/contracts";
+import * as C from "@sl/contracts";
 import type { SalesData } from "@/features/sales/data";
-import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { getSuppliesStore } from "@/mocks/supplies/store";
+import {
+  atomic,
+  authorize,
+  cents,
+  clone,
+  currentPrice,
+  discountLimit,
+  day,
+  fail,
+  find,
+  getCommerceStore,
+  id,
+  itemName,
+  matches,
+  money,
+  now,
+  ownSession,
+  page,
+  parse,
+  person,
+  post,
+  recalc,
+  saleView,
+  settings,
+  stamp,
+  sum,
+  unit,
+  version,
+  type StoredSale,
+} from "./store";
+import {
+  addEntitlements,
+  applyCancellation,
+  cancellation,
+  confirmSale,
+  exceedsLimit,
+  nextReceipt,
+  priceItems,
+  requestBase,
+  settlementDate,
+  validateRefundPlan,
+} from "./sale-rules";
 
-const notImplemented = (): Promise<never> => Promise.reject(new ProblemError(problemFromCode("internal_error")));
-
-export function createSalesMock(session: C.SessionContext): SalesData {
-  void session;
+export function createSalesMock(s: C.SessionContext): SalesData {
+  const db = () => getCommerceStore(s);
+  const get = (key: string, permission: C.PermissionCode = "sales.read") => {
+    const r = find(db().sales, key);
+    unit(s, r.unitId, permission, false);
+    recalc(db(), r);
+    return r;
+  };
+  const pending = (r: StoredSale) => {
+    if (r.requests.some((q) => q.status === "pending")) fail("sale.request_pending");
+  };
+  const confirmed = (r: StoredSale) => {
+    if (r.status !== "confirmed") fail("sale.invalid_transition");
+  };
+  const request = (key: string) => {
+    const sale = db().sales.find((r) => r.requests.some((q) => q.id === key)) ?? fail("resource.not_found");
+    get(sale.id);
+    return { sale, r: find(sale.requests, key) };
+  };
+  const refund = (key: string) => {
+    const sale = db().sales.find((r) => r.refunds.some((q) => q.id === key)) ?? fail("resource.not_found");
+    get(sale.id);
+    return { sale, r: find(sale.refunds, key) };
+  };
+  const other = (sale: StoredSale, r: C.SaleRequest) => {
+    if (r.requested.userId === s.user.id || sale.authorIds.includes(s.user.id)) fail("sale.self_approval");
+  };
+  const touch = (sale: StoredSale) => {
+    sale.version++;
+    recalc(db(), sale);
+    return saleView(db(), sale);
+  };
+  const mutateService = async (key: string, input: C.SaleVersionRequest, status: C.ActiveStatus) => {
+    await authorize(s, "sales.prices.manage", true);
+    const v = parse(C.SaleVersionRequestSchema, input);
+    return atomic(db(), () => {
+      const r = find(db().services, key);
+      version(r, v);
+      r.status = status;
+      r.version++;
+      r.updatedAt = now();
+      return r;
+    });
+  };
+  const uniqueService = (name: string, key?: string) => {
+    if (db().services.some((r) => r.id !== key && C.normalizeCatalogName(r.name) === C.normalizeCatalogName(name)))
+      fail("finance.name_duplicate", "name");
+  };
+  const receipt = (sale: StoredSale, p: C.SalePayment | C.SaleRefund, kind: "payment" | "refund"): C.SaleReceipt => {
+    const u = s.units.find((u) => u.id === sale.unitId)!;
+    const copy = db().printed.includes(p.id);
+    if (!copy) db().printed.push(p.id);
+    return parse(C.SaleReceiptSchema, {
+      kind,
+      number: p.receiptNumber,
+      copy,
+      unit: { name: u.name, legalEntityName: u.legalEntityName, cnpj: u.legalEntityCnpj },
+      saleNumber: sale.number,
+      payerName: sale.payer!.name,
+      items: sale.items
+        .filter((i) => i.quantity > i.cancelledQuantity)
+        .map((i) => ({
+          itemName: i.itemName,
+          beneficiaryName: i.beneficiary?.name ?? null,
+          quantity: i.quantity - i.cancelledQuantity,
+          total: i.total,
+        })),
+      method:
+        kind === "payment"
+          ? C.PAYMENT_METHOD_LABELS[(p as C.SalePayment).method]
+          : C.REFUND_METHOD_LABELS[(p as C.SaleRefund).method],
+      amount: p.amount,
+      change: "change" in p ? p.change : null,
+      installments: "installments" in p ? p.installments : null,
+      saleTotal: sale.total,
+      openBalance: sale.openBalance,
+      issuedAt: "received" in p ? p.received.at : (p.executed ?? p.created).at,
+      operatorName: ("received" in p ? p.received.name : (p.executed ?? p.created).name) ?? "",
+      notice: C.RECEIPT_NOTICE,
+    });
+  };
   return {
-    services: notImplemented,
-    service: notImplemented,
-    createService: notImplemented,
-    updateService: notImplemented,
-    deactivateService: notImplemented,
-    reactivateService: notImplemented,
-    currentPrices: notImplemented,
-    priceHistory: notImplemented,
-    createPrice: notImplemented,
-    discountLimits: notImplemented,
-    updateDiscountLimits: notImplemented,
-    list: notImplemented,
-    get: notImplemented,
-    create: notImplemented,
-    update: notImplemented,
-    confirm: notImplemented,
-    discard: notImplemented,
-    cancel: notImplemented,
-    pay: notImplemented,
-    exchange: notImplemented,
-    changeBeneficiary: notImplemented,
-    createRequest: notImplemented,
-    requests: notImplemented,
-    approveRequest: notImplemented,
-    rejectRequest: notImplemented,
-    withdrawRequest: notImplemented,
-    refunds: notImplemented,
-    executeRefund: notImplemented,
-    rerouteRefund: notImplemented,
-    entitlements: notImplemented,
-    printPaymentReceipt: notImplemented,
-    printRefundReceipt: notImplemented,
-    summary: notImplemented,
-    alerts: notImplemented,
+    async services(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SaleServiceListQuerySchema, input);
+      return page(
+        db().services.filter((r) => (!q.status || r.status === q.status) && matches(q.q, r.name)),
+        q,
+      );
+    },
+    async service(key) {
+      await authorize(s, "sales.read");
+      return clone(find(db().services, key));
+    },
+    async createService(input) {
+      await authorize(s, "sales.prices.manage", true);
+      const v = parse(C.SaleServiceCreateRequestSchema, input);
+      return atomic(db(), () => {
+        uniqueService(v.name);
+        const r = { ...v, id: id(), status: "active" as const, version: 1, createdAt: now(), updatedAt: now() };
+        db().services.push(r);
+        return r;
+      });
+    },
+    async updateService(key, input) {
+      await authorize(s, "sales.prices.manage", true);
+      const v = parse(C.SaleServiceUpdateRequestSchema, input);
+      return atomic(db(), () => {
+        const r = find(db().services, key);
+        version(r, v);
+        uniqueService(v.name, key);
+        Object.assign(r, v, { version: r.version + 1, updatedAt: now() });
+        return r;
+      });
+    },
+    deactivateService: (key, v) => mutateService(key, v, "inactive"),
+    reactivateService: (key, v) => mutateService(key, v, "active"),
+    async currentPrices(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SaleCurrentPriceQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      const items = [
+        ...getSuppliesStore(s)
+          .vaccines.filter((v) => v.status === "active")
+          .map((v) => ({ kind: "vaccine" as const, id: v.id })),
+        ...db()
+          .services.filter((v) => v.status === "active")
+          .map((v) => ({ kind: "service" as const, id: v.id })),
+      ];
+      return {
+        items: items
+          .filter((i) =>
+            db().prices.some(
+              (p) =>
+                p.itemId === i.id &&
+                p.itemKind === i.kind &&
+                (!p.unitId || p.unitId === q.unitId) &&
+                p.validFrom <= now(),
+            ),
+          )
+          .map((i) => currentPrice(db(), s, q.unitId, i.kind, i.id)),
+      };
+    },
+    async priceHistory(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SalePriceHistoryQuerySchema, input);
+      if (q.unitId) unit(s, q.unitId, "sales.read");
+      return page(
+        db()
+          .prices.filter(
+            (p) =>
+              p.itemId === q.itemId &&
+              p.itemKind === q.itemKind &&
+              (!p.unitId || p.unitId === (q.unitId ?? s.activeUnitId)),
+          )
+          .sort((a, b) => b.validFrom.localeCompare(a.validFrom)),
+        q,
+      );
+    },
+    async createPrice(input) {
+      await authorize(s, "sales.prices.manage", true);
+      const v = parse(C.SalePriceCreateRequestSchema, input);
+      return atomic(db(), () => {
+        const u = v.unitId ? unit(s, v.unitId, "sales.prices.manage") : null;
+        itemName(db(), s, v.itemKind, v.itemId);
+        const capturedNow = now();
+        const validFrom = v.validFrom ?? capturedNow;
+        if (validFrom < capturedNow)
+          fail("validation_failed", "validFrom", "A vigência começa agora ou depois, nunca retroativa.");
+        if (
+          db().prices.some(
+            (p) =>
+              p.itemId === v.itemId && p.itemKind === v.itemKind && p.unitId === v.unitId && p.validFrom === validFrom,
+          )
+        )
+          fail("validation_failed", "validFrom", "Já há um preço com esta vigência.");
+        const p = {
+          ...v,
+          id: id(),
+          unitName: u?.name ?? null,
+          price: money(cents(v.price)),
+          validFrom,
+          created: stamp(s),
+        };
+        db().prices.push(p);
+        return p;
+      });
+    },
+    async discountLimits() {
+      await authorize(s, "admin.settings.manage", true);
+      return clone({ items: db().limits });
+    },
+    async updateDiscountLimits(input) {
+      await authorize(s, "admin.settings.manage", true);
+      const v = parse(C.SaleDiscountLimitsUpdateRequestSchema, input);
+      return atomic(db(), () => {
+        v.limits.forEach((l) => {
+          if (!db().limits.some((r) => r.roleId === l.roleId))
+            fail("validation_failed", "limits", "Papel não encontrado.");
+        });
+        db().limits.forEach((r) => {
+          const l = v.limits.find((l) => l.roleId === r.roleId);
+          r.configured = !!l;
+          r.maxPercent = l ? C.basisPointsToPercent(C.percentToBasisPoints(l.maxPercent)) : null;
+        });
+        return { items: db().limits };
+      });
+    },
+    async list(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SaleListQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      const rows = db()
+        .sales.filter(
+          (r) =>
+            r.unitId === q.unitId &&
+            (!q.status || r.status === q.status) &&
+            (!q.paymentStatus || r.paymentStatus === q.paymentStatus) &&
+            (!q.from || day(s, r.unitId, r.created.at) >= q.from) &&
+            (!q.to || day(s, r.unitId, r.created.at) <= q.to) &&
+            (!q.operatorId || r.created.userId === q.operatorId) &&
+            (!q.personId ||
+              r.payer?.personId === q.personId ||
+              r.items.some((i) => i.beneficiary?.personId === q.personId)) &&
+            (!q.unpaidOver24h ||
+              (r.status === "confirmed" &&
+                r.paidTotal === "0.00" &&
+                r.confirmed &&
+                Date.parse(now()) - Date.parse(r.confirmed.at) > 86400000)),
+        )
+        .sort((a, b) => b.created.at.localeCompare(a.created.at));
+      return page(
+        rows.map((r) => ({
+          id: r.id,
+          unitId: r.unitId,
+          number: r.number,
+          status: r.status,
+          paymentStatus: r.paymentStatus,
+          payerName: r.payer ? person(s, r.payer.personId, false, false).name : null,
+          itemsLabel: r.items.map((i) => `${i.itemName} × ${i.quantity - i.cancelledQuantity}`).join(", "),
+          total: r.total,
+          openBalance: r.openBalance,
+          createdAt: r.created.at,
+          createdByName: r.created.name,
+          confirmedAt: r.confirmed?.at ?? null,
+        })),
+        q,
+      );
+    },
+    async get(key) {
+      await authorize(s, "sales.read");
+      const r = get(key);
+      const result = saleView(db(), r);
+      if (result.payer) result.payer = person(s, result.payer.personId, false, false);
+      result.items = result.items.map((i) => ({
+        ...i,
+        beneficiary: i.beneficiary ? person(s, i.beneficiary.personId, false, false) : null,
+      }));
+      return result;
+    },
+    async create(input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleCreateRequestSchema, input);
+      const u = unit(s, v.unitId, "sales.write");
+      return atomic(db(), () => {
+        const payer = person(s, v.payerPersonId, false, true, false),
+          items = priceItems(db(), s, u.id, v.items, v.saleDiscount);
+        const sale: StoredSale = {
+          id: id(),
+          unitId: u.id,
+          unitName: u.name,
+          legalEntityId: u.legalEntityId,
+          number: null,
+          customerKind: "person",
+          payer,
+          status: "draft",
+          paymentStatus: "unpaid",
+          grossTotal: "0.00",
+          discountTotal: "0.00",
+          total: "0.00",
+          paidTotal: "0.00",
+          refundedTotal: "0.00",
+          refundPendingTotal: "0.00",
+          openBalance: "0.00",
+          saleDiscount: v.saleDiscount ? { ...v.saleDiscount, value: money(cents(v.saleDiscount.value)) } : null,
+          items,
+          payments: [],
+          refunds: [],
+          requests: [],
+          entitlements: { pending: 0, cancelled: 0, other: 0 },
+          notes: v.notes,
+          created: stamp(s),
+          confirmed: null,
+          cancelled: null,
+          version: 1,
+          authorIds: [s.user.id],
+          draftInput: v,
+        };
+        db().sales.push(sale);
+        return saleView(db(), sale);
+      });
+    },
+    async update(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleUpdateRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key, "sales.write");
+        version(r, v);
+        if (r.status !== "draft") fail("sale.invalid_transition");
+        r.payer = person(s, v.payerPersonId, false, true, false);
+        r.items = priceItems(db(), s, r.unitId, v.items, v.saleDiscount);
+        r.saleDiscount = v.saleDiscount ? { ...v.saleDiscount, value: money(cents(v.saleDiscount.value)) } : null;
+        r.notes = v.notes;
+        r.draftInput = { ...v, unitId: r.unitId };
+        if (!r.authorIds.includes(s.user.id)) r.authorIds.push(s.user.id);
+        return touch(r);
+      });
+    },
+    async confirm(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleVersionRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key, "sales.write");
+        version(r, v);
+        if (r.status !== "draft") fail("sale.invalid_transition");
+        person(s, r.payer!.personId);
+        for (const i of r.items) {
+          if (currentPrice(db(), s, r.unitId, i.itemKind, i.itemId).price !== i.listPrice)
+            fail(
+              "sale.price_changed",
+              "items",
+              `${i.itemName}: o preço vigente mudou. Recarregue os preços, salve o rascunho e confirme novamente.`,
+            );
+          if (i.beneficiary) person(s, i.beneficiary.personId, true);
+        }
+        if (exceedsLimit(db(), s, r) || cents(r.total) === 0n) {
+          r.status = "awaiting_approval";
+          r.version++;
+          const req = requestBase(s, r, "discount");
+          req.reason = "Desconto acima da alçada ou cortesia";
+          r.requests.push(req);
+        } else confirmSale(db(), s, r);
+        return saleView(db(), r);
+      });
+    },
+    async discard(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleVersionRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key, "sales.write");
+        version(r, v);
+        if (r.status !== "draft") fail("sale.invalid_transition");
+        r.status = "discarded";
+        return touch(r);
+      });
+    },
+    async cancel(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleCancelRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key, "sales.write");
+        version(r, v);
+        confirmed(r);
+        if (r.requests.some((q) => q.status === "pending") || r.payments.some((p) => !p.corrected))
+          fail("sale.invalid_transition");
+        if (db().entitlements.some((e) => e.saleId === r.id && e.status !== "pending"))
+          fail("sale.entitlement_not_cancellable");
+        const rows = cancellation(
+          db(),
+          r,
+          r.items
+            .filter((i) => i.quantity > i.cancelledQuantity)
+            .map((i) => ({ itemId: i.id, quantity: i.quantity - i.cancelledQuantity })),
+        );
+        applyCancellation(db(), r, rows);
+        r.status = "cancelled";
+        r.cancelled = { ...stamp(s), reason: v.reason };
+        return touch(r);
+      });
+    },
+    async pay(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SalePaymentCreateRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key, "sales.write");
+        if (r.unitId !== s.activeUnitId) fail("sale.unit_mismatch");
+        confirmed(r);
+        const cash = ownSession(db(), s, r.unitId);
+        if (cents(v.amount) > cents(r.openBalance)) fail("sale.payment_exceeds_balance", "amount");
+        const all = db()
+          .sales.flatMap((r) => r.payments)
+          .filter((p) => !p.corrected);
+        if (v.method === "pix" && all.some((p) => p.pixE2eId === v.pixE2eId))
+          fail("sale.duplicate_payment_reference", "pixE2eId");
+        if (
+          "nsu" in v &&
+          all.some(
+            (p) =>
+              p.nsu === v.nsu && p.acquirerId === v.acquirerId && day(s, p.unitId, p.received.at) === day(s, r.unitId),
+          )
+        )
+          fail("sale.duplicate_payment_reference", "nsu");
+        const p: StoredSale["payments"][number] = {
+          acquirerId: "acquirerId" in v ? v.acquirerId : undefined,
+          id: id(),
+          method: v.method,
+          amount: money(cents(v.amount)),
+          tendered: v.method === "cash" ? money(cents(v.tendered)) : null,
+          change: v.method === "cash" ? money(cents(v.tendered) - cents(v.amount)) : null,
+          acquirerName: null,
+          cardBrand: "cardBrand" in v ? v.cardBrand : null,
+          cardMode: v.method === "debit_card" ? "debit" : v.method === "credit_card" ? v.cardMode : null,
+          installments: v.method === "credit_card" ? v.installments : v.method === "debit_card" ? 1 : null,
+          nsu: "nsu" in v ? v.nsu : null,
+          pixE2eId: v.method === "pix" ? v.pixE2eId : null,
+          bankReference: v.method === "bank_transfer" ? v.bankReference : null,
+          receiptNumber: nextReceipt(db(), r.unitId),
+          unitId: r.unitId,
+          sessionId: cash.id,
+          received: stamp(s),
+          bankConfirmation: v.method === "cash" ? "not_applicable" : "pending",
+          corrected: null,
+        };
+        if ("acquirerId" in v) {
+          const a = find(db().acquirers, v.acquirerId);
+          if (a.status !== "active") fail("validation_failed", "acquirerId", "Escolha uma maquininha ativa.");
+          const bank = find(db().accounts, a.settlementAccount.id);
+          if (bank.status !== "active" || bank.legalEntityId !== r.legalEntityId)
+            fail("finance.entity_mismatch", "acquirerId");
+          p.acquirerName = a.name;
+          const n = p.cardMode === "installment_merchant" ? p.installments! : 1;
+          const rule = a.feeRules
+            .filter(
+              (f) => f.mode === p.cardMode && f.installmentsFrom <= n && f.installmentsTo >= n && f.validFrom <= now(),
+            )
+            .sort((a, b) => b.validFrom.localeCompare(a.validFrom))[0];
+          if (!rule)
+            fail(
+              "validation_failed",
+              v.method === "debit_card" ? "acquirerId" : "installments",
+              "A maquininha não tem taxa vigente para este modo e número de parcelas.",
+            );
+          C.splitInstallments(cents(p.amount), n).forEach((gross, i) => {
+            const fee = C.percentOfCents(gross, rule.feePercent);
+            db().titles.push({
+              id: id(),
+              paymentId: p.id,
+              refundId: null,
+              accountId: bank.id,
+              unitId: r.unitId,
+              origin: "card",
+              direction: "receivable",
+              installment: i + 1,
+              gross: money(gross),
+              fee: money(fee),
+              net: money(gross - fee),
+              remaining: money(gross - fee),
+              status: "open",
+              dueOn: settlementDate(day(s, r.unitId), rule.firstSettlementDays + i * rule.intervalDays),
+              feeRule: clone(rule),
+            });
+          });
+        } else if (v.method !== "cash") {
+          const account = settings(db(), s, r.unitId).receivingAccount;
+          if (!account)
+            fail("validation_failed", "method", "Configure a conta de recebimento do PIX e das transferências.");
+          if (find(db().accounts, account.id).status !== "active") fail("finance.account_inactive");
+          db().titles.push({
+            id: id(),
+            paymentId: p.id,
+            refundId: null,
+            accountId: account.id,
+            unitId: r.unitId,
+            origin: v.method === "pix" ? "counter_pix" : "counter_transfer",
+            direction: "receivable",
+            installment: 1,
+            gross: p.amount,
+            fee: "0.00",
+            net: p.amount,
+            remaining: p.amount,
+            status: "open",
+            dueOn: day(s, r.unitId),
+            feeRule: null,
+          });
+        }
+        r.payments.push(p);
+        if (v.method === "cash") post(db(), "payment", p.id);
+        return touch(r);
+      });
+    },
+    async exchange(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleExchangeRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key, "sales.write");
+        confirmed(r);
+        pending(r);
+        version(r, v);
+        const rows = cancellation(db(), r, v.cancel),
+          added = priceItems(db(), s, r.unitId, v.add);
+        const newTotal = cents(r.total) - sum(rows.map((i) => i.amount)) + sum(added.map((i) => i.total));
+        if (C.refundDueCents(cents(r.paidTotal), cents(r.refundedTotal), cents(r.refundPendingTotal), newTotal) > 0n)
+          fail(
+            "sale.exchange_requires_refund",
+            "add",
+            "O novo total é menor que o valor pago. Peça cancelamento com devolução.",
+          );
+        applyCancellation(db(), r, rows);
+        r.items.push(...added);
+        recalc(db(), r);
+        const grossAdded = added.reduce((n, i) => n + cents(i.listPrice) * BigInt(i.quantity), 0n);
+        if (
+          grossAdded === 0n
+            ? C.percentToBasisPoints(discountLimit(db(), s, r.unitId)) < 10000n
+            : exceedsLimit(db(), s, {
+                unitId: r.unitId,
+                grossTotal: money(grossAdded),
+                discountTotal: money(sum(added.map((i) => i.discountAmount))),
+              })
+        )
+          fail("sale.over_discount_limit");
+        addEntitlements(db(), r, added);
+        if (!r.authorIds.includes(s.user.id)) r.authorIds.push(s.user.id);
+        return touch(r);
+      });
+    },
+    async changeBeneficiary(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.EntitlementBeneficiaryRequestSchema, input);
+      return atomic(db(), () => {
+        const e = find(db().entitlements, key),
+          r = get(e.saleId, "sales.write");
+        confirmed(r);
+        if (e.status !== "pending") fail("sale.entitlement_not_cancellable");
+        e.beneficiary = person(s, v.beneficiaryPersonId, true);
+        r.version++;
+        return e;
+      });
+    },
+    async createRequest(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleRequestCreateRequestSchema, input);
+      return atomic(db(), () => {
+        const sale = get(key, "sales.write");
+        confirmed(sale);
+        pending(sale);
+        version(sale, v);
+        const r = requestBase(s, sale, v.kind);
+        r.reason = v.reason;
+        if (v.kind === "payment_correction") {
+          const p = find(sale.payments, v.paymentId),
+            cs = find(db().sessions, p.sessionId);
+          if (p.corrected) fail("sale.invalid_transition");
+          if (cs.status !== "open") fail("cash.session_not_open");
+          if (sale.refunds.some((r) => r.paymentId === p.id && r.status !== "rerouted"))
+            fail("sale.invalid_transition");
+          r.payment = clone(p);
+        } else {
+          r.items = cancellation(db(), sale, v.items);
+          Object.assign(r, validateRefundPlan(sale, r.items, v.refundPlan));
+          if (v.pixKey && !v.refundPlan.some((p) => p.method === "pix" || p.method === "bank_transfer"))
+            fail("validation_failed", "pixKey");
+          r.hasPixKey = !!v.pixKey;
+          if (v.pixKey) db().requestMasks[r.id] = `•••• ${v.pixKey.slice(-4)}`;
+        }
+        sale.requests.push(r);
+        return r;
+      });
+    },
+    async requests(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SaleRequestListQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      if (q.awaitingMyApproval && !s.permissions.includes("sales.approve")) return { items: [], nextCursor: null };
+      return page(
+        db()
+          .sales.filter((r) => r.unitId === q.unitId)
+          .flatMap((sale) =>
+            sale.requests.filter(
+              (r) =>
+                (!q.status || r.status === q.status) &&
+                (!q.kind || r.kind === q.kind) &&
+                (!q.awaitingMyApproval ||
+                  (r.status === "pending" && r.requested.userId !== s.user.id && !sale.authorIds.includes(s.user.id))),
+            ),
+          ),
+        q,
+      );
+    },
+    async approveRequest(key, input) {
+      await authorize(s, "sales.approve");
+      const v = parse(C.SaleRequestApproveRequestSchema, input);
+      return atomic(db(), () => {
+        const { sale, r } = request(key);
+        unit(s, sale.unitId, "sales.approve", false);
+        other(sale, r);
+        if (r.status !== "pending") fail("sale.invalid_transition");
+        version(sale, { version: v.saleVersion });
+        version(sale, { version: r.saleVersion });
+        if (r.kind === "discount") {
+          if (exceedsLimit(db(), s, sale)) fail("sale.over_discount_limit");
+          if (sale.status !== "awaiting_approval") fail("sale.invalid_transition");
+          confirmSale(db(), s, sale);
+        } else if (r.kind === "payment_correction") {
+          const p = find(sale.payments, r.payment!.id),
+            cs = find(db().sessions, p.sessionId);
+          if (cs.status !== "open") fail("cash.session_not_open");
+          if (p.method !== "cash" && db().titles.some((t) => t.paymentId === p.id && t.status === "settled"))
+            fail("finance.invalid_transition");
+          if (p.corrected) fail("sale.invalid_transition");
+          p.corrected = { ...stamp(s), reason: r.reason! };
+          if (p.method === "cash") post(db(), "reversal", p.id);
+          db()
+            .titles.filter((t) => t.paymentId === p.id)
+            .forEach((t) => {
+              t.status = "cancelled";
+              t.remaining = "0.00";
+            });
+          sale.version++;
+        } else {
+          const rows = cancellation(db(), sale, r.items);
+          const checked = validateRefundPlan(sale, rows, r.refundPlan);
+          if (checked.newTotal !== r.newTotal) fail("resource.version_conflict");
+          applyCancellation(db(), sale, rows);
+          for (const plan of r.refundPlan) {
+            const f: StoredSale["refunds"][number] = {
+              requestId: r.id,
+              id: id(),
+              saleId: sale.id,
+              saleNumber: sale.number!,
+              unitId: sale.unitId,
+              paymentId: plan.paymentId,
+              paymentMethod: plan.paymentMethod,
+              method: plan.method,
+              amount: plan.amount,
+              status: "pending",
+              pixKeyMasked:
+                plan.method === "pix" || plan.method === "bank_transfer" ? (db().requestMasks[r.id] ?? null) : null,
+              reversalNsu: null,
+              receiptNumber: null,
+              created: stamp(s),
+              executed: null,
+              rerouted: null,
+            };
+            sale.refunds.push(f);
+          }
+          if (sale.items.every((i) => i.quantity === i.cancelledQuantity)) {
+            sale.status = "cancelled";
+            sale.cancelled = { ...stamp(s), reason: r.reason! };
+          }
+          sale.version++;
+        }
+        r.status = "approved";
+        r.decided = stamp(s);
+        r.decisionNote = v.note;
+        recalc(db(), sale);
+        return r;
+      });
+    },
+    async rejectRequest(key, input) {
+      await authorize(s, "sales.approve");
+      const v = parse(C.SaleRequestRejectRequestSchema, input);
+      return atomic(db(), () => {
+        const { sale, r } = request(key);
+        unit(s, sale.unitId, "sales.approve", false);
+        other(sale, r);
+        if (r.status !== "pending") fail("sale.invalid_transition");
+        r.status = "rejected";
+        r.decided = stamp(s);
+        r.decisionNote = v.reason;
+        if (r.kind === "discount") sale.status = "draft";
+        sale.version++;
+        return r;
+      });
+    },
+    async withdrawRequest(key) {
+      await authorize(s, "sales.write");
+      return atomic(db(), () => {
+        const { sale, r } = request(key);
+        if (r.requested.userId !== s.user.id) fail("access.forbidden");
+        if (r.status !== "pending") fail("sale.invalid_transition");
+        r.status = "withdrawn";
+        r.decided = stamp(s);
+        if (r.kind === "discount") sale.status = "draft";
+        sale.version++;
+        return r;
+      });
+    },
+    async refunds(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SaleRefundListQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      return page(
+        db()
+          .sales.filter((r) => r.unitId === q.unitId)
+          .flatMap((r) => r.refunds)
+          .filter((r) => !q.status || r.status === q.status),
+        q,
+      );
+    },
+    async executeRefund(key, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SaleRefundExecuteRequestSchema, input);
+      return atomic(db(), () => {
+        const { sale, r } = refund(key);
+        unit(s, sale.unitId, "sales.write", false);
+        if (r.status !== "pending") fail("sale.invalid_transition");
+        if (r.method === "cash") {
+          const cs = ownSession(db(), s, r.unitId);
+          db().refundSessions[r.id] = cs.id;
+          post(db(), "refund", r.id);
+        } else if (r.method === "card_reversal") {
+          if (!v.reversalNsu) fail("validation_failed", "reversalNsu", "Informe o NSU do estorno da maquininha.");
+          r.reversalNsu = v.reversalNsu;
+          let left = cents(r.amount);
+          const titles = db()
+            .titles.filter((t) => t.paymentId === r.paymentId && t.origin === "card" && t.status === "open")
+            .sort((a, b) => b.installment - a.installment);
+          for (const t of titles) {
+            if (left < cents(t.gross)) break;
+            left -= cents(t.gross);
+            t.status = "cancelled";
+            t.remaining = "0.00";
+          }
+          if (left > 0n) {
+            const payment = find(sale.payments, r.paymentId);
+            const acquirer = find(db().acquirers, payment.acquirerId!);
+            db().titles.push({
+              id: id(),
+              paymentId: payment.id,
+              refundId: r.id,
+              accountId: acquirer.settlementAccount.id,
+              unitId: r.unitId,
+              origin: "acquirer_debit",
+              direction: "payable",
+              counterparty: { kind: "acquirer", id: acquirer.id, name: acquirer.name },
+              installment: 1,
+              gross: money(left),
+              fee: "0.00",
+              net: money(left),
+              remaining: money(left),
+              status: "open",
+              dueOn: day(s, r.unitId),
+              feeRule: null,
+            });
+          }
+        } else {
+          const payment = find(sale.payments, r.paymentId);
+          const titles = db().titles.filter((t) => t.paymentId === payment.id && t.status !== "cancelled");
+          if (
+            (payment.method === "pix" || payment.method === "bank_transfer") &&
+            (!titles.length || titles.some((t) => t.status !== "settled"))
+          )
+            fail("sale.payment_unconfirmed");
+          db().titles.push({
+            id: id(),
+            paymentId: null,
+            refundId: r.id,
+            accountId: null,
+            unitId: r.unitId,
+            origin: "refund",
+            direction: "payable",
+            counterparty: { kind: "person", id: sale.payer!.personId, name: sale.payer!.name },
+            installment: 1,
+            gross: r.amount,
+            fee: "0.00",
+            net: r.amount,
+            remaining: r.amount,
+            status: "open",
+            dueOn: day(s, r.unitId),
+            feeRule: null,
+          });
+          r.status = "sent_to_finance";
+        }
+        if (r.method === "cash" || r.method === "card_reversal") {
+          r.status = "done";
+          r.executed = stamp(s);
+          if (r.method === "cash") r.receiptNumber = nextReceipt(db(), r.unitId, "refund");
+        }
+        touch(sale);
+        return r;
+      });
+    },
+    async rerouteRefund(key, input) {
+      await authorize(s, "sales.approve");
+      const v = parse(C.SaleRefundRerouteRequestSchema, input);
+      return atomic(db(), () => {
+        const { sale, r } = refund(key);
+        unit(s, sale.unitId, "sales.approve", false);
+        const sourceRequest = r.requestId
+          ? find(sale.requests, r.requestId)
+          : sale.requests.find(
+              (q) => q.kind === "cancellation" && q.refundPlan.some((p) => p.paymentId === r.paymentId),
+            );
+        if (sale.authorIds.includes(s.user.id) || sourceRequest?.requested.userId === s.user.id)
+          fail("sale.self_approval");
+        if (r.status !== "pending") fail("sale.invalid_transition");
+        if (v.method === "cash" && r.method === "cash")
+          fail("validation_failed", "method", "Escolha uma forma diferente da atual.");
+        if (v.method === "cash" && v.pixKey) fail("validation_failed", "pixKey");
+        r.status = "rerouted";
+        r.rerouted = { ...stamp(s), reason: v.reason };
+        db()
+          .titles.filter((t) => t.refundId === r.id)
+          .forEach((t) => {
+            t.status = "cancelled";
+            t.remaining = "0.00";
+          });
+        const next: C.SaleRefund = {
+          ...r,
+          id: id(),
+          method: v.method,
+          status: "pending",
+          pixKeyMasked: v.method !== "cash" && v.pixKey ? `•••• ${v.pixKey.slice(-4)}` : null,
+          created: stamp(s),
+          rerouted: null,
+        };
+        sale.refunds.push(next);
+        touch(sale);
+        return next;
+      });
+    },
+    async entitlements(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.DoseEntitlementListQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      return page(
+        db().entitlements.filter(
+          (e) =>
+            e.soldUnitId === q.unitId &&
+            (!q.saleId || e.saleId === q.saleId) &&
+            (!q.personId || e.beneficiary?.personId === q.personId) &&
+            (!q.status || e.status === q.status),
+        ),
+        q,
+      );
+    },
+    async printPaymentReceipt(key, paymentId) {
+      await authorize(s, "sales.read");
+      const r = get(key),
+        p = find(r.payments, paymentId);
+      if (p.corrected) fail("sale.invalid_transition");
+      return receipt(r, p, "payment");
+    },
+    async printRefundReceipt(key) {
+      await authorize(s, "sales.read");
+      const { sale, r } = refund(key);
+      if (!r.receiptNumber) fail("resource.not_found");
+      return receipt(sale, r, "refund");
+    },
+    async summary(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SalesSummaryQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      if (q.groupBy === "method" || q.groupBy === "operator") {
+        await authorize(s, "sales.approve");
+        if (
+          db().sessions.some((r) => r.unitId === q.unitId && r.operator.userId === s.user.id && r.status !== "closed")
+        )
+          fail("cash.self_confirmation");
+      }
+      const rows = new Map<string, { key: string; label: string; count: number; total: string }>();
+      const add = (key: string, label: string, total: string) => {
+        const r = rows.get(key) ?? { key, label, count: 0, total: "0.00" };
+        r.count++;
+        r.total = money(cents(r.total) + cents(total));
+        rows.set(key, r);
+      };
+      for (const r of db().sales.filter(
+        (r) =>
+          r.unitId === q.unitId &&
+          r.confirmed &&
+          day(s, r.unitId, r.confirmed.at) >= q.from &&
+          day(s, r.unitId, r.confirmed.at) <= q.to,
+      )) {
+        if (q.groupBy === "method")
+          r.payments
+            .filter((p) => !p.corrected)
+            .forEach((p) => add(p.method, C.PAYMENT_METHOD_LABELS[p.method], p.amount));
+        else if (q.groupBy === "item") r.items.forEach((i) => add(i.itemId, i.itemName, i.total));
+        else
+          add(
+            q.groupBy === "operator" ? (r.created.userId ?? "system") : day(s, r.unitId, r.confirmed!.at),
+            q.groupBy === "operator" ? (r.created.name ?? "Pessoa") : day(s, r.unitId, r.confirmed!.at),
+            r.total,
+          );
+      }
+      return {
+        groupBy: q.groupBy,
+        rows: [...rows.values()],
+        total: money(sum([...rows.values()].map((r) => r.total))),
+      };
+    },
+    async alerts(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SalesAlertQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      const items: C.SalesAlert[] = [];
+      const add = (kind: C.SalesAlertKind, refId: string, message: string, createdAt = now()) =>
+        items.push({ kind, unitId: q.unitId, refId, message, createdAt });
+      for (const r of db().sessions.filter((r) => r.unitId === q.unitId && r.status !== "closed")) {
+        if (r.operator.userId === s.user.id && r.businessDate !== day(s, q.unitId))
+          add("cash_session_day_over", r.id, "Caixa de outro dia: faça a sangria e o fechamento.", r.openedAt);
+        if (s.permissions.includes("sales.approve") && r.operator.userId !== s.user.id) {
+          if (r.status === "opening_review") add("cash_opening_review", r.id, "Abertura a recontar");
+          if (r.status === "submitted") add("cash_closing_to_confirm", r.id, "Fechamento a conferir");
+        }
+      }
+      for (const sale of db().sales.filter((r) => r.unitId === q.unitId)) {
+        if (
+          sale.status === "confirmed" &&
+          sale.paidTotal === "0.00" &&
+          sale.confirmed &&
+          Date.parse(now()) - Date.parse(sale.confirmed.at) > 86400000
+        )
+          add("sale_unpaid_24h", sale.id, "Venda sem pagamento há mais de 24 horas", sale.confirmed.at);
+        if (s.permissions.includes("sales.write"))
+          sale.refunds
+            .filter((r) => r.status === "pending")
+            .forEach((r) => add("refund_to_execute", r.id, "Devolução a executar"));
+        if (s.permissions.includes("sales.approve") && !sale.authorIds.includes(s.user.id))
+          sale.requests
+            .filter((r) => r.status === "pending" && r.requested.userId !== s.user.id)
+            .forEach((r) => add("sale_request_pending", r.id, "Pedido aguardando sua aprovação"));
+      }
+      if (s.permissions.includes("sales.approve"))
+        db()
+          .transfers.filter(
+            (t) => t.unitId === q.unitId && t.status === "pending_receipt" && t.created.userId !== s.user.id,
+          )
+          .forEach((t) => add("cash_withdrawal_to_receive", t.id, "Sangria a receber no cofre"));
+      return { items };
+    },
   };
 }
