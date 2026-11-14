@@ -331,6 +331,7 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
 4. **Regras que o sistema tem de recusar ou destacar.** O pedido já foi recebido: nos testes abaixo, os itens entram **sem pedido**, e o campo de justificativa precisa ser preenchido (por exemplo, "Teste de homologação").
    - **A mesma nota de novo:** importe o mesmo arquivo e confirme. O sistema recusa: a chave já foi recebida.
    - **Outra unidade, outro CNPJ:** troque a unidade ativa para **Demo Salvador - Pituba**, que é do outro CNPJ da rede (12.ABC.345/01DE-35), e importe o mesmo arquivo. A tela avisa que o destinatário não é a unidade, e o sistema recusa. Volte para a Demo Maceió.
+   - **Bonificação ou doação** (decisão 16): marque o item como bonificação. O sistema exige a justificativa (quem doou e por quê) e alerta o Gerente.
    - **Temperatura de chegada fora da faixa:** importe a segunda nota, `docs/homologacao/nfe-sintetica-etapa3-temperatura.xml` (lote `HOMOL03`, 20 doses), e informe 12 °C. As doses entram **bloqueadas**:
      - aparecem em **Estoque → Bloqueios**, como "Chegou fora da faixa";
      - só quem libera a qualidade (o Gerente) pode liberá-las.
@@ -347,6 +348,12 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
 2. Conte `HOMOL01` = 9 e `HOMOL02` = 19. **Salvar contagem parcial** e depois **Submeter contagem**. Os outros lotes ficam sem contagem e não recebem ajuste.
 3. Gerente: abra o inventário. Só depois de submetido aparecem o esperado e a diferença (−1 em `HOMOL02`). **Aprovar inventário**: o ajuste entra no livro-razão.
 
+### 6b. Saldo inicial (implantação)
+
+O saldo inicial só vale na **implantação** da unidade, antes do primeiro movimento (decisão 17).
+- Troque a unidade ativa para a **Demo Recife - Boa Viagem**, que ainda não teve movimento. Lá, **Estoque → Saldo inicial** aceita um lote, e o Gerente aprova em **Aprovações**. O Gerente também precisa de vínculo com a Recife; se não tiver, aprove com outro usuário que tenha.
+- Na **Demo Maceió**, que já recebeu notas, o sistema recusa: as diferenças se corrigem pelo inventário.
+
 ### 7. Recolhimento
 
 1. Administrador: **Estoque → Recolhimentos**, **Registrar recolhimento**: fabricante "Laboratório Fictício", lote `HOMOL02` e um motivo.
@@ -357,7 +364,12 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
 
 1. **Estoque → Cadeia de frio:** cadastre uma câmara (a faixa padrão é de 2 a 8 °C) e registre uma leitura de 9 °C. Ela aparece **fora da faixa**, e a tela oferece o bloqueio dos lotes por excursão.
 2. Uma leitura errada se corrige com **outra leitura**, no mesmo horário da errada. Vale até depois das 24 h. A original fica no histórico, riscada.
-3. Na visão geral do estoque, os alertas mostram:
+3. **A correção de uma leitura fora da faixa precisa de outra pessoa** (decisão 18):
+   - o administrador corrige a leitura de 9 °C para 5 °C;
+   - a correção aparece como **aguardando confirmação**, e o alerta de temperatura continua;
+   - o Gerente abre o equipamento e clica em **Confirmar correção**: o alerta some;
+   - quem registrou a correção não consegue confirmá-la.
+4. Na visão geral do estoque, os alertas mostram:
    - validade próxima;
    - abaixo do mínimo;
    - recolhimento;

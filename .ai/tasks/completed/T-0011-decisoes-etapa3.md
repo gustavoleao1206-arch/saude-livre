@@ -10,6 +10,8 @@ contrato: "@sl/contracts 0.4.5"
 escopo: .ai/scope/T-0011.json
 depende_de: [T-0010]
 criada_em: 2026-11-13
+concluida_em: 2026-11-13
+revisao: .ai/reports/T-0011-review.md
 ---
 
 # T-0011 — Decisões 16 a 20 nas telas e no mock
@@ -24,3 +26,4 @@ Ver o prompt.
 
 ## Histórico
 - 2026-11-13: criada e iniciada (in-progress)
+- 2026-11-13: aprovada na rodada 1 e integrada

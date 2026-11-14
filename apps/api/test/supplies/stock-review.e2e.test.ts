@@ -260,7 +260,7 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
         StockAlertListSchema.parse((await admin.get(`/stock/alerts?unitId=${unitId}`)).body).items.filter(
           (a) => a.kind === 'temperature_out_of_range',
         );
-      expect(await alerts()).toEqual([expect.objectContaining({ message: expect.stringContaining('aguardando') })]);
+      expect((await alerts()).map((a) => a.message)).toEqual([expect.stringContaining('aguardando')]);
       const confirm = `/cold-equipments/${eq.id}/readings/${fix.id}/confirm`;
       expectProblem(await admin.post(confirm, {}), 403, 'stock.self_approval');
       expectProblem(
