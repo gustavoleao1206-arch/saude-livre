@@ -372,6 +372,8 @@ async function cursorAlheio(
     // O histórico exige o item: o atacante pede o da própria rede.
     sale_price_history: `/sale-prices/history?itemKind=vaccine&itemId=${atk.suprimentos.vacinaId}`,
     finance_openings: '/finance/openings',
+    cash_sessions: `/cash/sessions?unitId=${atk.unitId}`,
+    cash_transfers: `/cash/transfers?unitId=${atk.unitId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,

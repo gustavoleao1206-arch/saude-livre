@@ -39,7 +39,9 @@ export type NameCursorList =
   | 'temperature_readings'
   | 'sale_services'
   | 'sale_price_history'
-  | 'finance_openings';
+  | 'finance_openings'
+  | 'cash_sessions'
+  | 'cash_transfers';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;
