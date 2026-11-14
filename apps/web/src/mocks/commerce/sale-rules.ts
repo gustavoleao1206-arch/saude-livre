@@ -79,8 +79,8 @@ export function exceedsLimit(
   sale: Pick<StoredSale, "discountTotal" | "grossTotal" | "unitId">,
 ) {
   return (
-    C.percentToBasisPoints(C.effectiveDiscountPercent(cents(sale.discountTotal), cents(sale.grossTotal))) >
-    C.percentToBasisPoints(discountLimit(db, s, sale.unitId))
+    cents(sale.discountTotal) * 10_000n >
+    cents(sale.grossTotal) * C.percentToBasisPoints(discountLimit(db, s, sale.unitId))
   );
 }
 export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sale.items) {
@@ -163,7 +163,7 @@ export function applyCancellation(db: CommerceStore, sale: StoredSale, items: C.
     const i = find(sale.items, v.itemId);
     i.cancelledQuantity += v.quantity;
     i.total = money(cents(i.total) - cents(v.amount));
-    i.discountAmount = money(cents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity) - cents(i.total));
+    // Preserve the original discount, as the API does; cancellation reports use the original item value.
     db.entitlements
       .filter((e) => e.saleItemId === i.id && e.status === "pending")
       .slice(0, v.quantity)

@@ -288,7 +288,8 @@ function SaleDetail({ id }: { id: string }) {
                     Entregue: {formatMoney(p.tendered!)} · Troco: {formatMoney(p.change)}
                   </p>
                 )}
-                {can("sales.read") && !p.corrected && (
+                {p.corrected && <p>Recibo anulado pela correção</p>}
+                {can("sales.write") && !p.corrected && (
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => void print(p.id)}>
                       Recibo {p.receiptNumber}
@@ -322,7 +323,7 @@ function SaleDetail({ id }: { id: string }) {
                     {C.REFUND_METHOD_LABELS[r.method]} · {formatMoney(r.amount)}
                   </Button>
                 )}
-                {can("sales.read") && r.receiptNumber !== null && (
+                {can("sales.write") && r.receiptNumber !== null && (
                   <Button
                     variant="outline"
                     onClick={async () => {

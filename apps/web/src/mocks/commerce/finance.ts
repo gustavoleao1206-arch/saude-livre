@@ -71,7 +71,14 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
       if (a.kind === "transit") fail("resource.not_found");
       if (
         status === "inactive" &&
-        (balance(db(), a.id) !== 0n || db().sessions.some((r) => r.register.id === a.id && r.status !== "closed"))
+        (balance(db(), a.id) !== 0n ||
+          db().sessions.some((r) => r.register.id === a.id && r.status !== "closed") ||
+          db().transfers.some(
+            (t) =>
+              t.status === "pending_receipt" &&
+              (db().sessions.find((r) => r.id === t.sessionId)?.register.id === a.id ||
+                (a.kind === "safe" && a.unitId === t.unitId)),
+          ))
       )
         fail("finance.account_has_balance");
       if (status === "active") safeUnique(a);

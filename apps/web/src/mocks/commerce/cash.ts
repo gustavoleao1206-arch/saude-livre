@@ -311,6 +311,19 @@ export function createCashMock(s: C.SessionContext): CashData {
         other(r);
         version(r, v);
         if (r.status !== "submitted") fail("cash.session_not_open");
+        if (
+          db().sessions.some(
+            (other) =>
+              other.id !== r.id &&
+              other.operator.userId === r.operator.userId &&
+              ["opening_review", "open", "recount"].includes(other.status),
+          )
+        )
+          fail(
+            "cash.session_already_open",
+            undefined,
+            "O operador já abriu outro caixa. Confira o fechamento desta sessão sem pedir recontagem.",
+          );
         r.status = "recount";
         r.closingCounted = null;
         r.difference = null;
@@ -350,6 +363,8 @@ export function createCashMock(s: C.SessionContext): CashData {
         if (t.created.userId === s.user.id || find(db().sessions, t.sessionId).operator.userId === s.user.id)
           fail("cash.self_confirmation");
         if (t.status !== "pending_receipt") fail("finance.invalid_transition");
+        if (cents(v.receivedAmount) > cents(t.amount))
+          fail("validation_failed", "receivedAmount", "O valor recebido não pode ultrapassar o enviado.");
         if (cents(v.receivedAmount) !== cents(t.amount) && !v.note)
           fail("validation_failed", "note", "Explique a diferença entre o valor enviado e o recebido.");
         t.receivedAmount = money(cents(v.receivedAmount));

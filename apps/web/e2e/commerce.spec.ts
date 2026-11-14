@@ -57,6 +57,7 @@ for (const theme of ["light", "dark"] as const)
         ["/vendas/caixa", "Meu caixa"],
         ["/vendas/aprovacoes", "Conferência e aprovações"],
         ["/vendas/precos", "Preços e serviços"],
+        ["/vendas/relatorios", "Relatórios de vendas"],
         ["/financeiro", "Contas financeiras"],
         ["/financeiro/saldo-inicial", "Saldo inicial"],
         ["/financeiro/unidade", "Configurações da unidade"],
@@ -265,5 +266,60 @@ test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page,
     .getByRole("link", { name: "Contas", exact: true })
     .click();
   await expect(page.getByRole("row").filter({ hasText: "Caixa implantação E2E" })).toContainText("R$ 123,45");
+  await axe(page);
+});
+
+test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fechamento", async ({ page, context }) => {
+  await useProfile(context, "caixa");
+  await page.goto("/vendas/caixa");
+  await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
+  await confirm(page, "Confirmar abertura");
+  await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
+  await nav(page, "Vendas");
+  await newSale(page);
+  await page.getByRole("button", { name: "Cancelar sem pagamento", exact: true }).click();
+  await page.getByLabel("Motivo do cancelamento", { exact: true }).fill("Desistência para conferir relatório");
+  await confirm(page.getByRole("dialog"), "Confirmar operação");
+  await expect(page.getByText("Cancelada", { exact: true }).first()).toBeVisible();
+  await nav(page, "Caixa");
+  await page.getByRole("button", { name: "Suprimento", exact: true }).click();
+  await page.getByLabel("Valor da transferência", { exact: true }).fill("20,00");
+  await page.getByLabel("Nota da transferência", { exact: true }).fill("Fundo de troco para conferência");
+  await confirm(page.getByRole("dialog"), "Confirmar transferência");
+  await expect(page.getByText("Suprimento registrado.")).toBeVisible();
+  await page.getByRole("button", { name: "Sangria para o cofre", exact: true }).click();
+  await page.getByLabel("Valor da transferência", { exact: true }).fill("10,00");
+  await page.getByLabel("Nota da transferência", { exact: true }).fill("Sangria final para conferência");
+  await confirm(page.getByRole("dialog"), "Confirmar transferência");
+  await expect(page.getByText("Sangria registrada: a receber no cofre.")).toBeVisible();
+  await page.getByRole("button", { name: "Fechar caixa", exact: true }).click();
+  await page.getByLabel("Dinheiro contado após a sangria final", { exact: true }).fill("5,00");
+  await confirm(page.getByRole("dialog"), "Enviar contagem");
+  await expect(page.getByText("Contagem enviada: aguardando conferência.")).toBeVisible();
+  await useProfile(context, "gerente");
+  await nav(page, "Preços e serviços");
+  await nav(page, "Aprovações");
+  const transfer = page.locator("article").filter({ hasText: "Sangria final para conferência" });
+  await transfer.getByRole("button", { name: "Confirmar recebimento no cofre" }).click();
+  await page.getByLabel("Valor recebido no cofre", { exact: true }).fill("10,00");
+  await confirm(page.getByRole("dialog"), "Confirmar valor recebido");
+  await expect(page.getByText("Sangria recebida e saldo do cofre atualizado.")).toBeVisible();
+  await page.getByRole("button", { name: /^Conferir sessão de Eva Caixa Exemplo em/ }).click();
+  await page.getByRole("button", { name: "Conferir fechamento", exact: true }).click();
+  await page.getByLabel("Justificativa da conferência", { exact: true }).fill("Falta de cinco reais conferida");
+  await confirm(page.getByRole("dialog"), "Confirmar decisão do caixa");
+  await expect(page.getByText("Decisão registrada e caixa atualizado.")).toBeVisible();
+  await nav(page, "Relatórios");
+  await page.getByLabel("Agrupamento", { exact: true }).selectOption("cancellations");
+  await page.getByRole("button", { name: "Consultar relatório", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Cancelamentos por operador", exact: true })).toContainText(
+    "Eva Caixa Exemplo",
+  );
+  await expect(page.getByRole("table", { name: "Cancelamentos por operador", exact: true })).toContainText("R$ 100,00");
+  await page.getByLabel("Agrupamento", { exact: true }).selectOption("cash_differences");
+  await page.getByRole("button", { name: "Consultar relatório", exact: true }).click();
+  const differences = page.getByRole("table", { name: "Diferenças de caixa por operador", exact: true });
+  await expect(differences).toContainText("Eva Caixa Exemplo");
+  await expect(differences).toContainText("−R$ 5,00 · falta");
   await axe(page);
 });

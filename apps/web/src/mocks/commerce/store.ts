@@ -392,15 +392,21 @@ export function recalc(db: CommerceStore, sale: StoredSale) {
   if (net > cents(sale.total)) throw new Error("Total pago excede venda sem devolução prevista");
   sale.openBalance = money(cents(sale.total) - net);
   sale.paymentStatus =
-    cents(sale.refundedTotal) > 0n
-      ? cents(sale.refundedTotal) === cents(sale.paidTotal)
-        ? "refunded"
-        : "partially_refunded"
-      : cents(sale.total) === net
-        ? "paid"
-        : net > 0n
+    sale.status === "cancelled"
+      ? cents(sale.paidTotal) === 0n
+        ? "unpaid"
+        : net === 0n && cents(sale.refundPendingTotal) === 0n
+          ? "refunded"
+          : "partially_refunded"
+      : net < cents(sale.total)
+        ? net > 0n
           ? "partial"
-          : "unpaid";
+          : "unpaid"
+        : cents(sale.refundedTotal) > 0n
+          ? net === 0n
+            ? "refunded"
+            : "partially_refunded"
+          : "paid";
   const entitlements = db.entitlements.filter((e) => e.saleId === sale.id);
   sale.entitlements = {
     pending: entitlements.filter((e) => e.status === "pending").length,

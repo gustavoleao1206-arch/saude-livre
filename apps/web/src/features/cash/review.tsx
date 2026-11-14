@@ -4,6 +4,7 @@ import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
 import { z } from "zod";
 import * as C from "@sl/contracts";
+import { ProblemError } from "@/lib/api/problem";
 import { Button } from "@/components/ui/button";
 import {
   useCommerce,
@@ -96,7 +97,11 @@ export function CashReview() {
           <CommerceForm
             schema={z
               .object({ receivedAmount: brazilianMoneySchema(), note: z.string().transform((v) => v || null) })
-              .transform(contractInput(C.CashTransferReceiveRequestSchema))}
+              .transform(contractInput(C.CashTransferReceiveRequestSchema))
+              .refine((v) => C.moneyToCents(v.receivedAmount) <= C.moneyToCents(transfer.amount), {
+                path: ["receivedAmount"],
+                message: "O valor recebido não pode ultrapassar o enviado.",
+              })}
             defaults={{ receivedAmount: "", note: "" }}
             label="Confirmar valor recebido"
             onSave={async (v) => {
@@ -109,7 +114,12 @@ export function CashReview() {
             <p>
               Enviado: {formatMoney(transfer.amount)} · <Stamp value={transfer.created} />
             </p>
-            <Field name="receivedAmount" label="Valor recebido no cofre" type="money" />
+            <Field
+              name="receivedAmount"
+              label="Valor recebido no cofre"
+              type="money"
+              help={`Informe até ${formatMoney(transfer.amount)}, o valor enviado.`}
+            />
             <Field
               name="note"
               label="Nota da conferência"
@@ -126,6 +136,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
   const { cash, session, can } = useCommerce();
   const state = useLoad(useCallback(() => cash.report(id), [cash, id]));
   const [action, setAction] = useState<"reviewOpening" | "confirm" | "recount" | "forceClose" | null>(null);
+  const [recountBlocked, setRecountBlocked] = useState<string | null>(null);
   const r = state.data?.session;
   const counts = action === "reviewOpening" || action === "forceClose";
   const schema = counts
@@ -199,6 +210,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
           ) : (
             <p>Nenhuma despesa.</p>
           )}
+          {recountBlocked && <Notice>{recountBlocked}</Notice>}
           {r.confirmationNote && <p>Justificativa: {r.confirmationNote}</p>}
           {can("sales.approve") && r.operator.userId !== session.user.id && r.status !== "closed" && (
             <>
@@ -211,9 +223,11 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
                       {r.status === "submitted" && (
                         <>
                           <Button onClick={() => setAction("confirm")}>Conferir fechamento</Button>
-                          <Button variant="outline" onClick={() => setAction("recount")}>
-                            Pedir recontagem
-                          </Button>
+                          {!recountBlocked && (
+                            <Button variant="outline" onClick={() => setAction("recount")}>
+                              Pedir recontagem
+                            </Button>
+                          )}
                         </>
                       )}
                       {(r.status === "open" || r.status === "recount") && (
@@ -238,6 +252,12 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
                       else await cash[action](id, C.CashSessionDecisionRequestSchema.parse(v));
                       onDone("Decisão registrada e caixa atualizado.");
                     } catch (e) {
+                      if (e instanceof ProblemError && e.code === "cash.session_already_open") {
+                        setRecountBlocked(
+                          e.problem.detail ?? "O operador já abriu outro caixa. Confira o fechamento desta sessão.",
+                        );
+                        setAction(null);
+                      }
                       state.reload();
                       throw e;
                     }

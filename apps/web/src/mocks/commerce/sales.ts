@@ -103,14 +103,24 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       unit: { name: u.name, legalEntityName: u.legalEntityName, cnpj: u.legalEntityCnpj },
       saleNumber: sale.number,
       payerName: sale.payer!.name,
-      items: sale.items
-        .filter((i) => i.quantity > i.cancelledQuantity)
-        .map((i) => ({
-          itemName: i.itemName,
-          beneficiaryName: i.beneficiary?.name ?? null,
-          quantity: i.quantity - i.cancelledQuantity,
-          total: i.total,
-        })),
+      items:
+        kind === "refund"
+          ? (sale.requests.find((r) => r.id === (p as StoredSale["refunds"][number]).requestId)?.items ?? []).map(
+              (i) => ({
+                itemName: i.itemName,
+                beneficiaryName: i.beneficiaryName,
+                quantity: i.quantity,
+                total: i.amount,
+              }),
+            )
+          : sale.items
+              .filter((i) => i.quantity > i.cancelledQuantity)
+              .map((i) => ({
+                itemName: i.itemName,
+                beneficiaryName: i.beneficiary?.name ?? null,
+                quantity: i.quantity - i.cancelledQuantity,
+                total: i.total,
+              })),
       method:
         kind === "payment"
           ? C.PAYMENT_METHOD_LABELS[(p as C.SalePayment).method]
@@ -476,6 +486,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             fail("finance.entity_mismatch", "acquirerId");
           p.acquirerName = a.name;
           const n = p.cardMode === "installment_merchant" ? p.installments! : 1;
+          if (cents(p.amount) < BigInt(n))
+            fail("validation_failed", "installments", "Cada parcela deve ter ao menos R$ 0,01.");
           const rule = a.feeRules
             .filter(
               (f) => f.mode === p.cardMode && f.installmentsFrom <= n && f.installmentsTo >= n && f.validFrom <= now(),
@@ -645,6 +657,17 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         version(sale, { version: v.saleVersion });
         version(sale, { version: r.saleVersion });
         if (r.kind === "discount") {
+          person(s, sale.payer!.personId);
+          for (const i of sale.items) {
+            if (i.beneficiary) person(s, i.beneficiary.personId, true);
+            let price: string | undefined;
+            try {
+              price = currentPrice(db(), s, sale.unitId, i.itemKind, i.itemId).price;
+            } catch {
+              fail("sale.price_changed");
+            }
+            if (price !== i.listPrice) fail("sale.price_changed");
+          }
           if (exceedsLimit(db(), s, sale)) fail("sale.over_discount_limit");
           if (sale.status !== "awaiting_approval") fail("sale.invalid_transition");
           confirmSale(db(), s, sale);
@@ -698,6 +721,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           sale.version++;
         }
         r.status = "approved";
+        r.hasPixKey = false;
+        delete db().requestMasks[r.id];
         r.decided = stamp(s);
         r.decisionNote = v.note;
         recalc(db(), sale);
@@ -713,6 +738,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         other(sale, r);
         if (r.status !== "pending") fail("sale.invalid_transition");
         r.status = "rejected";
+        r.hasPixKey = false;
+        delete db().requestMasks[r.id];
         r.decided = stamp(s);
         r.decisionNote = v.reason;
         if (r.kind === "discount") sale.status = "draft";
@@ -727,6 +754,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         if (r.requested.userId !== s.user.id) fail("access.forbidden");
         if (r.status !== "pending") fail("sale.invalid_transition");
         r.status = "withdrawn";
+        r.hasPixKey = false;
+        delete db().requestMasks[r.id];
         r.decided = stamp(s);
         if (r.kind === "discount") sale.status = "draft";
         sale.version++;
@@ -846,6 +875,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           fail("validation_failed", "method", "Escolha uma forma diferente da atual.");
         if (v.method === "cash" && v.pixKey) fail("validation_failed", "pixKey");
         r.status = "rerouted";
+        r.pixKeyMasked = null;
         r.rerouted = { ...stamp(s), reason: v.reason };
         db()
           .titles.filter((t) => t.refundId === r.id)
@@ -883,15 +913,16 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       );
     },
     async printPaymentReceipt(key, paymentId) {
-      await authorize(s, "sales.read");
-      const r = get(key),
+      await authorize(s, "sales.write");
+      const r = get(key, "sales.write"),
         p = find(r.payments, paymentId);
       if (p.corrected) fail("sale.invalid_transition");
       return receipt(r, p, "payment");
     },
     async printRefundReceipt(key) {
-      await authorize(s, "sales.read");
+      await authorize(s, "sales.write");
       const { sale, r } = refund(key);
+      unit(s, sale.unitId, "sales.write", false);
       if (!r.receiptNumber) fail("resource.not_found");
       return receipt(sale, r, "refund");
     },
@@ -899,46 +930,96 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       await authorize(s, "sales.read");
       const q = parse(C.SalesSummaryQuerySchema, input);
       unit(s, q.unitId, "sales.read");
+      const approver = s.permissions.includes("sales.approve");
+      const received = q.groupBy === "operator" || q.groupBy === "method";
       if (["method", "operator", "cancellations", "cash_differences"].includes(q.groupBy)) {
         await authorize(s, "sales.approve");
-        if (
-          db().sessions.some((r) => r.unitId === q.unitId && r.operator.userId === s.user.id && r.status !== "closed")
-        )
-          fail("cash.self_confirmation");
+        unit(s, q.unitId, "sales.approve");
       }
-      const rows = new Map<string, { key: string; label: string; count: number; total: string }>();
-      const add = (key: string, label: string, total: string) => {
-        const r = rows.get(key) ?? { key, label, count: 0, total: "0.00" };
-        r.count++;
+      if (q.to < q.from) fail("validation_failed", "to", "O fim do período vem depois do início");
+      if ((Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 + 1 > 366)
+        fail("validation_failed", "from", "Consulte até 366 dias por vez");
+      const inRange = (date: string) => date >= q.from && date <= q.to;
+      const atRange = (at: string) => inRange(day(s, q.unitId, at));
+      const blind = (sessionId?: string) =>
+        db().sessions.some((c) => c.id === sessionId && c.operator.userId === s.user.id && c.status !== "closed");
+      const rows = new Map<string, C.SalesSummary["rows"][number]>();
+      const add = (key: string, label: string, total: string, count = 1, refunded = "0.00") => {
+        const r = rows.get(key) ?? { key, label, count: 0, total: "0.00", refunded: received ? "0.00" : null };
+        r.count += count;
         r.total = money(cents(r.total) + cents(total));
+        if (received) r.refunded = money(cents(r.refunded!) + cents(refunded));
         rows.set(key, r);
       };
-      for (const r of db().sales.filter(
-        (r) =>
-          r.unitId === q.unitId &&
-          r.confirmed &&
-          day(s, r.unitId, r.confirmed.at) >= q.from &&
-          day(s, r.unitId, r.confirmed.at) <= q.to,
-      )) {
-        if (q.groupBy === "method")
-          r.payments
-            .filter((p) => !p.corrected)
-            .forEach((p) => add(p.method, C.PAYMENT_METHOD_LABELS[p.method], p.amount));
-        else if (q.groupBy === "item") r.items.forEach((i) => add(i.itemId, i.itemName, i.total));
-        else
-          add(
-            q.groupBy === "operator" ? (r.created.userId ?? "system") : day(s, r.unitId, r.confirmed!.at),
-            q.groupBy === "operator" ? (r.created.name ?? "Pessoa") : day(s, r.unitId, r.confirmed!.at),
-            r.total,
-          );
-      }
-      // C-15/revisão da 4a: o devolvido por operador e por forma (o mock ainda não o calcula).
-      const refunded = q.groupBy === "operator" || q.groupBy === "method" ? "0.00" : null;
-      return {
-        groupBy: q.groupBy,
-        rows: [...rows.values()].map((r) => ({ ...r, refunded })),
-        total: money(sum([...rows.values()].map((r) => r.total))),
-      };
+      if (q.groupBy === "cash_differences") {
+        for (const c of db().sessions.filter(
+          (c) =>
+            c.unitId === q.unitId &&
+            c.status === "closed" &&
+            c.difference &&
+            cents(c.difference) !== 0n &&
+            inRange(c.businessDate),
+        ))
+          add(c.operator.userId!, c.operator.name ?? "Operador", c.difference!);
+      } else
+        for (const sale of db().sales.filter((r) => r.unitId === q.unitId)) {
+          if (q.groupBy === "cancellations") {
+            const approved = sale.requests.filter((r) => r.kind === "cancellation" && r.status === "approved");
+            for (const r of approved.filter((r) => r.decided && atRange(r.decided.at)))
+              add(r.requested.userId!, r.requested.name ?? "Operador", money(sum(r.items.map((i) => i.amount))));
+            if (!approved.length && sale.status === "cancelled" && sale.cancelled && atRange(sale.cancelled.at))
+              add(
+                sale.cancelled.userId!,
+                sale.cancelled.name ?? "Operador",
+                money(
+                  sale.items.reduce(
+                    (a, i) => a + cents(i.listPrice) * BigInt(i.quantity) - cents(i.discountAmount),
+                    0n,
+                  ),
+                ),
+              );
+          } else if (received) {
+            for (const p of sale.payments.filter((p) => !p.corrected && atRange(p.received.at) && !blind(p.sessionId)))
+              add(
+                q.groupBy === "operator" ? p.received.userId! : p.method,
+                q.groupBy === "operator" ? (p.received.name ?? "Operador") : C.PAYMENT_METHOD_LABELS[p.method],
+                p.amount,
+              );
+            for (const r of sale.refunds.filter(
+              (r) => r.status === "done" && r.executed && atRange(r.executed.at) && !blind(db().refundSessions[r.id]),
+            )) {
+              const method = r.method === "card_reversal" ? find(sale.payments, r.paymentId).method : r.method;
+              add(
+                q.groupBy === "operator" ? r.executed!.userId! : method,
+                q.groupBy === "operator" ? (r.executed!.name ?? "Operador") : C.PAYMENT_METHOD_LABELS[method],
+                "0.00",
+                0,
+                r.amount,
+              );
+            }
+          } else if (
+            sale.status === "confirmed" &&
+            sale.confirmed &&
+            atRange(sale.confirmed.at) &&
+            (approver || sale.authorIds.includes(s.user.id))
+          ) {
+            if (q.groupBy === "day") {
+              const date = day(s, q.unitId, sale.confirmed.at);
+              add(date, date.split("-").reverse().join("/"), sale.total);
+            } else
+              for (const i of sale.items.filter((i) => i.quantity > i.cancelledQuantity))
+                add(i.itemId, i.itemName, i.total, i.quantity - i.cancelledQuantity);
+          }
+        }
+      const out = [...rows.values()].sort((a, b) =>
+        q.groupBy === "day"
+          ? a.key.localeCompare(b.key)
+          : Number(
+              cents(q.groupBy === "cash_differences" ? a.total : b.total) -
+                cents(q.groupBy === "cash_differences" ? b.total : a.total),
+            ),
+      );
+      return parse(C.SalesSummarySchema, { groupBy: q.groupBy, rows: out, total: money(sum(out.map((r) => r.total))) });
     },
     async alerts(input) {
       await authorize(s, "sales.read");
