@@ -57,9 +57,28 @@ function Approvals() {
             next = page.nextCursor ?? undefined;
           } while (next);
         }
-        return { ...rows, items: rows.items.map((r) => ({ ...r, eligible: eligible.has(r.id) })) };
+        const items = await Promise.all(
+          rows.items.map(async (r) => {
+            const payments =
+              r.kind === "payment_correction"
+                ? r.payment
+                  ? [r.payment]
+                  : []
+                : r.kind === "cancellation"
+                  ? (await sales.get(r.saleId)).payments.filter((p) =>
+                      r.refundPlan.some((plan) => plan.paymentId === p.id),
+                    )
+                  : [];
+            return {
+              ...r,
+              eligible: eligible.has(r.id),
+              receivedOwn: payments.some((p) => p.received.userId === session.user.id),
+            };
+          }),
+        );
+        return { ...rows, items };
       },
-      [sales, unitId, mine, kind],
+      [sales, unitId, mine, kind, session.user.id],
     ),
   );
   const refunds = useCursor(useCallback((cursor?: string) => sales.refunds({ unitId, cursor }), [sales, unitId]));
@@ -100,7 +119,12 @@ function Approvals() {
                 </>
               ) : r.eligible ? (
                 <>
-                  {!stale[r.id] && (
+                  {r.receivedOwn && (
+                    <Notice>
+                      Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa.
+                    </Notice>
+                  )}
+                  {!stale[r.id] && !r.receivedOwn && (
                     <Button onClick={() => setDecision({ r, action: "approve" })}>Aprovar pedido</Button>
                   )}
                   <Button variant="outline" onClick={() => setDecision({ r, action: "reject" })}>
@@ -206,7 +230,7 @@ function RerouteAction({ refund, onClick }: { refund: C.SaleRefund; onClick: () 
       (r) =>
         r.kind === "cancellation" &&
         r.status === "approved" &&
-        r.requested.userId === session.user.id &&
+        (r.requested.userId === session.user.id || r.decided?.userId === session.user.id) &&
         r.refundPlan.some((p) => p.paymentId === refund.paymentId),
     );
   return sale && !own ? (

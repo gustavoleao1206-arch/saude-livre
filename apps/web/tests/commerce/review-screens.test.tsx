@@ -7,7 +7,7 @@ import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession } from "@/mocks/session";
 import { createSalesMock } from "@/mocks/commerce/sales";
 import { createCashMock } from "@/mocks/commerce/cash";
-import { getCommerceStore } from "@/mocks/commerce/store";
+import { getCommerceStore, commerceMockControls } from "@/mocks/commerce/store";
 import { SaleDetailPage } from "@/features/sales/detail";
 import { SaleFormPage } from "@/features/sales/form";
 import { ApprovalsPage, STALE_REQUEST_MESSAGE } from "@/features/sales/approvals";
@@ -157,6 +157,7 @@ it("tela fecha à força sessão aberta e oculta ação na submetida", async () 
   const adminCash = createCashMock(admin());
   const opened = await adminCash.open({ unitId: admin().activeUnitId!, registerId: cid(102), countedAmount: "0" });
   const submitted = await adminCash.submit(opened.id, { version: opened.version, countedAmount: "10" });
+  commerceMockControls.now = "2026-11-15T04:00:00Z";
   mount(<ApprovalsPage />, manager());
   await userEvent.click(await screen.findByRole("button", { name: /^Conferir sessão de Davi Exemplo em/ }));
   const d = screen.getByRole("dialog");
@@ -166,7 +167,7 @@ it("tela fecha à força sessão aberta e oculta ação na submetida", async () 
     target: { value: "Operador saiu sem fechar" },
   });
   await confirm("Confirmar decisão do caixa", d);
-  await screen.findByText("Decisão registrada e caixa atualizado.");
+  await screen.findByText(/Caixa fechado à força. Esperado:/);
   expect(getCommerceStore(admin()).sessions.find((s) => s.id === cid(600))).toMatchObject({
     status: "closed",
     closeKind: "forced",
@@ -201,10 +202,10 @@ it("tela reconta abertura preservando contagem do operador", async () => {
     openingReviewedCounted: "12.00",
   });
 });
-it("aprovador troca forma da devolução; formulário limpa chave ao mudar para dinheiro", async () => {
+it("terceira pessoa troca forma da devolução; formulário limpa chave ao mudar para dinheiro", async () => {
   const { sale, api } = await refundSale("cash");
   const refund = await requestRefund(sale);
-  mount(<ApprovalsPage />, manager());
+  mount(<ApprovalsPage />, admin());
   await userEvent.click(
     await screen.findByRole("button", { name: `Trocar forma da devolução da venda ${sale.number}` }),
   );
@@ -219,7 +220,7 @@ it("aprovador troca forma da devolução; formulário limpa chave ao mudar para 
   const rerouted = (await api.get(sale.id)).refunds.find((r) => r.id !== refund.id)!;
   expect(rerouted).toMatchObject({ method: "pix", status: "pending", pixKeyMasked: "•••• test" });
   cleanup();
-  mount(<RerouteForm refund={rerouted} onSave={vi.fn()} />, manager());
+  mount(<RerouteForm refund={rerouted} onSave={vi.fn()} />, admin());
   await userEvent.selectOptions(screen.getByLabelText("Nova forma"), "pix");
   fireEvent.change(screen.getByLabelText("Chave PIX do pagador"), { target: { value: "nao-reter@example.test" } });
   await userEvent.selectOptions(screen.getByLabelText("Nova forma"), "cash");
@@ -261,7 +262,8 @@ it("telefone só é exigido na confirmação com link condicionado à edição d
 it("Financeiro consulta caixas sem fila clínica ou ações de aprovar", async () => {
   mount(<ApprovalsPage />, getMockSession("financeiro"));
   await userEvent.click(await screen.findByRole("button", { name: /^Conferir sessão de Davi Exemplo em/ }));
-  await within(screen.getByRole("dialog")).findByRole("table", { name: "Valores da conferência" });
+  await within(screen.getByRole("dialog")).findByText(/Contagem cega: o esperado/);
+  expect(screen.queryByRole("table", { name: "Valores da conferência" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Fechar à força" })).not.toBeInTheDocument();
   expect(screen.queryByText("Fila de pedidos")).not.toBeInTheDocument();
 });

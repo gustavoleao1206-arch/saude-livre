@@ -1,6 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { useProfile } from "./support/env";
+import { createFakeCommerceApi } from "./support/fake-commerce-api";
+import { getMockSession } from "../src/mocks/session";
+import { commerceMockControls, resetCommerceStore } from "../src/mocks/commerce/store";
+import { ProblemError } from "../src/lib/api/problem";
 const cid = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 test.use({ reducedMotion: "reduce" });
 async function settled(page: Page) {
@@ -286,7 +290,22 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await page.getByLabel("Valor da transferência", { exact: true }).fill("20,00");
   await page.getByLabel("Nota da transferência", { exact: true }).fill("Fundo de troco para conferência");
   await confirm(page.getByRole("dialog"), "Confirmar transferência");
-  await expect(page.getByText("Suprimento registrado.")).toBeVisible();
+  await expect(page.getByText("Suprimento solicitado. O dinheiro chega quando outra pessoa entregar.")).toBeVisible();
+  await expect(page.getByText("Aguardando entrega", { exact: false })).toBeVisible();
+  await useProfile(context, "gerente");
+  // A subnavegação ainda é a do Caixa (sem "Aprovações"): abre a página, que carrega a sessão do Gerente.
+  await page.goto("/vendas/aprovacoes");
+  await settled(page);
+  await page
+    .locator("article")
+    .filter({ hasText: "Fundo de troco para conferência" })
+    .getByRole("button", { name: "Entregar", exact: true })
+    .click();
+  await confirm(page.getByRole("dialog"), "Confirmar entrega");
+  await expect(page.getByText("Suprimento entregue e saldo do caixa atualizado.")).toBeVisible();
+  await useProfile(context, "caixa");
+  await nav(page, "Caixa");
+  await expect(page.getByText(/R\$ 20,00 · Entregue/)).toBeVisible();
   await page.getByRole("button", { name: "Sangria para o cofre", exact: true }).click();
   await page.getByLabel("Valor da transferência", { exact: true }).fill("10,00");
   await page.getByLabel("Nota da transferência", { exact: true }).fill("Sangria final para conferência");
@@ -322,4 +341,56 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await expect(differences).toContainText("Eva Caixa Exemplo");
   await expect(differences).toContainText("−R$ 5,00 · falta");
   await axe(page);
+});
+
+test("fechamento forçado cego: recusa caixa de hoje em uso e fecha no dia seguinte pelo relógio do mock", async ({
+  page,
+  context,
+}) => {
+  // O servidor compartilhado não expõe relógio. Este cenário usa o mesmo adaptador HTTP e mocks
+  // no processo do teste, mantendo o relógio isolado e sem alterar e2e/support.
+  resetCommerceStore();
+  commerceMockControls.now = "2026-11-14T15:00:00Z";
+  const session = getMockSession("gerente");
+  const api = createFakeCommerceApi(() => session.tenant.id);
+  await useProfile(context, "gerente");
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request(),
+      url = new URL(request.url());
+    if (!api.matches(url.pathname)) return route.continue();
+    try {
+      const response = await api.handle("forced-close-clock", session, {
+        method: request.method(),
+        path: url.pathname,
+        search: url.searchParams,
+        body: request.postDataJSON(),
+        unitHeader: request.headers()["x-unit-id"] ?? null,
+        idempotencyKey: request.headers()["idempotency-key"] ?? null,
+      });
+      if (!response) return route.continue();
+      await route.fulfill({ status: response.status, json: response.body });
+    } catch (error) {
+      if (!(error instanceof ProblemError)) throw error;
+      await route.fulfill({ status: error.status, json: error.problem });
+    }
+  });
+  try {
+    await page.goto("/vendas/aprovacoes");
+    await page.getByRole("button", { name: /^Conferir sessão de Davi Exemplo em/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Fechar à força", exact: true }).click();
+    await expect(dialog.getByRole("table")).toHaveCount(0);
+    await expect(dialog).not.toContainText("R$ 300,00");
+    await dialog.getByLabel("Dinheiro recontado", { exact: true }).fill("295,00");
+    await dialog.getByLabel("Justificativa da conferência", { exact: true }).fill("Operador não encerrou o caixa");
+    await confirm(dialog, "Confirmar decisão do caixa");
+    await expect(dialog.getByRole("alert")).toContainText("2 horas");
+    commerceMockControls.now = "2026-11-15T04:00:00Z";
+    await confirm(dialog, "Confirmar decisão do caixa");
+    await expect(page.getByText(/Caixa fechado à força. Esperado: R\$ 300,00 · Contado: R\$ 295,00/)).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "Davi Exemplo" })).toContainText("Fechada");
+    await axe(page);
+  } finally {
+    resetCommerceStore();
+  }
 });

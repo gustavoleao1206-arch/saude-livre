@@ -243,7 +243,7 @@ it.each(["approve", "reject", "withdraw"] as const)(
     if (decision === "approve") {
       const refund = (await api.get(sale.id)).refunds[0]!;
       expect(refund.pixKeyMasked).toBe("•••• test");
-      await reviewer.rerouteRefund(refund.id, { method: "cash", reason: "Cliente no balcão" });
+      await createSalesMock(admin()).rerouteRefund(refund.id, { method: "cash", reason: "Cliente no balcão" });
       expect((await api.get(sale.id)).refunds[0]!.pixKeyMasked).toBeNull();
     }
   },

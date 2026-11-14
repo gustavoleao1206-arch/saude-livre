@@ -1,3 +1,4 @@
+import { getPatientStore } from "@/mocks/patients/store";
 import * as C from "@sl/contracts";
 import type { SalesData } from "@/features/sales/data";
 import { getSuppliesStore } from "@/mocks/supplies/store";
@@ -103,24 +104,37 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       unit: { name: u.name, legalEntityName: u.legalEntityName, cnpj: u.legalEntityCnpj },
       saleNumber: sale.number,
       payerName: sale.payer!.name,
-      items:
-        kind === "refund"
-          ? (sale.requests.find((r) => r.id === (p as StoredSale["refunds"][number]).requestId)?.items ?? []).map(
-              (i) => ({
-                itemName: i.itemName,
-                beneficiaryName: i.beneficiaryName,
-                quantity: i.quantity,
-                total: i.amount,
-              }),
-            )
-          : sale.items
-              .filter((i) => i.quantity > i.cancelledQuantity)
-              .map((i) => ({
-                itemName: i.itemName,
-                beneficiaryName: i.beneficiary?.name ?? null,
-                quantity: i.quantity - i.cancelledQuantity,
-                total: i.total,
-              })),
+      items: (kind === "refund"
+        ? (sale.requests.find((r) => r.id === (p as StoredSale["refunds"][number]).requestId)?.items ?? []).map(
+            (i) => ({
+              item: find(sale.items, i.itemId),
+              quantity: i.quantity,
+              total: i.amount,
+            }),
+          )
+        : sale.items
+            .filter((i) => i.quantity > i.cancelledQuantity)
+            .map((item) => ({
+              item,
+              quantity: item.quantity - item.cancelledQuantity,
+              total: item.total,
+            }))
+      ).map(({ item, quantity, total }) => {
+        const beneficiary = item.beneficiary?.personId;
+        const visible =
+          beneficiary === sale.payer?.personId ||
+          getPatientStore(s.tenant.id).links.some(
+            (link) =>
+              link.patientId === beneficiary && link.guardianId === sale.payer?.personId && link.endedAt === null,
+          );
+        const hidden = item.itemKind === "vaccine" && !visible;
+        return {
+          itemName: hidden ? "Vacina" : item.itemName,
+          beneficiaryName: hidden ? null : (item.beneficiary?.name ?? null),
+          quantity,
+          total,
+        };
+      }),
       method:
         kind === "payment"
           ? C.PAYMENT_METHOD_LABELS[(p as C.SalePayment).method]
@@ -653,6 +667,13 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         const { sale, r } = request(key);
         unit(s, sale.unitId, "sales.approve", false);
         other(sale, r);
+        const touched = r.kind === "payment_correction" ? [r.payment?.id] : r.refundPlan.map((p) => p.paymentId);
+        if (sale.payments.some((p) => touched.includes(p.id) && p.received.userId === s.user.id))
+          fail(
+            "sale.self_approval",
+            undefined,
+            "Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa.",
+          );
         if (r.status !== "pending") fail("sale.invalid_transition");
         version(sale, { version: v.saleVersion });
         version(sale, { version: r.saleVersion });
@@ -870,6 +891,12 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             );
         if (sale.authorIds.includes(s.user.id) || sourceRequest?.requested.userId === s.user.id)
           fail("sale.self_approval");
+        if (sourceRequest?.decided?.userId === s.user.id)
+          fail(
+            "sale.self_approval",
+            undefined,
+            "Você aprovou este cancelamento: a troca da forma da devolução é feita por outra pessoa.",
+          );
         if (r.status !== "pending") fail("sale.invalid_transition");
         if (v.method === "cash" && r.method === "cash")
           fail("validation_failed", "method", "Escolha uma forma diferente da atual.");
@@ -1053,12 +1080,16 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             .filter((r) => r.status === "pending" && r.requested.userId !== s.user.id)
             .forEach((r) => add("sale_request_pending", r.id, "Pedido aguardando sua aprovação"));
       }
-      if (s.permissions.includes("sales.approve"))
+      if (s.permissions.includes("sales.approve") || s.permissions.includes("finance.write"))
         db()
           .transfers.filter(
             (t) => t.unitId === q.unitId && t.status === "pending_receipt" && t.created.userId !== s.user.id,
           )
-          .forEach((t) => add("cash_withdrawal_to_receive", t.id, "Sangria a receber no cofre"));
+          .forEach((t) =>
+            t.kind === "cash_supply"
+              ? add("cash_supply_to_confirm", t.id, "Suprimento aguardando entrega", t.created.at)
+              : add("cash_withdrawal_to_receive", t.id, "Sangria a receber no cofre", t.created.at),
+          );
       return { items };
     },
   };

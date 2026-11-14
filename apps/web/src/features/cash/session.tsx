@@ -144,6 +144,24 @@ function MySession() {
                 </Button>
               </>
             )}
+            {r.supplies.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="font-medium">Pedidos de suprimento</h3>
+                {r.supplies.map((t) => (
+                  <article key={t.id} className="rounded-lg border p-3">
+                    <p>
+                      {formatMoney(t.amount)} ·{" "}
+                      {t.status === "pending_receipt"
+                        ? "Aguardando entrega"
+                        : t.receivedAmount === "0.00"
+                          ? "Recusado"
+                          : "Entregue"}
+                    </p>
+                    <p>{t.note}</p>
+                  </article>
+                ))}
+              </div>
+            )}
             {r.withdrawals.filter((t) => t.status === "pending_receipt").length > 0 && (
               <p>Há sangria a receber no cofre. Outra pessoa deve confirmar o recebimento.</p>
             )}
@@ -197,8 +215,9 @@ function MySession() {
               }
             >
               <Notice>
-                Limite por lançamento: {formatMoney(state.data.options.cashExpenseLimit)}. Toda sessão com despesa exige
-                conferência.
+                Limite por lançamento: {formatMoney(state.data.options.cashExpenseLimit)}. Teto por sessão:{" "}
+                {formatMoney(C.centsToMoney(C.moneyToCents(state.data.options.cashExpenseLimit) * 3n))}. Toda sessão com
+                despesa exige conferência.
               </Notice>
               <Field name="amount" label="Valor da despesa" type="money" />
               <Field name="categoryId" label="Categoria" options={optionsFor(state.data.options.expenseCategories)} />
@@ -218,14 +237,16 @@ function MySession() {
               onSave={async (v) =>
                 done(
                   await cash[action](r.id, v),
-                  action === "withdraw" ? "Sangria registrada: a receber no cofre." : "Suprimento registrado.",
+                  action === "withdraw"
+                    ? "Sangria registrada: a receber no cofre."
+                    : "Suprimento solicitado. O dinheiro chega quando outra pessoa entregar.",
                 )
               }
             >
               <Notice>
                 {action === "withdraw"
                   ? "O dinheiro sai do caixa agora e fica em trânsito até outra pessoa confirmar o recebimento no cofre."
-                  : "O dinheiro sai do cofre da unidade e entra neste caixa."}
+                  : "Este pedido fica aguardando entrega. Outra pessoa deve entregar o dinheiro ou recusar com uma justificativa."}
               </Notice>
               <Field name="amount" label="Valor da transferência" type="money" />
               <Field name="note" label="Nota da transferência" type="textarea" />

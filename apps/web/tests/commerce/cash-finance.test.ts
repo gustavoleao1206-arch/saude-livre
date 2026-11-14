@@ -88,11 +88,14 @@ it("saldo insuficiente faz rollback sem transferência parcial", async () => {
   expect(db.movements).toEqual(before.movements);
   expect(db.transfers).toEqual(before.transfers);
 });
-it("suprimento é direto do cofre da unidade e só dono opera", async () => {
+it("suprimento só move dinheiro depois da entrega por outra pessoa", async () => {
   const db = getCommerceStore(admin()),
     safe = balance(db, cid(101)),
     register = balance(db, cid(100));
   await createCashMock(reception()).supply(cid(600), { amount: "12.34", note: "Fundo de troco" });
+  expect(balance(db, cid(101))).toBe(safe);
+  expect(balance(db, cid(100))).toBe(register);
+  await createCashMock(manager()).receiveTransfer(db.transfers.at(-1)!.id, { receivedAmount: "12.34" });
   expect(balance(db, cid(101))).toBe(safe - 1234n);
   expect(balance(db, cid(100))).toBe(register + 1234n);
   await expect(
@@ -165,6 +168,10 @@ it("dia encerrado só permite sangria e fechamento; fechamento forçado é de ou
   expect(balance(getCommerceStore(s), cid(100))).toBe(2000n);
 });
 it("relatório mostra pagamentos, despesas e transferências ao conferente", async () => {
+  await createCashMock(reception()).submit(cid(600), {
+    version: getCommerceStore(admin()).sessions[0]!.version,
+    countedAmount: "290",
+  });
   const report = await createCashMock(manager()).report(cid(600));
   expect(report.byMethod.find((m) => m.method === "cash")?.total).toBe("250.00");
   expect(report.withdrawals).toHaveLength(1);

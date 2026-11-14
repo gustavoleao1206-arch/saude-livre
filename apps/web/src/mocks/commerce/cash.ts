@@ -25,18 +25,31 @@ import {
   type StoredSession,
 } from "./store";
 
+function expenses(db: CommerceStore, session: StoredSession): C.CashExpense[] {
+  const all = db.sessions.filter((r) => r.unitId === session.unitId).flatMap((r) => r.expenses);
+  return session.expenses.map((expense) => ({
+    ...expense,
+    duplicateDocument: all.some(
+      (other) =>
+        other.id !== expense.id &&
+        other.documentNumber.trim().toUpperCase() === expense.documentNumber.trim().toUpperCase(),
+    ),
+  }));
+}
 export function mine(db: CommerceStore, s: C.SessionContext, r: StoredSession): C.CashSessionMine {
   return parse(C.CashSessionMineSchema, {
     ...r,
+    expenses: expenses(db, r),
     dayOver: r.businessDate !== day(s, r.unitId),
     withdrawals: db.transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_withdrawal"),
     supplies: db.transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_supply"),
   });
 }
-function view(db: CommerceStore, r: StoredSession): C.CashSession {
+function view(r: StoredSession): C.CashSession {
   return parse(C.CashSessionSchema, {
     ...r,
-    closingExpected: r.status === "closed" ? r.closingExpected : money(balance(db, r.register.id)),
+    closingExpected: ["open", "recount"].includes(r.status) ? null : r.closingExpected,
+    difference: ["open", "recount"].includes(r.status) ? null : r.difference,
   });
 }
 export function createCashMock(s: C.SessionContext): CashData {
@@ -59,6 +72,10 @@ export function createCashMock(s: C.SessionContext): CashData {
   const other = (r: StoredSession) => {
     if (r.operator.userId === s.user.id) fail("cash.self_confirmation");
   };
+  const noPendingSupply = (r: StoredSession) => {
+    if (db().transfers.some((t) => t.sessionId === r.id && t.kind === "cash_supply" && t.status === "pending_receipt"))
+      fail("cash.supply_pending");
+  };
   const close = (r: StoredSession, kind: C.CashCloseKind, note: string | null) => {
     r.closingExpected = money(balance(db(), r.register.id));
     r.difference = money(cents(r.closingCounted!) - balance(db(), r.register.id));
@@ -80,14 +97,14 @@ export function createCashMock(s: C.SessionContext): CashData {
         sessionId,
         unitId: r.unitId,
         amount: money(cents(v.amount)),
-        receivedAmount: kind === "cash_supply" ? money(cents(v.amount)) : null,
-        status: kind === "cash_supply" ? "done" : "pending_receipt",
+        receivedAmount: null,
+        status: "pending_receipt",
         note: v.note,
         created: stamp(s),
-        received: kind === "cash_supply" ? stamp(s) : null,
+        received: null,
       };
       db().transfers.push(t);
-      post(db(), kind === "cash_supply" ? "supply" : "dispatch", t.id);
+      if (kind === "cash_withdrawal") post(db(), "dispatch", t.id);
       r.version++;
       return mine(db(), s, r);
     });
@@ -183,15 +200,26 @@ export function createCashMock(s: C.SessionContext): CashData {
           c = find(db().categories, v.categoryId);
         if (c.status !== "active" || c.direction !== "expense")
           fail("validation_failed", "categoryId", "Escolha uma categoria ativa de despesa.");
-        if (cents(v.amount) > cents(settings(db(), s, r.unitId).cashExpenseLimit))
-          fail("cash.expense_over_limit", "amount");
+        const limit = settings(db(), s, r.unitId).cashExpenseLimit;
+        if (cents(v.amount) > cents(limit))
+          fail(
+            "cash.expense_over_limit",
+            undefined,
+            `O limite por lançamento desta unidade é R$ ${limit.replace(".", ",")}.`,
+          );
+        const cap = cents(limit) * 3n;
+        if (sum(r.expenses.map((e) => e.amount)) + cents(v.amount) > cap)
+          fail(
+            "cash.expense_over_limit",
+            undefined,
+            `As despesas desta sessão passariam do teto de R$ ${money(cap).replace(".", ",")} (3× o limite por lançamento).`,
+          );
         const expense = {
           id: id(),
           amount: money(cents(v.amount)),
           categoryName: c.name,
           description: v.description,
           documentNumber: v.documentNumber,
-          // Decisão 24 (C-15/revisão): o mock completo do aviso vem na T-0016.
           duplicateDocument: false,
           created: stamp(s),
         };
@@ -207,6 +235,7 @@ export function createCashMock(s: C.SessionContext): CashData {
       return atomic(db(), () => {
         const r = owner(key, true, true);
         version(r, v);
+        noPendingSupply(r);
         r.closingCounted = money(cents(v.countedAmount));
         r.closingExpected = money(balance(db(), r.register.id));
         const diff = cents(v.countedAmount) - balance(db(), r.register.id);
@@ -235,7 +264,7 @@ export function createCashMock(s: C.SessionContext): CashData {
               (!q.from || r.businessDate >= q.from) &&
               (!q.to || r.businessDate <= q.to),
           )
-          .map((r) => view(db(), r)),
+          .map((r) => view(r)),
         q,
       );
     },
@@ -243,17 +272,18 @@ export function createCashMock(s: C.SessionContext): CashData {
       await authorize(s, reviewPermission);
       const r = get(key, reviewPermission);
       other(r);
-      return view(db(), r);
+      return view(r);
     },
     async report(key) {
       await authorize(s, reviewPermission);
       const r = get(key, reviewPermission);
       other(r);
+      if (["open", "recount"].includes(r.status)) fail("cash.session_active");
       const payments = db()
         .sales.flatMap((s) => s.payments)
         .filter((p) => p.sessionId === key);
       return parse(C.CashSessionReportSchema, {
-        session: view(db(), r),
+        session: view(r),
         byMethod: C.PAYMENT_METHODS.map((method) => {
           const rows = payments.filter((p) => p.method === method && !p.corrected);
           return { method, count: rows.length, total: money(sum(rows.map((p) => p.amount))) };
@@ -268,7 +298,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         ),
         withdrawals: db().transfers.filter((t) => t.sessionId === key && t.kind === "cash_withdrawal"),
         supplies: db().transfers.filter((t) => t.sessionId === key && t.kind === "cash_supply"),
-        expenses: r.expenses,
+        expenses: expenses(db(), r),
         corrections: payments.filter((p) => p.corrected).length,
       });
     },
@@ -290,7 +320,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         r.status = "open";
         r.confirmationNote = v.note;
         r.version++;
-        return view(db(), r);
+        return view(r);
       });
     },
     async confirm(key, input) {
@@ -302,7 +332,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         version(r, v);
         if (r.status !== "submitted") fail("cash.session_not_open");
         close(r, "confirmed", v.note);
-        return view(db(), r);
+        return view(r);
       });
     },
     async recount(key, input) {
@@ -331,7 +361,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         r.difference = null;
         r.confirmationNote = v.note;
         r.version++;
-        return view(db(), r);
+        return view(r);
       });
     },
     async forceClose(key, input) {
@@ -342,9 +372,30 @@ export function createCashMock(s: C.SessionContext): CashData {
         other(r);
         version(r, v);
         if (!["open", "recount"].includes(r.status)) fail("cash.session_not_open");
+        if (r.businessDate >= day(s, r.unitId)) {
+          const activity = [
+            r.openedAt,
+            ...db()
+              .sales.flatMap((sale) => sale.payments)
+              .filter((p) => p.sessionId === r.id)
+              .map((p) => p.received.at),
+            ...db()
+              .transfers.filter((t) => t.sessionId === r.id)
+              .map((t) => t.created.at),
+            ...r.expenses.map((e) => e.created.at),
+            ...db()
+              .sales.flatMap((sale) => sale.refunds)
+              .filter((f) => db().refundSessions[f.id] === r.id && f.executed)
+              .map((f) => f.executed!.at),
+          ];
+          if (Date.parse(now()) - Math.max(...activity.map(Date.parse)) < 2 * 60 * 60 * 1000)
+            fail("cash.session_active");
+        }
+        noPendingSupply(r);
+        r.submittedAt = now();
         r.closingCounted = money(cents(v.countedAmount));
         close(r, "forced", v.note);
-        return view(db(), r);
+        return view(r);
       });
     },
     async transfers(input) {
@@ -365,6 +416,17 @@ export function createCashMock(s: C.SessionContext): CashData {
         if (t.created.userId === s.user.id || find(db().sessions, t.sessionId).operator.userId === s.user.id)
           fail("cash.self_confirmation");
         if (t.status !== "pending_receipt") fail("finance.invalid_transition");
+        if (t.kind === "cash_supply") {
+          if (cents(v.receivedAmount) !== 0n && cents(v.receivedAmount) !== cents(t.amount))
+            fail("validation_failed", "receivedAmount", "Entregue o valor pedido ou recuse com R$ 0,00");
+          if (cents(v.receivedAmount) === 0n && !v.note)
+            fail("validation_failed", "note", "Explique por que o suprimento foi recusado");
+          if (cents(v.receivedAmount) > 0n) {
+            const session = find(db().sessions, t.sessionId);
+            if (session.status !== "open") fail("cash.session_not_open");
+            if (session.businessDate !== day(s, t.unitId)) fail("cash.session_day_over");
+          }
+        }
         if (cents(v.receivedAmount) > cents(t.amount))
           fail("validation_failed", "receivedAmount", "O valor recebido não pode ultrapassar o enviado.");
         if (cents(v.receivedAmount) !== cents(t.amount) && !v.note)
@@ -373,7 +435,8 @@ export function createCashMock(s: C.SessionContext): CashData {
         t.received = stamp(s);
         t.status = "done";
         t.note = v.note ?? t.note;
-        post(db(), "receive", t.id);
+        if (t.kind === "cash_withdrawal") post(db(), "receive", t.id);
+        else if (cents(t.receivedAmount) > 0n) post(db(), "supply", t.id);
         return clone(t);
       });
     },
