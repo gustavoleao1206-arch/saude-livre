@@ -173,6 +173,8 @@ it("conferência reconta abertura e mostra contagens, diferença original, respo
   await userEvent.click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
   await userEvent.click(screen.getByRole("button", { name: "Confirmar decisão do caixa" }));
   await screen.findByText("Decisão registrada e caixa atualizado.");
+  const current = (await createCashMock(operator).current({ unitId: operator.activeUnitId! })).session!;
+  await createCashMock(operator).submit(current.id, { version: current.version, countedAmount: "10.00" });
   await userEvent.click(await screen.findByRole("button", { name: reportButton }));
   table = await screen.findByRole("table", { name: "Valores da conferência" });
   const row = within(table).getByRole("row", { name: /^Abertura/ });

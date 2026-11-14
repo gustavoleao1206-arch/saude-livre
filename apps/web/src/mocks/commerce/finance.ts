@@ -40,6 +40,8 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
       hasMovements: db().movements.some((m) => m.accountId === a.id),
       balance:
         (a.kind === "bank" && !s.networkPermissions.includes("finance.read")) ||
+        (a.kind === "cash_register" &&
+          db().sessions.some((r) => r.register.id === a.id && ["open", "recount"].includes(r.status))) ||
         (operating && (a.kind === "cash_register" || a.kind === "safe"))
           ? null
           : money(balance(db(), a.id)),
@@ -272,6 +274,20 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
       return atomic(db(), () => {
         const r = settings(db(), s, key);
         version(r, v);
+        if (!s.networkPermissions.includes("admin.settings.manage")) {
+          if (cents(v.cashTolerance) > 1000n)
+            fail(
+              "validation_failed",
+              "cashTolerance",
+              "Acima de R$ 10,00, só o Administrador da rede altera a tolerância",
+            );
+          if (cents(v.cashExpenseLimit) > 100000n)
+            fail(
+              "validation_failed",
+              "cashExpenseLimit",
+              "Acima de R$ 1.000,00, só o Administrador da rede altera o limite",
+            );
+        }
         let receivingAccount = null;
         if (v.receivingAccountId) {
           const a = bank(v.receivingAccountId);

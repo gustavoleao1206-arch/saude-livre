@@ -225,7 +225,8 @@ export function settlementDate(start: string, days: number) {
   d.setUTCDate(d.getUTCDate() + days);
   const holiday = (date: Date) => {
     const md = date.toISOString().slice(5, 10);
-    if (["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "12-25"].includes(md)) return true;
+    if (["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "12-24", "12-25", "12-31"].includes(md))
+      return true;
     if (md === "11-20" && date.getUTCFullYear() >= 2024) return true;
     const y = date.getUTCFullYear(),
       a = y % 19,

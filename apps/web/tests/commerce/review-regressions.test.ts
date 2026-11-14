@@ -247,7 +247,7 @@ it("recibos preservam data e operador originais e exigem sales.write", async () 
     items: [{ quantity: 1 }],
   });
 });
-it("autor da venda e solicitante não trocam forma; aprovador pode", async () => {
+it("autor, solicitante e aprovador não trocam forma; uma terceira pessoa pode", async () => {
   const api = createSalesMock(reception());
   const sale = await confirmed();
   const paid = await api.pay(sale.id, { method: "cash", amount: "100", tendered: "100" });
@@ -263,13 +263,14 @@ it("autor da venda e solicitante não trocam forma; aprovador pode", async () =>
   const input = { method: "pix" as const, pixKey: "sintetico@example.test", reason: "Troca da devolução" };
   const author = reception();
   author.permissions.push("sales.approve");
-  for (const session of [author, manager()])
+  for (const session of [author, manager(), admin()])
     await expect(createSalesMock(session).rerouteRefund(refund.id, input)).rejects.toMatchObject({
       code: "sale.self_approval",
     });
-  const rerouted = await createSalesMock(admin()).rerouteRefund(refund.id, input);
+  const third = { ...admin(), user: { ...admin().user, id: cid(998) } };
+  const rerouted = await createSalesMock(third).rerouteRefund(refund.id, input);
   expect(rerouted.status).toBe("pending");
-  const cash = await createSalesMock(admin()).rerouteRefund(rerouted.id, {
+  const cash = await createSalesMock(third).rerouteRefund(rerouted.id, {
     method: "cash",
     reason: "Cliente voltou ao caixa",
   });
@@ -332,6 +333,9 @@ it("Financeiro lê sessões, relatório e recebe sangria, mas não confere sua s
   const s = getMockSession("financeiro"),
     cash = createCashMock(s);
   expect((await cash.sessions({ unitId: s.activeUnitId! })).items.length).toBeGreaterThan(0);
+  await expect(cash.report(cid(600))).rejects.toMatchObject({ code: "cash.session_active" });
+  const current = (await createCashMock(reception()).current({ unitId: s.activeUnitId! })).session!;
+  await createCashMock(reception()).submit(current.id, { version: current.version, countedAmount: "290" });
   expect((await cash.report(cid(600))).session.id).toBe(cid(600));
   const transfer = (await cash.transfers({ unitId: s.activeUnitId!, status: "pending_receipt" })).items[0]!;
   await expect(cash.receiveTransfer(transfer.id, { receivedAmount: transfer.amount })).resolves.toHaveProperty(
