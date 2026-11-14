@@ -1,0 +1,34 @@
+{
+  "$comment": "T-0011 (telas e mock das decisões 16 a 20 do proprietário, Etapa 3). Mesmo escopo da T-0010.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/**",
+    "apps/web/src/features/stock/**",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/stock*.spec.ts",
+    "apps/web/tests/stock/**",
+    ".ai/handoffs/{task}-codex.md",
+    "apps/web/src/features/purchases/shared.tsx",
+    "apps/web/tests/supplies/**"
+  ],
+  "forbidden": [
+    "apps/web/src/features/stock/data.ts",
+    "apps/web/src/features/stock/cold-chain-data.ts",
+    "apps/web/src/features/catalog/data.ts",
+    "apps/web/src/features/suppliers/data.ts",
+    "apps/web/src/features/purchases/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/features/patients/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts"
+  ]
+}
