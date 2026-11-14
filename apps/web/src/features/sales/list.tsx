@@ -1,4 +1,5 @@
 "use client";
+import { Checkbox } from "@/components/ui/checkbox";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
@@ -78,7 +79,7 @@ function SalesList() {
         <Filter label="Até" type="date" value={to} onChange={setTo} />
       </div>
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={over} onChange={(e) => setOver(e.target.checked)} />
+        <Checkbox checked={over} onCheckedChange={(v) => setOver(v === true)} />
         Sem pagamento há mais de 24 h
       </label>
       <Table

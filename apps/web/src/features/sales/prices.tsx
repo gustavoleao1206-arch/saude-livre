@@ -4,6 +4,8 @@ import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ValidityField } from "./validity-field";
 import { Button } from "@/components/ui/button";
 import {
   CommercePage,
@@ -45,104 +47,73 @@ function Prices() {
   const manage = network("sales.prices.manage");
   return (
     <>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Preços, serviços e alçadas">
-        {[
-          ["prices", "Preços"],
-          ["services", "Serviços"],
-          ...(network("admin.settings.manage") ? [["limits", "Alçadas"]] : []),
-        ].map(([key, label]) => (
-          <Button
-            key={key}
-            role="tab"
-            id={`price-tab-${key}`}
-            aria-controls="price-tab-panel"
-            tabIndex={tab === key ? 0 : -1}
-            onKeyDown={(event) => {
-              const keys = network("admin.settings.manage") ? ["prices", "services", "limits"] : ["prices", "services"];
-              const current = keys.indexOf(tab);
-              const next =
-                event.key === "ArrowRight"
-                  ? (current + 1) % keys.length
-                  : event.key === "ArrowLeft"
-                    ? (current + keys.length - 1) % keys.length
-                    : event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? keys.length - 1
-                        : null;
-              if (next === null) return;
-              event.preventDefault();
-              setTab(keys[next]!);
-              document.getElementById(`price-tab-${keys[next]}`)?.focus();
-            }}
-            aria-selected={tab === key}
-            variant={tab === key ? "default" : "outline"}
-            onClick={() => setTab(key!)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      <Result focusKey={result}>{result}</Result>
-      <div id="price-tab-panel" role="tabpanel" aria-labelledby={`price-tab-${tab}`} className="space-y-6">
-        {tab === "prices" && (
-          <Section title="Preços vigentes">
-            <LoadState state={state} />
-            {manage && <Button onClick={() => setPrice("new")}>Novo preço</Button>}
-            <Table caption="Tabela vigente da unidade" labels={["Item", "Preço", "Origem", "Vigência", "Histórico"]}>
-              {state.data?.items.map((p) => (
-                <tr key={`${p.itemKind}:${p.itemId}`}>
-                  <td>
-                    {p.itemName}
-                    {p.unitPriceOlderThanNetwork && (
-                      <Notice>O preço da unidade é anterior ao último reajuste da rede.</Notice>
-                    )}
-                  </td>
-                  <td>{formatMoney(p.price)}</td>
-                  <td>{p.source === "unit" ? "Unidade" : "Rede"}</td>
-                  <td>{dateTime(p.validFrom, timezone)}</td>
-                  <td>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => setHistory(p)}>
-                        Histórico de {p.itemName}
-                      </Button>
-                      {manage && (
-                        <Button variant="outline" onClick={() => setPrice(p)}>
-                          Novo preço de {p.itemName}
-                        </Button>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList aria-label="Preços, serviços e alçadas" className="h-auto flex-wrap">
+          <TabsTrigger value="prices">Preços</TabsTrigger>
+          <TabsTrigger value="services">Serviços</TabsTrigger>
+          {network("admin.settings.manage") && <TabsTrigger value="limits">Alçadas</TabsTrigger>}
+        </TabsList>
+        <Result focusKey={result}>{result}</Result>
+        <TabsContent value={tab} className="space-y-6">
+          {tab === "prices" && (
+            <Section title="Preços vigentes">
+              <LoadState state={state} />
+              {manage && <Button onClick={() => setPrice("new")}>Novo preço</Button>}
+              <Table caption="Tabela vigente da unidade" labels={["Item", "Preço", "Origem", "Vigência", "Histórico"]}>
+                {state.data?.items.map((p) => (
+                  <tr key={`${p.itemKind}:${p.itemId}`}>
+                    <td>
+                      {p.itemName}
+                      {p.unitPriceOlderThanNetwork && (
+                        <Notice>O preço da unidade é anterior ao último reajuste da rede.</Notice>
                       )}
+                    </td>
+                    <td>{formatMoney(p.price)}</td>
+                    <td>{p.source === "unit" ? "Unidade" : "Rede"}</td>
+                    <td>{dateTime(p.validFrom, timezone)}</td>
+                    <td>
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => setHistory(p)}>
+                          Histórico de {p.itemName}
+                        </Button>
+                        {manage && (
+                          <Button variant="outline" onClick={() => setPrice(p)}>
+                            Novo preço de {p.itemName}
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            </Section>
+          )}
+          {tab === "services" && (
+            <Section title="Serviços vendáveis">
+              {manage && <Button onClick={() => setService("new")}>Novo serviço</Button>}
+              {services.items.map((r) => (
+                <article key={r.id} className="space-y-3 rounded-lg border p-4">
+                  <h3 className="font-semibold">{r.name}</h3>
+                  <p>{r.description}</p>
+                  <p>{r.status === "active" ? "Ativo" : "Desativado"}</p>
+                  {manage && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" onClick={() => setService(r)}>
+                        Editar {r.name}
+                      </Button>
+                      <Button variant="outline" onClick={() => setToggle(r)}>
+                        {r.status === "active" ? "Desativar" : "Reativar"} {r.name}
+                      </Button>
                     </div>
-                  </td>
-                </tr>
+                  )}
+                </article>
               ))}
-            </Table>
-          </Section>
-        )}
-        {tab === "services" && (
-          <Section title="Serviços vendáveis">
-            {manage && <Button onClick={() => setService("new")}>Novo serviço</Button>}
-            {services.items.map((r) => (
-              <article key={r.id} className="space-y-3 rounded-lg border p-4">
-                <h3 className="font-semibold">{r.name}</h3>
-                <p>{r.description}</p>
-                <p>{r.status === "active" ? "Ativo" : "Desativado"}</p>
-                {manage && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => setService(r)}>
-                      Editar {r.name}
-                    </Button>
-                    <Button variant="outline" onClick={() => setToggle(r)}>
-                      {r.status === "active" ? "Desativar" : "Reativar"} {r.name}
-                    </Button>
-                  </div>
-                )}
-              </article>
-            ))}
-            <ListState list={services} />
-          </Section>
-        )}
-        {tab === "limits" && network("admin.settings.manage") && <DiscountLimits />}
-      </div>
+              <ListState list={services} />
+            </Section>
+          )}
+          {tab === "limits" && network("admin.settings.manage") && <DiscountLimits />}
+        </TabsContent>
+      </Tabs>
       {price && (
         <Modal title="Novo preço" onClose={() => setPrice(null)}>
           <PriceForm
@@ -234,7 +205,7 @@ export const futureDate = z.string().transform((v, ctx) => {
   if (!v) return null;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) {
-    ctx.addIssue({ code: "custom", message: "Informe uma data e hora com fuso, como 2026-12-01T09:00:00-03:00" });
+    ctx.addIssue({ code: "custom", message: "Selecione uma data e hora válidas." });
     return z.NEVER;
   }
   return d.toISOString();
@@ -283,11 +254,7 @@ function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice; onDone: 
           <PriceItem vaccines={state.data.vaccines.items} services={state.data.services.items} />
           <Field name="scope" label="Origem do preço" options={{ network: "Rede", unit: "Unidade ativa" }} />
           <Field name="price" label="Novo preço" type="money" />
-          <Field
-            name="validFrom"
-            label="Vigência (data, hora e fuso)"
-            help="Deixe vazio para agora. Para depois, use 2026-12-01T09:00:00-03:00, com o fuso da unidade."
-          />
+          <ValidityField />
         </CommerceForm>
       )}
     </>

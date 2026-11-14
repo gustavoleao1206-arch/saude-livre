@@ -41,8 +41,18 @@ export function SaleDetailPage({ id }: { id: string }) {
   );
 }
 export function RequestDetails({ request: r }: { request: C.SaleRequest }) {
+  const { sales } = useCommerce();
+  const sale = useLoad(
+    useCallback(
+      () => (r.refundPlan.length ? sales.get(r.saleId) : Promise.resolve(null)),
+      [sales, r.saleId, r.refundPlan.length],
+    ),
+  );
   return (
     <div className="space-y-3 text-sm">
+      <Link href={`/vendas/${r.saleId}`} className="underline">
+        Abrir venda {r.saleNumber ?? "em rascunho"}
+      </Link>
       <p>
         Pagador: <strong>{r.payerName}</strong>
       </p>
@@ -104,7 +114,8 @@ export function RequestDetails({ request: r }: { request: C.SaleRequest }) {
             {r.refundPlan.map((p) => (
               <tr key={p.paymentId}>
                 <td>
-                  {C.PAYMENT_METHOD_LABELS[p.paymentMethod]} · {p.paymentId.slice(-8)}
+                  {C.PAYMENT_METHOD_LABELS[p.paymentMethod]} · recibo{" "}
+                  {sale.data?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ?? "carregando"}
                 </td>
                 <td>{C.REFUND_METHOD_LABELS[p.method]}</td>
                 <td>{formatMoney(p.amount)}</td>
@@ -199,13 +210,13 @@ function SaleDetail({ id }: { id: string }) {
             </div>
             {sale.notes && <p>{sale.notes}</p>}
             <SaleActions sale={sale} onChange={() => done("Venda atualizada com sucesso.")} />
-            {can("sales.write") && sale.status === "confirmed" && !pending && (
+            {can("sales.write") && sale.status === "confirmed" && (
               <div className="flex flex-wrap gap-2">
                 {C.moneyToCents(sale.openBalance) > 0n && <Button onClick={() => setAction("pay")}>Receber</Button>}
-                <Button variant="outline" onClick={() => setAction("exchange")}>
+                <Button disabled={pending} variant="outline" onClick={() => setAction("exchange")}>
                   Trocar item ou vacina
                 </Button>
-                <Button variant="outline" onClick={() => setAction("cancel")}>
+                <Button disabled={pending} variant="outline" onClick={() => setAction("cancel")}>
                   Pedir cancelamento com devolução
                 </Button>
               </div>
@@ -242,9 +253,9 @@ function SaleDetail({ id }: { id: string }) {
                   {e.vaccineName} · dose {e.doseIndex} · {e.beneficiary?.name} ·{" "}
                   {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
                 </p>
-                {can("sales.write") && e.status === "pending" && !pending && (
+                {can("sales.write") && e.status === "pending" && (
                   <Button variant="outline" onClick={() => setBeneficiary(e)}>
-                    Trocar beneficiário da dose {e.doseIndex}
+                    Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
                   </Button>
                 )}
               </div>
@@ -273,12 +284,13 @@ function SaleDetail({ id }: { id: string }) {
                     Entregue: {formatMoney(p.tendered!)} · Troco: {formatMoney(p.change)}
                   </p>
                 )}
-                {can("sales.write") && !p.corrected && (
+                {can("sales.read") && !p.corrected && (
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => void print(p.id)}>
                       Recibo {p.receiptNumber}
                     </Button>
-                    {!pending &&
+                    {can("sales.write") &&
+                      !pending &&
                       current.data?.session?.id === p.sessionId &&
                       current.data.session.status === "open" &&
                       !current.data.session.dayOver && (
@@ -301,9 +313,12 @@ function SaleDetail({ id }: { id: string }) {
                 <SupplyBadge>{C.REFUND_STATUS_LABELS[r.status]}</SupplyBadge>
                 {r.pixKeyMasked && <p>Chave do pagador: {r.pixKeyMasked}</p>}
                 {can("sales.write") && r.status === "pending" && (
-                  <Button onClick={() => setRefund(r)}>Executar devolução</Button>
+                  <Button onClick={() => setRefund(r)}>
+                    Executar devolução do recibo {sale.payments.find((p) => p.id === r.paymentId)?.receiptNumber} ·{" "}
+                    {C.REFUND_METHOD_LABELS[r.method]} · {formatMoney(r.amount)}
+                  </Button>
                 )}
-                {can("sales.write") && r.status === "done" && (
+                {can("sales.read") && r.receiptNumber !== null && (
                   <Button
                     variant="outline"
                     onClick={async () => {
@@ -314,7 +329,7 @@ function SaleDetail({ id }: { id: string }) {
                       }
                     }}
                   >
-                    Comprovante da devolução
+                    Comprovante da devolução {r.receiptNumber}
                   </Button>
                 )}
               </article>
@@ -381,7 +396,15 @@ function SaleDetail({ id }: { id: string }) {
             <Modal title="Executar devolução" onClose={() => setRefund(null)}>
               <RefundExecutionForm
                 refund={refund}
-                onSave={() => done("Devolução executada. Imprima o comprovante para assinatura do cliente.")}
+                onSave={(r) =>
+                  done(
+                    r.status === "sent_to_finance"
+                      ? "Devolução encaminhada ao Financeiro como conta a pagar ao pagador."
+                      : r.method === "cash"
+                        ? "Devolução executada. Imprima o comprovante para assinatura do cliente."
+                        : "Estorno no cartão registrado. Recebíveis e débito do adquirente atualizados.",
+                  )
+                }
               />
             </Modal>
           )}
@@ -415,7 +438,8 @@ export function SaleActions({
   onChange: (r: C.Sale) => void;
   onPriceChange?: () => void;
 }) {
-  const { sales, can, session } = useCommerce();
+  const { sales, can } = useCommerce();
+  const [payerIncomplete, setPayerIncomplete] = useState(false);
   const [action, setAction] = useState<"confirm" | "discard" | "cancel" | null>(null);
   if (!can("sales.write")) return null;
   return (
@@ -433,8 +457,9 @@ export function SaleActions({
           </>
         )}
         {sale.status === "confirmed" &&
-          sale.paidTotal === "0.00" &&
-          sale.created.userId === session.user.id &&
+          !sale.payments.some((p) => !p.corrected) &&
+          sale.entitlements.cancelled === 0 &&
+          sale.entitlements.other === 0 &&
           !sale.requests.some((r) => r.status === "pending") && (
             <Button variant="outline" onClick={() => setAction("cancel")}>
               Cancelar sem pagamento
@@ -467,6 +492,7 @@ export function SaleActions({
                 setAction(null);
                 onChange(r);
               } catch (e) {
+                if (e instanceof ProblemError && e.code === "sale.payer_incomplete") setPayerIncomplete(true);
                 if (e instanceof ProblemError && e.code === "sale.price_changed" && onPriceChange) {
                   setAction(null);
                   onPriceChange();
@@ -495,6 +521,11 @@ export function SaleActions({
                   Revisar rascunho e preços vigentes
                 </Link>
               </>
+            )}
+            {payerIncomplete && can("patients.write") && (
+              <Link className="underline" href="/pacientes">
+                Completar cadastro
+              </Link>
             )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}
           </CommerceForm>

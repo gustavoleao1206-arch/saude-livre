@@ -41,9 +41,11 @@ function view(db: CommerceStore, r: StoredSession): C.CashSession {
 }
 export function createCashMock(s: C.SessionContext): CashData {
   const db = () => getCommerceStore(s);
-  const get = (key: string) => {
+  const reviewPermission = s.permissions.includes("sales.approve") ? "sales.approve" : "finance.read";
+  const transferPermission = s.permissions.includes("sales.approve") ? "sales.approve" : "finance.write";
+  const get = (key: string, permission: C.PermissionCode = "sales.approve") => {
     const r = find(db().sessions, key);
-    unit(s, r.unitId, "sales.approve", false);
+    unit(s, r.unitId, permission, false);
     return r;
   };
   const owner = (key: string, allowDayOver = false, recount = false) => {
@@ -117,9 +119,11 @@ export function createCashMock(s: C.SessionContext): CashData {
       await authorize(s, s.permissions.includes("sales.cash.operate") ? "sales.cash.operate" : "sales.read");
       const q = parse(C.CashSessionCurrentQuerySchema, input);
       unit(s, q.unitId, "sales.read");
-      const r = db().sessions.find(
-        (r) => r.unitId === q.unitId && r.operator.userId === s.user.id && r.status !== "closed",
-      );
+      const r = db()
+        .sessions.filter((r) => r.status !== "closed")
+        .reverse()
+        .sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+        .find((r) => r.unitId === q.unitId && r.operator.userId === s.user.id && r.status !== "closed");
       return { session: r ? mine(db(), s, r) : null };
     },
     async open(input) {
@@ -127,7 +131,14 @@ export function createCashMock(s: C.SessionContext): CashData {
       const v = parse(C.CashSessionOpenRequestSchema, input);
       const u = unit(s, v.unitId, "sales.cash.operate");
       return atomic(db(), () => {
-        if (db().sessions.some((r) => r.unitId === u.id && r.operator.userId === s.user.id && r.status !== "closed"))
+        if (
+          db().sessions.some(
+            (r) =>
+              r.unitId === u.id &&
+              r.operator.userId === s.user.id &&
+              ["opening_review", "open", "recount"].includes(r.status),
+          )
+        )
           fail("cash.session_already_open");
         const a = find(db().accounts, v.registerId);
         if (a.unitId !== u.id || a.kind !== "cash_register" || a.status !== "active")
@@ -206,9 +217,9 @@ export function createCashMock(s: C.SessionContext): CashData {
       });
     },
     async sessions(input) {
-      await authorize(s, "sales.approve");
+      await authorize(s, reviewPermission);
       const q = parse(C.CashSessionListQuerySchema, input);
-      unit(s, q.unitId, "sales.approve");
+      unit(s, q.unitId, reviewPermission);
       // A manager who also operates a register cannot use this route to see their own expected amount.
       return page(
         db()
@@ -226,14 +237,14 @@ export function createCashMock(s: C.SessionContext): CashData {
       );
     },
     async session(key) {
-      await authorize(s, "sales.approve");
-      const r = get(key);
+      await authorize(s, reviewPermission);
+      const r = get(key, reviewPermission);
       other(r);
       return view(db(), r);
     },
     async report(key) {
-      await authorize(s, "sales.approve");
-      const r = get(key);
+      await authorize(s, reviewPermission);
+      const r = get(key, reviewPermission);
       other(r);
       const payments = db()
         .sales.flatMap((s) => s.payments)
@@ -266,8 +277,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         other(r);
         version(r, v);
         if (r.status !== "opening_review") fail("cash.session_not_open");
-        r.openingCounted = money(cents(v.countedAmount));
-        r.openingDifference = money(cents(v.countedAmount) - balance(db(), r.register.id));
+        r.openingReviewedCounted = money(cents(v.countedAmount));
         post(db(), "opening_difference", r.id);
         r.status = "open";
         r.confirmationNote = v.note;
@@ -310,16 +320,16 @@ export function createCashMock(s: C.SessionContext): CashData {
         const r = get(key);
         other(r);
         version(r, v);
-        if (!["open", "recount", "submitted"].includes(r.status)) fail("cash.session_not_open");
+        if (!["open", "recount"].includes(r.status)) fail("cash.session_not_open");
         r.closingCounted = money(cents(v.countedAmount));
         close(r, "forced", v.note);
         return view(db(), r);
       });
     },
     async transfers(input) {
-      await authorize(s, "sales.approve");
+      await authorize(s, transferPermission);
       const q = parse(C.CashTransferListQuerySchema, input);
-      unit(s, q.unitId, "sales.approve");
+      unit(s, q.unitId, transferPermission);
       return page(
         db().transfers.filter((t) => t.unitId === q.unitId && (!q.status || t.status === q.status)),
         q,

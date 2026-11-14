@@ -28,7 +28,9 @@ export function Receipt({ receipt, onClose }: { receipt: SaleReceipt; onClose: (
       </p>
       {receipt.items.map((i, index) => (
         <p key={index}>
-          {i.itemName} · {i.quantity} dose(s)/unidade(s) · {i.beneficiaryName} · {formatMoney(i.total)}
+          {[i.itemName, `${i.quantity} dose(s)/unidade(s)`, i.beneficiaryName, formatMoney(i.total)]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       ))}
       <p>

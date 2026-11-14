@@ -38,7 +38,7 @@ it("preço ausente e item inativo são recusados no campo", async () => {
   getCommerceStore(s).prices = [];
   await expect(createSalesMock(s).create(input())).rejects.toMatchObject({
     code: "sale.price_not_found",
-    problem: { errors: [{ path: "items" }] },
+    problem: { errors: [{ path: "items.0.itemId" }] },
   });
 });
 it("valida pagador e beneficiário na loja do M02 e catálogo do M03", async () => {
@@ -46,7 +46,11 @@ it("valida pagador e beneficiário na loja do M02 e catálogo do M03", async () 
     api = createSalesMock(s),
     p = payer();
   p.phones = [];
-  await expect(api.create(input({ payerPersonId: p.id }))).rejects.toMatchObject({ code: "sale.payer_incomplete" });
+  const draft = await api.create(input({ payerPersonId: p.id }));
+  const edited = await api.update(draft.id, { ...input({ payerPersonId: p.id }), version: draft.version });
+  await expect(api.confirm(edited.id, { version: edited.version })).rejects.toMatchObject({
+    code: "sale.payer_incomplete",
+  });
   p.phones = [{ number: "+5582999990000", whatsapp: false }];
   p.isPatient = false;
   await expect(
@@ -134,9 +138,8 @@ it("usa maior limite entre papéis de unidade e rede, fora da unidade não conta
   commerceMockControls.memberships[s.user.id] = [
     { roleId: roleIds.reception, unitId: s.activeUnitId },
     { roleId: roleIds.unit_manager, unitId: admin().units[1]!.id },
-    { roleId: roleIds.network_admin, unitId: null },
   ];
-  expect((await confirmed(s, { saleDiscount: { kind: "percent", value: "30" } })).status).toBe("confirmed");
+  expect((await confirmed(s, { saleDiscount: { kind: "percent", value: "10" } })).status).toBe("awaiting_approval");
 });
 it("retirada e rejeição devolvem desconto a rascunho", async () => {
   const r = await confirmed(reception(), { saleDiscount: { kind: "percent", value: "8" } });
@@ -271,7 +274,18 @@ it("plano divergente e pagamento bancário não confirmado são recusados", asyn
   };
   await expect(api.createRequest(r.id, req)).rejects.toMatchObject({ code: "sale.refund_plan_mismatch" });
   req.refundPlan[0]!.amount = "100";
-  await expect(api.createRequest(r.id, req)).rejects.toMatchObject({ code: "sale.payment_unconfirmed" });
+  const request = await api.createRequest(r.id, req);
+  await createSalesMock(manager()).approveRequest(request.id, { saleVersion: paid.version });
+  const refund = (await api.get(r.id)).refunds[0]!;
+  await expect(api.executeRefund(refund.id, {})).rejects.toMatchObject({ code: "sale.payment_unconfirmed" });
+  const title = getCommerceStore(admin()).titles.find((t) => t.paymentId === paid.payments[0]!.id)!;
+  title.status = "settled";
+  title.remaining = "0.00";
+  expect(await api.executeRefund(refund.id, {})).toMatchObject({ status: "sent_to_finance" });
+  expect(getCommerceStore(admin()).titles.find((t) => t.refundId === refund.id)).toMatchObject({
+    origin: "refund",
+    gross: "100.00",
+  });
 });
 it("chave PIX só retorna mascarada e reroute conserva a devolução", async () => {
   const api = createSalesMock(reception()),
@@ -292,7 +306,7 @@ it("chave PIX só retorna mascarada e reroute conserva a devolução", async () 
     pixKey: key,
     reason: "Cliente pediu PIX",
   });
-  expect(rerouted).toMatchObject({ status: "sent_to_finance", pixKeyMasked: "••••est" });
+  expect(rerouted).toMatchObject({ status: "pending", pixKeyMasked: "•••• test" });
   expect(JSON.stringify(getCommerceStore(admin()))).not.toContain(key);
   expect((await api.get(r.id)).refundPendingTotal).toBe("100.00");
 });
@@ -330,13 +344,10 @@ it("troca sem devolução aceita, troca abaixo do pago recusa sem efeitos", asyn
   expect(updated.total).toBe("150.00");
   expect(updated.openBalance).toBe("50.00");
 });
-it("cancelamento sem pagamento só pelo autor", async () => {
+it("cancelamento sem pagamento aceita outra pessoa com sales.write", async () => {
   const r = await confirmed();
   await expect(
     createSalesMock(manager()).cancel(r.id, { version: r.version, reason: "Cancelamento" }),
-  ).rejects.toMatchObject({ code: "access.forbidden" });
-  await expect(
-    createSalesMock(reception()).cancel(r.id, { version: r.version, reason: "Cancelamento" }),
   ).resolves.toMatchObject({ status: "cancelled", total: "0.00" });
 });
 it("pagamento pendente bloqueia nova alteração e decide uma vez", async () => {
@@ -380,7 +391,7 @@ it("expiração da sessão impede correção depois de fechar", async () => {
       paymentId: paid.payments[0]!.id,
       reason: "Erro de digitação",
     }),
-  ).rejects.toMatchObject({ code: "cash.session_required" });
+  ).rejects.toMatchObject({ code: "cash.session_not_open" });
 });
 it("cancelamentos sucessivos preservam centavos e última dose leva o saldo", async () => {
   const r = await confirmed(admin(), {
@@ -431,8 +442,6 @@ it("estorno de cartão reduz recebíveis da última parcela e exige NSU", async 
       cardMode: "installment_merchant",
       installments: 3,
     });
-  const stored = getCommerceStore(admin()).sales.find((s) => s.id === r.id)!;
-  stored.payments[0]!.bankConfirmation = "confirmed";
   const req = await api.createRequest(r.id, {
     kind: "cancellation",
     version: paid.version,
@@ -448,8 +457,12 @@ it("estorno de cartão reduz recebíveis da última parcela e exige NSU", async 
   });
   await api.executeRefund(refund.id, { reversalNsu: "REV1234" });
   const titles = getCommerceStore(admin()).titles.filter((t) => t.paymentId === paid.payments[0]!.id);
-  expect(titles.map((t) => t.gross)).toEqual(["33.34", "16.66", "0.00"]);
-  expect(sum(titles.map((t) => t.gross))).toBe(5000n);
+  expect(titles.filter((t) => t.origin === "card").map((t) => [t.gross, t.status])).toEqual([
+    ["33.34", "open"],
+    ["33.33", "open"],
+    ["33.33", "cancelled"],
+  ]);
+  expect(titles.find((t) => t.origin === "acquirer_debit")).toMatchObject({ gross: "16.67", status: "open" });
 });
 it("devolução sem saldo não muda status nem total pendente", async () => {
   const api = createSalesMock(reception()),

@@ -17,6 +17,7 @@ import {
   Field,
   SupplyBadge,
   brazilianMoneySchema,
+  formatMoney,
   optionsFor,
   dateLabel,
 } from "@/features/sales/shared";
@@ -35,11 +36,13 @@ function MySession() {
       [cash, unitId],
     ),
   );
+  const [openingAnother, setOpeningAnother] = useState(false);
   const [returned, setReturned] = useState<C.CashSessionMine | null>(null),
     [action, setAction] = useState<"withdraw" | "supply" | "expense" | "submit" | null>(null),
     [result, setResult] = useState("");
-  const r = returned ?? state.data?.current.session;
+  const r = openingAnother ? null : (returned ?? state.data?.current.session);
   const done = (r: C.CashSessionMine, message: string) => {
+    setOpeningAnother(false);
     setReturned(r);
     setAction(null);
     setResult(message);
@@ -92,7 +95,12 @@ function MySession() {
             {r.status === "opening_review" && (
               <Notice>Aguarde outra pessoa recontar a abertura na tela Aprovações.</Notice>
             )}
-            {r.status === "submitted" && <Notice>Contagem enviada. Aguarde a conferência de outra pessoa.</Notice>}
+            {r.status === "submitted" && (
+              <>
+                <Notice>Contagem enviada. Aguarde a conferência de outra pessoa.</Notice>
+                <Button onClick={() => setOpeningAnother(true)}>Abrir outro caixa</Button>
+              </>
+            )}
             {r.status === "recount" && (
               <Notice>Foi pedida uma recontagem. Conte novamente o dinheiro disponível e envie.</Notice>
             )}
@@ -189,8 +197,8 @@ function MySession() {
               }
             >
               <Notice>
-                Limite por lançamento: R$ {state.data.options.cashExpenseLimit.replace(".", ",")}. Toda sessão com
-                despesa exige conferência.
+                Limite por lançamento: {formatMoney(state.data.options.cashExpenseLimit)}. Toda sessão com despesa exige
+                conferência.
               </Notice>
               <Field name="amount" label="Valor da despesa" type="money" />
               <Field name="categoryId" label="Categoria" options={optionsFor(state.data.options.expenseCategories)} />

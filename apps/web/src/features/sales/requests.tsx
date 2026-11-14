@@ -1,6 +1,6 @@
 "use client";
-import { contractInput } from "@/features/sales/validation";
-import { useCallback, useState } from "react";
+import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
+import { useCallback, useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ProblemError } from "@/lib/api/problem";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -17,6 +17,7 @@ import {
   formatMoney,
   brazilianMoneySchema,
   PersonField,
+  PixKeyField,
 } from "./shared";
 import { ItemsFields, itemInput, newItem } from "./form";
 const cancelRows = z
@@ -85,15 +86,10 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
             {C.PAYMENT_METHOD_LABELS[p.method]} · recibo {p.receiptNumber}
           </legend>
           <p>Recebido: {formatMoney(p.amount)}</p>
-          {p.bankConfirmation === "pending" && (
-            <Notice>Pagamento ainda não confirmado pelo banco. Não pode entrar na devolução.</Notice>
+          {(p.method === "pix" || p.method === "bank_transfer") && p.bankConfirmation === "pending" && (
+            <Notice>A execução aguardará a confirmação deste pagamento pelo Financeiro.</Notice>
           )}
-          <Field
-            name={`refundPlan.${index}.amount`}
-            label={`Devolver do recibo ${p.receiptNumber}`}
-            type="money"
-            disabled={p.bankConfirmation === "pending"}
-          />
+          <Field name={`refundPlan.${index}.amount`} label={`Devolver do recibo ${p.receiptNumber}`} type="money" />
           <p>
             Forma original:{" "}
             {
@@ -114,17 +110,16 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
   );
 }
 function RefundKey() {
-  const { control } = useFormContext();
+  const { control, setValue } = useFormContext();
   const plan = useWatch({ control, name: "refundPlan" }) as { method: C.RefundMethod; amount: string }[];
   const needsKey = plan.some(
     (p) => (p.method === "pix" || p.method === "bank_transfer") && !/^[0,\.]+$/.test(p.amount),
   );
+  useEffect(() => {
+    if (!needsKey) setValue("pixKey", "");
+  }, [needsKey, setValue]);
   return needsKey ? (
-    <Field
-      name="pixKey"
-      label="Chave PIX do pagador"
-      help="Use a chave do titular do pagamento. Após o envio, somente a máscara ficará visível."
-    />
+    <PixKeyField help="Use a chave do titular do pagamento. Após o envio, somente a máscara ficará visível." />
   ) : null;
 }
 function CancellationPreview({ sale }: { sale: C.Sale }) {
@@ -190,7 +185,7 @@ export function ExchangeForm({
           label="Confirmar troca"
           onSave={async (v) => {
             try {
-              onSave(await sales.exchange(sale.id, v));
+              onSave(await withSaleFieldErrors(sales.exchange(sale.id, v)));
             } catch (error) {
               if (error instanceof ProblemError && error.code === "sale.exchange_requires_refund") setNeedsRefund(true);
               throw error;
@@ -263,8 +258,13 @@ export function RefundExecutionForm({ refund, onSave }: { refund: C.SaleRefund; 
       </p>
       {refund.method === "cash" ? (
         <Notice>O dinheiro sairá do seu caixa aberto. Imprima o comprovante e peça a assinatura do cliente.</Notice>
-      ) : (
+      ) : refund.method === "card_reversal" ? (
         <Field name="reversalNsu" label="NSU do estorno" />
+      ) : (
+        <Notice>
+          O pagamento original precisa estar confirmado pelo Financeiro. A execução encaminha a devolução como conta a
+          pagar ao pagador.
+        </Notice>
       )}
     </CommerceForm>
   );
@@ -299,11 +299,12 @@ export function RerouteForm({ refund, onSave }: { refund: C.SaleRefund; onSave: 
   );
 }
 function RerouteKey() {
-  const { control } = useFormContext();
+  const { control, setValue } = useFormContext();
   const method = useWatch({ control, name: "method" });
-  return method !== "cash" ? (
-    <Field name="pixKey" label="Chave PIX do pagador" help="Depois de enviada, só a máscara aparece." />
-  ) : null;
+  useEffect(() => {
+    if (method === "cash") setValue("pixKey", null);
+  }, [method, setValue]);
+  return method !== "cash" ? <PixKeyField help="Depois de enviada, só a máscara aparece." /> : null;
 }
 export function PaymentCorrectionForm({
   sale,

@@ -58,9 +58,12 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
         (state.data.current.session?.status !== "open" ? (
           <Notice>
             É necessário um caixa aberto da sua pessoa para receber.{" "}
-            <Link className="underline" href="/vendas/caixa">
-              Abrir caixa
-            </Link>
+            {!state.data.current.session && (
+              <Link className="underline" href="/vendas/caixa">
+                Abrir caixa
+              </Link>
+            )}
+            {state.data.current.session && C.CASH_SESSION_STATUS_LABELS[state.data.current.session.status]}
           </Notice>
         ) : state.data.current.session.dayOver ? (
           <Notice>A sessão é de outro dia. Faça a sangria e o fechamento antes de receber.</Notice>

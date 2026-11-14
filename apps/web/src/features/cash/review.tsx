@@ -23,10 +23,16 @@ import {
   brazilianMoneySchema,
 } from "@/features/sales/shared";
 export function CashReview() {
-  const { cash, unitId, session } = useCommerce();
+  const { cash, unitId, session, can } = useCommerce();
   const sessions = useCursor(useCallback((cursor?: string) => cash.sessions({ unitId, cursor }), [cash, unitId]));
   const transfers = useCursor(
-    useCallback((cursor?: string) => cash.transfers({ unitId, status: "pending_receipt", cursor }), [cash, unitId]),
+    useCallback(
+      (cursor?: string) =>
+        can("sales.approve") || can("finance.write")
+          ? cash.transfers({ unitId, status: "pending_receipt", cursor })
+          : Promise.resolve({ items: [], nextCursor: null }),
+      [cash, unitId, can],
+    ),
   );
   const [selected, setSelected] = useState<string | null>(null),
     [transfer, setTransfer] = useState<C.CashTransfer | null>(null),
@@ -45,7 +51,7 @@ export function CashReview() {
               <td>
                 {r.operator.userId !== session.user.id ? (
                   <Button variant="outline" onClick={() => setSelected(r.id)}>
-                    Conferir sessão de {r.operator.name}
+                    Conferir sessão de {r.operator.name} em {dateLabel(r.businessDate)}
                   </Button>
                 ) : (
                   "Outra pessoa deve conferir"
@@ -75,6 +81,7 @@ export function CashReview() {
       {selected && (
         <Modal title="Relatório da sessão" onClose={() => setSelected(null)}>
           <SessionReport
+            key={selected}
             id={selected}
             onDone={(message) => {
               setSelected(null);
@@ -116,7 +123,7 @@ export function CashReview() {
   );
 }
 function SessionReport({ id, onDone }: { id: string; onDone: (message: string) => void }) {
-  const { cash, session } = useCommerce();
+  const { cash, session, can } = useCommerce();
   const state = useLoad(useCallback(() => cash.report(id), [cash, id]));
   const [action, setAction] = useState<"reviewOpening" | "confirm" | "recount" | "forceClose" | null>(null);
   const r = state.data?.session;
@@ -180,7 +187,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
             <p>Nenhuma despesa.</p>
           )}
           {r.confirmationNote && <p>Justificativa: {r.confirmationNote}</p>}
-          {r.operator.userId !== session.user.id && r.status !== "closed" && (
+          {can("sales.approve") && r.operator.userId !== session.user.id && r.status !== "closed" && (
             <>
               {!action ? (
                 <div className="flex flex-wrap gap-2">
@@ -196,9 +203,11 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
                           </Button>
                         </>
                       )}
-                      <Button variant="outline" onClick={() => setAction("forceClose")}>
-                        Fechar à força
-                      </Button>
+                      {(r.status === "open" || r.status === "recount") && (
+                        <Button variant="outline" onClick={() => setAction("forceClose")}>
+                          Fechar à força
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

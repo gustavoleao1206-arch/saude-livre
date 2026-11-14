@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { ProblemError } from "@/lib/api/problem";
 import {
   cents,
   currentPrice,
@@ -28,15 +29,32 @@ export function priceItems(
     return amount;
   };
   const rows = items.map((v, i) => {
-    const p = currentPrice(db, s, unitId, v.itemKind, v.itemId),
-      gross = cents(p.price) * BigInt(v.quantity),
-      d = discount(gross, v.discount, `items.${i}.discount.value`);
+    let p: C.SaleCurrentPrice;
+    let beneficiary: C.SaleItem["beneficiary"] = null;
+    try {
+      p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
+    } catch (e) {
+      if (e instanceof ProblemError && e.code === "sale.price_not_found")
+        fail(e.code, `items.${i}.itemId`, e.problem.detail);
+      throw e;
+    }
+    if (v.itemKind === "vaccine") {
+      try {
+        beneficiary = person(s, v.beneficiaryPersonId!, true);
+      } catch (e) {
+        if (e instanceof ProblemError && e.code === "sale.beneficiary_required")
+          fail(e.code, `items.${i}.beneficiaryPersonId`);
+        throw e;
+      }
+    }
+    const gross = cents(p.price) * BigInt(v.quantity),
+      d = discount(gross, v.discount, `items.${i}.discount`);
     return {
       id: id(),
       itemKind: v.itemKind,
       itemId: v.itemId,
       itemName: p.itemName,
-      beneficiary: v.itemKind === "vaccine" ? person(s, v.beneficiaryPersonId!, true) : null,
+      beneficiary,
       quantity: v.quantity,
       cancelledQuantity: 0,
       intent: v.intent ?? null,
@@ -47,14 +65,18 @@ export function priceItems(
   });
   const weights = rows.map((i) => cents(i.total)),
     total = weights.reduce((a, b) => a + b, 0n);
-  const parts = C.allocateLargestRemainder(discount(total, saleDiscount, "saleDiscount.value"), weights);
+  const parts = C.allocateLargestRemainder(discount(total, saleDiscount, "saleDiscount"), weights);
   return rows.map((r, i) => ({
     ...r,
     discountAmount: money(cents(r.discountAmount) + parts[i]!),
     total: money(cents(r.total) - parts[i]!),
   }));
 }
-export function exceedsLimit(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
+export function exceedsLimit(
+  db: CommerceStore,
+  s: C.SessionContext,
+  sale: Pick<StoredSale, "discountTotal" | "grossTotal" | "unitId">,
+) {
   return (
     C.percentToBasisPoints(C.effectiveDiscountPercent(cents(sale.discountTotal), cents(sale.grossTotal))) >
     C.percentToBasisPoints(discountLimit(db, s, sale.unitId))
@@ -166,13 +188,12 @@ export function validateRefundPlan(
     fail("sale.refund_plan_mismatch", "refundPlan", `O plano deve somar exatamente ${money(due)} reais.`);
   const result = plan.map((p, index) => {
     const payment = find(sale.payments, p.paymentId);
-    if (payment.corrected || payment.bankConfirmation === "pending")
-      fail("sale.payment_unconfirmed", `refundPlan.${index}.paymentId`);
+    if (payment.corrected) fail("validation_failed", `refundPlan.${index}.paymentId`);
     const expected =
       payment.method === "cash" ? "cash" : payment.method.endsWith("card") ? "card_reversal" : payment.method;
     if (p.method !== expected)
       fail(
-        "sale.refund_plan_mismatch",
+        "validation_failed",
         `refundPlan.${index}.method`,
         "Planeje a devolução na forma original do pagamento. O aprovador pode trocar a forma depois.",
       );
@@ -185,13 +206,15 @@ export function validateRefundPlan(
   });
   return { newTotal: money(newTotal), refundTotal: money(due), refundPlan: result };
 }
-export function nextReceipt(db: CommerceStore, unitId: string) {
+export function nextReceipt(db: CommerceStore, unitId: string, kind: "payment" | "refund" = "payment") {
   return (
     Math.max(
       0,
       ...db.sales
         .filter((s) => s.unitId === unitId)
-        .flatMap((s) => [...s.payments.map((p) => p.receiptNumber), ...s.refunds.map((r) => r.receiptNumber ?? 0)]),
+        .flatMap((s) =>
+          kind === "payment" ? s.payments.map((p) => p.receiptNumber) : s.refunds.map((r) => r.receiptNumber ?? 0),
+        ),
     ) + 1
   );
 }
@@ -201,7 +224,8 @@ export function settlementDate(start: string, days: number) {
   d.setUTCDate(d.getUTCDate() + days);
   const holiday = (date: Date) => {
     const md = date.toISOString().slice(5, 10);
-    if (["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"].includes(md)) return true;
+    if (["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "12-25"].includes(md)) return true;
+    if (md === "11-20" && date.getUTCFullYear() >= 2024) return true;
     const y = date.getUTCFullYear(),
       a = y % 19,
       b = Math.floor(y / 100),
@@ -216,8 +240,11 @@ export function settlementDate(start: string, days: number) {
       m = Math.floor((a + 11 * h + 22 * l) / 451),
       month = Math.floor((h + l - 7 * m + 114) / 31),
       day = ((h + l - 7 * m + 114) % 31) + 1;
-    const friday = new Date(Date.UTC(y, month - 1, day - 2, 12));
-    return date.toISOString().slice(0, 10) === friday.toISOString().slice(0, 10);
+    return [-48, -47, -2, 60].some(
+      (offset) =>
+        date.toISOString().slice(0, 10) ===
+        new Date(Date.UTC(y, month - 1, day + offset, 12)).toISOString().slice(0, 10),
+    );
   };
   while (d.getUTCDay() === 0 || d.getUTCDay() === 6 || holiday(d)) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);

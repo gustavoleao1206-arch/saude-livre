@@ -1,5 +1,5 @@
 "use client";
-import { contractInput } from "@/features/sales/validation";
+import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
@@ -116,13 +116,13 @@ function SaleEditor({ id }: { id?: string }) {
               label="Salvar rascunho"
               onSave={async (v) => {
                 const r = sale
-                  ? await sales.update(sale.id, { ...v, version: sale.version })
-                  : await sales.create({ ...v, unitId });
+                  ? await withSaleFieldErrors(sales.update(sale.id, { ...v, version: sale.version }))
+                  : await withSaleFieldErrors(sales.create({ ...v, unitId }));
                 setSaved(r);
                 setResult("Rascunho salvo. Confira os valores antes de confirmar a venda.");
               }}
             >
-              <PersonField name="payerPersonId" label="Pagador" />
+              <PersonField name="payerPersonId" label="Pagador" initialPerson={sale?.payer} />
               {sale?.items
                 .filter((i) => prices.data?.items.some((p) => p.itemId === i.itemId && p.price !== i.listPrice))
                 .map((i) => (
@@ -132,25 +132,19 @@ function SaleEditor({ id }: { id?: string }) {
                     confirmar.
                   </Notice>
                 ))}
-              <Notice>
-                O pagador precisa ter CPF e telefone no cadastro.{" "}
-                <Link className="underline" href="/pacientes">
-                  Completar cadastro de pacientes
-                </Link>
-              </Notice>
               {sale && (
                 <p className="text-sm text-muted-foreground">
                   Os descontos salvos estão consolidados por item, incluindo o rateio do desconto da venda.
                 </p>
               )}
-              <ItemsFields prices={prices.data.items} />
+              <ItemsFields prices={prices.data.items} initialItems={sale?.items} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field
                   name="saleDiscount.kind"
                   label="Desconto na venda: tipo"
                   options={{ percent: "Percentual (%)", amount: "Valor (R$)" }}
                 />
-                <Field name="saleDiscount.value" label="Desconto na venda" type="money" />
+                <DiscountValue name="saleDiscount" label="Desconto na venda" />
               </div>
               <SalePreview prices={prices.data.items} />
               <Field name="notes" label="Observações" type="textarea" />
@@ -175,7 +169,15 @@ function SaleEditor({ id }: { id?: string }) {
     </>
   );
 }
-export function ItemsFields({ prices, name = "items" }: { prices: C.SaleCurrentPrice[]; name?: string }) {
+export function ItemsFields({
+  prices,
+  name = "items",
+  initialItems,
+}: {
+  prices: C.SaleCurrentPrice[];
+  name?: string;
+  initialItems?: C.SaleItem[];
+}) {
   const { control } = useFormContext();
   const { fields, append, remove } = useFieldArray({ control, name });
   return (
@@ -183,7 +185,7 @@ export function ItemsFields({ prices, name = "items" }: { prices: C.SaleCurrentP
       {fields.map((f, i) => (
         <fieldset key={f.id} className="space-y-4 rounded-lg border p-4">
           <legend className="px-2 font-medium">Item {i + 1}</legend>
-          <ItemFields prices={prices} prefix={`${name}.${i}`} />
+          <ItemFields prices={prices} prefix={`${name}.${i}`} initialPerson={initialItems?.[i]?.beneficiary} />
           <Button type="button" variant="outline" disabled={fields.length === 1} onClick={() => remove(i)}>
             Remover item {i + 1}
           </Button>
@@ -200,7 +202,15 @@ export function ItemsFields({ prices, name = "items" }: { prices: C.SaleCurrentP
     </Section>
   );
 }
-function ItemFields({ prices, prefix }: { prices: C.SaleCurrentPrice[]; prefix: string }) {
+function ItemFields({
+  prices,
+  prefix,
+  initialPerson,
+}: {
+  prices: C.SaleCurrentPrice[];
+  prefix: string;
+  initialPerson?: C.SaleItem["beneficiary"];
+}) {
   const { control } = useFormContext();
   const kind = useWatch({ control, name: `${prefix}.itemKind` });
   const itemId = useWatch({ control, name: `${prefix}.itemId` });
@@ -228,7 +238,12 @@ function ItemFields({ prices, prefix }: { prices: C.SaleCurrentPrice[]; prefix: 
       <Field name={`${prefix}.quantity`} label="Quantidade em doses / unidades" type="number" />
       {kind === "vaccine" ? (
         <>
-          <PersonField name={`${prefix}.beneficiaryPersonId`} label="Beneficiário" beneficiary />
+          <PersonField
+            name={`${prefix}.beneficiaryPersonId`}
+            label="Beneficiário"
+            beneficiary
+            initialPerson={initialPerson}
+          />
           <Field name={`${prefix}.intent`} label="Quando aplicar" options={C.SALE_ITEM_INTENT_LABELS} />
         </>
       ) : (
@@ -240,7 +255,7 @@ function ItemFields({ prices, prefix }: { prices: C.SaleCurrentPrice[]; prefix: 
           label="Desconto do item: tipo"
           options={{ percent: "Percentual (%)", amount: "Valor (R$)" }}
         />
-        <Field name={`${prefix}.discount.value`} label="Desconto do item" type="money" />
+        <DiscountValue name={`${prefix}.discount`} label="Desconto do item" />
       </div>
     </>
   );
@@ -286,7 +301,14 @@ function SalePreview({ prices }: { prices: C.SaleCurrentPrice[] }) {
       <Notice>
         {gross === discount
           ? "Cortesia: sempre exige aprovação de outra pessoa."
-          : "A confirmação verifica a maior alçada dos seus papéis. Acima dela, a venda fica aguardando aprovação. Padrões: Recepção e Caixa 5%, Gerente 15%, Administrador 100%."}
+          : `A confirmação verifica a maior alçada dos seus papéis. Acima dela, a venda fica aguardando aprovação. Padrões: ${Object.entries(
+              C.DEFAULT_SALE_DISCOUNT_LIMITS,
+            )
+              .map(
+                ([role, limit]) =>
+                  `${({ network_admin: "Administrador", unit_manager: "Gerente", reception: "Recepção", cashier: "Caixa" } as Record<string, string>)[role] ?? role} ${limit}%`,
+              )
+              .join(", ")}.`}
       </Notice>
     </Section>
   );
@@ -300,4 +322,16 @@ export function PriceChanged({ error, onReload }: { error: unknown; onReload: ()
       </Button>
     </Notice>
   ) : null;
+}
+
+function DiscountValue({ name, label }: { name: string; label: string }) {
+  const kind = useWatch({ name: `${name}.kind` });
+  return (
+    <Field
+      name={`${name}.value`}
+      label={label}
+      type="money"
+      help={kind === "percent" ? "Informe o percentual, com até duas casas decimais." : undefined}
+    />
+  );
 }

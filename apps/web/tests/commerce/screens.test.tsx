@@ -29,7 +29,10 @@ import { Receipt } from "@/features/sales/receipt";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, reception, manager, reset, invariants, cid, payer, confirmed } from "./fixtures";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/vendas",
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock("@/features/patients/data", async () => ({
   createPatientsData: (await import("@/mocks/patients/data")).createPatientsMock,
 }));
@@ -183,7 +186,7 @@ it("pedido próprio só permite retirar", async () => {
   await screen.findByText("Decisão registrada com sucesso.");
   expect((await api.get(r.id)).status).toBe("draft");
 });
-it("conflito de versão recarrega e exige nova decisão", async () => {
+it("conflito de versão só permite rejeitar o pedido", async () => {
   const api = createSalesMock(admin());
   vi.spyOn(salesData, "createSalesData").mockImplementation(() => ({
     ...api,
@@ -197,7 +200,9 @@ it("conflito de versão recarrega e exige nova decisão", async () => {
   const d = screen.getByRole("dialog");
   await userEvent.click(within(d).getByLabelText("Conferi os dados e confirmo esta operação"));
   await userEvent.click(within(d).getByRole("button", { name: "Confirmar decisão" }));
-  await screen.findByText(/A venda mudou desde a sua leitura/);
+  await screen.findAllByText(/A venda mudou depois do pedido/);
+  expect(screen.queryByRole("button", { name: "Aprovar pedido" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Rejeitar pedido" })).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 it("serviço salva rascunho e confirma dentro da alçada, sem CPF no DOM", async () => {
@@ -205,10 +210,9 @@ it("serviço salva rascunho e confirma dentro da alçada, sem CPF no DOM", async
   const user = userEvent.setup();
   await screen.findByLabelText("Tipo do item", { exact: true });
   await user.type(screen.getByLabelText("Buscar pagador por nome", { exact: true }), payer().fullName);
-  await waitFor(() =>
-    expect(within(screen.getByLabelText("Pagador", { exact: true })).getAllByRole("option").length).toBeGreaterThan(1),
-  );
-  await user.selectOptions(screen.getByLabelText("Pagador", { exact: true }), payer().id);
+  await screen.findByText("1 resultados encontrados.");
+  await user.click(screen.getByRole("combobox", { name: "Pagador" }));
+  await user.click(screen.getByRole("option", { name: payer().fullName }));
   await user.selectOptions(screen.getByLabelText("Tipo do item", { exact: true }), "service");
   await user.selectOptions(screen.getByLabelText("Vacina ou serviço", { exact: true }), cid(500));
   await user.click(screen.getByRole("button", { name: "Salvar rascunho" }));
@@ -294,15 +298,11 @@ it("avisa pagador incompleto sem renderizar seus identificadores", async () => {
   mount(<SaleFormPage />, reception());
   await screen.findByLabelText("Buscar pagador por nome");
   fireEvent.change(screen.getByLabelText("Buscar pagador por nome"), { target: { value: "Davi Família" } });
-  await waitFor(() =>
-    expect(within(screen.getByLabelText("Pagador", { exact: true })).getAllByRole("option").length).toBeGreaterThan(1),
-  );
-  await userEvent.selectOptions(
-    screen.getByLabelText("Pagador", { exact: true }),
-    "50000000-0000-4000-8000-000000000004",
-  );
-  await screen.findByText(/Complete CPF e telefone no cadastro do pagador/);
-  expect(screen.getByRole("link", { name: "Completar cadastro" })).toHaveAttribute("href", "/pacientes");
+  await screen.findByText("1 resultados encontrados.");
+  await userEvent.click(screen.getByRole("combobox", { name: "Pagador" }));
+  await userEvent.click(screen.getByRole("option", { name: "Davi Família Exemplo" }));
+  await screen.findByText("Pagador sem CPF no cadastro");
+  expect(screen.queryByRole("link", { name: "Completar cadastro" })).not.toBeInTheDocument();
 });
 it("preço alterado mostra antes/depois e pede salvar e confirmar novamente", async () => {
   const api = createSalesMock(admin()),

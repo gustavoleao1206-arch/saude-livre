@@ -20,6 +20,7 @@ import {
   brazilianMoneySchema,
   dateTime,
 } from "@/features/sales/shared";
+import { ValidityField } from "@/features/sales/validity-field";
 import { futureDate } from "@/features/sales/prices";
 export function AcquirersPage() {
   return (
@@ -70,7 +71,7 @@ function Acquirers() {
                 Editar {a.name}
               </Button>
               <Button variant="outline" onClick={() => setFee(a)}>
-                Nova regra de taxa
+                Nova regra de taxa de {a.name}
               </Button>
               <Button variant="outline" onClick={() => setToggle(a)}>
                 {a.status === "active" ? "Desativar" : "Reativar"} {a.name}
@@ -138,11 +139,7 @@ function Acquirers() {
             />
             <Field name="firstSettlementDays" label="Dias até a primeira parcela" type="number" />
             <Field name="intervalDays" label="Intervalo entre parcelas (dias)" type="number" />
-            <Field
-              name="validFrom"
-              label="Vigência (data, hora e fuso)"
-              help="Vazio para agora; para depois, use 2026-12-01T09:00:00-03:00."
-            />
+            <ValidityField />
           </CommerceForm>
         </Modal>
       )}

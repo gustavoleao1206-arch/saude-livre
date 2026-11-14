@@ -25,6 +25,8 @@ export const cents = C.moneyToCents;
 export const sum = (values: string[]) => values.reduce((a, v) => a + cents(v), 0n);
 export const stamp = (s: C.SessionContext): C.PersonStamp => ({ userId: s.user.id, name: s.user.name, at: now() });
 export function fail(code: C.ProblemCode, path?: string, detail?: string): never {
+  const info = C.problemCodeInfo(code);
+  path ??= "field" in info ? info.field : undefined;
   throw new ProblemError(
     problemFromCode(code, {
       detail,
@@ -103,20 +105,27 @@ export type Title = {
   id: string;
   paymentId: string | null;
   refundId: string | null;
-  accountId: string;
+  accountId: string | null;
   unitId: string;
-  origin: "card" | "counter_pix" | "counter_transfer" | "refund";
+  origin: "card" | "counter_pix" | "counter_transfer" | "refund" | "acquirer_debit";
+  direction: "receivable" | "payable";
+  counterparty?: { kind: "person" | "acquirer"; id: string; name: string };
   installment: number;
   gross: string;
   fee: string;
   net: string;
   remaining: string;
-  status: "open" | "cancelled";
+  status: "open" | "cancelled" | "settled";
   dueOn: string;
   feeRule: C.CardFeeRule | null;
 };
-export type StoredSession = C.CashSession & { expenses: C.CashExpense[] };
-export type StoredSale = C.Sale & { authorIds: string[]; draftInput: C.SaleCreateRequest };
+export type StoredSession = C.CashSession & { expenses: C.CashExpense[]; openingReviewedCounted?: string };
+export type StoredSale = Omit<C.Sale, "payments" | "refunds"> & {
+  payments: (C.SalePayment & { acquirerId?: string })[];
+  refunds: (C.SaleRefund & { requestId?: string })[];
+  authorIds: string[];
+  draftInput: C.SaleCreateRequest;
+};
 export interface CommerceStore {
   accounts: C.FinanceAccount[];
   movements: Movement[];
@@ -244,7 +253,7 @@ export function post(
   }
   if (kind === "opening_difference" || kind === "closing_difference") {
     const s = find(db.sessions, refId);
-    const counted = kind === "opening_difference" ? s.openingCounted : s.closingCounted!;
+    const counted = kind === "opening_difference" ? (s.openingReviewedCounted ?? s.openingCounted) : s.closingCounted!;
     append(db, s.register.id, "cash_difference", cents(counted) - balance(db, s.register.id), `${refId}:${kind}`);
     return;
   }
@@ -287,11 +296,21 @@ export function ownSession(db: CommerceStore, s: C.SessionContext, unitId: strin
   if (unitId !== s.activeUnitId) fail("sale.unit_mismatch", "unitId");
   const r =
     db.sessions.find((r) => r.unitId === unitId && r.operator.userId === s.user.id && r.status === "open") ??
-    fail("cash.session_required");
+    fail(
+      db.sessions.some((r) => r.unitId === unitId && r.operator.userId === s.user.id && r.status !== "closed")
+        ? "cash.session_not_open"
+        : "cash.session_required",
+    );
   if (!allowDayOver && r.businessDate !== day(s, unitId)) fail("cash.session_day_over");
   return r;
 }
-export function person(s: C.SessionContext, personId: string, beneficiary = false, validate = true) {
+export function person(
+  s: C.SessionContext,
+  personId: string,
+  beneficiary = false,
+  validate = true,
+  completePayer = true,
+) {
   const db = getPatientStore(s.tenant.id);
   let p = find(db.people, personId);
   const seen = new Set<string>();
@@ -299,9 +318,11 @@ export function person(s: C.SessionContext, personId: string, beneficiary = fals
     seen.add(p.id);
     p = find(db.people, p.inactivation.duplicateOfId);
   }
-  if (validate && (p.status !== "active" || (beneficiary && !p.isPatient)))
+  if (validate && !beneficiary && p.status !== "active")
+    fail("validation_failed", "payerPersonId", "Selecione um pagador ativo.");
+  if (validate && beneficiary && (p.status !== "active" || !p.isPatient))
     fail("sale.beneficiary_required", "beneficiaryPersonId", "Escolha um paciente ativo.");
-  if (validate && !beneficiary && (!p.cpf || !p.phones.length))
+  if (validate && completePayer && !beneficiary && (!p.cpf || !p.phones.length))
     fail(
       "sale.payer_incomplete",
       "payerPersonId",
@@ -398,5 +419,13 @@ export function reconcile(db: CommerceStore) {
 }
 export function saleView(db: CommerceStore, sale: StoredSale): C.Sale {
   recalc(db, sale);
-  return parse(C.SaleSchema, clone(sale));
+  const result = parse(C.SaleSchema, clone(sale));
+  for (const p of result.payments) {
+    if (p.method === "cash") continue;
+    const titles = db.titles.filter(
+      (t) => t.paymentId === p.id && t.origin !== "acquirer_debit" && t.status !== "cancelled",
+    );
+    p.bankConfirmation = titles.length && titles.every((t) => t.status === "settled") ? "confirmed" : "pending";
+  }
+  return result;
 }

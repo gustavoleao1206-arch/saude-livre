@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
+import { useSession } from "@/lib/session/session-provider";
 import { ProblemError } from "@/lib/api/problem";
 import {
   CommercePage,
@@ -16,19 +18,23 @@ import {
   Section,
   formatMoney,
   Filter,
+  useLoad,
 } from "./shared";
 import { RequestDetails } from "./detail";
 import { RerouteForm } from "./requests";
 import { CashReview } from "@/features/cash/review";
 export function ApprovalsPage() {
+  const { permissions } = useSession();
+  const approve = permissions.includes("sales.approve");
   return (
-    <CommercePage title="Conferência e aprovações" permission="sales.approve">
-      <Approvals />
+    <CommercePage title="Conferência e aprovações" permission={approve ? "sales.approve" : "finance.read"}>
+      {approve ? <Approvals /> : <CashReview />}
     </CommercePage>
   );
 }
 function Approvals() {
   const { sales, unitId, session } = useCommerce();
+  const [stale, setStale] = useState<string[]>([]);
   const [mine, setMine] = useState(true),
     [kind, setKind] = useState("");
   const list = useCursor(
@@ -74,7 +80,7 @@ function Approvals() {
           options={{ "": "Todos", ...C.SALE_REQUEST_KIND_LABELS }}
         />
         <label className="flex gap-2">
-          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+          <Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} />
           Aguardando minha aprovação
         </label>
         {list.items.map((r) => (
@@ -83,6 +89,7 @@ function Approvals() {
               {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {r.saleNumber ? `Venda ${r.saleNumber}` : "Rascunho"}
             </h3>
             <RequestDetails request={r} />
+            {stale.includes(r.id) && <Notice>{STALE_REQUEST_MESSAGE}</Notice>}
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (
                 <>
@@ -93,7 +100,9 @@ function Approvals() {
                 </>
               ) : r.eligible ? (
                 <>
-                  <Button onClick={() => setDecision({ r, action: "approve" })}>Aprovar pedido</Button>
+                  {!stale.includes(r.id) && (
+                    <Button onClick={() => setDecision({ r, action: "approve" })}>Aprovar pedido</Button>
+                  )}
                   <Button variant="outline" onClick={() => setDecision({ r, action: "reject" })}>
                     Rejeitar pedido
                   </Button>
@@ -109,7 +118,7 @@ function Approvals() {
       <CashReview />
       <Section title="Devoluções pendentes">
         {refunds.items
-          .filter((r) => r.status === "pending" || r.status === "sent_to_finance")
+          .filter((r) => r.status === "pending")
           .map((r) => (
             <article key={r.id} className="space-y-3 rounded-lg border p-4">
               <p>
@@ -117,13 +126,7 @@ function Approvals() {
                 {C.REFUND_STATUS_LABELS[r.status]}
               </p>
               {r.pixKeyMasked && <p>Chave: {r.pixKeyMasked}</p>}
-              {r.created.userId !== session.user.id ? (
-                <Button variant="outline" onClick={() => setRefund(r)}>
-                  Trocar forma da devolução
-                </Button>
-              ) : (
-                <Notice>Outra pessoa deve trocar a forma desta devolução.</Notice>
-              )}
+              <RerouteAction refund={r} onClick={() => setRefund(r)} />
             </article>
           ))}
         <ListState list={refunds} />
@@ -156,11 +159,10 @@ function Approvals() {
                 setResult("Decisão registrada com sucesso.");
               } catch (e) {
                 if (e instanceof ProblemError && e.code === "resource.version_conflict") {
+                  setStale((ids) => [...ids, decision.r.id]);
                   setDecision(null);
                   list.reload();
-                  setResult(
-                    "A venda mudou desde a sua leitura. Recarregamos o pedido; confira os dados atuais antes de decidir novamente.",
-                  );
+                  setResult(STALE_REQUEST_MESSAGE);
                 }
                 throw e;
               }
@@ -184,5 +186,30 @@ function Approvals() {
         </Modal>
       )}
     </>
+  );
+}
+
+export const STALE_REQUEST_MESSAGE =
+  "A venda mudou depois do pedido (por exemplo, um pagamento). Rejeite este pedido; quem pediu pode retirar e pedir de novo.";
+
+function RerouteAction({ refund, onClick }: { refund: C.SaleRefund; onClick: () => void }) {
+  const { sales, session } = useCommerce();
+  const state = useLoad(useCallback(() => sales.get(refund.saleId), [sales, refund.saleId]));
+  const sale = state.data;
+  const own =
+    sale?.created.userId === session.user.id ||
+    sale?.requests.some(
+      (r) =>
+        r.kind === "cancellation" &&
+        r.status === "approved" &&
+        r.requested.userId === session.user.id &&
+        r.refundPlan.some((p) => p.paymentId === refund.paymentId),
+    );
+  return sale && !own ? (
+    <Button variant="outline" onClick={onClick}>
+      Trocar forma da devolução da venda {refund.saleNumber}
+    </Button>
+  ) : (
+    <Notice>Outra pessoa deve trocar a forma desta devolução.</Notice>
   );
 }

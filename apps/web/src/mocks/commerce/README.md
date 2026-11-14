@@ -21,7 +21,7 @@ commerceMockControls.memberships[userId] = [
 ];
 ```
 
-O relógio respeita o fuso da unidade; o dia do caixa é fixado na abertura. `getCommerceStore(session)` expõe a loja apenas para montar cenários e conferir invariantes nos testes. Uma confirmação bancária da futura etapa 4b pode ser preparada no teste definindo `bankConfirmation = 'confirmed'`; a interface 4a não possui botão para falsificar essa confirmação. Contas a receber/pagar e baixas permanecem fora desta etapa.
+O relógio respeita o fuso da unidade; o dia do caixa é fixado na abertura. `getCommerceStore(session)` expõe a loja apenas para montar cenários e conferir invariantes nos testes. Uma confirmação bancária da futura etapa 4b pode ser preparada no teste marcando o título original com `status = 'settled'` e `remaining = '0.00'` (a resposta deriva `bankConfirmation` dos títulos); a interface 4a não possui botão para falsificar essa confirmação. Contas a receber/pagar e baixas permanecem fora desta etapa.
 
 `tests/commerce/fixtures.ts` confere o razão independentemente das funções que atualizam os totais, inclusive pagamento/estorno/devolução em dinheiro e os sinais dos movimentos. O operador recebe `CashSessionMine`; consultas de relatório e saldo também recusam a própria sessão de um gerente que opere caixa. O teste de DOM examina texto, todos os atributos e valores de inputs.
 
@@ -30,4 +30,12 @@ O relógio respeita o fuso da unidade; o dia do caixa é fixado na abertura. `ge
 - As fachadas não foram modificadas. Para uso real, continuar a integração C-15a e levar os mocks ao servidor fictício E2E, caso seja necessário compartilhar a loja entre abas ou manter dados após recarga.
 - O contrato atual não expõe a alçada efetiva da pessoa nem os vínculos dela à tela de nova venda. A tela informa o percentual efetivo e os padrões; o mock usa os vínculos e a tabela vigente na confirmação. Exibir um aviso antecipado exato para alçadas personalizadas exige dado adicional na fachada/contrato.
 - `SaleItem.discountAmount` inclui o rateio e não devolve a entrada original do desconto por item. Na reedição, os valores salvos são conservados como desconto em reais por item e o desconto global começa em zero, explicado no formulário.
-- O perfil `caixa` foi acrescentado em `mocks/session.ts`. O `e2e/support/fake-api.ts`, fora do escopo, tem uma lista própria de perfis; o Claude precisa incluir `caixa` nela. Os E2E desta entrega usam os perfis já reconhecidos.
+- O perfil `caixa` já está no servidor fictício (incluído pelo Claude); os cenários E2E de caixa usam esse perfil.
+
+## Alinhamento da rodada 2
+
+O comportamento segue a API de vendas/caixa integrada em `692e1ec` e as decisões do Claude no prompt T-0012-r2. Pagamentos e troca de beneficiário podem desatualizar pedidos: `saleVersion` é a versão gravada no pedido. Rascunhos aceitam pagador sem CPF/telefone; a confirmação exige os dados. A alçada da troca considera apenas os itens novos.
+
+Planos de devolução aceitam pagamentos ainda não confirmados. Cartão executa sem confirmação bancária: cancela parcelas abertas inteiras da última para a primeira; a sobra vira título a pagar `acquirer_debit`. PIX/transferência ficam pendentes até a execução, que exige a confirmação do pagamento original e cria o título a pagar ao pagador (`origin: refund`), com estado `sent_to_finance`. Apenas devoluções em dinheiro possuem comprovante numerado, como a API. Numeração de recibos de pagamentos e devoluções é separada por unidade. A chave é guardada somente como máscara e apenas nas formas bancárias; títulos guardam direção e contraparte da devolução.
+
+Referências de pagamentos corrigidos são liberadas; NSU é único por adquirente/dia e E2E entre os pagamentos vigentes. A revisão de abertura mantém `openingCounted` e `openingReviewedCounted` na loja. O contrato de resposta atual expõe apenas a contagem original, assim como a API. Fechamento forçado só aceita sessão aberta/em recontagem. Sessão submetida não bloqueia nova abertura em outro caixa. Financeiro consulta sessões/relatórios e recebe sangrias com as permissões correspondentes, excluindo sua própria sessão da conferência cega.

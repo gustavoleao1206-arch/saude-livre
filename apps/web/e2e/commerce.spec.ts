@@ -2,7 +2,6 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { useProfile } from "./support/env";
 const cid = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const patient = "50000000-0000-4000-8000-000000000001";
 test.use({ reducedMotion: "reduce" });
 async function settled(page: Page) {
   await expect(page.getByText(/Carregando (dados|registros)…/)).toHaveCount(0);
@@ -30,7 +29,9 @@ async function nav(page: Page, label: string) {
 async function newSale(page: Page, discount = "0,00", quantity = "2") {
   await page.getByRole("link", { name: "Nova venda", exact: true }).click();
   await page.getByLabel("Buscar pagador por nome", { exact: true }).fill("Ana Família");
-  await page.getByLabel("Pagador", { exact: true }).selectOption(patient);
+  await expect(page.getByText("1 resultados encontrados.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Pagador", exact: true }).click();
+  await page.getByRole("option", { name: "Ana Família Exemplo", exact: true }).click();
   await page.getByLabel("Tipo do item", { exact: true }).selectOption("service");
   await page.getByLabel("Vacina ou serviço", { exact: true }).selectOption(cid(500));
   await page.getByLabel("Quantidade em doses / unidades", { exact: true }).fill(quantity);
@@ -77,7 +78,7 @@ for (const theme of ["light", "dark"] as const)
     });
   }
 test("abre caixa, vende dentro da alçada, recebe dinheiro/cartão e imprime recibo", async ({ page, context }) => {
-  await useProfile(context, "admin");
+  await useProfile(context, "caixa");
   await page.goto("/vendas/caixa");
   await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
   await page.getByLabel("Dinheiro contado na abertura", { exact: true }).fill("0,00");
@@ -148,8 +149,12 @@ test("desconto acima da alçada é aprovado por outro perfil", async ({ page, co
   ).toContainText("Confirmada");
 });
 test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", async ({ page, context }) => {
-  await useProfile(context, "recepcao");
-  await page.goto("/vendas");
+  await useProfile(context, "caixa");
+  await page.goto("/vendas/caixa");
+  await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
+  await confirm(page, "Confirmar abertura");
+  await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
+  await nav(page, "Vendas");
   await newSale(page);
   await page.getByRole("button", { name: "Receber", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar recebimento");
@@ -161,7 +166,9 @@ test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", as
   await d.getByLabel(/^Devolver do recibo/).fill("100,00");
   await d.getByLabel("Motivo do cancelamento", { exact: true }).fill("Cliente desistiu antes do atendimento");
   await confirm(d, "Enviar pedido de cancelamento");
-  await expect(page.getByText("Pedido de cancelamento enviado para aprovação.")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Cancelamento com devolução · Aguardando aprovação", exact: true }),
+  ).toBeVisible();
   await useProfile(context, "gerente");
   await nav(page, "Preços e serviços");
   await nav(page, "Aprovações");
@@ -170,32 +177,34 @@ test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", as
   await card.getByRole("button", { name: "Aprovar pedido", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar decisão");
   await expect(page.getByText("Decisão registrada com sucesso.")).toBeVisible();
-  await useProfile(context, "recepcao");
+  await useProfile(context, "caixa");
   await nav(page, "Vendas");
   await page.locator(`a[href="${new URL(saleUrl).pathname}"]`).click();
-  await page.getByRole("button", { name: "Executar devolução", exact: true }).click();
+  await page.getByRole("button", { name: /^Executar devolução do recibo/ }).click();
   await confirm(page.getByRole("dialog"), "Confirmar devolução");
   await expect(page.getByText("Devolução executada. Imprima o comprovante para assinatura do cliente.")).toBeVisible();
-  await page.getByRole("button", { name: "Comprovante da devolução", exact: true }).click();
+  await page.getByRole("button", { name: /^Comprovante da devolução/ }).click();
   d = page.getByRole("dialog");
   await expect(d.getByText(/Assinatura do cliente/)).toBeVisible();
   await axe(page);
 });
 test("fecha às cegas com diferença e outro perfil confere", async ({ page, context }) => {
-  await useProfile(context, "recepcao");
+  await useProfile(context, "caixa");
   await page.goto("/vendas/caixa");
-  await settled(page);
+  await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
+  await confirm(page, "Confirmar abertura");
+  await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
   expect(await page.locator("main").innerHTML()).not.toMatch(/300[,.]00|closingExpected|openingExpected/);
   await page.getByRole("button", { name: "Fechar caixa", exact: true }).click();
-  await page.getByLabel("Dinheiro contado após a sangria final", { exact: true }).fill("290,00");
+  await page.getByLabel("Dinheiro contado após a sangria final", { exact: true }).fill("10,00");
   await confirm(page.getByRole("dialog"), "Enviar contagem");
   await expect(page.getByText("Contagem enviada: aguardando conferência.")).toBeVisible();
   await useProfile(context, "gerente");
   await nav(page, "Preços e serviços");
   await nav(page, "Aprovações");
-  await page.getByRole("button", { name: "Conferir sessão de Davi Exemplo", exact: true }).click();
+  await page.getByRole("button", { name: /^Conferir sessão de Eva Caixa Exemplo em/ }).click();
   const d = page.getByRole("dialog");
-  await expect(d.getByRole("table", { name: "Valores da conferência" })).toContainText("-R$ 10,00");
+  await expect(d.getByRole("table", { name: "Valores da conferência" })).toContainText("R$ 10,00");
   await d.getByRole("button", { name: "Conferir fechamento", exact: true }).click();
   await d.getByLabel("Justificativa da conferência", { exact: true }).fill("Diferença confirmada na recontagem");
   await confirm(d, "Confirmar decisão do caixa");
