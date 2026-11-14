@@ -95,7 +95,9 @@ it("suprimento é direto do cofre da unidade e só dono opera", async () => {
   await createCashMock(reception()).supply(cid(600), { amount: "12.34", note: "Fundo de troco" });
   expect(balance(db, cid(101))).toBe(safe - 1234n);
   expect(balance(db, cid(100))).toBe(register + 1234n);
-  await expect(createCashMock(manager()).withdraw(cid(600), { amount: "1" })).rejects.toMatchObject({
+  await expect(
+    createCashMock(manager()).withdraw(cid(600), { amount: "1", note: "Nota sintética" }),
+  ).rejects.toMatchObject({
     code: "cash.session_not_owner",
   });
 });
@@ -137,7 +139,7 @@ it("fecha dentro da tolerância e lança diferença; recontagem mantém caixa tr
     note: "Confira novamente",
   });
   expect(recount.status).toBe("recount");
-  await expect(createCashMock(a).supply(second.id, { amount: "1" })).rejects.toMatchObject({
+  await expect(createCashMock(a).supply(second.id, { amount: "1", note: "Nota sintética" })).rejects.toMatchObject({
     code: "cash.session_not_open",
   });
   expect((await createCashMock(a).submit(second.id, { version: recount.version, countedAmount: "0" })).status).toBe(
@@ -150,8 +152,10 @@ it("dia encerrado só permite sangria e fechamento; fechamento forçado é de ou
   getCommerceStore(s);
   commerceMockControls.now = "2026-11-15T03:01:00Z";
   expect((await api.current({ unitId: s.activeUnitId! })).session?.dayOver).toBe(true);
-  await expect(api.supply(cid(600), { amount: "1" })).rejects.toMatchObject({ code: "cash.session_day_over" });
-  const r = await api.withdraw(cid(600), { amount: "1" });
+  await expect(api.supply(cid(600), { amount: "1", note: "Nota sintética" })).rejects.toMatchObject({
+    code: "cash.session_day_over",
+  });
+  const r = await api.withdraw(cid(600), { amount: "1", note: "Nota sintética" });
   const result = await createCashMock(manager()).forceClose(r.id, {
     version: r.version,
     countedAmount: "20",

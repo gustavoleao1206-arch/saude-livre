@@ -23,6 +23,18 @@ function appWithLogs(): { app: express.Express; lines: () => string[] } {
     req.log.warn({ email: 'paciente@exemplo.test' }, 'aviso durante a requisição');
     res.json({ ok: true });
   });
+  app.post('/api/v1/sales/x/requests', (req, res) => {
+    // Um erro que carregue o corpo do pedido de cancelamento (chave PIX) e do pagamento (E2E, NSU).
+    req.log.error(
+      {
+        input: { pixKey: 'chave-pix-sintetica@exemplo.test', refundPlan: [{ amount: '10.00' }] },
+        pixE2eId: 'E123SINTETICO',
+        nsu: '987654',
+      },
+      'falha sintética',
+    );
+    res.json({ ok: true });
+  });
   return { app, lines: () => chunks.join('').split('\n').filter(Boolean) };
 }
 
@@ -38,6 +50,14 @@ describe('logs sem dados pessoais', () => {
     }
     const all = logged.join('\n');
     expect(all).not.toMatch(/Maria|12345678909|paciente/);
+    expect(all).toContain('[oculto]');
+  });
+
+  it('chave PIX, plano de devolução, E2E e NSU nunca vão para o log (revisão da 4a, S16)', async () => {
+    const { app, lines } = appWithLogs();
+    await request(app).post('/api/v1/sales/x/requests').send({});
+    const all = lines().join('\n');
+    expect(all).not.toMatch(/chave-pix-sintetica|E123SINTETICO|987654|"amount"/);
     expect(all).toContain('[oculto]');
   });
 });

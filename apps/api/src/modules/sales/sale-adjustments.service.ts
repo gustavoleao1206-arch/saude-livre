@@ -241,6 +241,8 @@ export class SaleAdjustmentsService {
         const [session] = await tx.$queryRaw<{ status: string }[]>`
           SELECT status FROM cash_sessions WHERE id = ${payment.sessionId}::uuid FOR SHARE`;
         if (session?.status !== 'open') throw new ProblemException('cash.session_not_open');
+        // Títulos travados em ordem de id antes de decidir (ADR-0011 §6; revisão da 4a, D12).
+        await tx.$queryRaw`SELECT id FROM finance_titles WHERE payment_id = ${payment.id}::uuid ORDER BY id FOR UPDATE`;
         const titles = await tx.financeTitle.findMany({
           where: { paymentId: payment.id, status: { not: 'cancelled' } },
           select: { status: true },
@@ -294,9 +296,16 @@ export class SaleAdjustmentsService {
     const wanted = request.items as unknown as RequestItemJson[];
     const plan = request.refundPlan as unknown as RefundPlanJson[];
     const { lines } = await cancellationOf(tx, sale, wanted, 'items');
+    // A chave do pedido sai na decisão: a aprovação a cifra de novo em cada devolução (revisão da 4a, S8).
     await tx.saleRequest.update({
       where: { id },
-      data: { status: 'approved', decidedAt: now, decidedBy: auth.user.id, decisionNote: input.note },
+      data: {
+        status: 'approved',
+        decidedAt: now,
+        decidedBy: auth.user.id,
+        decisionNote: input.note,
+        paymentKeyCiphertext: null,
+      },
     });
     // Devoluções primeiro (o pendente sobe), depois o total desce: o CHECK pago − devolvido − pendente ≤ total vale a cada passo.
     const key = request.paymentKeyCiphertext
@@ -447,6 +456,7 @@ export class SaleAdjustmentsService {
         });
       } else if (refund.method === 'card_reversal') {
         if (!input.reversalNsu) throw fieldError('reversalNsu', 'Informe o NSU do estorno feito na maquininha');
+        await tx.$queryRaw`SELECT id FROM finance_titles WHERE payment_id = ${payment.id}::uuid ORDER BY id FOR UPDATE`;
         const titles = await tx.financeTitle.findMany({
           where: { paymentId: payment.id, origin: 'card', status: 'open' },
           orderBy: { installmentNumber: 'desc' },
@@ -459,7 +469,7 @@ export class SaleAdjustmentsService {
           left -= cents(t.amount);
         }
         if (cancelled.length) {
-          await tx.financeTitle.updateMany({
+          const done = await tx.financeTitle.updateMany({
             where: { id: { in: cancelled }, status: 'open' },
             data: {
               status: 'cancelled',
@@ -469,6 +479,7 @@ export class SaleAdjustmentsService {
               version: { increment: 1 },
             },
           });
+          if (done.count !== cancelled.length) throw new ProblemException('finance.invalid_transition');
         }
         if (left > 0n) {
           const acquirer = await tx.cardAcquirer.findUniqueOrThrow({ where: { id: payment.acquirerId! } });
@@ -580,7 +591,7 @@ export class SaleAdjustmentsService {
         WITH old AS (
           UPDATE sale_refunds
              SET status = 'rerouted', rerouted_at = ${now}, rerouted_by = ${auth.user.id}::uuid,
-                 reroute_reason = ${input.reason}
+                 reroute_reason = ${input.reason}, payment_key_ciphertext = NULL, payment_key_hint = NULL
            WHERE id = ${id}::uuid AND status = 'pending'
           RETURNING tenant_id, sale_id, unit_id, payment_id, request_id, amount
         )

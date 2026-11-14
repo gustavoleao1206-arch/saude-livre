@@ -21,7 +21,9 @@ import {
   MAX_CARD_INSTALLMENTS,
   PercentSchema,
   PercentValueSchema,
+  SignedMoneyValueSchema,
 } from './finance.js';
+import { isValidCnpj, isValidCpf } from './br.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 
@@ -641,13 +643,41 @@ export const EntitlementBeneficiaryRequestSchema = z
   .meta({ id: 'EntitlementBeneficiaryRequest' });
 export type EntitlementBeneficiaryRequest = z.input<typeof EntitlementBeneficiaryRequestSchema>;
 
+const PIX_KEY_MESSAGE = 'Use CPF, CNPJ, telefone com +55 e DDD, e-mail ou a chave aleatória';
+const PIX_EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]+$/;
+const PIX_EVP = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Forma canônica da chave PIX (formatos do DICT do Banco Central): e-mail e chave aleatória em
+ * minúsculas, telefone `+55DDDnúmero`, CPF e CNPJ sem máscara. Fora dos formatos, o texto volta como
+ * veio e a validação o recusa (revisão da 4a, S17: nada de texto livre cifrado).
+ */
+export function normalizePixKey(raw: string): string {
+  const value = raw.trim();
+  if (PIX_EMAIL.test(value) || PIX_EVP.test(value.toLowerCase())) return value.toLowerCase();
+  if (value.startsWith('+')) return `+${value.replace(/\D/g, '')}`;
+  const compact = value.replace(/[.\-/\s]/g, '').toUpperCase();
+  return /^[0-9A-Z]{14}$|^\d{11}$/.test(compact) ? compact : value;
+}
+
+export function isPixKey(key: string): boolean {
+  if (key.length > 77) return false;
+  if (PIX_EMAIL.test(key) || PIX_EVP.test(key)) return true;
+  if (key.startsWith('+')) return /^\+55\d{10,11}$/.test(key);
+  if (/^\d{11}$/.test(key)) return isValidCpf(key);
+  return /^[0-9A-Z]{12}\d{2}$/.test(key) && isValidCnpj(key);
+}
+
 /**
  * Chave PIX do pagador para a devolução por PIX ou transferência. Guardada CIFRADA (ADR-0009),
  * nunca no JSON do pedido nem na auditoria; mostrada mascarada.
  */
-export const PixKeySchema = cleanText(3, 77).meta({
-  description: 'Chave PIX do pagador (CPF, telefone, e-mail ou aleatória)',
-});
+export const PixKeySchema = z
+  .string({ error: 'Informe a chave PIX do pagador' })
+  .max(80, { message: PIX_KEY_MESSAGE, abort: true })
+  .overwrite(normalizePixKey)
+  .refine(isPixKey, PIX_KEY_MESSAGE)
+  .meta({ description: 'Chave PIX do pagador: CPF, CNPJ, telefone com +55, e-mail ou chave aleatória' });
 
 export const SaleRequestCreateRequestSchema = z
   .discriminatedUnion('kind', [
@@ -828,11 +858,29 @@ export type SaleReceipt = z.infer<typeof SaleReceiptSchema>;
 
 // ---------------------------------------------------------------- resumo e alertas (2.1.19, 2.1.21)
 
-export const SALES_SUMMARY_GROUPS = ['day', 'item', 'operator', 'method'] as const;
+/**
+ * Agrupamentos do resumo (item 19 da proposta):
+ * - `day` e `item`: o vendido vigente pela data da confirmação (o cancelado aparece em `cancellations`);
+ * - `operator` e `method`: o recebido pela data do dinheiro, com o devolvido no período em `refunded`;
+ * - `cancellations`: cancelamentos aprovados e vendas canceladas sem pagamento, por quem pediu;
+ * - `cash_differences`: sessões fechadas com diferença, por operador (o total tem sinal).
+ */
+export const SALES_SUMMARY_GROUPS = ['day', 'item', 'operator', 'method', 'cancellations', 'cash_differences'] as const;
 export const SalesSummaryGroupSchema = z.enum(SALES_SUMMARY_GROUPS, { error: 'Selecione o agrupamento' });
 export type SalesSummaryGroup = z.infer<typeof SalesSummaryGroupSchema>;
+export const SALES_SUMMARY_GROUP_LABELS: Record<SalesSummaryGroup, string> = {
+  day: 'Vendido por dia',
+  item: 'Vendido por item',
+  operator: 'Recebido por operador',
+  method: 'Recebido por forma',
+  cancellations: 'Cancelamentos por operador',
+  cash_differences: 'Diferenças de caixa por operador',
+};
 
-/** Por operador e por forma de pagamento exige `sales.approve` (sigilo do esperado do caixa, S1). */
+/**
+ * Por operador, por forma, cancelamentos e diferenças de caixa exigem `sales.approve` (sigilo do
+ * esperado do caixa, S1).
+ */
 export const SalesSummaryQuerySchema = z.object({
   unitId: z.uuid({ error: 'Selecione a unidade' }),
   from: IsoDateSchema,
@@ -845,9 +893,17 @@ export const SalesSummarySchema = z
   .object({
     groupBy: SalesSummaryGroupSchema,
     rows: z.array(
-      z.object({ key: z.string(), label: z.string(), count: z.number().int().min(0), total: MoneyValueSchema }),
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        count: z.number().int().min(0),
+        /** Com sinal só em `cash_differences` (falta é negativa). */
+        total: SignedMoneyValueSchema,
+        /** Devolvido no período (`operator` e `method`); nulo nos outros agrupamentos. */
+        refunded: MoneyValueSchema.nullable(),
+      }),
     ),
-    total: MoneyValueSchema,
+    total: SignedMoneyValueSchema,
   })
   .meta({ id: 'SalesSummary' });
 export type SalesSummary = z.infer<typeof SalesSummarySchema>;

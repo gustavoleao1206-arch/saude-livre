@@ -67,6 +67,13 @@ export function priceSale(lines: readonly PricedLine[], saleDiscount: DiscountRe
 export const withinPercent = (percent: string, limit: string): boolean =>
   percentToBasisPoints(percent) <= percentToBasisPoints(limit);
 
+/**
+ * O desconto cabe na alçada, em centavos e sem arredondar o percentual (revisão da 4a, N10):
+ * desconto ≤ bruto × alçada. Com o percentual arredondado, R$ 1.000,49 sobre R$ 10.000,00 passava em 10 %.
+ */
+export const withinLimit = (discountCents: bigint, grossCents: bigint, limit: string): boolean =>
+  discountCents * 10000n <= grossCents * percentToBasisPoints(limit);
+
 export { centsToMoney };
 
 /** Maior alçada de desconto da pessoa na unidade (vínculos da unidade e de rede; sem linha = 0 %). */

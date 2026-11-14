@@ -381,6 +381,7 @@ export class CashController {
     'resource.version_conflict',
     'cash.self_confirmation',
     'cash.session_not_open',
+    'cash.session_already_open',
     'conflict.idempotency',
   )
   recount(

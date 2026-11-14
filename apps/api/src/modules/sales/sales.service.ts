@@ -41,7 +41,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
-import { discountLimitAt, priceSale, withinPercent } from './sale-pricing.js';
+import { discountLimitAt, priceSale, withinLimit } from './sale-pricing.js';
 import { loadSale, personNames, requestViews, SALE_INCLUDE, type SaleRow, saleView } from './sale-views.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
 
@@ -442,6 +442,33 @@ export class SalesService {
   }
 
   /**
+   * O rascunho ainda vale: pagador completo, beneficiários ativos e o preço de tabela de cada item igual
+   * ao vigente (senão `sale.price_changed`). Vale na confirmação e, de novo, na aprovação do desconto
+   * (revisão da 4a, N1): a tabela pode mudar enquanto o pedido espera.
+   */
+  private async assertStillCurrent(tx: TenantTransactionClient, sale: SaleRow): Promise<void> {
+    const items = sale.items.map((i) => ({
+      itemKind: i.itemKind as 'vaccine' | 'service',
+      itemId: (i.vaccineId ?? i.serviceId)!,
+      beneficiaryPersonId: i.beneficiaryPersonId,
+      quantity: i.quantity,
+      intent: (i.intent as SaleItemIntent | null) ?? null,
+      discount: null,
+    }));
+    await this.assertPeople(tx, sale.payerPersonId!, items, true);
+    const prices = await currentPrices(tx, sale.unitId, this.clock.now());
+    const changed = sale.items.filter((i) => {
+      const current = prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!));
+      return !current || current.price !== m2(i.listPrice);
+    });
+    if (changed.length) {
+      throw new ProblemException('sale.price_changed', {
+        detail: `${String(changed.length)} item(ns) com preço diferente do rascunho.`,
+      });
+    }
+  }
+
+  /**
    * Confirma o rascunho. Desconto acima da alçada ou cortesia (total zero) → pedido de desconto e
    * "aguardando aprovação". Tabela mudou desde o rascunho → `sale.price_changed`.
    */
@@ -450,31 +477,13 @@ export class SalesService {
       const sale = await this.writable(tx, auth, id);
       if (sale.status !== 'draft') throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, version);
-      const items = sale.items.map((i) => ({
-        itemKind: i.itemKind as 'vaccine' | 'service',
-        itemId: (i.vaccineId ?? i.serviceId)!,
-        beneficiaryPersonId: i.beneficiaryPersonId,
-        quantity: i.quantity,
-        intent: (i.intent as SaleItemIntent | null) ?? null,
-        discount: null,
-      }));
-      await this.assertPeople(tx, sale.payerPersonId!, items, true);
-      const prices = await currentPrices(tx, sale.unitId, this.clock.now());
-      const changed = sale.items.filter((i) => {
-        const current = prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!));
-        return !current || current.price !== m2(i.listPrice);
-      });
-      if (changed.length) {
-        throw new ProblemException('sale.price_changed', {
-          detail: `${String(changed.length)} item(ns) com preço diferente do rascunho.`,
-        });
-      }
+      await this.assertStillCurrent(tx, sale);
       const gross = moneyToCents(m2(sale.grossTotal));
       const total = moneyToCents(m2(sale.total));
       const percent = effectiveDiscountPercent(gross - total, gross);
       const courtesy = gross > 0n && total === 0n;
       const limit = await discountLimitAt(tx, auth, sale.unitId);
-      if (courtesy || !withinPercent(percent, limit)) {
+      if (courtesy || !withinLimit(gross - total, gross, limit)) {
         const request = await tx.saleRequest.create({
           data: {
             tenantId: sale.tenantId,
@@ -624,7 +633,9 @@ export class SalesService {
       const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.add, null);
       const courtesy = totals.gross > 0n && totals.total === 0n;
       const limit = await discountLimitAt(tx, auth, sale.unitId);
-      if (courtesy || !withinPercent(totals.percent, limit)) throw new ProblemException('sale.over_discount_limit');
+      if (courtesy || !withinLimit(totals.discount, totals.gross, limit)) {
+        throw new ProblemException('sale.over_discount_limit');
+      }
       const newTotal = moneyToCents(m2(sale.total)) - cancelled + totals.total;
       const paidNet =
         moneyToCents(m2(sale.paidTotal)) -
@@ -764,8 +775,12 @@ export class SalesService {
     if (sale.version !== input.saleVersion || sale.status !== 'awaiting_approval') {
       throw new ProblemException('resource.version_conflict');
     }
+    await this.assertStillCurrent(tx, sale);
     const limit = await discountLimitAt(tx, auth, sale.unitId);
-    if (!withinPercent(m2(request.requestedPercent!), limit)) throw new ProblemException('sale.over_discount_limit');
+    const gross = moneyToCents(m2(sale.grossTotal));
+    if (!withinLimit(gross - moneyToCents(m2(sale.total)), gross, limit)) {
+      throw new ProblemException('sale.over_discount_limit');
+    }
     await tx.saleRequest.update({
       where: { id },
       data: { status: 'approved', decidedAt: this.clock.now(), decidedBy: auth.user.id, decisionNote: input.note },
@@ -814,6 +829,8 @@ export class SalesService {
         decidedAt: this.clock.now(),
         decidedBy: auth.user.id,
         decisionNote: decision.kind === 'reject' ? decision.reason : null,
+        // A chave PIX do pedido não fica depois da decisão (LGPD, revisão da 4a, S8).
+        paymentKeyCiphertext: null,
       },
     });
     if (request.kind === 'discount') {

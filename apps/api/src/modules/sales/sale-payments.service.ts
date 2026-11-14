@@ -31,7 +31,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { addDays, nextBusinessDay } from '../finance/business-days.js';
 import { postFinance } from '../finance/finance-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
-import { loadSale, personNames, type SaleRow, saleView } from './sale-views.js';
+import { loadSale, personNames, type RequestItemJson, type SaleRow, saleView } from './sale-views.js';
 
 export type SalePaymentCreateInput = z.output<typeof SalePaymentCreateRequestSchema>;
 type CardInput = Extract<SalePaymentCreateInput, { method: 'debit_card' | 'credit_card' }>;
@@ -273,6 +273,13 @@ export class SalePaymentsService {
           },
         });
       } else if (card) {
+        // Cada parcela é um título de pelo menos R$ 0,01 (revisão da 4a, N9).
+        if (cents < BigInt(card.count)) {
+          throw fieldError(
+            'installments',
+            `Com ${String(card.count)} parcelas, o valor mínimo é ${centsToMoney(BigInt(card.count)).replace('.', ',')}.`,
+          );
+        }
         const parts = cardInstallments(
           cents,
           card.count,
@@ -349,11 +356,18 @@ export class SalePaymentsService {
     id: string,
   ): Promise<SaleReceipt> {
     return this.db.run(async (tx) => {
-      const sale = await loadSale(tx, saleId, (u) => hasAt(auth.grants, u, 'sales.read'));
+      // Imprimir conta a via e vai para a auditoria: é de quem vende (2.3), não de quem só lê. A venda é
+      // travada antes da linha do recibo, na ordem da API (revisão da 4a, D1).
+      const sale = await loadSale(tx, saleId, (u) => hasAt(auth.grants, u, 'sales.write'), true);
       const payment = kind === 'payment' ? sale.payments.find((p) => p.id === id) : undefined;
       const refund = kind === 'refund' ? sale.refunds.find((r) => r.id === id && r.receiptNumber !== null) : undefined;
       if ((!payment && !refund) || !sale.number || !sale.legalEntityId)
         throw new ProblemException('resource.not_found');
+      if (payment?.correctedAt) {
+        throw new ProblemException('sale.invalid_transition', {
+          detail: 'Este pagamento foi corrigido: o recibo foi anulado e não se imprime mais.',
+        });
+      }
       const names = await personNames(tx, [sale]);
       const entity = await tx.legalEntity.findUniqueOrThrow({
         where: { id: sale.legalEntityId },
@@ -419,18 +433,37 @@ export class SalePaymentsService {
         },
         saleNumber: sale.number,
         payerName: sale.payerPersonId ? (names.person.get(sale.payerPersonId) ?? '') : '',
-        items: sale.items
-          .filter((i) => i.quantity > i.cancelledQuantity)
-          .map((i) => ({
-            itemName: names.item.get((i.vaccineId ?? i.serviceId)!) ?? '',
-            beneficiaryName: i.beneficiaryPersonId ? (names.person.get(i.beneficiaryPersonId) ?? null) : null,
-            quantity: i.quantity - i.cancelledQuantity,
-            total: m2(i.total),
-          })),
+        // Recibo: os itens vigentes. Comprovante da devolução: o que foi cancelado no pedido que gerou a
+        // devolução, com o valor de cada item (revisão da 4a, N3).
+        items: refund
+          ? requestItems(sale, refund.requestId).map(({ item, quantity, amount }) => ({
+              itemName: names.item.get((item.vaccineId ?? item.serviceId)!) ?? '',
+              beneficiaryName: item.beneficiaryPersonId ? (names.person.get(item.beneficiaryPersonId) ?? null) : null,
+              quantity,
+              total: amount,
+            }))
+          : sale.items
+              .filter((i) => i.quantity > i.cancelledQuantity)
+              .map((i) => ({
+                itemName: names.item.get((i.vaccineId ?? i.serviceId)!) ?? '',
+                beneficiaryName: i.beneficiaryPersonId ? (names.person.get(i.beneficiaryPersonId) ?? null) : null,
+                quantity: i.quantity - i.cancelledQuantity,
+                total: m2(i.total),
+              })),
         saleTotal: m2(sale.total),
         openBalance: centsToMoney(openBalanceCents(sale)),
         notice: RECEIPT_NOTICE,
       };
     });
   }
+}
+
+/** Itens cancelados pelo pedido (o JSON do pedido de cancelamento), com a linha da venda. */
+function requestItems(sale: SaleRow, requestId: string) {
+  const request = sale.requests.find((r) => r.id === requestId);
+  const lines = (request?.items ?? []) as unknown as RequestItemJson[];
+  return lines.flatMap((line) => {
+    const item = sale.items.find((i) => i.id === line.itemId);
+    return item ? [{ item, quantity: line.quantity, amount: line.amount }] : [];
+  });
 }

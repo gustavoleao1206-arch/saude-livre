@@ -396,13 +396,14 @@ export class SalesController {
   }
 
   @Post(':id/receipts/:paymentId/print')
+  @RequirePermission('sales.write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'printSalePaymentReceipt',
     summary: 'Recibo do pagamento para impressão; a partir da segunda impressão, 2ª via',
   })
   @ResponseSchema(SaleReceiptSchema, { description: 'Recibo (não é nota fiscal)' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'sale.invalid_transition')
   printReceipt(
     @Param('id', { schema: UuidSchema }) id: string,
     @Param('paymentId', { schema: UuidSchema }) paymentId: string,
@@ -475,6 +476,9 @@ export class SaleRequestsController {
     'sale.invalid_transition',
     'sale.self_approval',
     'sale.over_discount_limit',
+    'sale.price_changed',
+    'sale.payer_incomplete',
+    'sale.beneficiary_required',
     'cash.session_not_open',
     'conflict.idempotency',
   )
@@ -692,6 +696,7 @@ export class SaleRefundsController {
   }
 
   @Post(':id/receipt/print')
+  @RequirePermission('sales.write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'printSaleRefundReceipt',

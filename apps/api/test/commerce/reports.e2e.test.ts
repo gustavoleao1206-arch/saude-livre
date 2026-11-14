@@ -113,7 +113,9 @@ describe('Etapa 4a: resumo, alertas e unificação (sl_test)', () => {
     expect(mine.rows).toHaveLength(1);
     expect(mine.rows[0]).toMatchObject({ key: day, count: 1, total: '300.00' });
     const all = SalesSummarySchema.parse((await summary(manager, 'item', day)).body);
-    expect(all.rows).toEqual([{ key: vaccineId, label: 'Influenza tetravalente', count: 3, total: '450.00' }]);
+    expect(all.rows).toEqual([
+      { key: vaccineId, label: 'Influenza tetravalente', count: 3, total: '450.00', refunded: null },
+    ]);
     expectProblem(await summary(reception, 'operator', day), 403, 'access.forbidden');
 
     expectStatus(await post(reception, '/cash/sessions', { unitId: MCZ(), registerId, countedAmount: '0.00' }), 201);
@@ -126,7 +128,7 @@ describe('Etapa 4a: resumo, alertas e unificação (sl_test)', () => {
     expect(byOperator.rows[0]).toMatchObject({ key: net.reception.id, count: 1, total: '100.00' });
     expect(byOperator.rows[0]!.label.length).toBeGreaterThan(0);
     const byMethod = SalesSummarySchema.parse((await summary(admin, 'method', day)).body);
-    expect(byMethod.rows).toEqual([{ key: 'cash', label: 'Dinheiro', count: 1, total: '100.00' }]);
+    expect(byMethod.rows).toEqual([{ key: 'cash', label: 'Dinheiro', count: 1, total: '100.00', refunded: '0.00' }]);
     expect(
       expectProblem(
         await reception.get(`/sales/summary?unitId=${MCZ()}&from=${day}&to=2020-01-01&groupBy=day`, opts()),

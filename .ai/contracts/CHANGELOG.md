@@ -1,5 +1,25 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.5.3 — 2026-11-14 (Etapa 4a, revisão independente)
+
+Achados em `.ai/reports/etapa4a-revisao.md`.
+
+### Mudado
+- **`CashTransferCreateRequest.note`** passa a ser obrigatória (sangria e suprimento "com nota", 2.4.7; N11).
+- **`PixKeySchema`** aceita só os formatos do DICT do Banco Central e normaliza a chave: CPF e CNPJ sem máscara, telefone `+55DDDnúmero`, e-mail e chave aleatória em minúsculas (S17). Texto livre é recusado.
+- **`SalesSummary`**:
+  - agrupamentos novos `cancellations` (cancelamentos aprovados e vendas canceladas sem pagamento, por quem pediu) e `cash_differences` (sessões fechadas com diferença, por operador);
+  - `rows[].refunded` traz o devolvido no período por operador e por forma (nulo nos outros agrupamentos);
+  - `total` passa a ter sinal (a falta de caixa é negativa).
+  - Ver N7 e N14.
+- **`moneyToCents`** aplica o sinal ao número inteiro (`"-5.5"` → −550; antes dava −450).
+
+### Acrescentado
+- `SALES_SUMMARY_GROUP_LABELS`, `normalizePixKey` e `isPixKey`.
+
+### Rotas (sem mudar a forma)
+- **Impressão:** `POST /sales/:id/receipts/:paymentId/print` e `POST /sale-refunds/:id/receipt/print` exigem `sales.write` (seção 2.3; N5). O recibo de pagamento corrigido é recusado com `sale.invalid_transition` (N4). O comprovante da devolução lista os itens do pedido de cancelamento (N3).
+
 ## 0.5.2 — 2026-11-14 (Etapa 4a, C-15a)
 
 ### Acrescentado

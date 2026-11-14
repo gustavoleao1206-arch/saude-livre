@@ -20239,7 +20239,9 @@
                 "day",
                 "item",
                 "operator",
-                "method"
+                "method",
+                "cancellations",
+                "cash_differences"
               ]
             }
           }
@@ -21656,6 +21658,21 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `sale.invalid_transition`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "summary": "Recibo do pagamento para impressão; a partir da segunda impressão, 2ª via",
@@ -21928,7 +21945,22 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `cash.session_not_open`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `sale.payer_incomplete`, `sale.beneficiary_required`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24624,7 +24656,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `cash.session_already_open`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -37049,7 +37081,9 @@
               "day",
               "item",
               "operator",
-              "method"
+              "method",
+              "cancellations",
+              "cash_differences"
             ]
           },
           "rows": {
@@ -37070,6 +37104,11 @@
                 },
                 "total": {
                   "type": "string",
+                  "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+                },
+                "refunded": {
+                  "nullable": true,
+                  "type": "string",
                   "pattern": "^\\d{1,12}\\.\\d{2}$"
                 }
               },
@@ -37077,14 +37116,15 @@
                 "key",
                 "label",
                 "count",
-                "total"
+                "total",
+                "refunded"
               ],
               "additionalProperties": false
             }
           },
           "total": {
             "type": "string",
-            "pattern": "^\\d{1,12}\\.\\d{2}$"
+            "pattern": "^-?\\d{1,12}\\.\\d{2}$"
           }
         },
         "required": [
@@ -37782,9 +37822,8 @@
                 "default": null,
                 "nullable": true,
                 "type": "string",
-                "minLength": 3,
-                "maxLength": 77,
-                "description": "Chave PIX do pagador (CPF, telefone, e-mail ou aleatória)"
+                "maxLength": 80,
+                "description": "Chave PIX do pagador: CPF, CNPJ, telefone com +55, e-mail ou chave aleatória"
               },
               "reason": {
                 "type": "string",
@@ -38192,9 +38231,8 @@
             "default": null,
             "nullable": true,
             "type": "string",
-            "minLength": 3,
-            "maxLength": 77,
-            "description": "Chave PIX do pagador (CPF, telefone, e-mail ou aleatória)"
+            "maxLength": 80,
+            "description": "Chave PIX do pagador: CPF, CNPJ, telefone com +55, e-mail ou chave aleatória"
           },
           "reason": {
             "type": "string",
@@ -38634,15 +38672,14 @@
             "example": "1234.50"
           },
           "note": {
-            "default": null,
-            "nullable": true,
             "type": "string",
-            "minLength": 1,
+            "minLength": 3,
             "maxLength": 200
           }
         },
         "required": [
-          "amount"
+          "amount",
+          "note"
         ]
       },
       "CashExpenseCreateRequest": {

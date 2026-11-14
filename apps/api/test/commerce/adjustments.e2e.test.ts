@@ -362,8 +362,10 @@ describe('Etapa 4a: correções, cancelamentos, devoluções e trocas (sl_test)'
       status: 'open',
     });
 
+    // A trocada já não guarda a chave (revisão da 4a, S8); a que foi para o Financeiro, cifrada.
     const stored = await inT((tx) => tx.saleRefund.findMany({ where: { saleId: sale.id } }));
-    for (const r of stored) {
+    expect(stored.find((r) => r.status === 'rerouted')?.paymentKeyCiphertext).toBeNull();
+    for (const r of stored.filter((x) => x.paymentKeyCiphertext !== null)) {
       expect(Buffer.from(r.paymentKeyCiphertext!).toString('utf8')).not.toContain('4321');
       expect(Buffer.from(r.paymentKeyCiphertext!).toString('utf8')).not.toContain('pagadora');
     }

@@ -6651,12 +6651,13 @@ export interface components {
     };
     SalesSummary: {
       /** @enum {string} */
-      groupBy: 'day' | 'item' | 'operator' | 'method';
+      groupBy: 'day' | 'item' | 'operator' | 'method' | 'cancellations' | 'cash_differences';
       rows: {
         key: string;
         label: string;
         count: number;
         total: string;
+        refunded: string | null;
       }[];
       total: string;
     };
@@ -6901,7 +6902,7 @@ export interface components {
             amount: string;
           }[];
           /**
-           * @description Chave PIX do pagador (CPF, telefone, e-mail ou aleatória)
+           * @description Chave PIX do pagador: CPF, CNPJ, telefone com +55, e-mail ou chave aleatória
            * @default null
            */
           pixKey: string | null;
@@ -7000,7 +7001,7 @@ export interface components {
       /** @enum {string} */
       method: 'cash' | 'pix' | 'bank_transfer';
       /**
-       * @description Chave PIX do pagador (CPF, telefone, e-mail ou aleatória)
+       * @description Chave PIX do pagador: CPF, CNPJ, telefone com +55, e-mail ou chave aleatória
        * @default null
        */
       pixKey: string | null;
@@ -7118,8 +7119,7 @@ export interface components {
        * @example 1234.50
        */
       amount: string;
-      /** @default null */
-      note: string | null;
+      note: string;
     };
     CashExpenseCreateRequest: {
       /**
@@ -19395,7 +19395,7 @@ export interface operations {
         unitId: string;
         from: string;
         to: string;
-        groupBy: 'day' | 'item' | 'operator' | 'method';
+        groupBy: 'day' | 'item' | 'operator' | 'method' | 'cancellations' | 'cash_differences';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -20266,6 +20266,16 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
+      /** @description Problem (application/problem+json): `sale.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   listSaleRequests: {
@@ -20397,8 +20407,18 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `cash.session_not_open`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `conflict.idempotency` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `sale.payer_incomplete`, `sale.beneficiary_required` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -21948,7 +21968,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `cash.session_not_open`, `cash.session_already_open`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;

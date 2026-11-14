@@ -753,6 +753,19 @@ export class CashService {
       const session = await this.decider(tx, auth, id);
       if (session.status !== 'submitted') throw new ProblemException('cash.session_not_open');
       assertVersion(session, input.version);
+      // O operador já abriu outro caixa: a recontagem esperaria por ele (um caixa em andamento por pessoa).
+      const other = await tx.cashSession.count({
+        where: {
+          operatorId: session.operatorId,
+          id: { not: id },
+          status: { in: ['opening_review', 'open', 'recount'] },
+        },
+      });
+      if (other > 0) {
+        throw new ProblemException('cash.session_already_open', {
+          detail: 'O operador já está com outro caixa aberto. Confira este fechamento ou aguarde ele fechar o outro.',
+        });
+      }
       const row = await tx.cashSession.update({
         where: { id },
         data: { status: 'recount', closingCounted: null, submittedAt: null, version: { increment: 1 } },
@@ -865,6 +878,11 @@ export class CashService {
       }
       if (row.status !== 'pending_receipt') throw new ProblemException('finance.invalid_transition');
       if (row.recordedBy === auth.user.id) throw new ProblemException('cash.self_confirmation');
+      // O cofre não recebe mais do que saiu do caixa (revisão da 4a, S1): um valor maior criaria saldo do
+      // nada no cofre, e a falta cairia depois no caixa de quem recebesse o suprimento.
+      if (moneyToCents(input.receivedAmount) > moneyToCents(row.amount.toFixed(2))) {
+        throw fieldError('receivedAmount', 'O valor recebido não pode passar do valor da sangria');
+      }
       const different = moneyToCents(input.receivedAmount) !== moneyToCents(row.amount.toFixed(2));
       if (different && !input.note) throw fieldError('note', 'Explique a diferença entre o enviado e o recebido');
       const updated = await tx.financeTransfer.update({

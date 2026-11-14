@@ -296,6 +296,8 @@ export class FinanceConfigService {
     input: FinanceAccountUpdateInput,
   ): Promise<FinanceAccount> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM finance_accounts WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.financeAccount.findUnique({ where: { id }, select: ACCOUNT_SELECT });
       if (!current || current.kind === 'transit') throw new ProblemException('resource.not_found');
       assertVersion(current, input.version);
@@ -361,13 +363,22 @@ export class FinanceConfigService {
     status: ActiveStatus,
   ): Promise<FinanceAccount> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM finance_accounts WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.financeAccount.findUnique({ where: { id }, select: ACCOUNT_SELECT });
       if (!current || current.kind === 'transit') throw new ProblemException('resource.not_found');
       assertVersion(current, version);
       if (status === 'inactive') {
-        // Sessão de caixa ainda não fechada ou saldo: a conta não sai de uso.
+        // Sessão de caixa ainda não fechada, saldo ou transferência a receber (a sangria em trânsito para
+        // o cofre ficaria sem saída, revisão da 4a, N12): a conta não sai de uso.
         const busy = await tx.cashSession.count({ where: { accountId: id, status: { not: 'closed' } } });
-        if (busy > 0 || (current.balance && !current.balance.balance.isZero())) {
+        const pending = await tx.financeTransfer.count({
+          where: {
+            status: { in: ['pending_receipt', 'in_transit'] },
+            OR: [{ fromAccountId: id }, { toAccountId: id }],
+          },
+        });
+        if (busy > 0 || pending > 0 || (current.balance && !current.balance.balance.isZero())) {
           throw new ProblemException('finance.account_has_balance');
         }
       }
@@ -808,6 +819,8 @@ export class FinanceConfigService {
     input: CardAcquirerUpdateInput,
   ): Promise<CardAcquirer> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM card_acquirers WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.cardAcquirer.findUnique({ where: { id } });
       if (!current) throw new ProblemException('resource.not_found');
       assertVersion(current, input.version);
@@ -856,6 +869,8 @@ export class FinanceConfigService {
     status: ActiveStatus,
   ): Promise<CardAcquirer> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM card_acquirers WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.cardAcquirer.findUnique({ where: { id } });
       if (!current) throw new ProblemException('resource.not_found');
       assertVersion(current, version);
@@ -1028,6 +1043,8 @@ export class FinanceConfigService {
     input: FinanceCategoryUpdateInput,
   ): Promise<FinanceCategory> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM finance_categories WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.financeCategory.findUnique({ where: { id } });
       if (!current) throw new ProblemException('resource.not_found');
       if (current.systemKey) throw new ProblemException('finance.category_system');
@@ -1072,6 +1089,8 @@ export class FinanceConfigService {
     status: ActiveStatus,
   ): Promise<FinanceCategory> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM finance_categories WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.financeCategory.findUnique({ where: { id } });
       if (!current) throw new ProblemException('resource.not_found');
       if (current.systemKey) throw new ProblemException('finance.category_system');

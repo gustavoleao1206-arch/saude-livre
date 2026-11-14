@@ -308,7 +308,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "cash.withdraw",
-    call: (a) => a.cash.withdraw(ID, { amount: "50.00" }),
+    call: (a) => a.cash.withdraw(ID, { amount: "50.00", note: "Nota sintética" }),
     method: "POST",
     path: `cash/sessions/${ID}/withdrawals`,
     idem: true,
@@ -316,7 +316,7 @@ const CASES: readonly Case[] = [
   },
   {
     name: "cash.supply",
-    call: (a) => a.cash.supply(ID, { amount: "50.00" }),
+    call: (a) => a.cash.supply(ID, { amount: "50.00", note: "Nota sintética" }),
     method: "POST",
     path: `cash/sessions/${ID}/supplies`,
     idem: true,
@@ -654,7 +654,7 @@ describe("fachadas de vendas, caixa e financeiro (API real)", () => {
         { status: 409, headers: { "content-type": "application/problem+json" } },
       ),
     );
-    await expect(apis().cash.supply(ID, { amount: "10.00" })).rejects.toMatchObject({
+    await expect(apis().cash.supply(ID, { amount: "10.00", note: "Nota sintética" })).rejects.toMatchObject({
       problem: { code: "cash.session_day_over", status: 409 },
     });
   });

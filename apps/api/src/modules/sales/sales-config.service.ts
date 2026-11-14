@@ -189,6 +189,8 @@ export class SalesConfigService {
     input: SaleServiceUpdateInput,
   ): Promise<SaleService> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM sale_services WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.saleService.findUnique({ where: { id } });
       if (!current) throw new ProblemException('resource.not_found');
       assertVersion(current, input.version);
@@ -234,6 +236,8 @@ export class SalesConfigService {
     status: ActiveStatus,
   ): Promise<SaleService> {
     return this.db.run(async (tx) => {
+      // Trava antes de conferir a versão (revisão da 4a, D8): duas edições da mesma versão não passam juntas.
+      await tx.$queryRaw`SELECT id FROM sale_services WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.saleService.findUnique({ where: { id } });
       if (!current) throw new ProblemException('resource.not_found');
       assertVersion(current, version);

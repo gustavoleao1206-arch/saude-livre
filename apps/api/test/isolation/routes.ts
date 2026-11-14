@@ -4315,7 +4315,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     acesso: CAIXA_OPERAR,
     inocua: () => ({
       caminho: `/cash/sessions/${rnd()}/withdrawals`,
-      corpo: { amount: '1.00' },
+      corpo: { amount: '1.00', note: 'Nota sintética' },
       status: [404],
       idempotente: true,
     }),
@@ -4324,7 +4324,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       'post',
       (id) => `/cash/sessions/${id}/withdrawals`,
       (vic) => vic.comercial.sessaoId,
-      () => ({ amount: '1.00' }),
+      () => ({ amount: '1.00', note: 'Nota sintética' }),
     ),
     contencao: na(SEM_ALVO),
   },
@@ -4332,7 +4332,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     acesso: CAIXA_OPERAR,
     inocua: () => ({
       caminho: `/cash/sessions/${rnd()}/supplies`,
-      corpo: { amount: '1.00' },
+      corpo: { amount: '1.00', note: 'Nota sintética' },
       status: [404],
       idempotente: true,
     }),
@@ -4341,7 +4341,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       'post',
       (id) => `/cash/sessions/${id}/supplies`,
       (vic) => vic.comercial.sessaoId,
-      () => ({ amount: '1.00' }),
+      () => ({ amount: '1.00', note: 'Nota sintética' }),
     ),
     contencao: na(SEM_ALVO),
   },
@@ -4685,7 +4685,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
   'POST /sales/{id}/receipts/{paymentId}/print': {
-    acesso: VENDAS_LER,
+    acesso: VENDAS_ESCREVER,
     inocua: () => ({ caminho: `/sales/${rnd()}/receipts/${rnd()}/print`, status: [404] }),
     tenant: async (_m, v, atk, vic) => {
       await semRastro(
@@ -4795,7 +4795,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
   'POST /sale-refunds/{id}/receipt/print': {
-    acesso: VENDAS_LER,
+    acesso: VENDAS_ESCREVER,
     inocua: () => ({ caminho: `/sale-refunds/${rnd()}/receipt/print`, status: [404] }),
     tenant: porId(
       'POST /sale-refunds/{id}/receipt/print',

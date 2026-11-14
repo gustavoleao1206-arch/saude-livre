@@ -647,6 +647,10 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         refundTotal: '10.00',
         reason: 'Pedido sintético',
         requestedBy: user.id,
+        // Aprovado por outra pessoa: o banco só aceita devolução de cancelamento aprovado (revisão da 4a).
+        status: 'approved',
+        decidedAt: new Date(),
+        decidedBy: user2.id,
       },
     });
     await tx.saleRefund.create({

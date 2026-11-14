@@ -193,7 +193,8 @@ export type CashOpeningReviewRequest = z.input<typeof CashOpeningReviewRequestSc
 export const CashTransferCreateRequestSchema = z
   .object({
     amount: MoneySchema.refine((v) => Number(v) > 0, 'Informe um valor maior que zero'),
-    note: cleanText(1, 200).nullable().default(null),
+    /** Para onde vai ou de onde vem o dinheiro e por quê (2.4.7, "com nota"; revisão da 4a, N11). */
+    note: cleanText(3, 200),
   })
   .meta({ id: 'CashTransferCreateRequest' });
 export type CashTransferCreateRequest = z.input<typeof CashTransferCreateRequestSchema>;

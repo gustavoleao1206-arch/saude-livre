@@ -30,6 +30,14 @@ const SENSITIVE_LOG_KEYS = [
   'contactName',
   'contactEmail',
   'contactPhone',
+  // M05 (2.4.16; revisão da 4a, S16): chave PIX da devolução e referências do pagamento.
+  'pixKey',
+  'paymentKey',
+  'refundPlan',
+  'pixE2eId',
+  'nsu',
+  'reversalNsu',
+  'bankReference',
 ];
 
 /**

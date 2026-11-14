@@ -35,8 +35,11 @@ export const UnitPriceSchema = z
 export const UnitPriceValueSchema = z.string().regex(UNIT_PRICE_VALUE_PATTERN);
 
 const scaled = (value: string, places: number): bigint => {
-  const [int, frac = ''] = value.split('.');
-  return BigInt(int ?? '0') * 10n ** BigInt(places) + BigInt((frac + '0'.repeat(places)).slice(0, places) || '0');
+  // O sinal vale para o número inteiro: "-5.50" é −550, não −5 + 50 (revisão da 4a).
+  const negative = value.startsWith('-');
+  const [int, frac = ''] = (negative ? value.slice(1) : value).split('.');
+  const abs = BigInt(int || '0') * 10n ** BigInt(places) + BigInt((frac + '0'.repeat(places)).slice(0, places) || '0');
+  return negative ? -abs : abs;
 };
 
 const formatScaled = (value: bigint, places: number): string => {
@@ -48,7 +51,7 @@ const formatScaled = (value: bigint, places: number): string => {
   return `${negative ? '-' : ''}${int.toString()}.${frac}`;
 };
 
-/** "1234.5" → 123450n (centavos). Só para textos que casam com `MONEY_PATTERN`. */
+/** "1234.5" → 123450n (centavos); "-5.5" → −550n. Só para textos de dinheiro (com ou sem sinal). */
 export const moneyToCents = (value: string): bigint => scaled(value, 2);
 /** 123450n → "1234.50". */
 export const centsToMoney = (cents: bigint): string => formatScaled(cents, 2);

@@ -27,6 +27,11 @@
 > - **E2E de ponta a ponta** (`e2e/commerce-real.spec.ts`): fluxos A e B, pagamentos, troca, correção, cancelamento com devolução em dinheiro e no cartão, e fechamento cego com diferença.
 > - **Corrida no detalhe da venda** (achada pelo E2E e corrigida na T-0013-r2): logo depois de um recebimento, o pedido de cancelamento aberto durante a recarga ia sem o pagamento no plano de devolução.
 >
+> **Revisão independente da 4a (14/11/2026)**: `.ai/reports/etapa4a-revisao.md`, com 50 achados de três revisores (segurança e LGPD; negócio e finanças; banco e concorrência).
+> - **Corrigido pelo Claude:** migração `20261114170000_m05_revisao_4a`, contratos 0.5.3, a chave contra envio duplicado por intenção no navegador e a conferência diária do razão.
+> - **Telas:** na T-0015.
+> - **Decisões 20 a 27:** aguardam o proprietário (seção 4 do relatório).
+>
 > Autor: Claude · 13/11/2026 · início autorizado pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
 >
 > **Revisada em 13/11/2026 depois de duas revisões independentes adversariais**, só de leitura:

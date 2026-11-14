@@ -94,7 +94,10 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
     );
 
     await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '100.00', note: 'Troco' });
-    const withdrawal = await post(reception, `/cash/sessions/${session.id}/withdrawals`, { amount: '30.00' });
+    const withdrawal = await post(reception, `/cash/sessions/${session.id}/withdrawals`, {
+      amount: '30.00',
+      note: 'Para o cofre',
+    });
     expectStatus(withdrawal, 201);
     const mine = CashSessionMineSchema.parse(withdrawal.body);
     expect(mine.withdrawals).toHaveLength(1);
@@ -134,7 +137,7 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
 
   it('fechamento cego: dentro da tolerância fecha sozinho; com despesa ou fora dela, o Gerente confere ou pede recontagem', async () => {
     const session = await openSession(reception);
-    await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '50.00' });
+    await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '50.00', note: 'Troco' });
     // Dentro da tolerância (R$ 1,00): fecha na hora, com a diferença lançada.
     const auto = await post(reception, `/cash/sessions/${session.id}/submit`, { countedAmount: '49.50', version: 1 });
     expectStatus(auto, 200);
@@ -191,7 +194,7 @@ describe('Etapa 4a: caixa da unidade (sl_test)', () => {
     const session = await openSession(reception, '10.00');
     expect(session.status).toBe('opening_review');
     expectProblem(
-      await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '1.00' }),
+      await post(reception, `/cash/sessions/${session.id}/supplies`, { amount: '1.00', note: 'Troco' }),
       409,
       'cash.session_not_open',
     );

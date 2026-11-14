@@ -25,6 +25,7 @@ import {
   SaleRequestCreateRequestSchema,
   splitInstallments,
 } from './index.js';
+import * as C from './index.js';
 
 const UUID = '0190a000-0000-7000-8000-000000000001';
 const UUID2 = '0190a000-0000-7000-8000-000000000002';
@@ -260,5 +261,40 @@ describe('financeiro da 4a', () => {
     expect(
       CashExpenseCreateRequestSchema.safeParse({ amount: '25.00', categoryId: UUID, description: 'Motoboy' }).success,
     ).toBe(false);
+  });
+});
+
+describe('revisão da 4a (contratos 0.5.3)', () => {
+  it('dinheiro com sinal: o sinal vale para o número inteiro', () => {
+    expect(C.moneyToCents('-5.5')).toBe(-550n);
+    expect(C.moneyToCents('-0.50')).toBe(-50n);
+    expect(C.centsToMoney(C.moneyToCents('-12.34'))).toBe('-12.34');
+    expect(C.moneyToCents('7.05')).toBe(705n);
+  });
+
+  it('chave PIX: só os formatos do DICT, na forma canônica', () => {
+    const ok = (v: string) => C.PixKeySchema.parse(v);
+    expect(ok(' Pagador@Exemplo.test ')).toBe('pagador@exemplo.test');
+    expect(ok('529.982.247-25')).toBe('52998224725');
+    expect(ok('+55 (82) 98765-4321')).toBe('+5582987654321');
+    expect(ok('11.222.333/0001-81')).toBe('11222333000181');
+    expect(ok('3F2504E0-4F89-41D3-9A0C-0305E82C3301')).toBe('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    for (const bad of ['observação qualquer', '(82) 98765-4321', '12345678901', '+1 555 0100'])
+      expect(C.PixKeySchema.safeParse(bad).success).toBe(false);
+  });
+
+  it('sangria e suprimento exigem nota; o resumo aceita cancelamentos e diferenças de caixa', () => {
+    expect(C.CashTransferCreateRequestSchema.safeParse({ amount: '10.00' }).success).toBe(false);
+    expect(C.CashTransferCreateRequestSchema.parse({ amount: '10.00', note: 'Para o cofre' }).note).toBe(
+      'Para o cofre',
+    );
+    expect(C.SalesSummaryGroupSchema.options).toEqual(expect.arrayContaining(['cancellations', 'cash_differences']));
+    expect(
+      C.SalesSummarySchema.safeParse({
+        groupBy: 'cash_differences',
+        rows: [{ key: 'x', label: 'Operadora', count: 1, total: '-5.00', refunded: null }],
+        total: '-5.00',
+      }).success,
+    ).toBe(true);
   });
 });

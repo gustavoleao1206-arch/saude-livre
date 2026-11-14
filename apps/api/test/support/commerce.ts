@@ -128,7 +128,7 @@ export async function semearComercial(
     items: { id: string }[];
   };
   const sangria = await created<{ withdrawals: { id: string }[] }>(
-    nav.post(`/cash/sessions/${sessao.id}/withdrawals`, { amount: '10.00' }, naUnidade()),
+    nav.post(`/cash/sessions/${sessao.id}/withdrawals`, { amount: '10.00', note: 'Para o cofre' }, naUnidade()),
     'sangria',
   );
   const pedido = await created<{ id: string }>(

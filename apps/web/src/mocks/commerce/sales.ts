@@ -899,7 +899,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       await authorize(s, "sales.read");
       const q = parse(C.SalesSummaryQuerySchema, input);
       unit(s, q.unitId, "sales.read");
-      if (q.groupBy === "method" || q.groupBy === "operator") {
+      if (["method", "operator", "cancellations", "cash_differences"].includes(q.groupBy)) {
         await authorize(s, "sales.approve");
         if (
           db().sessions.some((r) => r.unitId === q.unitId && r.operator.userId === s.user.id && r.status !== "closed")
@@ -932,9 +932,11 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             r.total,
           );
       }
+      // C-15/revisão da 4a: o devolvido por operador e por forma (o mock ainda não o calcula).
+      const refunded = q.groupBy === "operator" || q.groupBy === "method" ? "0.00" : null;
       return {
         groupBy: q.groupBy,
-        rows: [...rows.values()],
+        rows: [...rows.values()].map((r) => ({ ...r, refunded })),
         total: money(sum([...rows.values()].map((r) => r.total))),
       };
     },
