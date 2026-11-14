@@ -32,6 +32,7 @@ const nfeKey = (number: number) => {
 describe('M04: revisão final independente — recolhimento, perdas, inventário, validade, nota e frio (sl_test)', () => {
   let owner: PrismaClient;
   let t: TestApp;
+  let start: Date;
   let net: NetworkFixture;
   let admin: TestBrowser;
   let unitId: string;
@@ -45,6 +46,9 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
   });
   beforeEach(async () => {
     t = await createTestApp();
+    // Data base fixa do teste: cada login com MFA avança o relógio, e perto da meia-noite UTC a data
+    // mudaria no meio do teste (o mesmo lote com duas validades).
+    start = t.clock.now();
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);
     unitId = net.manager.unitIds[0]!;
@@ -60,7 +64,7 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
           {
             cnpj: SUPPLIER_CNPJ,
             corporateName: 'Distribuidora Fictícia Ltda',
-            licenseValidUntil: isoDay(t.clock.now(), 365),
+            licenseValidUntil: isoDay(start, 365),
           },
           chave(),
         )
@@ -97,7 +101,7 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
 
   const lot = (lotNumber: string, doses: number, days = 365) => ({
     lotNumber,
-    expiresOn: isoDay(t.clock.now(), days),
+    expiresOn: isoDay(start, days),
     doses,
   });
   const receiptBody = (extra: Record<string, unknown> = {}, number = 1001) => ({
@@ -107,7 +111,7 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
       accessKey: nfeKey(number),
       number,
       series: 1,
-      issuedOn: isoDay(t.clock.now(), -1),
+      issuedOn: isoDay(start, -1),
       issuerCnpj: SUPPLIER_CNPJ,
       recipientCnpj: legalCnpj,
       total: '200.00',
@@ -283,7 +287,7 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
         (
           await admin.post(
             `/stock/lots/${lotId}/expiry-correction`,
-            { expiresOn: isoDay(t.clock.now(), 400), reason: 'Validade digitada errada' },
+            { expiresOn: isoDay(start, 400), reason: 'Validade digitada errada' },
             chave(),
           )
         ).body,
@@ -312,8 +316,8 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
       expect(audit.changes).toMatchObject({
         kind: 'lot_expiry_correction',
         lotId,
-        expiresOnBefore: isoDay(t.clock.now(), 365),
-        expiresOnAfter: isoDay(t.clock.now(), 400),
+        expiresOnBefore: isoDay(start, 365),
+        expiresOnAfter: isoDay(start, 400),
       });
     });
   });

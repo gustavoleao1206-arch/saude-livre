@@ -18,6 +18,7 @@ const isoDay = (date: Date, plusDays: number) => new Date(date.getTime() + plusD
 describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
   let owner: PrismaClient;
   let t: TestApp;
+  let start: Date;
   let net: NetworkFixture;
   let admin: TestBrowser;
   let unitId: string;
@@ -29,6 +30,9 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
   });
   beforeEach(async () => {
     t = await createTestApp();
+    // Data base fixa do teste: cada login com MFA avança o relógio, e perto da meia-noite UTC a data
+    // mudaria no meio do teste (o mesmo lote com duas validades).
+    start = t.clock.now();
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);
     unitId = net.units[0]!.id;
@@ -37,7 +41,7 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
       {
         cnpj: '11444777000161',
         corporateName: 'Distribuidora Fictícia Ltda',
-        licenseValidUntil: isoDay(t.clock.now(), 365),
+        licenseValidUntil: isoDay(start, 365),
       },
       chave(),
     );
@@ -138,11 +142,7 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
   describe('rascunho', () => {
     it('copia os fatores, calcula o total sem ponto flutuante, numera em sequência e repete pela chave', async () => {
       const key = chave();
-      const first = await admin.post(
-        '/purchase-orders',
-        body({ notes: 'Urgente', expectedOn: isoDay(t.clock.now(), 7) }),
-        key,
-      );
+      const first = await admin.post('/purchase-orders', body({ notes: 'Urgente', expectedOn: isoDay(start, 7) }), key);
       expectStatus(first, 201);
       const order = PurchaseOrderSchema.parse(first.body);
       expect(order).toMatchObject({
@@ -162,11 +162,7 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
         receivedDoses: 0,
         lineTotal: '269.72',
       });
-      const again = await admin.post(
-        '/purchase-orders',
-        body({ notes: 'Urgente', expectedOn: isoDay(t.clock.now(), 7) }),
-        key,
-      );
+      const again = await admin.post('/purchase-orders', body({ notes: 'Urgente', expectedOn: isoDay(start, 7) }), key);
       expect(PurchaseOrderSchema.parse(again.body).id).toBe(order.id);
       expect((await create()).number).toBe(2);
       expect(await events('purchase_order.created')).toHaveLength(2);
@@ -175,7 +171,7 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
     it('recusa fornecedor com licença vencida, apresentação desativada e unidade sem acesso', async () => {
       const vencido = await admin.post(
         '/suppliers',
-        { cnpj: '45723174000110', corporateName: 'Vencida Ltda', licenseValidUntil: isoDay(t.clock.now(), -3) },
+        { cnpj: '45723174000110', corporateName: 'Vencida Ltda', licenseValidUntil: isoDay(start, -3) },
         chave(),
       );
       const res = await admin.post(

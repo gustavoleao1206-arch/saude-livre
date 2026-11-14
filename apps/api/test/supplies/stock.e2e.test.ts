@@ -30,6 +30,7 @@ const nfeKey = (number: number) => {
 describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueios e recolhimentos (sl_test)', () => {
   let owner: PrismaClient;
   let t: TestApp;
+  let start: Date;
   let net: NetworkFixture;
   let admin: TestBrowser;
   let unitId: string;
@@ -43,6 +44,9 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
   });
   beforeEach(async () => {
     t = await createTestApp();
+    // Data base fixa do teste: cada login com MFA avança o relógio, e perto da meia-noite UTC a data
+    // mudaria no meio do teste (o mesmo lote com duas validades).
+    start = t.clock.now();
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);
     unitId = net.manager.unitIds[0]!;
@@ -58,7 +62,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
           {
             cnpj: SUPPLIER_CNPJ,
             corporateName: 'Distribuidora Fictícia Ltda',
-            licenseValidUntil: isoDay(t.clock.now(), 365),
+            licenseValidUntil: isoDay(start, 365),
           },
           chave(),
         )
@@ -95,7 +99,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
 
   const lot = (lotNumber: string, doses: number, days = 365) => ({
     lotNumber,
-    expiresOn: isoDay(t.clock.now(), days),
+    expiresOn: isoDay(start, days),
     doses,
   });
   const receiptBody = (extra: Record<string, unknown> = {}, number = 1001) => ({
@@ -105,7 +109,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       accessKey: nfeKey(number),
       number,
       series: 1,
-      issuedOn: isoDay(t.clock.now(), -1),
+      issuedOn: isoDay(start, -1),
       issuerCnpj: SUPPLIER_CNPJ,
       recipientCnpj: legalCnpj,
       total: '200.00',

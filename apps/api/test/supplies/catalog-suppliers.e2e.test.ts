@@ -20,6 +20,7 @@ const isoDay = (date: Date, plusDays = 0) => new Date(date.getTime() + plusDays 
 describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
   let owner: PrismaClient;
   let t: TestApp;
+  let start: Date;
   let net: NetworkFixture;
   let admin: TestBrowser;
 
@@ -28,6 +29,9 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
   });
   beforeEach(async () => {
     t = await createTestApp();
+    // Data base fixa do teste: cada login com MFA avança o relógio, e perto da meia-noite UTC a data
+    // mudaria no meio do teste (o mesmo lote com duas validades).
+    start = t.clock.now();
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);
   });
@@ -169,7 +173,7 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
         contactName: 'Pessoa de Contato',
         contactEmail: 'Contato@Exemplo.test',
         contactPhone: '(82) 99999-0000',
-        licenseValidUntil: isoDay(t.clock.now(), 10),
+        licenseValidUntil: isoDay(start, 10),
       };
       const res = await admin.post('/suppliers', body, key);
       expectStatus(res, 201);
