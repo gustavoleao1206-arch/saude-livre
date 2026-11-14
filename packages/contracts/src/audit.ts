@@ -101,6 +101,8 @@ export const AUDIT_ACTIONS = [
   'cold_equipment.reactivated',
   'cold_chain.reading_out_of_range',
   'cold_chain.reading_corrected',
+  'cold_chain.correction_confirmed',
+  'supplier.contact_viewed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -234,6 +236,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'cold_equipment.reactivated': 'Equipamento de refrigeração reativado',
   'cold_chain.reading_out_of_range': 'Temperatura fora da faixa registrada',
   'cold_chain.reading_corrected': 'Leitura de temperatura corrigida',
+  'cold_chain.correction_confirmed': 'Correção de leitura de temperatura confirmada',
+  'supplier.contact_viewed': 'Contato do fornecedor consultado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {

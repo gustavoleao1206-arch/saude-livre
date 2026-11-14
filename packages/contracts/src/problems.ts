@@ -395,6 +395,12 @@ export const PROBLEM_CODES = [
     message: 'Este pedido já foi decidido. Recarregue a página.',
   },
   {
+    code: 'stock.opening_closed',
+    status: 409,
+    message:
+      'O saldo inicial só vale na implantação da unidade, antes do primeiro movimento. Depois, corrija as diferenças pelo inventário.',
+  },
+  {
     code: 'stock.lot_recalled',
     status: 409,
     message:

@@ -460,6 +460,18 @@ Prefixo `/api/v1`, convenções do M01 e do M02:
 | 14 | **Quem libera** um lote bloqueado por temperatura ou quarentena? | **O Gerente** (`stock.quality.release`, com MFA). Se a rede tiver um responsável técnico, ele pode receber um papel próprio com essa permissão. |
 | 15 | **Inventário com contagem cega** (sem ver o saldo esperado)? | **Sim.** É o que dá valor à contagem. |
 
+### Decisões da revisão final (proprietário, 13/11/2026)
+
+As decisões abaixo foram aprovadas como recomendadas, depois da revisão final independente (`.ai/reports/etapa3-revisao-final.md`, seção 4).
+
+| # | Pergunta | Decisão |
+|---|---|---|
+| 16 | **Bonificação ou doação** precisa de justificativa? | **Sim**, um texto curto obrigatório, como no recebimento sem pedido (complementa a decisão 10). O alerta ao Gerente continua. |
+| 17 | **Saldo inicial** a qualquer momento? | **Não: só na implantação da unidade**, enquanto ela não tiver movimento que não seja o próprio saldo inicial. Depois, diferenças se corrigem pelo inventário. |
+| 18 | A **correção de uma leitura fora da faixa** precisa de outra pessoa? | **Sim.** O alerta de temperatura fica aceso até alguém com `stock.quality.release`, que não registrou a correção, confirmá-la. |
+| 19 | Quem vê o **contato do fornecedor** (pessoa natural)? | **Continua como está**, e a leitura do detalhe com contato passa a ser **registrada na auditoria** (como "quem abriu" no cadastro de paciente). |
+| 20 | **Horário do alerta de temperatura** atrasada? | **12 h sem leitura, provisório**, até o responsável técnico definir os horários do expediente (decisão 3). |
+
 Sem dependência nova: o XML da NF-e é lido no navegador (`DOMParser`); `numeric` e `Decimal` já existem. Sem serviço pago.
 
 ## 6. Plano de execução (fases D–J)

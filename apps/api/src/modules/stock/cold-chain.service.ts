@@ -47,6 +47,8 @@ const READING_SELECT = {
   recordedBy: true,
   correctsId: true,
   correctionReason: true,
+  confirmedAt: true,
+  confirmedBy: true,
 } as const satisfies Prisma.TemperatureReadingSelect;
 type ReadingRow = Prisma.TemperatureReadingGetPayload<{ select: typeof READING_SELECT }>;
 
@@ -302,6 +304,41 @@ export class ColdChainService {
     });
   }
 
+  /**
+   * Decisão 18 (13/11/2026): confirma a correção de uma leitura fora da faixa (`stock.quality.release`
+   * na unidade, nunca quem registrou a correção). Até a confirmação, o alerta de temperatura continua.
+   */
+  async confirmCorrection(
+    auth: RequestAuth,
+    client: ClientInfo,
+    equipmentId: string,
+    readingId: string,
+  ): Promise<TemperatureReading> {
+    return this.db.run(async (tx) => {
+      const eq = await this.lockEquipment(tx, auth, equipmentId, 'stock.quality.release');
+      await tx.$queryRaw`SELECT id FROM temperature_readings WHERE id = ${readingId}::uuid FOR UPDATE`;
+      const row = await tx.temperatureReading.findUnique({ where: { id: readingId }, select: READING_SELECT });
+      if (!row || row.equipmentId !== equipmentId) throw new ProblemException('resource.not_found');
+      const [view] = await this.readingViews(tx, [row]);
+      if (!view!.awaitingConfirmation) {
+        throw new ProblemException('stock.request_decided', {
+          detail: 'Esta leitura não é uma correção de leitura fora da faixa aguardando confirmação.',
+        });
+      }
+      if (row.recordedBy === auth.user.id) throw new ProblemException('stock.self_approval');
+      const updated = await tx.temperatureReading.update({
+        where: { id: readingId },
+        data: { confirmedAt: this.clock.now(), confirmedBy: auth.user.id },
+        select: READING_SELECT,
+      });
+      await this.record(tx, auth, client, eq.unitId, 'cold_chain.correction_confirmed', readingId, eq.name, {
+        equipmentId,
+        correctsId: row.correctsId,
+      });
+      return (await this.readingViews(tx, [updated]))[0]!;
+    });
+  }
+
   correctReading(
     auth: RequestAuth,
     client: ClientInfo,
@@ -335,9 +372,17 @@ export class ColdChainService {
         })
       : [];
     const correctedBy = new Map(corrections.map((c) => [c.correctsId, c.id]));
+    // Decisão 18: a correção de uma leitura FORA DA FAIXA aguarda a confirmação de outra pessoa.
+    const originals = rows.some((r) => r.correctsId)
+      ? await tx.temperatureReading.findMany({
+          where: { id: { in: rows.map((r) => r.correctsId).filter((v): v is string => v !== null) } },
+          select: { id: true, outOfRange: true },
+        })
+      : [];
+    const originalOutOfRange = new Set(originals.filter((o) => o.outOfRange).map((o) => o.id));
     const names = await userNames(
       tx,
-      rows.map((r) => r.recordedBy),
+      rows.flatMap((r) => [r.recordedBy, r.confirmedBy]),
     );
     return rows.map((r) => ({
       id: r.id,
@@ -353,6 +398,8 @@ export class ColdChainService {
       correctsId: r.correctsId,
       correctionReason: r.correctionReason,
       correctedById: correctedBy.get(r.id) ?? null,
+      awaitingConfirmation: r.correctsId !== null && originalOutOfRange.has(r.correctsId) && r.confirmedAt === null,
+      confirmed: r.confirmedAt ? stampOf(names, r.confirmedAt, r.confirmedBy) : null,
     }));
   }
 
@@ -397,7 +444,8 @@ export class ColdChainService {
       | 'cold_equipment.deactivated'
       | 'cold_equipment.reactivated'
       | 'cold_chain.reading_out_of_range'
-      | 'cold_chain.reading_corrected',
+      | 'cold_chain.reading_corrected'
+      | 'cold_chain.correction_confirmed',
     id: string,
     label: string,
     changes: Record<string, unknown>,

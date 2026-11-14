@@ -241,7 +241,7 @@ export class StockController {
   @ApiIdempotencyKey({ required: true })
   @ApiOperation({ operationId: 'requestStockOpening', summary: 'Pede o saldo inicial (outra pessoa aprova)' })
   @ResponseSchema(StockRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido de saldo inicial' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'stock.lot_mismatch')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'stock.lot_mismatch', 'stock.opening_closed')
   openings(
     @Body({ schema: StockOpeningRequestSchema }) body: z.output<typeof StockOpeningRequestSchema>,
     @CurrentAuth() auth: RequestAuth,

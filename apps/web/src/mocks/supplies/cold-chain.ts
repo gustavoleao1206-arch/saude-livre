@@ -66,6 +66,9 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
       correctsId,
       correctionReason: "reason" in data ? data.reason : null,
       correctedById: null,
+      // Integração (decisão 18, Claude): correção de leitura fora da faixa aguarda outra pessoa.
+      awaitingConfirmation: previous?.outOfRange === true,
+      confirmed: null,
     });
     if (previous) previous.correctedById = r.id;
     db.readings.push(r);
@@ -140,5 +143,18 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
     },
     recordReading: (id, input) => record(id, input),
     correctReading: (id, readingId, input) => record(id, input, readingId),
+    // Integração (decisão 18, Claude): ponto de partida; a T-0011 completa telas e alertas.
+    async confirmCorrection(id, readingId) {
+      await read();
+      await authorize(session, "stock.quality.release");
+      const e = find(id);
+      unit(session, e.unitId, "stock.quality.release");
+      const r = db.readings.find((v) => v.id === readingId && v.equipmentId === id) ?? fail("resource.not_found");
+      if (!r.awaitingConfirmation) fail("stock.request_decided");
+      if (r.recorded.userId === session.user.id) fail("stock.self_approval");
+      r.awaitingConfirmation = false;
+      r.confirmed = stamp(session);
+      return C.TemperatureReadingSchema.parse(r);
+    },
   };
 }

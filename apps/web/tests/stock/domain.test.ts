@@ -214,12 +214,16 @@ describe("recebimentos e livro-razão", () => {
     w.refusals = [{ productId: supplyId(101), commercialUnit: "dose", quantity: 1, reason: "damaged", note: null }];
     await api.createReceipt(w);
   });
-  it("bonificação custa zero e não usa pedido", async () => {
+  it("bonificação custa zero, não usa pedido e exige justificativa (decisão 16)", async () => {
     const v = receipt();
     v.items[0]!.isBonus = true;
     v.items[0]!.costs.product = "0";
     v.invoice.total = "0";
     v.withoutOrderReason = null;
+    await expect(api.createReceipt(v)).rejects.toMatchObject({
+      problem: { code: "validation_failed", errors: [{ path: "withoutOrderReason" }] },
+    });
+    v.withoutOrderReason = "Doação do fabricante para a campanha";
     const r = await api.createReceipt(v);
     expect(r.items[0]!.unitCostPerDose).toBe("0.0000");
     expect(r.withoutOrder).toBe(false);

@@ -210,6 +210,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'measuredAt',
   ],
   'cold_chain.reading_corrected': ['equipmentId', 'currentC', 'minC', 'maxC', 'measuredAt', 'correctsId', 'reason'],
+  'cold_chain.correction_confirmed': ['equipmentId', 'correctsId'],
+  'supplier.contact_viewed': [],
 };
 
 /**

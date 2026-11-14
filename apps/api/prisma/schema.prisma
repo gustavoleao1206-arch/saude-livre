@@ -1248,6 +1248,10 @@ model TemperatureReading {
   recordedBy       String   @map("recorded_by") @db.Uuid
   correctsId       String?  @map("corrects_id") @db.Uuid
   correctionReason String?  @map("correction_reason")
+  /// Decisão 18: a correção de uma leitura fora da faixa é confirmada por outra pessoa com
+  /// `stock.quality.release` (única alteração aceita; gatilho `temperature_readings_confirmation_guard`).
+  confirmedAt      DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedBy      String?   @map("confirmed_by") @db.Uuid
 
   equipment ColdEquipment @relation(fields: [tenantId, equipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 

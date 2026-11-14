@@ -3,6 +3,7 @@ import {
   StockBalancePageSchema,
   ColdEquipmentSchema,
   StockBlockPageSchema,
+  StockAlertListSchema,
   StockBlockSchema,
   StockLossResultSchema,
   StockNetworkSummaryListSchema,
@@ -210,6 +211,76 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
       const request = StockRequestSchema.parse(res.body);
       expect(request.supplier).toEqual({ id: supplierId, name: 'Distribuidora Fictícia Ltda', cnpj: SUPPLIER_CNPJ });
       expect(JSON.stringify(res.body)).not.toContain('contact');
+    });
+  });
+
+  describe('decisões do proprietário de 13/11/2026', () => {
+    const opening = (lotNumber: string) => ({
+      unitId,
+      reason: 'Implantação do estoque',
+      lines: [{ productId, lotNumber, expiresOn: isoDay(start, 300), doses: 10 }],
+    });
+
+    it('decisão 17: saldo inicial só na implantação (antes do primeiro movimento que não seja saldo inicial)', async () => {
+      const boss = await manager();
+      const first = StockRequestSchema.parse((await admin.post('/stock/openings', opening('IMP1'), chave())).body);
+      expectStatus(await boss.post(`/stock/requests/${first.id}/approve`, { reason: null }), 200);
+      // Outro lote da implantação: só há movimentos de saldo inicial, ainda vale.
+      const second = StockRequestSchema.parse((await admin.post('/stock/openings', opening('IMP2'), chave())).body);
+      // Depois de um recebimento, a implantação acabou: o pedido novo e o pendente são recusados.
+      await receive();
+      expectProblem(await admin.post('/stock/openings', opening('IMP3'), chave()), 409, 'stock.opening_closed');
+      expectProblem(
+        await boss.post(`/stock/requests/${second.id}/approve`, { reason: null }),
+        409,
+        'stock.opening_closed',
+      );
+      expect((await balances()).map((b) => b.lot.lotNumber).sort()).toEqual(['AB1', 'AB2', 'IMP1']);
+    });
+
+    it('decisão 18: a correção de leitura fora da faixa só apaga o alerta quando outra pessoa confirma', async () => {
+      const eq = ColdEquipmentSchema.parse(
+        (await admin.post('/cold-equipments', { unitId, name: 'Câmara 1', kind: 'refrigerator' }, chave())).body,
+      );
+      const measuredAt = new Date(t.clock.now().getTime() - 60_000).toISOString();
+      const wrong = TemperatureReadingSchema.parse(
+        (await admin.post(`/cold-equipments/${eq.id}/readings`, { currentC: 15, measuredAt }, chave())).body,
+      );
+      const fix = TemperatureReadingSchema.parse(
+        (
+          await admin.post(
+            `/cold-equipments/${eq.id}/readings/${wrong.id}/correction`,
+            { currentC: 5, measuredAt, reason: 'Digitado errado' },
+            chave(),
+          )
+        ).body,
+      );
+      expect(fix).toMatchObject({ awaitingConfirmation: true, confirmed: null });
+      const alerts = async () =>
+        StockAlertListSchema.parse((await admin.get(`/stock/alerts?unitId=${unitId}`)).body).items.filter(
+          (a) => a.kind === 'temperature_out_of_range',
+        );
+      expect(await alerts()).toEqual([expect.objectContaining({ message: expect.stringContaining('aguardando') })]);
+      const confirm = `/cold-equipments/${eq.id}/readings/${fix.id}/confirm`;
+      expectProblem(await admin.post(confirm, {}), 403, 'stock.self_approval');
+      expectProblem(
+        await admin.post(`/cold-equipments/${eq.id}/readings/${wrong.id}/confirm`, {}),
+        409,
+        'stock.request_decided',
+      );
+      const boss = await manager();
+      const confirmedRes = await boss.post(confirm, {});
+      expectStatus(confirmedRes, 200);
+      const confirmed = TemperatureReadingSchema.parse(confirmedRes.body);
+      expect(confirmed).toMatchObject({ awaitingConfirmation: false, confirmed: { userId: net.manager.id } });
+      expect(await alerts()).toEqual([]);
+      expectProblem(await boss.post(confirm, {}), 409, 'stock.request_decided');
+      // O banco também recusa mudar a leitura (só a confirmação, uma vez).
+      await expect(
+        inTenant(owner, net.tenantId, (tx) =>
+          tx.temperatureReading.update({ where: { id: wrong.id }, data: { currentC: 4 } }),
+        ),
+      ).rejects.toThrow(/temperature_readings_immutable/);
     });
   });
 

@@ -211,6 +211,10 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
       expect(SupplierSchema.parse((await admin.get(`/suppliers/${supplier.id}`)).body).contactName).toBe(
         'Pessoa de Contato',
       );
+      // Decisão 19: quem abriu o detalhe com o contato fica na auditoria (sem o contato no evento).
+      const viewed = await events('supplier.contact_viewed');
+      expect(viewed.map((e) => [e.entityId, e.actorUserId])).toEqual([[supplier.id, net.admin.id]]);
+      expect(JSON.stringify(viewed)).not.toContain('Pessoa de Contato');
     });
 
     it('situação da licença no filtro; edição do contato audita só o nome do campo', async () => {

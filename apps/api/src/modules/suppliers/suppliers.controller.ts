@@ -81,8 +81,13 @@ export class SuppliersController {
   @ApiOperation({ operationId: 'getSupplier', summary: 'Detalhe de um fornecedor' })
   @ResponseSchema(SupplierSchema, { description: 'Fornecedor' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
-  get(@CurrentAuth() auth: RequestAuth, @Param('id', { schema: UuidSchema }) id: string): Promise<Supplier> {
-    return this.suppliers.get(auth, id);
+  get(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<Supplier> {
+    // Decisão 19: a leitura do detalhe com o contato (pessoa natural) fica na auditoria.
+    return this.suppliers.get(auth, id, meta.client);
   }
 
   @Patch(':id')

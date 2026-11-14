@@ -196,6 +196,8 @@ export class StockOpsService {
           unitCostPerDose: l.unitCostPerDose,
         });
       }
+      // Os dados primeiro, a situação da unidade depois (decisão 17).
+      await this.assertOpeningAllowed(tx, unit.id);
       return this.createRequest(tx, auth, client, unit.id, 'opening', lines, input.reason, {});
     });
   }
@@ -903,6 +905,8 @@ export class StockOpsService {
         }
         return;
       case 'opening':
+        // Um movimento pode ter entrado entre o pedido e a aprovação (decisão 17).
+        await this.assertOpeningAllowed(tx, req.unitId);
         for (const l of lines) {
           await lockLotNumber(tx, auth.session.tenantId, l.lotNumber);
           let lotId = l.lotId;
@@ -998,6 +1002,18 @@ export class StockOpsService {
         return;
       }
     }
+  }
+
+  /**
+   * Decisão 17 (13/11/2026): o saldo inicial só vale na implantação, enquanto a unidade não tiver
+   * movimento que não seja o próprio saldo inicial. Depois, as diferenças se corrigem pelo inventário.
+   */
+  private async assertOpeningAllowed(tx: TenantTransactionClient, unitId: string): Promise<void> {
+    const moved = await tx.stockMovement.findFirst({
+      where: { unitId, kind: { not: 'opening' } },
+      select: { id: true },
+    });
+    if (moved) throw new ProblemException('stock.opening_closed');
   }
 
   /** Rejeição de perda: as doses voltam ao disponível (o bloqueio de perda pendente termina). */

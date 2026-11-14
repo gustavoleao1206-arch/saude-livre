@@ -212,12 +212,21 @@ describe('estoque', () => {
     ...extra,
   });
 
-  it('recebimento sem pedido exige justificativa; bonificação não', () => {
+  it('recebimento sem pedido e bonificação exigem justificativa (decisões 9 e 16)', () => {
     expect(StockReceiptCreateRequestSchema.safeParse(receipt([item()])).success).toBe(false);
     expect(
       StockReceiptCreateRequestSchema.safeParse(receipt([item()], { withoutOrderReason: 'Urgência' })).success,
     ).toBe(true);
-    expect(StockReceiptCreateRequestSchema.safeParse(receipt([item({ isBonus: true })])).success).toBe(true);
+    const bonus = StockReceiptCreateRequestSchema.safeParse(receipt([item({ isBonus: true })]));
+    expect(bonus.success).toBe(false);
+    expect(bonus.error?.issues.map((i) => [i.path.join('.'), i.message])).toEqual([
+      ['withoutOrderReason', 'Explique a bonificação ou doação (quem doou e por quê)'],
+    ]);
+    expect(
+      StockReceiptCreateRequestSchema.safeParse(
+        receipt([item({ isBonus: true })], { withoutOrderReason: 'Doação do fabricante para a campanha' }),
+      ).success,
+    ).toBe(true);
     expect(
       StockReceiptCreateRequestSchema.safeParse(receipt([item({ isBonus: true, orderItemId: uuid(9) })])).success,
     ).toBe(false);
@@ -226,6 +235,7 @@ describe('estoque', () => {
   it('número da nota que não confere com a chave é recusado no campo', () => {
     const r = StockReceiptCreateRequestSchema.safeParse(
       receipt([item({ isBonus: true })], {
+        withoutOrderReason: 'Doação do fabricante',
         invoice: { ...receipt([]).invoice, number: 999 },
       }),
     );
@@ -234,7 +244,9 @@ describe('estoque', () => {
   });
 
   it('lote normalizado e sem repetição no item', () => {
-    const ok = StockReceiptCreateRequestSchema.parse(receipt([item({ isBonus: true })]));
+    const ok = StockReceiptCreateRequestSchema.parse(
+      receipt([item({ isBonus: true })], { withoutOrderReason: 'Doação do fabricante' }),
+    );
     expect(ok.items[0]?.lots[0]?.lotNumber).toBe('AB123');
     const repetido = item({
       isBonus: true,

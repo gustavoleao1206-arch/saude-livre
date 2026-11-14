@@ -357,7 +357,7 @@ export const StockReceiptRefusalRequestSchema = z.object({
  * `POST /stock/receipts` (`stock.receive` na unidade). Uma transação: confere a chave, o emitente
  * (fornecedor) e o destinatário (CNPJ da unidade), cria ou reaproveita os lotes, grava as entradas
  * (bloqueadas quando chegam fora da faixa, de fornecedor em quarentena ou com recolhimento ativo) e
- * as recusas. Itens sem pedido (não bonificação) exigem `withoutOrderReason` (decisão 9).
+ * as recusas. Itens sem pedido (decisão 9) e bonificação ou doação (decisão 16) exigem `withoutOrderReason`.
  */
 export const StockReceiptCreateRequestSchema = z
   .object({
@@ -393,11 +393,15 @@ export const StockReceiptCreateRequestSchema = z
       }
     });
     const withoutOrder = v.items.some((item) => !item.isBonus && item.orderItemId === null);
-    if (withoutOrder && v.withoutOrderReason === null) {
+    // Decisão 16 (13/11/2026): bonificação ou doação também exige a justificativa.
+    const bonus = v.items.some((item) => item.isBonus);
+    if ((withoutOrder || bonus) && v.withoutOrderReason === null) {
       ctx.addIssue({
         code: 'custom',
         path: ['withoutOrderReason'],
-        message: 'Explique o recebimento sem pedido (ex.: urgência)',
+        message: withoutOrder
+          ? 'Explique o recebimento sem pedido (ex.: urgência)'
+          : 'Explique a bonificação ou doação (quem doou e por quê)',
       });
     }
   })
@@ -981,6 +985,12 @@ export const TemperatureReadingSchema = z
     correctionReason: z.string().nullable(),
     /** Foi corrigida por uma leitura posterior. */
     correctedById: UuidSchema.nullable(),
+    /**
+     * Decisão 18 (0.4.5): correção de uma leitura fora da faixa, ainda sem a confirmação de outra
+     * pessoa com `stock.quality.release`. Enquanto estiver pendente, o alerta de temperatura continua.
+     */
+    awaitingConfirmation: z.boolean(),
+    confirmed: PersonStampSchema.nullable(),
   })
   .meta({ id: 'TemperatureReading' });
 export type TemperatureReading = z.infer<typeof TemperatureReadingSchema>;

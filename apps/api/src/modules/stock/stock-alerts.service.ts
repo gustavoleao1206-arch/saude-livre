@@ -127,11 +127,24 @@ export class StockAlertsService {
             orderBy: [{ measuredAt: 'desc' }, { id: 'desc' }],
           });
           const corrected = last ? await tx.temperatureReading.count({ where: { correctsId: last.id } }) : 0;
+          // Decisão 18: correção de leitura fora da faixa sem a confirmação de outra pessoa mantém o alerta.
+          const [pending] = await tx.$queryRaw<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM temperature_readings c
+              JOIN temperature_readings o ON o.tenant_id = c.tenant_id AND o.id = c.corrects_id
+             WHERE c.equipment_id = ${eq.id}::uuid AND c.confirmed_at IS NULL AND o.out_of_range`;
           if (last?.outOfRange && corrected === 0)
             at(
               'temperature_out_of_range',
               'critical',
               `${eq.name}: última leitura fora da faixa`,
+              'cold_equipment',
+              eq.id,
+            );
+          else if ((pending?.n ?? 0) > 0)
+            at(
+              'temperature_out_of_range',
+              'critical',
+              `${eq.name}: correção de leitura fora da faixa aguardando a confirmação de outra pessoa`,
               'cold_equipment',
               eq.id,
             );

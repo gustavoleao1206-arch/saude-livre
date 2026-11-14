@@ -159,10 +159,29 @@ export class SuppliersService {
     });
   }
 
-  async get(auth: RequestAuth, id: string): Promise<Supplier> {
-    const row = await this.db.run((tx) => tx.supplier.findUnique({ where: { id }, select: SELECT }));
-    if (!row) throw new ProblemException('resource.not_found');
-    return this.toSupplier(row, todayFor(auth, this.clock.now()));
+  /**
+   * Detalhe do fornecedor. Com `client` (a leitura pela rota `GET /suppliers/:id`), quando há contato
+   * (pessoa natural), a leitura entra na auditoria (decisão 19, como "quem abriu" no paciente). A
+   * releitura da idempotência não passa `client` e não é registrada.
+   */
+  async get(auth: RequestAuth, id: string, client?: ClientInfo): Promise<Supplier> {
+    return this.db.run(async (tx) => {
+      const row = await tx.supplier.findUnique({ where: { id }, select: SELECT });
+      if (!row) throw new ProblemException('resource.not_found');
+      if (client && (row.contactName !== null || row.contactEmail !== null || row.contactPhone !== null)) {
+        await this.audit.record(
+          {
+            ...actorOf(auth, client),
+            action: 'supplier.contact_viewed',
+            entityType: 'supplier',
+            entityId: row.id,
+            entityLabel: row.tradeName ?? row.corporateName,
+          },
+          tx,
+        );
+      }
+      return this.toSupplier(row, todayFor(auth, this.clock.now()));
+    });
   }
 
   async create(auth: RequestAuth, client: ClientInfo, input: SupplierCreateInput): Promise<Supplier> {

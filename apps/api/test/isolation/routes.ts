@@ -2119,6 +2119,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'POST /cold-equipments/{id}/readings/{readingId}/confirm': {
+    acesso: permissao('stock.quality.release'),
+    inocua: () => ({ caminho: `/cold-equipments/${rnd()}/readings/${rnd()}/confirm`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /cold-equipments/:id/readings/:readingId/confirm',
+        atk.admin,
+        'post',
+        (id) => `/cold-equipments/${vic.suprimentos.equipamentoId}/readings/${id}/confirm`,
+        vic.suprimentos.leituraId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
 
   // ---------------------------------------------------------------- unidades
   'GET /units': {

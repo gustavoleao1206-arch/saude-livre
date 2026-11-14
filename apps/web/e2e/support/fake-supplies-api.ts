@@ -129,6 +129,9 @@ const ROUTES = [
     (a, [id, reading], _q, b) => a.cold.correctReading(id!, reading!, b),
     true,
   ),
+  route("POST", "cold-equipments/:id/readings/:id/confirm", 200, (a, [id, reading]) =>
+    a.cold.confirmCorrection(id!, reading!),
+  ),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */

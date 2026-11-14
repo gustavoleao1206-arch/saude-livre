@@ -253,6 +253,8 @@ function ReceiptFields({
       return p && (temperature < p.storageMinC || temperature > p.storageMaxC);
     });
   const withoutOrder = items.some((i) => !i.isBonus && !i.orderItemId);
+  // Decisão 16 (integração, Claude): bonificação ou doação também exige a justificativa.
+  const bonus = items.some((i) => i.isBonus);
   const mismatch = C.nfeKeyMismatch(invoice.accessKey ?? "", { ...invoice, issuerCnpj });
   const xmlError = getFieldState("xml", formState).error;
   return (
@@ -386,10 +388,18 @@ function ReceiptFields({
         />
       </div>
       {outOfRange && <Notice>As doses entram bloqueadas até a liberação pela qualidade.</Notice>}
-      {withoutOrder && (
+      {(withoutOrder || bonus) && (
         <>
-          <Notice>Recebimento sem pedido: a justificativa é obrigatória e o Gerente é alertado.</Notice>
-          <Field name="withoutOrderReason" label="Justificativa do recebimento sem pedido" type="textarea" />
+          <Notice>
+            {withoutOrder
+              ? "Recebimento sem pedido: a justificativa é obrigatória e o Gerente é alertado."
+              : "Bonificação ou doação: a justificativa é obrigatória (quem doou e por quê) e o Gerente é alertado."}
+          </Notice>
+          <Field
+            name="withoutOrderReason"
+            label={withoutOrder ? "Justificativa do recebimento sem pedido" : "Justificativa da bonificação ou doação"}
+            type="textarea"
+          />
         </>
       )}
     </div>

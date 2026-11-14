@@ -538,6 +538,12 @@ const CASES: readonly Case[] = [
     path: `cold-equipments/${ID}/readings/${ID2}/correction`,
     creation: true,
   },
+  {
+    name: "cold.confirmCorrection",
+    call: (a) => a.cold.confirmCorrection(ID, ID2),
+    method: "POST",
+    path: `cold-equipments/${ID}/readings/${ID2}/confirm`,
+  },
 ];
 
 beforeEach(() => {

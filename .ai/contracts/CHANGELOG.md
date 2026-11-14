@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.4.5 — 2026-11-13 (M03/M04, decisões 16 a 20 do proprietário)
+
+### Acrescentado
+- **`POST /cold-equipments/:id/readings/:readingId/confirm`** (`stock.quality.release`): confirma a correção de uma leitura fora da faixa.
+  - Quem registrou a correção não confirma (`stock.self_approval`). Confirmar duas vezes, ou algo que não é correção pendente, dá `stock.request_decided`.
+  - `TemperatureReading` ganha `awaitingConfirmation` e `confirmed` (decisão 18). Enquanto houver correção pendente, o alerta `temperature_out_of_range` continua.
+  - No banco, só a confirmação muda a leitura (gatilho `temperature_readings_confirmation_guard`, migrações `20261113210000` e `20261113211000`).
+- **`stock.opening_closed`** (409): o saldo inicial só vale na implantação da unidade, enquanto ela não tiver movimento que não seja o próprio saldo inicial. A regra vale no pedido e na aprovação (decisão 17).
+- **Auditoria `supplier.contact_viewed`:** a leitura do detalhe de um fornecedor com contato (pessoa natural) fica registrada, sem o contato no evento (decisão 19).
+- **Auditoria `cold_chain.correction_confirmed`.**
+
+### Alterado
+- **`StockReceiptCreateRequest`:** bonificação ou doação também exige `withoutOrderReason`, com a mensagem "Explique a bonificação ou doação (quem doou e por quê)" (decisão 16).
+- **Horário do alerta de temperatura atrasada:** continua em 12 h, provisório (decisão 20).
+
 ## 0.4.4 — 2026-11-13 (M03/M04, revisão final independente)
 
 ### Acrescentado

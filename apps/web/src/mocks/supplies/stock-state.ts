@@ -353,6 +353,8 @@ export function getStockState(s: C.SessionContext): StockState {
         correctsId: null,
         correctionReason: null,
         correctedById: null,
+        awaitingConfirmation: false,
+        confirmed: null,
       };
       db.readings.push(r);
       e.lastReading = r;

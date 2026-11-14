@@ -330,4 +330,22 @@ export class ColdEquipmentsController {
       () => this.cold.correctReading(auth, meta.client, id, readingId, body),
     );
   }
+
+  @Post(':id/readings/:readingId/confirm')
+  @RequirePermission('stock.quality.release')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'confirmTemperatureCorrection',
+    summary: 'Confirma a correção de uma leitura fora da faixa (outra pessoa, decisão 18)',
+  })
+  @ResponseSchema(TemperatureReadingSchema, { description: 'Correção confirmada' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'stock.request_decided', 'stock.self_approval')
+  confirm(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Param('readingId', { schema: UuidSchema }) readingId: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ) {
+    return this.cold.confirmCorrection(auth, meta.client, id, readingId);
+  }
 }

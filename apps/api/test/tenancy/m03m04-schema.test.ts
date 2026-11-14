@@ -145,7 +145,17 @@ describe('M03/M04: esquema de suprimentos e estoque (sl_test)', () => {
             (tx) => tx.$executeRaw`DELETE FROM temperature_readings WHERE equipment_id = ${a.coldEquipmentId}::uuid`,
           ),
         ),
-      ).toMatch(/somente inclusão/);
+      ).toMatch(/não são excluídas/);
+      // Decisão 18: a leitura só aceita a confirmação da correção; o resto não muda nem para o dono.
+      expect(
+        await dbError(
+          ownerIn(
+            a,
+            (tx) =>
+              tx.$executeRaw`UPDATE temperature_readings SET current_c = 4 WHERE equipment_id = ${a.coldEquipmentId}::uuid`,
+          ),
+        ),
+      ).toMatch(/temperature_readings_immutable/);
     });
   });
 

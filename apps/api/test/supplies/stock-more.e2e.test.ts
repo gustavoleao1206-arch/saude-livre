@@ -343,8 +343,13 @@ describe('M04: estoque — inventário cego, mínimos, alertas e cadeia de frio 
         ).body,
       );
       expect(fix).toMatchObject({ correctsId: reading.id, outOfRange: false });
+      // Decisão 18: a correção de leitura fora da faixa mantém o alerta até outra pessoa confirmar
+      // (a confirmação está em stock-review.e2e.test.ts).
+      expect(fix.awaitingConfirmation).toBe(true);
       const alerts = StockAlertListSchema.parse((await admin.get(`/stock/alerts?unitId=${unitId}`)).body).items;
-      expect(alerts.some((a) => a.kind === 'temperature_out_of_range')).toBe(false);
+      expect(alerts.filter((a) => a.kind === 'temperature_out_of_range').map((a) => a.message)).toEqual([
+        expect.stringContaining('aguardando a confirmação'),
+      ]);
     });
   });
 });

@@ -41,6 +41,12 @@ export interface ColdChainData {
     readingId: string,
     input: C.TemperatureReadingCorrectionRequest,
   ): Promise<C.TemperatureReading>;
+  /**
+   * `POST /cold-equipments/:id/readings/:readingId/confirm` (`stock.quality.release`, decisão 18):
+   * confirma a correção de uma leitura fora da faixa. Quem registrou a correção não confirma
+   * (`stock.self_approval`). Enquanto não for confirmada, o alerta de temperatura continua.
+   */
+  confirmCorrection(equipmentId: string, readingId: string): Promise<C.TemperatureReading>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -115,6 +121,13 @@ export function createColdChainData(session: C.SessionContext): ColdChainData {
             header: creationHeaders(session),
           },
           body: parseInput(C.TemperatureReadingCorrectionRequestSchema, input),
+        }),
+      ),
+    confirmCorrection: async (equipmentId, readingId) =>
+      parseData(
+        C.TemperatureReadingSchema,
+        await browserApi.POST("/api/v1/cold-equipments/{id}/readings/{readingId}/confirm", {
+          params: { path: { id: pathId(equipmentId), readingId: pathId(readingId) }, header },
         }),
       ),
   };

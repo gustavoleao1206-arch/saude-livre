@@ -1941,6 +1941,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/cold-equipments/{id}/readings/{readingId}/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirma a correção de uma leitura fora da faixa (outra pessoa, decisão 18) */
+    post: operations['confirmTemperatureCorrection'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2050,6 +2067,7 @@ export interface components {
         | 'stock.block_origin_forbidden'
         | 'stock.self_approval'
         | 'stock.request_decided'
+        | 'stock.opening_closed'
         | 'stock.lot_recalled'
         | 'stock.equipment_locked'
         | 'stock.reading_out_of_window';
@@ -2867,7 +2885,9 @@ export interface components {
         | 'cold_equipment.deactivated'
         | 'cold_equipment.reactivated'
         | 'cold_chain.reading_out_of_range'
-        | 'cold_chain.reading_corrected';
+        | 'cold_chain.reading_corrected'
+        | 'cold_chain.correction_confirmed'
+        | 'supplier.contact_viewed';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -4701,6 +4721,14 @@ export interface components {
       correctionReason: string | null;
       /** Format: uuid */
       correctedById: string | null;
+      awaitingConfirmation: boolean;
+      confirmed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
     };
     ColdEquipmentCreateRequest: {
       /** Format: uuid */
@@ -7837,7 +7865,9 @@ export interface operations {
           | 'cold_equipment.deactivated'
           | 'cold_equipment.reactivated'
           | 'cold_chain.reading_out_of_range'
-          | 'cold_chain.reading_corrected';
+          | 'cold_chain.reading_corrected'
+          | 'cold_chain.correction_confirmed'
+          | 'supplier.contact_viewed';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -12115,7 +12145,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.opening_closed` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -14221,6 +14251,82 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `stock.reading_out_of_window` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  confirmTemperatureCorrection: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        readingId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Correção confirmada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TemperatureReading'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `stock.self_approval` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.request_decided` */
+      409: {
         headers: {
           [name: string]: unknown;
         };
