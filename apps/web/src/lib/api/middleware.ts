@@ -74,16 +74,19 @@ export function intentKeyMiddleware(now: () => number = () => Date.now()): Middl
     async onRequest({ request, id }) {
       const sent = request.headers.get(IDEMPOTENCY_HEADER);
       if (!sent) return undefined;
-      const body = await request.clone().text();
+      // O corpo é lido uma vez e a requisição é refeita com o TEXTO: com `clone()`, o navegador passaria
+      // a enviar o corpo como fluxo (upload em streaming), que nem todo navegador aceita.
+      const body = await request.text();
       const intent = `${request.method} ${new URL(request.url).pathname} ${body}`;
       const previous = intents.get(intent);
+      const headers = new Headers(request.headers);
       if (previous && now() - previous.at < INTENT_TTL_MS) {
-        request.headers.set(IDEMPOTENCY_HEADER, previous.key);
+        headers.set(IDEMPOTENCY_HEADER, previous.key);
       } else {
         intents.set(intent, { key: sent, at: now() });
       }
       inFlight.set(id, intent);
-      return request;
+      return new Request(request, { headers, body: body === "" ? null : body });
     },
     async onResponse({ response, id }) {
       const intent = inFlight.get(id);

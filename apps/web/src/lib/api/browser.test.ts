@@ -152,6 +152,20 @@ describe("cliente do navegador", () => {
       ]);
     });
 
+    it("o corpo segue como texto, igual ao enviado (sem virar fluxo)", async () => {
+      const requests: Request[] = [];
+      const api = createBrowserApi({
+        baseUrl: ORIGIN,
+        fetch: async (input: Request | string | URL) => {
+          requests.push(input as Request);
+          return Response.json({}, { status: 201 });
+        },
+      });
+      await send(api, "chave-corpo-01");
+      expect(await requests[0]!.json()).toEqual({ method: "cash", amount: "50.00", tendered: "50.00" });
+      expect(requests[0]!.headers.get(CSRF_HEADER)).toBe(CSRF_HEADER_VALUE);
+    });
+
     it("requisição sem a chave segue sem chave", async () => {
       const { api, keys } = sequence(Response.json({ status: "authenticated" }));
       await api.POST("/api/v1/auth/login", { body: { email: "a@example.test", password: "x" } });
