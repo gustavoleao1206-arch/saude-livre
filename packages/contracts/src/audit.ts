@@ -165,6 +165,11 @@ export const AUDIT_ACTIONS = [
   'company_contract.activated',
   'company_contract.ended',
   'company_contract.cancelled',
+  'finance.title_created',
+  'finance.title_updated',
+  'finance.title_reviewed',
+  'finance.title_approved',
+  'finance.title_cancelled',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -211,6 +216,7 @@ export const AUDIT_ENTITY_TYPES = [
   'finance_category',
   'client_company',
   'company_contract',
+  'finance_title',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -377,6 +383,11 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'company_contract.activated': 'Contrato de empresa ativado',
   'company_contract.ended': 'Contrato de empresa encerrado',
   'company_contract.cancelled': 'Contrato de empresa cancelado',
+  'finance.title_created': 'Título lançado',
+  'finance.title_updated': 'Título alterado',
+  'finance.title_reviewed': 'Título conferido',
+  'finance.title_approved': 'Título aprovado para pagamento',
+  'finance.title_cancelled': 'Título cancelado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -423,6 +434,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   finance_category: 'Categoria financeira',
   client_company: 'Empresa cliente',
   company_contract: 'Contrato de empresa',
+  finance_title: 'Título financeiro',
 };
 
 export const AuditEventSchema = z

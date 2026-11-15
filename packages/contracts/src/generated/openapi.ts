@@ -2253,6 +2253,119 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/titles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Títulos a receber e a pagar das unidades com `finance.read` (por vencimento)
+     * @description Contraparte só por id (empresa, fornecedor, adquirente); nada pessoal na URL.
+     */
+    get: operations['listFinanceTitles'];
+    put?: never;
+    /**
+     * Lançamento manual a receber ou a pagar (com parcelas)
+     * @description A pagar precisa da aprovação de outra pessoa (`finance.approve`) antes da baixa.
+     */
+    post: operations['createFinanceTitle'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Detalhe de um título */
+    get: operations['getFinanceTitle'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Altera um título do Financeiro (manual, nota, sistema anterior); o valor só "a conferir" */
+    patch: operations['updateFinanceTitle'];
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}/review': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confere o título ("a conferir" → "em aberto") */
+    post: operations['reviewFinanceTitle'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Aprova a conta a pagar (outra pessoa, que não lançou nem conferiu) */
+    post: operations['approveFinanceTitle'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancela um título manual sem baixa (outra pessoa, com motivo)
+     * @description Título de venda, devolução, cartão ou nota se cancela pela origem.
+     */
+    post: operations['cancelFinanceTitle'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/{id}/payment-key': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mostra a chave PIX da devolução e o nome de quem deve recebê-la (auditado) */
+    post: operations['revealFinanceTitlePaymentKey'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sale-services': {
     parameters: {
       query?: never;
@@ -3337,7 +3450,8 @@ export interface components {
         | 'contract.invalid_transition'
         | 'contract.has_sales'
         | 'contract.prices_required'
-        | 'contract.item_not_covered';
+        | 'contract.item_not_covered'
+        | 'finance.category_required';
       detail?: string;
       instance?: string;
       retryAfterSeconds?: number;
@@ -4270,7 +4384,12 @@ export interface components {
         | 'company_contract.updated'
         | 'company_contract.activated'
         | 'company_contract.ended'
-        | 'company_contract.cancelled';
+        | 'company_contract.cancelled'
+        | 'finance.title_created'
+        | 'finance.title_updated'
+        | 'finance.title_reviewed'
+        | 'finance.title_approved'
+        | 'finance.title_cancelled';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -4320,6 +4439,7 @@ export interface components {
         | 'finance_category'
         | 'client_company'
         | 'company_contract'
+        | 'finance_title'
         | null;
       entityId: string | null;
       entityLabel: string | null;
@@ -6413,6 +6533,237 @@ export interface components {
     FinanceCategoryUpdateRequest: {
       name: string;
       version: number;
+    };
+    FinanceTitlePage: {
+      items: components['schemas']['FinanceTitleListItem'][];
+      nextCursor: string | null;
+    };
+    FinanceTitleListItem: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      direction: 'receivable' | 'payable';
+      /** @enum {string} */
+      origin:
+        | 'sale_invoice'
+        | 'card'
+        | 'counter_pix'
+        | 'counter_transfer'
+        | 'acquirer_debit'
+        | 'stock_receipt'
+        | 'refund'
+        | 'manual'
+        | 'legacy';
+      /** @enum {string} */
+      status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** Format: uuid */
+      legalEntityId: string;
+      /** Format: uuid */
+      saleId: string | null;
+      saleNumber: number | null;
+      counterparty: components['schemas']['FinanceCounterparty'];
+      documentNumber: string | null;
+      description: string;
+      category: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      expectedAccount: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      /** Format: date */
+      issuedOn: string;
+      /** Format: date */
+      dueOn: string | null;
+      amount: string;
+      feeAmount: string | null;
+      netAmount: string | null;
+      settledAmount: string;
+      openAmount: string;
+      installment: number;
+      installments: number;
+      /** Format: uuid */
+      groupId: string | null;
+      flags: ('duplicates_mismatch' | 'door_refusal' | 'quarantine' | 'supplier_return' | 'receipt_reversed_paid')[];
+      overdue: boolean;
+      approvalRequired: boolean;
+      version: number;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    FinanceCounterparty: {
+      /** @enum {string} */
+      kind: 'acquirer' | 'bank' | 'person' | 'company' | 'supplier' | 'other';
+      /** Format: uuid */
+      id: string | null;
+      name: string;
+    };
+    FinanceTitleCreateRequest: {
+      /** @enum {string} */
+      direction: 'receivable' | 'payable';
+      /** Format: uuid */
+      unitId: string;
+      counterparty: components['schemas']['FinanceManualCounterparty'];
+      /** Format: uuid */
+      categoryId: string;
+      documentNumber?: string | null;
+      description: string;
+      /** Format: date */
+      dueOn: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      amount: string;
+      /** @default 1 */
+      installments: number;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      expectedAccountId: string | null;
+    };
+    FinanceManualCounterparty:
+      | {
+          /** @enum {string} */
+          kind: 'supplier';
+          /** Format: uuid */
+          supplierId: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'company';
+          /** Format: uuid */
+          companyId: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'other';
+          name: string;
+        };
+    FinanceTitleList: {
+      items: components['schemas']['FinanceTitle'][];
+    };
+    FinanceTitle: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      direction: 'receivable' | 'payable';
+      /** @enum {string} */
+      origin:
+        | 'sale_invoice'
+        | 'card'
+        | 'counter_pix'
+        | 'counter_transfer'
+        | 'acquirer_debit'
+        | 'stock_receipt'
+        | 'refund'
+        | 'manual'
+        | 'legacy';
+      /** @enum {string} */
+      status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** Format: uuid */
+      legalEntityId: string;
+      /** Format: uuid */
+      saleId: string | null;
+      saleNumber: number | null;
+      counterparty: components['schemas']['FinanceCounterparty'];
+      documentNumber: string | null;
+      description: string;
+      category: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      expectedAccount: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      /** Format: date */
+      issuedOn: string;
+      /** Format: date */
+      dueOn: string | null;
+      amount: string;
+      feeAmount: string | null;
+      netAmount: string | null;
+      settledAmount: string;
+      openAmount: string;
+      installment: number;
+      installments: number;
+      /** Format: uuid */
+      groupId: string | null;
+      flags: ('duplicates_mismatch' | 'door_refusal' | 'quarantine' | 'supplier_return' | 'receipt_reversed_paid')[];
+      overdue: boolean;
+      approvalRequired: boolean;
+      version: number;
+      /** Format: date-time */
+      createdAt: string;
+      paymentKeyMasked: string | null;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      reviewed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      approved: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      cancelled: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    FinanceTitleUpdateRequest: {
+      version: number;
+      description?: string;
+      documentNumber?: string | null;
+      /** Format: uuid */
+      categoryId?: string;
+      /** Format: date */
+      dueOn?: string;
+      /** Format: uuid */
+      expectedAccountId?: string | null;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      amount?: string;
+    };
+    FinanceTitleCancelRequest: {
+      version: number;
+      reason: string;
+    };
+    FinanceTitlePaymentKey: {
+      /** Format: uuid */
+      titleId: string;
+      pixKey: string;
+      holderName: string;
     };
     SaleServicePage: {
       items: components['schemas']['SaleService'][];
@@ -10921,7 +11272,12 @@ export interface operations {
           | 'company_contract.updated'
           | 'company_contract.activated'
           | 'company_contract.ended'
-          | 'company_contract.cancelled';
+          | 'company_contract.cancelled'
+          | 'finance.title_created'
+          | 'finance.title_updated'
+          | 'finance.title_reviewed'
+          | 'finance.title_approved'
+          | 'finance.title_cancelled';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -10962,7 +11318,8 @@ export interface operations {
           | 'card_acquirer'
           | 'finance_category'
           | 'client_company'
-          | 'company_contract';
+          | 'company_contract'
+          | 'finance_title';
         entityId?: string;
         from?: string;
         to?: string;
@@ -19045,6 +19402,618 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.category_system` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listFinanceTitles: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        direction?: 'receivable' | 'payable';
+        status?: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
+        openOnly?: 'true' | 'false';
+        overdue?: 'true' | 'false';
+        origin?:
+          | 'sale_invoice'
+          | 'card'
+          | 'counter_pix'
+          | 'counter_transfer'
+          | 'acquirer_debit'
+          | 'stock_receipt'
+          | 'refund'
+          | 'manual'
+          | 'legacy';
+        unitId?: string;
+        dueFrom?: string;
+        dueTo?: string;
+        companyId?: string;
+        supplierId?: string;
+        acquirerId?: string;
+        saleId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de títulos, do vencimento mais próximo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitlePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createFinanceTitle: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTitleCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Títulos lançados */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitleList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFinanceTitle: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Título */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitle'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateFinanceTitle: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTitleUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description Título alterado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitle'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  reviewFinanceTitle: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description Título conferido */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitle'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.category_required` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  approveFinanceTitle: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description Título aprovado para pagamento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitle'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  cancelFinanceTitle: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTitleCancelRequest'];
+      };
+    };
+    responses: {
+      /** @description Título cancelado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitle'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  revealFinanceTitlePaymentKey: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Chave PIX da devolução */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitlePaymentKey'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.invalid_transition` */
       409: {
         headers: {
           [name: string]: unknown;

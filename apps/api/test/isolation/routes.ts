@@ -389,6 +389,7 @@ async function cursorAlheio(
     dose_entitlements: `/dose-entitlements?unitId=${atk.unitId}`,
     client_companies: '/client-companies',
     company_contracts: '/company-contracts',
+    finance_titles: '/finance/titles',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -5141,6 +5142,178 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/cancel`,
         vic.comercial.contratoId,
         { version: 1, reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ================================================================ Etapa 4b: títulos
+  'GET /finance/titles': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/titles', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /finance/titles',
+        await atk.admin.get('/finance/titles?limit=100'),
+        atk,
+        vic,
+        'finance_titles',
+      );
+      for (const [filtro, id] of [
+        ['companyId', vic.comercial.empresaId],
+        ['supplierId', vic.suprimentos.fornecedorId],
+        ['acquirerId', vic.comercial.adquirenteId],
+        ['saleId', vic.comercial.vendaId],
+        ['unitId', vic.unitId],
+      ] as const) {
+        const res = await comoInexistente(
+          v,
+          `títulos filtrados por ${filtro} de outro tenant`,
+          (x) => atk.admin.get(`/finance/titles?${filtro}=${x}`),
+          id,
+        );
+        vazia(v, `títulos filtrados por ${filtro} de outro tenant`, res);
+      }
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (finance_titles)',
+        atk,
+        vic,
+        'finance_titles',
+        vic.comercial.tituloId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (patch: object) => ({
+        direction: 'payable',
+        unitId: atk.unitId,
+        counterparty: { kind: 'other', name: 'Cruzada' },
+        categoryId: atk.comercial.categoriaId,
+        description: 'Teste de isolamento',
+        dueOn: '2026-12-31',
+        amount: '10.00',
+        ...patch,
+      });
+      const criar = (body: object) => atk.admin.post('/finance/titles', body, chave());
+      await unidadeAlheia(v, 'título na unidade de outro tenant', (unitId) => criar(corpo({ unitId })), vic);
+      const alvos: readonly [string, (x: string) => object, string][] = [
+        ['categoryId', (x) => ({ categoryId: x }), vic.comercial.categoriaId],
+        [
+          'counterparty.supplierId',
+          (x) => ({ counterparty: { kind: 'supplier', supplierId: x } }),
+          vic.suprimentos.fornecedorId,
+        ],
+        [
+          'counterparty.companyId',
+          (x) => ({ counterparty: { kind: 'company', companyId: x } }),
+          vic.comercial.empresaId,
+        ],
+        ['expectedAccountId', (x) => ({ expectedAccountId: x }), vic.comercial.contaBancoId],
+      ];
+      for (const [campo, montar, id] of alvos) {
+        const res = await comoInexistente(v, `título com ${campo} de outro tenant`, (x) => criar(corpo(montar(x))), id);
+        v.problema(`título com ${campo} de outro tenant`, res, 'validation_failed', campo);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/titles/:id',
+        atk.admin,
+        'get',
+        (id) => `/finance/titles/${id}`,
+        vic.comercial.tituloId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/titles/{id}': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/titles/:id',
+        atk.admin,
+        'patch',
+        (id) => `/finance/titles/${id}`,
+        vic.comercial.tituloId,
+        { version: 1, description: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/review': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/review`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/review',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/review`,
+        vic.comercial.tituloId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/approve': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/approve`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/approve',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/approve`,
+        vic.comercial.tituloId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/cancel': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/cancel`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/cancel`,
+        vic.comercial.tituloId,
+        { version: 1, reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/payment-key': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/payment-key`, corpo: {}, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/payment-key',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/payment-key`,
+        vic.comercial.tituloId,
+        {},
       ),
     contencao: na(SEM_ALVO),
   },

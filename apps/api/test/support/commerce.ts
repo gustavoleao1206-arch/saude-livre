@@ -36,6 +36,8 @@ export interface Comercial {
   readonly empresaNome: string;
   readonly empresaCnpj: string;
   readonly contratoId: string;
+  /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
+  readonly tituloId: string;
 }
 
 async function created<T>(promise: Promise<{ status: number; body: unknown }>, what: string): Promise<T> {
@@ -120,6 +122,22 @@ export async function semearComercial(
   const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version });
   if (ativado.status !== 200)
     throw new Error(`ativação do contrato: ${ativado.status} ${JSON.stringify(ativado.body)}`);
+  const titulos = await created<{ items: { id: string }[] }>(
+    nav.post(
+      '/finance/titles',
+      {
+        direction: 'payable',
+        unitId,
+        counterparty: { kind: 'other', name: `Concessionária ${rotulo}` },
+        categoryId: categoria.id,
+        description: `Conta de energia ${rotulo}`,
+        dueOn: '2026-12-31',
+        amount: '50.00',
+      },
+      chave(),
+    ),
+    'conta a pagar manual',
+  );
   // (C-13) Caixa, sessão, venda, pagamento, sangria e pedido, pela API.
   const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unitId } });
   const caixa = await created<{ id: string }>(
@@ -200,6 +218,7 @@ export async function semearComercial(
     empresaNome,
     empresaCnpj,
     contratoId: contrato.id,
+    tituloId: titulos.items[0]!.id,
   };
 }
 
@@ -241,4 +260,5 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.devolucaoId,
   c.empresaId,
   c.contratoId,
+  c.tituloId,
 ];

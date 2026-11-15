@@ -8,7 +8,7 @@ _Início em 14/11/2026, autorizado pelo proprietário ("Pode começar"). A propo
 |---|---|---|
 | 1 | Contratos 0.6.0 (empresas e contratos), permissões `companies.read` e `companies.manage` com o seed, migração das empresas e contratos, API `/client-companies` e `/company-contracts`, isolamento e testes | feita (migração `20261114210000_m05_empresas_contratos`; `test/commerce/companies.e2e.test.ts`) |
 | 2 | Venda à empresa pelo contrato: preço do contrato, beneficiário opcional (decisão 9), sem pagamento no balcão, fatura na confirmação (títulos `sale_invoice` pelas parcelas e pelo prazo), cancelamento reduz os títulos da última parcela; o já baixado vira crédito a pagar à empresa | feita, menos o crédito do já baixado (vai com a baixa, na parte 4); migração `20261114220000_m05_venda_empresa`; `test/commerce/company-sales.e2e.test.ts` |
-| 3 | Títulos: lista, detalhe, lançamento manual (a receber e a pagar), conferência (`to_review` → `open`), aprovação (outra pessoa, decisão 12), cancelamento (`finance.approve`), chave PIX da devolução (`payment-key`, auditada) | pendente |
+| 3 | Títulos: lista, detalhe, lançamento manual (a receber e a pagar), conferência (`to_review` → `open`), aprovação (outra pessoa, decisão 12), cancelamento (`finance.approve`), chave PIX da devolução (`payment-key`, auditada) | feita (migração `20261114230000_m06_titulos`; `test/commerce/finance-titles.e2e.test.ts`) |
 | 4 | Baixas: lote simples e agrupado (empresa ou adquirente, com débitos do adquirente e linha de ajuste), estorno por outra pessoa; transferências entre contas do mesmo CNPJ e depósito pelo trânsito; extrato da conta | pendente |
 | 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | pendente |
 
@@ -51,3 +51,15 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
   - o título `sale_invoice` exige a empresa e o contrato;
   - a contraparte "empresa" exige `company_id`;
   - a conferência do razão ganha a soma da fatura × o total da venda.
+
+## Decisões de implementação (parte 3)
+
+- **Lista:** por vencimento (os sem vencimento por último), das unidades com `finance.read`. Filtros por id (empresa, fornecedor, adquirente, venda); "vencido" pelo dia de cada unidade.
+- **Lançamento manual:** a receber (categoria de receita) ou a pagar (de despesa); contraparte fornecedor, empresa ou texto; parcelas de 1 a 60, com os centavos na primeira e vencimentos mês a mês. Nasce "em aberto". A idempotência guarda só o id (a contraparte em texto pode ser uma pessoa).
+- **Edição:** só os títulos do Financeiro (manual, nota de vacina, sistema anterior), sem baixa; o valor só "a conferir". Fatura, cartão, PIX e devolução mudam pela origem. A edição não desfaz a aprovação (o valor do aprovado não muda).
+- **Conferência:** "a conferir" → "em aberto", com a categoria (`finance.category_required`). A aprovação dispensada da nota (decisão 12) entra na parte 5.
+- **Aprovação:** só a pagar manual, de nota ou do sistema anterior; outra pessoa, que não lançou nem conferiu (no serviço e no CHECK da 4a).
+- **Cancelamento:** manual e sistema anterior, sem baixa, por outra pessoa com `finance.approve` e motivo.
+- **Chave PIX da devolução:** `finance.write` na unidade do título; vem com o nome de quem deve recebê-la (S5); auditada sem a chave.
+- **Banco:** o sl_app passa a editar o conteúdo e os carimbos; o gatilho limita conteúdo, conferência (uma vez) e aprovação (uma vez, só a pagar).
+

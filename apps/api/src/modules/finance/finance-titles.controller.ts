@@ -1,0 +1,198 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  type FinanceTitle,
+  type FinanceTitleCancelRequest,
+  FinanceTitleCancelRequestSchema,
+  FinanceTitleCreateRequestSchema,
+  type FinanceTitleList,
+  type FinanceTitleListQueryParsed,
+  FinanceTitleListQuerySchema,
+  FinanceTitleListSchema,
+  type FinanceTitlePage,
+  FinanceTitlePageSchema,
+  type FinanceTitlePaymentKey,
+  FinanceTitlePaymentKeySchema,
+  FinanceTitleSchema,
+  FinanceTitleUpdateRequestSchema,
+  type FinanceVersionRequest,
+  FinanceVersionRequestSchema,
+  UuidSchema,
+} from '@sl/contracts';
+import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
+import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
+import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
+import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
+import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
+import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
+import {
+  type FinanceTitleCreateInput,
+  FinanceTitlesService,
+  type FinanceTitleUpdateInput,
+} from './finance-titles.service.js';
+
+const NETWORK = { scope: 'network' } as const;
+const TITLE_PROBLEMS = [
+  ...ADMIN_WRITE_PROBLEMS,
+  'resource.not_found',
+  'resource.version_conflict',
+  'finance.invalid_transition',
+] as const;
+
+/**
+ * Títulos a receber e a pagar (M06 2.4.10 e 2.4.11, Etapa 4b). Ler: `finance.read` nas unidades do título;
+ * lançar, editar, conferir e ver a chave da devolução: `finance.write`; aprovar e cancelar: `finance.approve`
+ * (rede), sempre outra pessoa.
+ */
+@ApiTags('financeiro: títulos')
+@ApiUnitHeader()
+@Controller({ path: 'finance/titles', version: '1' })
+@RequirePermission('finance.read')
+export class FinanceTitlesController {
+  constructor(
+    private readonly titles: FinanceTitlesService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
+
+  @Get()
+  @ApiOperation({
+    operationId: 'listFinanceTitles',
+    summary: 'Títulos a receber e a pagar das unidades com `finance.read` (por vencimento)',
+    description: 'Contraparte só por id (empresa, fornecedor, adquirente); nada pessoal na URL.',
+  })
+  @ResponseSchema(FinanceTitlePageSchema, { description: 'Página de títulos, do vencimento mais próximo' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  list(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: FinanceTitleListQuerySchema }) query: FinanceTitleListQueryParsed,
+  ): Promise<FinanceTitlePage> {
+    return this.titles.list(auth, query);
+  }
+
+  @Post()
+  @RequirePermission('finance.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createFinanceTitle',
+    summary: 'Lançamento manual a receber ou a pagar (com parcelas)',
+    description: 'A pagar precisa da aprovação de outra pessoa (`finance.approve`) antes da baixa.',
+  })
+  @ResponseSchema(FinanceTitleListSchema, { status: HttpStatus.CREATED, description: 'Títulos lançados' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency')
+  create(
+    @Body({ schema: FinanceTitleCreateRequestSchema }) body: FinanceTitleCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitleList> {
+    // A contraparte em texto pode ser uma pessoa: a idempotência guarda só o id criado.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.create(auth, meta.client, body),
+      { idOf: (list) => list.items[0]!.id, reload: (id) => this.titles.getGroup(auth, id) },
+    );
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getFinanceTitle', summary: 'Detalhe de um título' })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  get(@CurrentAuth() auth: RequestAuth, @Param('id', { schema: UuidSchema }) id: string): Promise<FinanceTitle> {
+    return this.titles.get(auth, id);
+  }
+
+  @Patch(':id')
+  @RequirePermission('finance.write')
+  @ApiOperation({
+    operationId: 'updateFinanceTitle',
+    summary: 'Altera um título do Financeiro (manual, nota, sistema anterior); o valor só "a conferir"',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título alterado' })
+  @ApiProblems(...TITLE_PROBLEMS)
+  update(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleUpdateRequestSchema }) body: FinanceTitleUpdateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.update(auth, meta.client, id, body);
+  }
+
+  @Post(':id/review')
+  @RequirePermission('finance.write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ operationId: 'reviewFinanceTitle', summary: 'Confere o título ("a conferir" → "em aberto")' })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título conferido' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.category_required')
+  review(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceVersionRequestSchema }) body: FinanceVersionRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.review(auth, meta.client, id, body.version);
+  }
+
+  @Post(':id/approve')
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'approveFinanceTitle',
+    summary: 'Aprova a conta a pagar (outra pessoa, que não lançou nem conferiu)',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título aprovado para pagamento' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.self_approval')
+  approve(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceVersionRequestSchema }) body: FinanceVersionRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.approve(auth, meta.client, id, body.version);
+  }
+
+  @Post(':id/cancel')
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'cancelFinanceTitle',
+    summary: 'Cancela um título manual sem baixa (outra pessoa, com motivo)',
+    description: 'Título de venda, devolução, cartão ou nota se cancela pela origem.',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título cancelado' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.self_approval')
+  cancel(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleCancelRequestSchema }) body: FinanceTitleCancelRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.cancel(auth, meta.client, id, body.version, body.reason);
+  }
+
+  @Post(':id/payment-key')
+  @RequirePermission('finance.write')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'revealFinanceTitlePaymentKey',
+    summary: 'Mostra a chave PIX da devolução e o nome de quem deve recebê-la (auditado)',
+  })
+  @ResponseSchema(FinanceTitlePaymentKeySchema, { description: 'Chave PIX da devolução' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'finance.invalid_transition')
+  paymentKey(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitlePaymentKey> {
+    return this.titles.paymentKey(auth, meta.client, id);
+  }
+}

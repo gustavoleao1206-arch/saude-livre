@@ -29,6 +29,18 @@ Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões 
   - a confirmação trava o contrato e emite a fatura: o total nas parcelas do contrato (os centavos que sobram na primeira), vencendo no dia + prazo e depois mês a mês;
   - sem pagamento no balcão (`sale.invalid_transition`); cancelamento total direto (sem nada baixado) ou pelo pedido com o plano de devolução vazio, que reduz a fatura a partir da última parcela.
 
+### Títulos (parte 3)
+- **`finance-titles.ts`:** `FinanceTitle` (detalhe, com os carimbos e a chave PIX mascarada da devolução), `FinanceTitleListItem`, `FinanceTitlePage`, `FinanceTitleList`, `FinanceTitleListQuery` (direção, situação, em aberto, vencidos, origem, unidade, vencimento, contraparte e venda por id), `FinanceTitleCreateRequest` (lançamento manual com parcelas), `FinanceTitleUpdateRequest`, `FinanceTitleCancelRequest` e `FinanceTitlePaymentKey`.
+  - Rótulos de direção, origem, contraparte e marcas (`FINANCE_TITLE_FLAGS`, usadas pelas notas da parte 5).
+  - `openAmount`, `overdue` (pelo dia da unidade) e `approvalRequired` (a pagar manual, de nota ou do sistema anterior, ainda sem aprovação; decisão 12).
+- **Rotas:** `GET/POST /finance/titles`, `GET/PATCH /finance/titles/:id`, `POST /finance/titles/:id/review|approve|cancel|payment-key`.
+- **Problema:** `finance.category_required` (422).
+- **Auditoria:** `finance.title_created|updated|reviewed|approved|cancelled`; entidade `finance_title`. A leitura da chave usa `finance.payment_key_viewed`.
+- **Regras na API e no banco:**
+  - edição só dos títulos do Financeiro (manual, nota, sistema anterior), sem baixa; o valor só "a conferir";
+  - aprovação só da conta a pagar, por outra pessoa que não lançou nem conferiu; cancelamento do manual e do sistema anterior, sem baixa, por outra pessoa e com motivo;
+  - a chave PIX da devolução vem com o nome de quem deve recebê-la (S5), e a leitura fica na auditoria.
+
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 
 Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.

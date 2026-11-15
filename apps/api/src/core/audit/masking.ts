@@ -308,6 +308,24 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'company_contract.activated': [],
   'company_contract.ended': ['reason'],
   'company_contract.cancelled': ['reason'],
+  // Títulos (parte 3): valores, ids e motivo; a descrição e a contraparte em texto ficam de fora.
+  'finance.title_created': [
+    'direction',
+    'origin',
+    'unitId',
+    'amount',
+    'installments',
+    'categoryId',
+    'counterpartyKind',
+    'titleIds',
+  ],
+  'finance.title_updated': ['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'finance.title_reviewed': ['amount'],
+  'finance.title_approved': ['amount'],
+  'finance.title_cancelled': ['amount', 'reason'],
 };
 
 /**

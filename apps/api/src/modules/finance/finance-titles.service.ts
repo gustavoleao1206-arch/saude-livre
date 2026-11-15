@@ -1,0 +1,647 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import {
+  centsToMoney,
+  FINANCE_TITLE_CANCELLABLE_ORIGINS,
+  FINANCE_TITLE_EDITABLE_ORIGINS,
+  FINANCE_TITLE_OPEN_STATUSES,
+  type FinanceCounterpartyKind,
+  type FinanceTitle,
+  type FinanceTitleCreateRequestSchema,
+  type FinanceTitleDirection,
+  type FinanceTitleFlag,
+  type FinanceTitleList,
+  type FinanceTitleListItem,
+  type FinanceTitleListQueryParsed,
+  type FinanceTitleOrigin,
+  type FinanceTitlePage,
+  type FinanceTitlePaymentKey,
+  type FinanceTitleStatus,
+  type FinanceTitleUpdateRequestSchema,
+  moneyToCents,
+  splitInstallments,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { PaymentKeyCipher } from '../../core/crypto/payment-key.js';
+import { databaseCodeOf } from '../../core/db/db-errors.js';
+import { assertVersion } from '../../core/db/optimistic.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { noChanges } from '../catalog/catalog.service.js';
+import { unitToday } from '../cash/cash.service.js';
+import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { addMonthsClamped } from '../sales/sale-invoice.js';
+
+export type FinanceTitleCreateInput = z.output<typeof FinanceTitleCreateRequestSchema>;
+export type FinanceTitleUpdateInput = z.output<typeof FinanceTitleUpdateRequestSchema>;
+type TitleRow = Prisma.FinanceTitleGetPayload<object>;
+
+const fieldError = (path: string, message: string) =>
+  new ProblemException('validation_failed', { errors: [{ path, message }] });
+const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
+const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
+const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
+const dateColumn = (v: string): Date => new Date(`${v}T00:00:00Z`);
+/** Fim da ordem por vencimento (os sem vencimento vêm por último). */
+const NO_DUE = '9999-12-31';
+
+const EDITABLE = new Set<string>(FINANCE_TITLE_EDITABLE_ORIGINS);
+const CANCELLABLE = new Set<string>(FINANCE_TITLE_CANCELLABLE_ORIGINS);
+const OPEN = new Set<string>(FINANCE_TITLE_OPEN_STATUSES);
+/** Títulos a pagar que pedem a aprovação de outra pessoa antes da baixa (decisão 12). */
+const NEEDS_APPROVAL = new Set<string>(['manual', 'stock_receipt', 'legacy']);
+
+const DATABASE_PROBLEMS: Record<string, 'finance.invalid_transition'> = {
+  finance_invalid_transition: 'finance.invalid_transition',
+  finance_title_locked: 'finance.invalid_transition',
+};
+
+/**
+ * Títulos a receber e a pagar (M06 2.4.10 e 2.4.11, Etapa 4b). Ler com `finance.read` nas unidades do
+ * título; lançar, editar, conferir e ver a chave da devolução com `finance.write` na unidade; aprovar e
+ * cancelar com `finance.approve` (rede), sempre outra pessoa. Regras de novo no gatilho `finance_titles_guard`.
+ */
+@Injectable()
+export class FinanceTitlesService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
+    private readonly keys: PaymentKeyCipher,
+  ) {}
+
+  private readable(auth: RequestAuth): string[] {
+    return unitsWith(auth.grants, auth.units, 'finance.read');
+  }
+
+  /** Dia de hoje em cada unidade (o vencido é pelo dia da unidade). */
+  private async todays(tx: TenantTransactionClient): Promise<Map<string, string>> {
+    const rows = await tx.$queryRaw<{ id: string; d: Date }[]>`
+      SELECT id::text, (now() AT TIME ZONE timezone)::date AS d FROM units`;
+    return new Map(rows.map((r) => [r.id, dateOf(r.d)]));
+  }
+
+  // ---------------------------------------------------------------- visão
+
+  private async views(tx: TenantTransactionClient, rows: readonly TitleRow[]): Promise<FinanceTitle[]> {
+    if (rows.length === 0) return [];
+    const ids = (pick: (r: TitleRow) => string | null) => [...new Set(rows.map(pick).filter((x): x is string => !!x))];
+    const [units, sales, categories, accounts, users, refunds, today] = await Promise.all([
+      tx.unit.findMany({ where: { id: { in: ids((r) => r.unitId) } }, select: { id: true, name: true } }),
+      tx.sale.findMany({ where: { id: { in: ids((r) => r.saleId) } }, select: { id: true, number: true } }),
+      tx.financeCategory.findMany({
+        where: { id: { in: ids((r) => r.categoryId) } },
+        select: { id: true, name: true },
+      }),
+      tx.financeAccount.findMany({
+        where: { id: { in: ids((r) => r.expectedAccountId) } },
+        select: { id: true, name: true },
+      }),
+      tx.user.findMany({
+        where: {
+          id: {
+            in: [
+              ...ids((r) => r.createdBy),
+              ...ids((r) => r.reviewedBy),
+              ...ids((r) => r.approvedBy),
+              ...ids((r) => r.cancelledBy),
+            ],
+          },
+        },
+        select: { id: true, name: true },
+      }),
+      tx.saleRefund.findMany({
+        where: { id: { in: ids((r) => r.refundId) } },
+        select: { id: true, paymentKeyHint: true },
+      }),
+      this.todays(tx),
+    ]);
+    const unitName = new Map(units.map((u) => [u.id, u.name]));
+    const saleNumber = new Map(sales.map((s) => [s.id, s.number]));
+    const category = new Map(categories.map((c) => [c.id, c]));
+    const account = new Map(accounts.map((a) => [a.id, a]));
+    const userName = new Map(users.map((u) => [u.id, u.name]));
+    const keyHint = new Map(refunds.map((r) => [r.id, r.paymentKeyHint]));
+    const stamp = (at: Date | null, by: string | null) =>
+      at ? { at: at.toISOString(), userId: by, name: by ? (userName.get(by) ?? '') : '' } : null;
+    return rows.map((r) => {
+      const status = r.status as FinanceTitleStatus;
+      const open = cents(r.netAmount ?? r.amount) - cents(r.settledAmount);
+      const dueOn = r.dueOn ? dateOf(r.dueOn) : null;
+      const kind = r.counterpartyKind as FinanceCounterpartyKind;
+      const hint = r.refundId ? keyHint.get(r.refundId) : null;
+      return {
+        id: r.id,
+        direction: r.direction as FinanceTitleDirection,
+        origin: r.origin as FinanceTitleOrigin,
+        status,
+        unitId: r.unitId,
+        unitName: unitName.get(r.unitId) ?? '',
+        legalEntityId: r.legalEntityId,
+        saleId: r.saleId,
+        saleNumber: r.saleId ? (saleNumber.get(r.saleId) ?? null) : null,
+        counterparty: {
+          kind,
+          id: r.companyId ?? r.supplierId ?? r.acquirerId ?? r.personId ?? null,
+          name: r.counterpartyName,
+        },
+        documentNumber: r.documentNumber,
+        description: r.description,
+        category: r.categoryId ? (category.get(r.categoryId) ?? null) : null,
+        expectedAccount: r.expectedAccountId ? (account.get(r.expectedAccountId) ?? null) : null,
+        issuedOn: dateOf(r.issuedOn),
+        dueOn,
+        amount: m2(r.amount),
+        feeAmount: r.feeAmount ? m2(r.feeAmount) : null,
+        netAmount: r.netAmount ? m2(r.netAmount) : null,
+        settledAmount: m2(r.settledAmount),
+        openAmount: centsToMoney(status === 'cancelled' || open < 0n ? 0n : open),
+        installment: r.installmentNumber,
+        installments: r.installmentCount,
+        groupId: r.groupId,
+        flags: r.flags as FinanceTitleFlag[],
+        overdue: OPEN.has(status) && dueOn !== null && open > 0n && dueOn < (today.get(r.unitId) ?? dueOn),
+        approvalRequired:
+          r.direction === 'payable' && NEEDS_APPROVAL.has(r.origin) && (status === 'to_review' || status === 'open'),
+        version: r.version,
+        createdAt: r.createdAt.toISOString(),
+        paymentKeyMasked: hint ? `•••• ${hint}` : null,
+        created: stamp(r.createdAt, r.createdBy),
+        reviewed: stamp(r.reviewedAt, r.reviewedBy),
+        approved: stamp(r.approvedAt, r.approvedBy),
+        cancelled: r.cancelledAt ? { ...stamp(r.cancelledAt, r.cancelledBy)!, reason: r.cancelReason ?? '' } : null,
+      };
+    });
+  }
+
+  private async view(tx: TenantTransactionClient, id: string): Promise<FinanceTitle> {
+    const row = await tx.financeTitle.findUniqueOrThrow({ where: { id } });
+    return (await this.views(tx, [row]))[0]!;
+  }
+
+  // ---------------------------------------------------------------- leitura
+
+  async list(auth: RequestAuth, query: FinanceTitleListQueryParsed): Promise<FinanceTitlePage> {
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('finance_titles', owner, query.cursor) : null;
+    const readable = this.readable(auth);
+    return this.db.run(async (tx) => {
+      const filters: Prisma.FinanceTitleWhereInput[] = [{ unitId: { in: readable } }];
+      if (query.unitId) filters.push({ unitId: query.unitId });
+      if (query.direction) filters.push({ direction: query.direction });
+      if (query.status) filters.push({ status: query.status });
+      if (query.openOnly === 'true' || query.overdue === 'true') {
+        filters.push({ status: { in: [...FINANCE_TITLE_OPEN_STATUSES] } });
+      }
+      if (query.overdue === 'true') {
+        // Vencido pelo dia de cada unidade.
+        const today = await this.todays(tx);
+        filters.push({
+          OR: readable.map((unitId) => ({ unitId, dueOn: { lt: dateColumn(today.get(unitId) ?? NO_DUE) } })),
+        });
+      }
+      if (query.origin) filters.push({ origin: query.origin });
+      if (query.dueFrom) filters.push({ dueOn: { gte: dateColumn(query.dueFrom) } });
+      if (query.dueTo) filters.push({ dueOn: { lte: dateColumn(query.dueTo) } });
+      if (query.companyId) filters.push({ companyId: query.companyId });
+      if (query.supplierId) filters.push({ supplierId: query.supplierId });
+      if (query.acquirerId) filters.push({ acquirerId: query.acquirerId });
+      if (query.saleId) filters.push({ saleId: query.saleId });
+      if (after) {
+        filters.push(
+          after.name === NO_DUE
+            ? { dueOn: null, id: { gt: after.id } }
+            : {
+                OR: [
+                  { dueOn: { gt: dateColumn(after.name) } },
+                  { dueOn: dateColumn(after.name), id: { gt: after.id } },
+                  { dueOn: null },
+                ],
+              },
+        );
+      }
+      const rows = await tx.financeTitle.findMany({
+        where: { AND: filters },
+        orderBy: [{ dueOn: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('finance_titles', owner, {
+          name: last.dueOn ? dateOf(last.dueOn) : NO_DUE,
+          id: last.id,
+        }),
+      );
+      const items = await this.views(tx, page.items);
+      return {
+        items: items.map(
+          ({
+            paymentKeyMasked: _k,
+            created: _c,
+            reviewed: _r,
+            approved: _a,
+            cancelled: _x,
+            ...item
+          }): FinanceTitleListItem => item,
+        ),
+        nextCursor: page.nextCursor,
+      };
+    });
+  }
+
+  /** Título fora das unidades com `finance.read` responde como inexistente. */
+  async get(auth: RequestAuth, id: string): Promise<FinanceTitle> {
+    const readable = this.readable(auth);
+    return this.db.run(async (tx) => {
+      const row = await tx.financeTitle.findUnique({ where: { id } });
+      if (!row || !readable.includes(row.unitId)) throw new ProblemException('resource.not_found');
+      return (await this.views(tx, [row]))[0]!;
+    });
+  }
+
+  /** Lançamento com as parcelas (a releitura da idempotência do lançamento manual). */
+  async getGroup(auth: RequestAuth, id: string): Promise<FinanceTitleList> {
+    const readable = this.readable(auth);
+    return this.db.run(async (tx) => {
+      const first = await tx.financeTitle.findUnique({ where: { id } });
+      if (!first || !readable.includes(first.unitId)) throw new ProblemException('resource.not_found');
+      const rows = first.groupId
+        ? await tx.financeTitle.findMany({ where: { groupId: first.groupId }, orderBy: { installmentNumber: 'asc' } })
+        : [first];
+      return { items: await this.views(tx, rows) };
+    });
+  }
+
+  // ---------------------------------------------------------------- apoio da escrita
+
+  /** Trava o título (visível e com `code` na unidade dele). */
+  private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string, code: string): Promise<TitleRow> {
+    await tx.$queryRaw`SELECT id FROM finance_titles WHERE id = ${id}::uuid FOR UPDATE`;
+    const row = await tx.financeTitle.findUnique({ where: { id } });
+    if (!row || !this.readable(auth).includes(row.unitId)) throw new ProblemException('resource.not_found');
+    if (code !== 'finance.approve' && !hasAt(auth.grants, row.unitId, code)) {
+      throw new ProblemException('access.forbidden');
+    }
+    return row;
+  }
+
+  /** Categoria ativa do tipo do título (a receber: receita; a pagar: despesa). */
+  private async assertCategory(
+    tx: TenantTransactionClient,
+    categoryId: string,
+    direction: FinanceTitleDirection,
+  ): Promise<void> {
+    const category = await tx.financeCategory.findUnique({
+      where: { id: categoryId },
+      select: { status: true, direction: true },
+    });
+    const wanted = direction === 'receivable' ? 'income' : 'expense';
+    if (category?.status !== 'active' || category.direction !== wanted) {
+      throw fieldError(
+        'categoryId',
+        direction === 'receivable'
+          ? 'Selecione uma categoria de receita ativa'
+          : 'Selecione uma categoria de despesa ativa',
+      );
+    }
+  }
+
+  /** Conta prevista: ativa, do CNPJ do título e, se for de unidade, da mesma unidade. */
+  private async assertAccount(
+    tx: TenantTransactionClient,
+    accountId: string,
+    legalEntityId: string,
+    unitId: string,
+  ): Promise<void> {
+    const account = await tx.financeAccount.findUnique({
+      where: { id: accountId },
+      select: { status: true, legalEntityId: true, unitId: true, kind: true },
+    });
+    if (
+      account?.status !== 'active' ||
+      account.legalEntityId !== legalEntityId ||
+      account.kind === 'transit' ||
+      (account.unitId !== null && account.unitId !== unitId)
+    ) {
+      throw fieldError('expectedAccountId', 'Selecione uma conta ativa do mesmo CNPJ e da mesma unidade');
+    }
+  }
+
+  private async write(tx: TenantTransactionClient, id: string, data: Prisma.FinanceTitleUpdateInput): Promise<void> {
+    try {
+      await tx.financeTitle.update({ where: { id }, data });
+    } catch (error) {
+      const problem = DATABASE_PROBLEMS[databaseCodeOf(error) ?? ''];
+      if (problem) throw new ProblemException(problem);
+      throw error;
+    }
+  }
+
+  private async record(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    row: TitleRow,
+    action:
+      | 'finance.title_created'
+      | 'finance.title_updated'
+      | 'finance.title_reviewed'
+      | 'finance.title_approved'
+      | 'finance.title_cancelled',
+    changes: Record<string, unknown> | null,
+  ): Promise<void> {
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: row.unitId,
+        unitName: null,
+        action,
+        entityType: 'finance_title',
+        entityId: row.id,
+        entityLabel: row.description,
+        ...(changes ? { changes } : {}),
+      },
+      tx,
+    );
+  }
+
+  // ---------------------------------------------------------------- escrita
+
+  /**
+   * Lançamento manual (2.4.11): a receber ou a pagar, nas parcelas pedidas (os centavos que sobram na
+   * primeira; vencimentos mês a mês). A pagar fica "em aberto" esperando a aprovação de outra pessoa.
+   */
+  async create(auth: RequestAuth, client: ClientInfo, input: FinanceTitleCreateInput): Promise<FinanceTitleList> {
+    if (!unitsWith(auth.grants, auth.units, 'finance.write').includes(input.unitId)) {
+      throw fieldError('unitId', 'Selecione uma unidade em que você lança no financeiro');
+    }
+    return this.db.run(async (tx) => {
+      const unit = await tx.unit.findUnique({
+        where: { id: input.unitId },
+        select: { status: true, legalEntityId: true },
+      });
+      if (unit?.status !== 'active') throw fieldError('unitId', 'Selecione uma unidade ativa');
+      await this.assertCategory(tx, input.categoryId, input.direction);
+      if (input.expectedAccountId) {
+        await this.assertAccount(tx, input.expectedAccountId, unit.legalEntityId, input.unitId);
+      }
+      let counterparty: Pick<
+        Prisma.FinanceTitleUncheckedCreateInput,
+        'counterpartyKind' | 'counterpartyName' | 'supplierId' | 'companyId'
+      >;
+      if (input.counterparty.kind === 'supplier') {
+        const supplier = await tx.supplier.findUnique({
+          where: { id: input.counterparty.supplierId },
+          select: { id: true, corporateName: true, status: true },
+        });
+        if (supplier?.status !== 'active') throw fieldError('counterparty.supplierId', 'Selecione um fornecedor ativo');
+        counterparty = {
+          counterpartyKind: 'supplier',
+          supplierId: supplier.id,
+          counterpartyName: supplier.corporateName,
+        };
+      } else if (input.counterparty.kind === 'company') {
+        const company = await tx.clientCompany.findUnique({
+          where: { id: input.counterparty.companyId },
+          select: { id: true, corporateName: true, status: true },
+        });
+        if (company?.status !== 'active') throw fieldError('counterparty.companyId', 'Selecione uma empresa ativa');
+        counterparty = { counterpartyKind: 'company', companyId: company.id, counterpartyName: company.corporateName };
+      } else {
+        counterparty = { counterpartyKind: 'other', counterpartyName: input.counterparty.name };
+      }
+      const parts = splitInstallments(moneyToCents(input.amount), input.installments);
+      if (parts.some((p) => p <= 0n)) throw fieldError('installments', 'Cada parcela precisa de ao menos R$ 0,01');
+      const issuedOn = await unitToday(tx, input.unitId);
+      const firstDue = dateColumn(input.dueOn);
+      const groupId = input.installments > 1 ? randomUUID() : null;
+      const ids: string[] = [];
+      for (const [i, amount] of parts.entries()) {
+        const row = await tx.financeTitle.create({
+          data: {
+            tenantId: auth.session.tenantId,
+            direction: input.direction,
+            unitId: input.unitId,
+            legalEntityId: unit.legalEntityId,
+            origin: 'manual',
+            ...counterparty,
+            documentNumber: input.documentNumber,
+            description:
+              input.installments > 1
+                ? `${input.description} · parcela ${String(i + 1)}/${String(input.installments)}`.slice(0, 300)
+                : input.description,
+            categoryId: input.categoryId,
+            expectedAccountId: input.expectedAccountId,
+            issuedOn,
+            dueOn: addMonthsClamped(firstDue, i),
+            amount: centsToMoney(amount),
+            installmentNumber: i + 1,
+            installmentCount: input.installments,
+            groupId,
+            status: 'open',
+            createdBy: auth.user.id,
+          },
+          select: { id: true },
+        });
+        ids.push(row.id);
+      }
+      const rows = await tx.financeTitle.findMany({
+        where: { id: { in: ids } },
+        orderBy: { installmentNumber: 'asc' },
+      });
+      await this.record(tx, auth, client, rows[0]!, 'finance.title_created', {
+        direction: input.direction,
+        origin: 'manual',
+        unitId: input.unitId,
+        amount: centsToMoney(moneyToCents(input.amount)),
+        installments: input.installments,
+        categoryId: input.categoryId,
+        counterpartyKind: input.counterparty.kind,
+        titleIds: ids,
+      });
+      return { items: await this.views(tx, rows) };
+    });
+  }
+
+  /** Edição dos títulos do Financeiro (manual, nota, sistema anterior): o valor só "a conferir". */
+  async update(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: FinanceTitleUpdateInput,
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.write');
+      assertVersion(row, input.version);
+      if (!EDITABLE.has(row.origin) || row.status === 'cancelled' || cents(row.settledAmount) > 0n) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'Este título muda pela origem (venda, devolução ou cartão) ou já tem baixa.',
+        });
+      }
+      if (
+        input.amount !== undefined &&
+        row.status !== 'to_review' &&
+        moneyToCents(input.amount) !== cents(row.amount)
+      ) {
+        throw new ProblemException('finance.invalid_transition', { detail: 'O valor só muda na conferência.' });
+      }
+      const current = {
+        description: row.description,
+        documentNumber: row.documentNumber,
+        categoryId: row.categoryId,
+        dueOn: row.dueOn ? dateOf(row.dueOn) : null,
+        expectedAccountId: row.expectedAccountId,
+        amount: m2(row.amount),
+      };
+      const next = {
+        ...input,
+        amount: input.amount === undefined ? undefined : centsToMoney(moneyToCents(input.amount)),
+      };
+      const before: Record<string, unknown> = {};
+      const after: Record<string, unknown> = {};
+      for (const key of Object.keys(current) as (keyof typeof current)[]) {
+        const value = next[key];
+        if (value === undefined || value === current[key]) continue;
+        before[key] = current[key];
+        after[key] = value;
+      }
+      if (Object.keys(after).length === 0) throw noChanges();
+      if (after.categoryId)
+        await this.assertCategory(tx, after.categoryId as string, row.direction as FinanceTitleDirection);
+      if (after.expectedAccountId) {
+        await this.assertAccount(tx, after.expectedAccountId as string, row.legalEntityId, row.unitId);
+      }
+      await this.write(tx, id, {
+        ...(after.description !== undefined ? { description: after.description as string } : {}),
+        ...('documentNumber' in after ? { documentNumber: after.documentNumber as string | null } : {}),
+        ...(after.categoryId !== undefined ? { categoryId: after.categoryId } : {}),
+        ...(after.dueOn !== undefined ? { dueOn: dateColumn(after.dueOn as string) } : {}),
+        ...('expectedAccountId' in after ? { expectedAccountId: after.expectedAccountId as string | null } : {}),
+        ...(after.amount !== undefined ? { amount: after.amount as string } : {}),
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_updated', { before, after });
+      return this.view(tx, id);
+    });
+  }
+
+  /** Conferência (título da nota de vacina, parte 5): "a conferir" → "em aberto", com a categoria. */
+  async review(auth: RequestAuth, client: ClientInfo, id: string, version: number): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.write');
+      assertVersion(row, version);
+      if (row.status !== 'to_review') throw new ProblemException('finance.invalid_transition');
+      if (!row.categoryId) throw new ProblemException('finance.category_required');
+      await this.write(tx, id, {
+        status: 'open',
+        reviewedAt: this.clock.now(),
+        reviewedBy: auth.user.id,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_reviewed', { amount: m2(row.amount) });
+      return this.view(tx, id);
+    });
+  }
+
+  /** Aprovação da conta a pagar (decisão 12): outra pessoa, que não lançou nem conferiu. */
+  async approve(auth: RequestAuth, client: ClientInfo, id: string, version: number): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, version);
+      if (row.direction !== 'payable' || !NEEDS_APPROVAL.has(row.origin) || row.status !== 'open') {
+        throw new ProblemException('finance.invalid_transition');
+      }
+      if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id) {
+        throw new ProblemException('finance.self_approval');
+      }
+      await this.write(tx, id, {
+        status: 'approved',
+        approvedAt: this.clock.now(),
+        approvedBy: auth.user.id,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_approved', { amount: m2(row.amount) });
+      return this.view(tx, id);
+    });
+  }
+
+  /**
+   * Cancelamento (2.4.10): título manual ou do sistema anterior, sem baixa, por outra pessoa com
+   * `finance.approve` e com motivo. Título de venda, devolução ou nota só se cancela pela origem.
+   */
+  async cancel(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    version: number,
+    reason: string,
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, version);
+      if (!CANCELLABLE.has(row.origin)) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'Título de venda, devolução, cartão ou nota se cancela pela origem.',
+        });
+      }
+      if (!['to_review', 'open', 'approved'].includes(row.status) || cents(row.settledAmount) > 0n) {
+        throw new ProblemException('finance.invalid_transition');
+      }
+      if (row.createdBy === auth.user.id) throw new ProblemException('finance.self_approval');
+      await this.write(tx, id, {
+        status: 'cancelled',
+        cancelledAt: this.clock.now(),
+        cancelledBy: auth.user.id,
+        cancelReason: reason,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_cancelled', { amount: m2(row.amount), reason });
+      return this.view(tx, id);
+    });
+  }
+
+  /**
+   * Chave PIX da devolução (S7): só no título da devolução por PIX ou transferência, para quem paga
+   * (`finance.write` na unidade), com o nome de quem deve recebê-la (S5: o Financeiro confere o titular).
+   * A leitura fica na auditoria; a chave nunca vai para a trilha.
+   */
+  async paymentKey(auth: RequestAuth, client: ClientInfo, id: string): Promise<FinanceTitlePaymentKey> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.write');
+      if (row.origin !== 'refund' || !row.refundId) throw new ProblemException('finance.invalid_transition');
+      const refund = await tx.saleRefund.findUnique({
+        where: { id: row.refundId },
+        select: { paymentKeyCiphertext: true },
+      });
+      if (!refund?.paymentKeyCiphertext) {
+        throw new ProblemException('finance.invalid_transition', { detail: 'Esta devolução não tem chave PIX.' });
+      }
+      const pixKey = this.keys.open(
+        { tenantId: auth.session.tenantId, kind: 'sale_refund', id: row.refundId },
+        refund.paymentKeyCiphertext,
+      );
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: row.unitId,
+          unitName: null,
+          action: 'finance.payment_key_viewed',
+          entityType: 'finance_title',
+          entityId: row.id,
+          entityLabel: row.description,
+          changes: { refundId: row.refundId },
+        },
+        tx,
+      );
+      return { titleId: row.id, pixKey, holderName: row.counterpartyName };
+    });
+  }
+}

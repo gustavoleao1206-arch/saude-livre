@@ -1,0 +1,259 @@
+import { z } from 'zod';
+import {
+  booleanQuery,
+  cleanText,
+  CursorQuerySchema,
+  IsoDateTimeSchema,
+  listOf,
+  nullableFormField,
+  pageOf,
+  PersonStampSchema,
+  ReasonStampSchema,
+  UuidSchema,
+  VersionSchema,
+} from './common.js';
+import {
+  FinanceTitleOriginSchema,
+  FinanceTitleStatusSchema,
+  type FinanceTitleOrigin,
+  type FinanceTitleStatus,
+} from './finance.js';
+import { MoneySchema, MoneyValueSchema } from './money.js';
+import { IsoDateSchema } from './patients.js';
+
+/*
+ * Títulos a receber e a pagar (M06, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
+ * 2.4.10 e 2.4.11). Ler: `finance.read` nas unidades do título (ou de rede). Lançar, editar, conferir e ver a
+ * chave PIX da devolução: `finance.write` na unidade do título. Aprovar e cancelar: `finance.approve` (rede),
+ * sempre outra pessoa.
+ *
+ * LGPD (2.4.16): o título traz o número da venda, a contraparte e os valores, nunca as vacinas; a descrição
+ * dos títulos da venda é gerada pelo servidor. Pessoa só no título de devolução (o nome de quem recebe, para
+ * conferir o titular do PIX).
+ */
+
+export const FINANCE_TITLE_DIRECTIONS = ['receivable', 'payable'] as const;
+export const FinanceTitleDirectionSchema = z.enum(FINANCE_TITLE_DIRECTIONS, {
+  error: 'Selecione a receber ou a pagar',
+});
+export type FinanceTitleDirection = z.infer<typeof FinanceTitleDirectionSchema>;
+export const FINANCE_TITLE_DIRECTION_LABELS: Record<FinanceTitleDirection, string> = {
+  receivable: 'A receber',
+  payable: 'A pagar',
+};
+
+export const FINANCE_TITLE_ORIGIN_LABELS: Record<FinanceTitleOrigin, string> = {
+  sale_invoice: 'Fatura de empresa',
+  card: 'Recebível de cartão',
+  counter_pix: 'PIX a confirmar',
+  counter_transfer: 'Transferência a confirmar',
+  acquirer_debit: 'Débito do adquirente',
+  stock_receipt: 'Nota de vacina',
+  refund: 'Devolução ao cliente',
+  manual: 'Lançamento manual',
+  legacy: 'Saldo do sistema anterior',
+};
+
+/** Títulos que se editam e se cancelam pelo Financeiro; os outros, pela origem (venda, devolução, nota). */
+export const FINANCE_TITLE_EDITABLE_ORIGINS = ['manual', 'stock_receipt', 'legacy'] as const;
+export const FINANCE_TITLE_CANCELLABLE_ORIGINS = ['manual', 'legacy'] as const;
+
+export const FINANCE_COUNTERPARTY_KINDS = ['acquirer', 'bank', 'person', 'company', 'supplier', 'other'] as const;
+export const FinanceCounterpartyKindSchema = z.enum(FINANCE_COUNTERPARTY_KINDS);
+export type FinanceCounterpartyKind = z.infer<typeof FinanceCounterpartyKindSchema>;
+export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, string> = {
+  acquirer: 'Adquirente',
+  bank: 'Banco',
+  person: 'Pessoa',
+  company: 'Empresa cliente',
+  supplier: 'Fornecedor',
+  other: 'Outra',
+};
+
+/**
+ * Marcas para o Financeiro (N8; as notas de vacina da parte 5):
+ * - `duplicates_mismatch`: a soma das duplicatas do XML difere do total da nota;
+ * - `door_refusal`: a nota teve recusa na porta;
+ * - `quarantine`: vacina da nota em quarentena ou bloqueada;
+ * - `supplier_return`: devolução ao fornecedor aprovada;
+ * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor).
+ */
+export const FINANCE_TITLE_FLAGS = [
+  'duplicates_mismatch',
+  'door_refusal',
+  'quarantine',
+  'supplier_return',
+  'receipt_reversed_paid',
+] as const;
+export const FinanceTitleFlagSchema = z.enum(FINANCE_TITLE_FLAGS);
+export type FinanceTitleFlag = z.infer<typeof FinanceTitleFlagSchema>;
+export const FINANCE_TITLE_FLAG_LABELS: Record<FinanceTitleFlag, string> = {
+  duplicates_mismatch: 'Soma das duplicatas diferente do total da nota',
+  door_refusal: 'Nota com recusa na porta',
+  quarantine: 'Vacina em quarentena ou bloqueada',
+  supplier_return: 'Devolução ao fornecedor aprovada',
+  receipt_reversed_paid: 'Recebimento estornado com o título já pago',
+};
+
+/** Contraparte: o tipo, o nome gravado no título e o id do cadastro (empresa, fornecedor, adquirente, pessoa). */
+export const FinanceCounterpartySchema = z
+  .object({ kind: FinanceCounterpartyKindSchema, id: UuidSchema.nullable(), name: z.string() })
+  .meta({ id: 'FinanceCounterparty' });
+export type FinanceCounterparty = z.infer<typeof FinanceCounterpartySchema>;
+
+const titleCore = {
+  id: UuidSchema,
+  direction: FinanceTitleDirectionSchema,
+  origin: FinanceTitleOriginSchema,
+  status: FinanceTitleStatusSchema,
+  unitId: UuidSchema,
+  unitName: z.string(),
+  legalEntityId: UuidSchema,
+  /** Venda de origem (número; o Financeiro não lê vendas). */
+  saleId: UuidSchema.nullable(),
+  saleNumber: z.number().int().min(1).nullable(),
+  counterparty: FinanceCounterpartySchema,
+  documentNumber: z.string().nullable(),
+  description: z.string(),
+  category: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+  expectedAccount: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+  issuedOn: IsoDateSchema,
+  dueOn: IsoDateSchema.nullable(),
+  amount: MoneyValueSchema,
+  /** Recebível de cartão: taxa e líquido (a baixa é pelo líquido). */
+  feeAmount: MoneyValueSchema.nullable(),
+  netAmount: MoneyValueSchema.nullable(),
+  settledAmount: MoneyValueSchema,
+  /** O que falta baixar: líquido (ou valor) − baixado. */
+  openAmount: MoneyValueSchema,
+  installment: z.number().int().min(1),
+  installments: z.number().int().min(1),
+  groupId: UuidSchema.nullable(),
+  flags: z.array(FinanceTitleFlagSchema),
+  /** Vencido e com saldo (dia da unidade). */
+  overdue: z.boolean(),
+  /** A pagar que ainda precisa da aprovação de outra pessoa antes da baixa (decisão 12). */
+  approvalRequired: z.boolean(),
+  version: z.number().int().min(1),
+  createdAt: IsoDateTimeSchema,
+};
+
+export const FinanceTitleListItemSchema = z.object(titleCore).meta({ id: 'FinanceTitleListItem' });
+export type FinanceTitleListItem = z.infer<typeof FinanceTitleListItemSchema>;
+
+export const FinanceTitleSchema = z
+  .object({
+    ...titleCore,
+    /** Devolução por PIX ou transferência: a chave mascarada; a completa por `POST …/payment-key` (auditado). */
+    paymentKeyMasked: z.string().nullable(),
+    created: PersonStampSchema.nullable(),
+    reviewed: PersonStampSchema.nullable(),
+    approved: PersonStampSchema.nullable(),
+    cancelled: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'FinanceTitle' });
+export type FinanceTitle = z.infer<typeof FinanceTitleSchema>;
+
+export const FinanceTitlePageSchema = pageOf(FinanceTitleListItemSchema).meta({ id: 'FinanceTitlePage' });
+export type FinanceTitlePage = z.infer<typeof FinanceTitlePageSchema>;
+export const FinanceTitleListSchema = listOf(FinanceTitleSchema).meta({ id: 'FinanceTitleList' });
+export type FinanceTitleList = z.infer<typeof FinanceTitleListSchema>;
+
+/** Filtros (contraparte só por id; nada pessoal na URL). Ordem: vencimento, sem vencimento por último. */
+export const FinanceTitleListQuerySchema = CursorQuerySchema.extend({
+  direction: FinanceTitleDirectionSchema.optional(),
+  status: FinanceTitleStatusSchema.optional(),
+  /** Em aberto: a conferir, em aberto, aprovado e baixado em parte. */
+  openOnly: booleanQuery().optional(),
+  overdue: booleanQuery().optional(),
+  origin: FinanceTitleOriginSchema.optional(),
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+  dueFrom: IsoDateSchema.optional(),
+  dueTo: IsoDateSchema.optional(),
+  companyId: z.uuid().optional(),
+  supplierId: z.uuid().optional(),
+  acquirerId: z.uuid().optional(),
+  saleId: z.uuid().optional(),
+}).superRefine((q, ctx) => {
+  if (q.dueFrom && q.dueTo && q.dueFrom > q.dueTo) {
+    ctx.addIssue({ code: 'custom', path: ['dueTo'], message: 'O fim deve ser igual ou posterior ao início' });
+  }
+});
+export type FinanceTitleListQuery = z.input<typeof FinanceTitleListQuerySchema>;
+export type FinanceTitleListQueryParsed = z.output<typeof FinanceTitleListQuerySchema>;
+
+/** Situações em aberto (com saldo a baixar). */
+export const FINANCE_TITLE_OPEN_STATUSES: readonly FinanceTitleStatus[] = [
+  'to_review',
+  'open',
+  'approved',
+  'partially_settled',
+];
+
+export const MAX_MANUAL_TITLE_INSTALLMENTS = 60;
+
+/** Contraparte do lançamento manual: fornecedor do M03, empresa cliente ou texto (ex.: concessionária). */
+export const FinanceManualCounterpartySchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('supplier'), supplierId: z.uuid({ error: 'Selecione o fornecedor' }) }),
+    z.object({ kind: z.literal('company'), companyId: z.uuid({ error: 'Selecione a empresa' }) }),
+    z.object({ kind: z.literal('other'), name: cleanText(2, 120) }),
+  ])
+  .meta({ id: 'FinanceManualCounterparty' });
+export type FinanceManualCounterparty = z.input<typeof FinanceManualCounterpartySchema>;
+
+/**
+ * Lançamento manual (2.4.11): a receber ou a pagar, com categoria do tipo (receita ou despesa). Com parcelas,
+ * o valor é dividido (os centavos que sobram na primeira) e os vencimentos seguem de mês em mês. A pagar
+ * precisa da aprovação de outra pessoa antes da baixa (decisão 12).
+ */
+export const FinanceTitleCreateRequestSchema = z
+  .object({
+    direction: FinanceTitleDirectionSchema,
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    counterparty: FinanceManualCounterpartySchema,
+    categoryId: z.uuid({ error: 'Selecione a categoria' }),
+    documentNumber: nullableFormField(cleanText(1, 60)).default(null),
+    description: cleanText(3, 300),
+    dueOn: IsoDateSchema,
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
+    installments: z
+      .number({ error: 'Informe as parcelas' })
+      .int()
+      .min(1, `De 1 a ${MAX_MANUAL_TITLE_INSTALLMENTS} parcelas`)
+      .max(MAX_MANUAL_TITLE_INSTALLMENTS, `De 1 a ${MAX_MANUAL_TITLE_INSTALLMENTS} parcelas`)
+      .default(1),
+    expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().default(null),
+  })
+  .meta({ id: 'FinanceTitleCreateRequest' });
+export type FinanceTitleCreateRequest = z.input<typeof FinanceTitleCreateRequestSchema>;
+
+/**
+ * Edição (lançamento manual, nota de vacina e saldo do sistema anterior). O valor só muda "a conferir"; os
+ * outros campos, enquanto nada foi baixado.
+ */
+export const FinanceTitleUpdateRequestSchema = z
+  .object({
+    version: VersionSchema,
+    description: cleanText(3, 300).optional(),
+    documentNumber: nullableFormField(cleanText(1, 60)).optional(),
+    categoryId: z.uuid({ error: 'Selecione a categoria' }).optional(),
+    dueOn: IsoDateSchema.optional(),
+    expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().optional(),
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero').optional(),
+  })
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
+  .meta({ id: 'FinanceTitleUpdateRequest' });
+export type FinanceTitleUpdateRequest = z.input<typeof FinanceTitleUpdateRequestSchema>;
+
+/** Cancelamento: com o motivo. */
+export const FinanceTitleCancelRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleCancelRequest' });
+export type FinanceTitleCancelRequest = z.input<typeof FinanceTitleCancelRequestSchema>;
+
+/** Chave PIX da devolução e o nome de quem deve recebê-la (o Financeiro confere o titular antes de pagar). */
+export const FinanceTitlePaymentKeySchema = z
+  .object({ titleId: UuidSchema, pixKey: z.string(), holderName: z.string() })
+  .meta({ id: 'FinanceTitlePaymentKey' });
+export type FinanceTitlePaymentKey = z.infer<typeof FinanceTitlePaymentKeySchema>;

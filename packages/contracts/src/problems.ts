@@ -654,6 +654,12 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'Este item não está no contrato.',
   },
+  {
+    code: 'finance.category_required',
+    status: 422,
+    message: 'Informe a categoria do título antes de seguir.',
+    field: 'categoryId',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

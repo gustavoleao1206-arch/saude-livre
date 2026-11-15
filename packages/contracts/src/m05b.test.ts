@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FinanceTitleCreateRequestSchema,
+  FinanceTitleListQuerySchema,
+  FinanceTitleUpdateRequestSchema,
   ClientCompanyCreateRequestSchema,
   SaleCreateRequestSchema,
   SaleExchangeRequestSchema,
@@ -204,5 +207,39 @@ describe('Etapa 4b (0.6.0): venda à empresa', () => {
         }),
       ),
     ).toEqual(['add.0.beneficiaryPersonId']);
+  });
+});
+
+describe('Etapa 4b (0.6.0): títulos', () => {
+  const base = {
+    direction: 'payable',
+    unitId: UNIDADE,
+    counterparty: { kind: 'other', name: 'Concessionária de energia' },
+    categoryId: SERVICO,
+    description: 'Conta de energia',
+    dueOn: '2026-12-10',
+    amount: '100',
+  };
+
+  it('lançamento manual: padrões, contraparte por tipo, parcelas de 1 a 60, valor maior que zero', () => {
+    expect(FinanceTitleCreateRequestSchema.parse(base)).toMatchObject({
+      installments: 1,
+      documentNumber: null,
+      expectedAccountId: null,
+    });
+    const paths = (patch: object) =>
+      FinanceTitleCreateRequestSchema.safeParse({ ...base, ...patch }).error?.issues.map((i) => i.path.join('.'));
+    expect(paths({ counterparty: { kind: 'supplier' } })).toEqual(['counterparty.supplierId']);
+    expect(paths({ counterparty: { kind: 'person', personId: EMPRESA } })).toEqual(['counterparty.kind']);
+    expect(paths({ installments: 61 })).toEqual(['installments']);
+    expect(paths({ amount: '0' })).toEqual(['amount']);
+  });
+
+  it('edição exige um campo; filtros recusam o fim antes do início', () => {
+    expect(FinanceTitleUpdateRequestSchema.safeParse({ version: 1 }).success).toBe(false);
+    expect(FinanceTitleUpdateRequestSchema.safeParse({ version: 1, dueOn: '2027-01-01' }).success).toBe(true);
+    expect(
+      FinanceTitleListQuerySchema.safeParse({ dueFrom: '2026-12-10', dueTo: '2026-12-01' }).error?.issues[0]?.path,
+    ).toEqual(['dueTo']);
   });
 });
