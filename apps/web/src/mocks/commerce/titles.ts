@@ -81,6 +81,9 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     reviewed: null,
     approved: null,
     cancelled: null,
+    // Contratos 0.6.1 — ajuste mínimo do Claude para compilar; a T-0014-r2 preenche as baixas e os encargos.
+    settlements: [],
+    lateCharges: null,
     ...t.meta,
     status: t.status,
     amount: t.gross,
@@ -131,6 +134,8 @@ export function newTitle(
     reviewed: null,
     approved: null,
     cancelled: null,
+    settlements: [],
+    lateCharges: null,
     ...values,
   });
   const t: Title = {
