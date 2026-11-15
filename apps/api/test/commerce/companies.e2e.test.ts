@@ -302,10 +302,8 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     ]);
     // Decisão 32: o rótulo leva o CNPJ mascarado, não a razão social.
     for (const a of actions) {
-      expect(a).toMatchObject({
-        unitId: MCZ(),
-        entityLabel: expect.stringMatching(/^Contrato nº 1 · Empresa ••\.•••\./),
-      });
+      expect(a.unitId).toBe(MCZ());
+      expect(a.entityLabel).toMatch(/^Contrato nº 1 · Empresa ••\.•••\./);
       expect(a.entityLabel).not.toContain(company.corporateName);
     }
   });
