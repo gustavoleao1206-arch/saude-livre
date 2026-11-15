@@ -5,6 +5,9 @@ import {
   FINANCE_TITLE_CANCELLABLE_ORIGINS,
   FINANCE_TITLE_EDITABLE_ORIGINS,
   FINANCE_TITLE_OPEN_STATUSES,
+  FINANCE_TITLE_DIRECTION_LABELS,
+  INVOICE_TOTAL_TOLERANCE_CENTS,
+  FINANCE_TITLE_ORIGIN_LABELS,
   type FinanceCounterpartyKind,
   type FinanceTitle,
   type FinanceTitleCreateRequestSchema,
@@ -48,6 +51,14 @@ type TitleRow = Prisma.FinanceTitleGetPayload<object>;
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
+/**
+ * Rótulo do título na auditoria, gerado pelo servidor (revisão da 4b, S8): a descrição do lançamento manual
+ * é texto livre e pode trazer um nome.
+ */
+const titleLabel = (row: { direction: string; origin: string; installmentNumber: number; installmentCount: number }) =>
+  `${FINANCE_TITLE_DIRECTION_LABELS[row.direction as FinanceTitleDirection]} · ${
+    FINANCE_TITLE_ORIGIN_LABELS[row.origin as FinanceTitleOrigin]
+  } · parcela ${String(row.installmentNumber)}/${String(row.installmentCount)}`;
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 const dateColumn = (v: string): Date => new Date(`${v}T00:00:00Z`);
@@ -453,7 +464,7 @@ export class FinanceTitlesService {
         action,
         entityType: 'finance_title',
         entityId: row.id,
-        entityLabel: row.description,
+        entityLabel: titleLabel(row),
         ...(changes ? { changes } : {}),
       },
       tx,
@@ -601,6 +612,22 @@ export class FinanceTitlesService {
         after[key] = value;
       }
       if (Object.keys(after).length === 0) throw noChanges();
+      // Revisão da 4b (N2, 2.4.11): os títulos da nota não passam do total dela (tolerância do M04).
+      if (after.amount !== undefined && row.origin === 'stock_receipt' && row.stockReceiptId) {
+        const [receipt, siblings] = await Promise.all([
+          tx.stockReceipt.findUniqueOrThrow({ where: { id: row.stockReceiptId }, select: { invoiceTotal: true } }),
+          tx.financeTitle.findMany({
+            where: { stockReceiptId: row.stockReceiptId, status: { not: 'cancelled' }, id: { not: row.id } },
+            select: { amount: true },
+          }),
+        ]);
+        const sum = siblings.reduce((acc, t) => acc + cents(t.amount), moneyToCents(after.amount as string));
+        if (sum > cents(receipt.invoiceTotal) + INVOICE_TOTAL_TOLERANCE_CENTS) {
+          throw new ProblemException('finance.installments_mismatch', {
+            errors: [{ path: 'amount', message: 'Os títulos da nota passariam do total dela' }],
+          });
+        }
+      }
       if (after.categoryId)
         await this.assertCategory(tx, after.categoryId as string, row.direction as FinanceTitleDirection);
       if (after.expectedAccountId) {
@@ -612,7 +639,14 @@ export class FinanceTitlesService {
         ...(after.categoryId !== undefined ? { categoryId: after.categoryId } : {}),
         ...(after.dueOn !== undefined ? { dueOn: dateColumn(after.dueOn as string) } : {}),
         ...('expectedAccountId' in after ? { expectedAccountId: after.expectedAccountId as string | null } : {}),
-        ...(after.amount !== undefined ? { amount: after.amount as string } : {}),
+        // Revisão da 4b (decisão 12): quem muda o valor não aprova, e a dispensa da aprovação cai.
+        ...(after.amount !== undefined
+          ? {
+              amount: after.amount as string,
+              amountChangedBy: auth.user.id,
+              flags: row.flags.filter((f) => f !== 'approval_waived'),
+            }
+          : {}),
         version: { increment: 1 },
       });
       await this.record(tx, auth, client, row, 'finance.title_updated', { before, after });
@@ -651,7 +685,7 @@ export class FinanceTitlesService {
       if (row.direction !== 'payable' || !NEEDS_APPROVAL.has(row.origin) || row.status !== 'open') {
         throw new ProblemException('finance.invalid_transition');
       }
-      if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id) {
+      if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id || row.amountChangedBy === auth.user.id) {
         throw new ProblemException('finance.self_approval');
       }
       await this.write(tx, id, {
@@ -796,7 +830,7 @@ export class FinanceTitlesService {
           action: 'finance.payment_not_received',
           entityType: 'finance_title',
           entityId: row.id,
-          entityLabel: row.description,
+          entityLabel: titleLabel(row),
           changes: {
             saleId: payment.saleId,
             paymentId: payment.id,
@@ -839,7 +873,7 @@ export class FinanceTitlesService {
           action: 'finance.payment_key_viewed',
           entityType: 'finance_title',
           entityId: row.id,
-          entityLabel: row.description,
+          entityLabel: titleLabel(row),
           changes: { refundId: row.refundId },
         },
         tx,

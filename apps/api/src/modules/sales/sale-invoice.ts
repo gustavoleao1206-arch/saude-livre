@@ -3,6 +3,7 @@ import { centsToMoney, moneyToCents, type SaleInvoiceInstallment, splitInstallme
 import type { FinanceTitleStatus } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
 import { unitToday } from '../cash/cash.service.js';
 
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
@@ -93,6 +94,61 @@ export async function issueInvoice(
  * não muda depois de lançado). Parcela com baixa não se mexe: o que passar do novo total depois das parcelas
  * em aberto vira crédito a pagar à empresa (`sale_credit`), que o Financeiro paga ou compensa.
  */
+/**
+ * Revisão da 4b (N1/D4): a redução corta as parcelas sem baixa, da última para a primeira, e passa por cima das
+ * quitadas (o que já entrou vira crédito). A parcela baixada só em parte não se reduz: o valor do título não
+ * muda depois de lançado e ele não se cancela com baixa. O pedido é recusado com a orientação.
+ */
+const ADJUSTED = ' (ajustada pelo cancelamento)';
+
+export function planInvoiceReduction(
+  titles: readonly {
+    amount: { toFixed(d: number): string };
+    settledAmount: { toFixed(d: number): string };
+    installmentNumber: number;
+  }[],
+  creditsCents: bigint,
+  newTotalCents: bigint,
+): void {
+  let excess = titles.reduce((sum, t) => sum + cents(t.amount), 0n) - creditsCents - newTotalCents;
+  for (const title of titles) {
+    if (excess <= 0n) return;
+    const amount = cents(title.amount);
+    const settled = cents(title.settledAmount);
+    if (settled >= amount) continue;
+    if (settled > 0n) {
+      throw new ProblemException('sale.invalid_transition', {
+        detail: `A parcela ${String(title.installmentNumber)} da fatura está paga em parte: conclua ou estorne a baixa dela antes de cancelar.`,
+      });
+    }
+    excess -= excess < amount ? excess : amount;
+  }
+}
+
+/** Confere, antes de gravar o pedido, se a fatura pode descer para o novo total (`planInvoiceReduction`). */
+export async function assertInvoiceReducible(
+  tx: TenantTransactionClient,
+  saleId: string,
+  newTotalCents: bigint,
+): Promise<void> {
+  const [titles, credits] = await Promise.all([
+    tx.financeTitle.findMany({
+      where: { saleId, origin: 'sale_invoice', status: { not: 'cancelled' } },
+      orderBy: [{ installmentNumber: 'desc' }, { createdAt: 'desc' }],
+      select: { amount: true, settledAmount: true, installmentNumber: true },
+    }),
+    tx.financeTitle.findMany({
+      where: { saleId, origin: 'sale_credit', status: { not: 'cancelled' } },
+      select: { amount: true },
+    }),
+  ]);
+  planInvoiceReduction(
+    titles,
+    credits.reduce((sum, c) => sum + cents(c.amount), 0n),
+    newTotalCents,
+  );
+}
+
 export async function reduceInvoice(
   tx: TenantTransactionClient,
   saleId: string,
@@ -114,10 +170,9 @@ export async function reduceInvoice(
     where: { saleId, origin: 'sale_credit', status: { not: 'cancelled' } },
     select: { amount: true },
   });
-  let excess =
-    titles.reduce((sum, t) => sum + cents(t.amount), 0n) -
-    credits.reduce((sum, c) => sum + cents(c.amount), 0n) -
-    newTotalCents;
+  const creditCents = credits.reduce((sum, c) => sum + cents(c.amount), 0n);
+  planInvoiceReduction(titles, creditCents, newTotalCents);
+  let excess = titles.reduce((sum, t) => sum + cents(t.amount), 0n) - creditCents - newTotalCents;
   for (const title of titles) {
     if (excess <= 0n) break;
     // Parcela com baixa fica como está (o que já entrou não se desfaz aqui).
@@ -150,7 +205,8 @@ export async function reduceInvoice(
           amount: centsToMoney(amount - cut),
           settledAmount: 0,
           status: 'open',
-          description: `${title.description} (ajustada pelo cancelamento)`,
+          // Revisão da 4b (N15): o sufixo não se repete a cada corte.
+          description: title.description.endsWith(ADJUSTED) ? title.description : `${title.description}${ADJUSTED}`,
           createdBy: by,
         },
       });

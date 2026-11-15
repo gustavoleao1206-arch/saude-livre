@@ -135,6 +135,15 @@ _Atualizado em 14/11/2026 pelo Claude._
     - o alerta de vencido usa o dia da unidade.
   - **Decisão 28 estendida** em 15/11/2026 ("estender"): a devolução com o Financeiro ainda não paga cai junto com o "não recebido". Migração `20261115020000_m06_nao_recebido_devolucao`.
   - **Homologação:** a NF-e sintética com duplicatas está em `docs/homologacao/`. O roteiro da 4b no README fica para depois da rodada 2.
+  - **Revisão independente da API da 4b** (15/11/2026; `.ai/reports/etapa4b-revisao.md`):
+    - **achados ALTA corrigidos:**
+      - extrato do caixa em uso;
+      - dispensa de aprovação depois da mudança de valor;
+      - cancelamento com parcela paga em parte;
+      - linha num lote já lançado;
+    - **migração:** `20261115030000_m06_revisao_4b`;
+    - **decisões do proprietário:** seção 3 do relatório;
+    - **prompt da rodada 3 da T-0014:** traz as regras novas para o mock.
   - **Próximo:** em 18/11, concluir a T-0014-r2. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

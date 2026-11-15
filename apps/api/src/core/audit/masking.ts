@@ -331,7 +331,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
   'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
   'finance.deposit_confirmed': ['amount', 'receivedAmount'],
-  'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason'],
+  'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],
 };
 
 /**

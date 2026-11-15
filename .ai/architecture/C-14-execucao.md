@@ -117,3 +117,16 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
   - a devolução já paga (feita, ou com o título baixado em parte) impede a marcação: `finance.invalid_transition`, com a orientação de cobrar o cliente por conta a receber. A baixa da devolução não se estorna (2.4.10).
 - **Banco:** migração `20261115020000_m06_nao_recebido_devolucao`. A trava da devolução aceita `sent_to_finance` → `cancelled` só com o título a pagar dela cancelado como "não recebido" e sem baixa.
 - **Testes:** `test/commerce/settlements.e2e.test.ts`, no bloco da decisão 28.
+
+## Revisão independente da API da 4b (15/11/2026)
+
+- **Relatório:** `.ai/reports/etapa4b-revisao.md`. Três revisores só de leitura; cada achado foi conferido pelo Claude.
+- **Correções:** migração `20261115030000_m06_revisao_4b` (em transação) e os serviços da API. As principais:
+  - extrato do caixa em uso: `cash.session_active`;
+  - decisão 12 blindada: a dispensa cai com o valor, e quem mudou não aprova;
+  - cancelamento com parcela paga em parte: recusado;
+  - lote lançado não recebe linha nova;
+  - devolução por PIX só com o pagamento confirmado;
+  - alertas por tipo;
+  - travas do banco no tipo da conta, na inclusão do título e nos gatilhos deferidos.
+- **Decisões pendentes do proprietário:** seção 3 do relatório. São elas: teto de juros, multa e desconto; controle duplo do depósito com diferença; abatimento; busca de MEI; reparcelamento.

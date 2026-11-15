@@ -32,7 +32,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { postFinance } from '../finance/finance-ledger.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
-import { reduceInvoice } from './sale-invoice.js';
+import { assertInvoiceReducible, reduceInvoice } from './sale-invoice.js';
 import { assertSaleUnit, counterSession } from './sale-payments.service.js';
 import {
   loadSale,
@@ -145,6 +145,8 @@ export class SaleAdjustmentsService {
         if (company && (input.refundPlan.length > 0 || input.pixKey)) {
           throw fieldError('refundPlan', 'Na venda à empresa, o que passar do novo total vira crédito no Financeiro');
         }
+        // Revisão da 4b (N1/D4): a fatura precisa poder descer para o novo total (parcela paga em parte não).
+        if (company) await assertInvoiceReducible(tx, sale.id, newTotal);
         const due = company
           ? 0n
           : refundDueCents(cents(sale.paidTotal), cents(sale.refundedTotal), cents(sale.refundPendingTotal), newTotal);
@@ -474,6 +476,21 @@ export class SaleAdjustmentsService {
       const payment = sale.payments.find((p) => p.id === refund.paymentId)!;
       const now = this.clock.now();
       const amount = cents(refund.amount);
+      // Revisão da 4b (N4): o pagamento por PIX ou transferência só se devolve depois de confirmado pela baixa,
+      // em qualquer forma de devolução (inclusive em dinheiro, depois de uma troca de forma).
+      if (payment.method === 'pix' || payment.method === 'bank_transfer') {
+        const counter = await tx.financeTitle.findMany({
+          where: {
+            paymentId: payment.id,
+            origin: { in: ['counter_pix', 'counter_transfer'] },
+            status: { not: 'cancelled' },
+          },
+          select: { status: true },
+        });
+        if (counter.length === 0 || counter.some((t) => t.status !== 'settled')) {
+          throw new ProblemException('sale.payment_unconfirmed');
+        }
+      }
       if (refund.method === 'cash') {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:refund-receipt:${sale.tenantId}:${sale.unitId}`}))`;
         const [last] = await tx.$queryRaw<{ n: number | null }[]>`

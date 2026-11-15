@@ -1871,6 +1871,8 @@ model FinanceTitle {
   reviewedBy        String?   @map("reviewed_by") @db.Uuid
   approvedAt        DateTime? @map("approved_at") @db.Timestamptz(6)
   approvedBy        String?   @map("approved_by") @db.Uuid
+  /// Revisão da 4b (decisão 12): quem mudou o valor na conferência não aprova.
+  amountChangedBy   String?   @map("amount_changed_by") @db.Uuid
   cancelledAt       DateTime? @map("cancelled_at") @db.Timestamptz(6)
   cancelledBy       String?   @map("cancelled_by") @db.Uuid
   cancelReason      String?   @map("cancel_reason")
