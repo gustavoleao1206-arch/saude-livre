@@ -142,4 +142,16 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     expect(nfeKeyMismatch(draft.accessKey, draft)).toBeNull();
     expect(draft.items[0]!.lots.map((l) => l.lotNumber)).toEqual(["HOMOL03"]);
   });
+
+  it("(4b) a NF-e sintética com duplicatas do roteiro é coerente com a chave e as duplicatas fecham o total", () => {
+    const file = resolve(process.cwd(), "../../docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml");
+    const draft = readNfeXml(readFileSync(file, "utf8"));
+    expect(draft).toMatchObject({ number: 1003, issuerCnpj: "11444777000161", total: "300.00", warnings: [] });
+    expect(nfeKeyMismatch(draft.accessKey, draft)).toBeNull();
+    expect(draft.items[0]!.lots.map((l) => l.lotNumber)).toEqual(["HOMOL04"]);
+    expect(draft.installments).toEqual([
+      { number: "001", dueOn: "2026-12-15", amount: "150.00" },
+      { number: "002", dueOn: "2027-01-14", amount: "150.00" },
+    ]);
+  });
 });
