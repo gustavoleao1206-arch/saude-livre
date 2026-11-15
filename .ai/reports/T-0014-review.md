@@ -67,7 +67,11 @@ Ajustes que vão para a rodada 2:
 
 ## Para o proprietário
 
+**Respostas de 15/11/2026:**
+- a rodada 2 espera o limite do Codex voltar (18/11). A rodada parcial está salva no WIP `076e384`, com 10 erros de tipo pendentes;
+- a decisão 28 foi **estendida**, como descrito abaixo, e já está implementada pelo Claude (`C-14-execucao.md`).
+
 - **Decisão 28, caso de borda:**
   - Hoje o "não recebido" cancela só a devolução **pendente** sobre o pagamento.
   - Se a devolução por PIX já estava com o Financeiro (o PIX tinha sido baixado e a baixa foi estornada depois), a devolução e o título a pagar continuam abertos.
-  - Recomendação do Claude: estender a decisão 28. A devolução que ainda não foi paga é cancelada junto. Se ela já foi paga, a marcação é recusada até o estorno da devolução.
+  - Decidido e implementado: a devolução que ainda não foi paga é cancelada junto, com o título a pagar dela. Se ela já foi paga, a marcação é recusada (a baixa da devolução não se estorna) e o Financeiro cobra o cliente por conta a receber.

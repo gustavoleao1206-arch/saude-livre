@@ -121,7 +121,21 @@ _Atualizado em 14/11/2026 pelo Claude._
   - **C-14, parte 4 concluída:** baixas simples e agrupadas (empresa, fornecedor, adquirente com débito e ajuste), estorno por outra pessoa, crédito da empresa no cancelamento da venda já paga, devolução por PIX concluída pela baixa (N8), PIX do balcão confirmado pela baixa, transferências, depósito pelo trânsito e extrato por unidade (S11); migração `20261115000000_m06_baixas`; `test/commerce/settlements.e2e.test.ts`.
   - **C-14, parte 5 concluída:** contas a pagar das notas do M04 (duplicatas, marcas, aprovação dispensada pela decisão 12, estorno do recebimento), fluxo de caixa (`/finance/cash-flow`) e alertas da 4b (`/finance/alerts`); S12 pelo alerta do débito do adquirente. **C-14 concluída.**
   - **Decisão 28** (N2, PIX do balcão que nunca chegou) aprovada em 15/11/2026 ("aprovo") e implementada: `POST /finance/titles/:id/not-received`, migração `20261115010000_m06_pix_nao_recebido`.
-  - **Próximo:** T-0014 (telas da 4b, Codex), depois C-15b, revisão da 4b e homologação.
+  - **T-0014** (telas da 4b, Codex):
+    - **rodada 1:** aprovada com correções (`.ai/reports/T-0014-review.md`). As 5 falhas do E2E eram de localizadores;
+    - **revisão independente:** nenhum vazamento de LGPD. Os achados viraram a rodada 2;
+    - **rodada 2:** interrompida pelo limite de uso do Codex. A parte feita está salva no WIP `076e384`, e a rodada **retoma em 18/11**, como o proprietário decidiu.
+  - **Contratos 0.6.1** (pedidos da T-0014):
+    - o detalhe do título traz as baixas e a multa e os juros do contrato (`suggestLateCharges()`);
+    - os serviços passam a ser visíveis para quem gere empresas;
+    - a lista de vendas mostra a razão social.
+  - **Achados da revisão na API, corrigidos:**
+    - o estorno que gerava 500 agora responde 409;
+    - a linha de baixa negativa é recusada;
+    - o alerta de vencido usa o dia da unidade.
+  - **Decisão 28 estendida** em 15/11/2026 ("estender"): a devolução com o Financeiro ainda não paga cai junto com o "não recebido". Migração `20261115020000_m06_nao_recebido_devolucao`.
+  - **Homologação:** a NF-e sintética com duplicatas está em `docs/homologacao/`. O roteiro da 4b no README fica para depois da rodada 2.
+  - **Próximo:** em 18/11, concluir a T-0014-r2. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

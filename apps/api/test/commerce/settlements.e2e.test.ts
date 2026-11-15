@@ -782,6 +782,93 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     const events = await inT((tx) => tx.auditEvent.findMany({ where: { action: 'finance.payment_not_received' } }));
     expect(events).toHaveLength(2);
     expect(await divergences()).toEqual([]);
+
+    // Decisão 28 estendida (15/11/2026): o PIX baixado, a devolução por PIX executada ("com o Financeiro") e a
+    // baixa do PIX estornada depois. A devolução ainda não paga cai junto, com o título a pagar dela.
+    const withRefund = async () => {
+      const sale = await sold();
+      const pixTitle = await pixTitleOf(sale.id);
+      const confirmed = SettlementBatchSchema.parse(
+        (await settle({ accountId: bankId, lines: [{ titleId: pixTitle.id, principal: '150.00' }] })).body,
+      );
+      const current = await getSale(sale.id);
+      expectStatus(
+        await reception.post(
+          `/sales/${sale.id}/requests`,
+          {
+            kind: 'cancellation',
+            version: current.version,
+            items: [{ itemId: current.items[0]!.id, quantity: 1 }],
+            refundPlan: [{ paymentId: current.payments[0]!.id, method: 'pix', amount: '150.00' }],
+            reason: 'Desistiu',
+            pixKey: 'pagadora@exemplo.test',
+          },
+          opts(),
+        ),
+        201,
+      );
+      const asked = SaleRequestPageSchema.parse(
+        (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
+      ).items.find((r) => r.saleId === sale.id)!;
+      expectStatus(
+        await manager.post(`/sale-requests/${asked.id}/approve`, { saleVersion: asked.saleVersion }, opts()),
+        200,
+      );
+      const refund = await inT((tx) => tx.saleRefund.findFirstOrThrow({ where: { saleId: sale.id } }));
+      expectStatus(await reception.post(`/sale-refunds/${refund.id}/execute`, {}, opts()), 200);
+      const payable = await inT((tx) => tx.financeTitle.findFirstOrThrow({ where: { refundId: refund.id } }));
+      return { sale, pixTitle, line: confirmed.lines[0]!, refund, payable };
+    };
+    const unpaid = await withRefund();
+    expectStatus(
+      await finance.post(
+        `/finance/settlements/${unpaid.line.id}/reversal`,
+        { reason: 'Não estava no extrato' },
+        chave(),
+      ),
+      200,
+    );
+    const reopened = await pixTitleOf(unpaid.sale.id);
+    expectStatus(
+      await finance.post(`/finance/titles/${reopened.id}/not-received`, {
+        version: reopened.version,
+        reason: 'Sem PIX',
+      }),
+      200,
+    );
+    expect(await inT((tx) => tx.saleRefund.findUniqueOrThrow({ where: { id: unpaid.refund.id } }))).toMatchObject({
+      status: 'cancelled',
+      paymentKeyCiphertext: null,
+      paymentKeyHint: null,
+    });
+    expect(FinanceTitleSchema.parse((await admin.get(`/finance/titles/${unpaid.payable.id}`)).body)).toMatchObject({
+      status: 'cancelled',
+      flags: ['not_received'],
+      cancelled: { reason: 'Não recebido: Sem PIX' },
+    });
+    expect(await getSale(unpaid.sale.id)).toMatchObject({
+      paidTotal: '0.00',
+      refundedTotal: '0.00',
+      refundPendingTotal: '0.00',
+    });
+    expect(await divergences()).toEqual([]);
+
+    // A devolução já paga ao cliente impede a marcação (o pagamento não pode ser anulado).
+    const paid = await withRefund();
+    expectStatus(await settle({ accountId: bankId, lines: [{ titleId: paid.payable.id, principal: '150.00' }] }), 201);
+    expectStatus(
+      await finance.post(`/finance/settlements/${paid.line.id}/reversal`, { reason: 'Não estava no extrato' }, chave()),
+      200,
+    );
+    const stillOpen = await pixTitleOf(paid.sale.id);
+    const refused = await finance.post(`/finance/titles/${stillOpen.id}/not-received`, {
+      version: stillOpen.version,
+      reason: 'Sem PIX',
+    });
+    expectProblem(refused, 409, 'finance.invalid_transition');
+    expect(JSON.stringify(refused.body)).toContain('já foi paga ao cliente');
+    expect(await getSale(paid.sale.id)).toMatchObject({ paidTotal: '150.00', refundedTotal: '150.00' });
+    expect(await divergences()).toEqual([]);
   });
 
   it('transferência e depósito pelo trânsito; confirmação com diferença só com nota', async () => {

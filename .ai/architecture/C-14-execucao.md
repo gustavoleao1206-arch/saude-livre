@@ -107,3 +107,13 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
   - **linha da baixa:** só o débito do adquirente entra negativo; desconto e retenções que passam do valor da linha são recusados (`lines.N.discount`);
   - **alerta `title_overdue`:** usa o dia de cada unidade, como o `overdue` do título (antes, o dia UTC);
   - **texto do crédito:** "Crédito do cancelamento da venda nº N" (antes saía "da da").
+
+## Decisão 28 estendida (aprovada em 15/11/2026, "estender")
+
+- **Caso:** o PIX do balcão foi baixado, a devolução por PIX foi executada (ficou "com o Financeiro") e a baixa do PIX foi estornada depois. Na marcação de "não recebido", a devolução e o título a pagar dela continuavam abertos, e o sistema devolveria um dinheiro que não entrou.
+- **Regra:**
+  - a devolução ainda não paga (`pending`, ou `sent_to_finance` com o título a pagar sem baixa) é cancelada junto;
+  - o título a pagar dela é cancelado antes, com a marca `not_received`;
+  - a devolução já paga (feita, ou com o título baixado em parte) impede a marcação: `finance.invalid_transition`, com a orientação de cobrar o cliente por conta a receber. A baixa da devolução não se estorna (2.4.10).
+- **Banco:** migração `20261115020000_m06_nao_recebido_devolucao`. A trava da devolução aceita `sent_to_finance` → `cancelled` só com o título a pagar dela cancelado como "não recebido" e sem baixa.
+- **Testes:** `test/commerce/settlements.e2e.test.ts`, no bloco da decisão 28.

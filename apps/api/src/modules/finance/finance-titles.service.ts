@@ -736,6 +736,25 @@ export class FinanceTitlesService {
       });
       if (payment.correctedAt) throw new ProblemException('finance.invalid_transition');
       if (payment.receivedBy === auth.user.id) throw new ProblemException('finance.self_approval');
+      // Decisão 28 estendida (15/11/2026): a devolução sobre o pagamento que ainda não foi paga cai junto; a já
+      // paga (feita, ou com o título a pagar baixado em parte) impede a marcação.
+      const refunds = await tx.saleRefund.findMany({
+        where: { paymentId: payment.id, status: { in: ['pending', 'sent_to_finance', 'done'] } },
+        select: { id: true, status: true, payableTitleId: true },
+      });
+      const withFinance = refunds.filter((r) => r.status === 'sent_to_finance' && r.payableTitleId);
+      const refundTitles = withFinance.length
+        ? await tx.financeTitle.findMany({
+            where: { id: { in: withFinance.map((r) => r.payableTitleId!) } },
+            select: { id: true, status: true, settledAmount: true, flags: true },
+          })
+        : [];
+      if (refunds.some((r) => r.status === 'done') || refundTitles.some((t) => cents(t.settledAmount) > 0n)) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail:
+            'A devolução sobre este pagamento já foi paga ao cliente. O pagamento não pode ser anulado; registre a cobrança como conta a receber.',
+        });
+      }
       const now = this.clock.now();
       await this.write(tx, id, {
         status: 'cancelled',
@@ -746,12 +765,24 @@ export class FinanceTitlesService {
         version: { increment: 1 },
       });
       const correction = `PIX ou transferência não recebido: ${reason}`.slice(0, 300);
+      // O título a pagar da devolução com o Financeiro sai antes dela (o banco confere a ordem).
+      for (const t of refundTitles) {
+        if (t.status === 'cancelled') continue;
+        await this.write(tx, t.id, {
+          status: 'cancelled',
+          cancelledAt: now,
+          cancelledBy: auth.user.id,
+          cancelReason: `Não recebido: ${reason}`.slice(0, 300),
+          flags: [...t.flags, 'not_received'],
+          version: { increment: 1 },
+        });
+      }
       await tx.$executeRaw`
         WITH cancelled AS (
           UPDATE sale_refunds
              SET status = 'cancelled', cancelled_at = ${now}, cancelled_by = ${auth.user.id}::uuid,
                  cancel_reason = ${correction}, payment_key_ciphertext = NULL, payment_key_hint = NULL
-           WHERE payment_id = ${payment.id}::uuid AND status = 'pending'
+           WHERE payment_id = ${payment.id}::uuid AND status IN ('pending', 'sent_to_finance')
           RETURNING id)
         UPDATE sale_payments
            SET corrected_at = ${now}, corrected_by = ${auth.user.id}::uuid, correction_reason = ${correction},
@@ -766,7 +797,13 @@ export class FinanceTitlesService {
           entityType: 'finance_title',
           entityId: row.id,
           entityLabel: row.description,
-          changes: { saleId: payment.saleId, paymentId: payment.id, amount: m2(payment.amount), reason },
+          changes: {
+            saleId: payment.saleId,
+            paymentId: payment.id,
+            amount: m2(payment.amount),
+            reason,
+            ...(refunds.length ? { refundsCancelled: refunds.map((r) => r.id) } : {}),
+          },
         },
         tx,
       );
