@@ -354,6 +354,20 @@ export const StockReceiptRefusalRequestSchema = z.object({
 });
 
 /**
+ * Duplicata da nota (`cobr/dup` do XML; 4b): número, vencimento e valor. Viram as contas a pagar da nota,
+ * "a conferir" pelo Financeiro; a resposta do recebimento não traz títulos nem valores financeiros (S20).
+ */
+export const StockReceiptInstallmentSchema = z
+  .object({
+    number: cleanText(1, 30),
+    dueOn: IsoDateSchema,
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor da duplicata precisa ser maior que zero'),
+  })
+  .meta({ id: 'StockReceiptInstallment' });
+export type StockReceiptInstallment = z.input<typeof StockReceiptInstallmentSchema>;
+export const MAX_RECEIPT_INSTALLMENTS = 120;
+
+/**
  * `POST /stock/receipts` (`stock.receive` na unidade). Uma transação: confere a chave, o emitente
  * (fornecedor) e o destinatário (CNPJ da unidade), cria ou reaproveita os lotes, grava as entradas
  * (bloqueadas quando chegam fora da faixa, de fornecedor em quarentena ou com recolhimento ativo) e
@@ -377,6 +391,15 @@ export const StockReceiptCreateRequestSchema = z
     withoutOrderReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
     items: z.array(StockReceiptItemRequestSchema).min(1, 'Inclua ao menos um item').max(50),
     refusals: z.array(StockReceiptRefusalRequestSchema).max(50).default([]),
+    /**
+     * (4b) Duplicatas da nota: uma conta a pagar por duplicata; sem duplicatas, uma com o total dos itens
+     * aceitos e sem vencimento. A soma não passa do total da nota (tolerância de R$ 0,05).
+     */
+    installments: z
+      .array(StockReceiptInstallmentSchema)
+      .max(MAX_RECEIPT_INSTALLMENTS)
+      .refine((list) => hasNoDuplicates(list.map((d) => d.number)), 'Cada duplicata aparece uma vez')
+      .default([]),
   })
   .superRefine((v, ctx) => {
     const mismatch = nfeKeyMismatch(v.invoice.accessKey, v.invoice);

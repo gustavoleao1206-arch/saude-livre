@@ -2472,6 +2472,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/cash-flow': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fluxo de caixa realizado e previsto (por unidade ou consolidado), com o trânsito e as vendas em aberto */
+    get: operations['getCashFlow'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/alerts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Alertas do Financeiro (títulos, devoluções, trânsito, razão) */
+    get: operations['listFinanceAlerts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sale-services': {
     parameters: {
       query?: never;
@@ -3559,6 +3593,7 @@ export interface components {
         | 'contract.item_not_covered'
         | 'finance.settlement_exceeds_open'
         | 'finance.title_not_approved'
+        | 'finance.installments_mismatch'
         | 'finance.category_required';
       detail?: string;
       instance?: string;
@@ -5879,6 +5914,18 @@ export interface components {
         reason: 'damaged' | 'temperature' | 'divergence' | 'expired' | 'other';
         note?: string | null;
       }[];
+      /** @default [] */
+      installments: components['schemas']['StockReceiptInstallment'][];
+    };
+    StockReceiptInstallment: {
+      number: string;
+      /** Format: date */
+      dueOn: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      amount: string;
     };
     StockReceiptReversalRequest: {
       reason: string;
@@ -7109,6 +7156,62 @@ export interface components {
         userId: string | null;
         name: string;
       };
+    };
+    CashFlow: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** Format: uuid */
+      unitId: string | null;
+      /** @enum {string} */
+      groupBy: 'day' | 'week' | 'month';
+      rows: components['schemas']['CashFlowRow'][];
+      totals: {
+        realizedIn: string;
+        realizedOut: string;
+        forecastIn: string;
+        forecastOut: string;
+        net: string;
+      };
+      overdueIn: string;
+      overdueOut: string;
+      inTransit: string;
+      personSalesOpen: string;
+      /** Format: date-time */
+      asOf: string;
+    };
+    CashFlowRow: {
+      /** Format: date */
+      period: string;
+      realizedIn: string;
+      realizedOut: string;
+      forecastIn: string;
+      forecastOut: string;
+      net: string;
+    };
+    FinanceAlertList: {
+      items: components['schemas']['FinanceAlert'][];
+    };
+    FinanceAlert: {
+      /** @enum {string} */
+      kind:
+        | 'title_to_review'
+        | 'payable_to_approve'
+        | 'title_overdue'
+        | 'title_flagged'
+        | 'refund_to_pay'
+        | 'deposit_in_transit'
+        | 'counter_pix_unconfirmed'
+        | 'acquirer_debit_open'
+        | 'ledger_divergence';
+      /** Format: uuid */
+      unitId: string | null;
+      /** Format: uuid */
+      refId: string | null;
+      message: string;
+      /** Format: date-time */
+      createdAt: string;
     };
     SaleServicePage: {
       items: components['schemas']['SaleService'][];
@@ -20920,6 +21023,119 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCashFlow: {
+    parameters: {
+      query: {
+        unitId?: string;
+        from: string;
+        to: string;
+        groupBy?: 'day' | 'week' | 'month';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fluxo de caixa do período */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CashFlow'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listFinanceAlerts: {
+    parameters: {
+      query?: {
+        unitId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Alertas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceAlertList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

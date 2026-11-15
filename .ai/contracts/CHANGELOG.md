@@ -56,6 +56,17 @@ Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões 
   - a baixa da fatura alimenta o "pago" da venda à empresa; no cancelamento, o que já foi pago e passa do novo total vira crédito a pagar à empresa (`sale_credit`), e o pedido de cancelamento da venda à empresa não tem plano de devolução;
   - a baixa inteira da devolução por PIX ou transferência a conclui (N8); a do PIX e da transferência do balcão confirma o pagamento.
 
+### Contas a pagar das notas, fluxo de caixa e alertas (parte 5)
+- **`StockReceiptCreateRequest.installments`** (duplicatas da nota: número, vencimento e valor; padrão vazio) e `NfeDraft.installments` (o leitor do XML lê `cobr/dup`). A resposta do recebimento não muda (S20).
+- **`finance-reports.ts`:** `CashFlowQuery` e `CashFlow` (realizado, previsto, vencidos antes do período, trânsito e as vendas a pessoas só somadas; por dia, semana ou mês, até 400 dias) e `FinanceAlert` (`title_to_review`, `payable_to_approve`, `title_overdue`, `title_flagged`, `refund_to_pay`, `deposit_in_transit`, `counter_pix_unconfirmed`, `acquirer_debit_open`, `ledger_divergence`).
+- **Rotas:** `GET /finance/cash-flow` e `GET /finance/alerts`.
+- **Problema:** `finance.installments_mismatch` (422).
+- **Regras:**
+  - o recebimento cria as contas a pagar da nota "a conferir": uma por duplicata (a soma não passa do total; diferente dele, com a marca) ou uma com o total dos itens aceitos, sem vencimento; só bonificação, nenhuma;
+  - marcas: recusa na porta, quarentena ou bloqueio, devolução ao fornecedor aprovada, estorno com título pago;
+  - aprovação dispensada (decisão 12) quando todos os itens pagos têm pedido aprovado e o total não passa do preço do pedido mais 5 %: a conferência leva direto a "aprovado";
+  - o estorno aprovado do recebimento cancela os títulos não pagos.
+
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 
 Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.

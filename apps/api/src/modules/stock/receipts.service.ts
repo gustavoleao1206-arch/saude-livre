@@ -36,6 +36,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { issueReceiptPayables } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
@@ -295,7 +296,7 @@ export class ReceiptsService {
       // ---- fornecedor, CNPJs e chave
       const supplier = await tx.supplier.findUnique({
         where: { id: input.supplierId },
-        select: { id: true, cnpj: true, status: true, licenseValidUntil: true },
+        select: { id: true, cnpj: true, status: true, licenseValidUntil: true, corporateName: true },
       });
       if (!supplier) throw fieldError('validation_failed', 'supplierId', 'Selecione um fornecedor cadastrado');
       if (supplier.status !== 'active') throw new ProblemException('supplier.inactive');
@@ -639,6 +640,36 @@ export class ReceiptsService {
 
       // ---- situação dos pedidos (recebido em parte / recebido)
       await this.refreshOrders(tx, orderIds);
+
+      // ---- (4b) contas a pagar da nota, "a conferir" pelo Financeiro (a resposta não as traz; S20)
+      const paid = planned.filter((x) => !x.item.isBonus);
+      const approvedCents = paid.every((x) => x.item.orderItemId !== null)
+        ? paid.reduce((sum, x) => {
+            const oi = orderItemOf.get(x.item.orderItemId!)!;
+            const ticks = (unitPriceToTicks(oi.packPrice.toFixed(4)) * BigInt(x.doses)) / BigInt(oi.dosesPerPack);
+            return sum + (ticks + 50n) / 100n;
+          }, 0n)
+        : null;
+      await issueReceiptPayables(tx, {
+        tenantId,
+        unitId: unit.id,
+        legalEntityId: unit.legalEntityId,
+        supplierId: supplier.id,
+        supplierName: supplier.corporateName,
+        receiptId: receipt.id,
+        invoiceNumber: input.invoice.number,
+        invoiceSeries: input.invoice.series,
+        invoiceTotal: input.invoice.total,
+        issuedOn: dateColumn(input.invoice.issuedOn),
+        installments: input.installments,
+        acceptedCents: paid.reduce((sum, x) => sum + x.costCents, 0n),
+        approvedCents: paid.length ? approvedCents : null,
+        flags: [
+          ...(input.refusals.length ? (['door_refusal'] as const) : []),
+          ...(quarantine || entries.some((e) => e.origin !== null) ? (['quarantine'] as const) : []),
+        ],
+        by: auth.user.id,
+      });
 
       await this.audit.record(
         {

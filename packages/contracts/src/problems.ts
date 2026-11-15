@@ -665,6 +665,12 @@ export const PROBLEM_CODES = [
     message: 'Esta conta a pagar ainda precisa da aprovação de outra pessoa antes do pagamento.',
   },
   {
+    code: 'finance.installments_mismatch',
+    status: 422,
+    message: 'A soma das duplicatas passa do total da nota.',
+    field: 'installments',
+  },
+  {
     code: 'finance.category_required',
     status: 422,
     message: 'Informe a categoria do título antes de seguir.',

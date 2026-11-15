@@ -5479,6 +5479,40 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+
+  'GET /finance/cash-flow': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/cash-flow?from=2026-01-01&to=2026-01-31', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /finance/cash-flow',
+        await atk.admin.get('/finance/cash-flow?from=2026-01-01&to=2026-12-31'),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'fluxo de caixa da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/cash-flow?unitId=${unitId}&from=2026-01-01&to=2026-12-31`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/alerts': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/alerts', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /finance/alerts', await atk.admin.get('/finance/alerts'), vic);
+      await unidadeAlheia(
+        v,
+        'alertas da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/alerts?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
 };
 
 // ================================================================== regra esperada (M01 3.6.1)

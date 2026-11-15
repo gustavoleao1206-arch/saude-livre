@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  CashFlowSchema,
+  FinanceAlertListSchema,
   FinanceStatementSchema,
   FinanceTitleListSchema,
   FinanceTitleSchema,
@@ -542,6 +544,90 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       'finance.invalid_transition',
     );
     expect(await divergences()).toEqual([]);
+  });
+
+  it('fluxo de caixa: realizado, previsto, vencidos, trânsito e vendas a pessoas só somadas; alertas', async () => {
+    const [rent] = await receivable('100.00');
+    await receivable('10.00', { dueOn: '2025-12-01', description: 'Aluguel atrasado' });
+    expectStatus(await settle({ accountId: bankId, lines: [{ titleId: rent!.id, principal: '40.00' }] }), 201);
+    const bill = FinanceTitleListSchema.parse(
+      (
+        await admin.post(
+          '/finance/titles',
+          {
+            direction: 'payable',
+            unitId: MCZ(),
+            counterparty: { kind: 'other', name: 'Concessionária' },
+            categoryId: expenseId,
+            description: 'Conta de energia',
+            dueOn: '2026-12-15',
+            amount: '80.00',
+          },
+          chave(),
+        )
+      ).body,
+    ).items[0]!;
+    await admin.post(
+      '/finance/transfers',
+      { kind: 'transfer', fromAccountId: bankId, toAccountId: safeId, amount: '50.00' },
+      chave(),
+    );
+    await admin.post(
+      '/finance/transfers',
+      { kind: 'deposit', fromAccountId: safeId, toAccountId: bankId, amount: '30.00' },
+      chave(),
+    );
+    // Venda a pessoa confirmada sem pagamento: só entra somada.
+    const draft = SaleSchema.parse(
+      (
+        await reception.post(
+          '/sales',
+          {
+            unitId: MCZ(),
+            payerPersonId: payerId,
+            items: [
+              {
+                itemKind: 'vaccine',
+                itemId: vaccineId,
+                beneficiaryPersonId: childId,
+                quantity: 1,
+                intent: 'scheduled',
+              },
+            ],
+          },
+          opts(),
+        )
+      ).body,
+    );
+    expectStatus(await reception.post(`/sales/${draft.id}/confirm`, { version: draft.version }, opts()), 200);
+
+    const flow = CashFlowSchema.parse(
+      (await admin.get('/finance/cash-flow?from=2026-01-01&to=2026-12-31&groupBy=month')).body,
+    );
+    expect(flow.rows).toHaveLength(12);
+    expect(flow.rows[0]).toMatchObject({ period: '2026-01-01', realizedIn: '40.00', realizedOut: '0.00' });
+    expect(flow.rows[11]).toMatchObject({ period: '2026-12-01', forecastIn: '60.00', forecastOut: '80.00' });
+    expect(flow).toMatchObject({
+      overdueIn: '10.00',
+      inTransit: '30.00',
+      personSalesOpen: '150.00',
+      totals: { realizedIn: '40.00', forecastIn: '60.00', forecastOut: '80.00' },
+    });
+    expect(JSON.stringify(flow)).not.toContain('Mãe');
+    // O Gerente vê o da unidade dele; uma unidade sem finance.read é recusada.
+    expectStatus(await manager.get(`/finance/cash-flow?unitId=${MCZ()}&from=2026-01-01&to=2026-12-31`), 200);
+    expect(
+      expectProblem(
+        await manager.get(`/finance/cash-flow?unitId=${unitId(net, 'SSA-01')}&from=2026-01-01&to=2026-12-31`),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('unitId');
+
+    const alerts = FinanceAlertListSchema.parse((await admin.get('/finance/alerts')).body).items;
+    expect(alerts.filter((a) => a.kind === 'payable_to_approve').map((a) => a.refId)).toEqual([bill.id]);
+    expect(alerts.some((a) => a.kind === 'title_overdue' && a.message.includes('Aluguel atrasado'))).toBe(true);
+    expect(alerts.some((a) => a.kind === 'ledger_divergence')).toBe(false);
   });
 
   it('transferência e depósito pelo trânsito; confirmação com diferença só com nota', async () => {

@@ -37,6 +37,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { cancelReceiptPayables, flagSupplierReturn } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { ReceiptsService } from './receipts.service.js';
@@ -866,6 +867,8 @@ export class StockOpsService {
           where: { id: req.receiptId! },
           data: { reversedAt: this.clock.now(), reversedBy: me, reversalReason: req.reason, reversalRequestId: req.id },
         });
+        // (4b) As contas a pagar da nota: as não pagas se cancelam; a paga ganha a marca (cobrar o fornecedor).
+        await cancelReceiptPayables(tx, req.receiptId!, me, req.reason, this.clock.now());
         const orderIds = await tx.purchaseOrderItem.findMany({
           where: { receiptItems: { some: { receiptId: req.receiptId! } } },
           select: { orderId: true },
@@ -887,6 +890,11 @@ export class StockOpsService {
             recordedBy: me,
           });
         }
+        // (4b) Marca as contas a pagar das notas dos lotes devolvidos para o Financeiro (N8).
+        await flagSupplierReturn(
+          tx,
+          lines.flatMap((l) => (l.lotId ? [l.lotId] : [])),
+        );
         return;
       case 'loss':
         for (const l of lines) {

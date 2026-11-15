@@ -10,7 +10,7 @@ _Início em 14/11/2026, autorizado pelo proprietário ("Pode começar"). A propo
 | 2 | Venda à empresa pelo contrato: preço do contrato, beneficiário opcional (decisão 9), sem pagamento no balcão, fatura na confirmação (títulos `sale_invoice` pelas parcelas e pelo prazo), cancelamento reduz os títulos da última parcela; o já baixado vira crédito a pagar à empresa | feita, menos o crédito do já baixado (vai com a baixa, na parte 4); migração `20261114220000_m05_venda_empresa`; `test/commerce/company-sales.e2e.test.ts` |
 | 3 | Títulos: lista, detalhe, lançamento manual (a receber e a pagar), conferência (`to_review` → `open`), aprovação (outra pessoa, decisão 12), cancelamento (`finance.approve`), chave PIX da devolução (`payment-key`, auditada) | feita (migração `20261114230000_m06_titulos`; `test/commerce/finance-titles.e2e.test.ts`) |
 | 4 | Baixas: lote simples e agrupado (empresa ou adquirente, com débitos do adquirente e linha de ajuste), estorno por outra pessoa; transferências entre contas do mesmo CNPJ e depósito pelo trânsito; extrato da conta | feita, com o crédito da empresa e a devolução concluída pela baixa (migração `20261115000000_m06_baixas`; `test/commerce/settlements.e2e.test.ts`) |
-| 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | pendente |
+| 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | feita; N8 e S5 nas partes 3 e 4, S12 pelo alerta do débito do adquirente; **N2 vai para o proprietário** (decisão 28, abaixo) |
 
 Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de ponta a ponta, roteiro), revisão da 4b e homologação.
 
@@ -75,4 +75,20 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 - **Extrato (S11):** quem lê de uma unidade vê só os movimentos dela; o saldo da conta bancária só para a rede (o do caixa e do cofre, para quem lê a unidade).
 - **Conferência do razão:** totais da venda à empresa pelas baixas, fatura menos crédito, lote × movimento, título × linhas e estorno × movimento.
 - **`finance_apply`:** ganhou as referências do lote e da linha (parâmetros com padrão; as chamadas da 4a seguem iguais). A `finance_post` foi recriada a partir da definição do banco, com os dois ramos novos.
+
+## Decisões de implementação (parte 5)
+
+- **Contas a pagar da nota:** criadas na transação do recebimento, "a conferir", com a contraparte fornecedor e o documento `número/duplicata`. A resposta do recebimento não muda (S20). O leitor do XML do web lê `cobr/dup`; o formulário passa as duplicatas adiante na T-0014 (até lá, a nota entra com um título sem vencimento).
+- **Aprovação dispensada (decisão 12):** marca `approval_waived` quando todos os itens pagos têm pedido aprovado e a soma não passa do preço do pedido mais 5 %; a conferência leva direto a "aprovado", e o estorno da baixa volta a "aprovado".
+- **Marcas:** recusa na porta e quarentena ou bloqueio na criação; devolução ao fornecedor aprovada nas notas dos lotes devolvidos; estorno do recebimento com título pago.
+- **Estorno aprovado do recebimento:** cancela os títulos não pagos (em ordem de id, depois da trava do recebimento).
+- **Fluxo de caixa:** realizado pelos movimentos (sem as transferências entre contas e sem a conta de trânsito), previsto pelos títulos em aberto (o cartão pelo líquido), vencidos antes do período, trânsito (sangria e depósito) e as vendas a pessoas só somadas. Sem unidade: as unidades em que a pessoa lê; os movimentos sem unidade, só para a rede.
+- **Alertas:** os nove tipos de `FINANCE_ALERT_KINDS`; a divergência do razão só para a rede.
+- **S12 (NSU do estorno):** o estorno no cartão gera o débito do adquirente; se ele não aparece no depósito, o título fica em aberto e vira alerta depois de 30 dias.
+
+## Decisão do proprietário pendente
+
+| # | Questão | Recomendação |
+|---|---|---|
+| 28 (N2) | **PIX ou transferência do balcão que nunca chegou** (código errado, PIX não feito): hoje o pagamento fica "a confirmar" para sempre; a devolução que depende dele espera, e a correção do pagamento só vale com a sessão aberta. | O Financeiro (outra pessoa com `finance.approve`, que não recebeu o pagamento) marca o título como **"não recebido"**: o título é cancelado, o pagamento é anulado como uma correção (a venda volta a ter saldo em aberto) e a devolução pendente sobre ele é cancelada junto. O alerta `counter_pix_unconfirmed` (3 dias) avisa antes. Fica auditado. |
 

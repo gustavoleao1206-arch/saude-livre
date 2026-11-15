@@ -171,7 +171,10 @@ export class FinanceTitlesService {
         flags: r.flags as FinanceTitleFlag[],
         overdue: OPEN.has(status) && dueOn !== null && open > 0n && dueOn < (today.get(r.unitId) ?? dueOn),
         approvalRequired:
-          r.direction === 'payable' && NEEDS_APPROVAL.has(r.origin) && (status === 'to_review' || status === 'open'),
+          r.direction === 'payable' &&
+          NEEDS_APPROVAL.has(r.origin) &&
+          !r.flags.includes('approval_waived') &&
+          (status === 'to_review' || status === 'open'),
         version: r.version,
         createdAt: r.createdAt.toISOString(),
         paymentKeyMasked: hint ? `•••• ${hint}` : null,
@@ -533,15 +536,20 @@ export class FinanceTitlesService {
     });
   }
 
-  /** Conferência (título da nota de vacina, parte 5): "a conferir" → "em aberto", com a categoria. */
+  /**
+   * Conferência da nota de vacina: "a conferir" → "em aberto" (ou "aprovado", com a aprovação dispensada pela
+   * decisão 12), com a categoria.
+   */
   async review(auth: RequestAuth, client: ClientInfo, id: string, version: number): Promise<FinanceTitle> {
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id, 'finance.write');
       assertVersion(row, version);
       if (row.status !== 'to_review') throw new ProblemException('finance.invalid_transition');
       if (!row.categoryId) throw new ProblemException('finance.category_required');
+      // Nota com pedido aprovado dentro do preço + 5 %: a aprovação é dispensada (decisão 12).
+      const waived = row.flags.includes('approval_waived');
       await this.write(tx, id, {
-        status: 'open',
+        status: waived ? 'approved' : 'open',
         reviewedAt: this.clock.now(),
         reviewedBy: auth.user.id,
         version: { increment: 1 },

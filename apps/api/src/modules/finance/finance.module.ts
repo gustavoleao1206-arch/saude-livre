@@ -9,6 +9,8 @@ import {
 } from './finance-config.controller.js';
 import { FinanceConfigService } from './finance-config.service.js';
 import { FinanceReconciliationService } from './finance-reconciliation.service.js';
+import { FinanceReportsController } from './finance-reports.controller.js';
+import { FinanceReportsService } from './finance-reports.service.js';
 import {
   FinanceStatementsController,
   FinanceTransfersController,
@@ -36,8 +38,15 @@ import { FinanceTitlesService } from './finance-titles.service.js';
     SettlementsController,
     FinanceTransfersController,
     FinanceStatementsController,
+    FinanceReportsController,
   ],
-  providers: [FinanceConfigService, FinanceReconciliationService, FinanceTitlesService, FinanceSettlementsService],
+  providers: [
+    FinanceConfigService,
+    FinanceReconciliationService,
+    FinanceTitlesService,
+    FinanceSettlementsService,
+    FinanceReportsService,
+  ],
   exports: [FinanceConfigService],
 })
 export class FinanceModule {}

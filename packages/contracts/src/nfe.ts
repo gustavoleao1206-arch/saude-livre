@@ -165,6 +165,8 @@ export interface NfeDraft {
   /** vNF, em reais com 2 casas. */
   total: string;
   items: NfeDraftItem[];
+  /** (4b) Duplicatas (`cobr/dup`): número, vencimento (AAAA-MM-DD) e valor. */
+  installments: { number: string; dueOn: string; amount: string }[];
   /** Avisos da leitura (campo ausente, unidade não reconhecida), em pt-BR. */
   warnings: string[];
 }
