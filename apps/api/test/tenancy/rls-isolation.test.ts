@@ -771,7 +771,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.legalEntityId,
         t.userId,
       ],
-      // O título manual da fixture está em aberto: a linha nova vale para o lote da fixture.
+      // O título manual da fixture está em aberto. O controle troca o lote por um novo, ainda não lançado.
       finance_settlements: (t) => [
         `INSERT INTO finance_settlements (tenant_id, batch_id, title_id, principal, amount, recorded_by)
          VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
@@ -813,6 +813,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         const rollback = new Error('rollback');
         const error = await dbError(
           asTenant(b, async (tx) => {
+            // A linha de baixa entra só num lote ainda não lançado (revisão da 4b, D2): o controle cria o lote.
+            if (table === 'finance_settlements') {
+              const [batchSql, ...batchParams] = inserts.finance_settlement_batches(b);
+              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${batchSql} RETURNING id`, ...batchParams);
+              params[1] = created!.id;
+            }
             await tx.$executeRawUnsafe(sql, ...params);
             throw rollback;
           }),
