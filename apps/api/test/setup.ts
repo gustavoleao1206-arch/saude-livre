@@ -5,7 +5,7 @@ import { config } from 'dotenv';
 config({ path: new URL('../../../.env', import.meta.url), quiet: true });
 
 process.env.NODE_ENV = 'test';
-process.env.LOG_LEVEL = 'silent';
+process.env.LOG_LEVEL = process.env.TEST_LOG_LEVEL ?? 'silent';
 if (process.env.DATABASE_URL_TEST) {
   process.env.DATABASE_URL = process.env.DATABASE_URL_TEST;
 }

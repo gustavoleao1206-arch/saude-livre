@@ -73,8 +73,11 @@ describe('alcance de quem gerencia usuários (M01 3.6)', () => {
       'network_target',
     );
     expect(manageRefusal(managerAB, TARGET, [reception(A), reception(C)])).toBe('unit_out_of_scope');
-    // Outro gerente na mesma unidade: mesmas permissões → contido.
-    expect(manageRefusal(managerAB, TARGET, [{ unitId: A, permissions: perms('unit_manager') }])).toBeNull();
+    // Outro gerente na mesma unidade: mesmas permissões, mas com poder de aprovação → só a rede (decisão 17).
+    expect(manageRefusal(managerAB, TARGET, [{ unitId: A, permissions: perms('unit_manager') }])).toBe(
+      'approval_network_only',
+    );
+    expect(manageRefusal(managerAB, TARGET, [{ unitId: A, permissions: perms('cashier') }])).toBeNull();
     // Código fora do catálogo (permissão retirada) não conta dos dois lados.
     expect(
       manageRefusal(managerAB, TARGET, [{ unitId: A, permissions: ['dashboard.view', 'sales.read', 'codigo.futuro'] }]),
@@ -110,7 +113,10 @@ describe('alcance de quem gerencia usuários (M01 3.6)', () => {
     expect(grantRefusal(managerAB, { scope: 'network', permissions: ['dashboard.view'] }, null)).toBe('network_role');
     expect(grantRefusal(managerAB, { scope: 'unit', permissions: perms('reception') }, C)).toBe('unit_out_of_scope');
     expect(grantRefusal(managerAB, { scope: 'unit', permissions: perms('reception') }, A)).toBeNull();
-    expect(grantRefusal(managerAB, { scope: 'unit', permissions: perms('unit_manager') }, B)).toBeNull();
+    expect(grantRefusal(managerAB, { scope: 'unit', permissions: perms('unit_manager') }, B)).toBe(
+      'approval_network_only',
+    );
+    expect(grantRefusal(managerAB, { scope: 'unit', permissions: perms('cashier') }, B)).toBeNull();
     const weakManager = operatorScope(auth([grant(A, ['admin.users.manage', 'dashboard.view'])], [A]));
     expect(grantRefusal(weakManager, { scope: 'unit', permissions: perms('cashier') }, A)).toBe('permissions_exceed');
     expect(grantRefusal(admin, { scope: 'network', permissions: perms('network_admin') }, null)).toBeNull();
@@ -119,5 +125,23 @@ describe('alcance de quem gerencia usuários (M01 3.6)', () => {
       'permissions_exceed',
     );
     expect(grantRefusal(networkWithout, { scope: 'unit', permissions: ['dashboard.view'] }, C)).toBeNull();
+  });
+
+  it('decisão 17 (Etapa 4): papel com permissão de aprovação só pela rede — o Gerente não cria um "sósia"', () => {
+    for (const code of ['stock.adjust', 'stock.quality.release', 'purchases.approve', 'sales.approve']) {
+      expect(grantRefusal(managerAB, { scope: 'unit', permissions: ['dashboard.view', code] }, A), code).toBe(
+        'approval_network_only',
+      );
+      expect(manageRefusal(managerAB, TARGET, [{ unitId: A, permissions: ['dashboard.view', code] }]), code).toBe(
+        'approval_network_only',
+      );
+    }
+    // Recepção, Caixa e Aplicador continuam com o Gerente.
+    for (const key of ['reception', 'cashier', 'vaccinator']) {
+      expect(grantRefusal(managerAB, { scope: 'unit', permissions: perms(key) }, A), key).toBeNull();
+    }
+    // Quem gerencia a rede concede e gerencia o Gerente.
+    expect(grantRefusal(admin, { scope: 'unit', permissions: perms('unit_manager') }, A)).toBeNull();
+    expect(manageRefusal(admin, TARGET, [{ unitId: A, permissions: perms('unit_manager') }])).toBeNull();
   });
 });

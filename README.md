@@ -48,7 +48,7 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
 | Modo | Comando | API | Specs |
 |---|---|---|---|
 | Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos os `*-real` |
-| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real` e `supplies-real`, nessa ordem |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real` e `commerce-real`, nessa ordem |
 
 - `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
 - Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
@@ -59,6 +59,16 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
   - perda acima do limite aprovada pelo Gerente;
   - inventário cego aprovado pelo Gerente;
   - recolhimento que recusa liberar bloqueio do lote (`stock.lot_recalled`) e devolve as doses ao encerrar.
+- `commerce-real.spec.ts` (projeto `fullstack-commerce`, depois do `fullstack-supplies`) cobre a Etapa 4a de ponta a ponta com três pessoas. O administrador prepara pela API as vacinas, o serviço e os preços, as contas (banco, caixa e cofre), a conta de recebimento, a maquininha com as taxas, a pagadora e o beneficiário. Cria também um Gerente (com MFA) e um Caixa. Depois:
+  - o Caixa abre o caixa, e a sessão dele não traz o esperado;
+  - fluxo A dentro da alçada, com dinheiro, crédito parcelado e recibo sem CPF;
+  - fluxo B acima da alçada, aprovado pelo Gerente e pago por PIX (a confirmar pelo banco);
+  - troca de vacina com a diferença recebida;
+  - correção de pagamento aprovada e recebida de novo no débito;
+  - cancelamento com devolução em dinheiro e estorno no cartão;
+  - fechamento cego com diferença, conferido pelo Gerente;
+  - nenhum dado pessoal em URL.
+- Vendas, caixa e financeiro nos E2E com mocks (`e2e/support/fake-commerce-api.ts`): a API fictícia em memória `src/mocks/commerce` responde por HTTP, por mundo e no mesmo tenant fictício de suprimentos (a venda lê as vacinas do catálogo).
 - Suprimentos e estoque nos E2E com mocks (`e2e/support/fake-supplies-api.ts`): a massa da API fictícia em memória `src/mocks/supplies` é **por mundo** (o contexto do navegador, que vai no token do `useProfile`) e é compartilhada pelos perfis do mesmo teste. É assim que o Aplicador registra e o Gerente aprova.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
 - Perfis de demonstração nos E2E com mocks: a API fictícia aceita o cookie de sessão `perfil-<admin|gerente|auditor|recepcao|aplicador>` (helper `useProfile` em `e2e/support/env.ts`). As rotas de administração da API fictícia (`e2e/support/fake-admin-api.ts`) usam o mock `src/mocks/admin/data.ts` com uma massa fictícia **por sessão**: cada teste que precisa de massa limpa abre a própria sessão (`useProfile`). O parâmetro `?profile=` da URL não vale mais. O cookie `falha-<forbidden|internal|limite>` faz o `GET /me` responder 403/500/429 (helper `useFailingSession`), e `GET /api/v1/e2e/echo` (só na API fictícia) mostra os cabeçalhos que chegaram à API.
@@ -377,6 +387,94 @@ O saldo inicial só vale na **implantação** da unidade, antes do primeiro movi
    - pendências de decisão.
 
    A conferência diária do saldo com o livro-razão grava qualquer divergência na **auditoria**.
+
+## Testar a Etapa 4a sozinho (vendas e caixa)
+
+Roteiro para homologar a Etapa 4a: vendas no balcão, caixa da unidade, pagamentos, correções, devoluções e a configuração do financeiro. Ligue o sistema (`pnpm dev`) e use só **dados fictícios**: as pessoas vêm da rede de demonstração, e a maquininha e a conta do banco são inventadas.
+
+### 1. Preparar a rede e duas pessoas a mais
+
+1. Zere o banco e crie a rede de demonstração (passo 3 do Módulo 01 e passo 1 do Módulo 02).
+2. Entre como administrador na unidade **Demo Maceió - Ponta Verde**.
+3. Crie dois usuários na mesma unidade (passo 6 do Módulo 01) e faça o primeiro acesso de cada um:
+   - **Gerente de unidade**, numa janela anônima. Ele precisa de MFA, porque aprova descontos, correções, devoluções e confere caixas;
+   - **Caixa**, em outro navegador (ou outro perfil). Ele só troca a senha no primeiro acesso.
+
+A venda tem **controle duplo**: quem pede não aprova, e o Caixa **nunca vê** quanto deveria haver no caixa (contagem cega). Por isso o roteiro alterna entre o administrador, o Gerente e o Caixa.
+
+Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo esta operação**. Marque-a em cada passo abaixo.
+
+### 2. Configurar o financeiro e os preços (administrador)
+
+1. **Financeiro → Contas**, **Nova conta**:
+   - uma conta **banco** do CNPJ da unidade (banco `001`, agência `1234`, conta `12345-0`);
+   - um **caixa** da unidade, "Caixa 1";
+   - um **cofre** da unidade, se ainda não houver.
+2. **Financeiro → Unidade:** escolha a conta do banco como **conta de recebimento** do PIX, tolerância do caixa de R$ 1,00 e limite da despesa de R$ 200,00.
+3. **Financeiro → Adquirentes:** cadastre a "Maquininha Fictícia" com repasse na conta do banco. Inclua três taxas:
+   - débito 1,50 %, em 1 dia;
+   - crédito à vista 3,00 %, em 30 dias;
+   - parcelado da loja de 2 a 12 vezes, 4,00 %, em 30 dias e depois a cada 30.
+4. **Vendas e caixa → Preços e serviços:**
+   - preço de rede para duas vacinas do catálogo (cadastre-as em **Suprimentos → Catálogo de vacinas** se faltarem), R$ 150,00 cada;
+   - um serviço "Taxa domiciliar" de R$ 50,00.
+5. Na aba **Alçadas**, confira os padrões: Administrador 100 %, Gerente 15 %, Recepção 5 % e Caixa 5 %.
+
+### 3. Abrir o caixa (Caixa)
+
+**Vendas e caixa → Caixa:** escolha "Caixa 1", informe R$ 0,00 e **Confirmar abertura**.
+- A tela **não mostra** o saldo esperado do caixa. Enquanto o caixa está em uso, nem o Gerente vê esse saldo (decisão 20).
+- Contado diferente do saldo: a abertura fica **em revisão** até o Gerente recontar. A conferência mostra as duas contagens.
+- **Suprimento** (troco do cofre): o Caixa pede, e o dinheiro só entra quando o Gerente **entrega** pela conferência (decisão 21). O Gerente também pode **recusar**, com uma nota. O caixa não fecha com suprimento esperando.
+
+### 4. Venda do fluxo A: aplicar agora, dentro da alçada (Caixa)
+
+1. **Vendas → Nova venda**, pagadora **Juliana Cavalcanti Moura** (a busca pede 3 letras e mostra só o nome).
+2. Itens:
+   - item 1: uma vacina, 1 dose, beneficiário **Pedro Cavalcanti Moura**, **Aplicar agora**;
+   - item 2: o serviço "Taxa domiciliar", 1 unidade.
+3. **Desconto na venda** de 5 %. O resumo mostra "Dentro da sua alçada (5,00 %)".
+4. **Salvar rascunho** e **Confirmar venda**: a venda recebe número e fica **Confirmada**, com R$ 190,00.
+5. **Receber** duas vezes:
+   - R$ 100,00 em dinheiro;
+   - R$ 90,00 no crédito, "Maquininha Fictícia", um NSU qualquer (`123456`), **parcelado da loja** em 3 vezes.
+6. Abra o **Recibo**. Ele traz o aviso "Este documento não é nota fiscal" e nenhum CPF. A segunda impressão sai marcada como **2ª via**. Como o Pedro não é a pagadora, o recibo mostra só "Vacina" e a quantidade. Com a Juliana como responsável dele no cadastro, ou numa vacina para ela mesma, aparecem o nome da vacina e o do beneficiário (decisão 26).
+
+### 5. Venda do fluxo B: agendar, acima da alçada (Caixa e Gerente)
+
+1. Caixa: nova venda para a mesma pagadora, uma vacina, **2 doses**, **Agendar**, com 10 % de desconto. O resumo avisa que o desconto passa da alçada; ao confirmar, a venda fica **Aguardando aprovação**.
+2. Gerente: **Vendas e caixa → Aprovações**, **Aprovar pedido**. O Caixa não consegue aprovar a própria venda.
+3. Caixa: **Receber** por **PIX** com um código E2E fictício de 32 caracteres começando por E (por exemplo, `E12345678202611141200ABCDEFGHIJK`). O pagamento fica **A confirmar pelo banco** até o Financeiro baixar o título (Etapa 4b).
+
+### 6. Troca e correção (Caixa e Gerente)
+
+1. **Troca:** na venda B, **Trocar item ou vacina**: retire 1 dose e inclua a outra vacina, 1 dose. O total sobe para R$ 285,00; receba os R$ 15,00 em dinheiro.
+2. **Correção de pagamento:** venda nova só com o serviço; receba R$ 50,00 em dinheiro. No recibo, **Pedir correção** ("o cliente pagou no débito"). O Gerente aprova em **Aprovações**: o dinheiro sai do caixa e a venda volta a ter R$ 50,00 em aberto. Receba de novo no **débito**.
+
+### 7. Cancelamento com devolução (Caixa e Gerente)
+
+1. Caixa: na venda A, **Pedir cancelamento com devolução** do serviço. O valor a devolver é R$ 47,50 (o serviço menos a parte dele no desconto). Divida entre os dois recibos: R$ 20,00 do dinheiro e R$ 27,50 do cartão.
+2. Gerente: **Aprovar pedido**.
+3. Caixa: **Executar devolução** de cada recibo:
+   - o dinheiro sai do caixa aberto;
+   - no cartão, informe o NSU do estorno;
+   - o cancelamento das parcelas do cartão começa pela última, e o que não cabe em parcelas inteiras vira débito da maquininha, descontado no próximo repasse.
+4. **Comprovante da devolução**: imprima para a assinatura do cliente.
+5. Uma devolução por PIX ou transferência vira conta a pagar ao pagador e espera a confirmação do PIX original. A chave PIX fica cifrada, e a tela só mostra os 4 últimos caracteres.
+
+### 8. Fechamento cego e conferência (Caixa e Gerente)
+
+1. Caixa: **Fechar caixa** e conte R$ 90,00. O esperado é R$ 95,00 (100 + 15 + 50 − 50 − 20), mas a tela não diz. Fora da tolerância, a contagem vai para a conferência.
+2. Gerente: **Aprovações → Conferir sessão de** (nome do Caixa). A conferência mostra o esperado, o contado e a diferença de −R$ 5,00. **Conferir fechamento** com uma justificativa: o caixa fecha.
+3. **Recusas para conferir:**
+   - o Gerente que também opera um caixa não vê o esperado da própria sessão;
+   - depois da meia-noite, a sessão do dia anterior só aceita sangria e fechamento;
+   - um operador com caixa aberto não abre outro;
+   - **fechamento forçado** só para caixa de outro dia ou sem movimento há 2 horas, e às cegas: quem fecha conta antes de ver o esperado (decisão 20);
+   - quem recebeu um pagamento não aprova a correção nem a devolução dele, e quem aprovou um cancelamento não troca a forma da devolução (decisões 22 e 23);
+   - as despesas de uma sessão vão até 3× o limite por lançamento, e um comprovante repetido na unidade aparece como aviso na conferência (decisão 24);
+   - tolerância acima de R$ 10,00 ou limite da despesa acima de R$ 1.000,00, só o Administrador da rede (decisão 25).
+4. O **resumo de vendas** e os **alertas** da unidade ficam em **Vendas**: vendas sem pagamento há 24 h, pedidos pendentes, devoluções a executar e fechamentos a conferir.
 
 ## Primeiro acesso (referência técnica)
 

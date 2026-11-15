@@ -18,6 +18,10 @@
 // em memória src/mocks/supplies por trás do HTTP e uma massa por MUNDO (contexto do navegador, que
 // vem no token de `useProfile`), compartilhada pelos perfis do mesmo teste.
 //
+// Vendas, caixa e configuração do financeiro (C-15a): as rotas de e2e/support/fake-commerce-api.ts,
+// com a API fictícia em memória src/mocks/commerce por trás do HTTP, por MUNDO e no mesmo tenant
+// fictício de suprimentos (a venda lê as vacinas do catálogo).
+//
 // Administração (C-04b): as rotas de e2e/support/fake-admin-api.ts, com uma massa fictícia por
 // sessão (o mock src/mocks/admin/data.ts por trás do HTTP). Exigem sessão completa, como a API real.
 //
@@ -42,6 +46,7 @@ import { ProblemError } from "../../src/lib/api/problem";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
+import { createFakeCommerceApi } from "./fake-commerce-api";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
 
@@ -53,7 +58,15 @@ function worldOf(token: string): string {
   return world !== undefined && /^[0-9a-f]{32}$/.test(world) ? world : token;
 }
 
-const PROFILES: readonly MockProfile[] = ["admin", "gerente", "auditor", "recepcao", "aplicador", "financeiro"];
+const PROFILES: readonly MockProfile[] = [
+  "admin",
+  "gerente",
+  "auditor",
+  "recepcao",
+  "aplicador",
+  "financeiro",
+  "caixa",
+];
 const TOTP = "123456";
 const HOUR = 3_600_000;
 
@@ -153,6 +166,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   });
   const patients = createFakePatientsApi();
   const supplies = createFakeSuppliesApi();
+  const commerce = createFakeCommerceApi(supplies.tenantOf);
 
   function nextStep(account: Account, verified: boolean): AuthStatus {
     if (account.enrolled && !verified) return "mfa_required";
@@ -382,6 +396,18 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     if (supplies.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");
       const result = await supplies.handle(worldOf(token), context(session), {
+        method,
+        path,
+        search,
+        body,
+        unitHeader: header(req, UNIT_HEADER),
+        idempotencyKey: header(req, "idempotency-key"),
+      });
+      if (result) return send(res, result.status, result.body);
+    }
+    if (commerce.matches(path)) {
+      const { token, session } = requireStep(req, "authenticated");
+      const result = await commerce.handle(worldOf(token), context(session), {
         method,
         path,
         search,

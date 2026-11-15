@@ -8,7 +8,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 | 1 | Núcleo | 01 Núcleo administrativo (+ base de 10 Multiunidade): tenants, CNPJs, unidades, usuários, papéis/permissões, login + MFA, sessões, auditoria, seletor de unidade | ✅ **Homologada em 12/11/2026** (`.ai/architecture/M01-nucleo-administrativo.md`; roteiro de teste no `README.md`, "Testar o Módulo 01 sozinho") |
 | 2 | Pessoas | 02 Pacientes e clientes (responsável legal, deduplicação por CPF, consentimentos) | ✅ **Homologada em 12/11/2026** (`.ai/architecture/M02-pacientes-clientes.md`, ADR-0009; roteiro de teste no `README.md`, "Testar o Módulo 02 sozinho") |
 | 3 | Suprimentos | 03 Fornecedores e compras + 04 Estoque de vacinas (NF, recebimento, lotes/validade, FEFO, perdas, bloqueios) | ✅ **Homologada em 13/11/2026** (`.ai/architecture/M03-M04-suprimentos-estoque.md`, ADR-0010; revisão final em `.ai/reports/etapa3-revisao-final.md`; roteiro de teste no `README.md`, "Testar a Etapa 3 sozinho") |
-| 4 | Comercial | 05 Vendas e frente de caixa + 06 Financeiro (base), com **empresas clientes** (vacinação in company: contrato, preço e faturamento; decisão 2 do M02) | — |
+| 4 | Comercial | 05 Vendas e frente de caixa + 06 Financeiro (base), com **empresas clientes** (vacinação in company: contrato, preço e faturamento; decisão 2 do M02). Dividida em **4a** (vendas, caixa, pagamentos, devoluções, livro-razão e recebíveis do balcão) e **4b** (empresas e contratos, contas a receber e a pagar, notas do M04, fluxo de caixa), cada uma com homologação | 🔨 **Fases A–C aprovadas em 14/11/2026** (`.ai/architecture/M05-M06-vendas-financeiro.md`, 27 decisões). **4a homologada em 14/11/2026**; a seguir, a 4b |
 | 5 | Clínico | 07 Agendamentos + 08 Registro de aplicações | — |
 | 6 | Pacotes | 09 Pacotes de vacinação | — |
 | 7 | Rede | 10 Gestão multiunidade (transferências, aplicação em outra unidade, repasses) | — |
@@ -22,7 +22,10 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 ## Decisões de negócio pendentes (bloqueiam etapas futuras)
 
 - Escopo do MVP e ordem final dos módulos.
-- Regra de repasse financeiro entre unidades (venda em A, aplicação em B) — etapa 7.
+- Regra de repasse financeiro entre unidades (venda em A, aplicação em B), recebimento em outra unidade e transferência entre CNPJs — etapa 7 (decisão 5 da Etapa 4).
+- **NFS-e antes da virada do ERP** (decisão 16 da Etapa 4): a emissão está na etapa 10, mas a virada (★) vem depois da etapa 6. Decidir até a Etapa 6: antecipar a emissão da NFS-e ou emitir no emissor nacional até lá — **bloqueia o marco ★**.
+- Base legal para a empresa cliente receber a lista nominal dos funcionários vacinados (decisão 10 da Etapa 4) — assessoria jurídica, antes do M08.
+- Regra de validade das doses compradas e de crédito do cliente (Código de Defesa do Consumidor; decisões 4 e 15 da Etapa 4) — com o jurídico, no M09.
 - Responsável técnico confirmar faixas de conservação, frequência do registro de temperatura, procedimento de perdas e descarte (RDC 197/2017 e 222/2018) — antes da homologação da etapa 3.
 - Contador confirmar o que compõe o custo de aquisição da vacina (frete, seguro, IPI, ICMS-ST) — antes da homologação da etapa 3.
 - Responsável técnico/jurídico para RDC ANVISA 197/2017, RNDS/SI-PNI, retenção de registros, publicidade em saúde e RIPD/LGPD — antes da etapa 5.

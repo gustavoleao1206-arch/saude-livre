@@ -52,3 +52,58 @@ export function problemMiddleware(options: ProblemMiddlewareOptions = {}): Middl
     },
   };
 }
+
+/** Depois disso, o reenvio de um corpo igual é uma operação nova (o servidor guarda a chave por 24 h). */
+export const INTENT_TTL_MS = 10 * 60_000;
+const IDEMPOTENCY_HEADER = "Idempotency-Key";
+
+/**
+ * A `Idempotency-Key` vale pela INTENÇÃO, não pelo clique (revisão da 4a, D2/S9): o reenvio do MESMO
+ * método, rota e corpo, sem resposta definitiva, sai com a mesma chave. Assim, a resposta perdida
+ * (rede caiu, tempo esgotado, erro 5xx) e o "clicar de novo" não lançam o pagamento duas vezes: o
+ * servidor devolve o resultado da primeira execução.
+ * - Resposta definitiva (2xx, ou 4xx que não seja `conflict.idempotency`): a intenção termina e o
+ *   próximo envio igual é uma operação nova (dois recebimentos iguais de propósito, um depois do outro);
+ * - a chave só é reaproveitada por `INTENT_TTL_MS` e só nas requisições que já a mandam (as fachadas
+ *   decidem quais rotas a exigem).
+ */
+export function intentKeyMiddleware(now: () => number = () => Date.now()): Middleware {
+  const intents = new Map<string, { key: string; at: number }>();
+  const inFlight = new Map<string, string>();
+  return {
+    async onRequest({ request, id }) {
+      const sent = request.headers.get(IDEMPOTENCY_HEADER);
+      if (!sent) return undefined;
+      // O corpo é lido uma vez e a requisição é refeita com o TEXTO: com `clone()`, o navegador passaria
+      // a enviar o corpo como fluxo (upload em streaming), que nem todo navegador aceita.
+      const body = await request.text();
+      const intent = `${request.method} ${new URL(request.url).pathname} ${body}`;
+      const previous = intents.get(intent);
+      const headers = new Headers(request.headers);
+      if (previous && now() - previous.at < INTENT_TTL_MS) {
+        headers.set(IDEMPOTENCY_HEADER, previous.key);
+      } else {
+        intents.set(intent, { key: sent, at: now() });
+      }
+      inFlight.set(id, intent);
+      return new Request(request, { headers, body: body === "" ? null : body });
+    },
+    async onResponse({ response, id }) {
+      const intent = inFlight.get(id);
+      inFlight.delete(id);
+      if (!intent) return undefined;
+      if (response.ok) {
+        intents.delete(intent);
+      } else if (response.status < 500 && response.status !== 408 && response.status !== 429) {
+        const code = ((await readErrorBody(response.clone())) as { code?: unknown } | undefined)?.code;
+        if (code !== "conflict.idempotency") intents.delete(intent);
+      }
+      return undefined;
+    },
+    onError({ id }) {
+      // Sem resposta (rede): a intenção continua, e o reenvio igual usa a mesma chave.
+      inFlight.delete(id);
+      return undefined;
+    },
+  };
+}

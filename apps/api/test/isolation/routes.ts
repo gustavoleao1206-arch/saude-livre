@@ -17,6 +17,7 @@ import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
+import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
 import {
   administradoresAtivos,
@@ -72,6 +73,8 @@ export interface Lado {
   readonly familia: Familia;
   /** (M03/M04) Vacina, apresentação e fornecedor da rede. */
   readonly suprimentos: Suprimentos;
+  /** (Etapa 4a) Serviço, preço, contas, categoria, adquirente e saldo inicial pendente da rede. */
+  readonly comercial: Comercial;
 }
 
 export type PersonaChave =
@@ -226,6 +229,19 @@ const EST_CONTAR = permissao('stock.count');
 const EST_CANCELAR_INV = permissao(['stock.count', 'stock.adjust']);
 const EST_CONFIG = permissao('stock.settings.manage');
 const EST_TEMPERATURA = permissao('stock.temperature.record');
+// Etapa 4a
+const VENDAS_LER = permissao('sales.read');
+const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
+const FIN_LER = permissao('finance.read');
+const FIN_ESCREVER = permissao('finance.write');
+const FIN_APROVAR = permissao('finance.approve', 'network');
+const FIN_CONFIG = permissao('finance.settings.manage', 'network');
+const VENDAS_ESCREVER = permissao('sales.write');
+const VENDAS_APROVAR = permissao('sales.approve');
+const CAIXA_OPERAR = permissao('sales.cash.operate');
+const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
+const CAIXA_CONFERIR = permissao(['sales.approve', 'finance.read']);
+const SANGRIA_RECEBER = permissao(['sales.approve', 'finance.write']);
 
 // ------------------------------------------------------------------ apoio das provas
 
@@ -358,11 +374,21 @@ async function cursorAlheio(
     stock_recalls: '/stock/recalls',
     stock_inventories: '/stock/inventories',
     temperature_readings: '/cold-equipments',
+    sale_services: '/sale-services',
+    // O histórico exige o item: o atacante pede o da própria rede.
+    sale_price_history: `/sale-prices/history?itemKind=vaccine&itemId=${atk.suprimentos.vacinaId}`,
+    finance_openings: '/finance/openings',
+    cash_sessions: `/cash/sessions?unitId=${atk.unitId}`,
+    cash_transfers: `/cash/transfers?unitId=${atk.unitId}`,
+    sales: `/sales?unitId=${atk.unitId}`,
+    sale_requests: `/sale-requests?unitId=${atk.unitId}`,
+    sale_refunds: `/sale-refunds?unitId=${atk.unitId}`,
+    dose_entitlements: `/dose-entitlements?unitId=${atk.unitId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
     contexto,
-    (id) => atk.admin.get(`${rota}?cursor=${cursorDe(m, vic, lista, id)}`),
+    (id) => atk.admin.get(`${rota}${rota.includes('?') ? '&' : '?'}cursor=${cursorDe(m, vic, lista, id)}`),
     idDaVitima,
   );
   v.problema(contexto, alvo, 'validation_failed', 'cursor');
@@ -417,6 +443,7 @@ function semIdsDe(v: Verificador, contexto: string, res: Resposta, vic: Lado): v
     s.vacinaId,
     s.apresentacaoId,
     s.fornecedorId,
+    ...idsComerciais(vic.comercial),
   ]) {
     if (texto.includes(id)) v.falha(contexto, `a resposta traz o id ${id} do tenant ${vic.nome}`);
   }
@@ -432,6 +459,36 @@ async function unidadeAlheia(
   const alvo = await comoInexistente(v, contexto, enviar, vic.unitId);
   v.problema(contexto, alvo, 'validation_failed', 'unitId');
 }
+
+/** (C-13) Lista por unidade: a da própria rede não traz ids da outra; a unidade da outra é recusada como inexistente. */
+function listaDaUnidade(rota: string, caminho: (unitId: string) => string): ProvaTenant {
+  return async (_m, v, atk, vic) => {
+    semIdsDe(v, rota, await atk.admin.get(caminho(atk.unitId)), vic);
+    await unidadeAlheia(v, `${rota} com a unidade de outro tenant`, (unitId) => atk.admin.get(caminho(unitId)), vic);
+  };
+}
+
+/** (C-13) Ação sobre um registro da outra rede pelo id: idêntica à de um id inexistente. */
+function porId(
+  rota: string,
+  metodo: Metodo,
+  caminho: (id: string) => string,
+  alvo: (vic: Lado) => string,
+  corpo?: (atk: Lado) => object,
+  idempotente = true,
+): ProvaTenant {
+  return (_m, v, atk, vic) =>
+    semRastro(v, rota, atk.admin, metodo, caminho, alvo(vic), corpo ? corpo(atk) : undefined, idempotente);
+}
+
+const ISOLAMENTO = 'Teste de isolamento';
+const itemDe = (atk: Lado) => ({
+  itemKind: 'vaccine',
+  itemId: atk.suprimentos.vacinaId,
+  beneficiaryPersonId: atk.familia.filhoId,
+  quantity: 1,
+  intent: 'scheduled',
+});
 
 /** Recusas sem efeito: fotografia do tenant (sem colunas voláteis e sem a auditoria) antes e depois. */
 async function semEfeito(m: Mundo, v: Verificador, contexto: string, acao: () => Promise<void>): Promise<void> {
@@ -3662,6 +3719,1129 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/consent-terms/${id}/publish`,
         vic.familia.termoId,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- Etapa 4a: financeiro
+  'GET /finance/accounts': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/accounts?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /finance/accounts', await atk.admin.get('/finance/accounts'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /finance/accounts com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/accounts?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/accounts': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: '/finance/accounts', corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'cofre na unidade de outro tenant',
+        (unitId) => atk.admin.post('/finance/accounts', { kind: 'safe', name: 'Cofre intruso', unitId }, chave()),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/accounts/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/accounts/{id}',
+        atk.admin,
+        'get',
+        (id) => `/finance/accounts/${id}`,
+        vic.comercial.contaBancoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/accounts/{id}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/accounts/${rnd()}`,
+      corpo: { version: 1, name: 'Invasão', bankCode: '001', branch: '1', accountNumber: '1' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/accounts/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/finance/accounts/${id}`,
+        vic.comercial.contaBancoId,
+        { version: 1, name: 'Invasão', bankCode: '001', branch: '1', accountNumber: '1' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/accounts/{id}/deactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/accounts/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/accounts/${id}/deactivate`,
+        vic.comercial.contaBancoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/accounts/{id}/reactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/accounts/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/accounts/${id}/reactivate`,
+        vic.comercial.contaBancoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/openings': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/openings?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /finance/openings', await atk.admin.get('/finance/openings'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /finance/openings com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/openings?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/openings': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/openings', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'saldo inicial numa conta de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.post('/finance/openings', { accountId: id, amount: '1.00' }, chave()),
+        vic.comercial.cofreId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'accountId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/openings/{id}/approve': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({ caminho: `/finance/openings/${rnd()}/approve`, status: [404], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/openings/{id}/approve',
+        atk.admin,
+        'post',
+        (id) => `/finance/openings/${id}/approve`,
+        vic.comercial.saldoInicialId,
+        undefined,
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/openings/{id}/reject': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/openings/${rnd()}/reject`,
+      corpo: { reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/openings/{id}/reject',
+        atk.admin,
+        'post',
+        (id) => `/finance/openings/${id}/reject`,
+        vic.comercial.saldoInicialId,
+        { reason: 'Teste de isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/unit-settings/{unitId}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/unit-settings/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/unit-settings/:unitId',
+        atk.admin,
+        'get',
+        (id) => `/finance/unit-settings/${id}`,
+        vic.unitId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /finance/unit-settings/{unitId}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/unit-settings/${rnd()}`,
+      corpo: { receivingAccountId: null, cashTolerance: '1.00', cashExpenseLimit: '100.00', version: 1 },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /finance/unit-settings/:unitId',
+        atk.admin,
+        'put',
+        (id) => `/finance/unit-settings/${id}`,
+        vic.unitId,
+        {
+          receivingAccountId: null,
+          cashTolerance: '1.00',
+          cashExpenseLimit: '100.00',
+          version: 1,
+        },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/acquirers': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/acquirers', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /finance/acquirers', await atk.admin.get('/finance/acquirers'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: '/finance/acquirers', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'adquirente com a conta de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.post('/finance/acquirers', { name: 'Intrusa', settlementAccountId: id }, chave()),
+        vic.comercial.contaBancoId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'settlementAccountId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/acquirers/{id}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/acquirers/${rnd()}`,
+      corpo: { version: 1, name: 'Invasão', settlementAccountId: rnd() },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/acquirers/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/finance/acquirers/${id}`,
+        vic.comercial.adquirenteId,
+        { version: 1, name: 'Invasão', settlementAccountId: rnd() },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers/{id}/deactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/acquirers/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/acquirers/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/acquirers/${id}/deactivate`,
+        vic.comercial.adquirenteId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers/{id}/reactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/acquirers/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/acquirers/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/acquirers/${id}/reactivate`,
+        vic.comercial.adquirenteId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/acquirers/{id}/fee-rules': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({
+      caminho: `/finance/acquirers/${rnd()}/fee-rules`,
+      corpo: {
+        mode: 'debit',
+        installmentsFrom: 1,
+        installmentsTo: 1,
+        feePercent: '1.00',
+        firstSettlementDays: 1,
+        intervalDays: 0,
+      },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/acquirers/{id}/fee-rules',
+        atk.admin,
+        'post',
+        (id) => `/finance/acquirers/${id}/fee-rules`,
+        vic.comercial.adquirenteId,
+        {
+          mode: 'debit',
+          installmentsFrom: 1,
+          installmentsTo: 1,
+          feePercent: '1.00',
+          firstSettlementDays: 1,
+          intervalDays: 0,
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/categories': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/categories', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /finance/categories', await atk.admin.get('/finance/categories'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/categories': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: '/finance/categories', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'categoria filha de uma categoria de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) =>
+          atk.admin.post(
+            '/finance/categories',
+            { direction: 'expense', name: `Filha ${rnd()}`, parentId: id },
+            chave(),
+          ),
+        vic.comercial.categoriaId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'parentId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/categories/{id}': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/categories/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/categories/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/finance/categories/${id}`,
+        vic.comercial.categoriaId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/categories/{id}/deactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/categories/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/categories/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/categories/${id}/deactivate`,
+        vic.comercial.categoriaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/categories/{id}/reactivate': {
+    acesso: FIN_CONFIG,
+    inocua: () => ({ caminho: `/finance/categories/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/categories/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/finance/categories/${id}/reactivate`,
+        vic.comercial.categoriaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- Etapa 4a: vendas
+  'GET /sale-services': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: '/sale-services', status: [200] }),
+    tenant: async (_m, v, atk, vic) => semIdsDe(v, 'GET /sale-services', await atk.admin.get('/sale-services'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-services': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: '/sale-services', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      // O nome é único POR tenant: o de outra rede não aparece como duplicado (não revela a existência).
+      const res = await atk.admin.post('/sale-services', { name: vic.comercial.servicoNome }, chave());
+      v.status('serviço com o nome de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-services/{id}': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /sale-services/{id}',
+        atk.admin,
+        'get',
+        (id) => `/sale-services/${id}`,
+        vic.comercial.servicoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /sale-services/{id}': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /sale-services/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/sale-services/${id}`,
+        vic.comercial.servicoId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-services/{id}/deactivate': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sale-services/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/sale-services/${id}/deactivate`,
+        vic.comercial.servicoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-services/{id}/reactivate': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-services/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sale-services/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/sale-services/${id}/reactivate`,
+        vic.comercial.servicoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-prices/current': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-prices/current?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /sale-prices/current (própria unidade)',
+        await atk.admin.get(`/sale-prices/current?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'preços da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/sale-prices/current?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-prices/history': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-prices/history?itemKind=vaccine&itemId=${rnd()}`, status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'histórico de preço da vacina de outro tenant',
+        (id) => atk.admin.get(`/sale-prices/history?itemKind=vaccine&itemId=${id}`),
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'histórico de preço na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.get(`/sale-prices/history?itemKind=vaccine&itemId=${atk.suprimentos.vacinaId}&unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-prices': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: '/sale-prices', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'preço para a vacina de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) =>
+          atk.admin.post('/sale-prices', { itemKind: 'vaccine', itemId: id, unitId: null, price: '1.00' }, chave()),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'itemId');
+      await unidadeAlheia(
+        v,
+        'preço na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.post(
+            '/sale-prices',
+            { itemKind: 'vaccine', itemId: atk.suprimentos.vacinaId, unitId, price: '1.00' },
+            chave(),
+          ),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /settings/sale-discount-limits': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/settings/sale-discount-limits', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/settings/sale-discount-limits');
+      if (!v.status('GET /settings/sale-discount-limits', res, 200)) return;
+      const [proprios, alheios] = await Promise.all([
+        idsDe(m.owner, atk.tenantId, 'roles'),
+        idsDe(m.owner, vic.tenantId, 'roles'),
+      ]);
+      const ids = (res.body as { items: { roleId: string }[] }).items.map((i) => i.roleId);
+      v.verdade(
+        'alçadas de desconto: lista com os papéis da rede',
+        ids.length > 0,
+        'lista vazia: a prova não exercitou nada',
+      );
+      for (const id of ids) {
+        if (!proprios.has(id)) v.falha('alçadas de desconto', `papel ${id} não pertence ao tenant ${atk.nome}`);
+        if (alheios.has(id)) v.falha('alçadas de desconto', `papel ${id} é do tenant ${vic.nome}`);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /settings/sale-discount-limits': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/settings/sale-discount-limits', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'alçada de desconto para o papel de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.put('/settings/sale-discount-limits', { limits: [{ roleId: id, maxPercent: '1' }] }),
+        vic.papeis.cashier,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'limits.0.roleId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- Etapa 4a (C-13): caixa
+  'GET /cash/options': {
+    acesso: CAIXA_OPCOES,
+    inocua: () => ({ caminho: `/cash/options?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /cash/options', (u) => `/cash/options?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/sessions/current': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({ caminho: `/cash/sessions/current?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /cash/sessions/current', (u) => `/cash/sessions/current?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({ caminho: '/cash/sessions', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'abrir caixa na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.post(
+            '/cash/sessions',
+            { unitId, registerId: atk.comercial.caixaId, countedAmount: '0.00' },
+            chave(),
+          ),
+        vic,
+      );
+      await comoInexistente(
+        v,
+        'abrir o caixa de outro tenant',
+        (registerId) =>
+          atk.admin.post('/cash/sessions', { unitId: atk.unitId, registerId, countedAmount: '0.00' }, chave()),
+        vic.comercial.caixaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/withdrawals': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/withdrawals`,
+      corpo: { amount: '1.00', note: 'Nota sintética' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/withdrawals',
+      'post',
+      (id) => `/cash/sessions/${id}/withdrawals`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ amount: '1.00', note: 'Nota sintética' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/supplies': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/supplies`,
+      corpo: { amount: '1.00', note: 'Nota sintética' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/supplies',
+      'post',
+      (id) => `/cash/sessions/${id}/supplies`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ amount: '1.00', note: 'Nota sintética' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/expenses': {
+    acesso: CAIXA_OPERAR,
+    inocua: (m) => ({
+      caminho: `/cash/sessions/${rnd()}/expenses`,
+      corpo: { amount: '1.00', categoryId: m.A.comercial.categoriaId, description: ISOLAMENTO, documentNumber: '1' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/expenses',
+      'post',
+      (id) => `/cash/sessions/${id}/expenses`,
+      (vic) => vic.comercial.sessaoId,
+      (atk) => ({
+        amount: '1.00',
+        categoryId: atk.comercial.categoriaId,
+        description: ISOLAMENTO,
+        documentNumber: '1',
+      }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/submit': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/submit`,
+      corpo: { countedAmount: '0.00', version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/submit',
+      'post',
+      (id) => `/cash/sessions/${id}/submit`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ countedAmount: '0.00', version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/sessions': {
+    acesso: CAIXA_CONFERIR,
+    inocua: () => ({ caminho: `/cash/sessions?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /cash/sessions', (u) => `/cash/sessions?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/sessions/{id}': {
+    acesso: CAIXA_CONFERIR,
+    inocua: () => ({ caminho: `/cash/sessions/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /cash/sessions/{id}',
+      'get',
+      (id) => `/cash/sessions/${id}`,
+      (vic) => vic.comercial.sessaoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/sessions/{id}/report': {
+    acesso: CAIXA_CONFERIR,
+    inocua: () => ({ caminho: `/cash/sessions/${rnd()}/report`, status: [404] }),
+    tenant: porId(
+      'GET /cash/sessions/{id}/report',
+      'get',
+      (id) => `/cash/sessions/${id}/report`,
+      (vic) => vic.comercial.sessaoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/opening-review': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/opening-review`,
+      corpo: { countedAmount: '0.00', note: ISOLAMENTO, version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/opening-review',
+      'post',
+      (id) => `/cash/sessions/${id}/opening-review`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ countedAmount: '0.00', note: ISOLAMENTO, version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/confirm': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/confirm`,
+      corpo: { note: ISOLAMENTO, version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/confirm',
+      'post',
+      (id) => `/cash/sessions/${id}/confirm`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ note: ISOLAMENTO, version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/recount': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/recount`,
+      corpo: { note: ISOLAMENTO, version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/recount',
+      'post',
+      (id) => `/cash/sessions/${id}/recount`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ note: ISOLAMENTO, version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/force-close': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/force-close`,
+      corpo: { countedAmount: '0.00', note: ISOLAMENTO, version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/force-close',
+      'post',
+      (id) => `/cash/sessions/${id}/force-close`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ countedAmount: '0.00', note: ISOLAMENTO, version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/transfers': {
+    acesso: SANGRIA_RECEBER,
+    inocua: () => ({ caminho: `/cash/transfers?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /cash/transfers', (u) => `/cash/transfers?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/transfers/{id}/receive': {
+    acesso: SANGRIA_RECEBER,
+    inocua: () => ({
+      caminho: `/cash/transfers/${rnd()}/receive`,
+      corpo: { receivedAmount: '10.00' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/transfers/{id}/receive',
+      'post',
+      (id) => `/cash/transfers/${id}/receive`,
+      (vic) => vic.comercial.sangriaId,
+      () => ({ receivedAmount: '10.00' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- Etapa 4a (C-13): vendas
+  'GET /sales': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sales?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /sales', (u) => `/sales?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: '/sales', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (unitId: string, payerPersonId: string, itemId: string) => ({
+        unitId,
+        payerPersonId,
+        items: [{ ...itemDe(atk), itemId }],
+      });
+      await unidadeAlheia(
+        v,
+        'venda na unidade de outro tenant',
+        (unitId) => atk.admin.post('/sales', corpo(unitId, atk.familia.maeId, atk.suprimentos.vacinaId), chave()),
+        vic,
+      );
+      await comoInexistente(
+        v,
+        'venda com o pagador de outro tenant',
+        (id) => atk.admin.post('/sales', corpo(atk.unitId, id, atk.suprimentos.vacinaId), chave()),
+        vic.familia.maeId,
+      );
+      await comoInexistente(
+        v,
+        'venda da vacina de outro tenant',
+        (id) => atk.admin.post('/sales', corpo(atk.unitId, atk.familia.maeId, id), chave()),
+        vic.suprimentos.vacinaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sales/summary': {
+    acesso: VENDAS_LER,
+    inocua: () => ({
+      caminho: `/sales/summary?unitId=${rnd()}&from=2026-11-01&to=2026-11-14&groupBy=day`,
+      status: [400],
+    }),
+    tenant: listaDaUnidade(
+      'GET /sales/summary',
+      (u) => `/sales/summary?unitId=${u}&from=2026-01-01&to=2026-12-31&groupBy=item`,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sales/alerts': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sales/alerts?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /sales/alerts', (u) => `/sales/alerts?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sales/{id}': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sales/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /sales/{id}',
+      'get',
+      (id) => `/sales/${id}`,
+      (vic) => vic.comercial.vendaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /sales/{id}': {
+    acesso: VENDAS_ESCREVER,
+    inocua: (m) => ({
+      caminho: `/sales/${rnd()}`,
+      corpo: { payerPersonId: m.A.familia.maeId, items: [itemDe(m.A)], version: 1 },
+      status: [404],
+    }),
+    tenant: porId(
+      'PATCH /sales/{id}',
+      'patch',
+      (id) => `/sales/${id}`,
+      (vic) => vic.comercial.vendaId,
+      (atk) => ({ payerPersonId: atk.familia.maeId, items: [itemDe(atk)], version: 1 }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/confirm': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sales/${rnd()}/confirm`, corpo: { version: 1 }, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /sales/{id}/confirm',
+      'post',
+      (id) => `/sales/${id}/confirm`,
+      (vic) => vic.comercial.vendaId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/discard': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sales/${rnd()}/discard`, corpo: { version: 1 }, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /sales/{id}/discard',
+      'post',
+      (id) => `/sales/${id}/discard`,
+      (vic) => vic.comercial.vendaId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/cancel': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/sales/${rnd()}/cancel`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sales/{id}/cancel',
+      'post',
+      (id) => `/sales/${id}/cancel`,
+      (vic) => vic.comercial.vendaId,
+      () => ({ version: 1, reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/payments': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/sales/${rnd()}/payments`,
+      corpo: { method: 'cash', amount: '1.00', tendered: '1.00' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sales/{id}/payments',
+      'post',
+      (id) => `/sales/${id}/payments`,
+      (vic) => vic.comercial.vendaId,
+      () => ({ method: 'cash', amount: '1.00', tendered: '1.00' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/exchanges': {
+    acesso: VENDAS_ESCREVER,
+    inocua: (m) => ({
+      caminho: `/sales/${rnd()}/exchanges`,
+      corpo: { version: 1, cancel: [{ itemId: rnd(), quantity: 1 }], add: [itemDe(m.A)], reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sales/{id}/exchanges',
+      'post',
+      (id) => `/sales/${id}/exchanges`,
+      (vic) => vic.comercial.vendaId,
+      (atk) => ({ version: 1, cancel: [{ itemId: rnd(), quantity: 1 }], add: [itemDe(atk)], reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/requests': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/sales/${rnd()}/requests`,
+      corpo: { kind: 'payment_correction', version: 1, paymentId: rnd(), reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sales/{id}/requests',
+      'post',
+      (id) => `/sales/${id}/requests`,
+      (vic) => vic.comercial.vendaId,
+      () => ({ kind: 'payment_correction', version: 1, paymentId: rnd(), reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/receipts/{paymentId}/print': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sales/${rnd()}/receipts/${rnd()}/print`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'recibo do pagamento de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/sales/${id}/receipts/${vic.comercial.pagamentoId}/print`,
+        vic.comercial.vendaId,
+      );
+      await semRastro(
+        v,
+        'recibo de outro tenant pela venda do atacante',
+        atk.admin,
+        'post',
+        (id) => `/sales/${atk.comercial.vendaId}/receipts/${id}/print`,
+        vic.comercial.pagamentoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-requests': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-requests?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /sale-requests', (u) => `/sale-requests?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-requests/{id}/approve': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/sale-requests/${rnd()}/approve`,
+      corpo: { saleVersion: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sale-requests/{id}/approve',
+      'post',
+      (id) => `/sale-requests/${id}/approve`,
+      (vic) => vic.comercial.pedidoId,
+      () => ({ saleVersion: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-requests/{id}/reject': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/sale-requests/${rnd()}/reject`,
+      corpo: { reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sale-requests/{id}/reject',
+      'post',
+      (id) => `/sale-requests/${id}/reject`,
+      (vic) => vic.comercial.pedidoId,
+      () => ({ reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-requests/{id}/withdraw': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sale-requests/${rnd()}/withdraw`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /sale-requests/{id}/withdraw',
+      'post',
+      (id) => `/sale-requests/${id}/withdraw`,
+      (vic) => vic.comercial.pedidoId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sale-refunds': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-refunds?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /sale-refunds', (u) => `/sale-refunds?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-refunds/{id}/execute': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sale-refunds/${rnd()}/execute`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /sale-refunds/{id}/execute',
+      'post',
+      (id) => `/sale-refunds/${id}/execute`,
+      (vic) => vic.comercial.devolucaoId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-refunds/{id}/reroute': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/sale-refunds/${rnd()}/reroute`,
+      corpo: { method: 'pix', pixKey: 'chave@exemplo.test', reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sale-refunds/{id}/reroute',
+      'post',
+      (id) => `/sale-refunds/${id}/reroute`,
+      (vic) => vic.comercial.devolucaoId,
+      () => ({ method: 'pix', pixKey: 'chave@exemplo.test', reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-refunds/{id}/receipt/print': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sale-refunds/${rnd()}/receipt/print`, status: [404] }),
+    tenant: porId(
+      'POST /sale-refunds/{id}/receipt/print',
+      'post',
+      (id) => `/sale-refunds/${id}/receipt/print`,
+      (vic) => vic.comercial.devolucaoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /dose-entitlements': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/dose-entitlements?unitId=${rnd()}`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await listaDaUnidade('GET /dose-entitlements', (u) => `/dose-entitlements?unitId=${u}`)(m, v, atk, vic);
+      await comoInexistente(
+        v,
+        'doses da pessoa de outro tenant',
+        (id) => atk.admin.get(`/dose-entitlements?unitId=${atk.unitId}&personId=${id}`),
+        vic.familia.filhoId,
+      );
+      await comoInexistente(
+        v,
+        'doses da venda de outro tenant',
+        (id) => atk.admin.get(`/dose-entitlements?unitId=${atk.unitId}&saleId=${id}`),
+        vic.comercial.vendaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /dose-entitlements/{id}/beneficiary': {
+    acesso: VENDAS_ESCREVER,
+    inocua: (m) => ({
+      caminho: `/dose-entitlements/${rnd()}/beneficiary`,
+      corpo: { beneficiaryPersonId: m.A.familia.filhoId, reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /dose-entitlements/{id}/beneficiary',
+      'post',
+      (id) => `/dose-entitlements/${id}/beneficiary`,
+      (vic) => vic.comercial.direitoId,
+      (atk) => ({ beneficiaryPersonId: atk.familia.filhoId, reason: ISOLAMENTO }),
+    ),
     contencao: na(SEM_ALVO),
   },
 };

@@ -104,7 +104,9 @@ export async function resolveMemberships(
                   ? 'Só quem gerencia usuários da rede inteira concede papéis de rede'
                   : refusal === 'unit_out_of_scope'
                     ? 'Você não gerencia usuários nesta unidade'
-                    : 'Este papel tem permissões que você não tem nesta unidade',
+                    : refusal === 'approval_network_only'
+                      ? 'Só o Administrador da rede concede papéis com poder de aprovação'
+                      : 'Este papel tem permissões que você não tem nesta unidade',
             },
           ],
         },

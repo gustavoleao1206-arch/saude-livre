@@ -47,6 +47,28 @@ export const TENANT_TABLES = [
   'stock_minimums',
   'cold_equipments',
   'temperature_readings',
+  // M05/M06 (Etapa 4a)
+  'sale_services',
+  'sale_prices',
+  'sale_discount_limits',
+  'sales',
+  'sale_items',
+  'dose_entitlements',
+  'sale_requests',
+  'sale_payments',
+  'sale_refunds',
+  'cash_sessions',
+  'cash_expenses',
+  'finance_accounts',
+  'finance_balances',
+  'finance_movements',
+  'finance_transfers',
+  'finance_openings',
+  'finance_unit_settings',
+  'finance_categories',
+  'card_acquirers',
+  'card_fee_rules',
+  'finance_titles',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

@@ -1,0 +1,937 @@
+import { z } from 'zod';
+import {
+  ActiveStatusSchema,
+  booleanQuery,
+  cleanMultilineText,
+  cleanText,
+  CursorQuerySchema,
+  hasNoDuplicates,
+  IsoDateTimeSchema,
+  listOf,
+  pageOf,
+  PersonStampSchema,
+  ReasonStampSchema,
+  searchText,
+  UuidSchema,
+  VersionSchema,
+} from './common.js';
+import {
+  CardBrandSchema,
+  CardModeSchema,
+  MAX_CARD_INSTALLMENTS,
+  PercentSchema,
+  PercentValueSchema,
+  SignedMoneyValueSchema,
+} from './finance.js';
+import { isValidCnpj, isValidCpf } from './br.js';
+import { MoneySchema, MoneyValueSchema } from './money.js';
+import { IsoDateSchema } from './patients.js';
+
+/*
+ * M05 Vendas e frente de caixa — Etapa 4a (0.5.0; `.ai/architecture/M05-M06-vendas-financeiro.md`).
+ * Venda, pagamento e direito de dose são eventos distintos (2.4.1). A venda a PESSOA chega na 4a; a
+ * venda à EMPRESA (contrato e fatura) chega na 4b.
+ * Ler: `sales.read`. Vender e receber: `sales.write` (o pagamento exige a própria sessão de caixa
+ * aberta, `cash.ts`). Aprovar: `sales.approve` (sensível; nunca a própria venda nem o próprio pedido).
+ * Preços e serviços: `sales.prices.manage` (rede, sensível).
+ *
+ * LGPD (2.4.16): a venda liga a pessoa à vacina (dado de saúde). Nada de CPF nas respostas; pessoa
+ * só por id nos filtros; texto livre por `POST …/search`.
+ */
+
+export const SALE_ITEM_KINDS = ['vaccine', 'service'] as const;
+export const SaleItemKindSchema = z.enum(SALE_ITEM_KINDS, { error: 'Selecione o tipo do item' });
+export type SaleItemKind = z.infer<typeof SaleItemKindSchema>;
+export const SALE_ITEM_KIND_LABELS: Record<SaleItemKind, string> = { vaccine: 'Vacina', service: 'Serviço' };
+
+// ---------------------------------------------------------------- serviços vendáveis (2.1.1)
+
+export const SaleServiceSchema = z
+  .object({
+    id: UuidSchema,
+    name: z.string(),
+    description: z.string().nullable(),
+    status: ActiveStatusSchema,
+    version: z.number().int().min(1),
+    createdAt: IsoDateTimeSchema,
+    updatedAt: IsoDateTimeSchema,
+  })
+  .meta({ id: 'SaleService' });
+export type SaleService = z.infer<typeof SaleServiceSchema>;
+
+export const SaleServiceListQuerySchema = CursorQuerySchema.extend({
+  q: searchText(80).optional(),
+  status: ActiveStatusSchema.optional(),
+});
+export type SaleServiceListQuery = z.input<typeof SaleServiceListQuerySchema>;
+export const SaleServicePageSchema = pageOf(SaleServiceSchema).meta({ id: 'SaleServicePage' });
+export type SaleServicePage = z.infer<typeof SaleServicePageSchema>;
+
+export const SaleServiceCreateRequestSchema = z
+  .object({
+    name: cleanText(2, 120),
+    description: cleanMultilineText(1, 500).nullable().default(null),
+  })
+  .meta({ id: 'SaleServiceCreateRequest' });
+export type SaleServiceCreateRequest = z.input<typeof SaleServiceCreateRequestSchema>;
+
+export const SaleServiceUpdateRequestSchema = SaleServiceCreateRequestSchema.extend({ version: VersionSchema }).meta({
+  id: 'SaleServiceUpdateRequest',
+});
+export type SaleServiceUpdateRequest = z.input<typeof SaleServiceUpdateRequestSchema>;
+
+export const SaleVersionRequestSchema = z.object({ version: VersionSchema }).meta({ id: 'SaleVersionRequest' });
+export type SaleVersionRequest = z.input<typeof SaleVersionRequestSchema>;
+
+// ---------------------------------------------------------------- preços (2.4.2, decisão 1)
+
+export const SALE_PRICE_SOURCES = ['unit', 'network'] as const;
+export const SalePriceSourceSchema = z.enum(SALE_PRICE_SOURCES);
+export type SalePriceSource = z.infer<typeof SalePriceSourceSchema>;
+
+/** Preço vigente de um item para uma unidade: o da unidade, se houver; senão, o da rede. */
+export const SaleCurrentPriceSchema = z
+  .object({
+    itemKind: SaleItemKindSchema,
+    itemId: UuidSchema,
+    itemName: z.string(),
+    price: MoneyValueSchema,
+    source: SalePriceSourceSchema,
+    validFrom: IsoDateTimeSchema,
+    /** Preço da unidade anterior ao último reajuste da rede (aviso na tela de preços). */
+    unitPriceOlderThanNetwork: z.boolean(),
+  })
+  .meta({ id: 'SaleCurrentPrice' });
+export type SaleCurrentPrice = z.infer<typeof SaleCurrentPriceSchema>;
+
+export const SaleCurrentPriceQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type SaleCurrentPriceQuery = z.input<typeof SaleCurrentPriceQuerySchema>;
+export const SaleCurrentPriceListSchema = listOf(SaleCurrentPriceSchema)
+  .extend({
+    /**
+     * Alçada de desconto de quem consulta, nesta unidade (a maior dos vínculos da unidade e de rede; sem
+     * linha = 0 %), para o aviso antes de confirmar. A confirmação confere de novo com a tabela vigente.
+     */
+    discountLimitPercent: PercentValueSchema,
+  })
+  .meta({ id: 'SaleCurrentPriceList' });
+export type SaleCurrentPriceList = z.infer<typeof SaleCurrentPriceListSchema>;
+
+export const SalePriceEntrySchema = z
+  .object({
+    id: UuidSchema,
+    itemKind: SaleItemKindSchema,
+    itemId: UuidSchema,
+    unitId: UuidSchema.nullable(),
+    unitName: z.string().nullable(),
+    price: MoneyValueSchema,
+    validFrom: IsoDateTimeSchema,
+    created: PersonStampSchema,
+  })
+  .meta({ id: 'SalePriceEntry' });
+export type SalePriceEntry = z.infer<typeof SalePriceEntrySchema>;
+
+export const SalePriceHistoryQuerySchema = CursorQuerySchema.extend({
+  itemKind: SaleItemKindSchema,
+  itemId: z.uuid({ error: 'Selecione o item' }),
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+});
+export type SalePriceHistoryQuery = z.input<typeof SalePriceHistoryQuerySchema>;
+export const SalePriceHistoryPageSchema = pageOf(SalePriceEntrySchema).meta({ id: 'SalePriceHistoryPage' });
+export type SalePriceHistoryPage = z.infer<typeof SalePriceHistoryPageSchema>;
+
+/** Preço novo, da rede (`unitId` nulo) ou da unidade. Vigência a partir de agora ou depois; nunca retroativa. */
+export const SalePriceCreateRequestSchema = z
+  .object({
+    itemKind: SaleItemKindSchema,
+    itemId: z.uuid({ error: 'Selecione o item' }),
+    unitId: z.uuid({ error: 'Selecione a unidade' }).nullable(),
+    price: MoneySchema.refine((v) => Number(v) > 0, 'O preço precisa ser maior que zero'),
+    validFrom: IsoDateTimeSchema.nullable().default(null),
+  })
+  .meta({ id: 'SalePriceCreateRequest' });
+export type SalePriceCreateRequest = z.input<typeof SalePriceCreateRequestSchema>;
+
+// ---------------------------------------------------------------- alçadas de desconto (decisão 2)
+
+/** Alçada de desconto por papel, em percentual efetivo. Sem linha = 0 %. Com vários papéis, vale o maior. */
+export const SaleDiscountLimitSchema = z
+  .object({
+    roleId: UuidSchema,
+    roleName: z.string(),
+    scope: z.enum(['network', 'unit']),
+    configured: z.boolean(),
+    maxPercent: PercentValueSchema.nullable(),
+  })
+  .meta({ id: 'SaleDiscountLimit' });
+export type SaleDiscountLimit = z.infer<typeof SaleDiscountLimitSchema>;
+export const SaleDiscountLimitListSchema = listOf(SaleDiscountLimitSchema).meta({ id: 'SaleDiscountLimitList' });
+export type SaleDiscountLimitList = z.infer<typeof SaleDiscountLimitListSchema>;
+
+/** Substitui a tabela inteira: papéis fora da lista ficam com 0 %. */
+export const SaleDiscountLimitsUpdateRequestSchema = z
+  .object({
+    limits: z
+      .array(z.object({ roleId: z.uuid({ error: 'Selecione o papel' }), maxPercent: PercentSchema }))
+      .max(100)
+      .refine((items) => hasNoDuplicates(items.map((i) => i.roleId)), 'Cada papel aparece uma vez'),
+  })
+  .meta({ id: 'SaleDiscountLimitsUpdateRequest' });
+export type SaleDiscountLimitsUpdateRequest = z.input<typeof SaleDiscountLimitsUpdateRequestSchema>;
+
+/** Padrão da decisão 2 para os papéis do sistema. */
+export const DEFAULT_SALE_DISCOUNT_LIMITS: Readonly<Record<string, string>> = {
+  network_admin: '100.00',
+  unit_manager: '15.00',
+  reception: '5.00',
+  cashier: '5.00',
+};
+
+// ---------------------------------------------------------------- venda (2.4.2 a 2.4.5)
+
+export const SALE_STATUSES = ['draft', 'awaiting_approval', 'confirmed', 'discarded', 'cancelled'] as const;
+export const SaleStatusSchema = z.enum(SALE_STATUSES, { error: 'Selecione a situação' });
+export type SaleStatus = z.infer<typeof SaleStatusSchema>;
+export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
+  draft: 'Rascunho',
+  awaiting_approval: 'Aguardando aprovação',
+  confirmed: 'Confirmada',
+  discarded: 'Descartada',
+  cancelled: 'Cancelada',
+};
+
+export const SALE_PAYMENT_STATUSES = ['unpaid', 'partial', 'paid', 'partially_refunded', 'refunded'] as const;
+export const SalePaymentStatusSchema = z.enum(SALE_PAYMENT_STATUSES, { error: 'Selecione a situação do pagamento' });
+export type SalePaymentStatus = z.infer<typeof SalePaymentStatusSchema>;
+export const SALE_PAYMENT_STATUS_LABELS: Record<SalePaymentStatus, string> = {
+  unpaid: 'Em aberto',
+  partial: 'Paga em parte',
+  paid: 'Paga',
+  partially_refunded: 'Devolvida em parte',
+  refunded: 'Devolvida',
+};
+
+export const SALE_CUSTOMER_KINDS = ['person', 'company'] as const;
+export const SaleCustomerKindSchema = z.enum(SALE_CUSTOMER_KINDS);
+export type SaleCustomerKind = z.infer<typeof SaleCustomerKindSchema>;
+
+/** Intenção da vacina: aplicar agora (fluxo A) ou agendar (fluxo B). Serviço não tem intenção. */
+export const SALE_ITEM_INTENTS = ['immediate', 'scheduled'] as const;
+export const SaleItemIntentSchema = z.enum(SALE_ITEM_INTENTS, { error: 'Selecione quando aplicar' });
+export type SaleItemIntent = z.infer<typeof SaleItemIntentSchema>;
+export const SALE_ITEM_INTENT_LABELS: Record<SaleItemIntent, string> = {
+  immediate: 'Aplicar agora',
+  scheduled: 'Agendar',
+};
+
+export const DISCOUNT_KINDS = ['percent', 'amount'] as const;
+export const DiscountKindSchema = z.enum(DISCOUNT_KINDS, { error: 'Selecione o tipo do desconto' });
+export type DiscountKind = z.infer<typeof DiscountKindSchema>;
+
+/** Desconto em percentual (0–100) ou em valor (reais). */
+export const DiscountRequestSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('percent'), value: PercentSchema }),
+  z.object({ kind: z.literal('amount'), value: MoneySchema }),
+]);
+export type DiscountRequest = z.input<typeof DiscountRequestSchema>;
+
+/** Desconto como foi informado, na resposta (percentual ou reais, em texto decimal). */
+export const DiscountValueSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('percent'), value: PercentValueSchema }),
+    z.object({ kind: z.literal('amount'), value: MoneyValueSchema }),
+  ])
+  .meta({ id: 'DiscountValue' });
+export type DiscountValue = z.infer<typeof DiscountValueSchema>;
+
+export const MAX_SALE_ITEMS = 30;
+export const MAX_DOSES_PER_ITEM = 50;
+
+/**
+ * Item do rascunho. O preço NÃO vem do cliente: o servidor usa a tabela vigente (2.4.2). Vacina na
+ * venda a pessoa exige o beneficiário (paciente ativo) e a intenção.
+ */
+export const SaleItemRequestSchema = z
+  .object({
+    itemKind: SaleItemKindSchema,
+    itemId: z.uuid({ error: 'Selecione a vacina ou o serviço' }),
+    beneficiaryPersonId: z.uuid({ error: 'Selecione o beneficiário' }).nullable().default(null),
+    quantity: z.number({ error: 'Informe a quantidade' }).int().min(1).max(MAX_DOSES_PER_ITEM),
+    intent: SaleItemIntentSchema.nullable().default(null),
+    discount: DiscountRequestSchema.nullable().default(null),
+  })
+  .superRefine((v, ctx) => {
+    if (v.itemKind === 'vaccine') {
+      if (!v.beneficiaryPersonId) {
+        ctx.addIssue({ code: 'custom', path: ['beneficiaryPersonId'], message: 'Selecione quem vai receber a vacina' });
+      }
+      if (!v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'Selecione quando aplicar' });
+    } else {
+      if (v.beneficiaryPersonId) {
+        ctx.addIssue({ code: 'custom', path: ['beneficiaryPersonId'], message: 'Serviço não tem beneficiário' });
+      }
+      if (v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'Serviço não tem quando aplicar' });
+    }
+  });
+export type SaleItemRequest = z.input<typeof SaleItemRequestSchema>;
+
+const SaleItemsSchema = z
+  .array(SaleItemRequestSchema)
+  .min(1, 'Inclua ao menos um item')
+  .max(MAX_SALE_ITEMS, `Até ${MAX_SALE_ITEMS} itens por venda`);
+
+/** Rascunho de venda a pessoa (4a). A venda à empresa chega na 4b. */
+export const SaleCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    payerPersonId: z.uuid({ error: 'Selecione o pagador' }),
+    items: SaleItemsSchema,
+    /** Desconto na venda, rateado nos itens pelo maior resto (2.4.3). */
+    saleDiscount: DiscountRequestSchema.nullable().default(null),
+    notes: cleanMultilineText(1, 500).nullable().default(null),
+  })
+  .meta({ id: 'SaleCreateRequest' });
+export type SaleCreateRequest = z.input<typeof SaleCreateRequestSchema>;
+
+export const SaleUpdateRequestSchema = SaleCreateRequestSchema.omit({ unitId: true })
+  .extend({ version: VersionSchema })
+  .meta({ id: 'SaleUpdateRequest' });
+export type SaleUpdateRequest = z.input<typeof SaleUpdateRequestSchema>;
+
+export const SaleCancelRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'SaleCancelRequest' });
+export type SaleCancelRequest = z.input<typeof SaleCancelRequestSchema>;
+
+const PersonRefSchema = z.object({ personId: UuidSchema, name: z.string() });
+
+export const SaleItemSchema = z
+  .object({
+    id: UuidSchema,
+    itemKind: SaleItemKindSchema,
+    itemId: UuidSchema,
+    itemName: z.string(),
+    beneficiary: PersonRefSchema.nullable(),
+    quantity: z.number().int().min(1),
+    cancelledQuantity: z.number().int().min(0),
+    intent: SaleItemIntentSchema.nullable(),
+    /** Preço de tabela (ou do contrato) por unidade, copiado no rascunho. */
+    listPrice: MoneyValueSchema,
+    /** Desconto do próprio item como foi informado no rascunho (para reeditar); o da venda está em `saleDiscount`. */
+    discount: DiscountValueSchema.nullable(),
+    /** Desconto total do item (o do próprio item mais o rateio do desconto da venda). */
+    discountAmount: MoneyValueSchema,
+    /** Total do item ainda vigente (sem as doses canceladas). */
+    total: MoneyValueSchema,
+  })
+  .meta({ id: 'SaleItem' });
+export type SaleItem = z.infer<typeof SaleItemSchema>;
+
+export const PAYMENT_METHODS = ['cash', 'pix', 'debit_card', 'credit_card', 'bank_transfer'] as const;
+export const PaymentMethodSchema = z.enum(PAYMENT_METHODS, { error: 'Selecione a forma de pagamento' });
+export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: 'Dinheiro',
+  pix: 'PIX',
+  debit_card: 'Cartão de débito',
+  credit_card: 'Cartão de crédito',
+  bank_transfer: 'Transferência',
+};
+
+/**
+ * Situação da confirmação bancária (2.4.6): PIX e transferência ficam `pending` até o Financeiro
+ * baixar o título contra o extrato (4b); cartão, até a baixa do adquirente. Dinheiro: `not_applicable`.
+ */
+export const BANK_CONFIRMATIONS = ['pending', 'confirmed', 'not_applicable'] as const;
+export const BankConfirmationSchema = z.enum(BANK_CONFIRMATIONS);
+export type BankConfirmation = z.infer<typeof BankConfirmationSchema>;
+
+export const SalePaymentSchema = z
+  .object({
+    id: UuidSchema,
+    method: PaymentMethodSchema,
+    amount: MoneyValueSchema,
+    tendered: MoneyValueSchema.nullable(),
+    change: MoneyValueSchema.nullable(),
+    acquirerName: z.string().nullable(),
+    cardBrand: CardBrandSchema.nullable(),
+    cardMode: CardModeSchema.nullable(),
+    installments: z.number().int().min(1).nullable(),
+    nsu: z.string().nullable(),
+    pixE2eId: z.string().nullable(),
+    bankReference: z.string().nullable(),
+    receiptNumber: z.number().int().min(1),
+    unitId: UuidSchema,
+    sessionId: UuidSchema,
+    received: PersonStampSchema,
+    bankConfirmation: BankConfirmationSchema,
+    /** Pagamento corrigido (lançado errado): não conta no pago (2.4.8). */
+    corrected: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'SalePayment' });
+export type SalePayment = z.infer<typeof SalePaymentSchema>;
+
+export const REFUND_STATUSES = ['pending', 'sent_to_finance', 'done', 'rerouted'] as const;
+export const RefundStatusSchema = z.enum(REFUND_STATUSES);
+export type RefundStatus = z.infer<typeof RefundStatusSchema>;
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  pending: 'A executar',
+  sent_to_finance: 'Com o Financeiro',
+  done: 'Feita',
+  rerouted: 'Trocada por outra forma',
+};
+
+export const REFUND_METHODS = ['cash', 'card_reversal', 'pix', 'bank_transfer'] as const;
+export const RefundMethodSchema = z.enum(REFUND_METHODS, { error: 'Selecione a forma da devolução' });
+export type RefundMethod = z.infer<typeof RefundMethodSchema>;
+export const REFUND_METHOD_LABELS: Record<RefundMethod, string> = {
+  cash: 'Dinheiro do caixa',
+  card_reversal: 'Estorno na maquininha',
+  pix: 'PIX para o pagador',
+  bank_transfer: 'Transferência para o pagador',
+};
+
+export const SaleRefundSchema = z
+  .object({
+    id: UuidSchema,
+    saleId: UuidSchema,
+    saleNumber: z.number().int().min(1),
+    unitId: UuidSchema,
+    paymentId: UuidSchema,
+    paymentMethod: PaymentMethodSchema,
+    method: RefundMethodSchema,
+    amount: MoneyValueSchema,
+    status: RefundStatusSchema,
+    /** Chave PIX do pagador mascarada (a chave inteira só para o Financeiro, auditado). */
+    pixKeyMasked: z.string().nullable(),
+    reversalNsu: z.string().nullable(),
+    receiptNumber: z.number().int().min(1).nullable(),
+    created: PersonStampSchema,
+    executed: PersonStampSchema.nullable(),
+    rerouted: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'SaleRefund' });
+export type SaleRefund = z.infer<typeof SaleRefundSchema>;
+
+export const SALE_REQUEST_KINDS = ['discount', 'payment_correction', 'cancellation'] as const;
+export const SaleRequestKindSchema = z.enum(SALE_REQUEST_KINDS, { error: 'Selecione o tipo do pedido' });
+export type SaleRequestKind = z.infer<typeof SaleRequestKindSchema>;
+export const SALE_REQUEST_KIND_LABELS: Record<SaleRequestKind, string> = {
+  discount: 'Desconto acima da alçada',
+  payment_correction: 'Correção de pagamento',
+  cancellation: 'Cancelamento com devolução',
+};
+
+export const SALE_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
+export const SaleRequestStatusSchema = z.enum(SALE_REQUEST_STATUSES);
+export type SaleRequestStatus = z.infer<typeof SaleRequestStatusSchema>;
+export const SALE_REQUEST_STATUS_LABELS: Record<SaleRequestStatus, string> = {
+  pending: 'Aguardando aprovação',
+  approved: 'Aprovado',
+  rejected: 'Rejeitado',
+  withdrawn: 'Retirado',
+};
+
+/**
+ * Pedido de aprovação, com TUDO o que se aprova (lição F1 da Etapa 3): os valores da venda, o
+ * percentual, o pagamento a corrigir, os itens e o plano de devolução.
+ */
+export const SaleRequestSchema = z
+  .object({
+    id: UuidSchema,
+    saleId: UuidSchema,
+    saleNumber: z.number().int().min(1).nullable(),
+    unitId: UuidSchema,
+    kind: SaleRequestKindSchema,
+    status: SaleRequestStatusSchema,
+    /** Versão da venda que o aprovador vê; a aprovação a confere (`resource.version_conflict`). */
+    saleVersion: z.number().int().min(1),
+    payerName: z.string(),
+    grossTotal: MoneyValueSchema,
+    discountTotal: MoneyValueSchema,
+    total: MoneyValueSchema,
+    /** Desconto: percentual efetivo pedido; `courtesy` quando o total é zero. */
+    discountPercent: PercentValueSchema.nullable(),
+    courtesy: z.boolean(),
+    /** Correção: o pagamento lançado errado. */
+    payment: SalePaymentSchema.nullable(),
+    /** Cancelamento: itens, doses e o total da venda depois do cancelamento. */
+    items: z.array(
+      z.object({
+        itemId: UuidSchema,
+        itemName: z.string(),
+        beneficiaryName: z.string().nullable(),
+        quantity: z.number().int().min(1),
+        amount: MoneyValueSchema,
+      }),
+    ),
+    newTotal: MoneyValueSchema.nullable(),
+    refundPlan: z.array(
+      z.object({
+        paymentId: UuidSchema,
+        paymentMethod: PaymentMethodSchema,
+        method: RefundMethodSchema,
+        amount: MoneyValueSchema,
+      }),
+    ),
+    refundTotal: MoneyValueSchema,
+    hasPixKey: z.boolean(),
+    reason: z.string().nullable(),
+    requested: PersonStampSchema,
+    decided: PersonStampSchema.nullable(),
+    decisionNote: z.string().nullable(),
+  })
+  .meta({ id: 'SaleRequest' });
+export type SaleRequest = z.infer<typeof SaleRequestSchema>;
+
+export const SaleSchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    legalEntityId: UuidSchema,
+    /** Número por unidade, dado na confirmação (nulo no rascunho). */
+    number: z.number().int().min(1).nullable(),
+    customerKind: SaleCustomerKindSchema,
+    payer: PersonRefSchema.nullable(),
+    status: SaleStatusSchema,
+    paymentStatus: SalePaymentStatusSchema,
+    grossTotal: MoneyValueSchema,
+    discountTotal: MoneyValueSchema,
+    total: MoneyValueSchema,
+    paidTotal: MoneyValueSchema,
+    refundedTotal: MoneyValueSchema,
+    refundPendingTotal: MoneyValueSchema,
+    /** total − (pago − devolvido − devolução pendente): quanto ainda falta receber. */
+    openBalance: MoneyValueSchema,
+    /** Desconto da venda informado no rascunho (para reeditar). */
+    saleDiscount: DiscountValueSchema.nullable(),
+    items: z.array(SaleItemSchema),
+    payments: z.array(SalePaymentSchema),
+    refunds: z.array(SaleRefundSchema),
+    requests: z.array(SaleRequestSchema),
+    entitlements: z.object({
+      pending: z.number().int().min(0),
+      cancelled: z.number().int().min(0),
+      /** Os estados do M07/M08 (agendado, reservado, aplicado) entram na Etapa 5. */
+      other: z.number().int().min(0),
+    }),
+    notes: z.string().nullable(),
+    created: PersonStampSchema,
+    confirmed: PersonStampSchema.nullable(),
+    cancelled: ReasonStampSchema.nullable(),
+    version: z.number().int().min(1),
+  })
+  .meta({ id: 'Sale' });
+export type Sale = z.infer<typeof SaleSchema>;
+
+export const SaleListItemSchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    number: z.number().int().min(1).nullable(),
+    status: SaleStatusSchema,
+    paymentStatus: SalePaymentStatusSchema,
+    payerName: z.string().nullable(),
+    /** Resumo dos itens ("Influenza tetravalente × 2, Taxa domiciliar"). */
+    itemsLabel: z.string(),
+    total: MoneyValueSchema,
+    openBalance: MoneyValueSchema,
+    createdAt: IsoDateTimeSchema,
+    createdByName: z.string(),
+    confirmedAt: IsoDateTimeSchema.nullable(),
+  })
+  .meta({ id: 'SaleListItem' });
+export type SaleListItem = z.infer<typeof SaleListItemSchema>;
+
+export const SaleListQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  status: SaleStatusSchema.optional(),
+  paymentStatus: SalePaymentStatusSchema.optional(),
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
+  operatorId: z.uuid({ error: 'Selecione o operador' }).optional(),
+  personId: z.uuid({ error: 'Selecione a pessoa' }).optional(),
+  /** Confirmadas há mais de 24 h sem nenhum pagamento (alerta da unidade). */
+  unpaidOver24h: booleanQuery().optional(),
+});
+export type SaleListQuery = z.input<typeof SaleListQuerySchema>;
+export const SalePageSchema = pageOf(SaleListItemSchema).meta({ id: 'SalePage' });
+export type SalePage = z.infer<typeof SalePageSchema>;
+
+// ---------------------------------------------------------------- pagamento no balcão (2.4.6)
+
+/** Código E2E do PIX: 32 caracteres alfanuméricos, começando por "E" (padrão do Banco Central). */
+export const PIX_E2E_PATTERN = /^E[0-9A-Za-z]{31}$/;
+export const PixE2eIdSchema = z
+  .string({ error: 'Informe o código E2E do PIX' })
+  .trim()
+  .regex(PIX_E2E_PATTERN, 'O código E2E tem 32 caracteres e começa com E (veja o comprovante do PIX)');
+const NsuSchema = z
+  .string({ error: 'Informe o NSU' })
+  .trim()
+  .regex(/^[0-9A-Za-z]{4,20}$/, 'Use de 4 a 20 letras ou números, como no comprovante da maquininha');
+
+export const SalePaymentCreateRequestSchema = z
+  .discriminatedUnion('method', [
+    z.object({
+      method: z.literal('cash'),
+      amount: MoneySchema,
+      /** Valor entregue pelo cliente (≥ valor pago); o troco é informativo. */
+      tendered: MoneySchema,
+    }),
+    z.object({ method: z.literal('pix'), amount: MoneySchema, pixE2eId: PixE2eIdSchema }),
+    z.object({
+      method: z.literal('bank_transfer'),
+      amount: MoneySchema,
+      bankReference: cleanText(1, 40).nullable().default(null),
+    }),
+    z.object({
+      method: z.literal('debit_card'),
+      amount: MoneySchema,
+      acquirerId: z.uuid({ error: 'Selecione a maquininha' }),
+      cardBrand: CardBrandSchema,
+      nsu: NsuSchema,
+    }),
+    z.object({
+      method: z.literal('credit_card'),
+      amount: MoneySchema,
+      acquirerId: z.uuid({ error: 'Selecione a maquininha' }),
+      cardBrand: CardBrandSchema,
+      nsu: NsuSchema,
+      cardMode: z.enum(['credit', 'installment_merchant', 'installment_issuer'], { error: 'Selecione o modo' }),
+      installments: z.number({ error: 'Informe as parcelas' }).int().min(1).max(MAX_CARD_INSTALLMENTS),
+    }),
+  ])
+  .superRefine((v, ctx) => {
+    if (Number(v.amount) <= 0)
+      ctx.addIssue({ code: 'custom', path: ['amount'], message: 'Informe um valor maior que zero' });
+    if (v.method === 'cash' && Number(v.tendered) < Number(v.amount)) {
+      ctx.addIssue({ code: 'custom', path: ['tendered'], message: 'O valor entregue é menor que o valor pago' });
+    }
+    if (v.method === 'credit_card') {
+      if (v.cardMode === 'credit' && v.installments !== 1) {
+        ctx.addIssue({ code: 'custom', path: ['installments'], message: 'Crédito à vista é em 1 parcela' });
+      }
+      if (v.cardMode !== 'credit' && v.installments < 2) {
+        ctx.addIssue({ code: 'custom', path: ['installments'], message: 'O parcelado começa em 2 parcelas' });
+      }
+    }
+  })
+  .meta({ id: 'SalePaymentCreateRequest' });
+export type SalePaymentCreateRequest = z.input<typeof SalePaymentCreateRequestSchema>;
+
+// ---------------------------------------------------------------- troca, beneficiário, pedidos (2.4.8)
+
+/** Troca sem devolução (N10): cancela doses de itens e inclui itens novos na mesma transação. */
+export const SaleExchangeRequestSchema = z
+  .object({
+    version: VersionSchema,
+    cancel: z
+      .array(z.object({ itemId: z.uuid(), quantity: z.number().int().min(1).max(MAX_DOSES_PER_ITEM) }))
+      .min(1, 'Selecione o que sai')
+      .max(MAX_SALE_ITEMS)
+      .refine((items) => hasNoDuplicates(items.map((i) => i.itemId)), 'Cada item aparece uma vez'),
+    add: SaleItemsSchema,
+    reason: cleanText(3, 300),
+  })
+  .meta({ id: 'SaleExchangeRequest' });
+export type SaleExchangeRequest = z.input<typeof SaleExchangeRequestSchema>;
+
+export const EntitlementBeneficiaryRequestSchema = z
+  .object({ beneficiaryPersonId: z.uuid({ error: 'Selecione o beneficiário' }), reason: cleanText(3, 300) })
+  .meta({ id: 'EntitlementBeneficiaryRequest' });
+export type EntitlementBeneficiaryRequest = z.input<typeof EntitlementBeneficiaryRequestSchema>;
+
+const PIX_KEY_MESSAGE = 'Use CPF, CNPJ, telefone com +55 e DDD, e-mail ou a chave aleatória';
+const PIX_EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]+$/;
+const PIX_EVP = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Forma canônica da chave PIX (formatos do DICT do Banco Central): e-mail e chave aleatória em
+ * minúsculas, telefone `+55DDDnúmero`, CPF e CNPJ sem máscara. Fora dos formatos, o texto volta como
+ * veio e a validação o recusa (revisão da 4a, S17: nada de texto livre cifrado).
+ */
+export function normalizePixKey(raw: string): string {
+  const value = raw.trim();
+  if (PIX_EMAIL.test(value) || PIX_EVP.test(value.toLowerCase())) return value.toLowerCase();
+  if (value.startsWith('+')) return `+${value.replace(/\D/g, '')}`;
+  const compact = value.replace(/[.\-/\s]/g, '').toUpperCase();
+  return /^[0-9A-Z]{14}$|^\d{11}$/.test(compact) ? compact : value;
+}
+
+export function isPixKey(key: string): boolean {
+  if (key.length > 77) return false;
+  if (PIX_EMAIL.test(key) || PIX_EVP.test(key)) return true;
+  if (key.startsWith('+')) return /^\+55\d{10,11}$/.test(key);
+  if (/^\d{11}$/.test(key)) return isValidCpf(key);
+  return /^[0-9A-Z]{12}\d{2}$/.test(key) && isValidCnpj(key);
+}
+
+/**
+ * Chave PIX do pagador para a devolução por PIX ou transferência. Guardada CIFRADA (ADR-0009),
+ * nunca no JSON do pedido nem na auditoria; mostrada mascarada.
+ */
+export const PixKeySchema = z
+  .string({ error: 'Informe a chave PIX do pagador' })
+  .max(80, { message: PIX_KEY_MESSAGE, abort: true })
+  .overwrite(normalizePixKey)
+  .refine(isPixKey, PIX_KEY_MESSAGE)
+  .meta({ description: 'Chave PIX do pagador: CPF, CNPJ, telefone com +55, e-mail ou chave aleatória' });
+
+export const SaleRequestCreateRequestSchema = z
+  .discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('payment_correction'),
+      version: VersionSchema,
+      paymentId: z.uuid({ error: 'Selecione o pagamento' }),
+      reason: cleanText(3, 300),
+    }),
+    z.object({
+      kind: z.literal('cancellation'),
+      version: VersionSchema,
+      items: z
+        .array(z.object({ itemId: z.uuid(), quantity: z.number().int().min(1).max(MAX_DOSES_PER_ITEM) }))
+        .min(1, 'Selecione o que será cancelado')
+        .max(MAX_SALE_ITEMS)
+        .refine((items) => hasNoDuplicates(items.map((i) => i.itemId)), 'Cada item aparece uma vez'),
+      /** Quanto devolver de cada pagamento confirmado; a soma é conferida no servidor (2.4.8). */
+      refundPlan: z
+        .array(z.object({ paymentId: z.uuid(), method: RefundMethodSchema, amount: MoneySchema }))
+        .max(20)
+        .refine((items) => hasNoDuplicates(items.map((i) => i.paymentId)), 'Cada pagamento aparece uma vez'),
+      pixKey: PixKeySchema.nullable().default(null),
+      reason: cleanText(3, 300),
+    }),
+  ])
+  .superRefine((v, ctx) => {
+    if (v.kind !== 'cancellation') return;
+    const needsKey = v.refundPlan.some((p) => p.method === 'pix' || p.method === 'bank_transfer');
+    if (needsKey && !v.pixKey) {
+      ctx.addIssue({ code: 'custom', path: ['pixKey'], message: 'Informe a chave PIX do pagador' });
+    }
+    if (!needsKey && v.pixKey) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pixKey'],
+        message: 'A chave PIX só vale para devolução por PIX ou transferência',
+      });
+    }
+  })
+  .meta({ id: 'SaleRequestCreateRequest' });
+export type SaleRequestCreateRequest = z.input<typeof SaleRequestCreateRequestSchema>;
+
+export const SaleRequestApproveRequestSchema = z
+  .object({ saleVersion: VersionSchema, note: cleanText(1, 300).nullable().default(null) })
+  .meta({ id: 'SaleRequestApproveRequest' });
+export type SaleRequestApproveRequest = z.input<typeof SaleRequestApproveRequestSchema>;
+
+export const SaleRequestRejectRequestSchema = z
+  .object({ reason: cleanText(3, 300) })
+  .meta({ id: 'SaleRequestRejectRequest' });
+export type SaleRequestRejectRequest = z.input<typeof SaleRequestRejectRequestSchema>;
+
+export const SaleRequestListQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  status: SaleRequestStatusSchema.optional(),
+  kind: SaleRequestKindSchema.optional(),
+  awaitingMyApproval: booleanQuery().optional(),
+});
+export type SaleRequestListQuery = z.input<typeof SaleRequestListQuerySchema>;
+export const SaleRequestPageSchema = pageOf(SaleRequestSchema).meta({ id: 'SaleRequestPage' });
+export type SaleRequestPage = z.infer<typeof SaleRequestPageSchema>;
+
+export const SaleRefundListQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  status: RefundStatusSchema.optional(),
+});
+export type SaleRefundListQuery = z.input<typeof SaleRefundListQuerySchema>;
+export const SaleRefundPageSchema = pageOf(SaleRefundSchema).meta({ id: 'SaleRefundPage' });
+export type SaleRefundPage = z.infer<typeof SaleRefundPageSchema>;
+
+/** Execução da devolução: dinheiro sai do caixa da sessão aberta; cartão informa o NSU do estorno. */
+export const SaleRefundExecuteRequestSchema = z
+  .object({ reversalNsu: NsuSchema.nullable().default(null) })
+  .meta({ id: 'SaleRefundExecuteRequest' });
+export type SaleRefundExecuteRequest = z.input<typeof SaleRefundExecuteRequestSchema>;
+
+/** Devolução que não sai pela forma planejada: outra pessoa com `sales.approve` troca a forma. */
+export const SaleRefundRerouteRequestSchema = z
+  .object({
+    method: z.enum(['cash', 'pix', 'bank_transfer'], { error: 'Selecione a nova forma' }),
+    pixKey: PixKeySchema.nullable().default(null),
+    reason: cleanText(3, 300),
+  })
+  .superRefine((v, ctx) => {
+    if (v.method !== 'cash' && !v.pixKey)
+      ctx.addIssue({ code: 'custom', path: ['pixKey'], message: 'Informe a chave PIX do pagador' });
+  })
+  .meta({ id: 'SaleRefundRerouteRequest' });
+export type SaleRefundRerouteRequest = z.input<typeof SaleRefundRerouteRequestSchema>;
+
+// ---------------------------------------------------------------- direitos de dose (2.1.4)
+
+export const DOSE_ENTITLEMENT_STATUSES = [
+  'pending',
+  'scheduled',
+  'reserved',
+  'applied',
+  'cancelled',
+  'expired',
+] as const;
+export const DoseEntitlementStatusSchema = z.enum(DOSE_ENTITLEMENT_STATUSES);
+export type DoseEntitlementStatus = z.infer<typeof DoseEntitlementStatusSchema>;
+export const DOSE_ENTITLEMENT_STATUS_LABELS: Record<DoseEntitlementStatus, string> = {
+  pending: 'A aplicar',
+  scheduled: 'Agendada',
+  reserved: 'Reservada',
+  applied: 'Aplicada',
+  cancelled: 'Cancelada',
+  expired: 'Expirada',
+};
+
+export const DoseEntitlementSchema = z
+  .object({
+    id: UuidSchema,
+    saleId: UuidSchema,
+    saleNumber: z.number().int().min(1),
+    saleItemId: UuidSchema,
+    soldUnitId: UuidSchema,
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    beneficiary: PersonRefSchema.nullable(),
+    doseIndex: z.number().int().min(1),
+    intent: SaleItemIntentSchema,
+    status: DoseEntitlementStatusSchema,
+    /** Preenchida pelo M08 (Etapa 5): a unidade que aplicou. */
+    applicationUnitId: UuidSchema.nullable(),
+    createdAt: IsoDateTimeSchema,
+    cancelledAt: IsoDateTimeSchema.nullable(),
+  })
+  .meta({ id: 'DoseEntitlement' });
+export type DoseEntitlement = z.infer<typeof DoseEntitlementSchema>;
+
+export const DoseEntitlementListQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  saleId: z.uuid().optional(),
+  personId: z.uuid().optional(),
+  status: DoseEntitlementStatusSchema.optional(),
+});
+export type DoseEntitlementListQuery = z.input<typeof DoseEntitlementListQuerySchema>;
+export const DoseEntitlementPageSchema = pageOf(DoseEntitlementSchema).meta({ id: 'DoseEntitlementPage' });
+export type DoseEntitlementPage = z.infer<typeof DoseEntitlementPageSchema>;
+
+// ---------------------------------------------------------------- recibos (2.1.10)
+
+export const RECEIPT_NOTICE = 'Este documento não é nota fiscal.';
+
+/** Recibo de pagamento ou comprovante de devolução (para a assinatura do cliente). */
+export const SaleReceiptSchema = z
+  .object({
+    kind: z.enum(['payment', 'refund']),
+    number: z.number().int().min(1),
+    /** Já foi impresso antes: a tela marca "2ª via". */
+    copy: z.boolean(),
+    unit: z.object({ name: z.string(), legalEntityName: z.string(), cnpj: z.string() }),
+    saleNumber: z.number().int().min(1),
+    payerName: z.string(),
+    items: z.array(
+      z.object({
+        itemName: z.string(),
+        beneficiaryName: z.string().nullable(),
+        quantity: z.number().int().min(1),
+        total: MoneyValueSchema,
+      }),
+    ),
+    method: z.string(),
+    amount: MoneyValueSchema,
+    change: MoneyValueSchema.nullable(),
+    installments: z.number().int().min(1).nullable(),
+    saleTotal: MoneyValueSchema,
+    openBalance: MoneyValueSchema,
+    issuedAt: IsoDateTimeSchema,
+    operatorName: z.string(),
+    notice: z.literal(RECEIPT_NOTICE),
+  })
+  .meta({ id: 'SaleReceipt' });
+export type SaleReceipt = z.infer<typeof SaleReceiptSchema>;
+
+// ---------------------------------------------------------------- resumo e alertas (2.1.19, 2.1.21)
+
+/**
+ * Agrupamentos do resumo (item 19 da proposta):
+ * - `day` e `item`: o vendido vigente pela data da confirmação (o cancelado aparece em `cancellations`);
+ * - `operator` e `method`: o recebido pela data do dinheiro, com o devolvido no período em `refunded`;
+ * - `cancellations`: cancelamentos aprovados e vendas canceladas sem pagamento, por quem pediu;
+ * - `cash_differences`: sessões fechadas com diferença, por operador (o total tem sinal).
+ */
+export const SALES_SUMMARY_GROUPS = ['day', 'item', 'operator', 'method', 'cancellations', 'cash_differences'] as const;
+export const SalesSummaryGroupSchema = z.enum(SALES_SUMMARY_GROUPS, { error: 'Selecione o agrupamento' });
+export type SalesSummaryGroup = z.infer<typeof SalesSummaryGroupSchema>;
+export const SALES_SUMMARY_GROUP_LABELS: Record<SalesSummaryGroup, string> = {
+  day: 'Vendido por dia',
+  item: 'Vendido por item',
+  operator: 'Recebido por operador',
+  method: 'Recebido por forma',
+  cancellations: 'Cancelamentos por operador',
+  cash_differences: 'Diferenças de caixa por operador',
+};
+
+/**
+ * Por operador, por forma, cancelamentos e diferenças de caixa exigem `sales.approve` (sigilo do
+ * esperado do caixa, S1).
+ */
+export const SalesSummaryQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  from: IsoDateSchema,
+  to: IsoDateSchema,
+  groupBy: SalesSummaryGroupSchema,
+});
+export type SalesSummaryQuery = z.input<typeof SalesSummaryQuerySchema>;
+
+export const SalesSummarySchema = z
+  .object({
+    groupBy: SalesSummaryGroupSchema,
+    rows: z.array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        count: z.number().int().min(0),
+        /** Com sinal só em `cash_differences` (falta é negativa). */
+        total: SignedMoneyValueSchema,
+        /** Devolvido no período (`operator` e `method`); nulo nos outros agrupamentos. */
+        refunded: MoneyValueSchema.nullable(),
+      }),
+    ),
+    total: SignedMoneyValueSchema,
+  })
+  .meta({ id: 'SalesSummary' });
+export type SalesSummary = z.infer<typeof SalesSummarySchema>;
+
+export const SALES_ALERT_KINDS = [
+  'cash_session_day_over',
+  'cash_opening_review',
+  'cash_closing_to_confirm',
+  'cash_withdrawal_to_receive',
+  'cash_supply_to_confirm',
+  'sale_request_pending',
+  'refund_to_execute',
+  'sale_unpaid_24h',
+] as const;
+export const SalesAlertKindSchema = z.enum(SALES_ALERT_KINDS);
+export type SalesAlertKind = z.infer<typeof SalesAlertKindSchema>;
+
+export const SalesAlertSchema = z
+  .object({
+    kind: SalesAlertKindSchema,
+    unitId: UuidSchema,
+    refId: UuidSchema,
+    message: z.string(),
+    createdAt: IsoDateTimeSchema,
+  })
+  .meta({ id: 'SalesAlert' });
+export type SalesAlert = z.infer<typeof SalesAlertSchema>;
+export const SalesAlertListSchema = listOf(SalesAlertSchema).meta({ id: 'SalesAlertList' });
+export type SalesAlertList = z.infer<typeof SalesAlertListSchema>;
+export const SalesAlertQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type SalesAlertQuery = z.input<typeof SalesAlertQuerySchema>;

@@ -95,4 +95,81 @@ describe("cliente do navegador", () => {
     await expect(api.GET("/api/v1/me")).rejects.toMatchObject({ code: "auth.mfa_required" });
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  describe("Idempotency-Key pela intenção (revisão da 4a, D2)", () => {
+    const send = (api: ReturnType<typeof createBrowserApi>, key: string, amount = "50.00") =>
+      api
+        .POST("/api/v1/sales/{id}/payments", {
+          params: { path: { id: "01890000-0000-7000-8000-000000000001" }, header: { "Idempotency-Key": key } },
+          body: { method: "cash", amount, tendered: amount },
+        })
+        .catch(() => undefined);
+    function sequence(...responses: (Response | Error)[]) {
+      const requests: Request[] = [];
+      const api = createBrowserApi({
+        baseUrl: ORIGIN,
+        fetch: async (input: Request | string | URL) => {
+          requests.push(input as Request);
+          const next = responses.shift()!;
+          if (next instanceof Error) throw next;
+          return next;
+        },
+      });
+      return { api, keys: () => requests.map((r) => r.headers.get("idempotency-key")) };
+    }
+
+    it("resposta perdida (rede) e o reenvio igual: a mesma chave; depois da resposta, a intenção termina", async () => {
+      const { api, keys } = sequence(
+        new TypeError("Failed to fetch"),
+        Response.json({}, { status: 201 }),
+        Response.json({}, { status: 201 }),
+      );
+      await send(api, "chave-aaaaaaaa");
+      await send(api, "chave-bbbbbbbb");
+      await send(api, "chave-cccccccc");
+      expect(keys()).toEqual(["chave-aaaaaaaa", "chave-aaaaaaaa", "chave-cccccccc"]);
+    });
+
+    it("erro 5xx e conflict.idempotency mantêm a chave; recusa 4xx definitiva e corpo diferente não", async () => {
+      const { api, keys } = sequence(
+        problem("internal_error"),
+        problem("conflict.idempotency"),
+        problem("validation_failed"),
+        Response.json({}, { status: 201 }),
+        Response.json({}, { status: 201 }),
+      );
+      await send(api, "chave-11111111");
+      await send(api, "chave-22222222");
+      await send(api, "chave-33333333");
+      await send(api, "chave-44444444");
+      await send(api, "chave-55555555", "60.00");
+      expect(keys()).toEqual([
+        "chave-11111111",
+        "chave-11111111",
+        "chave-11111111",
+        "chave-44444444",
+        "chave-55555555",
+      ]);
+    });
+
+    it("o corpo segue como texto, igual ao enviado (sem virar fluxo)", async () => {
+      const requests: Request[] = [];
+      const api = createBrowserApi({
+        baseUrl: ORIGIN,
+        fetch: async (input: Request | string | URL) => {
+          requests.push(input as Request);
+          return Response.json({}, { status: 201 });
+        },
+      });
+      await send(api, "chave-corpo-01");
+      expect(await requests[0]!.json()).toEqual({ method: "cash", amount: "50.00", tendered: "50.00" });
+      expect(requests[0]!.headers.get(CSRF_HEADER)).toBe(CSRF_HEADER_VALUE);
+    });
+
+    it("requisição sem a chave segue sem chave", async () => {
+      const { api, keys } = sequence(Response.json({ status: "authenticated" }));
+      await api.POST("/api/v1/auth/login", { body: { email: "a@example.test", password: "x" } });
+      expect(keys()).toEqual([null]);
+    });
+  });
 });

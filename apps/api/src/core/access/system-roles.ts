@@ -1,5 +1,8 @@
 import {
   DEFAULT_PURCHASE_APPROVAL_LIMITS,
+  DEFAULT_SALE_DISCOUNT_LIMITS,
+  FINANCE_SYSTEM_CATEGORIES,
+  normalizeCatalogName,
   PERMISSION_CATALOG,
   type RoleScope,
   SENSITIVE_PERMISSION_CODES,
@@ -79,8 +82,13 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     // (3.6) exige que o Gerente tenha as permissões da Recepção e do Aplicador para criar e geri-los.
     // Estoque e compras inteiros da unidade (M03/M04 2.3): os códigos só de rede (catálogo,
     // recolhimento, fornecedores) ficam de fora pelo escopo.
+    // Vendas inteiro da unidade (M05 2.3): contém a Recepção e o Caixa, e aprova descontos,
+    // correções e cancelamentos e confere os caixas. A tabela de preços é só de rede (escopo).
     select: (e) =>
-      isDashboard(e) || isRead(e) || inModules('patients', 'stock', 'purchases')(e) || e.code === 'admin.users.manage',
+      isDashboard(e) ||
+      isRead(e) ||
+      inModules('patients', 'stock', 'purchases', 'sales')(e) ||
+      e.code === 'admin.users.manage',
   },
   {
     key: 'finance',
@@ -104,7 +112,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: 'Caixa',
     description: 'Vendas e caixa da unidade.',
     scope: 'unit',
-    select: nonSensitive((e) => isDashboard(e) || inModules('sales')(e)),
+    // M05 (decisão 14): consulta pacientes para escolher o pagador e o beneficiário.
+    select: nonSensitive((e) => isDashboard(e) || inModules('sales')(e) || e.code === 'patients.read'),
   },
   {
     key: 'vaccinator',
@@ -215,6 +224,11 @@ export async function syncSystemRoles(
           data: { tenantId, roleId: created.id, maxTotal: DEFAULT_PURCHASE_APPROVAL_LIMITS[definition.key] ?? null },
         });
       }
+      // Alçada padrão de desconto (decisão 2 da Etapa 4).
+      const discount = DEFAULT_SALE_DISCOUNT_LIMITS[definition.key];
+      if (discount !== undefined) {
+        await tx.saleDiscountLimit.create({ data: { tenantId, roleId: created.id, maxPercent: discount } });
+      }
       result.created.push(definition.key);
       continue;
     }
@@ -256,5 +270,24 @@ export async function syncSystemRoles(
     (changed ? result.updated : result.unchanged).push(definition.key);
   }
 
+  await seedFinanceSystemCategories(tx, tenantId);
   return result;
+}
+
+/**
+ * Categorias financeiras do sistema (M06 2.1.18): uma de cada em todo tenant, usadas pelos
+ * lançamentos automáticos. Idempotente (chave do sistema única). Roda numa transação com
+ * `app.tenant_id` do tenant.
+ */
+export async function seedFinanceSystemCategories(
+  tx: Pick<TenantTransactionClient, '$executeRaw'>,
+  tenantId: string,
+): Promise<void> {
+  for (const category of FINANCE_SYSTEM_CATEGORIES) {
+    await tx.$executeRaw`
+      INSERT INTO finance_categories (tenant_id, direction, name, name_key, system_key)
+      VALUES (${tenantId}::uuid, ${category.direction}, ${category.name}, ${normalizeCatalogName(category.name)},
+              ${category.key})
+      ON CONFLICT (tenant_id, system_key) WHERE system_key IS NOT NULL DO NOTHING`;
+  }
 }

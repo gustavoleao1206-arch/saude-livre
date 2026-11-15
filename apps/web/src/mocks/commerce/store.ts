@@ -1,0 +1,437 @@
+import * as C from "@sl/contracts";
+import type { z } from "zod";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { getPatientStore } from "@/mocks/patients/store";
+import { getSuppliesStore } from "@/mocks/supplies/store";
+import { seedCommerce } from "./seed";
+
+export const commerceId = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+export const roleIds = {
+  network_admin: commerceId(901),
+  unit_manager: commerceId(902),
+  reception: commerceId(904),
+  cashier: commerceId(905),
+};
+export const commerceMockControls = {
+  latencyMs: 100,
+  now: undefined as string | undefined,
+  memberships: {} as Record<string, { roleId: string; unitId: string | null }[]>,
+};
+export const now = () => new Date(commerceMockControls.now ?? Date.now()).toISOString();
+export const clone = <T>(v: T): T => structuredClone(v);
+export const id = () => crypto.randomUUID();
+export const money = C.centsToMoney;
+export const cents = C.moneyToCents;
+export const sum = (values: string[]) => values.reduce((a, v) => a + cents(v), 0n);
+export const stamp = (s: C.SessionContext): C.PersonStamp => ({ userId: s.user.id, name: s.user.name, at: now() });
+export function fail(code: C.ProblemCode, path?: string, detail?: string): never {
+  const info = C.problemCodeInfo(code);
+  path ??= "field" in info ? info.field : undefined;
+  throw new ProblemError(
+    problemFromCode(code, {
+      detail,
+      ...(path ? { errors: [{ path, message: detail ?? C.problemCodeInfo(code).message }] } : {}),
+    }),
+  );
+}
+export function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+  const result = schema.safeParse(input);
+  if (!result.success)
+    throw new ProblemError(
+      problemFromCode("validation_failed", {
+        errors: result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+      }),
+    );
+  return result.data;
+}
+export async function authorize(s: C.SessionContext, permission: C.PermissionCode, network = false) {
+  if (commerceMockControls.latencyMs) await new Promise((r) => setTimeout(r, commerceMockControls.latencyMs));
+  const moduleRead = permission.startsWith("sales.")
+    ? "sales.read"
+    : permission.startsWith("finance.")
+      ? "finance.read"
+      : permission;
+  if (!s.permissions.includes(moduleRead) || !(network ? s.networkPermissions : s.permissions).includes(permission))
+    fail("access.forbidden");
+}
+export function unit(s: C.SessionContext, unitId: string, permission: C.PermissionCode, filter = true) {
+  const row = s.units.find((u) => u.id === unitId);
+  if (!row || (!s.networkPermissions.includes(permission) && unitId !== s.activeUnitId))
+    fail(
+      filter ? "validation_failed" : "resource.not_found",
+      filter ? "unitId" : undefined,
+      "Selecione uma unidade em que você tem esta permissão.",
+    );
+  return row;
+}
+export function day(s: C.SessionContext, unitId = s.activeUnitId!, at = now()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: s.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(at));
+}
+export function version(row: { version: number }, v: { version: number }) {
+  if (row.version !== v.version)
+    fail(
+      "resource.version_conflict",
+      "version",
+      "O registro mudou. Recarregue, confira os dados atuais e confirme novamente.",
+    );
+}
+export function find<T extends { id: string }>(rows: T[], key: string): T {
+  return rows.find((r) => r.id === key) ?? fail("resource.not_found");
+}
+export function page<T extends { id: string }>(rows: T[], q: { cursor?: string; limit?: number }) {
+  const start = q.cursor ? rows.findIndex((r) => r.id === q.cursor) + 1 : 0;
+  if (q.cursor && !start) fail("validation_failed", "cursor");
+  const items = rows.slice(start, start + (q.limit ?? 30));
+  return clone({ items, nextCursor: start + items.length < rows.length ? items.at(-1)!.id : null });
+}
+export const matches = (q: string | undefined, name: string) =>
+  !q || name.toLocaleLowerCase("pt-BR").includes(q.toLocaleLowerCase("pt-BR"));
+export type Movement = {
+  id: string;
+  accountId: string;
+  unitId: string | null;
+  kind: C.FinanceMovementKind;
+  amount: string;
+  refId: string;
+  reversesId: string | null;
+  at: string;
+};
+export type Title = {
+  id: string;
+  paymentId: string | null;
+  refundId: string | null;
+  accountId: string | null;
+  unitId: string;
+  origin: "card" | "counter_pix" | "counter_transfer" | "refund" | "acquirer_debit";
+  direction: "receivable" | "payable";
+  counterparty?: { kind: "person" | "acquirer"; id: string; name: string };
+  installment: number;
+  gross: string;
+  fee: string;
+  net: string;
+  remaining: string;
+  status: "open" | "cancelled" | "settled";
+  dueOn: string;
+  feeRule: C.CardFeeRule | null;
+};
+export type StoredSession = C.CashSession & { expenses: C.CashExpense[]; openingReviewedCounted?: string };
+export type StoredSale = Omit<C.Sale, "payments" | "refunds"> & {
+  payments: (C.SalePayment & { acquirerId?: string })[];
+  refunds: (C.SaleRefund & { requestId?: string })[];
+  authorIds: string[];
+  draftInput: C.SaleCreateRequest;
+};
+export interface CommerceStore {
+  accounts: C.FinanceAccount[];
+  movements: Movement[];
+  openings: C.FinanceOpening[];
+  settings: C.FinanceUnitSettings[];
+  acquirers: C.CardAcquirer[];
+  categories: C.FinanceCategory[];
+  services: C.SaleService[];
+  prices: C.SalePriceEntry[];
+  limits: C.SaleDiscountLimit[];
+  sales: StoredSale[];
+  sessions: StoredSession[];
+  transfers: C.CashTransfer[];
+  entitlements: C.DoseEntitlement[];
+  titles: Title[];
+  printed: string[];
+  requestMasks: Record<string, string>;
+  refundSessions: Record<string, string>;
+}
+const stores = new Map<string, CommerceStore>();
+export function getCommerceStore(s: C.SessionContext) {
+  let db = stores.get(s.tenant.id);
+  if (!db) {
+    db = seedCommerce(s);
+    stores.set(s.tenant.id, db);
+  }
+  return db;
+}
+export function resetCommerceStore() {
+  stores.clear();
+  commerceMockControls.now = undefined;
+  commerceMockControls.memberships = {};
+}
+/** All mutation bodies are synchronous, after authorization. Roll back the entire transaction on error. */
+export function atomic<T>(db: CommerceStore, operation: () => T): T {
+  const before = clone(db);
+  try {
+    const result = operation();
+    reconcile(db);
+    return clone(result);
+  } catch (error) {
+    Object.assign(db, before);
+    throw error;
+  }
+}
+export function balance(db: CommerceStore, accountId: string) {
+  return db.movements
+    .filter((m) => m.accountId === accountId)
+    .reduce((a, m) => a + (m.amount.startsWith("-") ? -cents(m.amount.slice(1)) : cents(m.amount)), 0n);
+}
+function append(
+  db: CommerceStore,
+  accountId: string,
+  kind: C.FinanceMovementKind,
+  value: bigint,
+  refId: string,
+  reversesId: string | null = null,
+) {
+  if (value === 0n) return;
+  const account = find(db.accounts, accountId);
+  if (account.status !== "active") fail("finance.account_inactive");
+  if (db.movements.some((m) => m.accountId === accountId && m.kind === kind && m.refId === refId))
+    fail("finance.invalid_transition");
+  const sign = C.FINANCE_MOVEMENT_SIGNS[kind];
+  if ((sign === "+" && value < 0n) || (sign === "-" && value > 0n)) throw new Error("Sinal inválido no razão");
+  if (C.NON_NEGATIVE_ACCOUNT_KINDS.includes(account.kind) && balance(db, accountId) + value < 0n)
+    fail(account.kind === "cash_register" ? "cash.insufficient_balance" : "finance.insufficient_balance", "amount");
+  db.movements.push({
+    id: id(),
+    accountId,
+    unitId: account.unitId,
+    kind,
+    amount: money(value),
+    refId,
+    reversesId,
+    at: now(),
+  });
+}
+/** Single writer. Monetary amounts and account identifiers are derived from business records. */
+export function post(
+  db: CommerceStore,
+  kind:
+    | "opening"
+    | "payment"
+    | "refund"
+    | "expense"
+    | "dispatch"
+    | "receive"
+    | "supply"
+    | "opening_difference"
+    | "closing_difference"
+    | "reversal",
+  refId: string,
+) {
+  if (kind === "opening") {
+    const r = find(db.openings, refId);
+    if (r.status !== "approved" || db.movements.some((m) => m.accountId === r.account.id))
+      fail("finance.opening_closed");
+    append(db, r.account.id, "opening", cents(r.amount), r.id);
+    return;
+  }
+  if (kind === "payment" || kind === "reversal") {
+    const p = db.sales.flatMap((s) => s.payments).find((p) => p.id === refId) ?? fail("resource.not_found");
+    const session = find(db.sessions, p.sessionId);
+    if (kind === "payment") {
+      append(db, session.register.id, "sale_payment", cents(p.amount), refId);
+      return;
+    }
+    const original =
+      db.movements.find((m) => m.kind === "sale_payment" && m.refId === p.id) ?? fail("resource.not_found");
+    if (!p.corrected) fail("finance.invalid_transition");
+    append(db, original.accountId, "reversal", -cents(original.amount), p.id, original.id);
+    return;
+  }
+  if (kind === "refund") {
+    const r = db.sales.flatMap((s) => s.refunds).find((r) => r.id === refId) ?? fail("resource.not_found");
+    const session = find(db.sessions, db.refundSessions[r.id]!);
+    append(db, session.register.id, "sale_refund", -cents(r.amount), refId);
+    return;
+  }
+  if (kind === "expense") {
+    const session = db.sessions.find((s) => s.expenses.some((e) => e.id === refId)) ?? fail("resource.not_found");
+    append(db, session.register.id, "cash_expense", -cents(find(session.expenses, refId).amount), refId);
+    return;
+  }
+  if (kind === "opening_difference" || kind === "closing_difference") {
+    const s = find(db.sessions, refId);
+    const counted = kind === "opening_difference" ? (s.openingReviewedCounted ?? s.openingCounted) : s.closingCounted!;
+    append(db, s.register.id, "cash_difference", cents(counted) - balance(db, s.register.id), `${refId}:${kind}`);
+    return;
+  }
+  const t = find(db.transfers, refId),
+    session = find(db.sessions, t.sessionId);
+  const register = find(db.accounts, session.register.id);
+  const safe =
+    db.accounts.find((a) => a.unitId === t.unitId && a.kind === "safe" && a.status === "active") ??
+    fail("cash.no_safe");
+  const transit =
+    db.accounts.find((a) => a.kind === "transit" && a.legalEntityId === register.legalEntityId) ??
+    fail("resource.not_found");
+  if (kind === "dispatch") {
+    append(db, register.id, "transfer_out", -cents(t.amount), refId);
+    append(db, transit.id, "transfer_in", cents(t.amount), refId);
+  } else if (kind === "supply") {
+    append(db, safe.id, "transfer_out", -cents(t.amount), refId);
+    append(db, register.id, "transfer_in", cents(t.amount), refId);
+  } else {
+    const received = cents(t.receivedAmount!);
+    // Clear exactly the dispatched amount; variance belongs to this transfer, never another transfer.
+    append(db, transit.id, "cash_difference", received - cents(t.amount), `${refId}:receive`);
+    append(db, transit.id, "transfer_out", -received, refId);
+    append(db, safe.id, "transfer_in", received, refId);
+  }
+}
+export function settings(db: CommerceStore, s: C.SessionContext, unitId: string): C.FinanceUnitSettings {
+  return (
+    db.settings.find((r) => r.unitId === unitId) ?? {
+      unitId,
+      unitName: s.units.find((u) => u.id === unitId)?.name ?? "Unidade",
+      receivingAccount: null,
+      cashTolerance: C.DEFAULT_CASH_TOLERANCE,
+      cashExpenseLimit: C.DEFAULT_CASH_EXPENSE_LIMIT,
+      version: 1,
+    }
+  );
+}
+export function ownSession(db: CommerceStore, s: C.SessionContext, unitId: string, allowDayOver = false) {
+  if (unitId !== s.activeUnitId) fail("sale.unit_mismatch", "unitId");
+  const r =
+    db.sessions.find((r) => r.unitId === unitId && r.operator.userId === s.user.id && r.status === "open") ??
+    fail(
+      db.sessions.some((r) => r.unitId === unitId && r.operator.userId === s.user.id && r.status !== "closed")
+        ? "cash.session_not_open"
+        : "cash.session_required",
+    );
+  if (!allowDayOver && r.businessDate !== day(s, unitId)) fail("cash.session_day_over");
+  return r;
+}
+export function person(
+  s: C.SessionContext,
+  personId: string,
+  beneficiary = false,
+  validate = true,
+  completePayer = true,
+) {
+  const db = getPatientStore(s.tenant.id);
+  let p = find(db.people, personId);
+  const seen = new Set<string>();
+  while (p.inactivation?.reason === "duplicate" && p.inactivation.duplicateOfId && !seen.has(p.id)) {
+    seen.add(p.id);
+    p = find(db.people, p.inactivation.duplicateOfId);
+  }
+  if (validate && !beneficiary && p.status !== "active")
+    fail("validation_failed", "payerPersonId", "Selecione um pagador ativo.");
+  if (validate && beneficiary && (p.status !== "active" || !p.isPatient))
+    fail("sale.beneficiary_required", "beneficiaryPersonId", "Escolha um paciente ativo.");
+  if (validate && completePayer && !beneficiary && (!p.cpf || !p.phones.length))
+    fail(
+      "sale.payer_incomplete",
+      "payerPersonId",
+      "Complete CPF e telefone no cadastro de pacientes antes de confirmar a venda.",
+    );
+  return { personId: p.id, name: p.socialName ?? p.fullName };
+}
+export function itemName(db: CommerceStore, s: C.SessionContext, kind: C.SaleItemKind, itemId: string) {
+  const row = kind === "service" ? find(db.services, itemId) : find(getSuppliesStore(s).vaccines, itemId);
+  if (row.status !== "active") fail("sale.price_not_found", "itemId", "O item está desativado.");
+  return row.name;
+}
+export function currentPrice(
+  db: CommerceStore,
+  s: C.SessionContext,
+  unitId: string,
+  kind: C.SaleItemKind,
+  itemId: string,
+): C.SaleCurrentPrice {
+  const rows = db.prices
+    .filter((p) => p.itemKind === kind && p.itemId === itemId && p.validFrom <= now())
+    .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
+  const local = rows.find((p) => p.unitId === unitId),
+    network = rows.find((p) => p.unitId === null),
+    p = local ?? network;
+  if (!p) fail("sale.price_not_found", "items", "Cadastre um preço vigente para o item antes de vender.");
+  return {
+    itemKind: kind,
+    itemId,
+    itemName: itemName(db, s, kind, itemId),
+    price: p.price,
+    source: local ? "unit" : "network",
+    validFrom: p.validFrom,
+    unitPriceOlderThanNetwork: !!local && !!network && local.validFrom < network.validFrom,
+  };
+}
+export function discountLimit(db: CommerceStore, s: C.SessionContext, unitId = s.activeUnitId!) {
+  const identities: Record<string, keyof typeof roleIds> = {
+    "1": "network_admin",
+    "2": "unit_manager",
+    "4": "reception",
+    "5": "cashier",
+  };
+  const role = identities[String(Number(s.user.id.slice(-12)))];
+  const memberships =
+    commerceMockControls.memberships[s.user.id] ??
+    (role ? [{ roleId: roleIds[role], unitId: role === "network_admin" ? null : s.activeUnitId }] : []);
+  return memberships
+    .filter((m) => m.unitId === null || m.unitId === unitId)
+    .reduce((max, m) => {
+      const p = db.limits.find((l) => l.roleId === m.roleId)?.maxPercent ?? "0.00";
+      return C.percentToBasisPoints(p) > C.percentToBasisPoints(max) ? p : max;
+    }, "0.00");
+}
+export function recalc(db: CommerceStore, sale: StoredSale) {
+  sale.total = money(sum(sale.items.map((i) => i.total)));
+  sale.grossTotal = money(
+    sale.items.reduce((a, i) => a + cents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity), 0n),
+  );
+  sale.discountTotal = money(cents(sale.grossTotal) - cents(sale.total));
+  sale.paidTotal = money(sum(sale.payments.filter((p) => !p.corrected).map((p) => p.amount)));
+  sale.refundedTotal = money(sum(sale.refunds.filter((r) => r.status === "done").map((r) => r.amount)));
+  sale.refundPendingTotal = money(
+    sum(sale.refunds.filter((r) => r.status === "pending" || r.status === "sent_to_finance").map((r) => r.amount)),
+  );
+  const net = cents(sale.paidTotal) - cents(sale.refundedTotal) - cents(sale.refundPendingTotal);
+  if (net > cents(sale.total)) throw new Error("Total pago excede venda sem devolução prevista");
+  sale.openBalance = money(cents(sale.total) - net);
+  sale.paymentStatus =
+    sale.status === "cancelled"
+      ? cents(sale.paidTotal) === 0n
+        ? "unpaid"
+        : net === 0n && cents(sale.refundPendingTotal) === 0n
+          ? "refunded"
+          : "partially_refunded"
+      : net < cents(sale.total)
+        ? net > 0n
+          ? "partial"
+          : "unpaid"
+        : cents(sale.refundedTotal) > 0n
+          ? net === 0n
+            ? "refunded"
+            : "partially_refunded"
+          : "paid";
+  const entitlements = db.entitlements.filter((e) => e.saleId === sale.id);
+  sale.entitlements = {
+    pending: entitlements.filter((e) => e.status === "pending").length,
+    cancelled: entitlements.filter((e) => e.status === "cancelled").length,
+    other: entitlements.filter((e) => e.status !== "pending" && e.status !== "cancelled").length,
+  };
+}
+export function reconcile(db: CommerceStore) {
+  db.sales.forEach((s) => recalc(db, s));
+  for (const a of db.accounts) {
+    const b = balance(db, a.id);
+    if (C.NON_NEGATIVE_ACCOUNT_KINDS.includes(a.kind) && b < 0n) throw new Error("Saldo negativo");
+    a.balance = money(b);
+    a.hasMovements = db.movements.some((m) => m.accountId === a.id);
+  }
+}
+export function saleView(db: CommerceStore, sale: StoredSale): C.Sale {
+  recalc(db, sale);
+  const result = parse(C.SaleSchema, clone(sale));
+  for (const p of result.payments) {
+    if (p.method === "cash") continue;
+    const titles = db.titles.filter(
+      (t) => t.paymentId === p.id && t.origin !== "acquirer_debit" && t.status !== "cancelled",
+    );
+    p.bankConfirmation = titles.length && titles.every((t) => t.status === "settled") ? "confirmed" : "pending";
+  }
+  return result;
+}

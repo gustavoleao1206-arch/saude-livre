@@ -36,6 +36,7 @@ import { foreignDocumentValue, type PiiField } from '../../core/crypto/pii.js';
 import { isUniqueViolation, violatedConstraintOf } from '../../core/db/db-errors.js';
 import { joinSql, type Sql, sql } from '../../core/db/sql.js';
 import { ProblemException, type ProblemFieldError } from '../../core/errors/problem.exception.js';
+import { hasAt } from '../purchases/purchase-rules.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -812,6 +813,18 @@ export class PatientsService {
       },
     });
     if (between > 0) throw invalidTarget();
+    // Doses compradas a aplicar (2.1.22, S19): unificar exige também `sales.approve` em cada unidade
+    // que vendeu essas doses. Vendas, pagamentos e títulos guardam a pessoa original (não são reescritos).
+    const pendingDoses = await tx.doseEntitlement.findMany({
+      where: { beneficiaryPersonId: row.id, status: 'pending' },
+      select: { soldUnitId: true },
+      distinct: ['soldUnitId'],
+    });
+    if (pendingDoses.some((e) => !hasAt(auth.grants, e.soldUnitId, 'sales.approve'))) {
+      throw new ProblemException('access.forbidden', {
+        detail: 'A pessoa tem doses compradas a aplicar: marcar como duplicada exige também a aprovação de vendas.',
+      });
+    }
 
     const now = this.clock.now();
     const fromDuplicate = this.store.reveal(row);

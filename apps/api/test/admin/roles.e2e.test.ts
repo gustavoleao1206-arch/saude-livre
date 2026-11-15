@@ -342,14 +342,20 @@ describe('administração: papéis e permissões (sl_test)', () => {
     });
     res = await gestor.patch(`/roles/${covered.id}`, { permissions: ['dashboard.view'] });
     expect(RoleSchema.parse(res.body).permissions).toEqual(['dashboard.view']);
-    // Papel com permissões além das dele: nem retirar (o caixa tem sales.read, que ele não tem).
+    // Papel com permissões além das dele: nem retirar (o caixa tem vendas e pacientes, que ele não tem).
     res = await gestor.patch(`/roles/${roles.cashier}`, { permissions: ['dashboard.view'] });
     expect(expectProblem(res, 403, 'access.cannot_grant_permission')).toMatchObject({
       detail:
         'Este papel tem permissões que você não tem na rede. Só quem tem todas elas pode alterar as permissões dele.',
       errors: [{ path: 'permissions', message: 'Você só pode alterar papéis cujas permissões você tem na rede' }],
     });
-    expect((await getRole(roles.cashier)).permissions).toEqual(['dashboard.view', 'sales.read']);
+    expect([...(await getRole(roles.cashier)).permissions].sort()).toEqual([
+      'dashboard.view',
+      'patients.read',
+      'sales.cash.operate',
+      'sales.read',
+      'sales.write',
+    ]);
 
     const denied = await audit('auth.access_denied');
     expect(denied.map((e) => (e.changes as { reason: string }).reason)).toEqual([
@@ -360,7 +366,13 @@ describe('administração: papéis e permissões (sl_test)', () => {
     expect(denied[1]).toMatchObject({ entityType: 'role', entityId: managerRole.id });
     expect(denied[1]!.changes).toMatchObject({ permissions: ['admin.users.manage'] });
     expect(denied[2]).toMatchObject({ entityType: 'role', entityId: roles.cashier });
-    expect(denied[2]!.changes).toMatchObject({ rule: 'role_exceeds_operator', permissions: ['sales.read'] });
+    expect(denied[2]!.changes).toMatchObject({ rule: 'role_exceeds_operator' });
+    expect([...(denied[2]!.changes as { permissions: string[] }).permissions].sort()).toEqual([
+      'patients.read',
+      'sales.cash.operate',
+      'sales.read',
+      'sales.write',
+    ]);
   });
 
   it('gestor de papéis menos privilegiado não esvazia o papel de quem tem mais (contenção 3.6.4 também por /roles)', async () => {

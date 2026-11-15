@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 13/11/2026 pelo Claude._
+_Atualizado em 14/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -78,7 +78,43 @@ _Atualizado em 13/11/2026 pelo Claude._
 
 ## Próxima etapa
 
-**Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)**, com as empresas clientes (decisão 2 do M02), conforme o `ROADMAP.md`. Só começa com a autorização do proprietário. A Etapa 3 foi homologada em 13/11/2026.
+**Etapa 4 — M05 Vendas e frente de caixa + M06 Financeiro (base)**, com as empresas clientes (decisão 2 do M02). Autorizada pelo proprietário em 13/11/2026, logo após a homologação da Etapa 3.
+- ✅ **Etapa 4a homologada pelo proprietário em 14/11/2026** ("Homologado"), com a CI verde do `develop` em `fafa518`.
+- **Fases A–C aprovadas em 14/11/2026** (`.ai/architecture/M05-M06-vendas-financeiro.md`), com as 19 decisões como recomendadas. A proposta passou por duas revisões independentes (negócio e finanças; segurança, LGPD e arquitetura; 52 achados, seção 8).
+- **Dividida em 4a e 4b** (decisão 18), cada uma com homologação.
+- **C-12 concluída** (14/11/2026):
+  - ADR-0011: `finance_post()` é o único escritor do saldo e tira valor, conta e unidade da referência;
+  - contratos 0.5.0 (`sales.ts`, `cash.ts`, `finance.ts`, rateios em `money.ts`);
+  - migração `20261114100000` (21 tabelas, RLS, gatilhos, privilégios por coluna);
+  - seed das permissões novas nas redes existentes (com alçadas de desconto e categorias do sistema);
+  - decisão 17;
+  - APIs de configuração: contas, saldo inicial, configurações da unidade, adquirentes e taxas, categorias, serviços, preços e alçadas de desconto;
+  - suíte de isolamento com as 34 rotas novas.
+- **C-13 concluída** (14/11/2026), em cinco partes:
+  - caixa da unidade: sessão, revisão da abertura, sangria pela conta de trânsito com recebimento no cofre por outra pessoa, suprimento, despesa, fechamento cego com tolerância, conferência, recontagem e fechamento forçado;
+  - venda a pessoa: preço da tabela, desconto com alçada e rateio, cortesia, pedido de desconto, confirmação com número e direitos de dose, cancelamento sem pagamento, troca de beneficiário;
+  - pagamento no balcão (dinheiro pela `finance_post`; PIX e transferência a confirmar; cartão em recebíveis por parcela com a taxa vigente e a data em dia útil bancário), recibos e comprovantes com 2ª via;
+  - correção de pagamento, cancelamento com devolução (dinheiro, estorno no cartão com débito do adquirente, PIX como conta a pagar), troca da forma da devolução, troca de itens; chave PIX cifrada com subchave própria;
+  - resumo de vendas, alertas da 4a, unificação com doses pendentes (`sales.approve`), matriz de isolamento com as 39 rotas novas;
+  - migração `20261114130000` (a conferência do razão desconta o estorno no cartão);
+  - achados da revisão da T-0012 na API corrigidos (sigilo do esperado para quem confere e também opera caixa, sessão aberta preferida, período no fuso da unidade, suprimento depois da meia-noite, cancelamento com pagamento corrigido).
+- **T-0012 concluída** (Codex, aprovada na rodada 2; `.ai/reports/T-0012-review.md`): telas da 4a sobre mocks alinhados à API real; 1.282 testes do web e 200 E2E com axe.
+- **C-15a concluída** (14/11/2026):
+  - contratos 0.5.2: o desconto do item como foi informado, a alçada de quem vende e a recontagem da abertura;
+  - fachadas de vendas, caixa e financeiro na API real (78 operações conferidas em `tests/api/commerce-data-layer.test.ts`, inclusive contra o OpenAPI);
+  - API fictícia HTTP dos E2E com mocks (`e2e/support/fake-commerce-api.ts`);
+  - E2E de ponta a ponta `e2e/commerce-real.spec.ts` (fluxos A e B, pagamentos, troca, correção, cancelamento com devolução e fechamento cego com diferença);
+  - roteiro "Testar a Etapa 4a sozinho" no README.
+- **T-0013 concluída** (Codex, aprovada na rodada 2; `.ai/reports/T-0013-review.md`): reedição do desconto, aviso da alçada, recontagem da abertura e a correção de uma corrida no detalhe da venda achada pelo E2E.
+- **Revisão independente da 4a** (14/11/2026; `.ai/reports/etapa4a-revisao.md`): três revisores, 50 achados (3 de gravidade alta: o total da venda com a impressão do recibo, a chave contra envio duplicado e o cofre recebendo a mais).
+  - O Claude corrigiu o banco, a API, os contratos (0.5.3) e o cliente do navegador.
+  - As telas vieram na T-0015 (Codex, aprovada na rodada 1; `.ai/reports/T-0015-review.md`), com a tela do resumo de vendas.
+  - Decisões 20 a 27 com o proprietário.
+- **Decisões 20 a 27** aprovadas pelo proprietário em 14/11/2026 ("Aprovo"):
+  - API e banco: contratos 0.5.4 e migração `20261114190000_m05_decisoes_4a`;
+  - telas: T-0016 (Codex, aprovada na rodada 1; `.ai/reports/T-0016-review.md`).
+- **Próximo:** release da 4a na `main` (merge do `develop`, com a confirmação do proprietário para o push); depois a 4b (C-14: contratos 0.6.0, empresas, títulos, baixas e fluxo de caixa).
+- **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
 - documentos jurídicos da LGPD;

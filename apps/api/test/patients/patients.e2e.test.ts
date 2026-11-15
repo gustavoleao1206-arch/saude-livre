@@ -649,12 +649,21 @@ describe('pacientes: cadastro, busca e leitura (sl_test)', () => {
     const res = await gerente.get(`/patients/${pessoa.id}`, { headers: { 'X-Unit-Id': REC } });
     expectStatus(res, 200);
     expect((res.body as Patient).registeredUnitName).toBe(pessoa.registeredUnitName);
+    // Decisão 14 (Etapa 4): o Caixa consulta pacientes (pagador e beneficiário); o Aplicador continua sem.
+    const ids = await systemRoleIds(owner, net.tenantId);
     const caixa = await createUser(
       t,
       admin,
-      { memberships: [{ roleId: (await systemRoleIds(owner, net.tenantId)).cashier, unitId: unitId(net, 'MCZ-01') }] },
+      { memberships: [{ roleId: ids.cashier, unitId: unitId(net, 'MCZ-01') }] },
       { login: true },
     );
-    expectProblem(await caixa.browser!.get(`/patients/${pessoa.id}`), 403, 'access.forbidden');
+    expectStatus(await caixa.browser!.get(`/patients/${pessoa.id}`), 200);
+    const aplicador = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: ids.vaccinator, unitId: unitId(net, 'MCZ-01') }] },
+      { login: true },
+    );
+    expectProblem(await aplicador.browser!.get(`/patients/${pessoa.id}`), 403, 'access.forbidden');
   });
 });

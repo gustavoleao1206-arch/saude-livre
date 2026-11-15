@@ -417,6 +417,202 @@ export const PROBLEM_CODES = [
     message: 'O horário da medição deve estar nas últimas 24 horas e não pode ser no futuro.',
     field: 'measuredAt',
   },
+
+  // ------------------------------------------------------------------ vendas e caixa (M05, 0.5.0)
+  {
+    code: 'sale.invalid_transition',
+    status: 409,
+    message: 'Esta ação não vale para a venda na situação atual. Recarregue a página.',
+  },
+  {
+    code: 'sale.request_pending',
+    status: 409,
+    message: 'Já há um pedido de aprovação pendente para esta venda. Aguarde a decisão ou retire o pedido.',
+  },
+  {
+    code: 'sale.entitlement_not_cancellable',
+    status: 409,
+    message: 'Só se cancelam doses ainda a aplicar.',
+  },
+  {
+    code: 'sale.price_changed',
+    status: 409,
+    message: 'A tabela de preços mudou desde o rascunho. Confira os novos valores e confirme de novo.',
+  },
+  {
+    code: 'sale.duplicate_payment_reference',
+    status: 409,
+    message: 'Este comprovante (código do PIX ou NSU) já foi usado em outro pagamento.',
+  },
+  {
+    code: 'sale.payment_unconfirmed',
+    status: 409,
+    message: 'Este pagamento ainda não foi confirmado pelo Financeiro: a devolução espera a confirmação.',
+  },
+  {
+    code: 'sale.price_not_found',
+    status: 422,
+    message: 'Há item sem preço vigente nesta unidade. Peça o cadastro do preço.',
+    field: 'items',
+  },
+  {
+    code: 'sale.beneficiary_required',
+    status: 422,
+    message: 'Quem vai receber a vacina precisa ser um paciente ativo.',
+    field: 'items',
+  },
+  {
+    code: 'sale.payer_incomplete',
+    status: 422,
+    message: 'O pagador precisa estar ativo, com CPF e telefone no cadastro.',
+    field: 'payerPersonId',
+  },
+  {
+    code: 'sale.payment_exceeds_balance',
+    status: 422,
+    message: 'O valor passa do que falta receber nesta venda.',
+    field: 'amount',
+  },
+  {
+    code: 'sale.refund_plan_mismatch',
+    status: 422,
+    message: 'O plano de devolução não confere com o valor a devolver.',
+    field: 'refundPlan',
+  },
+  {
+    code: 'sale.exchange_requires_refund',
+    status: 422,
+    message: 'A troca deixaria valor a devolver: use o pedido de cancelamento.',
+    field: 'add',
+  },
+  {
+    code: 'sale.unit_mismatch',
+    status: 422,
+    message: 'Nesta etapa, o pagamento é recebido na unidade da venda.',
+    field: 'unitId',
+  },
+  {
+    code: 'sale.self_approval',
+    status: 403,
+    message: 'Quem criou, editou ou pediu não pode aprovar. Peça a outra pessoa.',
+  },
+  {
+    code: 'sale.over_discount_limit',
+    status: 403,
+    message: 'O desconto passa da sua alçada. Peça a quem tem alçada maior.',
+  },
+  {
+    code: 'cash.session_required',
+    status: 409,
+    message: 'Abra o seu caixa nesta unidade antes de receber.',
+  },
+  {
+    code: 'cash.session_already_open',
+    status: 409,
+    message: 'Você já tem um caixa aberto nesta unidade.',
+  },
+  {
+    code: 'cash.session_not_open',
+    status: 409,
+    message: 'Esta sessão de caixa não está aberta.',
+  },
+  {
+    code: 'cash.session_day_over',
+    status: 409,
+    message: 'Esta sessão é de outro dia: faça a sangria, feche o caixa e abra uma sessão nova.',
+  },
+  {
+    code: 'cash.register_busy',
+    status: 409,
+    message: 'Este caixa tem uma sessão que ainda não foi fechada.',
+    field: 'registerId',
+  },
+  {
+    code: 'cash.insufficient_balance',
+    status: 409,
+    message: 'Não há dinheiro suficiente no caixa para esta saída.',
+  },
+  {
+    code: 'cash.no_safe',
+    status: 409,
+    message: 'A unidade não tem um cofre cadastrado. Peça o cadastro ao Financeiro.',
+  },
+  {
+    code: 'cash.expense_over_limit',
+    status: 422,
+    message: 'A despesa passa do limite por lançamento da unidade.',
+    field: 'amount',
+  },
+  {
+    code: 'cash.session_not_owner',
+    status: 403,
+    message: 'Só quem abriu a sessão pode operá-la.',
+  },
+  {
+    code: 'cash.self_confirmation',
+    status: 403,
+    message: 'Quem operou a sessão não confere o próprio caixa. Peça a outra pessoa.',
+  },
+  // 0.5.4 (decisão 21): o caixa não fecha com suprimento esperando a confirmação.
+  {
+    code: 'cash.supply_pending',
+    status: 409,
+    message: 'Há um suprimento esperando a confirmação de outra pessoa. Peça a entrega ou a recusa antes de fechar.',
+  },
+  // 0.5.4 (decisão 20): o fechamento forçado não tira das mãos de quem está trabalhando.
+  {
+    code: 'cash.session_active',
+    status: 409,
+    message: 'Este caixa está em uso. O fechamento forçado vale para sessão de outro dia ou sem movimento há 2 horas.',
+  },
+
+  // ------------------------------------------------------------------ financeiro (M06, 0.5.0)
+  {
+    code: 'finance.invalid_transition',
+    status: 409,
+    message: 'Esta ação não vale para o registro na situação atual. Recarregue a página.',
+  },
+  {
+    code: 'finance.account_inactive',
+    status: 409,
+    message: 'Esta conta está desativada.',
+  },
+  {
+    code: 'finance.account_has_balance',
+    status: 409,
+    message: 'A conta ainda tem saldo: transfira o saldo antes de desativá-la.',
+  },
+  {
+    code: 'finance.insufficient_balance',
+    status: 409,
+    message: 'Não há saldo suficiente na conta para esta saída.',
+  },
+  {
+    code: 'finance.opening_closed',
+    status: 409,
+    message: 'Esta conta já tem movimento: o saldo inicial só vale na implantação.',
+  },
+  {
+    code: 'finance.name_duplicate',
+    status: 409,
+    message: 'Já existe um cadastro com este nome.',
+    field: 'name',
+  },
+  {
+    code: 'finance.category_system',
+    status: 409,
+    message: 'Categorias do sistema não mudam.',
+  },
+  {
+    code: 'finance.entity_mismatch',
+    status: 422,
+    message: 'A conta precisa ser do mesmo CNPJ e da mesma unidade.',
+  },
+  {
+    code: 'finance.self_approval',
+    status: 403,
+    message: 'Quem pediu não pode aprovar. Peça a outra pessoa.',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

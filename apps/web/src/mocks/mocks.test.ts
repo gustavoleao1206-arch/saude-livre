@@ -4,7 +4,7 @@ import { getMockSession, getMockProfile, mockNotifications, type MockProfile } f
 import { appointments, AppointmentSchema, stockAlerts, StockAlertSchema, sales, SalesPointSchema } from "./dashboard";
 import { navigation, visibleNavigation } from "@/config/navigation";
 describe("Mocks e permissões", () => {
-  it.each<MockProfile>(["admin", "recepcao", "aplicador", "gerente", "auditor", "financeiro"])(
+  it.each<MockProfile>(["admin", "recepcao", "aplicador", "gerente", "auditor", "financeiro", "caixa"])(
     "valida sessão %s com contrato real",
     (profile) => {
       const session = SessionContextSchema.parse(getMockSession(profile));

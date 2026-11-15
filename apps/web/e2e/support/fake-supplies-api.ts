@@ -151,6 +151,12 @@ export function createFakeSuppliesApi() {
   suppliesMockControls.latencyMs = 0;
   /** Um tenant fictício por mundo (contexto do navegador): o mock guarda a massa por tenant. */
   const tenants = new Map<string, string>();
+  /** O tenant do mundo; a API fictícia da 4a usa o mesmo (a venda lê as vacinas do catálogo fictício). */
+  function tenantOf(world: string): string {
+    let tenantId = tenants.get(world);
+    if (!tenantId) tenants.set(world, (tenantId = randomUUID()));
+    return tenantId;
+  }
 
   const matches = (path: string) => ROUTES.some((r) => r.pattern.test(path));
 
@@ -176,9 +182,7 @@ export function createFakeSuppliesApi() {
         }),
       );
     }
-    let tenantId = tenants.get(world);
-    if (!tenantId) tenants.set(world, (tenantId = randomUUID()));
-    const scoped: SessionContext = { ...session, tenant: { ...session.tenant, id: tenantId } };
+    const scoped: SessionContext = { ...session, tenant: { ...session.tenant, id: tenantOf(world) } };
     const apis: Apis = {
       catalog: createCatalogMock(scoped),
       suppliers: createSuppliersMock(scoped),
@@ -192,5 +196,5 @@ export function createFakeSuppliesApi() {
     return { status: found.r.status, body: result };
   }
 
-  return { matches, handle };
+  return { matches, handle, tenantOf };
 }
