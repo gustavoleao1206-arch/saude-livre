@@ -173,7 +173,9 @@ export async function reduceInvoice(
         counterpartyKind: 'company',
         companyId: model.companyId,
         counterpartyName: model.counterpartyName,
-        description: model.description.replace(/ · parcela .*$/, '').replace('Fatura', 'Crédito do cancelamento da'),
+        description: model.description
+          .replace(/ · parcela .*$/, '')
+          .replace(/^Fatura da /, 'Crédito do cancelamento da '),
         expectedAccountId: model.expectedAccountId,
         issuedOn: today,
         dueOn: today,

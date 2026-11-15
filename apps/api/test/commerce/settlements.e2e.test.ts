@@ -212,7 +212,16 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     );
     expectStatus(reversed, 200);
     expect(SettlementBatchSchema.parse(reversed.body).lines[0]!.reversed?.reason).toBe('Lançada errado');
-    expect(await title(rent!.id)).toMatchObject({ status: 'partially_settled', settledAmount: '60.00' });
+    const reopened = await title(rent!.id);
+    expect(reopened).toMatchObject({ status: 'partially_settled', settledAmount: '60.00', lateCharges: null });
+    // (0.6.1) O detalhe traz as linhas de baixa, com o id para estornar e o estorno.
+    expect(
+      reopened.settlements.map((l) => [l.id, l.principal, l.interest, l.amount, l.reversed?.reason ?? null]),
+    ).toEqual([
+      [line.id, '40.00', '2.00', '42.00', 'Lançada errado'],
+      [expect.any(String), '60.00', '0.00', '60.00', null],
+    ]);
+    expect(reopened.settlements[0]).toMatchObject({ batchId: batch.id, account: { id: bankId } });
     expect(await balance(bankId)).toBe('60.00');
     expectProblem(
       await finance.post(`/finance/settlements/${line.id}/reversal`, { reason: 'De novo' }, chave()),
@@ -232,6 +241,12 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expect(seen.items).toHaveLength(3);
     expect(seen.balance).toBeNull();
     expect(await divergences()).toEqual([]);
+  });
+
+  it('(0.6.1) quem gere as empresas lista os serviços para o contrato, sem ler vendas', async () => {
+    // O Financeiro tem companies.manage e não tem sales.read; o resto da tabela de vendas continua fechado.
+    expectStatus(await finance.get('/sale-services'), 200);
+    expectProblem(await finance.get('/sales'), 403, 'access.forbidden');
   });
 
   it('a pagar: só depois da aprovação; o cofre não fica negativo; baixa agrupada só da mesma contraparte', async () => {
@@ -311,6 +326,8 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       startsOn: '2020-01-01',
       paymentTermDays: 30,
       installments: 3,
+      lateFinePercent: '2',
+      lateInterestPercent: '1',
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '123.00' }],
     });
     expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }), 200);
@@ -332,6 +349,11 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       (await admin.post(`/sales/${draft.id}/confirm`, { version: draft.version }, opts())).body,
     );
     expect(sale.invoice.map((p) => p.amount)).toEqual(['410.00', '410.00', '410.00']);
+    // (0.6.1) A fatura traz a multa e os juros do contrato, sugeridos na baixa (N24).
+    expect((await title(sale.invoice[0]!.titleId)).lateCharges).toEqual({
+      finePercent: '2.00',
+      interestPercentPerMonth: '1.00',
+    });
     // Baixa agrupada das duas primeiras parcelas, com retenção registrada na segunda.
     const grouped = SettlementBatchSchema.parse(
       (
@@ -402,6 +424,24 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       refundPendingTotal: '0.00',
       paymentStatus: 'partially_refunded',
     });
+    expect(credit.description).toBe(`Crédito do cancelamento da venda nº ${sale.number}`);
+    // (revisão da T-0014) Estornar as baixas da fatura até o pago ficar abaixo do já devolvido: 409, não 500.
+    const [first, second] = grouped.lines;
+    expectStatus(await finance.post(`/finance/settlements/${second!.id}/reversal`, { reason: 'Teste' }, chave()), 200);
+    expectProblem(
+      await finance.post(`/finance/settlements/${first!.id}/reversal`, { reason: 'Teste' }, chave()),
+      409,
+      'finance.invalid_transition',
+    );
+    expect(await getSale(sale.id)).toMatchObject({ paidTotal: '410.00', refundedTotal: '205.00' });
+    // Só o débito do adquirente entra negativo: desconto maior que a linha é recusado.
+    const [other] = await receivable('50.00');
+    const negative = await settle({
+      accountId: bankId,
+      lines: [{ titleId: other!.id, principal: '10.00', discount: '20.00' }],
+    });
+    expectProblem(negative, 400, 'validation_failed');
+    expect(JSON.stringify(negative.body)).toContain('lines.0.discount');
     expect(await divergences()).toEqual([]);
   });
 

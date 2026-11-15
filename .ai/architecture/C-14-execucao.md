@@ -94,3 +94,16 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 
 **Implementação da decisão 28:** `POST /finance/titles/:id/not-received` (`finance.approve`, rede). Na mesma transação (venda → título → pagamento): o título do PIX ou da transferência é cancelado com a marca `not_received`; num comando só, a devolução pendente sobre o pagamento é cancelada (situação nova `cancelled`, com a chave apagada) e o pagamento é anulado como correção (`not_received_title_id`). O banco confere que o título é do pagamento, foi cancelado como "não recebido" por quem grava a anulação e que essa pessoa não recebeu o pagamento.
 
+
+## Ajustes da revisão da T-0014 (contratos 0.6.1, 15/11/2026)
+
+- **Pedidos do Codex** (relatório da T-0014, seção 5), conferidos:
+  - o detalhe do título traz as linhas de baixa (com o id para o estorno) e, na fatura de empresa, a multa e os juros do contrato (`lateCharges`); a conta sugerida fica em `suggestLateCharges()` nos contratos;
+  - `GET /sale-services` aceita `companies.manage`, para quem monta os contratos;
+  - a venda à empresa mostra a razão social na lista (o nome fantasia fica no detalhe);
+  - a regra do adquirente não é copiada no título (o banco guarda a taxa e o líquido), e a conta bancária sem unidade padrão continua só para a rede (S11).
+- **Achados da revisão independente do mock** que eram da API:
+  - **estorno:** o estorno da baixa que deixaria o pago da venda abaixo do devolvido e do pendente (fatura com crédito) dava 500 no CHECK `sales_totals_check`; agora é `finance.invalid_transition` com a explicação;
+  - **linha da baixa:** só o débito do adquirente entra negativo; desconto e retenções que passam do valor da linha são recusados (`lines.N.discount`);
+  - **alerta `title_overdue`:** usa o dia de cada unidade, como o `overdue` do título (antes, o dia UTC);
+  - **texto do crédito:** "Crédito do cancelamento da venda nº N" (antes saía "da da").

@@ -17,6 +17,9 @@ import {
   CompanyContractUpdateRequestSchema,
   isContractInForce,
   problemCodeInfo,
+  suggestLateCharges,
+  FinanceTitleSchema,
+  FinanceTitleListItemSchema,
 } from './index.js';
 
 const VACINA = '01900000-0000-7000-8000-000000000001';
@@ -286,5 +289,37 @@ describe('Etapa 4b (0.6.0): baixas e transferências', () => {
       receivedAmount: '30',
       note: null,
     });
+  });
+});
+
+describe('Etapa 4b (0.6.1): encargos de atraso sugeridos na baixa (N24)', () => {
+  const charges = { finePercent: '2.00', interestPercentPerMonth: '1.00' };
+
+  it('multa uma vez e juros por dia de atraso (mês de 30 dias)', () => {
+    expect(
+      suggestLateCharges({ openAmount: '1000.00', dueOn: '2026-11-01', settledOn: '2026-11-16', charges }),
+    ).toEqual({ fine: '20.00', interest: '5.00' });
+  });
+
+  it('arredonda uma vez, meio para cima', () => {
+    expect(suggestLateCharges({ openAmount: '333.33', dueOn: '2026-11-01', settledOn: '2026-11-08', charges })).toEqual(
+      { fine: '6.67', interest: '0.78' },
+    );
+  });
+
+  it('em dia, sem vencimento ou sem saldo: nada a sugerir', () => {
+    const zero = { fine: '0.00', interest: '0.00' };
+    expect(suggestLateCharges({ openAmount: '100.00', dueOn: '2026-11-10', settledOn: '2026-11-10', charges })).toEqual(
+      zero,
+    );
+    expect(suggestLateCharges({ openAmount: '100.00', dueOn: null, settledOn: '2026-11-10', charges })).toEqual(zero);
+    expect(suggestLateCharges({ openAmount: '0.00', dueOn: '2026-11-01', settledOn: '2026-11-10', charges })).toEqual(
+      zero,
+    );
+  });
+
+  it('o detalhe do título traz as baixas e os encargos; a lista não', () => {
+    expect(Object.keys(FinanceTitleSchema.shape)).toEqual(expect.arrayContaining(['settlements', 'lateCharges']));
+    expect(Object.keys(FinanceTitleListItemSchema.shape)).not.toContain('settlements');
   });
 });

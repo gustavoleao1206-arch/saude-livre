@@ -15,10 +15,19 @@ import {
 import {
   FinanceTitleOriginSchema,
   FinanceTitleStatusSchema,
+  PercentValueSchema,
+  SignedMoneyValueSchema,
   type FinanceTitleOrigin,
   type FinanceTitleStatus,
 } from './finance.js';
-import { MoneySchema, MoneyValueSchema } from './money.js';
+import {
+  centsToMoney,
+  MoneySchema,
+  MoneyValueSchema,
+  moneyToCents,
+  percentOfCents,
+  percentToBasisPoints,
+} from './money.js';
 import { IsoDateSchema } from './patients.js';
 
 /*
@@ -148,6 +157,66 @@ const titleCore = {
 export const FinanceTitleListItemSchema = z.object(titleCore).meta({ id: 'FinanceTitleListItem' });
 export type FinanceTitleListItem = z.infer<typeof FinanceTitleListItemSchema>;
 
+/**
+ * (0.6.1) Linha de baixa do título, com o estorno: o histórico no detalhe e o id da linha para estornar
+ * (`POST /finance/settlements/:id/reversal`).
+ */
+export const FinanceTitleSettlementSchema = z
+  .object({
+    /** Id da linha (o estorno é por linha). */
+    id: UuidSchema,
+    batchId: UuidSchema,
+    settledOn: IsoDateSchema,
+    account: z.object({ id: UuidSchema, name: z.string() }),
+    principal: MoneyValueSchema,
+    interest: MoneyValueSchema,
+    fine: MoneyValueSchema,
+    discount: MoneyValueSchema,
+    withheld: MoneyValueSchema,
+    /** Efeito no dinheiro do lote (o débito do adquirente, negativo). */
+    amount: SignedMoneyValueSchema,
+    recorded: PersonStampSchema,
+    reversed: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'FinanceTitleSettlement' });
+export type FinanceTitleSettlement = z.infer<typeof FinanceTitleSettlementSchema>;
+
+/** (0.6.1) Encargos de atraso do contrato da empresa (N24): só sugeridos na baixa da fatura vencida. */
+export const FinanceLateChargesSchema = z
+  .object({
+    /** Multa (%), uma vez sobre o que falta baixar. */
+    finePercent: PercentValueSchema,
+    /** Juros de mora (% ao mês), por dia de atraso (mês de 30 dias). */
+    interestPercentPerMonth: PercentValueSchema,
+  })
+  .meta({ id: 'FinanceLateCharges' });
+export type FinanceLateCharges = z.infer<typeof FinanceLateChargesSchema>;
+
+/**
+ * Multa e juros sugeridos para baixar um título vencido (N24), arredondados meio para cima: multa = valor ×
+ * multa %; juros = valor × juros % ao mês × dias de atraso ÷ 30. Em dia (ou sem vencimento): zero. A pessoa
+ * pode mudar os valores na baixa.
+ */
+export const suggestLateCharges = (input: {
+  openAmount: string;
+  dueOn: string | null;
+  settledOn: string;
+  charges: FinanceLateCharges;
+}): { fine: string; interest: string } => {
+  const open = moneyToCents(input.openAmount);
+  if (input.dueOn === null || input.settledOn <= input.dueOn || open <= 0n) return { fine: '0.00', interest: '0.00' };
+  const days = BigInt(
+    Math.round((Date.parse(`${input.settledOn}T00:00:00Z`) - Date.parse(`${input.dueOn}T00:00:00Z`)) / 86_400_000),
+  );
+  // valor × (pontos-base ÷ 10.000) × dias ÷ 30, arredondado uma vez só, meio para cima.
+  const scaled = open * percentToBasisPoints(input.charges.interestPercentPerMonth) * days;
+  const divisor = 300_000n;
+  return {
+    fine: centsToMoney(percentOfCents(open, input.charges.finePercent)),
+    interest: centsToMoney((scaled * 2n + divisor) / (2n * divisor)),
+  };
+};
+
 export const FinanceTitleSchema = z
   .object({
     ...titleCore,
@@ -157,6 +226,10 @@ export const FinanceTitleSchema = z
     reviewed: PersonStampSchema.nullable(),
     approved: PersonStampSchema.nullable(),
     cancelled: ReasonStampSchema.nullable(),
+    /** (0.6.1) Baixas do título, da mais antiga à mais nova, com o estorno. */
+    settlements: z.array(FinanceTitleSettlementSchema),
+    /** (0.6.1) Fatura de empresa (`sale_invoice`): multa e juros do contrato, sugeridos na baixa. */
+    lateCharges: FinanceLateChargesSchema.nullable(),
   })
   .meta({ id: 'FinanceTitle' });
 export type FinanceTitle = z.infer<typeof FinanceTitleSchema>;

@@ -56,6 +56,8 @@ export class SaleServicesController {
   ) {}
 
   @Get()
+  // (0.6.1) Quem gere os contratos das empresas monta a tabela de preços com os serviços, sem ler vendas.
+  @RequirePermission(['sales.read', 'companies.manage'])
   @ApiOperation({ operationId: 'listSaleServices', summary: 'Lista os serviços vendáveis' })
   @ResponseSchema(SaleServicePageSchema, { description: 'Página de serviços, em ordem de nome' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')

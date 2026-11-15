@@ -1,5 +1,25 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.1 — 2026-11-15 (Etapa 4b: pedidos da T-0014)
+
+Lacunas que o Codex apontou na T-0014 (`.ai/handoffs/T-0014-codex.md`, seção 5), conferidas pelo Claude.
+
+### Acrescentado
+- **`FinanceTitle` (detalhe):**
+  - `settlements`: as linhas de baixa do título, da mais antiga à mais nova. Cada linha traz o id (o estorno é por linha), o lote, a data, a conta, os valores e o estorno;
+  - `lateCharges`: na fatura de empresa, a multa (%) e os juros de mora (% ao mês) do contrato, só sugeridos na baixa (N24). Nulo nos outros títulos.
+
+  A lista (`FinanceTitleListItem`) não muda.
+- **`suggestLateCharges()`:** calcula a multa e os juros sugeridos para a baixa de um título vencido. A multa é uma vez sobre o que falta baixar. Os juros são por dia de atraso, num mês de 30 dias. O arredondamento é meio para cima, uma vez só.
+
+### Mudado
+- **`GET /sale-services`:** aceita também `companies.manage`. Quem gere os contratos monta a tabela de preços com os serviços sem precisar ler as vendas. O resto da tabela de vendas continua exigindo `sales.read`.
+- **`SaleListItem.companyName` e `payerName` da venda à empresa:** passam a trazer a razão social, como na lista mínima das empresas. O nome fantasia continua no detalhe (`Sale.company.tradeName`).
+
+### Não mudado (decisões)
+- **A regra do adquirente não é copiada no título:** o recebível de cartão guarda a taxa e o líquido (`feeAmount`, `netAmount`), calculados pela regra vigente na venda, e a data prevista no vencimento. A tela mostra esses valores.
+- **As contas bancárias sem unidade padrão** continuam aparecendo só para quem lê o financeiro de rede (S11). Para a unidade navegar até o extrato de uma conta bancária, a rede define a unidade padrão da conta.
+
 ## 0.6.0 — 2026-11-14 (Etapa 4b: empresas clientes, contratos e venda à empresa)
 
 Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões de implementação em `.ai/architecture/C-14-execucao.md`.

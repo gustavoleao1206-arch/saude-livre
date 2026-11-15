@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NF-e SINTÉTICA com duplicatas (grupo cobr/dup) para a homologação da Etapa 4b (README, "Testar a Etapa 4b"). Não é uma nota real:
+     emitente = fornecedor fictício 11.444.777/0001-61; destinatário = Rede Demo Vacinas Nordeste Ltda
+     (11.222.333/0001-81, unidades Demo Maceió e Demo Recife); GTIN 7891234567895.
+     As duas duplicatas (R$ 150,00 cada) somam o total da nota e viram duas contas a pagar "a conferir". -->
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe>
+    <infNFe Id="NFe27261111444777000161550010000010031202611151" versao="4.00">
+      <ide><mod>55</mod><serie>1</serie><nNF>1003</nNF><dhEmi>2026-11-15T09:00:00-03:00</dhEmi></ide>
+      <emit><CNPJ>11444777000161</CNPJ><xNome>Distribuidora Fictícia de Vacinas Ltda</xNome></emit>
+      <dest><CNPJ>11222333000181</CNPJ><xNome>Rede Demo Vacinas Nordeste Ltda</xNome></dest>
+      <det nItem="1">
+        <prod>
+          <cEAN>7891234567895</cEAN>
+          <xProd>Hepatite B adulto 10 doses (sintética)</xProd>
+          <uCom>CX</uCom>
+          <qCom>2.0000</qCom>
+          <vProd>300.00</vProd>
+          <rastro><nLote>HOMOL04</nLote><qLote>2.000</qLote><dVal>2099-10-31</dVal></rastro>
+        </prod>
+      </det>
+      <total><ICMSTot><vNF>300.00</vNF></ICMSTot></total>
+      <cobr>
+        <fat><nFat>1003</nFat><vOrig>300.00</vOrig><vLiq>300.00</vLiq></fat>
+        <dup><nDup>001</nDup><dVenc>2026-12-15</dVenc><vDup>150.00</vDup></dup>
+        <dup><nDup>002</nDup><dVenc>2027-01-14</dVenc><vDup>150.00</vDup></dup>
+      </cobr>
+    </infNFe>
+  </NFe>
+</nfeProc>

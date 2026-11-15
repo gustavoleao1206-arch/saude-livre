@@ -190,7 +190,11 @@ export class FinanceReportsService {
         orderBy: { createdAt: 'asc' },
         take: 500,
       });
-      const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+      // Vencido pelo dia de cada unidade (como `overdue` no título), não pelo dia UTC.
+      const unitDays = await tx.$queryRaw<{ id: string; d: Date }[]>`
+        SELECT id::text, (now() AT TIME ZONE timezone)::date AS d FROM units`;
+      const todayOf = new Map(unitDays.map((u) => [u.id, u.d.getTime()]));
+      const fallback = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`).getTime();
       for (const t of titles) {
         const base = { unitId: t.unitId, refId: t.id, createdAt: t.createdAt.toISOString() };
         const openCents = cents(t.netAmount ?? t.amount) - cents(t.settledAmount);
@@ -205,7 +209,7 @@ export class FinanceReportsService {
         ) {
           out.push({ ...base, kind: 'payable_to_approve', message: `${t.description}: esperando a aprovação` });
         }
-        if (t.dueOn && t.dueOn < today && openCents > 0n) {
+        if (t.dueOn && t.dueOn.getTime() < (todayOf.get(t.unitId) ?? fallback) && openCents > 0n) {
           out.push({
             ...base,
             kind: 'title_overdue',
