@@ -5304,6 +5304,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'POST /finance/titles/{id}/not-received': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/not-received`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/not-received',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/not-received`,
+        vic.comercial.tituloId,
+        { version: 1, reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /finance/titles/{id}/payment-key': {
     acesso: FIN_ESCREVER,
     inocua: () => ({ caminho: `/finance/titles/${rnd()}/payment-key`, corpo: {}, status: [404] }),

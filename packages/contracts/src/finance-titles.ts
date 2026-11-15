@@ -78,7 +78,8 @@ export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, s
  * - `door_refusal`: a nota teve recusa na porta;
  * - `quarantine`: vacina da nota em quarentena ou bloqueada;
  * - `supplier_return`: devolução ao fornecedor aprovada;
- * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor).
+ * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor);
+ * - `not_received`: PIX ou transferência do balcão que nunca chegou (decisão 28).
  */
 export const FINANCE_TITLE_FLAGS = [
   'approval_waived',
@@ -87,6 +88,7 @@ export const FINANCE_TITLE_FLAGS = [
   'quarantine',
   'supplier_return',
   'receipt_reversed_paid',
+  'not_received',
 ] as const;
 export const FinanceTitleFlagSchema = z.enum(FINANCE_TITLE_FLAGS);
 export type FinanceTitleFlag = z.infer<typeof FinanceTitleFlagSchema>;
@@ -97,6 +99,7 @@ export const FINANCE_TITLE_FLAG_LABELS: Record<FinanceTitleFlag, string> = {
   quarantine: 'Vacina em quarentena ou bloqueada',
   supplier_return: 'Devolução ao fornecedor aprovada',
   receipt_reversed_paid: 'Recebimento estornado com o título já pago',
+  not_received: 'PIX ou transferência do balcão não recebido',
 };
 
 /** Contraparte: o tipo, o nome gravado no título e o id do cadastro (empresa, fornecedor, adquirente, pessoa). */
@@ -261,3 +264,13 @@ export const FinanceTitlePaymentKeySchema = z
   .object({ titleId: UuidSchema, pixKey: z.string(), holderName: z.string() })
   .meta({ id: 'FinanceTitlePaymentKey' });
 export type FinanceTitlePaymentKey = z.infer<typeof FinanceTitlePaymentKeySchema>;
+
+/**
+ * PIX ou transferência do balcão que nunca chegou (decisão 28, N2): outra pessoa com `finance.approve`, que
+ * não recebeu o pagamento, marca o título como "não recebido". O título é cancelado, o pagamento é anulado
+ * como uma correção (a venda volta a ter saldo em aberto) e a devolução pendente sobre ele é cancelada junto.
+ */
+export const FinanceTitleNotReceivedRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleNotReceivedRequest' });
+export type FinanceTitleNotReceivedRequest = z.input<typeof FinanceTitleNotReceivedRequestSchema>;

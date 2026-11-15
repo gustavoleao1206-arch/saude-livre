@@ -2349,6 +2349,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/titles/{id}/not-received': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Marca o PIX ou a transferência do balcão como não recebido (decisão 28)
+     * @description Outra pessoa, que não recebeu o pagamento: o título é cancelado, o pagamento é anulado e a devolução pendente sobre ele é cancelada.
+     */
+    post: operations['markFinanceTitleNotReceived'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/titles/{id}/payment-key': {
     parameters: {
       query?: never;
@@ -4536,7 +4556,8 @@ export interface components {
         | 'finance.settlement_recorded'
         | 'finance.settlement_reversed'
         | 'finance.transfer_recorded'
-        | 'finance.deposit_confirmed';
+        | 'finance.deposit_confirmed'
+        | 'finance.payment_not_received';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -6759,6 +6780,7 @@ export interface components {
         | 'quarantine'
         | 'supplier_return'
         | 'receipt_reversed_paid'
+        | 'not_received'
       )[];
       overdue: boolean;
       approvalRequired: boolean;
@@ -6879,6 +6901,7 @@ export interface components {
         | 'quarantine'
         | 'supplier_return'
         | 'receipt_reversed_paid'
+        | 'not_received'
       )[];
       overdue: boolean;
       approvalRequired: boolean;
@@ -6933,6 +6956,10 @@ export interface components {
       amount?: string;
     };
     FinanceTitleCancelRequest: {
+      version: number;
+      reason: string;
+    };
+    FinanceTitleNotReceivedRequest: {
       version: number;
       reason: string;
     };
@@ -7615,7 +7642,7 @@ export interface components {
       method: 'cash' | 'card_reversal' | 'pix' | 'bank_transfer';
       amount: string;
       /** @enum {string} */
-      status: 'pending' | 'sent_to_finance' | 'done' | 'rerouted';
+      status: 'pending' | 'sent_to_finance' | 'done' | 'rerouted' | 'cancelled';
       pixKeyMasked: string | null;
       reversalNsu: string | null;
       receiptNumber: number | null;
@@ -11729,7 +11756,8 @@ export interface operations {
           | 'finance.settlement_recorded'
           | 'finance.settlement_reversed'
           | 'finance.transfer_recorded'
-          | 'finance.deposit_confirmed';
+          | 'finance.deposit_confirmed'
+          | 'finance.payment_not_received';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -20405,6 +20433,85 @@ export interface operations {
       };
     };
   };
+  markFinanceTitleNotReceived: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTitleNotReceivedRequest'];
+      };
+    };
+    responses: {
+      /** @description Título cancelado como não recebido */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitle'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   revealFinanceTitlePaymentKey: {
     parameters: {
       query?: never;
@@ -23367,7 +23474,7 @@ export interface operations {
         cursor?: string;
         limit?: number;
         unitId: string;
-        status?: 'pending' | 'sent_to_finance' | 'done' | 'rerouted';
+        status?: 'pending' | 'sent_to_finance' | 'done' | 'rerouted' | 'cancelled';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */

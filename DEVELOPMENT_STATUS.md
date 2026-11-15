@@ -120,7 +120,7 @@ _Atualizado em 14/11/2026 pelo Claude._
   - **C-14, parte 3 concluída:** títulos a receber e a pagar (`/finance/titles`, 8 rotas): lista por vencimento, lançamento manual com parcelas, edição só dos títulos do Financeiro, conferência, aprovação e cancelamento por outra pessoa, chave PIX da devolução com o titular (S5, auditada); migração `20261114230000_m06_titulos`; `test/commerce/finance-titles.e2e.test.ts`.
   - **C-14, parte 4 concluída:** baixas simples e agrupadas (empresa, fornecedor, adquirente com débito e ajuste), estorno por outra pessoa, crédito da empresa no cancelamento da venda já paga, devolução por PIX concluída pela baixa (N8), PIX do balcão confirmado pela baixa, transferências, depósito pelo trânsito e extrato por unidade (S11); migração `20261115000000_m06_baixas`; `test/commerce/settlements.e2e.test.ts`.
   - **C-14, parte 5 concluída:** contas a pagar das notas do M04 (duplicatas, marcas, aprovação dispensada pela decisão 12, estorno do recebimento), fluxo de caixa (`/finance/cash-flow`) e alertas da 4b (`/finance/alerts`); S12 pelo alerta do débito do adquirente. **C-14 concluída.**
-  - **Decisão pendente com o proprietário:** 28 (N2, PIX do balcão que nunca chegou), em `.ai/architecture/C-14-execucao.md`.
+  - **Decisão 28** (N2, PIX do balcão que nunca chegou) aprovada em 15/11/2026 ("aprovo") e implementada: `POST /finance/titles/:id/not-received`, migração `20261115010000_m06_pix_nao_recebido`.
   - **Próximo:** T-0014 (telas da 4b, Codex), depois C-15b, revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

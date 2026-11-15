@@ -4956,7 +4956,8 @@
                 "finance.settlement_recorded",
                 "finance.settlement_reversed",
                 "finance.transfer_recorded",
-                "finance.deposit_confirmed"
+                "finance.deposit_confirmed",
+                "finance.payment_not_received"
               ]
             }
           },
@@ -19666,6 +19667,135 @@
         ]
       }
     },
+    "/api/v1/finance/titles/{id}/not-received": {
+      "post": {
+        "description": "Outra pessoa, que não recebeu o pagamento: o título é cancelado, o pagamento é anulado e a devolução pendente sobre ele é cancelada.",
+        "operationId": "markFinanceTitleNotReceived",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinanceTitleNotReceivedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Título cancelado como não recebido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceTitle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Marca o PIX ou a transferência do balcão como não recebido (decisão 28)",
+        "tags": [
+          "financeiro: títulos"
+        ]
+      }
+    },
     "/api/v1/finance/titles/{id}/payment-key": {
       "post": {
         "operationId": "revealFinanceTitlePaymentKey",
@@ -24900,7 +25030,8 @@
                 "pending",
                 "sent_to_finance",
                 "done",
-                "rerouted"
+                "rerouted",
+                "cancelled"
               ]
             }
           }
@@ -31254,7 +31385,8 @@
               "finance.settlement_recorded",
               "finance.settlement_reversed",
               "finance.transfer_recorded",
-              "finance.deposit_confirmed"
+              "finance.deposit_confirmed",
+              "finance.payment_not_received"
             ]
           },
           "outcome": {
@@ -39533,7 +39665,8 @@
                 "door_refusal",
                 "quarantine",
                 "supplier_return",
-                "receipt_reversed_paid"
+                "receipt_reversed_paid",
+                "not_received"
               ]
             }
           },
@@ -39939,7 +40072,8 @@
                 "door_refusal",
                 "quarantine",
                 "supplier_return",
-                "receipt_reversed_paid"
+                "receipt_reversed_paid",
+                "not_received"
               ]
             }
           },
@@ -40157,6 +40291,25 @@
         ]
       },
       "FinanceTitleCancelRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ]
+      },
+      "FinanceTitleNotReceivedRequest": {
         "type": "object",
         "properties": {
           "version": {
@@ -42626,7 +42779,8 @@
               "pending",
               "sent_to_finance",
               "done",
-              "rerouted"
+              "rerouted",
+              "cancelled"
             ]
           },
           "pixKeyMasked": {

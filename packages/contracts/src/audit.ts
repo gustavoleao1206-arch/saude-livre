@@ -174,6 +174,7 @@ export const AUDIT_ACTIONS = [
   'finance.settlement_reversed',
   'finance.transfer_recorded',
   'finance.deposit_confirmed',
+  'finance.payment_not_received',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -398,6 +399,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'finance.settlement_reversed': 'Baixa estornada',
   'finance.transfer_recorded': 'Transferência ou depósito registrado',
   'finance.deposit_confirmed': 'Depósito confirmado no extrato',
+  'finance.payment_not_received': 'PIX ou transferência do balcão marcado como não recebido',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {

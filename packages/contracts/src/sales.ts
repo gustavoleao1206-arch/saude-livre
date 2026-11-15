@@ -428,7 +428,8 @@ export const SalePaymentSchema = z
   .meta({ id: 'SalePayment' });
 export type SalePayment = z.infer<typeof SalePaymentSchema>;
 
-export const REFUND_STATUSES = ['pending', 'sent_to_finance', 'done', 'rerouted'] as const;
+/** `cancelled` (decisão 28): o pagamento de origem foi marcado como "não recebido" pelo Financeiro. */
+export const REFUND_STATUSES = ['pending', 'sent_to_finance', 'done', 'rerouted', 'cancelled'] as const;
 export const RefundStatusSchema = z.enum(REFUND_STATUSES);
 export type RefundStatus = z.infer<typeof RefundStatusSchema>;
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
@@ -436,6 +437,7 @@ export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
   sent_to_finance: 'Com o Financeiro',
   done: 'Feita',
   rerouted: 'Trocada por outra forma',
+  cancelled: 'Cancelada (pagamento não recebido)',
 };
 
 export const REFUND_METHODS = ['cash', 'card_reversal', 'pix', 'bank_transfer'] as const;

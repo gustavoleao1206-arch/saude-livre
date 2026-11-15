@@ -630,6 +630,120 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expect(alerts.some((a) => a.kind === 'ledger_divergence')).toBe(false);
   });
 
+  it('decisão 28: PIX que não chegou — título cancelado, pagamento anulado e a devolução pendente cancelada', async () => {
+    expectStatus(
+      await reception.post('/cash/sessions', { unitId: MCZ(), registerId, countedAmount: '0.00' }, opts()),
+      201,
+    );
+    let pixSeq = 0;
+    const sold = async () => {
+      const draft = SaleSchema.parse(
+        (
+          await reception.post(
+            '/sales',
+            {
+              unitId: MCZ(),
+              payerPersonId: payerId,
+              items: [
+                {
+                  itemKind: 'vaccine',
+                  itemId: vaccineId,
+                  beneficiaryPersonId: childId,
+                  quantity: 1,
+                  intent: 'scheduled',
+                },
+              ],
+            },
+            opts(),
+          )
+        ).body,
+      );
+      const confirmed = SaleSchema.parse(
+        (await reception.post(`/sales/${draft.id}/confirm`, { version: draft.version }, opts())).body,
+      );
+      return SaleSchema.parse(
+        (
+          await reception.post(
+            `/sales/${confirmed.id}/payments`,
+            { method: 'pix', amount: '150.00', pixE2eId: E2E(100 + ++pixSeq) },
+            opts(),
+          )
+        ).body,
+      );
+    };
+    const pixTitleOf = (saleId: string) =>
+      inT((tx) => tx.financeTitle.findFirstOrThrow({ where: { saleId, origin: 'counter_pix' } }));
+
+    // Venda ativa: o pagamento é anulado e a venda volta a ter saldo em aberto.
+    const active = await sold();
+    expect(active).toMatchObject({ paidTotal: '150.00', paymentStatus: 'paid' });
+    const title = await pixTitleOf(active.id);
+    const marked = await finance.post(`/finance/titles/${title.id}/not-received`, {
+      version: title.version,
+      reason: 'Não consta no extrato',
+    });
+    expectStatus(marked, 200);
+    expect(FinanceTitleSchema.parse(marked.body)).toMatchObject({
+      status: 'cancelled',
+      flags: ['not_received'],
+      cancelled: { reason: 'Não recebido: Não consta no extrato' },
+    });
+    const after = await getSale(active.id);
+    expect(after).toMatchObject({ paidTotal: '0.00', paymentStatus: 'unpaid', openBalance: '150.00' });
+    expect(after.payments[0]!.corrected?.reason).toBe('PIX ou transferência não recebido: Não consta no extrato');
+    expectProblem(
+      await finance.post(`/finance/titles/${title.id}/not-received`, { version: title.version + 1, reason: 'De novo' }),
+      409,
+      'finance.invalid_transition',
+    );
+
+    // Venda cancelada com a devolução por PIX esperando a confirmação: a devolução é cancelada junto.
+    const cancelledSale = await sold();
+    const request = await reception.post(
+      `/sales/${cancelledSale.id}/requests`,
+      {
+        kind: 'cancellation',
+        version: cancelledSale.version,
+        items: [{ itemId: cancelledSale.items[0]!.id, quantity: 1 }],
+        refundPlan: [{ paymentId: cancelledSale.payments[0]!.id, method: 'pix', amount: '150.00' }],
+        reason: 'Desistiu',
+        pixKey: 'pagadora@exemplo.test',
+      },
+      opts(),
+    );
+    expectStatus(request, 201);
+    const pending = SaleRequestPageSchema.parse(
+      (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
+    ).items.find((r) => r.saleId === cancelledSale.id)!;
+    expectStatus(
+      await manager.post(`/sale-requests/${pending.id}/approve`, { saleVersion: pending.saleVersion }, opts()),
+      200,
+    );
+    expect(await getSale(cancelledSale.id)).toMatchObject({ status: 'cancelled', refundPendingTotal: '150.00' });
+    const second = await pixTitleOf(cancelledSale.id);
+    // Quem recebeu o pagamento não marca (e a Recepção nem tem finance.approve).
+    expectProblem(
+      await reception.post(`/finance/titles/${second.id}/not-received`, { version: second.version, reason: 'Teste' }),
+      403,
+      'access.forbidden',
+    );
+    expectStatus(
+      await finance.post(`/finance/titles/${second.id}/not-received`, { version: second.version, reason: 'Sem PIX' }),
+      200,
+    );
+    const refund = await inT((tx) => tx.saleRefund.findFirstOrThrow({ where: { saleId: cancelledSale.id } }));
+    expect(refund).toMatchObject({ status: 'cancelled', paymentKeyCiphertext: null, paymentKeyHint: null });
+    expect(await getSale(cancelledSale.id)).toMatchObject({
+      status: 'cancelled',
+      paidTotal: '0.00',
+      refundPendingTotal: '0.00',
+      paymentStatus: 'unpaid',
+    });
+    const events = await inT((tx) => tx.auditEvent.findMany({ where: { action: 'finance.payment_not_received' } }));
+    expect(events).toHaveLength(2);
+    expect(await divergences()).toEqual([]);
+  });
+
   it('transferência e depósito pelo trânsito; confirmação com diferença só com nota', async () => {
     const moved = FinanceTransferSchema.parse(
       (

@@ -67,6 +67,12 @@ Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões 
   - aprovação dispensada (decisão 12) quando todos os itens pagos têm pedido aprovado e o total não passa do preço do pedido mais 5 %: a conferência leva direto a "aprovado";
   - o estorno aprovado do recebimento cancela os títulos não pagos.
 
+### Decisão 28: PIX ou transferência do balcão que nunca chegou
+- **`FinanceTitleNotReceivedRequest`** e a rota `POST /finance/titles/:id/not-received` (`finance.approve`, rede; outra pessoa, que não recebeu o pagamento).
+- **`FINANCE_TITLE_FLAGS`:** `not_received`. **`REFUND_STATUSES`:** `cancelled` (a devolução pendente sobre o pagamento não recebido).
+- **Auditoria:** `finance.payment_not_received`.
+- **Efeito:** o título é cancelado com a marca, o pagamento é anulado como correção e a devolução pendente é cancelada (com a chave apagada); a venda volta a ter saldo em aberto.
+
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 
 Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.

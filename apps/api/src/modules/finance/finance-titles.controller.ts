@@ -6,6 +6,8 @@ import {
   FinanceTitleCancelRequestSchema,
   FinanceTitleCreateRequestSchema,
   type FinanceTitleList,
+  type FinanceTitleNotReceivedRequest,
+  FinanceTitleNotReceivedRequestSchema,
   type FinanceTitleListQueryParsed,
   FinanceTitleListQuerySchema,
   FinanceTitleListSchema,
@@ -177,6 +179,26 @@ export class FinanceTitlesController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FinanceTitle> {
     return this.titles.cancel(auth, meta.client, id, body.version, body.reason);
+  }
+
+  @Post(':id/not-received')
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'markFinanceTitleNotReceived',
+    summary: 'Marca o PIX ou a transferência do balcão como não recebido (decisão 28)',
+    description:
+      'Outra pessoa, que não recebeu o pagamento: o título é cancelado, o pagamento é anulado e a devolução pendente sobre ele é cancelada.',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título cancelado como não recebido' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.self_approval')
+  notReceived(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleNotReceivedRequestSchema }) body: FinanceTitleNotReceivedRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.notReceived(auth, meta.client, id, body.version, body.reason);
   }
 
   @Post(':id/payment-key')

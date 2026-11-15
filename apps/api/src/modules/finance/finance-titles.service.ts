@@ -617,6 +617,80 @@ export class FinanceTitlesService {
   }
 
   /**
+   * PIX ou transferência do balcão que nunca chegou (decisão 28, N2): outra pessoa com `finance.approve`, que
+   * não recebeu o pagamento, marca o título como "não recebido". Na mesma transação (venda → título →
+   * pagamento): o título é cancelado com a marca `not_received`; a devolução pendente sobre o pagamento é
+   * cancelada (com a chave apagada) e o pagamento é anulado como uma correção, num comando só (os totais da
+   * venda são recalculados com as duas mudanças). A venda volta a ter saldo em aberto.
+   */
+  async notReceived(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    version: number,
+    reason: string,
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const ref = await tx.financeTitle.findUnique({ where: { id }, select: { saleId: true, unitId: true } });
+      if (!ref || !this.readable(auth).includes(ref.unitId)) throw new ProblemException('resource.not_found');
+      if (ref.saleId) await tx.$queryRaw`SELECT id FROM sales WHERE id = ${ref.saleId}::uuid FOR UPDATE`;
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, version);
+      if (
+        !['counter_pix', 'counter_transfer'].includes(row.origin) ||
+        row.status !== 'open' ||
+        cents(row.settledAmount) > 0n ||
+        !row.paymentId
+      ) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'Só o PIX ou a transferência do balcão ainda sem baixa pode ser marcado como não recebido.',
+        });
+      }
+      const payment = await tx.salePayment.findUniqueOrThrow({
+        where: { id: row.paymentId },
+        select: { id: true, saleId: true, amount: true, receivedBy: true, correctedAt: true },
+      });
+      if (payment.correctedAt) throw new ProblemException('finance.invalid_transition');
+      if (payment.receivedBy === auth.user.id) throw new ProblemException('finance.self_approval');
+      const now = this.clock.now();
+      await this.write(tx, id, {
+        status: 'cancelled',
+        cancelledAt: now,
+        cancelledBy: auth.user.id,
+        cancelReason: `Não recebido: ${reason}`.slice(0, 300),
+        flags: [...row.flags, 'not_received'],
+        version: { increment: 1 },
+      });
+      const correction = `PIX ou transferência não recebido: ${reason}`.slice(0, 300);
+      await tx.$executeRaw`
+        WITH cancelled AS (
+          UPDATE sale_refunds
+             SET status = 'cancelled', cancelled_at = ${now}, cancelled_by = ${auth.user.id}::uuid,
+                 cancel_reason = ${correction}, payment_key_ciphertext = NULL, payment_key_hint = NULL
+           WHERE payment_id = ${payment.id}::uuid AND status = 'pending'
+          RETURNING id)
+        UPDATE sale_payments
+           SET corrected_at = ${now}, corrected_by = ${auth.user.id}::uuid, correction_reason = ${correction},
+               not_received_title_id = ${id}::uuid
+         WHERE id = ${payment.id}::uuid`;
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: row.unitId,
+          unitName: null,
+          action: 'finance.payment_not_received',
+          entityType: 'finance_title',
+          entityId: row.id,
+          entityLabel: row.description,
+          changes: { saleId: payment.saleId, paymentId: payment.id, amount: m2(payment.amount), reason },
+        },
+        tx,
+      );
+      return this.view(tx, id);
+    });
+  }
+
+  /**
    * Chave PIX da devolução (S7): só no título da devolução por PIX ou transferência, para quem paga
    * (`finance.write` na unidade), com o nome de quem deve recebê-la (S5: o Financeiro confere o titular).
    * A leitura fica na auditoria; a chave nunca vai para a trilha.

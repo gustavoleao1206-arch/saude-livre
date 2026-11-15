@@ -10,7 +10,7 @@ _Início em 14/11/2026, autorizado pelo proprietário ("Pode começar"). A propo
 | 2 | Venda à empresa pelo contrato: preço do contrato, beneficiário opcional (decisão 9), sem pagamento no balcão, fatura na confirmação (títulos `sale_invoice` pelas parcelas e pelo prazo), cancelamento reduz os títulos da última parcela; o já baixado vira crédito a pagar à empresa | feita, menos o crédito do já baixado (vai com a baixa, na parte 4); migração `20261114220000_m05_venda_empresa`; `test/commerce/company-sales.e2e.test.ts` |
 | 3 | Títulos: lista, detalhe, lançamento manual (a receber e a pagar), conferência (`to_review` → `open`), aprovação (outra pessoa, decisão 12), cancelamento (`finance.approve`), chave PIX da devolução (`payment-key`, auditada) | feita (migração `20261114230000_m06_titulos`; `test/commerce/finance-titles.e2e.test.ts`) |
 | 4 | Baixas: lote simples e agrupado (empresa ou adquirente, com débitos do adquirente e linha de ajuste), estorno por outra pessoa; transferências entre contas do mesmo CNPJ e depósito pelo trânsito; extrato da conta | feita, com o crédito da empresa e a devolução concluída pela baixa (migração `20261115000000_m06_baixas`; `test/commerce/settlements.e2e.test.ts`) |
-| 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | feita; N8 e S5 nas partes 3 e 4, S12 pelo alerta do débito do adquirente; **N2 vai para o proprietário** (decisão 28, abaixo) |
+| 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | feita; N8 e S5 nas partes 3 e 4, S12 pelo alerta do débito do adquirente; N2 pela decisão 28 (migração `20261115010000_m06_pix_nao_recebido`, `POST /finance/titles/:id/not-received`) |
 
 Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de ponta a ponta, roteiro), revisão da 4b e homologação.
 
@@ -86,9 +86,11 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 - **Alertas:** os nove tipos de `FINANCE_ALERT_KINDS`; a divergência do razão só para a rede.
 - **S12 (NSU do estorno):** o estorno no cartão gera o débito do adquirente; se ele não aparece no depósito, o título fica em aberto e vira alerta depois de 30 dias.
 
-## Decisão do proprietário pendente
+## Decisão do proprietário (aprovada em 15/11/2026, "aprovo")
 
 | # | Questão | Recomendação |
 |---|---|---|
 | 28 (N2) | **PIX ou transferência do balcão que nunca chegou** (código errado, PIX não feito): hoje o pagamento fica "a confirmar" para sempre; a devolução que depende dele espera, e a correção do pagamento só vale com a sessão aberta. | O Financeiro (outra pessoa com `finance.approve`, que não recebeu o pagamento) marca o título como **"não recebido"**: o título é cancelado, o pagamento é anulado como uma correção (a venda volta a ter saldo em aberto) e a devolução pendente sobre ele é cancelada junto. O alerta `counter_pix_unconfirmed` (3 dias) avisa antes. Fica auditado. |
+
+**Implementação da decisão 28:** `POST /finance/titles/:id/not-received` (`finance.approve`, rede). Na mesma transação (venda → título → pagamento): o título do PIX ou da transferência é cancelado com a marca `not_received`; num comando só, a devolução pendente sobre o pagamento é cancelada (situação nova `cancelled`, com a chave apagada) e o pagamento é anulado como correção (`not_received_title_id`). O banco confere que o título é do pagamento, foi cancelado como "não recebido" por quem grava a anulação e que essa pessoa não recebeu o pagamento.
 

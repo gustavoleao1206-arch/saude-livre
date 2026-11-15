@@ -1502,6 +1502,8 @@ model SalePayment {
   correctedBy         String?   @map("corrected_by") @db.Uuid
   correctionRequestId String?   @map("correction_request_id") @db.Uuid
   correctionReason    String?   @map("correction_reason")
+  /// Decisão 28: anulado pelo título do PIX ou da transferência "não recebido".
+  notReceivedTitleId  String?   @map("not_received_title_id") @db.Uuid
 
   sale Sale @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
@@ -1540,6 +1542,10 @@ model SaleRefund {
   reroutedAt           DateTime? @map("rerouted_at") @db.Timestamptz(6)
   reroutedBy           String?   @map("rerouted_by") @db.Uuid
   rerouteReason        String?   @map("reroute_reason")
+  /// Decisão 28: cancelada com o pagamento "não recebido".
+  cancelledAt          DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy          String?   @map("cancelled_by") @db.Uuid
+  cancelReason         String?   @map("cancel_reason")
 
   sale Sale @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 

@@ -747,6 +747,7 @@ Aprovadas pelo proprietário em 14/11/2026, todas como recomendadas.
 | 25 | **Tetos da configuração** (S11) | **Tolerância do caixa até R$ 10,00 e limite da despesa até R$ 1.000,00**; acima disso, só o Administrador da rede (`admin.settings.manage`). |
 | 26 | **Recibo com vacina e beneficiário** (S15, LGPD) | O nome da vacina e o beneficiário aparecem **só quando o beneficiário é o próprio pagador ou dependente dele** (o pagador é responsável ativo no cadastro). Para outra pessoa, "Vacina" e a quantidade de doses. |
 | 27 | **24/12 e 31/12** (N13) | **Sem expediente bancário** na previsão do recebível do cartão. |
+| 28 | **PIX ou transferência do balcão que nunca chegou** (N2; aprovada em 15/11/2026, "aprovo") | O Financeiro (outra pessoa com `finance.approve`, que não recebeu o pagamento) marca o título como **"não recebido"**: o título é cancelado com a marca, o pagamento é anulado como uma correção (a venda volta a ter saldo em aberto) e a devolução pendente sobre ele é cancelada junto. O alerta `counter_pix_unconfirmed` (3 dias) avisa antes. Auditado (`finance.payment_not_received`). |
 
 Sem dependência nova: `numeric`, `Decimal`, a cifragem do ADR-0009 e a leitura do XML no navegador já existem. Sem serviço pago.
 
