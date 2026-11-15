@@ -6938,6 +6938,46 @@ export interface components {
         name: string;
         reason: string;
       } | null;
+      settlements: components['schemas']['FinanceTitleSettlement'][];
+      lateCharges: components['schemas']['FinanceLateCharges'] | null;
+    };
+    FinanceTitleSettlement: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      batchId: string;
+      /** Format: date */
+      settledOn: string;
+      account: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      principal: string;
+      interest: string;
+      fine: string;
+      discount: string;
+      withheld: string;
+      amount: string;
+      recorded: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      reversed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    FinanceLateCharges: {
+      finePercent: string;
+      interestPercentPerMonth: string;
     };
     FinanceTitleUpdateRequest: {
       version: number;

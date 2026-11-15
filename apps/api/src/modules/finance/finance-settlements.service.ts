@@ -27,7 +27,7 @@ import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
-import { databaseCodeOf } from '../../core/db/db-errors.js';
+import { databaseCodeOf, isCheckViolation, violatedConstraintOf } from '../../core/db/db-errors.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
@@ -261,6 +261,12 @@ export class FinanceSettlementsService {
         }
       }
       const lineCents = lines.map(({ line, title }) => settlementLineCents(line, title.origin === 'acquirer_debit'));
+      // Só o débito do adquirente entra negativo: desconto e retenções não passam do valor da própria linha.
+      lineCents.forEach((cents, i) => {
+        if (cents < 0n && lines[i]!.title.origin !== 'acquirer_debit') {
+          throw fieldError(`lines.${i}.discount`, 'Desconto e retenções não podem passar do valor da linha');
+        }
+      });
       const total = lineCents.reduce((a, b) => a + b, 0n) + adjustment;
       if (total <= 0n) throw fieldError('lines', 'O total da baixa precisa ser maior que zero');
       const today = dateOf(await unitToday(tx, lines[0]!.title.unitId));
@@ -351,11 +357,22 @@ export class FinanceSettlementsService {
         throw new ProblemException('finance.invalid_transition', { detail: 'A devolução já paga não se estorna.' });
       }
       if (current.recordedBy === auth.user.id) throw new ProblemException('finance.self_approval');
-      await tx.financeSettlement.update({
-        where: { id },
-        data: { reversedAt: this.clock.now(), reversedBy: auth.user.id, reverseReason: reason },
-      });
-      await postFinance(tx, 'settlement_reversal', id, auth.user.id);
+      try {
+        await tx.financeSettlement.update({
+          where: { id },
+          data: { reversedAt: this.clock.now(), reversedBy: auth.user.id, reverseReason: reason },
+        });
+        await postFinance(tx, 'settlement_reversal', id, auth.user.id);
+      } catch (error) {
+        // A venda já foi reduzida depois desta baixa (crédito à empresa ou devolução): o pago não pode ficar
+        // abaixo do devolvido e do pendente (CHECK `sales_totals_check`).
+        if (isCheckViolation(error) && violatedConstraintOf(error) === 'sales_totals_check') {
+          throw new ProblemException('finance.invalid_transition', {
+            detail: 'A venda já tem crédito ou devolução sobre este valor; resolva-os antes de estornar a baixa.',
+          });
+        }
+        throw error;
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),

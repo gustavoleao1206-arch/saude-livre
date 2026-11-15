@@ -17,6 +17,7 @@ import {
   type FinanceTitlePage,
   type FinanceTitlePaymentKey,
   type FinanceTitleStatus,
+  type FinanceTitleSettlement,
   type FinanceTitleUpdateRequestSchema,
   moneyToCents,
   splitInstallments,
@@ -92,8 +93,9 @@ export class FinanceTitlesService {
 
   // ---------------------------------------------------------------- visão
 
-  private async views(tx: TenantTransactionClient, rows: readonly TitleRow[]): Promise<FinanceTitle[]> {
+  private async views(tx: TenantTransactionClient, rows: readonly TitleRow[], detail = true): Promise<FinanceTitle[]> {
     if (rows.length === 0) return [];
+    const extras = detail ? await this.detailExtras(tx, rows) : null;
     const ids = (pick: (r: TitleRow) => string | null) => [...new Set(rows.map(pick).filter((x): x is string => !!x))];
     const [units, sales, categories, accounts, users, refunds, today] = await Promise.all([
       tx.unit.findMany({ where: { id: { in: ids((r) => r.unitId) } }, select: { id: true, name: true } }),
@@ -182,8 +184,88 @@ export class FinanceTitlesService {
         reviewed: stamp(r.reviewedAt, r.reviewedBy),
         approved: stamp(r.approvedAt, r.approvedBy),
         cancelled: r.cancelledAt ? { ...stamp(r.cancelledAt, r.cancelledBy)!, reason: r.cancelReason ?? '' } : null,
+        settlements: extras?.settlements.get(r.id) ?? [],
+        lateCharges: (r.contractId && extras?.lateCharges.get(r.contractId)) || null,
       };
     });
+  }
+
+  /**
+   * (0.6.1) Só no detalhe: as linhas de baixa do título (com o estorno; da mais antiga à mais nova) e, na
+   * fatura de empresa, a multa e os juros do contrato, sugeridos na baixa (N24).
+   */
+  private async detailExtras(tx: TenantTransactionClient, rows: readonly TitleRow[]) {
+    const titleIds = rows.map((r) => r.id);
+    const contractIds = [...new Set(rows.map((r) => r.contractId).filter((x): x is string => !!x))];
+    const [lines, contracts] = await Promise.all([
+      tx.financeSettlement.findMany({
+        where: { titleId: { in: titleIds } },
+        orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
+      }),
+      contractIds.length
+        ? tx.companyContract.findMany({
+            where: { id: { in: contractIds } },
+            select: { id: true, lateFinePercent: true, lateInterestPercent: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const batches = lines.length
+      ? await tx.financeSettlementBatch.findMany({
+          where: { id: { in: [...new Set(lines.map((l) => l.batchId))] } },
+          select: { id: true, settledOn: true, accountId: true },
+        })
+      : [];
+    const [accounts, users] = await Promise.all([
+      tx.financeAccount.findMany({
+        where: { id: { in: [...new Set(batches.map((b) => b.accountId))] } },
+        select: { id: true, name: true },
+      }),
+      tx.user.findMany({
+        where: {
+          id: {
+            in: [...new Set(lines.flatMap((l) => [l.recordedBy, ...(l.reversedBy ? [l.reversedBy] : [])]))],
+          },
+        },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const batch = new Map(batches.map((b) => [b.id, b]));
+    const account = new Map(accounts.map((a) => [a.id, a]));
+    const userName = new Map(users.map((u) => [u.id, u.name]));
+    const settlements = new Map<string, FinanceTitleSettlement[]>();
+    for (const l of lines) {
+      const b = batch.get(l.batchId)!;
+      const list = settlements.get(l.titleId) ?? [];
+      list.push({
+        id: l.id,
+        batchId: l.batchId,
+        settledOn: dateOf(b.settledOn),
+        account: account.get(b.accountId) ?? { id: b.accountId, name: '' },
+        principal: m2(l.principal),
+        interest: m2(l.interest),
+        fine: m2(l.fine),
+        discount: m2(l.discount),
+        withheld: m2(l.withheld),
+        amount: m2(l.amount),
+        recorded: { at: l.recordedAt.toISOString(), userId: l.recordedBy, name: userName.get(l.recordedBy) ?? '' },
+        reversed: l.reversedAt
+          ? {
+              at: l.reversedAt.toISOString(),
+              userId: l.reversedBy,
+              name: l.reversedBy ? (userName.get(l.reversedBy) ?? '') : '',
+              reason: l.reverseReason ?? '',
+            }
+          : null,
+      });
+      settlements.set(l.titleId, list);
+    }
+    const lateCharges = new Map(
+      contracts.map((c) => [
+        c.id,
+        { finePercent: c.lateFinePercent.toFixed(2), interestPercentPerMonth: c.lateInterestPercent.toFixed(2) },
+      ]),
+    );
+    return { settlements, lateCharges };
   }
 
   private async view(tx: TenantTransactionClient, id: string): Promise<FinanceTitle> {
@@ -243,7 +325,7 @@ export class FinanceTitlesService {
           id: last.id,
         }),
       );
-      const items = await this.views(tx, page.items);
+      const items = await this.views(tx, page.items, false);
       return {
         items: items.map(
           ({
@@ -252,6 +334,8 @@ export class FinanceTitlesService {
             reviewed: _r,
             approved: _a,
             cancelled: _x,
+            settlements: _s,
+            lateCharges: _l,
             ...item
           }): FinanceTitleListItem => item,
         ),

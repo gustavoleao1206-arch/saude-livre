@@ -112,7 +112,8 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
 export function customerName(sale: SaleRow, names: Names): string {
   if (sale.companyId) {
     const c = names.company.get(sale.companyId);
-    return c ? (c.tradeName ?? c.corporateName) : '';
+    // (0.6.1) Razão social, como na lista mínima das empresas (o nome fantasia fica no detalhe da venda).
+    return c ? c.corporateName : '';
   }
   return sale.payerPersonId ? (names.person.get(sale.payerPersonId) ?? '') : '';
 }
