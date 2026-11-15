@@ -390,6 +390,8 @@ async function cursorAlheio(
     client_companies: '/client-companies',
     company_contracts: '/company-contracts',
     finance_titles: '/finance/titles',
+    finance_transfers: '/finance/transfers',
+    finance_movements: `/finance/accounts/${atk.comercial.cofreId}/movements`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -5315,6 +5317,166 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.comercial.tituloId,
         {},
       ),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ================================================================ Etapa 4b: baixas, transferências e extrato
+  'POST /finance/settlement-batches': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/settlement-batches', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (accountId: string, titleId: string) => ({
+        accountId,
+        settledOn: '2026-01-02',
+        lines: [{ titleId, principal: '1.00' }],
+      });
+      const criar = (body: object) => atk.admin.post('/finance/settlement-batches', body, chave());
+      const conta = await comoInexistente(
+        v,
+        'baixa na conta de outro tenant',
+        (x) => criar(corpo(x, atk.comercial.tituloId)),
+        vic.comercial.contaBancoId,
+      );
+      v.problema('baixa na conta de outro tenant', conta, 'validation_failed', 'accountId');
+      const titulo = await comoInexistente(
+        v,
+        'baixa do título de outro tenant',
+        (x) => criar(corpo(atk.comercial.contaBancoId, x)),
+        vic.comercial.tituloId,
+      );
+      v.problema('baixa do título de outro tenant', titulo, 'validation_failed', 'lines.0.titleId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/settlement-batches/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/settlement-batches/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/settlement-batches/:id',
+        atk.admin,
+        'get',
+        (id) => `/finance/settlement-batches/${id}`,
+        vic.comercial.baixaId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/settlements/{id}/reversal': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/settlements/${rnd()}/reversal`,
+      corpo: { reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /finance/settlements/{id}/reversal',
+      'post',
+      (id) => `/finance/settlements/${id}/reversal`,
+      (vic) => vic.comercial.linhaBaixaId,
+      () => ({ reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/transfers': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/transfers', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /finance/transfers',
+        await atk.admin.get('/finance/transfers?limit=100'),
+        atk,
+        vic,
+        'finance_transfers',
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (finance_transfers)',
+        atk,
+        vic,
+        'finance_transfers',
+        vic.comercial.transferenciaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/transfers': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/transfers', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (fromAccountId: string, toAccountId: string) => ({
+        kind: 'transfer',
+        fromAccountId,
+        toAccountId,
+        amount: '1.00',
+      });
+      const criar = (body: object) => atk.admin.post('/finance/transfers', body, chave());
+      const origem = await comoInexistente(
+        v,
+        'transferência da conta de outro tenant',
+        (x) => criar(corpo(x, atk.comercial.cofreId)),
+        vic.comercial.contaBancoId,
+      );
+      v.problema('transferência da conta de outro tenant', origem, 'validation_failed', 'fromAccountId');
+      const destino = await comoInexistente(
+        v,
+        'transferência para a conta de outro tenant',
+        (x) => criar(corpo(atk.comercial.contaBancoId, x)),
+        vic.comercial.cofreId,
+      );
+      v.problema('transferência para a conta de outro tenant', destino, 'validation_failed', 'toAccountId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/transfers/{id}/confirm': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/transfers/${rnd()}/confirm`,
+      corpo: { receivedAmount: '1.00' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /finance/transfers/{id}/confirm',
+      'post',
+      (id) => `/finance/transfers/${id}/confirm`,
+      (vic) => vic.comercial.transferenciaId,
+      () => ({ receivedAmount: '1.00' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/accounts/{id}/movements': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/accounts/${rnd()}/movements`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /finance/accounts/:id/movements',
+        atk.admin,
+        'get',
+        (id) => `/finance/accounts/${id}/movements`,
+        vic.comercial.contaBancoId,
+      );
+      semIdsDe(
+        v,
+        'extrato da própria conta',
+        await atk.admin.get(`/finance/accounts/${atk.comercial.contaBancoId}/movements`),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (finance_movements)',
+        atk,
+        vic,
+        'finance_movements',
+        vic.comercial.baixaId,
+      );
+    },
     contencao: na(SEM_ALVO),
   },
 };

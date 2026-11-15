@@ -139,12 +139,15 @@ export class SaleAdjustmentsService {
       } else {
         const { lines, total: cancelled } = await cancellationOf(tx, sale, input.items, 'items');
         const newTotal = cents(sale.total) - cancelled;
-        const due = refundDueCents(
-          cents(sale.paidTotal),
-          cents(sale.refundedTotal),
-          cents(sale.refundPendingTotal),
-          newTotal,
-        );
+        // Venda à empresa (2.4.9): sem devolução no balcão; o que já foi pago e passa do novo total vira
+        // crédito à empresa na aprovação (o Financeiro paga ou compensa).
+        const company = sale.customerKind === 'company';
+        if (company && (input.refundPlan.length > 0 || input.pixKey)) {
+          throw fieldError('refundPlan', 'Na venda à empresa, o que passar do novo total vira crédito no Financeiro');
+        }
+        const due = company
+          ? 0n
+          : refundDueCents(cents(sale.paidTotal), cents(sale.refundedTotal), cents(sale.refundPendingTotal), newTotal);
         let planned = 0n;
         const plan: RefundPlanJson[] = input.refundPlan.map((p, i) => {
           const payment = sale.payments.find((x) => x.id === p.paymentId && !x.correctedAt);
@@ -348,20 +351,21 @@ export class SaleAdjustmentsService {
         },
       });
     }
-    await applyCancellation(tx, lines, auth.user.id, now);
-    await recomputeSaleTotals(tx, sale.id, auth.user.id);
     if (sale.customerKind === 'company') {
-      // A fatura desce junto com o total, a partir da última parcela (2.4.9).
-      const { total } = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, select: { total: true } });
+      // A fatura desce para o novo total, a partir da última parcela (2.4.9), ANTES do total da venda: o
+      // crédito do que já foi pago entra como devolução pendente e o CHECK pago − devolvido − pendente ≤
+      // total vale a cada passo (como as devoluções do balcão acima).
       await reduceInvoice(
         tx,
         sale.id,
-        moneyToCents(m2(total)),
+        moneyToCents(m2(request.newTotal!)),
         auth.user.id,
         `Cancelamento aprovado: ${request.reason ?? 'sem motivo'}`,
         now,
       );
     }
+    await applyCancellation(tx, lines, auth.user.id, now);
+    await recomputeSaleTotals(tx, sale.id, auth.user.id);
     const left = await tx.saleItem.findMany({
       where: { saleId: sale.id },
       select: { quantity: true, cancelledQuantity: true },

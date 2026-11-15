@@ -348,11 +348,17 @@ describe('Etapa 4a: correções, cancelamentos, devoluções e trocas (sl_test)'
     const rerouted = SaleRefundSchema.parse(rr.body);
     expect(rerouted).toMatchObject({ method: 'bank_transfer', status: 'pending', pixKeyMasked: '•••• test' });
 
-    // O Financeiro confirma o PIX original no extrato (4b; aqui direto no banco de teste).
-    await inT(
-      (tx) =>
-        tx.$executeRaw`UPDATE finance_titles SET status = 'settled', settled_amount = amount, version = version + 1
-                      WHERE sale_id = ${sale.id}::uuid AND origin = 'counter_pix'`,
+    // O Financeiro confirma o PIX original no extrato: a baixa do título (4b).
+    const pixTitle = await inT((tx) =>
+      tx.financeTitle.findFirstOrThrow({ where: { saleId: sale.id, origin: 'counter_pix' } }),
+    );
+    expectStatus(
+      await admin.post(
+        '/finance/settlement-batches',
+        { accountId: bankId, settledOn: '2026-01-05', lines: [{ titleId: pixTitle.id, principal: '150.00' }] },
+        chave(),
+      ),
+      201,
     );
     const sent = SaleRefundSchema.parse((await post(reception, `/sale-refunds/${rerouted.id}/execute`, {})).body);
     expect(sent.status).toBe('sent_to_finance');

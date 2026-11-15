@@ -38,6 +38,10 @@ export interface Comercial {
   readonly contratoId: string;
   /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
   readonly tituloId: string;
+  /** (Etapa 4b, parte 4) Baixa de um título manual a receber na conta bancária, a linha e uma transferência. */
+  readonly baixaId: string;
+  readonly linhaBaixaId: string;
+  readonly transferenciaId: string;
 }
 
 async function created<T>(promise: Promise<{ status: number; body: unknown }>, what: string): Promise<T> {
@@ -138,6 +142,42 @@ export async function semearComercial(
     ),
     'conta a pagar manual',
   );
+  const receita = await created<{ id: string }>(
+    nav.post('/finance/categories', { direction: 'income', name: `Receitas ${rotulo}` }, chave()),
+    'categoria de receita',
+  );
+  const aReceber = await created<{ items: { id: string }[] }>(
+    nav.post(
+      '/finance/titles',
+      {
+        direction: 'receivable',
+        unitId,
+        counterparty: { kind: 'company', companyId: empresa.id },
+        categoryId: receita.id,
+        description: `Aluguel da sala ${rotulo}`,
+        dueOn: '2026-01-02',
+        amount: '40.00',
+      },
+      chave(),
+    ),
+    'conta a receber manual',
+  );
+  const baixa = await created<{ id: string; lines: { id: string }[] }>(
+    nav.post(
+      '/finance/settlement-batches',
+      { accountId: banco.id, settledOn: '2026-01-02', lines: [{ titleId: aReceber.items[0]!.id, principal: '40.00' }] },
+      chave(),
+    ),
+    'baixa',
+  );
+  const transferencia = await created<{ id: string }>(
+    nav.post(
+      '/finance/transfers',
+      { kind: 'transfer', fromAccountId: banco.id, toAccountId: cofre.id, amount: '1.00' },
+      chave(),
+    ),
+    'transferência',
+  );
   // (C-13) Caixa, sessão, venda, pagamento, sangria e pedido, pela API.
   const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unitId } });
   const caixa = await created<{ id: string }>(
@@ -219,6 +259,9 @@ export async function semearComercial(
     empresaCnpj,
     contratoId: contrato.id,
     tituloId: titulos.items[0]!.id,
+    baixaId: baixa.id,
+    linhaBaixaId: baixa.lines[0]!.id,
+    transferenciaId: transferencia.id,
   };
 }
 
@@ -261,4 +304,7 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.empresaId,
   c.contratoId,
   c.tituloId,
+  c.baixaId,
+  c.linhaBaixaId,
+  c.transferenciaId,
 ];

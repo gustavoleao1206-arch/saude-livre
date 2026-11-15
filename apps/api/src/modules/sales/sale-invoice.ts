@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { centsToMoney, moneyToCents, type SaleInvoiceInstallment, splitInstallments } from '@sl/contracts';
 import type { FinanceTitleStatus } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitToday } from '../cash/cash.service.js';
 
@@ -91,8 +90,8 @@ export async function issueInvoice(
 /**
  * Reduz a fatura ao novo total vigente da venda, a partir da ÚLTIMA parcela (2.4.9): o título que some é
  * cancelado; o que fica menor é cancelado e substituído por outro com o valor que sobra (o valor do título
- * não muda depois de lançado). Parcela já baixada não se reduz: o crédito à empresa chega com a baixa
- * (parte 4); até lá, a recusa protege a conta.
+ * não muda depois de lançado). Parcela com baixa não se mexe: o que passar do novo total depois das parcelas
+ * em aberto vira crédito a pagar à empresa (`sale_credit`), que o Financeiro paga ou compensa.
  */
 export async function reduceInvoice(
   tx: TenantTransactionClient,
@@ -111,14 +110,18 @@ export async function reduceInvoice(
     where: { saleId, origin: 'sale_invoice', status: { not: 'cancelled' } },
     orderBy: [{ installmentNumber: 'desc' }, { createdAt: 'desc' }],
   });
-  let excess = titles.reduce((sum, t) => sum + cents(t.amount), 0n) - newTotalCents;
+  const credits = await tx.financeTitle.findMany({
+    where: { saleId, origin: 'sale_credit', status: { not: 'cancelled' } },
+    select: { amount: true },
+  });
+  let excess =
+    titles.reduce((sum, t) => sum + cents(t.amount), 0n) -
+    credits.reduce((sum, c) => sum + cents(c.amount), 0n) -
+    newTotalCents;
   for (const title of titles) {
     if (excess <= 0n) break;
-    if (cents(title.settledAmount) > 0n) {
-      throw new ProblemException('sale.invalid_transition', {
-        detail: 'Esta parcela da fatura já foi baixada: o cancelamento com crédito à empresa chega com a baixa.',
-      });
-    }
+    // Parcela com baixa fica como está (o que já entrou não se desfaz aqui).
+    if (cents(title.settledAmount) > 0n) continue;
     const amount = cents(title.amount);
     const cut = excess < amount ? excess : amount;
     await tx.financeTitle.update({
@@ -153,6 +156,32 @@ export async function reduceInvoice(
       });
     }
     excess -= cut;
+  }
+  if (excess > 0n) {
+    // O que já foi pago e passa do novo total: crédito a pagar à empresa.
+    const model = titles[0]!;
+    const today = await unitToday(tx, model.unitId);
+    await tx.financeTitle.create({
+      data: {
+        tenantId: model.tenantId,
+        direction: 'payable',
+        unitId: model.unitId,
+        legalEntityId: model.legalEntityId,
+        origin: 'sale_credit',
+        saleId,
+        contractId: model.contractId,
+        counterpartyKind: 'company',
+        companyId: model.companyId,
+        counterpartyName: model.counterpartyName,
+        description: model.description.replace(/ · parcela .*$/, '').replace('Fatura', 'Crédito do cancelamento da'),
+        expectedAccountId: model.expectedAccountId,
+        issuedOn: today,
+        dueOn: today,
+        amount: centsToMoney(excess),
+        status: 'open',
+        createdBy: by,
+      },
+    });
   }
 }
 

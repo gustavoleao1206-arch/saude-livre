@@ -166,6 +166,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_titles',
       // Etapa 4b: a lista de preços do rascunho é substituída (sem UPDATE).
       'company_contract_prices',
+      // Etapa 4b: a baixa é só de inclusão (a linha só ganha as colunas do estorno).
+      'finance_settlement_batches',
+      'finance_settlements',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -285,19 +288,23 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         cash_expenses: 1,
         // banco, caixa, cofre e a conta de trânsito criada pela sangria
         finance_accounts: 4,
-        finance_balances: 3,
-        // saldo inicial, pagamento, despesa e os dois lados da sangria
-        finance_movements: 5,
+        // caixa, cofre, trânsito e o banco (da baixa)
+        finance_balances: 4,
+        // saldo inicial, pagamento, despesa, os dois lados da sangria e a baixa
+        finance_movements: 6,
         finance_transfers: 1,
         finance_openings: 1,
         finance_unit_settings: 1,
         finance_categories: 1,
         card_acquirers: 1,
         card_fee_rules: 1,
-        finance_titles: 1,
+        // recebível do cartão (baixado em parte) e o lançamento manual
+        finance_titles: 2,
         client_companies: 1,
         company_contracts: 1,
         company_contract_prices: 1,
+        finance_settlement_batches: 1,
+        finance_settlements: 1,
       });
     });
 
@@ -756,6 +763,23 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
       ],
       // O contrato da fixture está em rascunho: o gatilho aceita a inclusão no próprio tenant.
+      finance_settlement_batches: (t) => [
+        `INSERT INTO finance_settlement_batches (tenant_id, direction, account_id, legal_entity_id, settled_on, amount, recorded_by)
+         VALUES ($1::uuid, 'receivable', $2::uuid, $3::uuid, current_date, 1, $4::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      // O título manual da fixture está em aberto: a linha nova vale para o lote da fixture.
+      finance_settlements: (t) => [
+        `INSERT INTO finance_settlements (tenant_id, batch_id, title_id, principal, amount, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
+        t.tenantId,
+        t.settlementBatchId,
+        t.manualTitleId,
+        t.userId,
+      ],
       company_contract_prices: (t) => [
         `INSERT INTO company_contract_prices (tenant_id, contract_id, item_kind, service_id, price)
          VALUES ($1::uuid, $2::uuid, 'service', $3::uuid, 1)`,

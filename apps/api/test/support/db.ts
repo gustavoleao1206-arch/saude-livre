@@ -73,6 +73,8 @@ export const TENANT_TABLES = [
   'client_companies',
   'company_contracts',
   'company_contract_prices',
+  'finance_settlement_batches',
+  'finance_settlements',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

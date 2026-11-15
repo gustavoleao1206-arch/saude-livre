@@ -41,6 +41,21 @@ Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões 
   - aprovação só da conta a pagar, por outra pessoa que não lançou nem conferiu; cancelamento do manual e do sistema anterior, sem baixa, por outra pessoa e com motivo;
   - a chave PIX da devolução vem com o nome de quem deve recebê-la (S5), e a leitura fica na auditoria.
 
+### Baixas, transferências e extrato (parte 4)
+- **`finance-settlements.ts`:**
+  - `SettlementBatchCreateRequest` (conta, data, linhas com principal, juros, multa, desconto e retenções; ajuste do adquirente com categoria e nota acima de R$ 1,00; referência), `SettlementBatch`, `Settlement` e `SettlementReversalRequest`; `settlementLineCents()`;
+  - `FinanceTransferCreateRequest` (`transfer` ou `deposit`), `FinanceDepositConfirmRequest`, `FinanceTransfer`, `FinanceTransferPage` e `FinanceTransferListQuery`;
+  - `FinanceStatement` (extrato com o saldo só para quem pode, S11), `FinanceMovement` e `FinanceMovementListQuery`.
+- **`FINANCE_MOVEMENT_KINDS`:** `settlement` e `settlement_reversal`. **`FINANCE_TITLE_ORIGINS`:** `sale_credit` (crédito da empresa no cancelamento). **`FINANCE_TITLE_FLAGS`:** `approval_waived` (para a parte 5).
+- **Rotas:** `POST /finance/settlement-batches`, `GET /finance/settlement-batches/:id`, `POST /finance/settlements/:id/reversal`, `GET/POST /finance/transfers`, `POST /finance/transfers/:id/confirm`, `GET /finance/accounts/:id/movements`.
+- **Problemas:** `finance.settlement_exceeds_open` (422) e `finance.title_not_approved` (409).
+- **Auditoria:** `finance.settlement_recorded|settlement_reversed|transfer_recorded|deposit_confirmed`; entidades `settlement_batch` e `finance_transfer`.
+- **Regras:**
+  - baixa agrupada só de uma mesma empresa, fornecedor ou adquirente; débito do adquirente negativo e ajuste só na baixa do adquirente;
+  - conta a pagar manual, de nota ou do sistema anterior só depois da aprovação; estorno por outra pessoa (`finance.approve`); a devolução já paga não se estorna;
+  - a baixa da fatura alimenta o "pago" da venda à empresa; no cancelamento, o que já foi pago e passa do novo total vira crédito a pagar à empresa (`sale_credit`), e o pedido de cancelamento da venda à empresa não tem plano de devolução;
+  - a baixa inteira da devolução por PIX ou transferência a conclui (N8); a do PIX e da transferência do balcão confirma o pagamento.
+
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 
 Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.

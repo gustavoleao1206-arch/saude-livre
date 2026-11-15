@@ -1,0 +1,601 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  FinanceStatementSchema,
+  FinanceTitleListSchema,
+  FinanceTitleSchema,
+  FinanceTransferSchema,
+  SaleRefundPageSchema,
+  SaleRequestPageSchema,
+  SaleSchema,
+  SettlementBatchSchema,
+} from '@sl/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import {
+  cnpjFrom,
+  createUser,
+  expectNoInternalFields,
+  signInAdmin,
+  signInWith,
+  systemRoleIds,
+  unitId,
+} from '../support/admin.js';
+import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
+import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
+import { createOwnerClient } from '../support/db.js';
+import { chave } from '../support/patients.js';
+
+const E2E = (n: number) => `E12345678202611150000${String(n).padStart(11, '0')}`;
+
+/**
+ * Etapa 4b, parte 4 (C-14): baixas (simples, agrupada, do adquirente com ajuste), estorno por outra pessoa,
+ * fatura e crédito da empresa, devolução por PIX concluída pela baixa (N8), PIX do balcão confirmado pela
+ * baixa, transferências, depósito pelo trânsito e o extrato por unidade (S11).
+ */
+describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
+  let owner: PrismaClient;
+  let t: TestApp;
+  let net: NetworkFixture;
+  let admin: TestBrowser;
+  let finance: TestBrowser;
+  let manager: TestBrowser;
+  let reception: TestBrowser;
+  let vaccineId: string;
+  let payerId: string;
+  let childId: string;
+  let bankId: string;
+  let safeId: string;
+  let registerId: string;
+  let acquirerId: string;
+  let incomeId: string;
+  let expenseId: string;
+  let companyId: string;
+  let legalEntityId: string;
+
+  const MCZ = () => unitId(net, 'MCZ-01');
+  const opts = () => ({ headers: { ...chave().headers, 'X-Unit-Id': MCZ() } });
+  const inT = <T>(fn: Parameters<typeof inTenant<T>>[2]) => inTenant(owner, net.tenantId, fn);
+  const divergences = () =>
+    inT((tx) => tx.$queryRaw<{ check_name: string; detail: string }[]>`SELECT * FROM finance_ledger_divergences()`);
+  const balance = async (accountId: string) =>
+    (await inT((tx) => tx.financeBalance.findFirst({ where: { accountId } })))?.balance.toFixed(2) ?? '0.00';
+  const create = async (path: string, body: object, b: TestBrowser = admin) => {
+    const res = await b.post(path, body, chave());
+    expectStatus(res, 201);
+    return res.body as { id: string; version: number };
+  };
+  const person = (name: string) =>
+    inT(async (tx) => {
+      const id = randomUUID();
+      await tx.patient.create({
+        data: {
+          tenantId: net.tenantId,
+          id,
+          fullName: name,
+          nameKey: name.toLowerCase(),
+          searchName: name.toLowerCase(),
+          registeredUnitId: MCZ(),
+          cpfIndex: randomBytes(32),
+          cpfCiphertext: randomBytes(48),
+          phone1: '+5582987654321',
+        },
+      });
+      return id;
+    });
+  const receivable = async (amount: string, extra: object = {}) =>
+    FinanceTitleListSchema.parse(
+      (
+        await admin.post(
+          '/finance/titles',
+          {
+            direction: 'receivable',
+            unitId: MCZ(),
+            counterparty: { kind: 'company', companyId },
+            categoryId: incomeId,
+            description: 'Aluguel da sala',
+            dueOn: '2026-12-10',
+            amount,
+            ...extra,
+          },
+          chave(),
+        )
+      ).body,
+    ).items;
+  const settle = async (body: object, b: TestBrowser = admin) => {
+    const res = await b.post('/finance/settlement-batches', { settledOn: '2026-01-05', ...body }, chave());
+    return res;
+  };
+  const title = async (id: string) => FinanceTitleSchema.parse((await admin.get(`/finance/titles/${id}`)).body);
+  const getSale = async (id: string) => SaleSchema.parse((await reception.get(`/sales/${id}`, opts())).body);
+
+  beforeAll(() => {
+    owner = createOwnerClient();
+  });
+  beforeEach(async () => {
+    t = await createTestApp();
+    net = await seedNetwork(owner, t.clock.now());
+    admin = await signInAdmin(t, net);
+    ({ legalEntityId } = await inT((tx) =>
+      tx.unit.findUniqueOrThrow({ where: { id: MCZ() }, select: { legalEntityId: true } }),
+    ));
+    vaccineId = (await create('/vaccines', { name: 'Influenza tetravalente', route: 'intramuscular' })).id;
+    await create('/sale-prices', { itemKind: 'vaccine', itemId: vaccineId, unitId: null, price: '150.00' });
+    registerId = (await create('/finance/accounts', { kind: 'cash_register', name: 'Caixa 1', unitId: MCZ() })).id;
+    safeId = (await create('/finance/accounts', { kind: 'safe', name: 'Cofre', unitId: MCZ() })).id;
+    bankId = (
+      await create('/finance/accounts', {
+        kind: 'bank',
+        name: 'Conta principal',
+        legalEntityId,
+        bankCode: '001',
+        branch: '1234-5',
+        accountNumber: '12345-6',
+      })
+    ).id;
+    acquirerId = (await create('/finance/acquirers', { name: 'Maquininha Fictícia', settlementAccountId: bankId })).id;
+    await create(`/finance/acquirers/${acquirerId}/fee-rules`, {
+      mode: 'debit',
+      installmentsFrom: 1,
+      installmentsTo: 1,
+      feePercent: '2.00',
+      firstSettlementDays: 1,
+      intervalDays: 0,
+    });
+    const settings = (await admin.get(`/finance/unit-settings/${MCZ()}`)).body as { version: number };
+    expectStatus(
+      await admin.put(`/finance/unit-settings/${MCZ()}`, {
+        receivingAccountId: bankId,
+        cashTolerance: '1.00',
+        cashExpenseLimit: '100.00',
+        version: settings.version,
+      }),
+      200,
+    );
+    incomeId = (await create('/finance/categories', { direction: 'income', name: 'Receitas diversas' })).id;
+    expenseId = (await create('/finance/categories', { direction: 'expense', name: 'Taxas e ajustes' })).id;
+    companyId = (
+      await create('/client-companies', { cnpj: cnpjFrom('112223330001'), corporateName: 'Indústria Fictícia Ltda' })
+    ).id;
+    payerId = await person('Mãe Sintética');
+    childId = await person('Criança Sintética');
+    const roles = await systemRoleIds(owner, net.tenantId);
+    finance = (await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true }))
+      .browser!;
+    reception = await signInWith(t, net.reception.email, net.reception.password);
+    manager = await signInWith(t, net.manager.email, net.manager.password);
+  });
+  afterEach(async () => {
+    expectNoInternalFields(admin.responses);
+    await t.close();
+  });
+  afterAll(async () => {
+    await owner.$disconnect();
+  });
+
+  it('baixa simples parcial com juros e o resto; estorno por outra pessoa reabre o título', async () => {
+    const [rent] = await receivable('100.00');
+    const first = await settle({
+      accountId: bankId,
+      lines: [{ titleId: rent!.id, principal: '40.00', interest: '2.00' }],
+    });
+    expectStatus(first, 201);
+    const batch = SettlementBatchSchema.parse(first.body);
+    expect(batch).toMatchObject({ direction: 'receivable', amount: '42.00', account: { id: bankId } });
+    expect(await title(rent!.id)).toMatchObject({
+      status: 'partially_settled',
+      settledAmount: '40.00',
+      openAmount: '60.00',
+    });
+    expect(await balance(bankId)).toBe('42.00');
+    // Mais do que falta: recusado.
+    expectProblem(
+      await settle({ accountId: bankId, lines: [{ titleId: rent!.id, principal: '60.01' }] }),
+      422,
+      'finance.settlement_exceeds_open',
+    );
+    expectStatus(await settle({ accountId: bankId, lines: [{ titleId: rent!.id, principal: '60.00' }] }), 201);
+    expect(await title(rent!.id)).toMatchObject({ status: 'settled', openAmount: '0.00' });
+
+    // Estorno: quem registrou não estorna; outra pessoa (finance.approve) estorna por movimento novo.
+    const line = batch.lines[0]!;
+    expectProblem(
+      await admin.post(`/finance/settlements/${line.id}/reversal`, { reason: 'Lançada errado' }, chave()),
+      403,
+      'finance.self_approval',
+    );
+    const reversed = await finance.post(
+      `/finance/settlements/${line.id}/reversal`,
+      { reason: 'Lançada errado' },
+      chave(),
+    );
+    expectStatus(reversed, 200);
+    expect(SettlementBatchSchema.parse(reversed.body).lines[0]!.reversed?.reason).toBe('Lançada errado');
+    expect(await title(rent!.id)).toMatchObject({ status: 'partially_settled', settledAmount: '60.00' });
+    expect(await balance(bankId)).toBe('60.00');
+    expectProblem(
+      await finance.post(`/finance/settlements/${line.id}/reversal`, { reason: 'De novo' }, chave()),
+      409,
+      'finance.invalid_transition',
+    );
+
+    // Extrato: a rede vê o saldo; o Gerente (finance.read na unidade) vê os movimentos da unidade, sem o saldo.
+    const statement = FinanceStatementSchema.parse((await admin.get(`/finance/accounts/${bankId}/movements`)).body);
+    expect(statement.items.map((m) => [m.kind, m.amount])).toEqual([
+      ['settlement_reversal', '-42.00'],
+      ['settlement', '60.00'],
+      ['settlement', '42.00'],
+    ]);
+    expect(statement.balance).toBe('60.00');
+    const seen = FinanceStatementSchema.parse((await manager.get(`/finance/accounts/${bankId}/movements`)).body);
+    expect(seen.items).toHaveLength(3);
+    expect(seen.balance).toBeNull();
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('a pagar: só depois da aprovação; o cofre não fica negativo; baixa agrupada só da mesma contraparte', async () => {
+    const supplierId = (await create('/suppliers', { cnpj: cnpjFrom('556667770001'), corporateName: 'Energia SA' })).id;
+    const bill = FinanceTitleListSchema.parse(
+      (
+        await admin.post(
+          '/finance/titles',
+          {
+            direction: 'payable',
+            unitId: MCZ(),
+            counterparty: { kind: 'supplier', supplierId },
+            categoryId: expenseId,
+            description: 'Conta de energia',
+            dueOn: '2026-12-10',
+            amount: '80.00',
+          },
+          chave(),
+        )
+      ).body,
+    ).items[0]!;
+    expectProblem(
+      await settle({ accountId: bankId, lines: [{ titleId: bill.id, principal: '80.00' }] }),
+      409,
+      'finance.title_not_approved',
+    );
+    expectStatus(await finance.post(`/finance/titles/${bill.id}/approve`, { version: 1 }), 200);
+    expectProblem(
+      await settle({ accountId: safeId, lines: [{ titleId: bill.id, principal: '80.00' }] }),
+      409,
+      'finance.insufficient_balance',
+    );
+    const paid = SettlementBatchSchema.parse(
+      (await settle({ accountId: bankId, lines: [{ titleId: bill.id, principal: '80.00' }] })).body,
+    );
+    expect(paid).toMatchObject({ direction: 'payable', amount: '80.00' });
+    expect(await balance(bankId)).toBe('-80.00');
+    expect(await title(bill.id)).toMatchObject({ status: 'settled' });
+    // Agrupada de contrapartes diferentes: recusada.
+    const [a] = await receivable('10.00');
+    const [b] = await receivable('10.00', { counterparty: { kind: 'other', name: 'Cliente avulso' } });
+    expect(
+      expectProblem(
+        await settle({
+          accountId: bankId,
+          lines: [
+            { titleId: a!.id, principal: '10.00' },
+            { titleId: b!.id, principal: '10.00' },
+          ],
+        }),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('lines');
+    // A receber e a pagar no mesmo lote: recusado.
+    const [c] = await receivable('5.00', { counterparty: { kind: 'supplier', supplierId } });
+    expect(
+      expectProblem(
+        await settle({
+          accountId: bankId,
+          lines: [
+            { titleId: c!.id, principal: '5.00' },
+            { titleId: bill.id, principal: '1.00' },
+          ],
+        }),
+        409,
+        'finance.invalid_transition',
+      ).errors?.[0]?.path,
+    ).toBe('lines.1.titleId');
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('fatura da empresa: baixa agrupada, pago da venda, cancelamento com crédito à empresa e o pagamento dele', async () => {
+    const contract = await create('/company-contracts', {
+      companyId,
+      unitId: MCZ(),
+      startsOn: '2020-01-01',
+      paymentTermDays: 30,
+      installments: 3,
+      prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '123.00' }],
+    });
+    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }), 200);
+    const draft = SaleSchema.parse(
+      (
+        await admin.post(
+          '/sales',
+          {
+            unitId: MCZ(),
+            customerKind: 'company',
+            contractId: contract.id,
+            items: [{ itemKind: 'vaccine', itemId: vaccineId, quantity: 10, intent: 'scheduled' }],
+          },
+          opts(),
+        )
+      ).body,
+    );
+    const sale = SaleSchema.parse(
+      (await admin.post(`/sales/${draft.id}/confirm`, { version: draft.version }, opts())).body,
+    );
+    expect(sale.invoice.map((p) => p.amount)).toEqual(['410.00', '410.00', '410.00']);
+    // Baixa agrupada das duas primeiras parcelas, com retenção registrada na segunda.
+    const grouped = SettlementBatchSchema.parse(
+      (
+        await settle({
+          accountId: bankId,
+          lines: [
+            { titleId: sale.invoice[0]!.titleId, principal: '410.00' },
+            { titleId: sale.invoice[1]!.titleId, principal: '410.00', withheld: '4.50' },
+          ],
+          reference: 'TED 123',
+        })
+      ).body,
+    );
+    expect(grouped.amount).toBe('815.50');
+    expect(await getSale(sale.id)).toMatchObject({
+      paidTotal: '820.00',
+      paymentStatus: 'partial',
+      openBalance: '410.00',
+    });
+
+    // Cancelamento de 5 doses (R$ 615): a 3ª parcela (aberta) sai inteira; o resto (R$ 205) já foi pago e
+    // vira crédito a pagar à empresa.
+    const vaccineItem = sale.items[0]!;
+    const current = await getSale(sale.id);
+    expectStatus(
+      await manager.post(
+        `/sales/${sale.id}/requests`,
+        {
+          kind: 'cancellation',
+          version: current.version,
+          items: [{ itemId: vaccineItem.id, quantity: 5 }],
+          refundPlan: [],
+          reason: 'Metade dos funcionários desistiu',
+        },
+        opts(),
+      ),
+      201,
+    );
+    const request = SaleRequestPageSchema.parse(
+      (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
+    ).items.find((r) => r.saleId === sale.id)!;
+    // Decide outra pessoa com `sales.approve`: nem quem pediu (Gerente) nem quem vendeu (Administrador).
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const otherManager = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.unit_manager, unitId: MCZ() }] }, { login: true })
+    ).browser!;
+    expectStatus(
+      await otherManager.post(`/sale-requests/${request.id}/approve`, { saleVersion: request.saleVersion }, opts()),
+      200,
+    );
+    const after = await getSale(sale.id);
+    expect(after).toMatchObject({ total: '615.00', paidTotal: '820.00', refundPendingTotal: '205.00' });
+    expect(after.invoice.map((p) => [p.installment, p.amount, p.status])).toEqual([
+      [1, '410.00', 'settled'],
+      [2, '410.00', 'settled'],
+    ]);
+    const credit = await inT((tx) =>
+      tx.financeTitle.findFirstOrThrow({ where: { saleId: sale.id, origin: 'sale_credit' } }),
+    );
+    expect(credit).toMatchObject({ direction: 'payable', counterpartyKind: 'company', companyId, status: 'open' });
+    expect(credit.amount.toFixed(2)).toBe('205.00');
+    expect(await divergences()).toEqual([]);
+
+    // O crédito se paga sem aprovação (veio do cancelamento aprovado): a venda fica devolvida em parte.
+    expectStatus(await settle({ accountId: bankId, lines: [{ titleId: credit.id, principal: '205.00' }] }), 201);
+    expect(await getSale(sale.id)).toMatchObject({
+      refundedTotal: '205.00',
+      refundPendingTotal: '0.00',
+      paymentStatus: 'partially_refunded',
+    });
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('balcão: PIX confirmado pela baixa; cartão do adquirente com débito e ajuste; devolução por PIX concluída (N8)', async () => {
+    const opened = await reception.post('/cash/sessions', { unitId: MCZ(), registerId, countedAmount: '0.00' }, opts());
+    expectStatus(opened, 201);
+    const sold = async (quantity: number) => {
+      const draft = SaleSchema.parse(
+        (
+          await reception.post(
+            '/sales',
+            {
+              unitId: MCZ(),
+              payerPersonId: payerId,
+              items: [
+                { itemKind: 'vaccine', itemId: vaccineId, beneficiaryPersonId: childId, quantity, intent: 'scheduled' },
+              ],
+            },
+            opts(),
+          )
+        ).body,
+      );
+      return SaleSchema.parse(
+        (await reception.post(`/sales/${draft.id}/confirm`, { version: draft.version }, opts())).body,
+      );
+    };
+    // PIX: o pagamento fica "a confirmar" até a baixa do título.
+    const pix = await sold(1);
+    const paid = SaleSchema.parse(
+      (await reception.post(`/sales/${pix.id}/payments`, { method: 'pix', amount: '150.00', pixE2eId: E2E(1) }, opts()))
+        .body,
+    );
+    expect(paid.payments[0]!.bankConfirmation).toBe('pending');
+    const pixTitle = await inT((tx) =>
+      tx.financeTitle.findFirstOrThrow({ where: { saleId: pix.id, origin: 'counter_pix' } }),
+    );
+    expectStatus(await settle({ accountId: bankId, lines: [{ titleId: pixTitle.id, principal: '150.00' }] }), 201);
+    expect((await getSale(pix.id)).payments[0]!.bankConfirmation).toBe('confirmed');
+
+    // Cartão de débito (taxa 2 %): baixa do adquirente com o débito dele e o ajuste justificado.
+    const card = await sold(2);
+    await reception.post(
+      `/sales/${card.id}/payments`,
+      { method: 'debit_card', acquirerId, cardBrand: 'visa', nsu: 'A1B2C3', amount: '300.00' },
+      opts(),
+    );
+    const cardTitle = await inT((tx) =>
+      tx.financeTitle.findFirstOrThrow({ where: { saleId: card.id, origin: 'card' } }),
+    );
+    expect(cardTitle.netAmount?.toFixed(2)).toBe('294.00');
+    const debit = await inT((tx) =>
+      tx.financeTitle.create({
+        data: {
+          tenantId: net.tenantId,
+          direction: 'payable',
+          unitId: MCZ(),
+          legalEntityId,
+          origin: 'acquirer_debit',
+          counterpartyKind: 'acquirer',
+          acquirerId,
+          counterpartyName: 'Maquininha Fictícia',
+          description: 'Chargeback sintético',
+          issuedOn: new Date('2026-01-01T00:00:00Z'),
+          dueOn: new Date('2026-01-05T00:00:00Z'),
+          amount: '10.00',
+          status: 'open',
+        },
+      }),
+    );
+    const acquirerLines = [
+      { titleId: cardTitle.id, principal: '294.00' },
+      { titleId: debit.id, principal: '10.00' },
+    ];
+    expect(
+      expectProblem(
+        await settle({
+          accountId: bankId,
+          lines: acquirerLines,
+          adjustment: { amount: '-1.50', categoryId: expenseId },
+        }),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('adjustment.note');
+    const acquirerBatch = SettlementBatchSchema.parse(
+      (
+        await settle({
+          accountId: bankId,
+          lines: acquirerLines,
+          adjustment: { amount: '-1.50', categoryId: expenseId, note: 'Tarifa de antecipação' },
+        })
+      ).body,
+    );
+    expect(acquirerBatch).toMatchObject({
+      amount: '282.50',
+      adjustment: { amount: '-1.50', category: { id: expenseId }, note: 'Tarifa de antecipação' },
+    });
+    expect(acquirerBatch.lines.map((l) => l.amount)).toEqual(['294.00', '-10.00']);
+    expect((await title(cardTitle.id)).status).toBe('settled');
+    expect((await title(debit.id)).status).toBe('settled');
+
+    // Devolução por PIX: cancelamento aprovado, executada → "com o Financeiro"; a baixa do título a pagar
+    // conclui a devolução e apaga a chave (N8, S8).
+    const current = await getSale(pix.id);
+    const created = await reception.post(
+      `/sales/${pix.id}/requests`,
+      {
+        kind: 'cancellation',
+        version: current.version,
+        items: [{ itemId: current.items[0]!.id, quantity: 1 }],
+        refundPlan: [{ paymentId: current.payments[0]!.id, method: 'pix', amount: '150.00' }],
+        reason: 'Desistiu',
+        pixKey: 'pagadora@exemplo.test',
+      },
+      opts(),
+    );
+    expectStatus(created, 201);
+    const request = SaleRequestPageSchema.parse(
+      (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
+    ).items.find((r) => r.saleId === pix.id)!;
+    expectStatus(
+      await manager.post(`/sale-requests/${request.id}/approve`, { saleVersion: request.saleVersion }, opts()),
+      200,
+    );
+    const refund = SaleRefundPageSchema.parse(
+      (await reception.get(`/sale-refunds?unitId=${MCZ()}`, opts())).body,
+    ).items.find((r) => r.saleId === pix.id)!;
+    expectStatus(await reception.post(`/sale-refunds/${refund.id}/execute`, {}, opts()), 200);
+    const payable = await inT((tx) => tx.financeTitle.findFirstOrThrow({ where: { refundId: refund.id } }));
+    expect(payable).toMatchObject({ origin: 'refund', status: 'open' });
+    expectStatus(await settle({ accountId: bankId, lines: [{ titleId: payable.id, principal: '150.00' }] }), 201);
+    const done = await inT((tx) => tx.saleRefund.findUniqueOrThrow({ where: { id: refund.id } }));
+    expect(done).toMatchObject({ status: 'done', paymentKeyCiphertext: null, paymentKeyHint: null });
+    expect(await getSale(pix.id)).toMatchObject({ refundedTotal: '150.00', refundPendingTotal: '0.00' });
+    // A devolução paga não se estorna.
+    const batches = await inT((tx) => tx.financeSettlement.findFirstOrThrow({ where: { titleId: payable.id } }));
+    expectProblem(
+      await finance.post(`/finance/settlements/${batches.id}/reversal`, { reason: 'Teste' }, chave()),
+      409,
+      'finance.invalid_transition',
+    );
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('transferência e depósito pelo trânsito; confirmação com diferença só com nota', async () => {
+    const moved = FinanceTransferSchema.parse(
+      (
+        await admin.post(
+          '/finance/transfers',
+          { kind: 'transfer', fromAccountId: bankId, toAccountId: safeId, amount: '50.00' },
+          chave(),
+        )
+      ).body,
+    );
+    expect(moved).toMatchObject({ kind: 'transfer', status: 'done', from: { id: bankId }, to: { id: safeId } });
+    expect([await balance(bankId), await balance(safeId)]).toEqual(['-50.00', '50.00']);
+    // Depósito só do cofre para o banco.
+    expect(
+      expectProblem(
+        await admin.post(
+          '/finance/transfers',
+          { kind: 'deposit', fromAccountId: bankId, toAccountId: safeId, amount: '1.00' },
+          chave(),
+        ),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('kind');
+    const deposit = FinanceTransferSchema.parse(
+      (
+        await admin.post(
+          '/finance/transfers',
+          { kind: 'deposit', fromAccountId: safeId, toAccountId: bankId, amount: '30.00', note: 'Depósito do dia' },
+          chave(),
+        )
+      ).body,
+    );
+    expect(deposit.status).toBe('in_transit');
+    expect([await balance(safeId), await balance(bankId)]).toEqual(['20.00', '-50.00']);
+    expect(
+      expectProblem(
+        await finance.post(`/finance/transfers/${deposit.id}/confirm`, { receivedAmount: '29.00' }, chave()),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('note');
+    const confirmed = FinanceTransferSchema.parse(
+      (await finance.post(`/finance/transfers/${deposit.id}/confirm`, { receivedAmount: '30.00' }, chave())).body,
+    );
+    expect(confirmed).toMatchObject({ status: 'done', receivedAmount: '30.00' });
+    expect(await balance(bankId)).toBe('-20.00');
+    expectProblem(
+      await finance.post(`/finance/transfers/${deposit.id}/confirm`, { receivedAmount: '30.00' }, chave()),
+      409,
+      'finance.invalid_transition',
+    );
+    expect(await divergences()).toEqual([]);
+  });
+});

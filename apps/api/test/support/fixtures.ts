@@ -65,6 +65,10 @@ export interface TenantFixture {
   /** Etapa 4b: empresa cliente e contrato em RASCUNHO com um preço (vacina). */
   companyId: string;
   contractId: string;
+  /** Etapa 4b, parte 4: baixa parcial (R$ 10) do recebível de cartão na conta bancária; título manual em aberto. */
+  settlementBatchId: string;
+  settlementId: string;
+  manualTitleId: string;
 }
 
 const HOUR = 3_600_000;
@@ -728,6 +732,47 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       },
     });
 
+    // Etapa 4b, parte 4: baixa parcial do recebível de cartão (lote, linha e o movimento pela finance_post).
+    const batch = await tx.financeSettlementBatch.create({
+      data: {
+        tenantId,
+        direction: 'receivable',
+        accountId: bank.id,
+        legalEntityId: legalEntity.id,
+        settledOn: today!.d,
+        amount: '10.00',
+        recordedBy: user.id,
+      },
+    });
+    const settlement = await tx.financeSettlement.create({
+      data: {
+        tenantId,
+        batchId: batch.id,
+        titleId: financeTitle.id,
+        principal: '10.00',
+        amount: '10.00',
+        recordedBy: user.id,
+      },
+    });
+    await post('settlement', batch.id, user.id);
+    const manualTitle = await tx.financeTitle.create({
+      data: {
+        tenantId,
+        direction: 'receivable',
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        origin: 'manual',
+        counterpartyKind: 'other',
+        counterpartyName: 'Cliente sintético',
+        description: 'Lançamento manual sintético',
+        issuedOn: today!.d,
+        dueOn: today!.d,
+        amount: '30.00',
+        status: 'open',
+        createdBy: user.id,
+      },
+    });
+
     return {
       label,
       tenantId,
@@ -777,6 +822,9 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       financeTitleId: financeTitle.id,
       companyId: company.id,
       contractId: contract.id,
+      settlementBatchId: batch.id,
+      settlementId: settlement.id,
+      manualTitleId: manualTitle.id,
     };
   });
 }

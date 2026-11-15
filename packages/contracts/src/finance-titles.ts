@@ -44,6 +44,7 @@ export const FINANCE_TITLE_DIRECTION_LABELS: Record<FinanceTitleDirection, strin
 
 export const FINANCE_TITLE_ORIGIN_LABELS: Record<FinanceTitleOrigin, string> = {
   sale_invoice: 'Fatura de empresa',
+  sale_credit: 'Crédito da empresa (cancelamento)',
   card: 'Recebível de cartão',
   counter_pix: 'PIX a confirmar',
   counter_transfer: 'Transferência a confirmar',
@@ -72,6 +73,7 @@ export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, s
 
 /**
  * Marcas para o Financeiro (N8; as notas de vacina da parte 5):
+ * - `approval_waived`: nota com pedido aprovado, dentro do preço do pedido mais 5 % (decisão 12);
  * - `duplicates_mismatch`: a soma das duplicatas do XML difere do total da nota;
  * - `door_refusal`: a nota teve recusa na porta;
  * - `quarantine`: vacina da nota em quarentena ou bloqueada;
@@ -79,6 +81,7 @@ export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, s
  * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor).
  */
 export const FINANCE_TITLE_FLAGS = [
+  'approval_waived',
   'duplicates_mismatch',
   'door_refusal',
   'quarantine',
@@ -88,6 +91,7 @@ export const FINANCE_TITLE_FLAGS = [
 export const FinanceTitleFlagSchema = z.enum(FINANCE_TITLE_FLAGS);
 export type FinanceTitleFlag = z.infer<typeof FinanceTitleFlagSchema>;
 export const FINANCE_TITLE_FLAG_LABELS: Record<FinanceTitleFlag, string> = {
+  approval_waived: 'Aprovação dispensada (nota dentro do preço do pedido)',
   duplicates_mismatch: 'Soma das duplicatas diferente do total da nota',
   door_refusal: 'Nota com recusa na porta',
   quarantine: 'Vacina em quarentena ou bloqueada',

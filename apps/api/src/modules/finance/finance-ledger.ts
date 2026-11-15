@@ -17,7 +17,10 @@ export type FinancePostKind =
   | 'transfer_direct'
   | 'transfer_receive'
   | 'session_opening_difference'
-  | 'session_closing_difference';
+  | 'session_closing_difference'
+  // 4b: baixa de títulos (lote) e o estorno de uma linha.
+  | 'settlement'
+  | 'settlement_reversal';
 
 /** Recusas da `finance_post` → Problem (o código vem no início da mensagem do banco). */
 const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
@@ -29,6 +32,9 @@ const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
   finance_session_day_over: 'cash.session_day_over',
   finance_account_inactive: 'finance.account_inactive',
   finance_opening_closed: 'finance.opening_closed',
+  // 4b: as recusas das linhas da baixa.
+  finance_settlement_context: 'finance.invalid_transition',
+  finance_settlement_exceeds_open: 'finance.settlement_exceeds_open',
 };
 
 export interface FinancePostOptions {

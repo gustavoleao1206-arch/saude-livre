@@ -170,6 +170,10 @@ export const AUDIT_ACTIONS = [
   'finance.title_reviewed',
   'finance.title_approved',
   'finance.title_cancelled',
+  'finance.settlement_recorded',
+  'finance.settlement_reversed',
+  'finance.transfer_recorded',
+  'finance.deposit_confirmed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -217,6 +221,8 @@ export const AUDIT_ENTITY_TYPES = [
   'client_company',
   'company_contract',
   'finance_title',
+  'settlement_batch',
+  'finance_transfer',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -388,6 +394,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'finance.title_reviewed': 'Título conferido',
   'finance.title_approved': 'Título aprovado para pagamento',
   'finance.title_cancelled': 'Título cancelado',
+  'finance.settlement_recorded': 'Baixa de títulos registrada',
+  'finance.settlement_reversed': 'Baixa estornada',
+  'finance.transfer_recorded': 'Transferência ou depósito registrado',
+  'finance.deposit_confirmed': 'Depósito confirmado no extrato',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -435,6 +445,8 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   client_company: 'Empresa cliente',
   company_contract: 'Contrato de empresa',
   finance_title: 'Título financeiro',
+  settlement_batch: 'Baixa de títulos',
+  finance_transfer: 'Transferência',
 };
 
 export const AuditEventSchema = z

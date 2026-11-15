@@ -655,6 +655,16 @@ export const PROBLEM_CODES = [
     message: 'Este item não está no contrato.',
   },
   {
+    code: 'finance.settlement_exceeds_open',
+    status: 422,
+    message: 'A baixa passa do que falta no título.',
+  },
+  {
+    code: 'finance.title_not_approved',
+    status: 409,
+    message: 'Esta conta a pagar ainda precisa da aprovação de outra pessoa antes do pagamento.',
+  },
+  {
     code: 'finance.category_required',
     status: 422,
     message: 'Informe a categoria do título antes de seguir.',

@@ -404,6 +404,9 @@ export const FINANCE_MOVEMENT_KINDS = [
   'transfer_in',
   'cash_difference',
   'reversal',
+  // 4b: baixa de títulos (lote) e o estorno de uma linha.
+  'settlement',
+  'settlement_reversal',
 ] as const;
 export const FinanceMovementKindSchema = z.enum(FINANCE_MOVEMENT_KINDS);
 export type FinanceMovementKind = z.infer<typeof FinanceMovementKindSchema>;
@@ -416,6 +419,8 @@ export const FINANCE_MOVEMENT_KIND_LABELS: Record<FinanceMovementKind, string> =
   transfer_in: 'Entrada por transferência',
   cash_difference: 'Diferença de caixa',
   reversal: 'Estorno',
+  settlement: 'Baixa de títulos',
+  settlement_reversal: 'Estorno de baixa',
 };
 /**
  * Sinal de cada tipo (mesma tabela do CHECK do banco): `+` entrada, `-` saída, `±` qualquer um,
@@ -430,6 +435,9 @@ export const FINANCE_MOVEMENT_SIGNS: Record<FinanceMovementKind, '+' | '-' | '±
   transfer_in: '+',
   cash_difference: '±',
   reversal: 'reverse',
+  // + na baixa a receber, − na a pagar; o estorno, o oposto.
+  settlement: '±',
+  settlement_reversal: '±',
 };
 
 // ---------------------------------------------------------------- títulos (criados na 4a, geridos na 4b)
@@ -437,6 +445,8 @@ export const FINANCE_MOVEMENT_SIGNS: Record<FinanceMovementKind, '+' | '-' | '±
 /** Origem dos títulos. Na 4a nascem `card`, `counter_pix` e `counter_transfer`, pelos pagamentos do balcão. */
 export const FINANCE_TITLE_ORIGINS = [
   'sale_invoice',
+  // 4b: o que a empresa já pagou e passa do novo total, no cancelamento (a pagar à empresa).
+  'sale_credit',
   'card',
   'counter_pix',
   'counter_transfer',

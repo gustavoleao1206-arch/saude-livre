@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FinanceDepositConfirmRequestSchema,
+  FinanceTransferCreateRequestSchema,
+  SettlementBatchCreateRequestSchema,
+  settlementLineCents,
   FinanceTitleCreateRequestSchema,
   FinanceTitleListQuerySchema,
   FinanceTitleUpdateRequestSchema,
@@ -241,5 +245,46 @@ describe('Etapa 4b (0.6.0): títulos', () => {
     expect(
       FinanceTitleListQuerySchema.safeParse({ dueFrom: '2026-12-10', dueTo: '2026-12-01' }).error?.issues[0]?.path,
     ).toEqual(['dueTo']);
+  });
+});
+
+describe('Etapa 4b (0.6.0): baixas e transferências', () => {
+  it('valor da linha: principal + juros + multa − desconto − retenções; o débito do adquirente, negativo', () => {
+    const line = { principal: '100', interest: '2', fine: '1', discount: '0.50', withheld: '4.65' };
+    expect(settlementLineCents(line)).toBe(9785n);
+    expect(settlementLineCents({ ...line, interest: '0', fine: '0', discount: '0', withheld: '0' }, true)).toBe(
+      -10000n,
+    );
+  });
+
+  it('lote: ao menos uma linha, sem título repetido; ajuste diferente de zero; padrões zerados', () => {
+    const base = { accountId: VACINA, settledOn: '2026-01-05', lines: [{ titleId: SERVICO, principal: '10' }] };
+    expect(SettlementBatchCreateRequestSchema.parse(base).lines[0]).toMatchObject({
+      interest: '0',
+      fine: '0',
+      discount: '0',
+      withheld: '0',
+    });
+    const paths = (patch: object) =>
+      SettlementBatchCreateRequestSchema.safeParse({ ...base, ...patch }).error?.issues.map((i) => i.path.join('.'));
+    expect(paths({ lines: [] })).toEqual(['lines']);
+    expect(paths({ lines: [base.lines[0], base.lines[0]] })).toEqual(['lines']);
+    expect(paths({ adjustment: { amount: '0', categoryId: EMPRESA } })).toEqual(['adjustment.amount']);
+    expect(paths({ adjustment: { amount: '-1.50', categoryId: EMPRESA } })).toBeUndefined();
+  });
+
+  it('transferência entre contas diferentes; depósito confirmado com o valor que chegou', () => {
+    expect(
+      FinanceTransferCreateRequestSchema.safeParse({
+        kind: 'transfer',
+        fromAccountId: VACINA,
+        toAccountId: VACINA,
+        amount: '1',
+      }).error?.issues[0]?.path,
+    ).toEqual(['toAccountId']);
+    expect(FinanceDepositConfirmRequestSchema.parse({ receivedAmount: '30' })).toEqual({
+      receivedAmount: '30',
+      note: null,
+    });
   });
 });

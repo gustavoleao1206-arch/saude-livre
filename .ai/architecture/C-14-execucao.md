@@ -9,7 +9,7 @@ _Início em 14/11/2026, autorizado pelo proprietário ("Pode começar"). A propo
 | 1 | Contratos 0.6.0 (empresas e contratos), permissões `companies.read` e `companies.manage` com o seed, migração das empresas e contratos, API `/client-companies` e `/company-contracts`, isolamento e testes | feita (migração `20261114210000_m05_empresas_contratos`; `test/commerce/companies.e2e.test.ts`) |
 | 2 | Venda à empresa pelo contrato: preço do contrato, beneficiário opcional (decisão 9), sem pagamento no balcão, fatura na confirmação (títulos `sale_invoice` pelas parcelas e pelo prazo), cancelamento reduz os títulos da última parcela; o já baixado vira crédito a pagar à empresa | feita, menos o crédito do já baixado (vai com a baixa, na parte 4); migração `20261114220000_m05_venda_empresa`; `test/commerce/company-sales.e2e.test.ts` |
 | 3 | Títulos: lista, detalhe, lançamento manual (a receber e a pagar), conferência (`to_review` → `open`), aprovação (outra pessoa, decisão 12), cancelamento (`finance.approve`), chave PIX da devolução (`payment-key`, auditada) | feita (migração `20261114230000_m06_titulos`; `test/commerce/finance-titles.e2e.test.ts`) |
-| 4 | Baixas: lote simples e agrupado (empresa ou adquirente, com débitos do adquirente e linha de ajuste), estorno por outra pessoa; transferências entre contas do mesmo CNPJ e depósito pelo trânsito; extrato da conta | pendente |
+| 4 | Baixas: lote simples e agrupado (empresa ou adquirente, com débitos do adquirente e linha de ajuste), estorno por outra pessoa; transferências entre contas do mesmo CNPJ e depósito pelo trânsito; extrato da conta | feita, com o crédito da empresa e a devolução concluída pela baixa (migração `20261115000000_m06_baixas`; `test/commerce/settlements.e2e.test.ts`) |
 | 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | pendente |
 
 Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de ponta a ponta, roteiro), revisão da 4b e homologação.
@@ -62,4 +62,17 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 - **Cancelamento:** manual e sistema anterior, sem baixa, por outra pessoa com `finance.approve` e motivo.
 - **Chave PIX da devolução:** `finance.write` na unidade do título; vem com o nome de quem deve recebê-la (S5); auditada sem a chave.
 - **Banco:** o sl_app passa a editar o conteúdo e os carimbos; o gatilho limita conteúdo, conferência (uma vez) e aprovação (uma vez, só a pagar).
+
+## Decisões de implementação (parte 4)
+
+- **Lote:** um movimento na conta (`finance_post('settlement')`), com a unidade da conta (caixa e cofre) ou a dos títulos quando é uma só (o extrato por unidade vê a baixa). Conta bancária ou cofre do CNPJ dos títulos; o cofre só para títulos da unidade dele.
+- **Agrupada:** só de uma mesma empresa, fornecedor ou adquirente. Na do adquirente, os débitos dele entram negativos (só o principal) e o ajuste tem categoria pelo sinal (despesa se negativo) e nota acima de R$ 1,00.
+- **Valor baixado e situação do título:** gatilho das linhas (dono das tabelas); sem nada baixado, volta a "aprovado" (aprovado ou com aprovação dispensada) ou "em aberto".
+- **Estorno:** por linha, por outra pessoa com `finance.approve`, com motivo; movimento novo no dia da unidade. A devolução paga não se estorna.
+- **Venda à empresa:** o "pago" vem da baixa da fatura; o crédito em aberto é a devolução pendente, e a baixa dele é o devolvido. No cancelamento, a parcela com baixa não se mexe e o que passar vira crédito (`sale_credit`), criado antes de o total cair (o CHECK de totais vale a cada passo). O pedido de cancelamento da venda à empresa não tem plano de devolução.
+- **Devolução por PIX ou transferência:** a baixa inteira do título a pagar conclui a devolução e apaga a chave (N8, S8).
+- **Transferência:** banco e cofre do mesmo CNPJ; o depósito é só do cofre para o banco, pelo trânsito, e a confirmação com valor diferente exige nota. O caixa só se movimenta pela sessão.
+- **Extrato (S11):** quem lê de uma unidade vê só os movimentos dela; o saldo da conta bancária só para a rede (o do caixa e do cofre, para quem lê a unidade).
+- **Conferência do razão:** totais da venda à empresa pelas baixas, fatura menos crédito, lote × movimento, título × linhas e estorno × movimento.
+- **`finance_apply`:** ganhou as referências do lote e da linha (parâmetros com padrão; as chamadas da 4a seguem iguais). A `finance_post` foi recriada a partir da definição do banco, com os dois ramos novos.
 

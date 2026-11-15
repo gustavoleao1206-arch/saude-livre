@@ -1675,6 +1675,9 @@ model FinanceMovement {
   note         String?
   recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
   recordedBy   String?  @map("recorded_by") @db.Uuid
+  /// 4b: lote de baixa (`settlement`) e a linha estornada (`settlement_reversal`).
+  settlementBatchId String? @map("settlement_batch_id") @db.Uuid
+  settlementId      String? @map("settlement_id") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, accountId, recordedAt])
@@ -1971,3 +1974,53 @@ model CompanyContractPrice {
   // Único por item: índice com NULLS NOT DISTINCT na migração.
   @@map("company_contract_prices")
 }
+
+// ---------------------------------------------------------------- M06, Etapa 4b: baixas
+// FKs, CHECKs, gatilhos e RLS na migração 20261115000000_m06_baixas.
+
+/// Lote de baixa: um movimento na conta (finance_post 'settlement'), as linhas e o ajuste do adquirente.
+model FinanceSettlementBatch {
+  tenantId             String   @map("tenant_id") @db.Uuid
+  id                   String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// receivable | payable
+  direction            String
+  accountId            String   @map("account_id") @db.Uuid
+  legalEntityId        String   @map("legal_entity_id") @db.Uuid
+  settledOn            DateTime @map("settled_on") @db.Date
+  amount               Decimal  @db.Decimal(14, 2)
+  adjustmentAmount     Decimal? @map("adjustment_amount") @db.Decimal(14, 2)
+  adjustmentCategoryId String?  @map("adjustment_category_id") @db.Uuid
+  adjustmentNote       String?  @map("adjustment_note")
+  reference            String?
+  recordedAt           DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy           String   @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, accountId, settledOn])
+  @@map("finance_settlement_batches")
+}
+
+/// Linha da baixa: o principal abate o título; o estorno é de outra pessoa, por movimento novo.
+model FinanceSettlement {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  batchId       String    @map("batch_id") @db.Uuid
+  titleId       String    @map("title_id") @db.Uuid
+  principal     Decimal   @db.Decimal(14, 2)
+  interest      Decimal   @default(0) @db.Decimal(14, 2)
+  fine          Decimal   @default(0) @db.Decimal(14, 2)
+  discount      Decimal   @default(0) @db.Decimal(14, 2)
+  withheld      Decimal   @default(0) @db.Decimal(14, 2)
+  /// Efeito no dinheiro do lote (o débito do adquirente na baixa a receber, negativo).
+  amount        Decimal   @db.Decimal(14, 2)
+  recordedAt    DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy    String    @map("recorded_by") @db.Uuid
+  reversedAt    DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy    String?   @map("reversed_by") @db.Uuid
+  reverseReason String?   @map("reverse_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, titleId])
+  @@map("finance_settlements")
+}
+
