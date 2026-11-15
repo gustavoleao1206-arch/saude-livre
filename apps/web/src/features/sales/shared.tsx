@@ -16,6 +16,7 @@ import { createCatalogData } from "@/features/catalog/data";
 import { Filter, useDebounced, useLoad, SupplyError, dateTime } from "@/features/purchases/shared";
 import { createSalesData } from "./data";
 import { createCashData } from "@/features/cash/data";
+import { createCompaniesData } from "@/features/companies/data";
 import { createFinanceData } from "@/features/finance/data";
 export * from "@/features/purchases/shared";
 export {
@@ -43,27 +44,39 @@ export function CommercePage({
   const session = useSession();
   const pathname = usePathname();
   const allowed = session.permissions.includes(permission);
-  const links = finance
+  const companies = permission.startsWith("companies.");
+  const links = companies
     ? [
-        ["/financeiro", "Contas"],
-        ["/financeiro/saldo-inicial", "Saldo inicial"],
-        ["/financeiro/unidade", "Unidade"],
-        ["/financeiro/adquirentes", "Adquirentes"],
-        ["/financeiro/categorias", "Categorias"],
-        ["/vendas/aprovacoes", "Conferência de caixas"],
+        ["/empresas", "Empresas"],
+        ["/empresas/contratos", "Contratos"],
       ]
-    : [
-        ["/vendas", "Vendas"],
-        ["/vendas/relatorios", "Relatórios"],
-        ["/vendas/caixa", "Caixa"],
-        ["/vendas/aprovacoes", "Aprovações"],
-        ["/vendas/precos", "Preços e serviços"],
-      ];
+    : finance
+      ? [
+          ["/financeiro", "Fluxo de caixa"],
+          ["/financeiro/receber", "A receber"],
+          ["/financeiro/pagar", "A pagar"],
+          ["/financeiro/contas", "Contas e extratos"],
+          ["/financeiro/transferencias", "Transferências"],
+          ["/financeiro/configuracoes", "Configurações"],
+        ]
+      : [
+          ["/vendas", "Vendas"],
+          ["/vendas/relatorios", "Relatórios"],
+          ["/vendas/caixa", "Caixa"],
+          ["/vendas/aprovacoes", "Aprovações"],
+          ["/vendas/precos", "Preços e serviços"],
+        ];
   return (
     <div className="min-w-0 space-y-6 [&_button]:h-auto [&_button]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
       <PageHeader
         title={title}
-        description={finance ? "Contas e configuração financeira da rede" : "Vendas e frente de caixa da unidade ativa"}
+        description={
+          companies
+            ? "Empresas clientes e contratos da rede"
+            : finance
+              ? "Movimentos, títulos e planejamento financeiro"
+              : "Vendas e frente de caixa da unidade ativa"
+        }
         breadcrumb={[{ label: finance ? "Gestão" : "Comercial" }, { label: title }]}
       />
       {allowed ? (
@@ -71,7 +84,10 @@ export function CommercePage({
           key={`${session.tenant.id}:${session.user.id}:${session.activeUnitId}:${session.permissions.join()}:${session.networkPermissions.join()}`}
           className="space-y-6"
         >
-          <nav aria-label={finance ? "Financeiro" : "Vendas e caixa"} className="flex flex-wrap gap-2">
+          <nav
+            aria-label={companies ? "Empresas e contratos" : finance ? "Financeiro" : "Vendas e caixa"}
+            className="flex flex-wrap gap-2"
+          >
             {links
               .filter(
                 ([href]) =>
@@ -94,11 +110,6 @@ export function CommercePage({
               ))}
           </nav>
           {children}
-          {finance && (
-            <p className="text-sm text-muted-foreground">
-              A receber, a pagar e fluxo de caixa: em construção para a etapa 4b.
-            </p>
-          )}
         </div>
       ) : (
         <EmptyState
@@ -117,6 +128,7 @@ export function useCommerce() {
       sales: createSalesData(session),
       cash: createCashData(session),
       finance: createFinanceData(session),
+      companies: createCompaniesData(session),
       patients: createPatientsData(session),
       catalog: createCatalogData(session),
       unitId: session.activeUnitId!,

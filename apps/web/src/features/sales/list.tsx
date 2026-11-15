@@ -17,6 +17,7 @@ import {
   Notice,
   useLoad,
   LoadState,
+  allPages,
 } from "./shared";
 export function SalesListPage() {
   return (
@@ -26,7 +27,14 @@ export function SalesListPage() {
   );
 }
 function SalesList() {
-  const { sales, unitId, can, timezone } = useCommerce();
+  const { sales, companies, unitId, can, timezone } = useCommerce();
+  const [companyId, setCompanyId] = useState("");
+  const companyOptions = useLoad(
+    useCallback(
+      () => (can("companies.read") ? allPages((cursor) => companies.companies({ cursor })) : Promise.resolve([])),
+      [companies, can],
+    ),
+  );
   const [status, setStatus] = useState("");
   const [payment, setPayment] = useState("");
   const [from, setFrom] = useState("");
@@ -41,10 +49,11 @@ function SalesList() {
           paymentStatus: payment ? C.SalePaymentStatusSchema.parse(payment) : undefined,
           from: from || undefined,
           to: to || undefined,
+          companyId: companyId || undefined,
           unpaidOver24h: over ? "true" : undefined,
           cursor,
         }),
-      [sales, unitId, status, payment, from, to, over],
+      [sales, unitId, status, payment, from, to, over, companyId],
     ),
   );
   const alerts = useLoad(useCallback(() => sales.alerts({ unitId }), [sales, unitId]));
@@ -75,6 +84,14 @@ function SalesList() {
           onChange={setPayment}
           options={{ "": "Todos", ...C.SALE_PAYMENT_STATUS_LABELS }}
         />
+        {can("companies.read") && (
+          <Filter
+            label="Empresa"
+            value={companyId}
+            onChange={setCompanyId}
+            options={Object.fromEntries((companyOptions.data ?? []).map((c) => [c.id, c.corporateName]))}
+          />
+        )}
         <Filter label="De" type="date" value={from} onChange={setFrom} />
         <Filter label="Até" type="date" value={to} onChange={setTo} />
       </div>
@@ -98,7 +115,9 @@ function SalesList() {
             </td>
             <td>{C.SALE_PAYMENT_STATUS_LABELS[r.paymentStatus]}</td>
             <td>
-              <p>{r.payerName}</p>
+              <p>
+                {r.customerKind === "company" ? <CompanySaleName id={r.id} fallback={r.companyName} /> : r.payerName}
+              </p>
               <p className="min-w-40 text-xs text-muted-foreground">{r.itemsLabel}</p>
             </td>
             <td className="whitespace-nowrap">{formatMoney(r.total)}</td>
@@ -111,6 +130,20 @@ function SalesList() {
         ))}
       </Table>
       <ListState list={list} />
+    </>
+  );
+}
+
+/** The list response may prefer a trade name; the authorized sale detail supplies the corporate name. */
+function CompanySaleName({ id, fallback }: { id: string; fallback: string | null }) {
+  const { sales } = useCommerce();
+  const state = useLoad(useCallback(() => sales.get(id), [sales, id]));
+  return (
+    <>
+      {state.data?.company?.corporateName ?? fallback ?? "Empresa"}
+      {state.error && (
+        <span className="block text-xs text-muted-foreground">Razão social indisponível. Consulte o detalhe.</span>
+      )}
     </>
   );
 }

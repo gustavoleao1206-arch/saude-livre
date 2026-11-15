@@ -1,18 +1,31 @@
-# Comércio em memória — T-0012
+# Comércio em memória — T-0012 / T-0014
 
-API fictícia usada pelas três fachadas do Claude, sem rede própria e sem persistência. Tudo é sintético. Cada tenant tem uma loja; as fachadas compartilham a mesma instância no mesmo ambiente JavaScript. No navegador, navegações Next por links conservam a loja; recarregar o documento reinicia a demonstração. Nos testes, alternar a sessão conserva o tenant. Não usar como armazenamento de produção.
+API fictícia usada pelas fachadas de vendas, caixa, empresas e financeiro do Claude. Dados exclusivamente sintéticos, sem rede própria, sem storage. A loja por tenant é compartilhada no processo; nos E2E, o adaptador HTTP conserva um mundo por contexto de navegador. Não usar como armazenamento de produção.
 
-- `store.ts`: autorização por unidade/rede, validação dos contratos, transações síncronas com rollback, relógio, paginação e único escritor do razão (`post`). Os valores de cada lançamento vêm de registros de negócio. Saldos são sempre derivados da soma dos movimentos; as respostas não compartilham objetos mutáveis com o chamador.
-- `sale-rules.ts`: preço, rateio do desconto, alçadas, direitos de dose, cancelamento proporcional, devolução e previsão de recebíveis em dias úteis.
-- `sales.ts`: serviços/preços/alçadas, venda, recebimentos, pedidos com versão e controle duplo, trocas, devoluções, recibos e alertas.
-- `cash.ts`: sessão, abertura em revisão, sangria em trânsito, recebimento no cofre, suprimento, despesas, fechamento cego, recontagem e conferência.
-- `finance.ts`: contas, saldo inicial, configurações por unidade, adquirentes/taxas e categorias. Categorias do sistema são imutáveis. A tabela de alçadas é substituída por inteiro.
-- `seed.ts`: caixas/cofres, bancos/trânsito, taxas, preços, serviços, vendas em diferentes situações, sessões e sangria pendente. Pacientes são resolvidos pela loja M02; vacinas pela loja de suprimentos M03. Nenhum CPF é copiado para a venda. Chave PIX é descartada após gerar a máscara; o mock não simula armazenamento cifrado de dados reais.
+## Organização
 
-## Controles para testes
+- `store.ts`: autorização por unidade/rede, versões, paginação, relógio, transação síncrona com rollback e `post`, único escritor do livro-razão. Valores são derivados das referências de negócio; não são parâmetros livres do lançamento. Caixa, cofre e trânsito não ficam negativos. Leituras retornam cópias.
+- `companies.ts`: CNPJ normalizado/único, contato restrito e leitura auditada, contratos numerados, preços substituídos só no rascunho, transições e vigência pelo dia da unidade. Encerrar preserva direitos de dose.
+- `sales.ts` e `sale-rules.ts`: regras 4a, preço contratual, beneficiário opcional para empresa, confirmação, alçadas, cancelamento e devolução. `invoice.ts` emite parcelas e reduz da última parcela sem baixa para a primeira; excesso pago gera crédito antes de reduzir o total.
+- `cash.ts`: sessão, abertura, suprimento, sangria pelo trânsito, despesas, contagem cega e conferência. A sessão em uso não expõe esperado/saldo. Quem recebeu não aprova correção; quem decidiu não redireciona devolução.
+- `finance.ts`: contas, saldos iniciais, configurações, adquirentes/taxas e categorias; compõe as operações 4b.
+- `titles.ts`: títulos, filtros, edição, conferência/aprovação, cancelamento, decisão 28 e revelação auditada de chave com titular. `not_received` cancela o título, anula o pagamento e cancela devoluções pendentes em uma transação.
+- `settlements.ts`: baixa simples/agrupada, débito negativo do adquirente, ajuste, estorno por outra pessoa, transferências/depósitos, confirmação e extrato. Um lote gera um movimento; estorno acrescenta outro. S11 mantém o saldo bancário oculto fora da rede.
+- `reports.ts`: realizado sem transferências/trânsito, previsto por líquido, vencidos anteriores, trânsito e saldo de vendas a pessoas somente agregado; nove classes de alertas.
+- `seed.ts` e `seed-4b.ts`: massa 4a e empresas/contratos, fatura de três parcelas, cartões, PIX atrasado, débito antigo, notas a conferir, aprovação dispensada, contas manuais, devolução e depósito em trânsito. Catálogo/fornecedores são apenas importados das lojas existentes; não criam títulos no M04.
+
+Todos os cálculos financeiros usam centavos `bigint` e as funções de `@sl/contracts`. Parcelas colocam o resto na primeira. Datas mensais preservam o dia original, limitando ao último dia de cada mês.
+
+## Dados pessoais
+
+As respostas financeiras não contêm vacinas. PIX a confirmar usa contraparte genérica e E2E/documento. Lista de empresas não contém contato; detalhe autorizado registra só referência/ator na auditoria. Dados pessoais não entram nos eventos de auditoria.
+
+`paymentKeys` é armazenamento privado do **servidor fictício**, separado das respostas públicas. Guarda apenas chaves sintéticas para simular `revealPaymentKey`, nunca cifragem de produção. Rejeição ou retirada de pedidos, troca de forma, não recebimento e pagamento integral apagam a chave correspondente. No frontend, a chave revelada existe somente no estado local do diálogo e é apagada ao esconder/fechar, nunca em contexto global, storage, URL ou log. O teste inspeciona todo o DOM, inclusive atributos.
+
+## Controles de teste
 
 ```ts
-resetCommerceStore(); // limpa tenants, vínculos sobrescritos e relógio
+resetCommerceStore();
 commerceMockControls.latencyMs = 0;
 commerceMockControls.now = '2026-11-14T15:00:00Z';
 commerceMockControls.memberships[userId] = [
@@ -21,30 +34,10 @@ commerceMockControls.memberships[userId] = [
 ];
 ```
 
-O relógio respeita o fuso da unidade; o dia do caixa é fixado na abertura. `getCommerceStore(session)` expõe a loja apenas para montar cenários e conferir invariantes nos testes. Uma confirmação bancária da futura etapa 4b pode ser preparada no teste marcando o título original com `status = 'settled'` e `remaining = '0.00'` (a resposta deriva `bankConfirmation` dos títulos); a interface 4a não possui botão para falsificar essa confirmação. Contas a receber/pagar e baixas permanecem fora desta etapa.
+`getCommerceStore(session)` é acesso de teste ao servidor fictício. `tests/commerce/fixtures.ts` confere saldos contra razão, baixas contra linhas sem estorno, totais de fatura/crédito contra venda, valor do lote e movimentos correspondentes. Testes 4b verificam cada mutação com essas invariantes. Não preparar confirmação bancária alterando status diretamente: usar `createSettlement`.
 
-`tests/commerce/fixtures.ts` confere o razão independentemente das funções que atualizam os totais, inclusive pagamento/estorno/devolução em dinheiro e os sinais dos movimentos. O operador recebe `CashSessionMine`; consultas de relatório e saldo também recusam a própria sessão de um gerente que opere caixa. O teste de DOM examina texto, todos os atributos e valores de inputs.
+## Integração com Claude
 
-## Integração pendente com o Claude
+Fachadas, contratos e adaptador HTTP não foram editados. O relatório T-0014 lista os dados ainda ausentes no contrato: baixas do detalhe do título, regra copiada de cartão e taxas contratuais para sugerir mora. O Financeiro não tem acesso a `sales.services`; opções de itens para gerir contratos precisam de um endpoint permitido a `companies.manage`. A leitura de catálogo também deve respeitar esse perfil, sem ampliar acesso a vendas ou dado de saúde.
 
-- As fachadas não foram modificadas. Para uso real, continuar a integração C-15a e levar os mocks ao servidor fictício E2E, caso seja necessário compartilhar a loja entre abas ou manter dados após recarga.
-- O contrato atual não expõe a alçada efetiva da pessoa nem os vínculos dela à tela de nova venda. A tela informa o percentual efetivo e os padrões; o mock usa os vínculos e a tabela vigente na confirmação. Exibir um aviso antecipado exato para alçadas personalizadas exige dado adicional na fachada/contrato.
-- `SaleItem.discountAmount` inclui o rateio e não devolve a entrada original do desconto por item. Na reedição, os valores salvos são conservados como desconto em reais por item e o desconto global começa em zero, explicado no formulário.
-- O perfil `caixa` já está no servidor fictício (incluído pelo Claude); os cenários E2E de caixa usam esse perfil.
-
-## Alinhamento da rodada 2
-
-O comportamento segue a API de vendas/caixa integrada em `692e1ec` e as decisões do Claude no prompt T-0012-r2. Pagamentos e troca de beneficiário podem desatualizar pedidos: `saleVersion` é a versão gravada no pedido. Rascunhos aceitam pagador sem CPF/telefone; a confirmação exige os dados. A alçada da troca considera apenas os itens novos.
-
-Planos de devolução aceitam pagamentos ainda não confirmados. Cartão executa sem confirmação bancária: cancela parcelas abertas inteiras da última para a primeira; a sobra vira título a pagar `acquirer_debit`. PIX/transferência ficam pendentes até a execução, que exige a confirmação do pagamento original e cria o título a pagar ao pagador (`origin: refund`), com estado `sent_to_finance`. Apenas devoluções em dinheiro possuem comprovante numerado, como a API. Numeração de recibos de pagamentos e devoluções é separada por unidade. A chave é guardada somente como máscara e apenas nas formas bancárias; títulos guardam direção e contraparte da devolução.
-
-Referências de pagamentos corrigidos são liberadas; NSU é único por adquirente/dia e E2E entre os pagamentos vigentes. A revisão de abertura mantém `openingCounted` e `openingReviewedCounted` na loja. O contrato de resposta atual expõe apenas a contagem original, assim como a API. Fechamento forçado só aceita sessão aberta/em recontagem. Sessão submetida não bloqueia nova abertura em outro caixa. Financeiro consulta sessões/relatórios e recebe sangrias com as permissões correspondentes, excluindo sua própria sessão da conferência cega.
-
-## Contratos 0.5.4 — T-0016, decisões 20 a 27
-
-- Sessões abertas/em recontagem retornam `closingExpected: null`, não permitem relatório e ocultam o saldo do caixa para todos. Fechamento forçado exige outro dia no fuso da unidade ou 2 horas sem atividade (abertura, recebimentos, pedidos de transferência, despesas e devoluções), verificadas por `commerceMockControls.now`.
-- Suprimento cria apenas pedido pendente. Outra pessoa entrega integralmente ou recusa com zero e nota. O fechamento fica bloqueado enquanto houver pedido pendente; a entrega exige sessão aberta no mesmo dia e saldo no cofre. Alertas incluem `cash_supply_to_confirm`.
-- Quem recebeu o pagamento (`received.userId`) não aprova sua correção/devolução. Quem decidiu o cancelamento também não troca a forma da devolução. As recusas incluem o detalhe da regra, como na API.
-- Despesas somam até 3× o limite por lançamento. Nas leituras, `duplicateDocument` considera todos os comprovantes da unidade, sem distinguir maiúsculas/minúsculas. Configuração acima de R$ 10,00 de tolerância ou R$ 1.000,00 de despesa exige `admin.settings.manage` de rede.
-- Recibos de pagamento e devolução nomeiam vacina/beneficiário apenas para o pagador ou dependente com vínculo ativo em `getPatientStore(...).links` (`endedAt === null`). Para terceiros, retornam `Vacina` e beneficiário nulo.
-- A previsão do cartão pula também 24/12 e 31/12. O E2E de fechamento forçado importa o adaptador HTTP existente para controlar o relógio no processo do teste; não precisa de rota de controle nem de espera real.
+Mantidos os comportamentos 4a: alçada efetiva calculada na confirmação; reedição conserva descontos salvos como valores consolidados por item; recibos limitam identificação de terceiros; dias úteis excluem também 24/12 e 31/12. Relatórios de caixa respeitam a contagem cega. Os mocks não são autorização de produção.

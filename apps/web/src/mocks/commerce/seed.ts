@@ -1,3 +1,4 @@
+import { seed4b } from "./seed-4b";
 import * as C from "@sl/contracts";
 import { getMockSession } from "@/mocks/session";
 import { getPatientStore } from "@/mocks/patients/store";
@@ -10,6 +11,12 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
   const actor = { userId: getMockSession("recepcao").user.id, name: "Davi Exemplo", at: now() };
   const approver = { userId: getMockSession("gerente").user.id, name: "Bruno Modelo", at: now() };
   const db: CommerceStore = {
+    companies: [],
+    contracts: [],
+    batches: [],
+    financeTransfers: [],
+    paymentKeys: {},
+    audit: [],
     accounts: [],
     movements: [],
     openings: [],
@@ -362,6 +369,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
     received: null,
   });
   post(db, "dispatch", cid(780));
+  seed4b(db, session);
   reconcile(db);
   return db;
 }

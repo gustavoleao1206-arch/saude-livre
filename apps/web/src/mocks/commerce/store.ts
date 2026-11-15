@@ -50,7 +50,9 @@ export async function authorize(s: C.SessionContext, permission: C.PermissionCod
     ? "sales.read"
     : permission.startsWith("finance.")
       ? "finance.read"
-      : permission;
+      : permission.startsWith("companies.")
+        ? "companies.read"
+        : permission;
   if (!s.permissions.includes(moduleRead) || !(network ? s.networkPermissions : s.permissions).includes(permission))
     fail("access.forbidden");
 }
@@ -100,6 +102,8 @@ export type Movement = {
   refId: string;
   reversesId: string | null;
   at: string;
+  businessDate?: string;
+  recorded?: C.PersonStamp;
 };
 export type Title = {
   id: string;
@@ -107,16 +111,18 @@ export type Title = {
   refundId: string | null;
   accountId: string | null;
   unitId: string;
-  origin: "card" | "counter_pix" | "counter_transfer" | "refund" | "acquirer_debit";
+  origin: C.FinanceTitleOrigin;
   direction: "receivable" | "payable";
-  counterparty?: { kind: "person" | "acquirer"; id: string; name: string };
+  counterparty?: C.FinanceCounterparty;
   installment: number;
   gross: string;
   fee: string;
   net: string;
   remaining: string;
-  status: "open" | "cancelled" | "settled";
-  dueOn: string;
+  status: C.FinanceTitleStatus;
+  dueOn: string | null;
+  meta?: Omit<C.FinanceTitle, "status" | "amount" | "settledAmount" | "openAmount" | "overdue" | "approvalRequired">;
+  contractId?: string;
   feeRule: C.CardFeeRule | null;
 };
 export type StoredSession = C.CashSession & { expenses: C.CashExpense[]; openingReviewedCounted?: string };
@@ -127,6 +133,12 @@ export type StoredSale = Omit<C.Sale, "payments" | "refunds"> & {
   draftInput: C.SaleCreateRequest;
 };
 export interface CommerceStore {
+  companies: C.ClientCompany[];
+  contracts: C.CompanyContract[];
+  batches: C.SettlementBatch[];
+  financeTransfers: C.FinanceTransfer[];
+  paymentKeys: Record<string, string>;
+  audit: { action: string; refId: string; actor: C.PersonStamp }[];
   accounts: C.FinanceAccount[];
   movements: Movement[];
   openings: C.FinanceOpening[];
@@ -183,6 +195,7 @@ function append(
   value: bigint,
   refId: string,
   reversesId: string | null = null,
+  context?: { unitId: string | null; businessDate: string; recorded: C.PersonStamp },
 ) {
   if (value === 0n) return;
   const account = find(db.accounts, accountId);
@@ -202,6 +215,7 @@ function append(
     refId,
     reversesId,
     at: now(),
+    ...context,
   });
 }
 /** Single writer. Monetary amounts and account identifiers are derived from business records. */
@@ -217,9 +231,81 @@ export function post(
     | "supply"
     | "opening_difference"
     | "closing_difference"
-    | "reversal",
+    | "reversal"
+    | "settlement"
+    | "settlement_reversal"
+    | "transfer_direct"
+    | "transfer_dispatch"
+    | "transfer_receive",
   refId: string,
+  actorSession?: C.SessionContext,
 ) {
+  if (kind === "settlement" || kind === "settlement_reversal") {
+    const batch =
+      kind === "settlement"
+        ? find(db.batches, refId)
+        : (db.batches.find((b) => b.lines.some((l) => l.id === refId)) ?? fail("resource.not_found"));
+    const account = find(db.accounts, batch.account.id);
+    const units = [...new Set(batch.lines.map((l) => find(db.titles, l.titleId).unitId))];
+    const line = kind === "settlement_reversal" ? find(batch.lines, refId) : null;
+    if (line && !line.reversed) fail("finance.invalid_transition");
+    const actor = line?.reversed ?? batch.recorded;
+    const unitId = account.unitId ?? (units.length === 1 ? units[0]! : null);
+    const date = new Intl.DateTimeFormat("en-CA", {
+      timeZone: actorSession?.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(actor.at));
+    const value =
+      cents(line?.amount ?? batch.amount) * (batch.direction === "receivable" ? 1n : -1n) * (line ? -1n : 1n);
+    append(db, account.id, kind, value, refId, null, {
+      unitId,
+      businessDate: line ? date : batch.settledOn,
+      recorded: actor,
+    });
+    return;
+  }
+  if (["transfer_direct", "transfer_dispatch", "transfer_receive"].includes(kind)) {
+    const t = find(db.financeTransfers, refId),
+      from = find(db.accounts, t.from.id),
+      to = find(db.accounts, t.to.id);
+    if (from.legalEntityId !== to.legalEntityId) fail("finance.entity_mismatch");
+    const transit =
+      db.accounts.find((a) => a.kind === "transit" && a.legalEntityId === from.legalEntityId) ??
+      fail("resource.not_found");
+    const actor = t.received ?? t.recorded;
+    const unitId = from.kind === "safe" ? from.unitId : to.kind === "safe" ? to.unitId : (from.unitId ?? to.unitId);
+    const context = {
+      unitId: from.kind === "safe" ? from.unitId : to.kind === "safe" ? to.unitId : (from.unitId ?? to.unitId),
+      businessDate: new Intl.DateTimeFormat("en-CA", {
+        timeZone: actorSession?.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date(actor.at)),
+      recorded: actor,
+    };
+    if (kind === "transfer_receive") {
+      if (t.status !== "done" || t.receivedAmount === null) fail("finance.invalid_transition");
+      const received = cents(t.receivedAmount);
+      append(db, transit.id, "cash_difference", received - cents(t.amount), refId + ":receive", null, context);
+      append(db, transit.id, "transfer_out", -received, refId, null, context);
+      append(db, to.id, "transfer_in", received, refId, null, context);
+    } else {
+      append(db, from.id, "transfer_out", -cents(t.amount), refId, null, context);
+      append(
+        db,
+        kind === "transfer_dispatch" ? transit.id : to.id,
+        "transfer_in",
+        cents(t.amount),
+        refId,
+        null,
+        context,
+      );
+    }
+    return;
+  }
   if (kind === "opening") {
     const r = find(db.openings, refId);
     if (r.status !== "approved" || db.movements.some((m) => m.accountId === r.account.id))
@@ -388,6 +474,32 @@ export function recalc(db: CommerceStore, sale: StoredSale) {
   sale.refundPendingTotal = money(
     sum(sale.refunds.filter((r) => r.status === "pending" || r.status === "sent_to_finance").map((r) => r.amount)),
   );
+  if (sale.customerKind === "company") {
+    const titles = db.titles.filter((t) => t.meta?.saleId === sale.id && t.status !== "cancelled");
+    const invoices = titles.filter((t) => t.origin === "sale_invoice");
+    const credits = titles.filter((t) => t.origin === "sale_credit");
+    const settled = (t: Title) =>
+      sum(
+        db.batches
+          .flatMap((b) => b.lines)
+          .filter((l) => l.titleId === t.id && !l.reversed)
+          .map((l) => l.principal),
+      );
+    sale.paidTotal = money(invoices.reduce((a, t) => a + settled(t), 0n));
+    sale.refundedTotal = money(credits.reduce((a, t) => a + settled(t), 0n));
+    sale.refundPendingTotal = money(credits.reduce((a, t) => a + cents(t.gross) - settled(t), 0n));
+    sale.invoice = invoices
+      .sort((a, b) => a.installment - b.installment)
+      .map((t) => ({
+        titleId: t.id,
+        installment: t.installment,
+        installments: t.meta?.installments ?? 1,
+        dueOn: t.dueOn!,
+        amount: t.gross,
+        settledAmount: money(settled(t)),
+        status: t.status,
+      }));
+  }
   const net = cents(sale.paidTotal) - cents(sale.refundedTotal) - cents(sale.refundPendingTotal);
   if (net > cents(sale.total)) throw new Error("Total pago excede venda sem devolução prevista");
   sale.openBalance = money(cents(sale.total) - net);

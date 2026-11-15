@@ -59,18 +59,18 @@ function Approvals() {
         }
         const items = await Promise.all(
           rows.items.map(async (r) => {
+            const reviewSale = await sales.get(r.saleId);
             const payments =
               r.kind === "payment_correction"
                 ? r.payment
                   ? [r.payment]
                   : []
                 : r.kind === "cancellation"
-                  ? (await sales.get(r.saleId)).payments.filter((p) =>
-                      r.refundPlan.some((plan) => plan.paymentId === p.id),
-                    )
+                  ? reviewSale.payments.filter((p) => r.refundPlan.some((plan) => plan.paymentId === p.id))
                   : [];
             return {
               ...r,
+              reviewSale,
               eligible: eligible.has(r.id),
               receivedOwn: payments.some((p) => p.received.userId === session.user.id),
             };
@@ -82,9 +82,10 @@ function Approvals() {
     ),
   );
   const refunds = useCursor(useCallback((cursor?: string) => sales.refunds({ unitId, cursor }), [sales, unitId]));
-  const [decision, setDecision] = useState<{ r: C.SaleRequest; action: "approve" | "reject" | "withdraw" } | null>(
-      null,
-    ),
+  const [decision, setDecision] = useState<{
+      r: C.SaleRequest & { reviewSale?: C.Sale };
+      action: "approve" | "reject" | "withdraw";
+    } | null>(null),
     [refund, setRefund] = useState<C.SaleRefund | null>(null),
     [result, setResult] = useState("");
   return (
@@ -107,7 +108,7 @@ function Approvals() {
             <h3 className="text-lg font-semibold">
               {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {r.saleNumber ? `Venda ${r.saleNumber}` : "Rascunho"}
             </h3>
-            <RequestDetails request={r} />
+            <RequestDetails request={r} reviewSale={r.reviewSale} />
             {stale[r.id] && <Notice>{stale[r.id]}</Notice>}
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (
@@ -193,7 +194,7 @@ function Approvals() {
               }
             }}
           >
-            <RequestDetails request={decision.r} />
+            <RequestDetails request={decision.r} reviewSale={decision.r.reviewSale} />
             {decision.action === "reject" && <Field name="reason" label="Motivo da rejeição" type="textarea" />}
           </CommerceForm>
         </Modal>

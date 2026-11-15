@@ -19,6 +19,7 @@ import {
   PersonField,
   PixKeyField,
 } from "./shared";
+import { InvoiceTable } from "./invoice";
 import { ItemsFields, itemInput, newItem } from "./form";
 const cancelRows = z
   .array(z.object({ itemId: z.string(), quantity: z.number().int().min(0) }))
@@ -69,7 +70,9 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
       }}
     >
       <Notice>
-        Selecione as doses a cancelar. Outra pessoa confere os itens, o novo total e todo o plano de devolução.
+        {sale.billing === "invoice"
+          ? "A fatura será reduzida a partir da última parcela, sem plano de devolução. O excedente já pago vira crédito a pagar à empresa."
+          : "Selecione as doses a cancelar. Outra pessoa confere os itens, o novo total e todo o plano de devolução."}
       </Notice>
       {items.map((i, index) => (
         <fieldset key={i.id} className="space-y-3 rounded-lg border p-3">
@@ -89,7 +92,7 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
       ))}
       <GroupError name="items" />
       <CancellationPreview sale={sale} />
-      <h3 className="font-semibold">Plano de devolução por pagamento</h3>
+      {sale.billing === "counter" && <h3 className="font-semibold">Plano de devolução por pagamento</h3>}
       <GroupError name="refundPlan" />
       {payments.map((p, index) => (
         <fieldset key={p.id} className="space-y-3 rounded-lg border p-3">
@@ -104,7 +107,7 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
           <p>Forma original: {C.REFUND_METHOD_LABELS[refundMethod(p.method)]}</p>
         </fieldset>
       ))}
-      <RefundKey payments={payments} />
+      {sale.billing === "counter" && <RefundKey payments={payments} />}
       <Field name="reason" label="Motivo do cancelamento" type="textarea" />
     </CommerceForm>
   );
@@ -148,6 +151,7 @@ function CancellationPreview({ sale }: { sale: C.Sale }) {
       C.moneyToCents(sale.refundPendingTotal),
       next,
     );
+  if (sale.billing === "invoice") return <InvoiceTable sale={sale} newTotal={C.centsToMoney(next)} />;
   return (
     <div role="status" className="rounded-lg bg-muted p-4">
       <p>Novo total: {formatMoney(C.centsToMoney(next))}</p>

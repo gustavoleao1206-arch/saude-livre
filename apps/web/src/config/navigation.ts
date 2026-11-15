@@ -86,6 +86,14 @@ export const navigation: NavigationGroup[] = [
         status: "available",
       },
       {
+        id: "companies",
+        label: "Empresas e contratos",
+        href: "/empresas",
+        icon: Building2,
+        permission: "companies.read",
+        status: "available",
+      },
+      {
         id: "packages",
         label: "Pacotes",
         href: "/pacotes",

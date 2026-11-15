@@ -87,6 +87,7 @@ export const receiptFormSchema = z
       }),
     ),
     refusals: z.array(C.StockReceiptRefusalRequestSchema),
+    installments: C.StockReceiptCreateRequestSchema.shape.installments,
   })
   .transform((v): C.StockReceiptCreateRequest => v)
   .pipe(C.StockReceiptCreateRequestSchema);
@@ -111,6 +112,7 @@ const blankItem = {
 };
 export function draftFields(draft: C.NfeDraft, products: C.VaccineProduct[]) {
   return {
+    installments: draft.installments ?? [],
     invoice: {
       accessKey: draft.accessKey,
       number: draft.number,
@@ -197,6 +199,7 @@ function ReceiptForm() {
             withoutOrderReason: "",
             items: [blankItem],
             refusals: [],
+            installments: [],
           }}
           label="Confirmar recebimento"
           onSave={async (v) => {
@@ -278,6 +281,7 @@ function ReceiptFields({
                 const draft = await readNfeFile(file);
                 if (generation !== importGeneration.current) return;
                 const values = draftFields(draft, products);
+                setValue("installments", values.installments);
                 if (
                   C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj)
                 )
