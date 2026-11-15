@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import {
   atomic,
   authorize,
@@ -20,6 +21,8 @@ import {
   unit,
   version,
 } from "./store";
+
+const notImplemented = (): Promise<never> => Promise.reject(new ProblemError(problemFromCode("internal_error")));
 
 export function createFinanceMock(s: C.SessionContext): FinanceData {
   const db = () => getCommerceStore(s);
@@ -433,5 +436,26 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     },
     deactivateCategory: (key, v) => changeCategory(key, v, "inactive"),
     reactivateCategory: (key, v) => changeCategory(key, v, "active"),
+
+    // Etapa 4b — PONTO DE PARTIDA da T-0014: o Codex implementa títulos, baixas, transferências, extrato,
+    // fluxo de caixa e alertas com as regras da 4b (ver o prompt da tarefa). Enquanto isso, `internal_error`.
+    titles: notImplemented,
+    title: notImplemented,
+    createTitle: notImplemented,
+    updateTitle: notImplemented,
+    reviewTitle: notImplemented,
+    approveTitle: notImplemented,
+    cancelTitle: notImplemented,
+    markTitleNotReceived: notImplemented,
+    revealPaymentKey: notImplemented,
+    createSettlement: notImplemented,
+    settlement: notImplemented,
+    reverseSettlement: notImplemented,
+    transfers: notImplemented,
+    createTransfer: notImplemented,
+    confirmDeposit: notImplemented,
+    statement: notImplemented,
+    cashFlow: notImplemented,
+    alerts: notImplemented,
   };
 }

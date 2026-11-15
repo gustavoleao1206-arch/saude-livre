@@ -1,4 +1,5 @@
-// Camada de dados REAL de vendas, caixa e configuração do financeiro (C-15a) contra um fetch simulado.
+// Camada de dados REAL de vendas, caixa e financeiro (C-15a) e de empresas clientes e títulos, baixas,
+// transferências, fluxo de caixa e alertas (Etapa 4b) contra um fetch simulado.
 // Confere em cada operação:
 // - rota, método e filtros na URL;
 // - X-Unit-Id da unidade ativa e o cabeçalho anti-CSRF;
@@ -7,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
 import { createCashData } from "@/features/cash/data";
+import { createCompaniesData } from "@/features/companies/data";
 import { createFinanceData } from "@/features/finance/data";
 import { createSalesData } from "@/features/sales/data";
 import { getMockSession } from "@/mocks/session";
@@ -15,6 +17,7 @@ import { getMockSession } from "@/mocks/session";
 vi.unmock("@/features/sales/data");
 vi.unmock("@/features/cash/data");
 vi.unmock("@/features/finance/data");
+vi.unmock("@/features/companies/data");
 
 const fetchMock = vi.fn<typeof fetch>();
 const session = getMockSession("gerente");
@@ -29,6 +32,7 @@ const apis = () => ({
   sales: createSalesData(session),
   cash: createCashData(session),
   finance: createFinanceData(session),
+  companies: createCompaniesData(session),
 });
 type Apis = ReturnType<typeof apis>;
 
@@ -548,6 +552,244 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: `finance/categories/${ID}/reactivate`,
   },
+  // --- títulos (4b)
+  {
+    name: "finance.titles",
+    call: (a) =>
+      a.finance.titles({ direction: "payable", openOnly: "true", dueFrom: "2026-11-01", dueTo: "2026-11-30" }),
+    method: "GET",
+    path: "finance/titles",
+    query: { direction: "payable", openOnly: "true", dueFrom: "2026-11-01", dueTo: "2026-11-30" },
+  },
+  { name: "finance.title", call: (a) => a.finance.title(ID), method: "GET", path: `finance/titles/${ID}` },
+  {
+    name: "finance.createTitle",
+    call: (a) =>
+      a.finance.createTitle({
+        direction: "payable",
+        unitId,
+        counterparty: { kind: "other", name: "Concessionária Fictícia" },
+        categoryId: ID,
+        description: "Conta de energia",
+        dueOn: "2026-11-30",
+        amount: "300.00",
+        installments: 3,
+      }),
+    method: "POST",
+    path: "finance/titles",
+    idem: true,
+    status: 201,
+    body: {
+      direction: "payable",
+      unitId,
+      counterparty: { kind: "other", name: "Concessionária Fictícia" },
+      categoryId: ID,
+      documentNumber: null,
+      description: "Conta de energia",
+      dueOn: "2026-11-30",
+      amount: "300.00",
+      installments: 3,
+      expectedAccountId: null,
+    },
+  },
+  {
+    name: "finance.updateTitle",
+    call: (a) => a.finance.updateTitle(ID, { version: 1, dueOn: "2026-12-05" }),
+    method: "PATCH",
+    path: `finance/titles/${ID}`,
+  },
+  {
+    name: "finance.reviewTitle",
+    call: (a) => a.finance.reviewTitle(ID, v1),
+    method: "POST",
+    path: `finance/titles/${ID}/review`,
+  },
+  {
+    name: "finance.approveTitle",
+    call: (a) => a.finance.approveTitle(ID, v1),
+    method: "POST",
+    path: `finance/titles/${ID}/approve`,
+  },
+  {
+    name: "finance.cancelTitle",
+    call: (a) => a.finance.cancelTitle(ID, { ...v1, ...reason }),
+    method: "POST",
+    path: `finance/titles/${ID}/cancel`,
+  },
+  {
+    name: "finance.markTitleNotReceived",
+    call: (a) => a.finance.markTitleNotReceived(ID, { ...v1, ...reason }),
+    method: "POST",
+    path: `finance/titles/${ID}/not-received`,
+  },
+  {
+    name: "finance.revealPaymentKey",
+    call: (a) => a.finance.revealPaymentKey(ID),
+    method: "POST",
+    path: `finance/titles/${ID}/payment-key`,
+  },
+  // --- baixas (4b)
+  {
+    name: "finance.createSettlement",
+    call: (a) =>
+      a.finance.createSettlement({
+        accountId: ID,
+        settledOn: "2026-11-14",
+        lines: [{ titleId: ID2, principal: "97.50" }],
+        adjustment: { amount: "-0.50", categoryId: ID },
+      }),
+    method: "POST",
+    path: "finance/settlement-batches",
+    idem: true,
+    status: 201,
+    body: {
+      accountId: ID,
+      settledOn: "2026-11-14",
+      lines: [{ titleId: ID2, principal: "97.50", interest: "0", fine: "0", discount: "0", withheld: "0" }],
+      adjustment: { amount: "-0.50", categoryId: ID, note: null },
+      reference: null,
+    },
+  },
+  {
+    name: "finance.settlement",
+    call: (a) => a.finance.settlement(ID),
+    method: "GET",
+    path: `finance/settlement-batches/${ID}`,
+  },
+  {
+    name: "finance.reverseSettlement",
+    call: (a) => a.finance.reverseSettlement(ID, reason),
+    method: "POST",
+    path: `finance/settlements/${ID}/reversal`,
+    idem: true,
+  },
+  // --- transferências, depósitos e extrato (4b)
+  {
+    name: "finance.transfers",
+    call: (a) => a.finance.transfers({ kind: "deposit", status: "in_transit" }),
+    method: "GET",
+    path: "finance/transfers",
+    query: { kind: "deposit", status: "in_transit" },
+  },
+  {
+    name: "finance.createTransfer",
+    call: (a) => a.finance.createTransfer({ kind: "deposit", fromAccountId: ID, toAccountId: ID2, amount: "500.00" }),
+    method: "POST",
+    path: "finance/transfers",
+    idem: true,
+    status: 201,
+  },
+  {
+    name: "finance.confirmDeposit",
+    call: (a) => a.finance.confirmDeposit(ID, { receivedAmount: "500.00" }),
+    method: "POST",
+    path: `finance/transfers/${ID}/confirm`,
+    idem: true,
+  },
+  {
+    name: "finance.statement",
+    call: (a) => a.finance.statement(ID, { from: "2026-11-01", to: "2026-11-14" }),
+    method: "GET",
+    path: `finance/accounts/${ID}/movements`,
+    query: { from: "2026-11-01", to: "2026-11-14" },
+  },
+  // --- fluxo de caixa e alertas (4b)
+  {
+    name: "finance.cashFlow",
+    call: (a) => a.finance.cashFlow({ unitId, from: "2026-11-01", to: "2026-12-31", groupBy: "week" }),
+    method: "GET",
+    path: "finance/cash-flow",
+    query: { unitId, from: "2026-11-01", to: "2026-12-31", groupBy: "week" },
+  },
+  {
+    name: "finance.alerts",
+    call: (a) => a.finance.alerts({ unitId }),
+    method: "GET",
+    path: "finance/alerts",
+    query: { unitId },
+  },
+  // --- empresas clientes e contratos (4b)
+  {
+    name: "companies.companies",
+    call: (a) => a.companies.companies({ q: "indústria", status: "active" }),
+    method: "GET",
+    path: "client-companies",
+    query: { q: "indústria", status: "active" },
+  },
+  { name: "companies.company", call: (a) => a.companies.company(ID), method: "GET", path: `client-companies/${ID}` },
+  {
+    name: "companies.createCompany",
+    call: (a) => a.companies.createCompany({ cnpj: "11.222.333/0001-81", corporateName: "Indústria Fictícia Ltda" }),
+    method: "POST",
+    path: "client-companies",
+    idem: true,
+    status: 201,
+  },
+  {
+    name: "companies.updateCompany",
+    call: (a) => a.companies.updateCompany(ID, { version: 1, tradeName: "Fictícia" }),
+    method: "PATCH",
+    path: `client-companies/${ID}`,
+  },
+  {
+    name: "companies.deactivateCompany",
+    call: (a) => a.companies.deactivateCompany(ID, v1),
+    method: "POST",
+    path: `client-companies/${ID}/deactivate`,
+  },
+  {
+    name: "companies.reactivateCompany",
+    call: (a) => a.companies.reactivateCompany(ID, v1),
+    method: "POST",
+    path: `client-companies/${ID}/reactivate`,
+  },
+  {
+    name: "companies.contracts",
+    call: (a) => a.companies.contracts({ companyId: ID, status: "active" }),
+    method: "GET",
+    path: "company-contracts",
+    query: { companyId: ID, status: "active" },
+  },
+  { name: "companies.contract", call: (a) => a.companies.contract(ID), method: "GET", path: `company-contracts/${ID}` },
+  {
+    name: "companies.createContract",
+    call: (a) =>
+      a.companies.createContract({
+        companyId: ID,
+        unitId,
+        startsOn: "2026-11-15",
+        paymentTermDays: 30,
+        prices: [{ itemKind: "vaccine", itemId: ID2, price: "120.00" }],
+      }),
+    method: "POST",
+    path: "company-contracts",
+    idem: true,
+    status: 201,
+  },
+  {
+    name: "companies.updateContract",
+    call: (a) => a.companies.updateContract(ID, { version: 1, paymentTermDays: 45 }),
+    method: "PATCH",
+    path: `company-contracts/${ID}`,
+  },
+  {
+    name: "companies.activateContract",
+    call: (a) => a.companies.activateContract(ID, v1),
+    method: "POST",
+    path: `company-contracts/${ID}/activate`,
+  },
+  {
+    name: "companies.endContract",
+    call: (a) => a.companies.endContract(ID, { ...v1, ...reason }),
+    method: "POST",
+    path: `company-contracts/${ID}/end`,
+  },
+  {
+    name: "companies.cancelContract",
+    call: (a) => a.companies.cancelContract(ID, { ...v1, ...reason }),
+    method: "POST",
+    path: `company-contracts/${ID}/cancel`,
+  },
 ];
 
 beforeEach(() => {
@@ -556,8 +798,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("fachadas de vendas, caixa e financeiro (API real)", () => {
-  it("cobre exatamente as operações das três fachadas", () => {
+describe("fachadas de vendas, caixa, financeiro e empresas (API real)", () => {
+  it("cobre exatamente as operações das quatro fachadas", () => {
     const operations = Object.entries(apis()).flatMap(([api, ops]) => Object.keys(ops).map((op) => `${api}.${op}`));
     expect(CASES.map((c) => c.name).sort()).toEqual(operations.sort());
   });
@@ -644,6 +886,8 @@ describe("fachadas de vendas, caixa e financeiro (API real)", () => {
       () => a.cash.report("abc"),
       () => a.finance.unitSettings("../units"),
       () => a.sales.executeRefund("x", {}),
+      () => a.finance.statement("../accounts", {}),
+      () => a.companies.contract("1;DROP"),
     ]) {
       await expect(call()).rejects.toMatchObject({ problem: { code: "resource.not_found" } });
     }

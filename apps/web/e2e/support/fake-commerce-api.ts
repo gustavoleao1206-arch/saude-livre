@@ -1,4 +1,4 @@
-// Rotas de VENDAS, CAIXA e CONFIGURAÇÃO DO FINANCEIRO da API fictícia dos E2E com mocks (somente
+// Rotas de EMPRESAS CLIENTES, VENDAS, CAIXA e FINANCEIRO da API fictícia dos E2E com mocks (somente
 // testes; ver fake-api.ts), seções 4.1 a 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`.
 // Mesmas rotas, métodos e status da API real. As regras e a massa vêm da API fictícia em memória
 // `src/mocks/commerce/*`, a mesma dos testes de componente.
@@ -15,10 +15,12 @@
 //   simulada.
 import type { SessionContext } from "@sl/contracts";
 import type { CashData } from "../../src/features/cash/data";
+import type { CompaniesData } from "../../src/features/companies/data";
 import type { FinanceData } from "../../src/features/finance/data";
 import type { SalesData } from "../../src/features/sales/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCashMock } from "../../src/mocks/commerce/cash";
+import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
 import { commerceMockControls } from "../../src/mocks/commerce/store";
@@ -27,6 +29,7 @@ interface Apis {
   sales: SalesData;
   cash: CashData;
   finance: FinanceData;
+  companies: CompaniesData;
 }
 type Query = Record<string, string>;
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
@@ -38,6 +41,20 @@ const IDEM = true;
 
 // As rotas fixas (`sales/summary`, `cash/sessions/current`, …) vêm antes das com `:id`, como na API real.
 const ROUTES = [
+  // --- empresas clientes e contratos (4.1, Etapa 4b)
+  route("GET", "client-companies", 200, (a, _i, q) => a.companies.companies(q)),
+  route("POST", "client-companies", 201, (a, _i, _q, b) => a.companies.createCompany(b), IDEM),
+  route("GET", "client-companies/:id", 200, (a, [id]) => a.companies.company(id!)),
+  route("PATCH", "client-companies/:id", 200, (a, [id], _q, b) => a.companies.updateCompany(id!, b)),
+  route("POST", "client-companies/:id/deactivate", 200, (a, [id], _q, b) => a.companies.deactivateCompany(id!, b)),
+  route("POST", "client-companies/:id/reactivate", 200, (a, [id], _q, b) => a.companies.reactivateCompany(id!, b)),
+  route("GET", "company-contracts", 200, (a, _i, q) => a.companies.contracts(q)),
+  route("POST", "company-contracts", 201, (a, _i, _q, b) => a.companies.createContract(b), IDEM),
+  route("GET", "company-contracts/:id", 200, (a, [id]) => a.companies.contract(id!)),
+  route("PATCH", "company-contracts/:id", 200, (a, [id], _q, b) => a.companies.updateContract(id!, b)),
+  route("POST", "company-contracts/:id/activate", 200, (a, [id], _q, b) => a.companies.activateContract(id!, b)),
+  route("POST", "company-contracts/:id/end", 200, (a, [id], _q, b) => a.companies.endContract(id!, b)),
+  route("POST", "company-contracts/:id/cancel", 200, (a, [id], _q, b) => a.companies.cancelContract(id!, b)),
   // --- serviços, preços e alçadas (4.1)
   route("GET", "sale-services", 200, (a, _i, q) => a.sales.services(q)),
   route("POST", "sale-services", 201, (a, _i, _q, b) => a.sales.createService(b), IDEM),
@@ -115,6 +132,25 @@ const ROUTES = [
   route("PATCH", "finance/categories/:id", 200, (a, [id], _q, b) => a.finance.updateCategory(id!, b)),
   route("POST", "finance/categories/:id/deactivate", 200, (a, [id], _q, b) => a.finance.deactivateCategory(id!, b)),
   route("POST", "finance/categories/:id/reactivate", 200, (a, [id], _q, b) => a.finance.reactivateCategory(id!, b)),
+  // --- títulos, baixas, transferências, extrato, fluxo de caixa e alertas (4.4, Etapa 4b)
+  route("GET", "finance/titles", 200, (a, _i, q) => a.finance.titles(q as never)),
+  route("POST", "finance/titles", 201, (a, _i, _q, b) => a.finance.createTitle(b), IDEM),
+  route("GET", "finance/titles/:id", 200, (a, [id]) => a.finance.title(id!)),
+  route("PATCH", "finance/titles/:id", 200, (a, [id], _q, b) => a.finance.updateTitle(id!, b)),
+  route("POST", "finance/titles/:id/review", 200, (a, [id], _q, b) => a.finance.reviewTitle(id!, b)),
+  route("POST", "finance/titles/:id/approve", 200, (a, [id], _q, b) => a.finance.approveTitle(id!, b)),
+  route("POST", "finance/titles/:id/cancel", 200, (a, [id], _q, b) => a.finance.cancelTitle(id!, b)),
+  route("POST", "finance/titles/:id/not-received", 200, (a, [id], _q, b) => a.finance.markTitleNotReceived(id!, b)),
+  route("POST", "finance/titles/:id/payment-key", 200, (a, [id]) => a.finance.revealPaymentKey(id!)),
+  route("POST", "finance/settlement-batches", 201, (a, _i, _q, b) => a.finance.createSettlement(b), IDEM),
+  route("GET", "finance/settlement-batches/:id", 200, (a, [id]) => a.finance.settlement(id!)),
+  route("POST", "finance/settlements/:id/reversal", 200, (a, [id], _q, b) => a.finance.reverseSettlement(id!, b), IDEM),
+  route("GET", "finance/transfers", 200, (a, _i, q) => a.finance.transfers(q as never)),
+  route("POST", "finance/transfers", 201, (a, _i, _q, b) => a.finance.createTransfer(b), IDEM),
+  route("POST", "finance/transfers/:id/confirm", 200, (a, [id], _q, b) => a.finance.confirmDeposit(id!, b), IDEM),
+  route("GET", "finance/accounts/:id/movements", 200, (a, [id], q) => a.finance.statement(id!, q as never)),
+  route("GET", "finance/cash-flow", 200, (a, _i, q) => a.finance.cashFlow(q as never)),
+  route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
@@ -162,6 +198,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       sales: createSalesMock(scoped),
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
+      companies: createCompaniesMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);

@@ -1,8 +1,8 @@
 // ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (Etapa 4a, M06 3.5). O Codex pode IMPORTAR, não editar.
 //
-// Fachada de dados da CONFIGURAÇÃO DO FINANCEIRO da 4a (rotas da seção 4.4 de
-// `.ai/architecture/M05-M06-vendas-financeiro.md`; ADR-0011). Títulos, baixas, transferências e fluxo
-// de caixa chegam na 4b. Erros chegam como `ProblemError` (`finance.*`, …).
+// Fachada de dados do FINANCEIRO (rotas da seção 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`;
+// ADR-0011): a configuração da 4a e, na 4b, títulos, baixas, transferências, extrato, fluxo de caixa e
+// alertas (`.ai/architecture/C-14-execucao.md`). Erros chegam como `ProblemError` (`finance.*`, …).
 //
 // Permissões (2.3): ler `finance.read` (sensível); configurar `finance.settings.manage` (rede); saldo
 // inicial: `finance.write` pede, `finance.approve` (rede) aprova — nunca a mesma pessoa.
@@ -67,6 +67,50 @@ export interface FinanceData {
   updateCategory(id: string, input: C.FinanceCategoryUpdateRequest): Promise<C.FinanceCategory>;
   deactivateCategory(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceCategory>;
   reactivateCategory(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceCategory>;
+
+  // --- Títulos (4b) ---
+  /** `GET /finance/titles` (cursor; por vencimento; contraparte só por id). */
+  titles(query: C.FinanceTitleListQuery): Promise<C.FinanceTitlePage>;
+  /** `GET /finance/titles/:id` (com os carimbos e a chave PIX mascarada da devolução). */
+  title(id: string): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles` → 201: lançamento manual com parcelas (a lista dos títulos criados). */
+  createTitle(input: C.FinanceTitleCreateRequest): Promise<C.FinanceTitleList>;
+  /** `PATCH /finance/titles/:id` (manual, nota, sistema anterior; o valor só "a conferir"). */
+  updateTitle(id: string, input: C.FinanceTitleUpdateRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/review` ("a conferir" → "em aberto" ou "aprovado"; `finance.category_required`). */
+  reviewTitle(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/approve` (`finance.approve`; outra pessoa: `finance.self_approval`). */
+  approveTitle(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/cancel` com motivo (manual e sistema anterior, sem baixa; outra pessoa). */
+  cancelTitle(id: string, input: C.FinanceTitleCancelRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/not-received` (decisão 28: PIX ou transferência do balcão que não chegou). */
+  markTitleNotReceived(id: string, input: C.FinanceTitleNotReceivedRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/payment-key`: a chave PIX da devolução e o titular (auditado). */
+  revealPaymentKey(id: string): Promise<C.FinanceTitlePaymentKey>;
+
+  // --- Baixas (4b) ---
+  /** `POST /finance/settlement-batches` → 201 (simples ou agrupada; ajuste só na do adquirente). */
+  createSettlement(input: C.SettlementBatchCreateRequest): Promise<C.SettlementBatch>;
+  /** `GET /finance/settlement-batches/:id`. */
+  settlement(id: string): Promise<C.SettlementBatch>;
+  /** `POST /finance/settlements/:id/reversal` (linha; `finance.approve`, outra pessoa). */
+  reverseSettlement(id: string, input: C.SettlementReversalRequest): Promise<C.SettlementBatch>;
+
+  // --- Transferências, depósitos e extrato (4b) ---
+  /** `GET /finance/transfers` (cursor). */
+  transfers(query: C.FinanceTransferListQuery): Promise<C.FinanceTransferPage>;
+  /** `POST /finance/transfers` → 201 (transferência na hora ou depósito pelo trânsito). */
+  createTransfer(input: C.FinanceTransferCreateRequest): Promise<C.FinanceTransfer>;
+  /** `POST /finance/transfers/:id/confirm` (depósito; valor diferente só com nota). */
+  confirmDeposit(id: string, input: C.FinanceDepositConfirmRequest): Promise<C.FinanceTransfer>;
+  /** `GET /finance/accounts/:id/movements` (o saldo bancário só para a rede). */
+  statement(accountId: string, query: C.FinanceMovementListQuery): Promise<C.FinanceStatement>;
+
+  // --- Fluxo de caixa e alertas (4b) ---
+  /** `GET /finance/cash-flow` (por unidade ou consolidado; vendas a pessoas só somadas). */
+  cashFlow(query: C.CashFlowQuery): Promise<C.CashFlow>;
+  /** `GET /finance/alerts`. */
+  alerts(query: C.FinanceAlertQuery): Promise<C.FinanceAlertList>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -227,6 +271,131 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
       parseData(
         C.FinanceCategorySchema,
         await browserApi.POST("/api/v1/finance/categories/{id}/reactivate", { params: byId(id), body: version(input) }),
+      ),
+
+    titles: async (query) =>
+      parseData(
+        C.FinanceTitlePageSchema,
+        await browserApi.GET("/api/v1/finance/titles", {
+          params: { query: queryOf(C.FinanceTitleListQuerySchema, query), header },
+        }),
+      ),
+    title: async (id) =>
+      parseData(C.FinanceTitleSchema, await browserApi.GET("/api/v1/finance/titles/{id}", { params: byId(id) })),
+    createTitle: async (input) =>
+      parseData(
+        C.FinanceTitleListSchema,
+        await browserApi.POST("/api/v1/finance/titles", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTitleCreateRequestSchema, input),
+        }),
+      ),
+    updateTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.PATCH("/api/v1/finance/titles/{id}", {
+          params: byId(id),
+          body: parseInput(C.FinanceTitleUpdateRequestSchema, input),
+        }),
+      ),
+    reviewTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/review", { params: byId(id), body: version(input) }),
+      ),
+    approveTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/approve", { params: byId(id), body: version(input) }),
+      ),
+    cancelTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/cancel", {
+          params: byId(id),
+          body: parseInput(C.FinanceTitleCancelRequestSchema, input),
+        }),
+      ),
+    markTitleNotReceived: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/not-received", {
+          params: byId(id),
+          body: parseInput(C.FinanceTitleNotReceivedRequestSchema, input),
+        }),
+      ),
+    revealPaymentKey: async (id) =>
+      parseData(
+        C.FinanceTitlePaymentKeySchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/payment-key", { params: byId(id) }),
+      ),
+
+    createSettlement: async (input) =>
+      parseData(
+        C.SettlementBatchSchema,
+        await browserApi.POST("/api/v1/finance/settlement-batches", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.SettlementBatchCreateRequestSchema, input),
+        }),
+      ),
+    settlement: async (id) =>
+      parseData(
+        C.SettlementBatchSchema,
+        await browserApi.GET("/api/v1/finance/settlement-batches/{id}", { params: byId(id) }),
+      ),
+    reverseSettlement: async (id, input) =>
+      parseData(
+        C.SettlementBatchSchema,
+        await browserApi.POST("/api/v1/finance/settlements/{id}/reversal", {
+          params: once(id),
+          body: parseInput(C.SettlementReversalRequestSchema, input),
+        }),
+      ),
+
+    transfers: async (query) =>
+      parseData(
+        C.FinanceTransferPageSchema,
+        await browserApi.GET("/api/v1/finance/transfers", {
+          params: { query: queryOf(C.FinanceTransferListQuerySchema, query), header },
+        }),
+      ),
+    createTransfer: async (input) =>
+      parseData(
+        C.FinanceTransferSchema,
+        await browserApi.POST("/api/v1/finance/transfers", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTransferCreateRequestSchema, input),
+        }),
+      ),
+    confirmDeposit: async (id, input) =>
+      parseData(
+        C.FinanceTransferSchema,
+        await browserApi.POST("/api/v1/finance/transfers/{id}/confirm", {
+          params: once(id),
+          body: parseInput(C.FinanceDepositConfirmRequestSchema, input),
+        }),
+      ),
+    statement: async (accountId, query) =>
+      parseData(
+        C.FinanceStatementSchema,
+        await browserApi.GET("/api/v1/finance/accounts/{id}/movements", {
+          params: { path: { id: pathId(accountId) }, query: queryOf(C.FinanceMovementListQuerySchema, query), header },
+        }),
+      ),
+
+    cashFlow: async (query) =>
+      parseData(
+        C.CashFlowSchema,
+        await browserApi.GET("/api/v1/finance/cash-flow", {
+          params: { query: queryOf(C.CashFlowQuerySchema, query), header },
+        }),
+      ),
+    alerts: async (query) =>
+      parseData(
+        C.FinanceAlertListSchema,
+        await browserApi.GET("/api/v1/finance/alerts", {
+          params: { query: queryOf(C.FinanceAlertQuerySchema, query), header },
+        }),
       ),
   };
 }
