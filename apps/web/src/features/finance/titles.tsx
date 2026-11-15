@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -17,7 +18,6 @@ import {
   LoadState,
   Section,
   Table,
-  Filter,
   Field,
   Modal,
   Result,
@@ -33,7 +33,7 @@ import {
 } from "@/features/sales/shared";
 import { installmentPreview } from "./calculations";
 import { SignedMoney, unitToday, withConflict } from "./shared";
-import { SettlementForm, BatchResult } from "./settlements";
+import { SettlementForm, BatchResult, TitleSettlements } from "./settlements";
 export function TitlesPage({ direction }: { direction: C.FinanceTitleDirection }) {
   return (
     <CommercePage title={C.FINANCE_TITLE_DIRECTION_LABELS[direction]} finance permission="finance.read">
@@ -64,10 +64,10 @@ export function useFinanceOptions() {
 }
 export type FinanceOptions = NonNullable<ReturnType<typeof useFinanceOptions>["data"]>;
 function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
-  const { finance, session, can } = useCommerce();
+  const { finance, session, canAt } = useCommerce();
   const options = useFinanceOptions();
   const [query, setQuery] = useState<C.FinanceTitleListQuery>({ openOnly: "true" }),
-    [partyKind, setPartyKind] = useState("company"),
+    [partyKind, setPartyKind] = useState(""),
     [party, setParty] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
     [action, setAction] = useState<"new" | "settle" | null>(null),
@@ -90,7 +90,7 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
       <LoadState state={options} />
       <Section title={direction === "receivable" ? "Recebimentos previstos" : "Pagamentos previstos"}>
         <div className="flex flex-wrap gap-2">
-          {can("finance.write") && (
+          {canAt(session.activeUnitId, "finance.write") && (
             <>
               <Button onClick={() => setAction("new")}>Lançamento manual</Button>
               <Button variant="outline" disabled={!selection.length} onClick={() => setAction("settle")}>
@@ -101,22 +101,22 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Filter
-            label="Situação do título"
+            label="Situação do título" emptyLabel="Todas / todos"
             value={query.status ?? ""}
             onChange={(v) => change("status", v)}
             options={C.FINANCE_TITLE_STATUS_LABELS}
           />
           <Filter
-            label="Origem"
+            label="Origem" emptyLabel="Todas / todos"
             value={query.origin ?? ""}
             onChange={(v) => change("origin", v)}
             options={C.FINANCE_TITLE_ORIGIN_LABELS}
           />
           <Filter
-            label="Unidade"
+            label="Unidade" emptyLabel="Todas / todos"
             value={query.unitId ?? ""}
             onChange={(v) => change("unitId", v)}
-            options={optionsFor(session.units)}
+            options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.read")))}
           />
           <Filter
             label="Vencimento de"
@@ -126,7 +126,7 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
           />
           <Filter label="Vencimento até" type="date" value={query.dueTo ?? ""} onChange={(v) => change("dueTo", v)} />
           <Filter
-            label="Tipo de contraparte"
+            label="Tipo de contraparte" emptyLabel="Todas / todos"
             value={partyKind}
             onChange={(v) => {
               setPartyKind(v);
@@ -136,14 +136,14 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
             options={{ company: "Empresa", supplier: "Fornecedor", acquirer: "Adquirente" }}
           />
           <Filter
-            label="Contraparte"
+            label="Contraparte" emptyLabel="Todas / todos"
             value={party}
             onChange={(v) => {
               setParty(v);
               setSelected([]);
             }}
             options={
-              partyKind === "acquirer"
+              !partyKind ? {} : partyKind === "acquirer"
                 ? optionsFor(options.data?.acquirers ?? [])
                 : Object.fromEntries(
                     (partyKind === "supplier" ? (options.data?.suppliers ?? []) : (options.data?.companies ?? [])).map(
@@ -180,7 +180,7 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
           {list.items.map((t) => (
             <tr key={t.id}>
               <td>
-                {can("finance.write") && ["open", "approved", "partially_settled"].includes(t.status) && (
+                {canAt(t.unitId, "finance.write") && !t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status) && (
                   <input
                     type="checkbox"
                     aria-label={`Selecionar ${t.description}`}
@@ -338,7 +338,7 @@ export function TitleDetailPage({ id }: { id: string }) {
   );
 }
 function TitleDetail({ id }: { id: string }) {
-  const { finance, can, network, session } = useCommerce();
+  const { finance, canAt, network, session } = useCommerce();
   const state = useLoad(useCallback(() => finance.title(id), [finance, id]));
   const options = useFinanceOptions();
   const [action, setAction] = useState<
@@ -369,7 +369,7 @@ function TitleDetail({ id }: { id: string }) {
             {t.origin === "refund" && (
               <>
                 <p>Chave PIX: {t.paymentKeyMasked ?? "Não disponível"}</p>
-                {can("finance.write") && t.paymentKeyMasked && (
+                {canAt(t.unitId, "finance.write") && t.paymentKeyMasked && (
                   <Button variant="outline" onClick={() => setAction("key")}>
                     Conferir chave PIX
                   </Button>
@@ -381,7 +381,7 @@ function TitleDetail({ id }: { id: string }) {
               <Notice>Você lançou, conferiu ou recebeu este registro. A decisão cabe a outra pessoa.</Notice>
             )}
             <div className="flex flex-wrap gap-2">
-              {can("finance.write") && (
+              {canAt(t.unitId, "finance.write") && (
                 <>
                   {["manual", "stock_receipt", "legacy"].includes(t.origin) &&
                     t.settledAmount === "0.00" &&
@@ -391,7 +391,7 @@ function TitleDetail({ id }: { id: string }) {
                       </Button>
                     )}
                   {t.status === "to_review" && <Button onClick={() => setAction("review")}>Conferir título</Button>}
-                  {["open", "approved", "partially_settled"].includes(t.status) && (
+                  {!t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status) && (
                     <Button onClick={() => setAction("settle")}>Baixar título</Button>
                   )}
                 </>
@@ -422,6 +422,7 @@ function TitleDetail({ id }: { id: string }) {
               </Link>
             )}
           </Section>
+          <TitleSettlements title={t} onChange={done} />
           {action && (
             <Modal
               title={
@@ -620,7 +621,7 @@ function TitleForm({
   onDone: () => void;
   onConflict?: () => void;
 }) {
-  const { finance, session, unitId, timezone } = useCommerce();
+  const { finance, session, unitId, timezone, canAt } = useCommerce();
   return (
     <CommerceForm
       schema={title ? editSchema : manualSchema}
@@ -658,7 +659,7 @@ function TitleForm({
       {!title && (
         <>
           <p>{C.FINANCE_TITLE_DIRECTION_LABELS[direction]}</p>
-          <Field name="unitId" label="Unidade do título" options={optionsFor(session.units)} />
+          <Field name="unitId" label="Unidade do título" options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.write")))} />
           <CounterpartyFields options={options} />
         </>
       )}

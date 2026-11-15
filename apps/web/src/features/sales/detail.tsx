@@ -42,10 +42,6 @@ export function SaleDetailPage({ id }: { id: string }) {
   );
 }
 export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequest; reviewSale?: C.Sale }) {
-  const { sales } = useCommerce();
-  const sale = useLoad(
-    useCallback(() => (reviewSale ? Promise.resolve(reviewSale) : sales.get(r.saleId)), [sales, r.saleId, reviewSale]),
-  );
   return (
     <div className="space-y-3 text-sm">
       <Link href={`/vendas/${r.saleId}`} className="underline">
@@ -103,10 +99,10 @@ export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequ
           Novo total da venda: <strong>{formatMoney(r.newTotal)}</strong>
         </p>
       )}
-      {sale.data?.billing === "invoice" && r.newTotal !== null && (
-        <InvoiceTable sale={sale.data} newTotal={r.newTotal} />
+      {reviewSale?.billing === "invoice" && r.newTotal !== null && (
+        <InvoiceTable sale={reviewSale} newTotal={r.newTotal} />
       )}
-      {r.kind === "cancellation" && sale.data?.billing !== "invoice" && (
+      {r.kind === "cancellation" && reviewSale?.billing !== "invoice" && (
         <>
           <p>
             Devolução total: <strong>{formatMoney(r.refundTotal)}</strong>
@@ -116,7 +112,7 @@ export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequ
               <tr key={p.paymentId}>
                 <td>
                   {C.PAYMENT_METHOD_LABELS[p.paymentMethod]} · recibo{" "}
-                  {sale.data?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ?? "carregando"}
+                  {reviewSale?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ?? "não informado no pedido"}
                 </td>
                 <td>{C.REFUND_METHOD_LABELS[p.method]}</td>
                 <td>{formatMoney(p.amount)}</td>
@@ -360,7 +356,7 @@ function SaleDetail({ id }: { id: string }) {
                 <h3 className="font-semibold">
                   {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {C.SALE_REQUEST_STATUS_LABELS[r.status]}
                 </h3>
-                <RequestDetails request={r} />
+                <RequestDetails request={r} reviewSale={sale} />
                 {can("sales.write") && r.status === "pending" && r.requested.userId === session.user.id && (
                   <Button disabled={state.loading} variant="outline" onClick={() => setWithdraw(r)}>
                     Retirar pedido
@@ -450,7 +446,7 @@ function SaleDetail({ id }: { id: string }) {
                   done("Pedido retirado.");
                 }}
               >
-                <RequestDetails request={withdraw} />
+                <RequestDetails request={withdraw} reviewSale={sale} />
               </CommerceForm>
             </Modal>
           )}

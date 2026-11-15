@@ -124,7 +124,7 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     async accounts(input) {
       await authorize(s, "finance.read");
       const q = parse(C.FinanceAccountListQuerySchema, input);
-      if (q.unitId) unit(s, q.unitId, "finance.read");
+
       return {
         items: db()
           .accounts.filter(
@@ -201,7 +201,7 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     async openings(input) {
       await authorize(s, "finance.read");
       const q = parse(C.FinanceOpeningListQuerySchema, input);
-      if (q.unitId) unit(s, q.unitId, "finance.read");
+
       return page(
         db().openings.filter((r) => {
           const a = find(db().accounts, r.account.id);

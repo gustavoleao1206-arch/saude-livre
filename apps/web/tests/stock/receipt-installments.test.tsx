@@ -19,9 +19,10 @@ beforeEach(() => {
   suppliesMockControls.latencyMs = 0;
   suppliesMockControls.now = "2026-11-13T15:00:00Z";
 });
-it.each([true, false])(
+it.each(["with", "without", "key", "number"] as const)(
   "encaminha as duplicatas do XML sem campos financeiros (duplicatas: %s)",
-  async (hasDuplicates) => {
+  async (variant) => {
+    const hasDuplicates = variant !== "without";
     const session = getMockSession("aplicador"),
       api = createStockMock(session),
       receive = vi.spyOn(api, "createReceipt");
@@ -41,6 +42,14 @@ it.each([true, false])(
     Object.defineProperty(file, "text", { value: async () => content });
     await userEvent.setup().upload(await screen.findByLabelText("Importar XML da NF-e (opcional)"), file);
     await screen.findByText(/Dados importados/);
+    if (variant === "key" || variant === "number") {
+      const field = screen.getByLabelText(variant === "key" ? "Chave de acesso" : "Número da nota") as HTMLInputElement;
+      const original = field.value;
+      fireEvent.change(field, { target: { value: variant === "key" ? "" : "987" } });
+      // Voltar ao identificador original não recupera duplicatas invalidadas.
+      fireEvent.change(field, { target: { value: original } });
+    }
+
     await screen.findByRole("option", { name: /Pedido 3 .*100 doses pendentes/ });
     fireEvent.change(screen.getByLabelText("Item do pedido (opcional)"), {
       target: { value: approvedOrder().items[0]!.id },
@@ -50,7 +59,7 @@ it.each([true, false])(
     await userEvent.setup().click(screen.getByRole("button", { name: "Confirmar recebimento" }));
     await waitFor(() => expect(routing.push).toHaveBeenCalled());
     expect(receive.mock.calls[0]![0].installments).toEqual(
-      hasDuplicates
+      variant === "with"
         ? [
             { number: "001", dueOn: "2026-12-31", amount: "100.01" },
             { number: "002", dueOn: "2027-01-31", amount: "199.99" },

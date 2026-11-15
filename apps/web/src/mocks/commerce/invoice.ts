@@ -86,6 +86,7 @@ export function reduceInvoice(
         saleNumber: sale.number,
         counterparty: { kind: "company", id: sale.company!.companyId, name: sale.company!.corporateName },
         description: `Crédito do cancelamento da venda nº ${sale.number}`,
+        expectedAccount: invoices[0]?.meta?.expectedAccount ?? null,
         dueOn: day(s, sale.unitId),
       },
       sale.company!.contractId,

@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import { Checkbox } from "@/components/ui/checkbox";
 import Link from "next/link";
 import { useCallback, useState } from "react";
@@ -9,7 +10,6 @@ import {
   useCommerce,
   useCursor,
   ListState,
-  Filter,
   Table,
   formatMoney,
   dateTime,
@@ -86,7 +86,7 @@ function SalesList() {
         />
         {can("companies.read") && (
           <Filter
-            label="Empresa"
+            label="Empresa" emptyLabel="Todas / todos"
             value={companyId}
             onChange={setCompanyId}
             options={Object.fromEntries((companyOptions.data ?? []).map((c) => [c.id, c.corporateName]))}
@@ -116,7 +116,7 @@ function SalesList() {
             <td>{C.SALE_PAYMENT_STATUS_LABELS[r.paymentStatus]}</td>
             <td>
               <p>
-                {r.customerKind === "company" ? <CompanySaleName id={r.id} fallback={r.companyName} /> : r.payerName}
+                {r.customerKind === "company" ? r.companyName : r.payerName}
               </p>
               <p className="min-w-40 text-xs text-muted-foreground">{r.itemsLabel}</p>
             </td>
@@ -134,16 +134,3 @@ function SalesList() {
   );
 }
 
-/** The list response may prefer a trade name; the authorized sale detail supplies the corporate name. */
-function CompanySaleName({ id, fallback }: { id: string; fallback: string | null }) {
-  const { sales } = useCommerce();
-  const state = useLoad(useCallback(() => sales.get(id), [sales, id]));
-  return (
-    <>
-      {state.data?.company?.corporateName ?? fallback ?? "Empresa"}
-      {state.error && (
-        <span className="block text-xs text-muted-foreground">Razão social indisponível. Consulte o detalhe.</span>
-      )}
-    </>
-  );
-}

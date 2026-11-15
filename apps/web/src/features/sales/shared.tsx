@@ -58,6 +58,7 @@ export function CommercePage({
           ["/financeiro/contas", "Contas e extratos"],
           ["/financeiro/transferencias", "Transferências"],
           ["/financeiro/configuracoes", "Configurações"],
+          ...(!session.permissions.includes("sales.approve") && (session.permissions.includes("finance.read") || session.permissions.includes("finance.write")) ? [["/vendas/aprovacoes", "Conferência de caixas"]] : []),
         ]
       : [
           ["/vendas", "Vendas"],
@@ -93,7 +94,7 @@ export function CommercePage({
                 ([href]) =>
                   href !== "/vendas/aprovacoes" ||
                   session.permissions.includes("sales.approve") ||
-                  session.permissions.includes("finance.read"),
+                  session.permissions.includes("finance.read") || session.permissions.includes("finance.write"),
               )
               .filter(([href]) => href !== "/vendas/caixa" || session.permissions.includes("sales.cash.operate"))
               .filter(([href]) => href !== "/vendas/relatorios" || session.permissions.includes("sales.read"))
@@ -134,6 +135,7 @@ export function useCommerce() {
       unitId: session.activeUnitId!,
       timezone: session.units.find((u) => u.id === session.activeUnitId)?.timezone ?? "America/Maceio",
       can: (p: C.PermissionCode) => session.permissions.includes(p),
+      canAt: (unitId: string | null, p: C.PermissionCode) => session.networkPermissions.includes(p) || (unitId === session.activeUnitId && session.permissions.includes(p)),
       network: (p: C.PermissionCode) => session.networkPermissions.includes(p),
     }),
     [session],

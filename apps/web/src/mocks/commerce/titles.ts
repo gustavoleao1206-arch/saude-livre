@@ -45,7 +45,10 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
   const account = db.accounts.find((a) => a.id === t.accountId);
   const acquirer = db.acquirers.find((a) => a.id === payment?.acquirerId);
   const settled = settledCents(db, t),
-    open = cents(t.net) - settled;
+    remaining = cents(t.net) - settled,
+    open = t.status === "cancelled" || remaining < 0n ? 0n : remaining;
+  const created = t.origin === "acquirer_debit" ? refund?.executed : (payment?.received ?? refund?.created);
+  const contract = t.origin === "sale_invoice" ? db.contracts.find((c) => c.id === t.contractId) : undefined;
   const flags = t.meta?.flags ?? [];
   return parse(C.FinanceTitleSchema, {
     id: t.id,
@@ -65,7 +68,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     description: `${C.FINANCE_TITLE_ORIGIN_LABELS[t.origin]}${sale ? ` · venda nº ${sale.number}` : ""}`,
     category: null,
     expectedAccount: account ? { id: account.id, name: account.name } : null,
-    issuedOn: day(s, t.unitId, payment?.received.at ?? now()),
+    issuedOn: day(s, t.unitId, created?.at ?? now()),
     dueOn: t.dueOn,
     feeAmount: t.origin === "card" ? t.fee : null,
     netAmount: t.origin === "card" ? t.net : null,
@@ -75,22 +78,24 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     groupId: null,
     flags,
     version: 1,
-    createdAt: payment?.received.at ?? refund?.created.at ?? now(),
+    createdAt: created?.at ?? now(),
     paymentKeyMasked: refund?.pixKeyMasked ?? null,
-    created: payment?.received ?? refund?.created ?? null,
+    created: created ?? null,
     reviewed: null,
     approved: null,
     cancelled: null,
-    // Contratos 0.6.1 — ajuste mínimo do Claude para compilar; a T-0014-r2 preenche as baixas e os encargos.
-    settlements: [],
-    lateCharges: null,
     ...t.meta,
+    settlements: db.batches.flatMap((b) => b.lines.filter((l) => l.titleId === t.id).map((l) => ({
+      ...l, batchId: b.id, settledOn: b.settledOn, account: b.account, recorded: b.recorded,
+    }))).sort((a, b) => a.recorded.at.localeCompare(b.recorded.at) || a.id.localeCompare(b.id)),
+    lateCharges: contract ? { finePercent: contract.lateFinePercent, interestPercentPerMonth: contract.lateInterestPercent } : null,
     status: t.status,
     amount: t.gross,
     settledAmount: money(settled),
     openAmount: money(open),
     overdue: C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status) && !!t.dueOn && t.dueOn < day(s, t.unitId) && open > 0n,
     approvalRequired:
+      ["to_review", "open"].includes(t.status) &&
       t.direction === "payable" &&
       ["manual", "stock_receipt", "legacy"].includes(t.origin) &&
       !t.meta?.approved &&
@@ -280,11 +285,11 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         if (p.received.userId === s.user.id) fail("finance.self_approval");
         if (p.corrected) fail("finance.invalid_transition");
         t.status = "cancelled";
-        m.cancelled = { ...stamp(s), reason };
+        m.cancelled = { ...stamp(s), reason: `Não recebido: ${reason}`.slice(0, 300) };
         m.flags.push("not_received");
         p.corrected = { ...stamp(s), reason };
         for (const f of sale.refunds.filter(
-          (f) => f.paymentId === p.id && ["pending", "sent_to_finance"].includes(f.status),
+          (f) => f.paymentId === p.id && f.status === "pending",
         )) {
           f.status = "cancelled";
           f.pixKeyMasked = null;
@@ -305,7 +310,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
     async titles(input) {
       await authorize(s, "finance.read");
       const q = parse(C.FinanceTitleListQuerySchema, input);
-      if (q.unitId) unit(s, q.unitId, "finance.read");
+
       const rows = db()
         .titles.filter((t) => s.networkPermissions.includes("finance.read") || t.unitId === s.activeUnitId)
         .map((t) => titleView(db(), s, t))
@@ -313,8 +318,8 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           (t) =>
             (!q.direction || t.direction === q.direction) &&
             (!q.status || t.status === q.status) &&
-            (!q.openOnly || C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status)) &&
-            (!q.overdue || t.overdue) &&
+            (q.openOnly !== "true" || C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status)) &&
+            (q.overdue !== "true" || t.overdue) &&
             (!q.origin || t.origin === q.origin) &&
             (!q.unitId || t.unitId === q.unitId) &&
             (!q.dueFrom || (t.dueOn !== null && t.dueOn >= q.dueFrom)) &&
@@ -393,6 +398,15 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           fail("finance.invalid_transition");
         if (v.amount !== undefined && cents(v.amount) !== cents(t.gross) && t.status !== "to_review")
           fail("finance.invalid_transition", "amount", "O valor só muda na conferência.");
+        const current = titleView(db(), s, t);
+        const changed = Object.entries(v).some(([key, value]) => {
+          if (key === "version") return false;
+          if (key === "categoryId") return value !== current.category?.id;
+          if (key === "expectedAccountId") return value !== (current.expectedAccount?.id ?? null);
+          if (key === "amount") return cents(String(value)) !== cents(current.amount);
+          return value !== current[key as keyof C.FinanceTitle];
+        });
+        if (!changed) fail("validation_failed", undefined, "Nenhuma alteração foi informada.");
         if (v.categoryId) m.category = categoryFor(db(), v.categoryId, t.direction);
         if (v.expectedAccountId !== undefined) {
           m.expectedAccount = account(v.expectedAccountId, t.unitId);

@@ -41,9 +41,9 @@ export function contractView(db: CommerceStore, s: C.SessionContext, r: C.Compan
     ).length,
   });
 }
-export function saleContract(db: CommerceStore, s: C.SessionContext, key: string, unitId: string) {
-  if (!s.permissions.includes("companies.read")) fail("access.forbidden");
-  const r = find(db.contracts, key);
+export function saleContract(db: CommerceStore, s: C.SessionContext, key: string, unitId: string, requireAccess = true) {
+  if (requireAccess && !s.networkPermissions.includes("companies.read") && (s.activeUnitId !== unitId || !s.permissions.includes("companies.read"))) fail("access.forbidden");
+  const r = db.contracts.find((c) => c.id === key) ?? fail("validation_failed", "contractId");
   if (r.unitId !== unitId) fail("validation_failed", "contractId", "Selecione um contrato desta unidade.");
   if (find(db.companies, r.company.id).status !== "active") fail("company.inactive", "contractId");
   if (!C.isContractInForce(r, day(s, unitId)))
@@ -206,7 +206,7 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
     async contracts(input) {
       await authorize(s, "companies.read");
       const q = parse(C.CompanyContractListQuerySchema, input);
-      if (q.unitId) unit(s, q.unitId, "companies.read");
+
       return page(
         db()
           .contracts.filter(
@@ -229,7 +229,7 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
       await manage();
       const v = parse(C.CompanyContractCreateRequestSchema, input);
       return atomic(db(), () => {
-        const company = find(db().companies, v.companyId);
+        const company = db().companies.find((c) => c.id === v.companyId) ?? fail("validation_failed", "companyId");
         if (company.status !== "active") fail("company.inactive", "companyId");
         const u = unit(s, v.unitId, "companies.manage");
         const r = parse(C.CompanyContractSchema, {

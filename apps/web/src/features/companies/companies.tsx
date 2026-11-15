@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
@@ -14,7 +15,6 @@ import {
   LoadState,
   Section,
   Table,
-  Filter,
   Field,
   Modal,
   Result,
@@ -57,7 +57,7 @@ function Companies() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Filter label="Buscar CNPJ ou razão social" value={q} onChange={setQ} />
           <Filter
-            label="Situação"
+            label="Situação" emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
             options={{ active: "Ativa", inactive: "Inativa" }}

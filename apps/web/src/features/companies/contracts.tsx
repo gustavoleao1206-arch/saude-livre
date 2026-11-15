@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
@@ -16,7 +17,6 @@ import {
   LoadState,
   Section,
   Table,
-  Filter,
   Field,
   Modal,
   Result,
@@ -71,15 +71,15 @@ export function Contracts({ companyId }: { companyId?: string }) {
         <div className="grid gap-3 sm:grid-cols-3">
           {!companyId && (
             <Filter
-              label="Empresa"
+              label="Empresa" emptyLabel="Todas / todos"
               value={company}
               onChange={setCompany}
               options={companyOptions(options.data ?? [])}
             />
           )}
-          <Filter label="Unidade" value={unitId} onChange={setUnit} options={optionsFor(session.units)} />
+          <Filter label="Unidade" emptyLabel="Todas / todos" value={unitId} onChange={setUnit} options={optionsFor(session.units)} />
           <Filter
-            label="Situação do contrato"
+            label="Situação do contrato" emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
             options={C.COMPANY_CONTRACT_STATUS_LABELS}
@@ -362,7 +362,7 @@ function ContractPrices({ initial }: { initial: C.CompanyContractPrice[] }) {
         vaccines: can("stock.read")
           ? await allPages((cursor) => catalog.listVaccines({ cursor, status: "active" }))
           : [],
-        services: can("sales.read") ? await allPages((cursor) => sales.services({ cursor, status: "active" })) : [],
+        services: can("sales.read") || can("companies.manage") ? await allPages((cursor) => sales.services({ cursor, status: "active" })) : [],
       }),
       [catalog, sales, can],
     ),
@@ -374,11 +374,6 @@ function ContractPrices({ initial }: { initial: C.CompanyContractPrice[] }) {
     <fieldset className="space-y-3">
       <legend className="mb-3 font-medium">Preços por item (a edição substitui a lista)</legend>
       <LoadState state={data} />
-      {!can("sales.read") && (
-        <Notice>
-          A consulta de serviços exige acesso a vendas. Os serviços já presentes no contrato podem ser mantidos.
-        </Notice>
-      )}
       {fields.map((f, i) => (
         <div key={f.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
           <Field

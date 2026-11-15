@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
@@ -12,7 +13,6 @@ import {
   LoadState,
   Section,
   Table,
-  Filter,
   Notice,
   dateLabel,
   formatMoney,

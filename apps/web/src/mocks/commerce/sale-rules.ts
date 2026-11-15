@@ -114,7 +114,7 @@ export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sal
         });
 }
 export function confirmSale(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
-  if (sale.company) saleContract(db, s, sale.company.contractId, sale.unitId);
+  if (sale.company) saleContract(db, s, sale.company.contractId, sale.unitId, false);
   sale.number = Math.max(0, ...db.sales.filter((r) => r.unitId === sale.unitId).map((r) => r.number ?? 0)) + 1;
   sale.status = "confirmed";
   sale.confirmed = stamp(s);
@@ -197,7 +197,7 @@ export function validateRefundPlan(
     newTotal,
   );
   if (sale.customerKind === "company") {
-    if (plan.length) fail("sale.refund_plan_mismatch", "refundPlan", "A fatura é ajustada sem plano de devolução.");
+    if (plan.length) fail("validation_failed", "refundPlan", "Na venda à empresa, o que passar do novo total vira crédito no Financeiro");
     return { newTotal: money(newTotal), refundTotal: "0.00", refundPlan: [] };
   }
   if (sum(plan.map((p) => p.amount)) !== due)

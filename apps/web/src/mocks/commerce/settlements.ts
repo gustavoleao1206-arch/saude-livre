@@ -17,6 +17,7 @@ import {
   page,
   parse,
   post,
+  recalc,
   stamp,
   unit,
 } from "./store";
@@ -52,7 +53,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
       const v = parse(C.SettlementBatchCreateRequestSchema, input);
       return atomic(db(), () => {
         const account = find(db().accounts, v.accountId);
-        if (account.status !== "active") fail("finance.account_inactive", "accountId");
+        if (account.status !== "active") fail("validation_failed", "accountId");
         if (!["bank", "safe"].includes(account.kind))
           fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo.");
         const titles = v.lines.map((l) => find(db().titles, l.titleId)),
@@ -64,7 +65,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
           const t = titles[i]!,
             r = views[i]!,
             path = `lines.${i}`;
-          unit(s, t.unitId, "finance.write", false);
+          if (!network("finance.write") && (t.unitId !== s.activeUnitId || !s.permissions.includes("finance.write"))) fail("validation_failed", `${path}.titleId`);
           if (!["open", "approved", "partially_settled"].includes(t.status))
             fail("finance.invalid_transition", `${path}.titleId`, "O título precisa estar conferido e em aberto.");
           if (r.approvalRequired) fail("finance.title_not_approved", `${path}.titleId`);
@@ -74,7 +75,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
               `${path}.principal`,
               `Falta baixar R$ ${r.openAmount.replace(".", ",")}.`,
             );
-          if (account.legalEntityId !== r.legalEntityId) fail("finance.entity_mismatch", "accountId");
+          if (account.legalEntityId !== r.legalEntityId) fail("validation_failed", "accountId");
           if (account.unitId && account.unitId !== t.unitId)
             fail("validation_failed", "accountId", "O cofre só baixa títulos da própria unidade.");
           if (t.direction === "payable" && cents(l.withheld) > 0n)
@@ -83,7 +84,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
             fail("validation_failed", `${path}.principal`, "O débito do adquirente entra só com o principal.");
           const amount = C.settlementLineCents(l, t.origin === "acquirer_debit");
           if (t.origin !== "acquirer_debit" && amount < 0n)
-            fail("validation_failed", path, "Desconto e retenções não podem superar o valor da linha.");
+            fail("validation_failed", `${path}.discount`, "Desconto e retenções não podem passar do valor da linha");
           return parse(C.SettlementSchema, {
             ...l,
             id: id(),
@@ -169,6 +170,12 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         if (l.reversed) fail("finance.invalid_transition");
         if (t.origin === "refund") fail("finance.invalid_transition", undefined, "A devolução já paga não se estorna.");
         if (b.recorded.userId === s.user.id) fail("finance.self_approval");
+        const sale = db().sales.find((sale) => sale.id === t.meta?.saleId || sale.payments.some((p) => p.id === t.paymentId));
+        if (sale && t.origin === "sale_invoice") {
+          recalc(db(), sale);
+          if (cents(sale.paidTotal) - cents(l.principal) - cents(sale.refundedTotal) - cents(sale.refundPendingTotal) < 0n)
+            fail("finance.invalid_transition", undefined, "A venda já tem crédito ou devolução sobre este valor; resolva-os antes de estornar a baixa.");
+        }
         l.reversed = { ...stamp(s), reason: v.reason };
         post(db(), "settlement_reversal", key, s);
         refreshTitle(db(), t);
@@ -197,11 +204,10 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
           ["fromAccountId", from],
           ["toAccountId", to],
         ] as const) {
-          if (a.status !== "active") fail("finance.account_inactive", path);
+          if (a.status !== "active") fail("validation_failed", path);
           if (!["bank", "safe"].includes(a.kind))
             fail("validation_failed", path, "Escolha um banco ou cofre. O caixa se movimenta pela sessão.");
-          if (a.unitId) unit(s, a.unitId, "finance.write");
-          else if (!network("finance.write")) fail("access.forbidden");
+          if (!network("finance.write") && (!a.unitId || a.unitId !== s.activeUnitId || !s.permissions.includes("finance.write"))) fail("validation_failed", path);
         }
         if (from.legalEntityId !== to.legalEntityId) fail("finance.entity_mismatch", "toAccountId");
         if (v.kind === "deposit" && (from.kind !== "safe" || to.kind !== "bank"))
@@ -229,8 +235,9 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
       const v = parse(C.FinanceDepositConfirmRequestSchema, input);
       return atomic(db(), () => {
         const t = find(db().financeTransfers, key);
-        if (!readable(transferUnit(t))) fail("resource.not_found");
-        if (t.kind !== "deposit" || t.status !== "in_transit") fail("finance.invalid_transition");
+        const to = find(db().accounts, t.to.id);
+        if (t.kind !== "deposit" || (!network("finance.write") && (to.unitId !== s.activeUnitId && transferUnit(t) !== s.activeUnitId))) fail("resource.not_found");
+        if (t.status !== "in_transit") fail("finance.invalid_transition");
         if (cents(v.receivedAmount) !== cents(t.amount) && !v.note)
           fail("validation_failed", "note", "Explique a diferença entre o enviado e o recebido.");
         t.receivedAmount = money(cents(v.receivedAmount));

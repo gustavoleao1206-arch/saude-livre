@@ -52,6 +52,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
   const get = (key: string, permission: C.PermissionCode = "sales.read") => {
     const r = find(db().sales, key);
     unit(s, r.unitId, permission, false);
+    if (r.company && permission === "sales.write" && !s.networkPermissions.includes("companies.read") &&
+      (r.unitId !== s.activeUnitId || !s.permissions.includes("companies.read"))) fail("access.forbidden");
     recalc(db(), r);
     return r;
   };
@@ -153,7 +155,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
   };
   return {
     async services(input) {
-      await authorize(s, "sales.read");
+      await authorize(s, s.networkPermissions.includes("companies.manage") ? "companies.manage" : "sales.read");
       const q = parse(C.SaleServiceListQuerySchema, input);
       return page(
         db().services.filter((r) => (!q.status || r.status === q.status) && matches(q.q, r.name)),
@@ -312,8 +314,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           status: r.status,
           paymentStatus: r.paymentStatus,
           customerKind: r.customerKind,
-          payerName: r.payer ? person(s, r.payer.personId, false, false).name : null,
-          companyName: r.company ? (r.company.tradeName ?? r.company.corporateName) : null,
+          payerName: r.payer ? person(s, r.payer.personId, false, false).name : r.company?.corporateName ?? null,
+          companyName: r.company?.corporateName ?? null,
           itemsLabel: r.items.map((i) => `${i.itemName} × ${i.quantity - i.cancelledQuantity}`).join(", "),
           total: r.total,
           openBalance: r.openBalance,
@@ -478,7 +480,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             .filter((i) => i.quantity > i.cancelledQuantity)
             .map((i) => ({ itemId: i.id, quantity: i.quantity - i.cancelledQuantity })),
         );
-        if (r.company) reduceInvoice(db(), s, r, 0n, v.reason);
+        if (r.company) reduceInvoice(db(), s, r, 0n, `Venda cancelada: ${v.reason}`);
         applyCancellation(db(), r, rows);
         r.status = "cancelled";
         r.cancelled = { ...stamp(s), reason: v.reason };
@@ -661,6 +663,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         const r = requestBase(s, sale, v.kind);
         r.reason = v.reason;
         if (v.kind === "payment_correction") {
+          if (sale.company) fail("sale.invalid_transition");
           const p = find(sale.payments, v.paymentId),
             cs = find(db().sessions, p.sessionId);
           if (p.corrected) fail("sale.invalid_transition");
@@ -722,7 +725,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         version(sale, { version: r.saleVersion });
         if (r.kind === "discount") {
           if (sale.payer) person(s, sale.payer.personId);
-          const contract = sale.company ? saleContract(db(), s, sale.company.contractId, sale.unitId) : null;
+          const contract = sale.company ? saleContract(db(), s, sale.company.contractId, sale.unitId, false) : null;
           for (const i of sale.items) {
             if (i.beneficiary) person(s, i.beneficiary.personId, true);
             let price: string | undefined;
@@ -758,7 +761,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           const rows = cancellation(db(), sale, r.items);
           const checked = validateRefundPlan(sale, rows, r.refundPlan);
           if (checked.newTotal !== r.newTotal) fail("resource.version_conflict");
-          if (sale.company) reduceInvoice(db(), s, sale, cents(checked.newTotal), r.reason!);
+          if (sale.company) reduceInvoice(db(), s, sale, cents(checked.newTotal), `Cancelamento aprovado: ${r.reason}`);
           applyCancellation(db(), sale, rows);
           for (const plan of r.refundPlan) {
             const f: StoredSale["refunds"][number] = {

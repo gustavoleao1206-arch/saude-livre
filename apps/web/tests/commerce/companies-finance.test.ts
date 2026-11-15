@@ -252,7 +252,7 @@ it("baixa: principal, juros, multa, desconto e retenções; excesso atômico e c
   await expect(settle([line(p.titleId, "10000")])).rejects.toMatchObject({ code: "finance.settlement_exceeds_open" });
   expect(db()).toEqual(before);
   await expect(settle([line(p.titleId, "1")], { accountId: cid(210) })).rejects.toMatchObject({
-    code: "finance.entity_mismatch",
+    code: "validation_failed", problem: { errors: [{ path: "accountId" }] },
   });
   const b = await settle([
     { titleId: p.titleId, principal: "10.01", interest: "0.23", fine: "0.17", discount: "0.11", withheld: "0.03" },
@@ -261,7 +261,7 @@ it("baixa: principal, juros, multa, desconto e retenções; excesso atômico e c
   expect((await f().title(p.titleId)).settledAmount).toBe("10.01");
   db().accounts.find((a) => a.id === cid(200))!.status = "inactive";
   await expect(settle([line(sale.invoice[1]!.titleId, "1")])).rejects.toMatchObject({
-    code: "finance.account_inactive",
+    code: "validation_failed",
   });
   db().accounts.find((a) => a.id === cid(200))!.status = "active";
 });

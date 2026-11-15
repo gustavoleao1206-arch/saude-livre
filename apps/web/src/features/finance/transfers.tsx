@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -16,7 +17,6 @@ import {
   LoadState,
   Section,
   Table,
-  Filter,
   Field,
   Modal,
   Result,
@@ -34,7 +34,7 @@ export function TransfersPage() {
   );
 }
 function Transfers() {
-  const { finance, can } = useCommerce();
+  const { finance, canAt } = useCommerce();
   const [kind, setKind] = useState(""),
     [status, setStatus] = useState(""),
     [create, setCreate] = useState(false),
@@ -60,16 +60,16 @@ function Transfers() {
           Banco e cofre do mesmo CNPJ, em contas diferentes. O depósito sai do cofre agora e fica em trânsito até a
           confirmação. O caixa se movimenta pela sessão.
         </Notice>
-        {can("finance.write") && <Button onClick={() => setCreate(true)}>Nova transferência ou depósito</Button>}
+        {accounts.data?.items.some((a) => ["bank", "safe"].includes(a.kind) && canAt(a.unitId, "finance.write")) && <Button onClick={() => setCreate(true)}>Nova transferência ou depósito</Button>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Filter
-            label="Tipo de transferência"
+            label="Tipo de transferência" emptyLabel="Todas / todos"
             value={kind}
             onChange={setKind}
             options={C.FINANCE_TRANSFER_KIND_LABELS}
           />
           <Filter
-            label="Situação"
+            label="Situação" emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
             options={{ in_transit: "Em trânsito", done: "Concluída" }}
@@ -102,7 +102,7 @@ function Transfers() {
                 )}
               </td>
               <td>
-                {can("finance.write") && t.kind === "deposit" && t.status === "in_transit" && (
+                {canAt(accounts.data?.items.find((a) => a.id === t.to.id)?.unitId ?? null, "finance.write") && t.kind === "deposit" && t.status === "in_transit" && (
                   <Button variant="outline" onClick={() => setConfirm(t)}>
                     Confirmar depósito
                   </Button>
@@ -198,10 +198,10 @@ function TransferAccounts({ accounts }: { accounts: C.FinanceAccount[] }) {
   const kind = useWatch({ control, name: "kind" }),
     fromId = useWatch({ control, name: "fromAccountId" });
   const from = accounts.find((a) => a.id === fromId);
-  const { network, unitId } = useCommerce();
+  const { canAt } = useCommerce();
   const allowed = accounts.filter(
     (a) =>
-      ["bank", "safe"].includes(a.kind) && a.status === "active" && (network("finance.write") || a.unitId === unitId),
+      ["bank", "safe"].includes(a.kind) && a.status === "active" && canAt(a.unitId, "finance.write"),
   );
   return (
     <>

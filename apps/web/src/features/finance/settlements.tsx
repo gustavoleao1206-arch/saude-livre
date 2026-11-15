@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -54,7 +54,7 @@ export function SettlementForm({
   options: FinanceOptions;
   onDone: (b: C.SettlementBatch) => void;
 }) {
-  const { finance } = useCommerce();
+  const { finance, canAt } = useCommerce();
   const first = titles[0];
   const acquirer =
     first?.counterparty.kind === "acquirer" && titles.some((t) => t.direction === "receivable")
@@ -71,14 +71,19 @@ export function SettlementForm({
       [finance, acquirer],
     ),
   );
-  const rows = [...titles, ...(extra.data ?? []).filter((t) => !titles.some((v) => v.id === t.id))];
+  const invoices = useLoad(useCallback(async () => Promise.all(titles.map((t) =>
+    t.origin === "sale_invoice" && !("lateCharges" in t) ? finance.title(t.id) : Promise.resolve(t),
+  )), [finance, titles]));
+  const rows = [...(invoices.data ?? []), ...(extra.data ?? []).filter((t) => !titles.some((v) => v.id === t.id) && canAt(t.unitId, "finance.write"))];
   return (
     <>
       <LoadState state={extra} />
-      {!extra.loading && !extra.error && <SettlementEditor titles={rows} options={options} onDone={onDone} />}
+      <LoadState state={invoices} />
+      {!extra.loading && !extra.error && !invoices.loading && !invoices.error && <SettlementEditor titles={rows} options={options} onDone={onDone} />}
     </>
   );
 }
+
 function SettlementEditor({
   titles,
   options,
@@ -163,6 +168,7 @@ function SettlementEditor({
         )}
       />
       <Field name="settledOn" label="Data da baixa" type="date" />
+      <SuggestedCharges titles={titles} />
       <Field name="reference" label="Referência do extrato ou comprovante" />
       {titles.map((t, i) => (
         <fieldset className="space-y-3 rounded-lg border p-4" key={t.id}>
@@ -179,8 +185,8 @@ function SettlementEditor({
             <Field name={`lines.${i}.principal`} label={`Principal · linha ${i + 1}`} type="money" />
             {t.origin !== "acquirer_debit" && (
               <>
-                <Field name={`lines.${i}.interest`} label={`Juros · linha ${i + 1}`} type="money" />
-                <Field name={`lines.${i}.fine`} label={`Multa · linha ${i + 1}`} type="money" />
+                <Field name={`lines.${i}.interest`} label={`Juros · linha ${i + 1}`} type="money" help={t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges ? "sugerido pelo contrato" : undefined} />
+                <Field name={`lines.${i}.fine`} label={`Multa · linha ${i + 1}`} type="money" help={t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges ? "sugerido pelo contrato" : undefined} />
                 <Field name={`lines.${i}.discount`} label={`Desconto · linha ${i + 1}`} type="money" />
                 {t.direction === "receivable" && (
                   <Field name={`lines.${i}.withheld`} label={`Retenções · linha ${i + 1}`} type="money" />
@@ -194,6 +200,22 @@ function SettlementEditor({
       <SettlementTotal titles={titles} options={options} acquirer={acquirer} />
     </CommerceForm>
   );
+}
+function SuggestedCharges({ titles }: { titles: C.FinanceTitleListItem[] }) {
+  const { control, setValue } = useFormContext();
+  const settledOn = useWatch({ control, name: "settledOn" });
+  useEffect(() => {
+    if (!C.IsoDateSchema.safeParse(settledOn).success) return;
+    titles.forEach((t, i) => {
+      const charges = "lateCharges" in t ? (t as C.FinanceTitle).lateCharges : null;
+      const suggested = t.origin === "sale_invoice" && charges
+        ? C.suggestLateCharges({ openAmount: t.openAmount, dueOn: t.dueOn, settledOn, charges })
+        : { interest: "0.00", fine: "0.00" };
+      setValue(`lines.${i}.interest`, moneyInput(suggested.interest));
+      setValue(`lines.${i}.fine`, moneyInput(suggested.fine));
+    });
+  }, [settledOn, titles, setValue]);
+  return null;
 }
 function SettlementTotal({
   titles,
@@ -350,4 +372,29 @@ function BatchDetail({ id }: { id: string }) {
       {state.data && <BatchResult batch={state.data} onChange={state.reload} />}
     </>
   );
+}
+
+export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; onChange: () => void }) {
+  const { finance, network, session } = useCommerce();
+  const [reverse, setReverse] = useState<C.FinanceTitleSettlement | null>(null);
+  return <Section title="Histórico de baixas">
+    <Table caption="Baixas do título" labels={["Data", "Conta", "Principal", "Juros", "Multa", "Desconto", "Retenções", "Valor", "Registrado por", "Estorno"]}>
+      {title.settlements.map((line) => <tr key={line.id}>
+        <td>{dateLabel(line.settledOn)}</td><td>{line.account.name}</td>
+        <td>{formatMoney(line.principal)}</td><td>{formatMoney(line.interest)}</td><td>{formatMoney(line.fine)}</td>
+        <td>{formatMoney(line.discount)}</td><td>{formatMoney(line.withheld)}</td><td><SignedMoney value={line.amount} /></td>
+        <td><Stamp value={line.recorded} /></td>
+        <td>{line.reversed ? <><Stamp value={line.reversed} /><p>{line.reversed.reason}</p></> : title.origin !== "refund" && network("finance.approve") && line.recorded.userId !== session.user.id
+          ? <Button variant="outline" onClick={() => setReverse(line)}>Estornar</Button> : "—"}</td>
+      </tr>)}
+    </Table>
+    {!title.settlements.length && <p>Nenhuma baixa registrada.</p>}
+    {reverse && <Modal title="Estornar baixa do título" onClose={() => setReverse(null)}>
+      <CommerceForm schema={C.SettlementReversalRequestSchema} defaults={{ reason: "" }} label="Confirmar estorno"
+        onSave={async (v) => { await finance.reverseSettlement(reverse.id, v); setReverse(null); onChange(); }}>
+        <p>{title.description} · {dateLabel(reverse.settledOn)} · {formatMoney(reverse.principal)}</p>
+        <Field name="reason" label="Motivo do estorno" type="textarea" />
+      </CommerceForm>
+    </Modal>}
+  </Section>;
 }

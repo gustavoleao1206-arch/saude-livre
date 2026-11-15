@@ -78,6 +78,7 @@ test("cadastra empresa, contrato, ativa e vende com fatura", async ({ page, cont
   await confirm(d, "Salvar contrato");
   await expect(d).toHaveCount(0);
   await page.getByRole("table", { name: "Contratos", exact: true }).getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/empresas\/contratos\/[^/]+$/);
   const contractId = new URL(page.url()).pathname.split("/").at(-1)!;
   await page.getByRole("button", { name: "Ativar contrato", exact: true }).click();
   await confirm(page.getByRole("dialog"));
@@ -116,6 +117,7 @@ test("baixa agrupada de fatura no banco e estorno por outra pessoa", async ({ pa
     .getByRole("link", { name: "Ver lote e estornos" })
     .first()
     .click();
+  await expect(page).toHaveURL(/\/financeiro\/baixas\/[^/]+$/);
   const batchUrl = page.url();
   await expect(page.getByRole("button", { name: "Estornar linha", exact: true })).toHaveCount(0);
   await useProfile(context, "financeiro");
@@ -139,6 +141,7 @@ test("lança conta manual, outro perfil aprova e baixa no banco", async ({ page,
   await confirm(d, "Lançar títulos");
   await expect(d).toHaveCount(0);
   await page.getByRole("link", { name: /Conta manual E2E/ }).click();
+  await expect(page).toHaveURL(/\/financeiro\/titulos\/[^/]+$/);
   const titleUrl = page.url();
   await expect(page.getByRole("button", { name: "Aprovar pagamento", exact: true })).toHaveCount(0);
   await useProfile(context, "financeiro");

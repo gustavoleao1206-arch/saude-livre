@@ -1,4 +1,5 @@
 "use client";
+import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Line, LineChart, CartesianGrid, XAxis, YAxis } from "recharts";
@@ -12,7 +13,6 @@ import {
   LoadState,
   Section,
   Table,
-  Filter,
   Notice,
   optionsFor,
   dateLabel,
@@ -38,7 +38,7 @@ export function FinanceDashboardPage() {
   );
 }
 function Dashboard() {
-  const { finance, session, unitId, timezone, network, can } = useCommerce();
+  const { finance, session, unitId, timezone, network, can, canAt } = useCommerce();
   const today = unitToday(timezone);
   const [unit, setUnit] = useState(unitId),
     [from, setFrom] = useState(today.slice(0, 7) + "-01"),
@@ -65,7 +65,7 @@ function Dashboard() {
             onChange={(v) => setUnit(v === "network" ? "" : v)}
             options={{
               ...(network("finance.read") ? { network: "Consolidado da rede" } : {}),
-              ...optionsFor(session.units),
+              ...optionsFor(session.units.filter((u) => canAt(u.id, "finance.read"))),
             }}
           />
           <Filter label="Período de" value={from} onChange={setFrom} type="date" />
