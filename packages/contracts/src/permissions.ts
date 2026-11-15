@@ -204,6 +204,21 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Cadastrar e editar fornecedores',
   },
+  // Empresas clientes e contratos (0.6.0, Etapa 4b).
+  {
+    code: 'companies.read',
+    module: 'companies',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Consultar empresas clientes (lista mínima) e os contratos das unidades',
+  },
+  {
+    code: 'companies.manage',
+    module: 'companies',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Cadastrar empresas clientes, ver o contato e gerir os contratos',
+  },
   {
     code: 'finance.read',
     module: 'finance',

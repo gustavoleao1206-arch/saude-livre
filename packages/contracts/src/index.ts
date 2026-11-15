@@ -25,3 +25,4 @@ export * from './stock.js';
 export * from './finance.js';
 export * from './sales.js';
 export * from './cash.js';
+export * from './companies.js';

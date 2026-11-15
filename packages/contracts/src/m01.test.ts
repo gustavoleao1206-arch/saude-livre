@@ -333,6 +333,8 @@ describe('Permissões e papéis', () => {
       'admin.roles.manage',
       'admin.settings.manage',
       'admin.units.manage',
+      // M05 (0.6.0, Etapa 4b): empresas clientes e contratos da rede (decisão 8).
+      'companies.manage',
       // M06 (0.5.0): aprovação e configuração do financeiro são da rede (decisão 13).
       'finance.approve',
       'finance.settings.manage',

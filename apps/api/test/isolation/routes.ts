@@ -242,6 +242,9 @@ const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
 const CAIXA_CONFERIR = permissao(['sales.approve', 'finance.read']);
 const SANGRIA_RECEBER = permissao(['sales.approve', 'finance.write']);
+// Etapa 4b
+const EMPRESAS_LER = permissao('companies.read');
+const EMPRESAS_GERIR = permissao('companies.manage', 'network');
 
 // ------------------------------------------------------------------ apoio das provas
 
@@ -384,6 +387,8 @@ async function cursorAlheio(
     sale_requests: `/sale-requests?unitId=${atk.unitId}`,
     sale_refunds: `/sale-refunds?unitId=${atk.unitId}`,
     dose_entitlements: `/dose-entitlements?unitId=${atk.unitId}`,
+    client_companies: '/client-companies',
+    company_contracts: '/company-contracts',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -4842,6 +4847,273 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       (vic) => vic.comercial.direitoId,
       (atk) => ({ beneficiaryPersonId: atk.familia.filhoId, reason: ISOLAMENTO }),
     ),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ================================================================ Etapa 4b: empresas e contratos
+  'GET /client-companies': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: '/client-companies', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /client-companies',
+        await atk.admin.get('/client-companies?limit=100'),
+        atk,
+        vic,
+        'client_companies',
+      );
+      vazia(
+        v,
+        'busca pela razão social de empresa de outro tenant',
+        await atk.admin.get(`/client-companies?q=${encodeURIComponent(vic.comercial.empresaNome)}`),
+      );
+      vazia(
+        v,
+        'busca pelo CNPJ de empresa de outro tenant',
+        await atk.admin.get(`/client-companies?q=${vic.comercial.empresaCnpj}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (client_companies)',
+        atk,
+        vic,
+        'client_companies',
+        vic.comercial.empresaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /client-companies': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: '/client-companies', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      // O CNPJ da empresa é único POR tenant.
+      const res = await atk.admin.post(
+        '/client-companies',
+        { cnpj: vic.comercial.empresaCnpj, corporateName: `Cruzada ${atk.nome} Ltda` },
+        chave(),
+      );
+      v.status('cadastro de empresa com o CNPJ de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /client-companies/{id}': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: `/client-companies/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /client-companies/:id',
+        atk.admin,
+        'get',
+        (id) => `/client-companies/${id}`,
+        vic.comercial.empresaId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /client-companies/{id}': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/client-companies/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /client-companies/:id',
+        atk.admin,
+        'patch',
+        (id) => `/client-companies/${id}`,
+        vic.comercial.empresaId,
+        { version: 1, corporateName: 'Invasão Ltda' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /client-companies/{id}/deactivate': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/client-companies/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /client-companies/:id/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/client-companies/${id}/deactivate`,
+        vic.comercial.empresaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /client-companies/{id}/reactivate': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/client-companies/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /client-companies/:id/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/client-companies/${id}/reactivate`,
+        vic.comercial.empresaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: '/company-contracts', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /company-contracts',
+        await atk.admin.get('/company-contracts?limit=100'),
+        atk,
+        vic,
+        'company_contracts',
+      );
+      const porEmpresa = await comoInexistente(
+        v,
+        'contratos filtrados pela empresa de outro tenant',
+        (id) => atk.admin.get(`/company-contracts?companyId=${id}`),
+        vic.comercial.empresaId,
+      );
+      vazia(v, 'contratos filtrados pela empresa de outro tenant', porEmpresa);
+      const porUnidade = await comoInexistente(
+        v,
+        'contratos filtrados pela unidade de outro tenant',
+        (id) => atk.admin.get(`/company-contracts?unitId=${id}`),
+        vic.unitId,
+      );
+      vazia(v, 'contratos filtrados pela unidade de outro tenant', porUnidade);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (company_contracts)',
+        atk,
+        vic,
+        'company_contracts',
+        vic.comercial.contratoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: '/company-contracts', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (companyId: string, unitId: string, vacinaId: string) => ({
+        companyId,
+        unitId,
+        startsOn: '2026-01-01',
+        paymentTermDays: 30,
+        prices: [{ itemKind: 'vaccine', itemId: vacinaId, price: '100.00' }],
+      });
+      const criar = (body: object) => atk.admin.post('/company-contracts', body, chave());
+      const empresa = await comoInexistente(
+        v,
+        'contrato com a empresa de outro tenant',
+        (id) => criar(corpo(id, atk.unitId, atk.suprimentos.vacinaId)),
+        vic.comercial.empresaId,
+      );
+      v.problema('contrato com a empresa de outro tenant', empresa, 'validation_failed', 'companyId');
+      const unidade = await comoInexistente(
+        v,
+        'contrato com a unidade de outro tenant',
+        (id) => criar(corpo(atk.comercial.empresaId, id, atk.suprimentos.vacinaId)),
+        vic.unitId,
+      );
+      v.problema('contrato com a unidade de outro tenant', unidade, 'validation_failed', 'unitId');
+      const vacina = await comoInexistente(
+        v,
+        'contrato com a vacina de outro tenant',
+        (id) => criar(corpo(atk.comercial.empresaId, atk.unitId, id)),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema('contrato com a vacina de outro tenant', vacina, 'validation_failed', 'prices.0.itemId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts/{id}': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: `/company-contracts/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /company-contracts/:id',
+        atk.admin,
+        'get',
+        (id) => `/company-contracts/${id}`,
+        vic.comercial.contratoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /company-contracts/{id}': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contracts/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /company-contracts/:id',
+        atk.admin,
+        'patch',
+        (id) => `/company-contracts/${id}`,
+        vic.comercial.contratoId,
+        { version: 1, paymentTermDays: 10 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts/{id}/activate': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contracts/${rnd()}/activate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /company-contracts/:id/activate',
+        atk.admin,
+        'post',
+        (id) => `/company-contracts/${id}/activate`,
+        vic.comercial.contratoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts/{id}/end': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/end`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /company-contracts/:id/end',
+        atk.admin,
+        'post',
+        (id) => `/company-contracts/${id}/end`,
+        vic.comercial.contratoId,
+        { version: 1, reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts/{id}/cancel': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/cancel`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /company-contracts/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/company-contracts/${id}/cancel`,
+        vic.comercial.contratoId,
+        { version: 1, reason: ISOLAMENTO },
+      ),
     contencao: na(SEM_ALVO),
   },
 };

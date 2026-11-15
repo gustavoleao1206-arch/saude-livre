@@ -1874,3 +1874,100 @@ model FinanceTitle {
   @@index([tenantId, saleId])
   @@map("finance_titles")
 }
+
+// ---------------------------------------------------------------- M05, Etapa 4b: empresas e contratos
+// FKs, CHECKs, gatilhos e RLS na migração 20261114210000_m05_empresas_contratos (seções MANUAL).
+
+/// Empresa cliente (2.4.9). O contato é pessoa natural: fora das listas, da auditoria e dos logs.
+model ClientCompany {
+  tenantId              String   @map("tenant_id") @db.Uuid
+  id                    String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  cnpj                  String   @db.Char(14)
+  corporateName         String   @map("corporate_name")
+  tradeName             String?  @map("trade_name")
+  stateRegistration     String?  @map("state_registration")
+  municipalRegistration String?  @map("municipal_registration")
+  billingEmail          String?  @map("billing_email")
+  postalCode            String?  @map("postal_code") @db.Char(8)
+  street                String?
+  number                String?
+  complement            String?
+  district              String?
+  city                  String?
+  uf                    String?  @db.Char(2)
+  contactName           String?  @map("contact_name")
+  contactEmail          String?  @map("contact_email")
+  contactPhone          String?  @map("contact_phone")
+  /// active | inactive
+  status                String   @default("active")
+  version               Int      @default(1)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy             String?  @map("created_by") @db.Uuid
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy             String?  @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, cnpj])
+  @@index([tenantId, status, corporateName])
+  @@map("client_companies")
+}
+
+/// Contrato de empresa: draft → active → ended; draft/active → cancelled só sem venda (gatilho).
+model CompanyContract {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Número por rede.
+  number              Int
+  companyId           String    @map("company_id") @db.Uuid
+  /// Unidade responsável (vende pelo contrato).
+  unitId              String    @map("unit_id") @db.Uuid
+  startsOn            DateTime  @map("starts_on") @db.Date
+  endsOn              DateTime? @map("ends_on") @db.Date
+  paymentTermDays     Int       @map("payment_term_days")
+  installments        Int       @default(1)
+  lateFinePercent     Decimal   @default(0) @map("late_fine_percent") @db.Decimal(5, 2)
+  lateInterestPercent Decimal   @default(0) @map("late_interest_percent") @db.Decimal(5, 2)
+  /// prepaid
+  modality            String    @default("prepaid")
+  /// draft | active | ended | cancelled
+  status              String    @default("draft")
+  notes               String?
+  activatedAt         DateTime? @map("activated_at") @db.Timestamptz(6)
+  activatedBy         String?   @map("activated_by") @db.Uuid
+  endedAt             DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy             String?   @map("ended_by") @db.Uuid
+  endReason           String?   @map("end_reason")
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy         String?   @map("cancelled_by") @db.Uuid
+  cancelReason        String?   @map("cancel_reason")
+  version             Int       @default(1)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy           String?   @map("created_by") @db.Uuid
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy           String?   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, companyId])
+  @@unique([tenantId, number])
+  @@index([tenantId, companyId])
+  @@index([tenantId, unitId, status])
+  @@map("company_contracts")
+}
+
+/// Preço por item do contrato (único por item; só muda no rascunho).
+model CompanyContractPrice {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  contractId String   @map("contract_id") @db.Uuid
+  /// vaccine | service
+  itemKind   String   @map("item_kind")
+  vaccineId  String?  @map("vaccine_id") @db.Uuid
+  serviceId  String?  @map("service_id") @db.Uuid
+  price      Decimal  @db.Decimal(14, 2)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?  @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  // Único por item: índice com NULLS NOT DISTINCT na migração.
+  @@map("company_contract_prices")
+}

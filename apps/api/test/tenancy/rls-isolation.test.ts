@@ -164,10 +164,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_transfers',
       'finance_openings',
       'finance_titles',
+      // Etapa 4b: a lista de preços do rascunho é substituída (sem UPDATE).
+      'company_contract_prices',
     ];
-    // M05/M06: só a alçada de desconto e os itens do rascunho se apagam.
+    // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
-      ...M05_NO_UPDATE.filter((t) => t !== 'sale_items'),
+      ...M05_NO_UPDATE.filter((t) => t !== 'sale_items' && t !== 'company_contract_prices'),
+      'client_companies',
+      'company_contracts',
       'sale_services',
       'cash_sessions',
       'finance_accounts',
@@ -291,6 +295,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         card_acquirers: 1,
         card_fee_rules: 1,
         finance_titles: 1,
+        client_companies: 1,
+        company_contracts: 1,
+        company_contract_prices: 1,
       });
     });
 
@@ -736,6 +743,25 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.unitId,
         t.legalEntityId,
+      ],
+      client_companies: (t) => [
+        `INSERT INTO client_companies (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, '45723174000110', 'Intrusa Ltda')`,
+        t.tenantId,
+      ],
+      company_contracts: (t) => [
+        `INSERT INTO company_contracts (tenant_id, number, company_id, unit_id, starts_on, payment_term_days)
+         VALUES ($1::uuid, 99, $2::uuid, $3::uuid, current_date, 30)`,
+        t.tenantId,
+        t.companyId,
+        t.unitId,
+      ],
+      // O contrato da fixture está em rascunho: o gatilho aceita a inclusão no próprio tenant.
+      company_contract_prices: (t) => [
+        `INSERT INTO company_contract_prices (tenant_id, contract_id, item_kind, service_id, price)
+         VALUES ($1::uuid, $2::uuid, 'service', $3::uuid, 1)`,
+        t.tenantId,
+        t.contractId,
+        t.saleServiceId,
       ],
     };
     const insertable = TENANT_TABLES.filter((t): t is Exclude<TenantTable, LedgerTable> => !LEDGER_POST_ONLY.has(t));

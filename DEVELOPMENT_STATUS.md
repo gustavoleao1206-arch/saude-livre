@@ -113,7 +113,10 @@ _Atualizado em 14/11/2026 pelo Claude._
 - **Decisões 20 a 27** aprovadas pelo proprietário em 14/11/2026 ("Aprovo"):
   - API e banco: contratos 0.5.4 e migração `20261114190000_m05_decisoes_4a`;
   - telas: T-0016 (Codex, aprovada na rodada 1; `.ai/reports/T-0016-review.md`).
-- **Próximo:** release da 4a na `main` (merge do `develop`, com a confirmação do proprietário para o push); depois a 4b (C-14: contratos 0.6.0, empresas, títulos, baixas e fluxo de caixa).
+- **Release da 4a na `main`** (1e17c94), com a CI verde.
+- **Etapa 4b iniciada** em 14/11/2026 ("Pode começar"). Plano e decisões de implementação em `.ai/architecture/C-14-execucao.md`.
+  - **C-14, parte 1 concluída:** contratos 0.6.0 (empresas clientes e contratos); permissões `companies.read` e `companies.manage` (o Financeiro passa a gerir as empresas); migração `20261114210000_m05_empresas_contratos` (3 tabelas, regras de transição no banco, FKs das colunas de empresa e contrato da 4a); API `/client-companies` e `/company-contracts` (12 rotas, na matriz de isolamento); `test/commerce/companies.e2e.test.ts`.
+  - **Próximo:** C-14, parte 2 (venda à empresa pelo contrato e a fatura).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

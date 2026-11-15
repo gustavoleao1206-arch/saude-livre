@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ClientCompanyCreateRequestSchema,
+  ClientCompanyUpdateRequestSchema,
+  CompanyContractCreateRequestSchema,
+  CompanyContractReasonRequestSchema,
+  CompanyContractUpdateRequestSchema,
+  isContractInForce,
+  problemCodeInfo,
+} from './index.js';
+
+const VACINA = '01900000-0000-7000-8000-000000000001';
+const SERVICO = '01900000-0000-7000-8000-000000000002';
+const EMPRESA = '01900000-0000-7000-8000-000000000003';
+const UNIDADE = '01900000-0000-7000-8000-000000000004';
+
+describe('Etapa 4b (0.6.0): empresas clientes', () => {
+  it('cadastro: CNPJ com máscara normalizado; opcionais nulos; endereço opcional', () => {
+    const r = ClientCompanyCreateRequestSchema.parse({ cnpj: '11.222.333/0001-81', corporateName: '  Empresa Ltda ' });
+    expect(r).toMatchObject({
+      cnpj: '11222333000181',
+      corporateName: 'Empresa Ltda',
+      tradeName: null,
+      billingEmail: null,
+      address: null,
+      contactName: null,
+      contactEmail: null,
+      contactPhone: null,
+    });
+  });
+
+  it('cadastro: CNPJ inválido e e-mail de cobrança inválido são recusados', () => {
+    expect(
+      ClientCompanyCreateRequestSchema.safeParse({ cnpj: '11222333000182', corporateName: 'X Ltda' }).success,
+    ).toBe(false);
+    const r = ClientCompanyCreateRequestSchema.safeParse({
+      cnpj: '11222333000181',
+      corporateName: 'X Ltda',
+      billingEmail: 'nao-e-email',
+    });
+    expect(r.error?.issues.map((i) => i.path.join('.'))).toEqual(['billingEmail']);
+  });
+
+  it('edição: exige ao menos um campo além da versão; o CNPJ não entra', () => {
+    expect(ClientCompanyUpdateRequestSchema.safeParse({ version: 1 }).success).toBe(false);
+    const r = ClientCompanyUpdateRequestSchema.parse({ version: 1, cnpj: '11222333000181', tradeName: 'Nova' });
+    expect(r).toEqual({ version: 1, tradeName: 'Nova' });
+  });
+});
+
+describe('Etapa 4b (0.6.0): contratos de empresa', () => {
+  const base = { companyId: EMPRESA, unitId: UNIDADE, startsOn: '2026-01-01', paymentTermDays: 30 };
+
+  it('criação: padrões (1 parcela, sem multa e juros, pré-pago, sem preços)', () => {
+    expect(CompanyContractCreateRequestSchema.parse(base)).toMatchObject({
+      endsOn: null,
+      installments: 1,
+      lateFinePercent: '0',
+      lateInterestPercent: '0',
+      modality: 'prepaid',
+      notes: null,
+      prices: [],
+    });
+  });
+
+  it('criação: fim antes do início, prazo e parcelas fora da faixa, multa e juros acima do teto', () => {
+    const paths = (body: object) =>
+      CompanyContractCreateRequestSchema.safeParse({ ...base, ...body }).error?.issues.map((i) => i.path.join('.'));
+    expect(paths({ endsOn: '2025-12-31' })).toEqual(['endsOn']);
+    expect(paths({ paymentTermDays: 181 })).toEqual(['paymentTermDays']);
+    expect(paths({ installments: 13 })).toEqual(['installments']);
+    expect(paths({ lateFinePercent: '20.01' })).toEqual(['lateFinePercent']);
+    expect(paths({ lateInterestPercent: '10.5' })).toEqual(['lateInterestPercent']);
+    expect(paths({ endsOn: '2026-01-01', installments: 12, lateFinePercent: '2', lateInterestPercent: '1' })).toBe(
+      undefined,
+    );
+  });
+
+  it('preços: cada item uma vez; preço maior que zero', () => {
+    const preco = (itemKind: string, itemId: string, price: string) => ({ itemKind, itemId, price });
+    expect(
+      CompanyContractCreateRequestSchema.safeParse({
+        ...base,
+        prices: [preco('vaccine', VACINA, '100'), preco('service', SERVICO, '30.50')],
+      }).success,
+    ).toBe(true);
+    expect(
+      CompanyContractCreateRequestSchema.safeParse({
+        ...base,
+        prices: [preco('vaccine', VACINA, '100'), preco('vaccine', VACINA, '90')],
+      }).success,
+    ).toBe(false);
+    expect(
+      CompanyContractCreateRequestSchema.safeParse({ ...base, prices: [preco('vaccine', VACINA, '0')] }).success,
+    ).toBe(false);
+  });
+
+  it('edição do rascunho: ao menos um campo; a empresa não muda; fim antes do início', () => {
+    expect(CompanyContractUpdateRequestSchema.safeParse({ version: 1 }).success).toBe(false);
+    expect(CompanyContractUpdateRequestSchema.parse({ version: 2, companyId: EMPRESA, installments: 3 })).toEqual({
+      version: 2,
+      installments: 3,
+    });
+    expect(
+      CompanyContractUpdateRequestSchema.safeParse({ version: 1, startsOn: '2026-02-01', endsOn: '2026-01-01' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('encerrar e cancelar exigem o motivo', () => {
+    expect(CompanyContractReasonRequestSchema.safeParse({ version: 1 }).success).toBe(false);
+    expect(CompanyContractReasonRequestSchema.safeParse({ version: 1, reason: 'Fim da parceria' }).success).toBe(true);
+  });
+
+  it('vigência: ativo e com hoje entre o início e o fim (inclusive)', () => {
+    const c = { status: 'active' as const, startsOn: '2026-01-01', endsOn: '2026-12-31' };
+    expect(isContractInForce(c, '2026-01-01')).toBe(true);
+    expect(isContractInForce(c, '2026-12-31')).toBe(true);
+    expect(isContractInForce(c, '2027-01-01')).toBe(false);
+    expect(isContractInForce(c, '2025-12-31')).toBe(false);
+    expect(isContractInForce({ ...c, endsOn: null }, '2030-06-01')).toBe(true);
+    expect(isContractInForce({ ...c, status: 'draft' }, '2026-06-01')).toBe(false);
+    expect(isContractInForce({ ...c, status: 'ended' }, '2026-06-01')).toBe(false);
+  });
+
+  it('erros novos com o status da proposta (4.5)', () => {
+    expect(problemCodeInfo('company.cnpj_duplicate').status).toBe(409);
+    expect(problemCodeInfo('contract.has_sales').status).toBe(409);
+    expect(problemCodeInfo('contract.item_not_covered').status).toBe(422);
+    expect(problemCodeInfo('contract.prices_required').status).toBe(422);
+  });
+});

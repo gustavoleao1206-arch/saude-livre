@@ -69,6 +69,10 @@ export const TENANT_TABLES = [
   'card_acquirers',
   'card_fee_rules',
   'finance_titles',
+  // M05 (Etapa 4b)
+  'client_companies',
+  'company_contracts',
+  'company_contract_prices',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

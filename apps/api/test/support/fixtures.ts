@@ -62,6 +62,9 @@ export interface TenantFixture {
   cardPaymentId: string;
   saleRequestId: string;
   financeTitleId: string;
+  /** Etapa 4b: empresa cliente e contrato em RASCUNHO com um preço (vacina). */
+  companyId: string;
+  contractId: string;
 }
 
 const HOUR = 3_600_000;
@@ -692,6 +695,38 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       },
     });
     await post('transfer_dispatch', withdrawal.id, user.id);
+    // Etapa 4b: empresa e contrato em rascunho (os preços só mudam no rascunho).
+    const company = await tx.clientCompany.create({
+      data: {
+        tenantId,
+        cnpj: '11222333000181',
+        corporateName: `Empresa ${label} Ltda`,
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    const contract = await tx.companyContract.create({
+      data: {
+        tenantId,
+        number: 1,
+        companyId: company.id,
+        unitId: unit.id,
+        startsOn: new Date('2026-01-01T00:00:00Z'),
+        paymentTermDays: 30,
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    await tx.companyContractPrice.create({
+      data: {
+        tenantId,
+        contractId: contract.id,
+        itemKind: 'vaccine',
+        vaccineId: vaccine.id,
+        price: '120.00',
+        createdBy: user.id,
+      },
+    });
 
     return {
       label,
@@ -740,6 +775,8 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       cardPaymentId: cardPayment.id,
       saleRequestId: saleRequest.id,
       financeTitleId: financeTitle.id,
+      companyId: company.id,
+      contractId: contract.id,
     };
   });
 }

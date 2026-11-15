@@ -93,12 +93,17 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     key: 'finance',
     name: 'Financeiro',
-    description: 'Financeiro e relatórios da rede; aprova compras e gere fornecedores.',
+    description: 'Financeiro e relatórios da rede; aprova compras, gere fornecedores e as empresas clientes.',
     scope: 'network',
     // M03/M04 2.3: lê estoque, compras e fornecedores, aprova pedidos (dentro da alçada) e gere
     // fornecedores. Não cria pedidos (quem pede não aprova).
+    // M05 2.3 (decisão 8): gere as empresas clientes e os contratos (módulo `companies`), sem ler vendas.
     select: (e) =>
-      isDashboard(e) || e.module === 'finance' || e.code === 'reports.read' || FINANCE_SUPPLY_CODES.has(e.code),
+      isDashboard(e) ||
+      e.module === 'finance' ||
+      e.module === 'companies' ||
+      e.code === 'reports.read' ||
+      FINANCE_SUPPLY_CODES.has(e.code),
   },
   {
     key: 'reception',

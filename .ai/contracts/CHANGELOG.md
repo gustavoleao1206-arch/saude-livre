@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.0 — 2026-11-14 (Etapa 4b, parte 1: empresas clientes e contratos)
+
+Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões de implementação em `.ai/architecture/C-14-execucao.md`.
+
+### Acrescentado
+- **Permissões** (módulo `companies`): `companies.read` (lista mínima e os contratos das unidades com a permissão) e `companies.manage` (sensível, só de rede: cadastro, contato e contratos). O papel Financeiro passa a selecionar o módulo (decisão 8); o Gerente e o Auditor leem.
+- **Empresas clientes** (`companies.ts`): `ClientCompany` (detalhe), `ClientCompanyListItem` (lista mínima: CNPJ, razão social, nome fantasia, situação e versão), `ClientCompanyCreateRequest`, `ClientCompanyUpdateRequest` (o CNPJ não muda; `address` substitui o endereço inteiro) e `ClientCompanyListQuery` (`status`, `q`).
+  - O contato (`contact`) só vem a quem tem `companies.manage`; para os outros, nulo com `contactHidden`. A leitura do detalhe com contato fica na auditoria (`client_company.contact_viewed`).
+  - A busca fica em `GET /client-companies?q=` (CNPJ e razão social são dados da empresa, não pessoais), em vez do `POST …/search` da proposta.
+- **Contratos de empresa:** `CompanyContract` (com `prices`, carimbos de criação, ativação, encerramento e cancelamento), `CompanyContractListItem`, `CompanyContractCreateRequest` (nasce rascunho), `CompanyContractUpdateRequest` (só no rascunho; `prices` substitui a lista), `CompanyContractReasonRequest` (encerrar e cancelar) e `CompanyContractListQuery` (`companyId`, `unitId`, `status`).
+  - Situações `draft` → `active` → `ended`; `draft`/`active` → `cancelled` só sem venda. Modalidade `prepaid`.
+  - Prazo de 0 a 180 dias, de 1 a 12 parcelas, multa até 20 % e juros de mora até 10 % ao mês (sugeridos na baixa).
+  - `inForce`: ativo e com hoje (dia da unidade) dentro da vigência; `isContractInForce()` faz a mesma conta.
+- **Rotas:** `GET/POST /client-companies`, `GET/PATCH /client-companies/:id`, `POST /client-companies/:id/deactivate|reactivate`, `GET/POST /company-contracts`, `GET/PATCH /company-contracts/:id`, `POST /company-contracts/:id/activate|end|cancel`.
+- **Problemas:** `company.cnpj_duplicate`, `company.inactive`, `contract.inactive`, `contract.invalid_transition`, `contract.has_sales` (409); `contract.prices_required` e `contract.item_not_covered` (422).
+- **Auditoria:** `client_company.created|updated|deactivated|reactivated|contact_viewed` e `company_contract.created|updated|activated|ended|cancelled`; entidades `client_company` e `company_contract`.
+
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 
 Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.

@@ -155,6 +155,16 @@ export const AUDIT_ACTIONS = [
   'finance.category_reactivated',
   'finance.payment_key_viewed',
   'finance.ledger_divergence',
+  'client_company.created',
+  'client_company.updated',
+  'client_company.deactivated',
+  'client_company.reactivated',
+  'client_company.contact_viewed',
+  'company_contract.created',
+  'company_contract.updated',
+  'company_contract.activated',
+  'company_contract.ended',
+  'company_contract.cancelled',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -199,6 +209,8 @@ export const AUDIT_ENTITY_TYPES = [
   'finance_opening',
   'card_acquirer',
   'finance_category',
+  'client_company',
+  'company_contract',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -355,6 +367,16 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'finance.category_reactivated': 'Categoria financeira reativada',
   'finance.payment_key_viewed': 'Chave PIX de devolução consultada',
   'finance.ledger_divergence': 'Divergência no livro-razão financeiro',
+  'client_company.created': 'Empresa cliente cadastrada',
+  'client_company.updated': 'Empresa cliente alterada',
+  'client_company.deactivated': 'Empresa cliente desativada',
+  'client_company.reactivated': 'Empresa cliente reativada',
+  'client_company.contact_viewed': 'Contato da empresa cliente consultado',
+  'company_contract.created': 'Contrato de empresa criado (rascunho)',
+  'company_contract.updated': 'Rascunho de contrato alterado',
+  'company_contract.activated': 'Contrato de empresa ativado',
+  'company_contract.ended': 'Contrato de empresa encerrado',
+  'company_contract.cancelled': 'Contrato de empresa cancelado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -399,6 +421,8 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   finance_opening: 'Saldo inicial',
   card_acquirer: 'Adquirente',
   finance_category: 'Categoria financeira',
+  client_company: 'Empresa cliente',
+  company_contract: 'Contrato de empresa',
 };
 
 export const AuditEventSchema = z

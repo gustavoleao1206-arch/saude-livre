@@ -23,6 +23,22 @@ const PRODUCT_FIELDS = [
   'storageMaxC',
 ];
 const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'afeNumber', 'licenseNumber', 'licenseValidUntil'];
+/** Empresa cliente (4b): dados da empresa; o contato só como lista dos campos alterados. */
+const COMPANY_FIELDS = ['corporateName', 'tradeName', 'stateRegistration', 'municipalRegistration', 'billingEmail'];
+/** Termos do contrato (as notas livres ficam de fora). */
+const CONTRACT_FIELDS = [
+  'unitId',
+  'startsOn',
+  'endsOn',
+  'paymentTermDays',
+  'installments',
+  'lateFinePercent',
+  'lateInterestPercent',
+  'modality',
+  'prices.itemKind',
+  'prices.itemId',
+  'prices.price',
+];
 
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
@@ -281,6 +297,17 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.category_reactivated': [],
   'finance.payment_key_viewed': ['refundId'],
   'finance.ledger_divergence': ['count', 'checks'],
+  // ---------------------------------------------------------------- Etapa 4b: empresas e contratos
+  'client_company.created': ['cnpj', ...COMPANY_FIELDS, 'contactFieldsChanged'],
+  'client_company.updated': [...COMPANY_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]), 'contactFieldsChanged'],
+  'client_company.deactivated': [],
+  'client_company.reactivated': [],
+  'client_company.contact_viewed': [],
+  'company_contract.created': [...CONTRACT_FIELDS, 'companyId'],
+  'company_contract.updated': CONTRACT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'company_contract.activated': [],
+  'company_contract.ended': ['reason'],
+  'company_contract.cancelled': ['reason'],
 };
 
 /**

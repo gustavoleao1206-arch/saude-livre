@@ -31,6 +31,11 @@ export interface Comercial {
   readonly pedidoId: string;
   /** Devolução pendente (gravada direto no banco: a aprovação exigiria outra pessoa). */
   readonly devolucaoId: string;
+  /** (Etapa 4b) Empresa cliente (com contato) e contrato ativo da unidade, com preço da vacina. */
+  readonly empresaId: string;
+  readonly empresaNome: string;
+  readonly empresaCnpj: string;
+  readonly contratoId: string;
 }
 
 async function created<T>(promise: Promise<{ status: number; body: unknown }>, what: string): Promise<T> {
@@ -87,6 +92,34 @@ export async function semearComercial(
     nav.post('/finance/openings', { accountId: cofre.id, amount: '10.00' }, chave()),
     'saldo inicial',
   );
+  // (Etapa 4b) Empresa e contrato ativo, pela API.
+  const empresaNome = `Empresa Cliente ${rotulo} Ltda`;
+  const empresaCnpj = rotulo === 'A' ? '91734526000150' : '62841739000183';
+  const empresa = await created<{ id: string }>(
+    nav.post(
+      '/client-companies',
+      { cnpj: empresaCnpj, corporateName: empresaNome, contactName: `Contato ${rotulo}` },
+      chave(),
+    ),
+    'empresa cliente',
+  );
+  const contrato = await created<{ id: string; version: number }>(
+    nav.post(
+      '/company-contracts',
+      {
+        companyId: empresa.id,
+        unitId,
+        startsOn: '2026-01-01',
+        paymentTermDays: 30,
+        prices: [{ itemKind: 'vaccine', itemId: vacinaId, price: '120.00' }],
+      },
+      chave(),
+    ),
+    'contrato',
+  );
+  const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version });
+  if (ativado.status !== 200)
+    throw new Error(`ativação do contrato: ${ativado.status} ${JSON.stringify(ativado.body)}`);
   // (C-13) Caixa, sessão, venda, pagamento, sangria e pedido, pela API.
   const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unitId } });
   const caixa = await created<{ id: string }>(
@@ -163,6 +196,10 @@ export async function semearComercial(
     sangriaId: sangria.withdrawals[0]!.id,
     pedidoId: pedido.id,
     devolucaoId: '',
+    empresaId: empresa.id,
+    empresaNome,
+    empresaCnpj,
+    contratoId: contrato.id,
   };
 }
 
@@ -202,4 +239,6 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.sangriaId,
   c.pedidoId,
   c.devolucaoId,
+  c.empresaId,
+  c.contratoId,
 ];

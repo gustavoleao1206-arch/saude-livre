@@ -613,6 +613,47 @@ export const PROBLEM_CODES = [
     status: 403,
     message: 'Quem pediu não pode aprovar. Peça a outra pessoa.',
   },
+
+  // ------------------------------------------------------------------ empresas e contratos (0.6.0, Etapa 4b)
+  {
+    code: 'company.cnpj_duplicate',
+    status: 409,
+    message: 'Já existe uma empresa com este CNPJ.',
+    field: 'cnpj',
+  },
+  {
+    code: 'company.inactive',
+    status: 409,
+    message: 'Esta empresa está desativada.',
+    field: 'companyId',
+  },
+  {
+    code: 'contract.inactive',
+    status: 409,
+    message: 'O contrato não está ativo ou está fora da vigência.',
+    field: 'contractId',
+  },
+  {
+    code: 'contract.invalid_transition',
+    status: 409,
+    message: 'Esta ação não vale para o contrato na situação atual. Recarregue a página.',
+  },
+  {
+    code: 'contract.has_sales',
+    status: 409,
+    message: 'O contrato já tem vendas: não pode ser cancelado. Encerre o contrato.',
+  },
+  {
+    code: 'contract.prices_required',
+    status: 422,
+    message: 'Informe ao menos um item com preço antes de ativar o contrato.',
+    field: 'prices',
+  },
+  {
+    code: 'contract.item_not_covered',
+    status: 422,
+    message: 'Este item não está no contrato.',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

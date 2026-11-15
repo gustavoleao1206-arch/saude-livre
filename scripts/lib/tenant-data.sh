@@ -50,7 +50,8 @@ sl_wipe_tenant_data() {
       "sale_services", "sale_prices", "sale_discount_limits", "sales", "sale_items", "dose_entitlements",
       "sale_requests", "sale_payments", "sale_refunds", "cash_sessions", "cash_expenses", "finance_accounts",
       "finance_balances", "finance_movements", "finance_transfers", "finance_openings", "finance_unit_settings",
-      "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles", "login_attempts"];
+      "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles",
+      "client_companies", "company_contracts", "company_contract_prices", "login_attempts"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
     await client.connect();

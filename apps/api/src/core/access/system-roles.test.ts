@@ -8,6 +8,7 @@ const sorted = (codes: string[]) => [...codes].sort();
 const READS_BY_UNIT = [
   'applications.read',
   'appointments.read',
+  'companies.read',
   'crm.read',
   'finance.read',
   'fiscal.read',
@@ -69,6 +70,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'purchases.approve',
         'suppliers.read',
         'suppliers.manage',
+        // Etapa 4b (decisão 8): empresas clientes e contratos.
+        'companies.read',
+        'companies.manage',
       ]),
     );
     expect(byKey.reception).toEqual(
@@ -120,6 +124,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(holders('sales.prices.manage')).toEqual(['network_admin']);
     expect(holders('finance.approve')).toEqual(['network_admin', 'finance']);
     expect(holders('finance.write')).toEqual(['network_admin', 'finance']);
+    // Etapa 4b (decisão 8): empresas e contratos geridos pelo Administrador e pelo Financeiro.
+    expect(holders('companies.manage')).toEqual(['network_admin', 'finance']);
     // Recepção e Caixa sem MFA: nunca recebem permissão sensível (aprovar fica com quem tem MFA).
     for (const key of ['reception', 'cashier']) expect(requiresMfa(byKey[key] ?? []), key).toBe(false);
   });

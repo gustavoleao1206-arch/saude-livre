@@ -45,7 +45,9 @@ export type NameCursorList =
   | 'sales'
   | 'sale_requests'
   | 'sale_refunds'
-  | 'dose_entitlements';
+  | 'dose_entitlements'
+  | 'client_companies'
+  | 'company_contracts';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;
