@@ -4895,16 +4895,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
         'client_companies',
       );
-      vazia(
-        v,
-        'busca pela razão social de empresa de outro tenant',
-        await atk.admin.get(`/client-companies?q=${encodeURIComponent(vic.comercial.empresaNome)}`),
-      );
-      vazia(
-        v,
-        'busca pelo CNPJ de empresa de outro tenant',
-        await atk.admin.get(`/client-companies?q=${vic.comercial.empresaCnpj}`),
-      );
+
       await cursorAlheio(
         m,
         v,
@@ -4913,6 +4904,29 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
         'client_companies',
         vic.comercial.empresaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /client-companies/search': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: '/client-companies/search', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      vazia(
+        v,
+        'busca pela razão social de empresa de outro tenant',
+        await atk.admin.post('/client-companies/search', { q: vic.comercial.empresaNome }),
+      );
+      // O CNPJ da massa é o mesmo nas duas redes: a busca só traz a empresa da própria.
+      await soDoProprio(
+        m,
+        v,
+        'POST /client-companies/search (CNPJ)',
+        await atk.admin.post('/client-companies/search', { q: vic.comercial.empresaCnpj }),
+        atk,
+        vic,
+        'client_companies',
+        { podeSerVazia: true },
       );
     },
     contencao: na(SEM_ALVO),
@@ -5320,6 +5334,44 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/not-received`,
         vic.comercial.tituloId,
         { version: 1, reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/write-off': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/write-off`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/write-off',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/write-off`,
+        vic.comercial.tituloId,
+        { version: 1, reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/charges-authorization': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/charges-authorization`,
+      corpo: { version: 1, amount: '1.00', reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/charges-authorization',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/charges-authorization`,
+        vic.comercial.tituloId,
+        { version: 1, amount: '1.00', reason: ISOLAMENTO },
       ),
     contencao: na(SEM_ALVO),
   },

@@ -65,7 +65,12 @@ export class SettlementBatchesController {
     description: 'Um movimento na conta e as linhas; o título reabre só pelo estorno de outra pessoa.',
   })
   @ResponseSchema(SettlementBatchSchema, { status: HttpStatus.CREATED, description: 'Baixa registrada' })
-  @ApiProblems(...MONEY_PROBLEMS, 'finance.settlement_exceeds_open', 'finance.title_not_approved')
+  @ApiProblems(
+    ...MONEY_PROBLEMS,
+    'finance.settlement_exceeds_open',
+    'finance.title_not_approved',
+    'finance.charges_not_authorized',
+  )
   create(
     @Body({ schema: SettlementBatchCreateRequestSchema }) body: SettlementBatchCreateInput,
     @CurrentAuth() auth: RequestAuth,

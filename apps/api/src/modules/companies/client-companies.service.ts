@@ -112,6 +112,15 @@ export const canManageCompanies = (auth: RequestAuth): boolean =>
  * Empresas clientes (M05 2.4.9, Etapa 4b). Ler com `companies.read` (lista mínima); gerir e ver o contato
  * com `companies.manage` de rede. Sem exclusão; o CNPJ não muda.
  */
+/**
+ * Rótulo da empresa na auditoria (decisão 32): o CNPJ mascarado, sem a razão social (a de MEI costuma trazer
+ * nome e CPF).
+ */
+export const companyLabel = (cnpj: string): string => {
+  const c = cnpj.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  return `Empresa ••.•••.${c.slice(5, 8)}/${c.slice(8, 12)}-••`;
+};
+
 @Injectable()
 export class ClientCompaniesService {
   constructor(
@@ -144,7 +153,8 @@ export class ClientCompaniesService {
     };
   }
 
-  async list(auth: RequestAuth, query: ClientCompanyListQueryParsed): Promise<ClientCompanyPage> {
+  /** Lista (`GET`) e busca por texto (`POST …/search`, decisão 32: o texto fora da URL). */
+  async list(auth: RequestAuth, query: ClientCompanyListQueryParsed & { q?: string }): Promise<ClientCompanyPage> {
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('client_companies', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
@@ -197,7 +207,7 @@ export class ClientCompaniesService {
             action: 'client_company.contact_viewed',
             entityType: 'client_company',
             entityId: row.id,
-            entityLabel: row.tradeName ?? row.corporateName,
+            entityLabel: companyLabel(row.cnpj),
           },
           tx,
         );
@@ -231,7 +241,7 @@ export class ClientCompaniesService {
           action: 'client_company.created',
           entityType: 'client_company',
           entityId: row.id,
-          entityLabel: row.corporateName,
+          entityLabel: companyLabel(row.cnpj),
           changes: auditable({ ...rest, address: addressColumns(address) }),
         },
         tx,
@@ -286,7 +296,7 @@ export class ClientCompaniesService {
           action: 'client_company.updated',
           entityType: 'client_company',
           entityId: id,
-          entityLabel: row.corporateName,
+          entityLabel: companyLabel(row.cnpj),
           changes: {
             before: strip(before),
             after: strip(after),
@@ -321,7 +331,7 @@ export class ClientCompaniesService {
           action: status === 'active' ? 'client_company.reactivated' : 'client_company.deactivated',
           entityType: 'client_company',
           entityId: id,
-          entityLabel: row.corporateName,
+          entityLabel: companyLabel(row.cnpj),
         },
         tx,
       );

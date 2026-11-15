@@ -665,6 +665,13 @@ export const PROBLEM_CODES = [
     message: 'Esta conta a pagar ainda precisa da aprovação de outra pessoa antes do pagamento.',
   },
   {
+    // Decisão 29 (0.6.2).
+    code: 'finance.charges_not_authorized',
+    status: 422,
+    message:
+      'Os juros, a multa, o desconto ou as retenções passam do que foi autorizado para este título. Peça a autorização de outra pessoa com aprovação no financeiro.',
+  },
+  {
     code: 'finance.installments_mismatch',
     status: 422,
     message: 'A soma das duplicatas passa do total da nota.',

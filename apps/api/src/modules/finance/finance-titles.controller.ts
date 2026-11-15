@@ -4,6 +4,10 @@ import {
   type FinanceTitle,
   type FinanceTitleCancelRequest,
   FinanceTitleCancelRequestSchema,
+  type FinanceTitleChargesAuthorizationRequest,
+  FinanceTitleChargesAuthorizationRequestSchema,
+  type FinanceTitleWriteOffRequest,
+  FinanceTitleWriteOffRequestSchema,
   FinanceTitleCreateRequestSchema,
   type FinanceTitleList,
   type FinanceTitleNotReceivedRequest,
@@ -179,6 +183,46 @@ export class FinanceTitlesController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FinanceTitle> {
     return this.titles.cancel(auth, meta.client, id, body.version, body.reason);
+  }
+
+  @Post(':id/write-off')
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'writeOffFinanceTitle',
+    summary: 'Abate o saldo que sobrou de um título pago em parte (decisão 31)',
+    description:
+      'Sem dinheiro, com motivo. Outra pessoa, que não lançou o título nem registrou as baixas dele; só nos títulos do Financeiro.',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título baixado com o abatimento' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.self_approval')
+  writeOff(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleWriteOffRequestSchema }) body: FinanceTitleWriteOffRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.writeOff(auth, meta.client, id, body.version, body.reason);
+  }
+
+  @Post(':id/charges-authorization')
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'authorizeFinanceTitleCharges',
+    summary: 'Autoriza a baixa a passar do teto de encargos ou descontos (decisão 29)',
+    description:
+      'A pagar: o máximo de juros + multa. A receber: o máximo de desconto + retenções (acima de 5 % do principal). Quem registra a baixa não pode ser quem autorizou.',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título com a autorização' })
+  @ApiProblems(...TITLE_PROBLEMS)
+  authorizeCharges(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleChargesAuthorizationRequestSchema }) body: FinanceTitleChargesAuthorizationRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.titles.authorizeCharges(auth, meta.client, id, body);
   }
 
   @Post(':id/not-received')

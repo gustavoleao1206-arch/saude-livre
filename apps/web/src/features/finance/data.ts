@@ -87,6 +87,10 @@ export interface FinanceData {
   markTitleNotReceived(id: string, input: C.FinanceTitleNotReceivedRequest): Promise<C.FinanceTitle>;
   /** `POST /finance/titles/:id/payment-key`: a chave PIX da devolução e o titular (auditado). */
   revealPaymentKey(id: string): Promise<C.FinanceTitlePaymentKey>;
+  /** `POST /finance/titles/:id/write-off` (decisão 31): abate o saldo do título pago em parte (outra pessoa). */
+  writeOffTitle(id: string, input: C.FinanceTitleWriteOffRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/charges-authorization` (decisão 29): autoriza a baixa a passar do teto. */
+  authorizeTitleCharges(id: string, input: C.FinanceTitleChargesAuthorizationRequest): Promise<C.FinanceTitle>;
 
   // --- Baixas (4b) ---
   /** `POST /finance/settlement-batches` → 201 (simples ou agrupada; ajuste só na do adquirente). */
@@ -322,6 +326,22 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
         await browserApi.POST("/api/v1/finance/titles/{id}/not-received", {
           params: byId(id),
           body: parseInput(C.FinanceTitleNotReceivedRequestSchema, input),
+        }),
+      ),
+    writeOffTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/write-off", {
+          params: byId(id),
+          body: parseInput(C.FinanceTitleWriteOffRequestSchema, input),
+        }),
+      ),
+    authorizeTitleCharges: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/charges-authorization", {
+          params: byId(id),
+          body: parseInput(C.FinanceTitleChargesAuthorizationRequestSchema, input),
         }),
       ),
     revealPaymentKey: async (id) =>

@@ -1,5 +1,25 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.2 — 2026-11-15 (decisões 29 a 32 do proprietário)
+
+Aprovadas em 15/11/2026 ("aprovo recomendações"); seção 5 de `.ai/architecture/M05-M06-vendas-financeiro.md` e seção 3 de `.ai/reports/etapa4b-revisao.md`.
+
+### Acrescentado
+- **Decisão 29 (teto da baixa):**
+  - `POST /finance/titles/:id/charges-authorization` (`FinanceTitleChargesAuthorizationRequest`: versão, valor máximo, motivo), com `finance.approve` de rede;
+  - `FinanceTitle.chargesAuthorization` mostra a autorização;
+  - `settlementLineChargesCents()` e `SETTLEMENT_FREE_DEDUCTION_PERCENT` (5 %) fazem a conta;
+  - problema novo `finance.charges_not_authorized` (422), no caminho `lines.N.interest` (a pagar) ou `lines.N.discount` (a receber).
+- **Decisão 31 (abatimento):**
+  - `POST /finance/titles/:id/write-off` (`FinanceTitleWriteOffRequest`: versão, motivo), com `finance.approve` de rede, por outra pessoa;
+  - `FinanceTitle.writtenOff` traz o valor, quem, quando e o motivo;
+  - o abatido sai do `openAmount`, e o título fica "baixado".
+- **Auditoria:** `finance.title_written_off` e `finance.title_charges_authorized`. A baixa registra os encargos e os descontos (`charges`).
+
+### Mudado
+- **Decisão 32:** a busca de empresas por texto vai para `POST /client-companies/search` (`ClientCompanySearchRequest`). O `q` sai de `ClientCompanyListQuery`. Na auditoria, o rótulo da empresa e do contrato leva o CNPJ mascarado, sem a razão social.
+- **Decisão 30:** a confirmação do depósito com diferença por quem o registrou responde `finance.self_approval`.
+
 ## 0.6.1 — 2026-11-15 (Etapa 4b: pedidos da T-0014)
 
 Lacunas que o Codex apontou na T-0014 (`.ai/handoffs/T-0014-codex.md`, seção 5), conferidas pelo Claude.

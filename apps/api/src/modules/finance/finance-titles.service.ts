@@ -127,6 +127,8 @@ export class FinanceTitlesService {
               ...ids((r) => r.reviewedBy),
               ...ids((r) => r.approvedBy),
               ...ids((r) => r.cancelledBy),
+              ...ids((r) => r.writtenOffBy),
+              ...ids((r) => r.chargesAuthorizedBy),
             ],
           },
         },
@@ -148,7 +150,8 @@ export class FinanceTitlesService {
       at ? { at: at.toISOString(), userId: by, name: by ? (userName.get(by) ?? '') : '' } : null;
     return rows.map((r) => {
       const status = r.status as FinanceTitleStatus;
-      const open = cents(r.netAmount ?? r.amount) - cents(r.settledAmount);
+      // Decisão 31: o abatido sai do que falta baixar.
+      const open = cents(r.netAmount ?? r.amount) - cents(r.settledAmount) - cents(r.writtenOffAmount);
       const dueOn = r.dueOn ? dateOf(r.dueOn) : null;
       const kind = r.counterpartyKind as FinanceCounterpartyKind;
       const hint = r.refundId ? keyHint.get(r.refundId) : null;
@@ -196,6 +199,21 @@ export class FinanceTitlesService {
         approved: stamp(r.approvedAt, r.approvedBy),
         cancelled: r.cancelledAt ? { ...stamp(r.cancelledAt, r.cancelledBy)!, reason: r.cancelReason ?? '' } : null,
         settlements: extras?.settlements.get(r.id) ?? [],
+        writtenOff: r.writtenOffAt
+          ? {
+              ...stamp(r.writtenOffAt, r.writtenOffBy)!,
+              reason: r.writeOffReason ?? '',
+              amount: m2(r.writtenOffAmount),
+            }
+          : null,
+        chargesAuthorization:
+          r.chargesAuthorizedAt && r.chargesAuthorizedAmount
+            ? {
+                ...stamp(r.chargesAuthorizedAt, r.chargesAuthorizedBy)!,
+                reason: r.chargesAuthorizationReason ?? '',
+                amount: m2(r.chargesAuthorizedAmount),
+              }
+            : null,
         lateCharges: (r.contractId && extras?.lateCharges.get(r.contractId)) || null,
       };
     });
@@ -347,6 +365,8 @@ export class FinanceTitlesService {
             cancelled: _x,
             settlements: _s,
             lateCharges: _l,
+            writtenOff: _w,
+            chargesAuthorization: _ca,
             ...item
           }): FinanceTitleListItem => item,
         ),
@@ -453,7 +473,9 @@ export class FinanceTitlesService {
       | 'finance.title_updated'
       | 'finance.title_reviewed'
       | 'finance.title_approved'
-      | 'finance.title_cancelled',
+      | 'finance.title_cancelled'
+      | 'finance.title_written_off'
+      | 'finance.title_charges_authorized',
     changes: Record<string, unknown> | null,
   ): Promise<void> {
     await this.audit.record(
@@ -730,6 +752,84 @@ export class FinanceTitlesService {
         version: { increment: 1 },
       });
       await this.record(tx, auth, client, row, 'finance.title_cancelled', { amount: m2(row.amount), reason });
+      return this.view(tx, id);
+    });
+  }
+
+  /**
+   * Decisão 31: abatimento do saldo que sobrou de um título pago em parte, sem dinheiro, com motivo. Outra
+   * pessoa com `finance.approve`, que não lançou o título nem registrou as baixas dele; só nos títulos do
+   * Financeiro (manual, nota e sistema anterior). O título fica baixado; o banco confere de novo.
+   */
+  async writeOff(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    version: number,
+    reason: string,
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, version);
+      if (!EDITABLE.has(row.origin)) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'O abatimento vale para os títulos do Financeiro (manual, nota e sistema anterior).',
+        });
+      }
+      const open = cents(row.netAmount ?? row.amount) - cents(row.settledAmount) - cents(row.writtenOffAmount);
+      if (row.status !== 'partially_settled' || open <= 0n) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'O abatimento encerra o saldo de um título pago em parte.',
+        });
+      }
+      const recorders = await tx.financeSettlement.count({
+        where: { titleId: id, reversedAt: null, recordedBy: auth.user.id },
+      });
+      if (row.createdBy === auth.user.id || recorders > 0) throw new ProblemException('finance.self_approval');
+      await this.write(tx, id, {
+        status: 'settled',
+        writtenOffAmount: centsToMoney(open),
+        writtenOffAt: this.clock.now(),
+        writtenOffBy: auth.user.id,
+        writeOffReason: reason,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_written_off', { amount: centsToMoney(open), reason });
+      return this.view(tx, id);
+    });
+  }
+
+  /**
+   * Decisão 29: autorização para a baixa passar do teto (a pagar, juros + multa; a receber, desconto +
+   * retenções acima de 5 % do principal), dada por outra pessoa com `finance.approve`. Quem registra a baixa
+   * não pode ser quem autorizou (conferido na baixa e no banco).
+   */
+  async authorizeCharges(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: { version: number; amount: string; reason: string },
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, input.version);
+      if (!['open', 'approved', 'partially_settled'].includes(row.status) || row.origin === 'acquirer_debit') {
+        throw new ProblemException('finance.invalid_transition');
+      }
+      if (row.origin === 'refund' || row.origin === 'sale_credit') {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'A devolução e o crédito saem pelo valor, sem encargos nem descontos.',
+        });
+      }
+      const amount = centsToMoney(moneyToCents(input.amount));
+      await this.write(tx, id, {
+        chargesAuthorizedAmount: amount,
+        chargesAuthorizedAt: this.clock.now(),
+        chargesAuthorizedBy: auth.user.id,
+        chargesAuthorizationReason: input.reason,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_charges_authorized', { amount, reason: input.reason });
       return this.view(tx, id);
     });
   }

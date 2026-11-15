@@ -130,3 +130,23 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
   - alertas por tipo;
   - travas do banco no tipo da conta, na inclusão do título e nos gatilhos deferidos.
 - **Decisões pendentes do proprietário:** seção 3 do relatório. São elas: teto de juros, multa e desconto; controle duplo do depósito com diferença; abatimento; busca de MEI; reparcelamento.
+
+## Decisões 29 a 32 (aprovadas em 15/11/2026, "aprovo recomendações"; contratos 0.6.2)
+
+- **29, teto da baixa:**
+  - **Livre na conta a pagar:** nenhum juro nem multa (fornecedor e nota não trazem encargos).
+  - **Livre na conta a receber:** desconto + retenções até 5 % do principal.
+  - **Acima do livre:** a linha exige a autorização no título, dada **antes** por outra pessoa com `finance.approve` (valor máximo e motivo), e quem registra a baixa não pode ser quem autorizou.
+
+  A baixa continua numa operação só; a aprovação depois da baixa exigiria um lote "pendente" no razão. O serviço e a trava da linha no banco conferem a regra, e os encargos e descontos entram na auditoria.
+- **30, depósito com diferença:** confirmado por outra pessoa, que não o registrou (API e CHECK).
+- **31, abatimento:**
+  - `POST /finance/titles/:id/write-off`, só nos títulos do Financeiro pagos em parte;
+  - quem faz é outra pessoa com `finance.approve`, que não lançou o título nem registrou baixa dele;
+  - o título fica "baixado" com o abatido à parte (`written_off_*`), e a baixa dele não se estorna depois.
+- **32, empresa:**
+  - a busca por texto vai em `POST /client-companies/search`; a fachada do web escolhe a rota sozinha;
+  - na auditoria, o CNPJ aparece mascarado.
+- **Migração:** `20261115040000_m06_decisoes_29_32`, em transação.
+- **Telas:** com o Codex na T-0014-r3.
+- **33, reparcelamento:** fica para depois da homologação.

@@ -230,8 +230,55 @@ export const FinanceTitleSchema = z
     settlements: z.array(FinanceTitleSettlementSchema),
     /** (0.6.1) Fatura de empresa (`sale_invoice`): multa e juros do contrato, sugeridos na baixa. */
     lateCharges: FinanceLateChargesSchema.nullable(),
+    /** (0.6.2, decisão 31) Abatimento do saldo que sobrou, sem dinheiro: o valor, quem, quando e o motivo. */
+    writtenOff: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
+    /**
+     * (0.6.2, decisão 29) Autorização de outra pessoa (`finance.approve`) para a baixa passar do teto: na conta a
+     * pagar, o máximo de juros + multa; na conta a receber, o máximo de desconto + retenções.
+     */
+    chargesAuthorization: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
   })
   .meta({ id: 'FinanceTitle' });
+
+/**
+ * (0.6.2, decisão 31) Abatimento: encerra o saldo que sobrou de um título pago em parte, sem dinheiro, com
+ * motivo. Outra pessoa com `finance.approve`, que não lançou o título nem registrou as baixas dele. Só nos
+ * títulos do Financeiro (manual, nota de vacina e sistema anterior).
+ */
+export const FinanceTitleWriteOffRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleWriteOffRequest' });
+export type FinanceTitleWriteOffRequest = z.input<typeof FinanceTitleWriteOffRequestSchema>;
+
+/** (0.6.2, decisão 29) Desconto + retenções livres na baixa a receber: até 5 % do principal. */
+export const SETTLEMENT_FREE_DEDUCTION_PERCENT = '5.00';
+
+/**
+ * (0.6.2, decisão 29) Autorização para a baixa passar do teto, dada por outra pessoa com `finance.approve`
+ * (quem registra a baixa não pode ser quem autorizou). A pagar: o máximo de juros + multa (sem autorização,
+ * zero). A receber: o máximo de desconto + retenções (sem autorização, 5 % do principal).
+ */
+export const FinanceTitleChargesAuthorizationRequestSchema = z
+  .object({ version: VersionSchema, amount: MoneySchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleChargesAuthorizationRequest' });
+export type FinanceTitleChargesAuthorizationRequest = z.input<typeof FinanceTitleChargesAuthorizationRequestSchema>;
+
+/**
+ * Quanto a linha da baixa usa do teto da decisão 29, em centavos: a pagar, juros + multa; a receber, desconto +
+ * retenções acima de 5 % do principal. Zero quando a linha está dentro do livre.
+ */
+export const settlementLineChargesCents = (
+  direction: FinanceTitleDirection,
+  line: { principal: string; interest: string; fine: string; discount: string; withheld: string },
+): { used: bigint; free: bigint } => {
+  if (direction === 'payable') {
+    return { used: moneyToCents(line.interest) + moneyToCents(line.fine), free: 0n };
+  }
+  return {
+    used: moneyToCents(line.discount) + moneyToCents(line.withheld),
+    free: percentOfCents(moneyToCents(line.principal), SETTLEMENT_FREE_DEDUCTION_PERCENT),
+  };
+};
 export type FinanceTitle = z.infer<typeof FinanceTitleSchema>;
 
 export const FinanceTitlePageSchema = pageOf(FinanceTitleListItemSchema).meta({ id: 'FinanceTitlePage' });

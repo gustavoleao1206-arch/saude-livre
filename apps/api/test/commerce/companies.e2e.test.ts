@@ -109,9 +109,14 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       'company.cnpj_duplicate',
     );
 
-    // Lista mínima (sem contato, e-mail nem endereço), também pela busca com máscara.
-    const page = ClientCompanyPageSchema.parse((await admin.get('/client-companies?q=11.222.333')).body);
+    // Lista mínima (sem contato, e-mail nem endereço), também pela busca com máscara — no corpo (decisão 32).
+    const searched = await admin.post('/client-companies/search', { q: '11.222.333' });
+    expectStatus(searched, 200);
+    const page = ClientCompanyPageSchema.parse(searched.body);
     expect(page.items.map((c) => c.id)).toEqual([company.id]);
+    // Na URL, o texto é ignorado: a lista vem inteira.
+    const listed = ClientCompanyPageSchema.parse((await admin.get('/client-companies?q=nada-casa')).body);
+    expect(listed.items.length).toBeGreaterThanOrEqual(1);
     expect(Object.keys(page.items[0]!).sort()).toEqual([
       'cnpj',
       'corporateName',
@@ -295,8 +300,14 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       'company_contract.activated',
       'company_contract.ended',
     ]);
-    for (const a of actions)
-      expect(a).toMatchObject({ unitId: MCZ(), entityLabel: `Contrato nº 1 · ${company.corporateName}` });
+    // Decisão 32: o rótulo leva o CNPJ mascarado, não a razão social.
+    for (const a of actions) {
+      expect(a).toMatchObject({
+        unitId: MCZ(),
+        entityLabel: expect.stringMatching(/^Contrato nº 1 · Empresa ••\.•••\./),
+      });
+      expect(a.entityLabel).not.toContain(company.corporateName);
+    }
   });
 
   it('contrato: cancelamento do rascunho e do ativo sem venda; empresa, unidade e item recusados', async () => {

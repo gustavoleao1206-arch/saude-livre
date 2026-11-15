@@ -623,6 +623,18 @@ const CASES: readonly Case[] = [
     path: `finance/titles/${ID}/not-received`,
   },
   {
+    name: "finance.writeOffTitle",
+    call: (a) => a.finance.writeOffTitle(ID, { ...v1, ...reason }),
+    method: "POST",
+    path: `finance/titles/${ID}/write-off`,
+  },
+  {
+    name: "finance.authorizeTitleCharges",
+    call: (a) => a.finance.authorizeTitleCharges(ID, { ...v1, amount: "5.00", ...reason }),
+    method: "POST",
+    path: `finance/titles/${ID}/charges-authorization`,
+  },
+  {
     name: "finance.revealPaymentKey",
     call: (a) => a.finance.revealPaymentKey(ID),
     method: "POST",
@@ -711,10 +723,10 @@ const CASES: readonly Case[] = [
   // --- empresas clientes e contratos (4b)
   {
     name: "companies.companies",
-    call: (a) => a.companies.companies({ q: "indústria", status: "active" }),
+    call: (a) => a.companies.companies({ status: "active" }),
     method: "GET",
     path: "client-companies",
-    query: { q: "indústria", status: "active" },
+    query: { status: "active" },
   },
   { name: "companies.company", call: (a) => a.companies.company(ID), method: "GET", path: `client-companies/${ID}` },
   {
@@ -838,6 +850,18 @@ describe("fachadas de vendas, caixa, financeiro e empresas (API real)", () => {
     if (c.idem) expect(request.headers.get("idempotency-key")).toMatch(uuid);
     else expect(request.headers.get("idempotency-key")).toBeNull();
     if (c.body !== undefined) expect(await request.clone().json()).toEqual(c.body);
+  });
+
+  it("busca de empresa com texto vai no corpo do POST /client-companies/search, nunca na URL (decisão 32)", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ inesperado: true }));
+    await expect(apis().companies.companies({ q: "Fulano MEI 123", status: "active" })).rejects.toMatchObject({
+      problem: { code: "internal_error" },
+    });
+    const request = last();
+    const url = new URL(request.url);
+    expect([request.method, url.pathname, url.search]).toEqual(["POST", "/api/v1/client-companies/search", ""]);
+    expect(await request.clone().json()).toMatchObject({ q: "Fulano MEI 123", status: "active" });
+    expect(request.headers.get("idempotency-key")).toBeNull();
   });
 
   it("cada envio leva uma Idempotency-Key nova (o pagamento repetido não reaproveita a chave)", async () => {

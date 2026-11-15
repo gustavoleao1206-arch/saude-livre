@@ -924,6 +924,13 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       FinanceStatementSchema.parse((await admin.get(`/finance/accounts/${transit.id}/movements`)).body).balance,
     ).not.toBeNull();
     expect([await balance(safeId), await balance(bankId)]).toEqual(['20.00', '-50.00']);
+    // Decisão 30: o depósito com diferença é confirmado por outra pessoa (quem enviou, só sem diferença).
+    const own = await admin.post(
+      `/finance/transfers/${deposit.id}/confirm`,
+      { receivedAmount: '29.00', note: 'Faltou uma nota' },
+      chave(),
+    );
+    expectProblem(own, 403, 'finance.self_approval');
     expect(
       expectProblem(
         await finance.post(`/finance/transfers/${deposit.id}/confirm`, { receivedAmount: '29.00' }, chave()),
@@ -1161,6 +1168,91 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       ),
       400,
       'validation_failed',
+    );
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('decisões 29 e 31: o teto da baixa pede a autorização de outra pessoa; o abatimento encerra o saldo pago em parte', async () => {
+    // A pagar manual, aprovada por outra pessoa: juros só com autorização.
+    const [bill] = FinanceTitleListSchema.parse(
+      (
+        await finance.post(
+          '/finance/titles',
+          {
+            direction: 'payable',
+            unitId: MCZ(),
+            counterparty: { kind: 'other', name: 'Concessionária fictícia' },
+            categoryId: expenseId,
+            description: 'Energia elétrica',
+            dueOn: '2026-01-01',
+            amount: '100.00',
+          },
+          chave(),
+        )
+      ).body,
+    ).items;
+    expectStatus(await admin.post(`/finance/titles/${bill!.id}/approve`, { version: bill!.version }), 200);
+    const withInterest = { accountId: bankId, lines: [{ titleId: bill!.id, principal: '60.00', interest: '2.00' }] };
+    const refused = await settle(withInterest, finance);
+    expectProblem(refused, 422, 'finance.charges_not_authorized');
+    // O Administrador autoriza até R$ 5,00 de juros + multa; quem autorizou não registra a baixa.
+    const current = await title(bill!.id);
+    expectStatus(
+      await admin.post(`/finance/titles/${bill!.id}/charges-authorization`, {
+        version: current.version,
+        amount: '5.00',
+        reason: 'Pagamento em atraso combinado',
+      }),
+      200,
+    );
+    expect((await title(bill!.id)).chargesAuthorization).toMatchObject({
+      amount: '5.00',
+      reason: 'Pagamento em atraso combinado',
+    });
+    expectProblem(await settle(withInterest, admin), 422, 'finance.charges_not_authorized');
+    expectStatus(await settle(withInterest, finance), 201);
+    expectProblem(
+      await settle(
+        { accountId: bankId, lines: [{ titleId: bill!.id, principal: '10.00', interest: '6.00' }] },
+        finance,
+      ),
+      422,
+      'finance.charges_not_authorized',
+    );
+    // Decisão 31: o saldo que sobrou (R$ 40,00) se abate, sem dinheiro, por quem não lançou nem registrou a baixa.
+    const partial = await title(bill!.id);
+    expect(partial).toMatchObject({ status: 'partially_settled', openAmount: '40.00' });
+    expectProblem(
+      await finance.post(`/finance/titles/${bill!.id}/write-off`, { version: partial.version, reason: 'Perdoado' }),
+      403,
+      'finance.self_approval',
+    );
+    expectStatus(
+      await admin.post(`/finance/titles/${bill!.id}/write-off`, {
+        version: partial.version,
+        reason: 'Perdoado pela concessionária',
+      }),
+      200,
+    );
+    const closed = await title(bill!.id);
+    expect(closed).toMatchObject({ status: 'settled', openAmount: '0.00', writtenOff: { amount: '40.00' } });
+    // A baixa do título abatido não se estorna.
+    expectProblem(
+      await admin.post(`/finance/settlements/${closed.settlements[0]!.id}/reversal`, { reason: 'Engano' }, chave()),
+      409,
+      'finance.invalid_transition',
+    );
+
+    // A receber: desconto até 5 % do principal livre; acima, só com autorização.
+    const [rent] = await receivable('200.00');
+    expectStatus(
+      await settle({ accountId: bankId, lines: [{ titleId: rent!.id, principal: '100.00', discount: '5.00' }] }),
+      201,
+    );
+    expectProblem(
+      await settle({ accountId: bankId, lines: [{ titleId: rent!.id, principal: '50.00', discount: '2.51' }] }),
+      422,
+      'finance.charges_not_authorized',
     );
     expect(await divergences()).toEqual([]);
   });

@@ -448,6 +448,8 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     cancelTitle: notImplemented,
     markTitleNotReceived: notImplemented,
     revealPaymentKey: notImplemented,
+    writeOffTitle: notImplemented,
+    authorizeTitleCharges: notImplemented,
     createSettlement: notImplemented,
     settlement: notImplemented,
     reverseSettlement: notImplemented,

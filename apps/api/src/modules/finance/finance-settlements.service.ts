@@ -18,6 +18,7 @@ import {
   type SettlementBatch,
   type SettlementBatchCreateRequestSchema,
   settlementLineCents,
+  settlementLineChargesCents,
   SETTLEMENT_ADJUSTMENT_NOTE_FROM,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -320,6 +321,26 @@ export class FinanceSettlementsService {
           throw fieldError(`lines.${i}.discount`, 'Desconto e retenções não podem passar do valor da linha');
         }
       });
+      for (const { line, title, path } of lines) {
+        // Decisão 29: acima do livre, só com a autorização no título, de outra pessoa que não quem registra.
+        if (title.origin !== 'acquirer_debit') {
+          const { used, free } = settlementLineChargesCents(title.direction as FinanceTitleDirection, line);
+          const authorized = title.chargesAuthorizedAmount ? cents(title.chargesAuthorizedAmount) : null;
+          if (used > free && (authorized === null || used > authorized || title.chargesAuthorizedBy === auth.user.id)) {
+            throw new ProblemException('finance.charges_not_authorized', {
+              errors: [
+                {
+                  path: `${path}.${title.direction === 'payable' ? 'interest' : 'discount'}`,
+                  message:
+                    title.chargesAuthorizedBy === auth.user.id
+                      ? 'Quem autorizou não registra esta baixa'
+                      : 'Passa do que foi autorizado para este título',
+                },
+              ],
+            });
+          }
+        }
+      }
       const total = lineCents.reduce((a, b) => a + b, 0n) + adjustment;
       if (total <= 0n) throw fieldError('lines', 'O total da baixa precisa ser maior que zero');
       const today = dateOf(await unitToday(tx, lines[0]!.title.unitId));
@@ -378,6 +399,13 @@ export class FinanceSettlementsService {
             accountId: account.id,
             amount: centsToMoney(total),
             adjustment: input.adjustment ? centsToMoney(adjustment) : null,
+            // Revisão da 4b (S3): os encargos e os descontos da baixa entram na trilha.
+            charges: {
+              interest: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.interest), 0n)),
+              fine: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.fine), 0n)),
+              discount: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.discount), 0n)),
+              withheld: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.withheld), 0n)),
+            },
             titleIds: ids,
           },
         },
@@ -410,6 +438,16 @@ export class FinanceSettlementsService {
         throw new ProblemException('finance.invalid_transition', { detail: 'A devolução já paga não se estorna.' });
       }
       if (current.recordedBy === auth.user.id) throw new ProblemException('finance.self_approval');
+      // Decisão 31: o título abatido não reabre.
+      const written = await tx.financeTitle.findUniqueOrThrow({
+        where: { id: title.id },
+        select: { writtenOffAt: true },
+      });
+      if (written.writtenOffAt) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'O título teve o saldo abatido: a baixa não se estorna.',
+        });
+      }
       // Revisão da 4b (N3): a baixa do PIX ou da transferência do balcão não se estorna depois que a devolução
       // sobre esse pagamento foi paga ao cliente.
       if (title.origin === 'counter_pix' || title.origin === 'counter_transfer') {
@@ -597,6 +635,12 @@ export class FinanceSettlementsService {
       const received = moneyToCents(input.receivedAmount);
       if (received !== cents(transfer.amount) && !input.note) {
         throw fieldError('note', 'Explique a diferença entre o depositado e o que chegou');
+      }
+      // Decisão 30: o depósito com diferença é confirmado por outra pessoa, que não o registrou.
+      if (received !== cents(transfer.amount) && transfer.recordedBy === auth.user.id) {
+        throw new ProblemException('finance.self_approval', {
+          detail: 'O depósito com diferença é confirmado por outra pessoa, que não o registrou.',
+        });
       }
       await tx.financeTransfer.update({
         where: { id },

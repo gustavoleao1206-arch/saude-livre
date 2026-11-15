@@ -78,6 +78,8 @@ Os contratos não mudam (continuam na 0.6.1). Seguem para o proprietário as dec
 
 ## 3. Para o proprietário
 
+**Respostas de 15/11/2026:** aprovadas as recomendações; viraram as decisões 29 a 33. As de 29 a 32 já estão implementadas pelo Claude (contratos 0.6.2, migração `20261115040000_m06_decisoes_29_32`), com as telas na T-0014-r3. A 33 fica para depois.
+
 | # | Questão | Recomendação do Claude |
 |---|---|---|
 | S3/D3 | **Teto de juros, multa, desconto e retenções na baixa.** Hoje quem tem `finance.write` lança qualquer valor nesses campos. Exemplos: uma conta a pagar aprovada de R$ 10 sai com R$ 50.000 de juros; uma fatura de R$ 10.000 se baixa com R$ 9.990 de desconto | **Na conta a pagar:** juros e multa até os do contrato ou da nota, e acima disso outra pessoa com `finance.approve`. **Na conta a receber:** desconto ou retenção acima de 5 % do principal pede outra pessoa. Os campos entram na auditoria |

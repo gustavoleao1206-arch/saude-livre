@@ -144,6 +144,13 @@ _Atualizado em 14/11/2026 pelo Claude._
     - **migração:** `20261115030000_m06_revisao_4b`;
     - **decisões do proprietário:** seção 3 do relatório;
     - **prompt da rodada 3 da T-0014:** traz as regras novas para o mock.
+  - **Decisões 29 a 33** aprovadas em 15/11/2026 ("aprovo recomendações"). As de 29 a 32 já estão implementadas (contratos 0.6.2, migração `20261115040000_m06_decisoes_29_32`):
+    - **29:** teto da baixa, com a autorização de outra pessoa;
+    - **30:** depósito com diferença confirmado por outra pessoa;
+    - **31:** abatimento;
+    - **32:** busca de empresa no corpo e CNPJ mascarado na auditoria.
+
+    A 33 (reparcelamento) fica para depois.
   - **Próximo:** em 18/11, concluir a T-0014-r2. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

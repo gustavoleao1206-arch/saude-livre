@@ -43,6 +43,7 @@ const IDEM = true;
 const ROUTES = [
   // --- empresas clientes e contratos (4.1, Etapa 4b)
   route("GET", "client-companies", 200, (a, _i, q) => a.companies.companies(q)),
+  route("POST", "client-companies/search", 200, (a, _i, _q, b) => a.companies.companies(b)),
   route("POST", "client-companies", 201, (a, _i, _q, b) => a.companies.createCompany(b), IDEM),
   route("GET", "client-companies/:id", 200, (a, [id]) => a.companies.company(id!)),
   route("PATCH", "client-companies/:id", 200, (a, [id], _q, b) => a.companies.updateCompany(id!, b)),
@@ -142,6 +143,10 @@ const ROUTES = [
   route("POST", "finance/titles/:id/cancel", 200, (a, [id], _q, b) => a.finance.cancelTitle(id!, b)),
   route("POST", "finance/titles/:id/not-received", 200, (a, [id], _q, b) => a.finance.markTitleNotReceived(id!, b)),
   route("POST", "finance/titles/:id/payment-key", 200, (a, [id]) => a.finance.revealPaymentKey(id!)),
+  route("POST", "finance/titles/:id/write-off", 200, (a, [id], _q, b) => a.finance.writeOffTitle(id!, b)),
+  route("POST", "finance/titles/:id/charges-authorization", 200, (a, [id], _q, b) =>
+    a.finance.authorizeTitleCharges(id!, b),
+  ),
   route("POST", "finance/settlement-batches", 201, (a, _i, _q, b) => a.finance.createSettlement(b), IDEM),
   route("GET", "finance/settlement-batches/:id", 200, (a, [id]) => a.finance.settlement(id!)),
   route("POST", "finance/settlements/:id/reversal", 200, (a, [id], _q, b) => a.finance.reverseSettlement(id!, b), IDEM),

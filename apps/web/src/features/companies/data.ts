@@ -20,8 +20,11 @@ import { parseData, parseInput } from "@/lib/api/response";
 
 export interface CompaniesData {
   // --- Empresas clientes ---
-  /** `GET /client-companies` (cursor; busca por CNPJ, razão social ou nome fantasia). */
-  companies(query: C.ClientCompanyListQuery): Promise<C.ClientCompanyPage>;
+  /**
+   * `GET /client-companies` (cursor). Com texto (`q`: CNPJ, razão social ou nome fantasia), `POST
+   * /client-companies/search`: o texto vai no corpo, fora da URL (decisão 32).
+   */
+  companies(query: C.ClientCompanyListQuery & { q?: string }): Promise<C.ClientCompanyPage>;
   /** `GET /client-companies/:id` (o contato só para `companies.manage`; leitura auditada). */
   company(id: string): Promise<C.ClientCompany>;
   /** `POST /client-companies` → 201 (`company.cnpj_duplicate`). */
@@ -56,13 +59,21 @@ export function createCompaniesData(session: C.SessionContext): CompaniesData {
   const version = (input: C.VersionedRequest) => parseInput(C.VersionedRequestSchema, input);
   const reason = (input: C.CompanyContractReasonRequest) => parseInput(C.CompanyContractReasonRequestSchema, input);
   return {
-    companies: async (query) =>
-      parseData(
-        C.ClientCompanyPageSchema,
-        await browserApi.GET("/api/v1/client-companies", {
-          params: { query: queryOf(C.ClientCompanyListQuerySchema, query), header },
-        }),
-      ),
+    companies: async ({ q, ...query }) =>
+      q?.trim()
+        ? parseData(
+            C.ClientCompanyPageSchema,
+            await browserApi.POST("/api/v1/client-companies/search", {
+              params: { header },
+              body: parseInput(C.ClientCompanySearchRequestSchema, { ...query, q }),
+            }),
+          )
+        : parseData(
+            C.ClientCompanyPageSchema,
+            await browserApi.GET("/api/v1/client-companies", {
+              params: { query: queryOf(C.ClientCompanyListQuerySchema, query), header },
+            }),
+          ),
     company: async (id) =>
       parseData(C.ClientCompanySchema, await browserApi.GET("/api/v1/client-companies/{id}", { params: byId(id) })),
     createCompany: async (input) =>
