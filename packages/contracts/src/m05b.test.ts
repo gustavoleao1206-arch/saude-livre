@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ClientCompanyCreateRequestSchema,
+  SaleCreateRequestSchema,
+  SaleExchangeRequestSchema,
+  SaleUpdateRequestSchema,
   ClientCompanyUpdateRequestSchema,
   CompanyContractCreateRequestSchema,
   CompanyContractReasonRequestSchema,
@@ -128,5 +131,78 @@ describe('Etapa 4b (0.6.0): contratos de empresa', () => {
     expect(problemCodeInfo('contract.has_sales').status).toBe(409);
     expect(problemCodeInfo('contract.item_not_covered').status).toBe(422);
     expect(problemCodeInfo('contract.prices_required').status).toBe(422);
+  });
+});
+
+describe('Etapa 4b (0.6.0): venda à empresa', () => {
+  const vacina = (beneficiaryPersonId: string | null = null) => ({
+    itemKind: 'vaccine',
+    itemId: VACINA,
+    beneficiaryPersonId,
+    quantity: 10,
+    intent: 'scheduled',
+  });
+  const paths = (r: { error?: { issues: { path: PropertyKey[] }[] } }) => r.error?.issues.map((i) => i.path.join('.'));
+
+  it('pela empresa: contrato obrigatório, sem pagador, beneficiário opcional (decisão 9)', () => {
+    const ok = SaleCreateRequestSchema.parse({
+      unitId: UNIDADE,
+      customerKind: 'company',
+      contractId: EMPRESA,
+      items: [vacina()],
+    });
+    expect(ok).toMatchObject({ customerKind: 'company', contractId: EMPRESA, payerPersonId: null });
+    expect(
+      paths(SaleCreateRequestSchema.safeParse({ unitId: UNIDADE, customerKind: 'company', items: [vacina()] })),
+    ).toEqual(['contractId']);
+    expect(
+      paths(
+        SaleCreateRequestSchema.safeParse({
+          unitId: UNIDADE,
+          customerKind: 'company',
+          contractId: EMPRESA,
+          payerPersonId: SERVICO,
+          items: [vacina()],
+        }),
+      ),
+    ).toEqual(['payerPersonId']);
+  });
+
+  it('pela pessoa (o padrão): pagador e beneficiário de cada vacina; sem contrato', () => {
+    expect(paths(SaleCreateRequestSchema.safeParse({ unitId: UNIDADE, items: [vacina()] }))).toEqual([
+      'payerPersonId',
+      'items.0.beneficiaryPersonId',
+    ]);
+    expect(
+      paths(
+        SaleCreateRequestSchema.safeParse({
+          unitId: UNIDADE,
+          payerPersonId: SERVICO,
+          contractId: EMPRESA,
+          items: [vacina(SERVICO)],
+        }),
+      ),
+    ).toEqual(['contractId']);
+  });
+
+  it('a edição não muda o tipo nem o contrato; a troca exige o beneficiário da vacina nova', () => {
+    const edit = SaleUpdateRequestSchema.parse({
+      version: 1,
+      customerKind: 'person',
+      contractId: EMPRESA,
+      items: [vacina()],
+    });
+    expect(edit).not.toHaveProperty('customerKind');
+    expect(edit).not.toHaveProperty('contractId');
+    expect(
+      paths(
+        SaleExchangeRequestSchema.safeParse({
+          version: 1,
+          cancel: [{ itemId: VACINA, quantity: 1 }],
+          add: [vacina()],
+          reason: 'Troca',
+        }),
+      ),
+    ).toEqual(['add.0.beneficiaryPersonId']);
   });
 });

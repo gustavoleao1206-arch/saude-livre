@@ -84,6 +84,10 @@ const SALE_PROBLEMS = [
   'sale.price_not_found',
   'sale.beneficiary_required',
   'sale.payer_incomplete',
+  // Venda à empresa (4b): contrato da unidade, ativo e na vigência, com a empresa ativa e o item no contrato.
+  'contract.inactive',
+  'contract.item_not_covered',
+  'company.inactive',
 ] as const;
 
 /**
@@ -141,7 +145,13 @@ export class SalesController {
   @Post()
   @RequirePermission('sales.write')
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'createSale', summary: 'Cria o rascunho (o preço vem da tabela vigente)' })
+  @ApiOperation({
+    operationId: 'createSale',
+    summary: 'Cria o rascunho (o preço vem da tabela vigente ou, na venda à empresa, do contrato)',
+    description:
+      'Venda à empresa (`customerKind` `company`): exige também `companies.read` na unidade e um contrato ativo e ' +
+      'na vigência desta unidade; o beneficiário da vacina é opcional e a venda é paga pela fatura.',
+  })
   @ResponseSchema(SaleSchema, { status: HttpStatus.CREATED, description: 'Rascunho' })
   @ApiProblems(...ADMIN_WRITE_PROBLEMS, ...SALE_PROBLEMS, 'conflict.idempotency')
   create(
@@ -480,6 +490,8 @@ export class SaleRequestsController {
     'sale.payer_incomplete',
     'sale.beneficiary_required',
     'cash.session_not_open',
+    'contract.inactive',
+    'company.inactive',
     'conflict.idempotency',
   )
   approve(

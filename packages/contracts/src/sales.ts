@@ -18,12 +18,13 @@ import {
 import {
   CardBrandSchema,
   CardModeSchema,
+  FinanceTitleStatusSchema,
   MAX_CARD_INSTALLMENTS,
   PercentSchema,
   PercentValueSchema,
   SignedMoneyValueSchema,
 } from './finance.js';
-import { isValidCnpj, isValidCpf } from './br.js';
+import { CnpjValueSchema, isValidCnpj, isValidCpf } from './br.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 
@@ -212,8 +213,17 @@ export const SALE_PAYMENT_STATUS_LABELS: Record<SalePaymentStatus, string> = {
 };
 
 export const SALE_CUSTOMER_KINDS = ['person', 'company'] as const;
-export const SaleCustomerKindSchema = z.enum(SALE_CUSTOMER_KINDS);
+export const SaleCustomerKindSchema = z.enum(SALE_CUSTOMER_KINDS, { error: 'Selecione para quem é a venda' });
 export type SaleCustomerKind = z.infer<typeof SaleCustomerKindSchema>;
+export const SALE_CUSTOMER_KIND_LABELS: Record<SaleCustomerKind, string> = {
+  person: 'Pessoa',
+  company: 'Empresa (contrato)',
+};
+
+/** Cobrança: no balcão (venda a pessoa) ou pela fatura (venda à empresa, 4b). */
+export const SALE_BILLINGS = ['counter', 'invoice'] as const;
+export const SaleBillingSchema = z.enum(SALE_BILLINGS);
+export type SaleBilling = z.infer<typeof SaleBillingSchema>;
 
 /** Intenção da vacina: aplicar agora (fluxo A) ou agendar (fluxo B). Serviço não tem intenção. */
 export const SALE_ITEM_INTENTS = ['immediate', 'scheduled'] as const;
@@ -248,8 +258,9 @@ export const MAX_SALE_ITEMS = 30;
 export const MAX_DOSES_PER_ITEM = 50;
 
 /**
- * Item do rascunho. O preço NÃO vem do cliente: o servidor usa a tabela vigente (2.4.2). Vacina na
- * venda a pessoa exige o beneficiário (paciente ativo) e a intenção.
+ * Item do rascunho. O preço NÃO vem do cliente: o servidor usa a tabela vigente (2.4.2) ou o preço do
+ * contrato (venda à empresa, 4b). Vacina exige a intenção; o beneficiário (paciente ativo) é obrigatório
+ * na venda a pessoa e opcional na venda à empresa (decisão 9) — a regra fica no pedido da venda.
  */
 export const SaleItemRequestSchema = z
   .object({
@@ -262,9 +273,6 @@ export const SaleItemRequestSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.itemKind === 'vaccine') {
-      if (!v.beneficiaryPersonId) {
-        ctx.addIssue({ code: 'custom', path: ['beneficiaryPersonId'], message: 'Selecione quem vai receber a vacina' });
-      }
       if (!v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'Selecione quando aplicar' });
     } else {
       if (v.beneficiaryPersonId) {
@@ -280,21 +288,70 @@ const SaleItemsSchema = z
   .min(1, 'Inclua ao menos um item')
   .max(MAX_SALE_ITEMS, `Até ${MAX_SALE_ITEMS} itens por venda`);
 
-/** Rascunho de venda a pessoa (4a). A venda à empresa chega na 4b. */
+const saleDraftFields = {
+  /** Pagador da venda a pessoa (nulo na venda à empresa). */
+  payerPersonId: z.uuid({ error: 'Selecione o pagador' }).nullable().default(null),
+  items: SaleItemsSchema,
+  /** Desconto na venda, rateado nos itens pelo maior resto (2.4.3). */
+  saleDiscount: DiscountRequestSchema.nullable().default(null),
+  notes: cleanMultilineText(1, 500).nullable().default(null),
+};
+
+/**
+ * Regras do rascunho pelo tipo de cliente (a API usa a mesma ao editar): venda a pessoa exige o pagador e o
+ * beneficiário de cada vacina; venda à empresa não tem pagador e o beneficiário é opcional (decisão 9).
+ */
+export function saleDraftIssues(
+  customerKind: SaleCustomerKind,
+  draft: {
+    payerPersonId: string | null;
+    items: readonly { itemKind: SaleItemKind; beneficiaryPersonId: string | null }[];
+  },
+): { path: (string | number)[]; message: string }[] {
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  if (customerKind === 'person') {
+    if (!draft.payerPersonId) issues.push({ path: ['payerPersonId'], message: 'Selecione o pagador' });
+    draft.items.forEach((item, i) => {
+      if (item.itemKind === 'vaccine' && !item.beneficiaryPersonId) {
+        issues.push({ path: ['items', i, 'beneficiaryPersonId'], message: 'Selecione quem vai receber a vacina' });
+      }
+    });
+  } else if (draft.payerPersonId) {
+    issues.push({ path: ['payerPersonId'], message: 'A venda à empresa não tem pagador' });
+  }
+  return issues;
+}
+
+/**
+ * Rascunho de venda. A pessoa (`customerKind` `person`, o padrão) paga no balcão; a empresa (`company`, 4b)
+ * compra pelo contrato ativo da unidade e paga pela fatura. O tipo e o contrato não mudam no rascunho.
+ */
 export const SaleCreateRequestSchema = z
   .object({
     unitId: z.uuid({ error: 'Selecione a unidade' }),
-    payerPersonId: z.uuid({ error: 'Selecione o pagador' }),
-    items: SaleItemsSchema,
-    /** Desconto na venda, rateado nos itens pelo maior resto (2.4.3). */
-    saleDiscount: DiscountRequestSchema.nullable().default(null),
-    notes: cleanMultilineText(1, 500).nullable().default(null),
+    customerKind: SaleCustomerKindSchema.default('person'),
+    /** Contrato da empresa (só na venda à empresa). */
+    contractId: z.uuid({ error: 'Selecione o contrato' }).nullable().default(null),
+    ...saleDraftFields,
+  })
+  .superRefine((v, ctx) => {
+    for (const issue of saleDraftIssues(v.customerKind, v)) ctx.addIssue({ code: 'custom', ...issue });
+    if (v.customerKind === 'company' && !v.contractId) {
+      ctx.addIssue({ code: 'custom', path: ['contractId'], message: 'Selecione o contrato da empresa' });
+    }
+    if (v.customerKind === 'person' && v.contractId) {
+      ctx.addIssue({ code: 'custom', path: ['contractId'], message: 'Contrato só na venda à empresa' });
+    }
   })
   .meta({ id: 'SaleCreateRequest' });
 export type SaleCreateRequest = z.input<typeof SaleCreateRequestSchema>;
 
-export const SaleUpdateRequestSchema = SaleCreateRequestSchema.omit({ unitId: true })
-  .extend({ version: VersionSchema })
+/**
+ * Edição do rascunho: o tipo de cliente e o contrato ficam os da criação. O pagador vem na venda a pessoa e
+ * fica nulo na venda à empresa (a API confere com o rascunho; o beneficiário da vacina, também).
+ */
+export const SaleUpdateRequestSchema = z
+  .object({ ...saleDraftFields, version: VersionSchema })
   .meta({ id: 'SaleUpdateRequest' });
 export type SaleUpdateRequest = z.input<typeof SaleUpdateRequestSchema>;
 
@@ -484,6 +541,33 @@ export const SaleRequestSchema = z
   .meta({ id: 'SaleRequest' });
 export type SaleRequest = z.infer<typeof SaleRequestSchema>;
 
+/** Empresa e contrato da venda à empresa (4b). */
+export const SaleCompanySchema = z
+  .object({
+    companyId: UuidSchema,
+    cnpj: CnpjValueSchema,
+    corporateName: z.string(),
+    tradeName: z.string().nullable(),
+    contractId: UuidSchema,
+    contractNumber: z.number().int().min(1),
+  })
+  .meta({ id: 'SaleCompany' });
+export type SaleCompany = z.infer<typeof SaleCompanySchema>;
+
+/** Parcela da fatura (título `sale_invoice` a receber da empresa; 4b). */
+export const SaleInvoiceInstallmentSchema = z
+  .object({
+    titleId: UuidSchema,
+    installment: z.number().int().min(1),
+    installments: z.number().int().min(1),
+    dueOn: IsoDateSchema,
+    amount: MoneyValueSchema,
+    settledAmount: MoneyValueSchema,
+    status: FinanceTitleStatusSchema,
+  })
+  .meta({ id: 'SaleInvoiceInstallment' });
+export type SaleInvoiceInstallment = z.infer<typeof SaleInvoiceInstallmentSchema>;
+
 export const SaleSchema = z
   .object({
     id: UuidSchema,
@@ -494,6 +578,11 @@ export const SaleSchema = z
     number: z.number().int().min(1).nullable(),
     customerKind: SaleCustomerKindSchema,
     payer: PersonRefSchema.nullable(),
+    /** Venda à empresa (4b): a empresa e o contrato; nulo na venda a pessoa. */
+    company: SaleCompanySchema.nullable(),
+    billing: SaleBillingSchema,
+    /** Fatura da venda à empresa: as parcelas a receber (vazia na venda a pessoa e na cortesia). */
+    invoice: z.array(SaleInvoiceInstallmentSchema),
     status: SaleStatusSchema,
     paymentStatus: SalePaymentStatusSchema,
     grossTotal: MoneyValueSchema,
@@ -532,7 +621,10 @@ export const SaleListItemSchema = z
     number: z.number().int().min(1).nullable(),
     status: SaleStatusSchema,
     paymentStatus: SalePaymentStatusSchema,
+    customerKind: SaleCustomerKindSchema,
     payerName: z.string().nullable(),
+    /** Venda à empresa: nome fantasia (ou razão social) da empresa. */
+    companyName: z.string().nullable(),
     /** Resumo dos itens ("Influenza tetravalente × 2, Taxa domiciliar"). */
     itemsLabel: z.string(),
     total: MoneyValueSchema,
@@ -552,7 +644,9 @@ export const SaleListQuerySchema = CursorQuerySchema.extend({
   to: IsoDateSchema.optional(),
   operatorId: z.uuid({ error: 'Selecione o operador' }).optional(),
   personId: z.uuid({ error: 'Selecione a pessoa' }).optional(),
-  /** Confirmadas há mais de 24 h sem nenhum pagamento (alerta da unidade). */
+  /** Vendas à empresa (4b). */
+  companyId: z.uuid({ error: 'Selecione a empresa' }).optional(),
+  /** Confirmadas há mais de 24 h sem nenhum pagamento (alerta da unidade; só a venda de balcão). */
   unpaidOver24h: booleanQuery().optional(),
 });
 export type SaleListQuery = z.input<typeof SaleListQuerySchema>;
@@ -634,6 +728,18 @@ export const SaleExchangeRequestSchema = z
       .refine((items) => hasNoDuplicates(items.map((i) => i.itemId)), 'Cada item aparece uma vez'),
     add: SaleItemsSchema,
     reason: cleanText(3, 300),
+  })
+  // A troca é da venda a pessoa: cada vacina nova tem o beneficiário.
+  .superRefine((v, ctx) => {
+    v.add.forEach((item, i) => {
+      if (item.itemKind === 'vaccine' && !item.beneficiaryPersonId) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['add', i, 'beneficiaryPersonId'],
+          message: 'Selecione quem vai receber a vacina',
+        });
+      }
+    });
   })
   .meta({ id: 'SaleExchangeRequest' });
 export type SaleExchangeRequest = z.input<typeof SaleExchangeRequestSchema>;

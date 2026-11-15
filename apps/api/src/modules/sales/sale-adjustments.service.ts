@@ -32,6 +32,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { postFinance } from '../finance/finance-ledger.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
+import { reduceInvoice } from './sale-invoice.js';
 import { assertSaleUnit, counterSession } from './sale-payments.service.js';
 import {
   loadSale,
@@ -103,7 +104,11 @@ export class SaleAdjustmentsService {
       if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
       if (sale.status !== 'confirmed') throw new ProblemException('sale.invalid_transition');
       if (sale.customerKind !== 'person') {
-        throw new ProblemException('sale.invalid_transition', { detail: 'A venda à empresa segue o contrato.' });
+        // Venda à empresa (2.4.9): só o cancelamento, que reduz a fatura; não há pagamento no balcão.
+        if (input.kind !== 'cancellation') {
+          throw new ProblemException('sale.invalid_transition', { detail: 'A venda à empresa é paga pela fatura.' });
+        }
+        if (!hasAt(auth.grants, sale.unitId, 'companies.read')) throw new ProblemException('access.forbidden');
       }
       assertVersion(sale, input.version);
       if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
@@ -345,6 +350,18 @@ export class SaleAdjustmentsService {
     }
     await applyCancellation(tx, lines, auth.user.id, now);
     await recomputeSaleTotals(tx, sale.id, auth.user.id);
+    if (sale.customerKind === 'company') {
+      // A fatura desce junto com o total, a partir da última parcela (2.4.9).
+      const { total } = await tx.sale.findUniqueOrThrow({ where: { id: sale.id }, select: { total: true } });
+      await reduceInvoice(
+        tx,
+        sale.id,
+        moneyToCents(m2(total)),
+        auth.user.id,
+        `Cancelamento aprovado: ${request.reason ?? 'sem motivo'}`,
+        now,
+      );
+    }
     const left = await tx.saleItem.findMany({
       where: { saleId: sale.id },
       select: { quantity: true, cancelledQuantity: true },

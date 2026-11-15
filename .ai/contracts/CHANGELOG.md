@@ -1,6 +1,6 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
-## 0.6.0 — 2026-11-14 (Etapa 4b, parte 1: empresas clientes e contratos)
+## 0.6.0 — 2026-11-14 (Etapa 4b: empresas clientes, contratos e venda à empresa)
 
 Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões de implementação em `.ai/architecture/C-14-execucao.md`.
 
@@ -16,6 +16,18 @@ Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões 
 - **Rotas:** `GET/POST /client-companies`, `GET/PATCH /client-companies/:id`, `POST /client-companies/:id/deactivate|reactivate`, `GET/POST /company-contracts`, `GET/PATCH /company-contracts/:id`, `POST /company-contracts/:id/activate|end|cancel`.
 - **Problemas:** `company.cnpj_duplicate`, `company.inactive`, `contract.inactive`, `contract.invalid_transition`, `contract.has_sales` (409); `contract.prices_required` e `contract.item_not_covered` (422).
 - **Auditoria:** `client_company.created|updated|deactivated|reactivated|contact_viewed` e `company_contract.created|updated|activated|ended|cancelled`; entidades `client_company` e `company_contract`.
+
+### Venda à empresa (parte 2)
+- **`SaleCreateRequest`:** `customerKind` (`person`, o padrão, ou `company`) e `contractId` (obrigatório na venda à empresa). `payerPersonId` passa a ser nulo na venda à empresa.
+  - O beneficiário da vacina é obrigatório na venda a pessoa e opcional na venda à empresa (decisão 9). A regra saiu do item (`SaleItemRequest`) para o pedido da venda (`saleDraftIssues`), com o mesmo caminho de erro (`items.N.beneficiaryPersonId`).
+  - A troca (`SaleExchangeRequest`) continua exigindo o beneficiário da vacina nova.
+- **`SaleUpdateRequest`:** sem `unitId`, `customerKind` e `contractId` (o tipo e o contrato ficam os da criação); `payerPersonId` nulo na venda à empresa.
+- **`Sale`:** `company` (empresa e contrato; nulo na venda a pessoa), `billing` (`counter` ou `invoice`) e `invoice` (parcelas da fatura: título, parcela, vencimento, valor, baixado e situação).
+- **`SaleListItem`:** `customerKind` e `companyName`. **`SaleListQuery`:** filtro `companyId`; `unpaidOver24h` só pega a venda de balcão.
+- **Regras na API:**
+  - a venda à empresa exige `companies.read` na unidade e o contrato da unidade, ativo e na vigência, com a empresa ativa (`contract.inactive`, `company.inactive`); preço do contrato (`contract.item_not_covered`);
+  - a confirmação trava o contrato e emite a fatura: o total nas parcelas do contrato (os centavos que sobram na primeira), vencendo no dia + prazo e depois mês a mês;
+  - sem pagamento no balcão (`sale.invalid_transition`); cancelamento total direto (sem nada baixado) ou pelo pedido com o plano de devolução vazio, que reduz a fatura a partir da última parcela.
 
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 

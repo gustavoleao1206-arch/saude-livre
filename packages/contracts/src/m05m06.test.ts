@@ -112,10 +112,15 @@ describe('venda e pagamento (2.4.2 a 2.4.6)', () => {
     intent: 'immediate',
   } as const;
 
-  it('vacina exige beneficiário e intenção; serviço não tem nenhum dos dois', () => {
+  it('vacina exige intenção (e o beneficiário na venda a pessoa); serviço não tem nenhum dos dois', () => {
     expect(SaleItemRequestSchema.safeParse(vaccine).success).toBe(true);
-    const noBeneficiary = SaleItemRequestSchema.safeParse({ ...vaccine, beneficiaryPersonId: null });
-    expect(noBeneficiary.error?.issues[0]?.path).toEqual(['beneficiaryPersonId']);
+    // 0.6.0: o beneficiário é regra do pedido da venda (opcional na venda à empresa, decisão 9).
+    const noBeneficiary = SaleCreateRequestSchema.safeParse({
+      unitId: UUID,
+      payerPersonId: UUID2,
+      items: [{ ...vaccine, beneficiaryPersonId: null }],
+    });
+    expect(noBeneficiary.error?.issues[0]?.path).toEqual(['items', 0, 'beneficiaryPersonId']);
     expect(SaleItemRequestSchema.safeParse({ ...vaccine, intent: null }).success).toBe(false);
     expect(SaleItemRequestSchema.safeParse({ itemKind: 'service', itemId: UUID, quantity: 1 }).success).toBe(true);
     expect(

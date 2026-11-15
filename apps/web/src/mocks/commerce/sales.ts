@@ -307,7 +307,9 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           number: r.number,
           status: r.status,
           paymentStatus: r.paymentStatus,
+          customerKind: r.customerKind,
           payerName: r.payer ? person(s, r.payer.personId, false, false).name : null,
+          companyName: r.company ? (r.company.tradeName ?? r.company.corporateName) : null,
           itemsLabel: r.items.map((i) => `${i.itemName} × ${i.quantity - i.cancelledQuantity}`).join(", "),
           total: r.total,
           openBalance: r.openBalance,
@@ -333,8 +335,12 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       await authorize(s, "sales.write");
       const v = parse(C.SaleCreateRequestSchema, input);
       const u = unit(s, v.unitId, "sales.write");
+      // Venda à empresa no mock: T-0014 (contratos 0.6.0).
+      if (v.customerKind === "company" || !v.payerPersonId)
+        fail("sale.invalid_transition", undefined, "A venda à empresa chega no mock com a T-0014.");
+      const payerId = v.payerPersonId;
       return atomic(db(), () => {
-        const payer = person(s, v.payerPersonId, false, true, false),
+        const payer = person(s, payerId, false, true, false),
           items = priceItems(db(), s, u.id, v.items, v.saleDiscount);
         const sale: StoredSale = {
           id: id(),
@@ -344,6 +350,9 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           number: null,
           customerKind: "person",
           payer,
+          company: null,
+          billing: "counter",
+          invoice: [],
           status: "draft",
           paymentStatus: "unpaid",
           grossTotal: "0.00",
@@ -378,6 +387,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         const r = get(key, "sales.write");
         version(r, v);
         if (r.status !== "draft") fail("sale.invalid_transition");
+        if (!v.payerPersonId) fail("validation_failed", "payerPersonId", "Selecione o pagador");
         r.payer = person(s, v.payerPersonId, false, true, false);
         r.items = priceItems(db(), s, r.unitId, v.items, v.saleDiscount);
         r.saleDiscount = v.saleDiscount ? { ...v.saleDiscount, value: money(cents(v.saleDiscount.value)) } : null;

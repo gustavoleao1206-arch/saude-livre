@@ -7,7 +7,7 @@ _Início em 14/11/2026, autorizado pelo proprietário ("Pode começar"). A propo
 | Parte | Conteúdo | Situação |
 |---|---|---|
 | 1 | Contratos 0.6.0 (empresas e contratos), permissões `companies.read` e `companies.manage` com o seed, migração das empresas e contratos, API `/client-companies` e `/company-contracts`, isolamento e testes | feita (migração `20261114210000_m05_empresas_contratos`; `test/commerce/companies.e2e.test.ts`) |
-| 2 | Venda à empresa pelo contrato: preço do contrato, beneficiário opcional (decisão 9), sem pagamento no balcão, fatura na confirmação (títulos `sale_invoice` pelas parcelas e pelo prazo), cancelamento reduz os títulos da última parcela; o já baixado vira crédito a pagar à empresa | pendente |
+| 2 | Venda à empresa pelo contrato: preço do contrato, beneficiário opcional (decisão 9), sem pagamento no balcão, fatura na confirmação (títulos `sale_invoice` pelas parcelas e pelo prazo), cancelamento reduz os títulos da última parcela; o já baixado vira crédito a pagar à empresa | feita, menos o crédito do já baixado (vai com a baixa, na parte 4); migração `20261114220000_m05_venda_empresa`; `test/commerce/company-sales.e2e.test.ts` |
 | 3 | Títulos: lista, detalhe, lançamento manual (a receber e a pagar), conferência (`to_review` → `open`), aprovação (outra pessoa, decisão 12), cancelamento (`finance.approve`), chave PIX da devolução (`payment-key`, auditada) | pendente |
 | 4 | Baixas: lote simples e agrupado (empresa ou adquirente, com débitos do adquirente e linha de ajuste), estorno por outra pessoa; transferências entre contas do mesmo CNPJ e depósito pelo trânsito; extrato da conta | pendente |
 | 5 | Contas a pagar das notas do M04 (duplicatas do XML, marcas, aprovação dispensada pela decisão 12, estorno do recebimento cancela os não pagos); fluxo de caixa; alertas da 4b; conferência do razão completa; pendências da 4a (N2 PIX que não chegou, N8 devolução com o Financeiro, S5 titular da chave, S12 NSU do estorno) | pendente |
@@ -27,3 +27,27 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 - **Encerramento pela data:** não há rotina que encerre o contrato vencido. O contrato ativo fora da vigência aparece com `inForce` falso e recusa venda (`contract.inactive`, parte 2); "encerrado" é sempre um ato de alguém, com motivo.
 - **Fica para a parte 2:** o teste de `contract.has_sales` com venda de verdade (a venda à empresa nasce lá).
 
+
+## Decisões de implementação (parte 2)
+
+- **Pedido da venda:** `customerKind` (`person`, o padrão, ou `company`). Venda a pessoa: `payerPersonId` obrigatório, `contractId` nulo. Venda à empresa: `contractId` obrigatório, `payerPersonId` nulo. O tipo e o contrato não mudam no rascunho (crie outra venda).
+- **Beneficiário:** obrigatório na vacina vendida a pessoa; opcional na venda à empresa (decisão 9). O direito de dose fica com o beneficiário, quando há, ou com a empresa (o CHECK da 4a não aceita os dois).
+- **Quem vende:** `sales.write` e `companies.read` na unidade da venda. O contrato é da mesma unidade, ativo, na vigência (dia da unidade) e com a empresa ativa; senão `contract.inactive` ou `company.inactive`.
+- **Preço:** o do contrato; item fora do contrato → `contract.item_not_covered`. O desconto segue a alçada, sobre o preço do contrato.
+- **Confirmação:** trava o contrato para leitura (o encerramento e o cancelamento esperam) e confere tudo de novo. Também na aprovação do desconto.
+- **Fatura (decisão 8):** títulos `sale_invoice` a receber da empresa.
+  - O total é dividido nas parcelas do contrato, com os centavos que sobram na primeira.
+  - Vencimento: o dia da confirmação (na unidade) mais o prazo; as parcelas seguintes, de mês em mês (no último dia do mês quando ele for mais curto).
+  - Conta prevista: a de recebimento da unidade.
+  - Descrição gerada pelo servidor, sem as vacinas.
+  - Cortesia (total zero) não gera título.
+- **Cancelamento:**
+  - Total, sem nada baixado: `POST /sales/:id/cancel` (`sales.write`) cancela os títulos em aberto.
+  - Parcial, ou com algo baixado: pedido de cancelamento com o plano de devolução vazio, aprovado por outra pessoa (`sales.approve`). A aprovação reduz a fatura a partir da última parcela: o título que some é cancelado, e o que fica menor é cancelado e substituído por outro com o valor que sobra (o valor do título não muda depois de lançado).
+  - O que já foi baixado e passa do novo total vira conta a pagar à empresa: com a baixa, na parte 4.
+- **Troca de itens** na venda à empresa: não nesta etapa (cancelamento e venda nova).
+- **Alertas e filtros** de venda sem pagamento: só a venda de balcão.
+- **Banco:**
+  - o título `sale_invoice` exige a empresa e o contrato;
+  - a contraparte "empresa" exige `company_id`;
+  - a conferência do razão ganha a soma da fatura × o total da venda.

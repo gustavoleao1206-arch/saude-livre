@@ -4516,7 +4516,17 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   'GET /sales': {
     acesso: VENDAS_LER,
     inocua: () => ({ caminho: `/sales?unitId=${rnd()}`, status: [400] }),
-    tenant: listaDaUnidade('GET /sales', (u) => `/sales?unitId=${u}`),
+    tenant: async (m, v, atk, vic) => {
+      await listaDaUnidade('GET /sales', (u) => `/sales?unitId=${u}`)(m, v, atk, vic);
+      // (4b) Vendas filtradas pela empresa de outro tenant: como uma empresa inexistente.
+      const porEmpresa = await comoInexistente(
+        v,
+        'vendas filtradas pela empresa de outro tenant',
+        (id) => atk.admin.get(`/sales?unitId=${atk.unitId}&companyId=${id}`),
+        vic.comercial.empresaId,
+      );
+      vazia(v, 'vendas filtradas pela empresa de outro tenant', porEmpresa);
+    },
     contencao: na(SEM_ALVO),
   },
   'POST /sales': {
@@ -4546,6 +4556,24 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => atk.admin.post('/sales', corpo(atk.unitId, atk.familia.maeId, id), chave()),
         vic.suprimentos.vacinaId,
       );
+      // (4b) Venda à empresa pelo contrato de outro tenant: como um contrato inexistente.
+      const contrato = await comoInexistente(
+        v,
+        'venda pelo contrato de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/sales',
+            {
+              unitId: atk.unitId,
+              customerKind: 'company',
+              contractId: id,
+              items: [{ itemKind: 'service', itemId: atk.comercial.servicoId, quantity: 1 }],
+            },
+            chave(),
+          ),
+        vic.comercial.contratoId,
+      );
+      v.problema('venda pelo contrato de outro tenant', contrato, 'validation_failed', 'contractId');
     },
     contencao: na(SEM_ALVO),
   },

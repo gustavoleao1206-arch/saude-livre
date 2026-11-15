@@ -8,10 +8,13 @@ import {
   type DoseEntitlementStatus,
   effectiveDiscountPercent,
   type EntitlementBeneficiaryRequestSchema,
+  isContractInForce,
   moneyToCents,
   type Sale,
   type SaleCancelRequestSchema,
   type SaleCreateRequestSchema,
+  type SaleCustomerKind,
+  saleDraftIssues,
   type SaleExchangeRequestSchema,
   type SaleItemIntent,
   type SaleItemRequest,
@@ -42,7 +45,17 @@ import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
 import { discountLimitAt, priceSale, withinLimit } from './sale-pricing.js';
-import { loadSale, personNames, requestViews, SALE_INCLUDE, type SaleRow, saleView } from './sale-views.js';
+import { reduceInvoice, issueInvoice } from './sale-invoice.js';
+import {
+  customerName,
+  loadSale,
+  personNames,
+  requestViews,
+  SALE_INCLUDE,
+  type SaleRow,
+  saleView,
+} from './sale-views.js';
+import { unitToday } from '../cash/cash.service.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
 
 export type SaleCreateInput = z.output<typeof SaleCreateRequestSchema>;
@@ -134,6 +147,64 @@ export class SalesService {
     }
   }
 
+  /** Venda à empresa: além de vender, ler as empresas na unidade (2.3). */
+  private assertCompanyAccess(auth: RequestAuth, customerKind: string, unitId: string): void {
+    if (customerKind === 'company' && !hasAt(auth.grants, unitId, 'companies.read')) {
+      throw new ProblemException('access.forbidden');
+    }
+  }
+
+  /**
+   * Contrato da venda à empresa (2.4.9): da unidade da venda, ativo, na vigência (dia da unidade) e com a
+   * empresa ativa; os preços dele por item. Com `lock`, trava o contrato para leitura até o fim da
+   * transação (a confirmação; o encerramento e o cancelamento do contrato esperam, S12).
+   */
+  private async contractFor(tx: TenantTransactionClient, contractId: string, unitId: string, lock: boolean) {
+    if (lock) await tx.$queryRaw`SELECT id FROM company_contracts WHERE id = ${contractId}::uuid FOR SHARE`;
+    const contract = await tx.companyContract.findUnique({
+      where: { id: contractId },
+      select: { id: true, companyId: true, unitId: true, status: true, startsOn: true, endsOn: true },
+    });
+    if (!contract || contract.unitId !== unitId) throw fieldError('contractId', 'Selecione um contrato desta unidade');
+    if (lock) await tx.$queryRaw`SELECT id FROM client_companies WHERE id = ${contract.companyId}::uuid FOR SHARE`;
+    const company = await tx.clientCompany.findUnique({ where: { id: contract.companyId }, select: { status: true } });
+    if (company?.status !== 'active') throw new ProblemException('company.inactive');
+    const today = (await unitToday(tx, unitId)).toISOString().slice(0, 10);
+    const inForce = isContractInForce(
+      {
+        status: contract.status as 'active',
+        startsOn: contract.startsOn.toISOString().slice(0, 10),
+        endsOn: contract.endsOn ? contract.endsOn.toISOString().slice(0, 10) : null,
+      },
+      today,
+    );
+    if (!inForce) throw new ProblemException('contract.inactive');
+    const rows = await tx.companyContractPrice.findMany({
+      where: { contractId },
+      select: { itemKind: true, vaccineId: true, serviceId: true, price: true },
+    });
+    const prices = new Map(
+      rows.map((r) => [priceKey(r.itemKind as 'vaccine' | 'service', (r.vaccineId ?? r.serviceId)!), m2(r.price)]),
+    );
+    return { contractId: contract.id, companyId: contract.companyId, prices };
+  }
+
+  /** Regras do rascunho pelo tipo de cliente (contrato `saleDraftIssues`): pagador e beneficiários. */
+  private assertDraftRules(
+    customerKind: SaleCustomerKind,
+    draft: { payerPersonId: string | null; items: readonly SaleItemRequest[] },
+  ): void {
+    const issues = saleDraftIssues(customerKind, {
+      payerPersonId: draft.payerPersonId,
+      items: draft.items.map((i) => ({ itemKind: i.itemKind, beneficiaryPersonId: i.beneficiaryPersonId ?? null })),
+    });
+    if (issues.length) {
+      throw new ProblemException('validation_failed', {
+        errors: issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+  }
+
   async get(auth: RequestAuth, id: string): Promise<Sale> {
     return this.db.run(async (tx) => saleView(tx, await loadSale(tx, id, this.canRead(auth))));
   }
@@ -149,12 +220,14 @@ export class SalesService {
         ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
         ...(query.operatorId ? { createdBy: query.operatorId } : {}),
         ...(query.personId ? await personFilter(tx, query.personId) : {}),
+        ...(query.companyId ? { companyId: query.companyId } : {}),
         ...(query.from || query.to
           ? { createdAt: await unitDayRange(tx, auth, query.unitId, query.from, query.to) }
           : {}),
         ...(query.unpaidOver24h === 'true'
           ? {
               status: 'confirmed',
+              billing: 'counter',
               paidTotal: 0,
               confirmedAt: { lt: new Date(this.clock.now().getTime() - 86_400_000) },
             }
@@ -182,7 +255,9 @@ export class SalesService {
             number: s.number,
             status: s.status as SaleStatus,
             paymentStatus: s.paymentStatus as SalePaymentStatus,
+            customerKind: s.customerKind as SaleCustomerKind,
             payerName: s.payerPersonId ? (names.person.get(s.payerPersonId) ?? null) : null,
+            companyName: s.companyId ? customerName(s, names) : null,
             itemsLabel: s.items
               .filter((i) => i.quantity > i.cancelledQuantity)
               .map((i) => {
@@ -207,19 +282,24 @@ export class SalesService {
 
   private async assertPeople(
     tx: TenantTransactionClient,
-    payerId: string,
+    payerId: string | null,
     items: readonly SaleItemRequest[],
     strictPayer: boolean,
   ): Promise<void> {
-    const ids = [payerId, ...items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x)];
+    const ids = [
+      ...(payerId ? [payerId] : []),
+      ...items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x),
+    ];
     const people = await tx.patient.findMany({
       where: { id: { in: ids } },
       select: { id: true, status: true, isPatient: true, cpfIndex: true, phone1: true },
     });
     const byId = new Map(people.map((p) => [p.id, p]));
-    const payer = byId.get(payerId);
-    if (!payer || payer.status !== 'active') throw fieldError('payerPersonId', 'Selecione um pagador ativo');
-    if (strictPayer && (!payer.cpfIndex || !payer.phone1)) throw new ProblemException('sale.payer_incomplete');
+    if (payerId) {
+      const payer = byId.get(payerId);
+      if (!payer || payer.status !== 'active') throw fieldError('payerPersonId', 'Selecione um pagador ativo');
+      if (strictPayer && (!payer.cpfIndex || !payer.phone1)) throw new ProblemException('sale.payer_incomplete');
+    }
     items.forEach((item, i) => {
       if (!item.beneficiaryPersonId) return;
       const p = byId.get(item.beneficiaryPersonId);
@@ -236,14 +316,18 @@ export class SalesService {
     });
   }
 
-  /** Itens com o preço vigente (o cliente nunca manda preço) e os totais com o rateio. */
+  /**
+   * Itens com o preço vigente (o cliente nunca manda preço) e os totais com o rateio. Na venda à empresa, o
+   * preço é o do contrato (`contractPrices`): item fora dele → `contract.item_not_covered`.
+   */
   private async priceItems(
     tx: TenantTransactionClient,
     unitId: string,
     items: readonly SaleItemRequest[],
     saleDiscount: DiscountRequest | null,
+    contractPrices: ReadonlyMap<string, string> | null = null,
   ) {
-    const prices = await currentPrices(tx, unitId, this.clock.now());
+    const prices = contractPrices ? null : await currentPrices(tx, unitId, this.clock.now());
     const [vaccines, services] = await Promise.all([
       tx.vaccine.findMany({
         where: { id: { in: items.filter((i) => i.itemKind === 'vaccine').map((i) => i.itemId) } },
@@ -256,7 +340,16 @@ export class SalesService {
     const listPrices = items.map((item, i) => {
       if (!active.has(item.itemId))
         throw fieldError(`items.${String(i)}.itemId`, 'Selecione uma vacina ou um serviço ativo');
-      const price = prices.get(priceKey(item.itemKind, item.itemId));
+      if (contractPrices) {
+        const price = contractPrices.get(priceKey(item.itemKind, item.itemId));
+        if (!price) {
+          throw new ProblemException('contract.item_not_covered', {
+            errors: [{ path: `items.${String(i)}.itemId`, message: 'Este item não está no contrato da empresa' }],
+          });
+        }
+        return moneyToCents(price);
+      }
+      const price = prices!.get(priceKey(item.itemKind, item.itemId));
       if (!price) {
         throw new ProblemException('sale.price_not_found', {
           errors: [{ path: `items.${String(i)}.itemId`, message: 'Sem preço vigente nesta unidade' }],
@@ -309,16 +402,29 @@ export class SalesService {
 
   async create(auth: RequestAuth, client: ClientInfo, input: SaleCreateInput): Promise<Sale> {
     this.assertUnit(auth, input.unitId, 'sales.write');
+    this.assertCompanyAccess(auth, input.customerKind, input.unitId);
     return this.db.run(async (tx) => {
+      const contract =
+        input.customerKind === 'company' ? await this.contractFor(tx, input.contractId!, input.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
-      const { listPrices, totals } = await this.priceItems(tx, input.unitId, input.items, input.saleDiscount);
+      const { listPrices, totals } = await this.priceItems(
+        tx,
+        input.unitId,
+        input.items,
+        input.saleDiscount,
+        contract?.prices ?? null,
+      );
       const unit = await tx.unit.findUniqueOrThrow({ where: { id: input.unitId }, select: { legalEntityId: true } });
       const sale = await tx.sale.create({
         data: {
           tenantId: auth.session.tenantId,
           unitId: input.unitId,
           legalEntityId: unit.legalEntityId,
+          customerKind: input.customerKind,
+          billing: contract ? 'invoice' : 'counter',
           payerPersonId: input.payerPersonId,
+          companyId: contract?.companyId ?? null,
+          contractId: contract?.contractId ?? null,
           grossTotal: centsToMoney(totals.gross),
           discountTotal: centsToMoney(totals.discount),
           total: centsToMoney(totals.total),
@@ -339,7 +445,13 @@ export class SalesService {
           action: 'sale.created',
           entityType: 'sale',
           entityId: sale.id,
-          changes: { unitId: input.unitId, itemCount: input.items.length, total: centsToMoney(totals.total) },
+          changes: {
+            unitId: input.unitId,
+            customerKind: input.customerKind,
+            contractId: contract?.contractId ?? null,
+            itemCount: input.items.length,
+            total: centsToMoney(totals.total),
+          },
         },
         tx,
       );
@@ -350,6 +462,7 @@ export class SalesService {
   private async writable(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<SaleRow> {
     const sale = await loadSale(tx, id, this.canRead(auth), true);
     if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
+    this.assertCompanyAccess(auth, sale.customerKind, sale.unitId);
     return sale;
   }
 
@@ -358,8 +471,17 @@ export class SalesService {
       const sale = await this.writable(tx, auth, id);
       if (sale.status !== 'draft') throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, input.version);
+      this.assertDraftRules(sale.customerKind as SaleCustomerKind, input);
+      const contract =
+        sale.customerKind === 'company' ? await this.contractFor(tx, sale.contractId!, sale.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
-      const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.items, input.saleDiscount);
+      const { listPrices, totals } = await this.priceItems(
+        tx,
+        sale.unitId,
+        input.items,
+        input.saleDiscount,
+        contract?.prices ?? null,
+      );
       await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
       await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals);
       await tx.sale.update({
@@ -431,6 +553,8 @@ export class SalesService {
           saleItemId: item.id,
           vaccineId: item.vaccineId!,
           beneficiaryPersonId: item.beneficiaryPersonId,
+          // Venda à empresa sem o nome do funcionário: a dose é da empresa (decisão 9).
+          companyId: item.beneficiaryPersonId ? null : sale.companyId,
           doseIndex: dose,
           intent: item.intent!,
           soldUnitId: sale.unitId,
@@ -438,6 +562,22 @@ export class SalesService {
       }
     }
     if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
+    if (sale.customerKind === 'company') {
+      await issueInvoice(
+        tx,
+        {
+          id: sale.id,
+          tenantId: sale.tenantId,
+          unitId: sale.unitId,
+          companyId: sale.companyId!,
+          contractId: sale.contractId!,
+          total: m2(sale.total),
+        },
+        unit.legalEntityId,
+        number,
+        by,
+      );
+    }
     return rows.length;
   }
 
@@ -455,12 +595,23 @@ export class SalesService {
       intent: (i.intent as SaleItemIntent | null) ?? null,
       discount: null,
     }));
-    await this.assertPeople(tx, sale.payerPersonId!, items, true);
-    const prices = await currentPrices(tx, sale.unitId, this.clock.now());
-    const changed = sale.items.filter((i) => {
-      const current = prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!));
-      return !current || current.price !== m2(i.listPrice);
-    });
+    await this.assertPeople(tx, sale.payerPersonId, items, sale.customerKind === 'person');
+    let changed: SaleRow['items'];
+    if (sale.customerKind === 'company') {
+      // Venda à empresa: o contrato ainda vale (travado até o fim da transação) e o preço é o dele.
+      const contract = await this.contractFor(tx, sale.contractId!, sale.unitId, true);
+      changed = sale.items.filter(
+        (i) =>
+          contract.prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!)) !==
+          m2(i.listPrice),
+      );
+    } else {
+      const prices = await currentPrices(tx, sale.unitId, this.clock.now());
+      changed = sale.items.filter((i) => {
+        const current = prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!));
+        return !current || current.price !== m2(i.listPrice);
+      });
+    }
     if (changed.length) {
       throw new ProblemException('sale.price_changed', {
         detail: `${String(changed.length)} item(ns) com preço diferente do rascunho.`,
@@ -581,7 +732,19 @@ export class SalesService {
       if ((await tx.doseEntitlement.count({ where: { saleId: sale.id, status: { not: 'pending' } } })) > 0) {
         throw new ProblemException('sale.entitlement_not_cancellable');
       }
+      // Venda à empresa: com alguma parcela da fatura baixada, o cancelamento é pelo pedido (2.4.9).
+      const settled = await tx.financeTitle.count({
+        where: { saleId: sale.id, origin: 'sale_invoice', status: { not: 'cancelled' }, settledAmount: { gt: 0 } },
+      });
+      if (settled > 0) {
+        throw new ProblemException('sale.invalid_transition', {
+          detail: 'A fatura já tem baixa: use o pedido de cancelamento.',
+        });
+      }
       await this.cancelAll(tx, sale, auth.user.id, input.reason);
+      if (sale.customerKind === 'company') {
+        await reduceInvoice(tx, sale.id, 0n, auth.user.id, `Venda cancelada: ${input.reason}`, this.clock.now());
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -629,7 +792,7 @@ export class SalesService {
       assertVersion(sale, input.version);
       if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
       const { lines, total: cancelled } = await cancellationOf(tx, sale, input.cancel, 'cancel');
-      await this.assertPeople(tx, sale.payerPersonId!, input.add, false);
+      await this.assertPeople(tx, sale.payerPersonId, input.add, false);
       const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.add, null);
       const courtesy = totals.gross > 0n && totals.total === 0n;
       const limit = await discountLimitAt(tx, auth, sale.unitId);

@@ -1,0 +1,183 @@
+import { randomUUID } from 'node:crypto';
+import { centsToMoney, moneyToCents, type SaleInvoiceInstallment, splitInstallments } from '@sl/contracts';
+import type { FinanceTitleStatus } from '@sl/contracts';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { unitToday } from '../cash/cash.service.js';
+
+const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
+const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
+const DAY_MS = 86_400_000;
+
+/** Dia + n meses (no último dia do mês quando ele for mais curto). Datas em UTC, sem hora. */
+export function addMonthsClamped(date: Date, months: number): Date {
+  const y = date.getUTCFullYear();
+  const m = date.getUTCMonth() + months;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(date.getUTCDate(), last)));
+}
+
+/** Conta prevista da fatura: a de recebimento da unidade, se ativa e do CNPJ da venda (senão, nenhuma). */
+async function invoiceAccount(
+  tx: TenantTransactionClient,
+  unitId: string,
+  legalEntityId: string,
+): Promise<string | null> {
+  const settings = await tx.financeUnitSettings.findFirst({ where: { unitId }, select: { receivingAccountId: true } });
+  if (!settings?.receivingAccountId) return null;
+  const account = await tx.financeAccount.findUnique({
+    where: { id: settings.receivingAccountId },
+    select: { status: true, legalEntityId: true },
+  });
+  return account?.status === 'active' && account.legalEntityId === legalEntityId ? settings.receivingAccountId : null;
+}
+
+/**
+ * Fatura da venda à empresa (2.4.9, decisão 8): títulos `sale_invoice` a receber, o total dividido nas
+ * parcelas do contrato (os centavos que sobram na primeira), vencendo no dia da confirmação (na unidade) mais
+ * o prazo e, as seguintes, de mês em mês. Cortesia (total zero) não tem fatura. Devolve quantos títulos.
+ */
+export async function issueInvoice(
+  tx: TenantTransactionClient,
+  sale: { id: string; tenantId: string; unitId: string; companyId: string; contractId: string; total: string },
+  legalEntityId: string,
+  number: number,
+  by: string,
+): Promise<number> {
+  const total = moneyToCents(sale.total);
+  if (total === 0n) return 0;
+  const [contract, company] = await Promise.all([
+    tx.companyContract.findUniqueOrThrow({
+      where: { id: sale.contractId },
+      select: { paymentTermDays: true, installments: true },
+    }),
+    tx.clientCompany.findUniqueOrThrow({ where: { id: sale.companyId }, select: { corporateName: true } }),
+  ]);
+  // Total menor que um centavo por parcela: menos parcelas (cada título tem ao menos R$ 0,01).
+  const count = Number(total < BigInt(contract.installments) ? total : BigInt(contract.installments));
+  const parts = splitInstallments(total, count);
+  const today = await unitToday(tx, sale.unitId);
+  const firstDue = new Date(today.getTime() + contract.paymentTermDays * DAY_MS);
+  const expectedAccountId = await invoiceAccount(tx, sale.unitId, legalEntityId);
+  const groupId = randomUUID();
+  await tx.financeTitle.createMany({
+    data: parts.map((amount, i) => ({
+      tenantId: sale.tenantId,
+      direction: 'receivable',
+      unitId: sale.unitId,
+      legalEntityId,
+      origin: 'sale_invoice',
+      saleId: sale.id,
+      contractId: sale.contractId,
+      counterpartyKind: 'company',
+      companyId: sale.companyId,
+      counterpartyName: company.corporateName,
+      description: `Fatura da venda nº ${String(number)} · parcela ${String(i + 1)}/${String(count)}`,
+      expectedAccountId,
+      issuedOn: today,
+      dueOn: addMonthsClamped(firstDue, i),
+      amount: centsToMoney(amount),
+      installmentNumber: i + 1,
+      installmentCount: count,
+      groupId,
+      status: 'open',
+      createdBy: by,
+    })),
+  });
+  return count;
+}
+
+/**
+ * Reduz a fatura ao novo total vigente da venda, a partir da ÚLTIMA parcela (2.4.9): o título que some é
+ * cancelado; o que fica menor é cancelado e substituído por outro com o valor que sobra (o valor do título
+ * não muda depois de lançado). Parcela já baixada não se reduz: o crédito à empresa chega com a baixa
+ * (parte 4); até lá, a recusa protege a conta.
+ */
+export async function reduceInvoice(
+  tx: TenantTransactionClient,
+  saleId: string,
+  newTotalCents: bigint,
+  by: string,
+  reason: string,
+  now: Date,
+): Promise<void> {
+  // Títulos travados em ordem de id (revisão da 4a, D12).
+  await tx.$queryRaw`
+    SELECT id FROM finance_titles
+     WHERE sale_id = ${saleId}::uuid AND origin = 'sale_invoice' AND status <> 'cancelled'
+     ORDER BY id FOR UPDATE`;
+  const titles = await tx.financeTitle.findMany({
+    where: { saleId, origin: 'sale_invoice', status: { not: 'cancelled' } },
+    orderBy: [{ installmentNumber: 'desc' }, { createdAt: 'desc' }],
+  });
+  let excess = titles.reduce((sum, t) => sum + cents(t.amount), 0n) - newTotalCents;
+  for (const title of titles) {
+    if (excess <= 0n) break;
+    if (cents(title.settledAmount) > 0n) {
+      throw new ProblemException('sale.invalid_transition', {
+        detail: 'Esta parcela da fatura já foi baixada: o cancelamento com crédito à empresa chega com a baixa.',
+      });
+    }
+    const amount = cents(title.amount);
+    const cut = excess < amount ? excess : amount;
+    await tx.financeTitle.update({
+      where: { id: title.id },
+      data: {
+        status: 'cancelled',
+        cancelledAt: now,
+        cancelledBy: by,
+        cancelReason: reason,
+        version: { increment: 1 },
+      },
+    });
+    if (cut < amount) {
+      const {
+        id: _id,
+        version: _v,
+        createdAt: _c,
+        cancelledAt: _ca,
+        cancelledBy: _cb,
+        cancelReason: _cr,
+        ...rest
+      } = title;
+      await tx.financeTitle.create({
+        data: {
+          ...(rest as Prisma.FinanceTitleUncheckedCreateInput),
+          amount: centsToMoney(amount - cut),
+          settledAmount: 0,
+          status: 'open',
+          description: `${title.description} (ajustada pelo cancelamento)`,
+          createdBy: by,
+        },
+      });
+    }
+    excess -= cut;
+  }
+}
+
+/** Parcelas vivas da fatura, para a visão da venda. */
+export async function invoiceOf(tx: TenantTransactionClient, saleId: string): Promise<SaleInvoiceInstallment[]> {
+  const titles = await tx.financeTitle.findMany({
+    where: { saleId, origin: 'sale_invoice', status: { not: 'cancelled' } },
+    orderBy: [{ installmentNumber: 'asc' }, { createdAt: 'asc' }],
+    select: {
+      id: true,
+      installmentNumber: true,
+      installmentCount: true,
+      dueOn: true,
+      amount: true,
+      settledAmount: true,
+      status: true,
+    },
+  });
+  return titles.map((t) => ({
+    titleId: t.id,
+    installment: t.installmentNumber,
+    installments: t.installmentCount,
+    dueOn: t.dueOn!.toISOString().slice(0, 10),
+    amount: m2(t.amount),
+    settledAmount: m2(t.settledAmount),
+    status: t.status as FinanceTitleStatus,
+  }));
+}

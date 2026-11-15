@@ -15,12 +15,15 @@ import type {
   SaleRequestKind,
   SaleRequestStatus,
   SaleStatus,
+  SaleBilling,
+  SaleCompany,
 } from '@sl/contracts';
 import { centsToMoney, moneyToCents } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
+import { invoiceOf } from './sale-invoice.js';
 
 export const SALE_INCLUDE = {
   items: { orderBy: { position: 'asc' } },
@@ -54,8 +57,12 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
   const vaccineIds = new Set<string>();
   const serviceIds = new Set<string>();
   const acquirerIds = new Set<string>();
+  const companyIds = new Set<string>();
+  const contractIds = new Set<string>();
   for (const s of sales) {
     if (s.payerPersonId) personIds.add(s.payerPersonId);
+    if (s.companyId) companyIds.add(s.companyId);
+    if (s.contractId) contractIds.add(s.contractId);
     for (const u of [s.createdBy, s.confirmedBy, s.cancelledBy]) if (u) userIds.add(u);
     for (const i of s.items) {
       if (i.beneficiaryPersonId) personIds.add(i.beneficiaryPersonId);
@@ -70,7 +77,7 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
     for (const r of s.refunds) for (const u of [r.createdBy, r.executedBy, r.reroutedBy]) if (u) userIds.add(u);
     for (const r of s.requests) for (const u of [r.requestedBy, r.decidedBy]) if (u) userIds.add(u);
   }
-  const [people, users, vaccines, services, acquirers, units] = await Promise.all([
+  const [people, users, vaccines, services, acquirers, units, companies, contracts] = await Promise.all([
     tx.patient.findMany({
       where: { id: { in: [...personIds] } },
       select: { id: true, fullName: true, socialName: true },
@@ -80,6 +87,15 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
     tx.saleService.findMany({ where: { id: { in: [...serviceIds] } }, select: { id: true, name: true } }),
     tx.cardAcquirer.findMany({ where: { id: { in: [...acquirerIds] } }, select: { id: true, name: true } }),
     tx.unit.findMany({ select: { id: true, name: true } }),
+    companyIds.size
+      ? tx.clientCompany.findMany({
+          where: { id: { in: [...companyIds] } },
+          select: { id: true, cnpj: true, corporateName: true, tradeName: true },
+        })
+      : [],
+    contractIds.size
+      ? tx.companyContract.findMany({ where: { id: { in: [...contractIds] } }, select: { id: true, number: true } })
+      : [],
   ]);
   return {
     person: new Map(people.map((p) => [p.id, displayNameOf(p)])),
@@ -87,6 +103,31 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
     item: new Map([...vaccines, ...services].map((x) => [x.id, x.name])),
     acquirer: new Map(acquirers.map((a) => [a.id, a.name])),
     unit: new Map(units.map((u) => [u.id, u.name])),
+    company: new Map(companies.map((c) => [c.id, c])),
+    contractNumber: new Map(contracts.map((k) => [k.id, k.number])),
+  };
+}
+
+/** Nome de quem compra: o pagador (venda a pessoa) ou a empresa (nome fantasia ou razão social). */
+export function customerName(sale: SaleRow, names: Names): string {
+  if (sale.companyId) {
+    const c = names.company.get(sale.companyId);
+    return c ? (c.tradeName ?? c.corporateName) : '';
+  }
+  return sale.payerPersonId ? (names.person.get(sale.payerPersonId) ?? '') : '';
+}
+
+/** Empresa e contrato da venda à empresa (4b). */
+function saleCompany(sale: SaleRow, names: Names): SaleCompany | null {
+  if (!sale.companyId || !sale.contractId) return null;
+  const c = names.company.get(sale.companyId);
+  return {
+    companyId: sale.companyId,
+    cnpj: c?.cnpj ?? '',
+    corporateName: c?.corporateName ?? '',
+    tradeName: c?.tradeName ?? null,
+    contractId: sale.contractId,
+    contractNumber: names.contractNumber.get(sale.contractId) ?? 1,
   };
 }
 type Names = Awaited<ReturnType<typeof namesFor>>;
@@ -205,7 +246,7 @@ function toRequest(
     kind: r.kind as SaleRequestKind,
     status: r.status as SaleRequestStatus,
     saleVersion: r.saleVersion,
-    payerName: sale.payerPersonId ? (names.person.get(sale.payerPersonId) ?? '') : '',
+    payerName: customerName(sale, names),
     grossTotal: m2(sale.grossTotal),
     discountTotal: m2(sale.discountTotal),
     total: m2(sale.total),
@@ -248,6 +289,9 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
     payer: sale.payerPersonId
       ? { personId: sale.payerPersonId, name: names.person.get(sale.payerPersonId) ?? '' }
       : null,
+    company: saleCompany(sale, names),
+    billing: sale.billing as SaleBilling,
+    invoice: sale.customerKind === 'company' ? await invoiceOf(tx, sale.id) : [],
     status: sale.status as SaleStatus,
     paymentStatus: sale.paymentStatus as SalePaymentStatus,
     grossTotal: m2(sale.grossTotal),

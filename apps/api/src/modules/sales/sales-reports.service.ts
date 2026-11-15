@@ -331,6 +331,8 @@ export class SalesReportsService {
         where: {
           unitId,
           status: 'confirmed',
+          // A venda à empresa é paga pela fatura (4b): não entra no alerta do balcão.
+          billing: 'counter',
           paidTotal: 0,
           total: { gt: 0 },
           confirmedAt: { lt: new Date(this.clock.now().getTime() - DAY_MS) },

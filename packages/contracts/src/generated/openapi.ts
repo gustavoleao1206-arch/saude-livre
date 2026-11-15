@@ -2402,7 +2402,10 @@ export interface paths {
     /** Vendas da unidade (pessoa só por id) */
     get: operations['listSales'];
     put?: never;
-    /** Cria o rascunho (o preço vem da tabela vigente) */
+    /**
+     * Cria o rascunho (o preço vem da tabela vigente ou, na venda à empresa, do contrato)
+     * @description Venda à empresa (`customerKind` `company`): exige também `companies.read` na unidade e um contrato ativo e na vigência desta unidade; o beneficiário da vacina é opcional e a venda é paga pela fatura.
+     */
     post: operations['createSale'];
     delete?: never;
     options?: never;
@@ -6539,7 +6542,10 @@ export interface components {
       status: 'draft' | 'awaiting_approval' | 'confirmed' | 'discarded' | 'cancelled';
       /** @enum {string} */
       paymentStatus: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded';
+      /** @enum {string} */
+      customerKind: 'person' | 'company';
       payerName: string | null;
+      companyName: string | null;
       itemsLabel: string;
       total: string;
       openBalance: string;
@@ -6552,8 +6558,21 @@ export interface components {
     SaleCreateRequest: {
       /** Format: uuid */
       unitId: string;
-      /** Format: uuid */
-      payerPersonId: string;
+      /**
+       * @default person
+       * @enum {string}
+       */
+      customerKind: 'person' | 'company';
+      /**
+       * Format: uuid
+       * @default null
+       */
+      contractId: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      payerPersonId: string | null;
       items: {
         /** @enum {string} */
         itemKind: 'vaccine' | 'service';
@@ -6636,6 +6655,10 @@ export interface components {
         personId: string;
         name: string;
       } | null;
+      company: components['schemas']['SaleCompany'] | null;
+      /** @enum {string} */
+      billing: 'counter' | 'invoice';
+      invoice: components['schemas']['SaleInvoiceInstallment'][];
       /** @enum {string} */
       status: 'draft' | 'awaiting_approval' | 'confirmed' | 'discarded' | 'cancelled';
       /** @enum {string} */
@@ -6681,6 +6704,28 @@ export interface components {
         reason: string;
       } | null;
       version: number;
+    };
+    SaleCompany: {
+      /** Format: uuid */
+      companyId: string;
+      cnpj: string;
+      corporateName: string;
+      tradeName: string | null;
+      /** Format: uuid */
+      contractId: string;
+      contractNumber: number;
+    };
+    SaleInvoiceInstallment: {
+      /** Format: uuid */
+      titleId: string;
+      installment: number;
+      installments: number;
+      /** Format: date */
+      dueOn: string;
+      amount: string;
+      settledAmount: string;
+      /** @enum {string} */
+      status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
     };
     DiscountValue:
       | {
@@ -6890,8 +6935,11 @@ export interface components {
       createdAt: string;
     };
     SaleUpdateRequest: {
-      /** Format: uuid */
-      payerPersonId: string;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      payerPersonId: string | null;
       items: {
         /** @enum {string} */
         itemKind: 'vaccine' | 'service';
@@ -19732,6 +19780,7 @@ export interface operations {
         to?: string;
         operatorId?: string;
         personId?: string;
+        companyId?: string;
         unpaidOver24h?: 'true' | 'false';
       };
       header?: {
@@ -19851,7 +19900,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -19861,7 +19910,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20118,7 +20167,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20128,7 +20177,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20209,7 +20258,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.price_changed`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20219,7 +20268,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20300,7 +20349,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20310,7 +20359,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20391,7 +20440,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.entitlement_not_cancellable`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.entitlement_not_cancellable`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20401,7 +20450,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20573,7 +20622,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20583,7 +20632,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `sale.exchange_requires_refund` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.exchange_requires_refund` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20664,7 +20713,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `cash.session_not_open`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `cash.session_not_open`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20674,7 +20723,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `sale.refund_plan_mismatch` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.refund_plan_mismatch` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20891,7 +20940,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `contract.inactive`, `company.inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;

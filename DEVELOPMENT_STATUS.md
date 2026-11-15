@@ -116,7 +116,8 @@ _Atualizado em 14/11/2026 pelo Claude._
 - **Release da 4a na `main`** (1e17c94), com a CI verde.
 - **Etapa 4b iniciada** em 14/11/2026 ("Pode começar"). Plano e decisões de implementação em `.ai/architecture/C-14-execucao.md`.
   - **C-14, parte 1 concluída:** contratos 0.6.0 (empresas clientes e contratos); permissões `companies.read` e `companies.manage` (o Financeiro passa a gerir as empresas); migração `20261114210000_m05_empresas_contratos` (3 tabelas, regras de transição no banco, FKs das colunas de empresa e contrato da 4a); API `/client-companies` e `/company-contracts` (12 rotas, na matriz de isolamento); `test/commerce/companies.e2e.test.ts`.
-  - **Próximo:** C-14, parte 2 (venda à empresa pelo contrato e a fatura).
+  - **C-14, parte 2 concluída:** venda à empresa pelo contrato (preço do contrato, beneficiário opcional, `companies.read` na unidade), fatura na confirmação (títulos `sale_invoice` nas parcelas e no prazo do contrato), cancelamento que reduz a fatura a partir da última parcela; migração `20261114220000_m05_venda_empresa` (contexto da fatura, contrato vigente na confirmação, fatura × total no commit e na conferência do razão); `test/commerce/company-sales.e2e.test.ts`. O mock do web só compila com o contrato (a venda à empresa nas telas vem na T-0014).
+  - **Próximo:** C-14, parte 3 (títulos: lista, detalhe, lançamento manual, conferência, aprovação, cancelamento e a chave PIX da devolução).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

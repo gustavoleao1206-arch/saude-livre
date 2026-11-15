@@ -615,6 +615,9 @@ describe("fachadas de vendas, caixa e financeiro (API real)", () => {
       .catch(() => undefined);
     expect(await last().clone().json()).toEqual({
       ...SALE,
+      // 0.6.0: venda a pessoa por padrão, sem contrato.
+      customerKind: "person",
+      contractId: null,
       items: [ITEM],
       saleDiscount: null,
       notes: null,

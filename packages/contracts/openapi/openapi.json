@@ -19983,6 +19983,16 @@
             }
           },
           {
+            "name": "companyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
             "name": "unpaidOver24h",
             "required": false,
             "in": "query",
@@ -20058,6 +20068,7 @@
         ]
       },
       "post": {
+        "description": "Venda à empresa (`customerKind` `company`): exige também `companies.read` na unidade e um contrato ativo e na vigência desta unidade; o beneficiário da vacina é opcional e a venda é paga pela fatura.",
         "operationId": "createSale",
         "parameters": [
           {
@@ -20162,7 +20173,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20177,7 +20188,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20192,7 +20203,7 @@
             }
           }
         },
-        "summary": "Cria o rascunho (o preço vem da tabela vigente)",
+        "summary": "Cria o rascunho (o preço vem da tabela vigente ou, na venda à empresa, do contrato)",
         "tags": [
           "vendas"
         ]
@@ -20618,7 +20629,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20633,7 +20644,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20770,7 +20781,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.price_changed`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20785,7 +20796,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20922,7 +20933,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20937,7 +20948,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21074,7 +21085,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.entitlement_not_cancellable`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.entitlement_not_cancellable`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21089,7 +21100,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21378,7 +21389,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21393,7 +21404,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `sale.exchange_requires_refund`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.exchange_requires_refund`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21530,7 +21541,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `cash.session_not_open`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `cash.session_not_open`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21545,7 +21556,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `sale.refund_plan_mismatch`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.refund_plan_mismatch`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21958,7 +21969,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `contract.inactive`, `company.inactive`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -37478,7 +37489,18 @@
               "refunded"
             ]
           },
+          "customerKind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "company"
+            ]
+          },
           "payerName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "companyName": {
             "nullable": true,
             "type": "string"
           },
@@ -37514,7 +37536,9 @@
           "number",
           "status",
           "paymentStatus",
+          "customerKind",
           "payerName",
+          "companyName",
           "itemsLabel",
           "total",
           "openBalance",
@@ -37532,7 +37556,24 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "customerKind": {
+            "default": "person",
+            "type": "string",
+            "enum": [
+              "person",
+              "company"
+            ]
+          },
+          "contractId": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
           "payerPersonId": {
+            "default": null,
+            "nullable": true,
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -37691,7 +37732,6 @@
         },
         "required": [
           "unitId",
-          "payerPersonId",
           "items"
         ]
       },
@@ -37747,6 +37787,27 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "company": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SaleCompany"
+              }
+            ]
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "counter",
+              "invoice"
+            ]
+          },
+          "invoice": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleInvoiceInstallment"
+            }
           },
           "status": {
             "type": "string",
@@ -37953,6 +38014,9 @@
           "number",
           "customerKind",
           "payer",
+          "company",
+          "billing",
+          "invoice",
           "status",
           "paymentStatus",
           "grossTotal",
@@ -37973,6 +38037,100 @@
           "confirmed",
           "cancelled",
           "version"
+        ],
+        "additionalProperties": false
+      },
+      "SaleCompany": {
+        "type": "object",
+        "properties": {
+          "companyId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "cnpj": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{12}\\d{2}$"
+          },
+          "corporateName": {
+            "type": "string"
+          },
+          "tradeName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "contractNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "companyId",
+          "cnpj",
+          "corporateName",
+          "tradeName",
+          "contractId",
+          "contractNumber"
+        ],
+        "additionalProperties": false
+      },
+      "SaleInvoiceInstallment": {
+        "type": "object",
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "installment": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "installments": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "dueOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "settledAmount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "to_review",
+              "open",
+              "approved",
+              "partially_settled",
+              "settled",
+              "cancelled"
+            ]
+          }
+        },
+        "required": [
+          "titleId",
+          "installment",
+          "installments",
+          "dueOn",
+          "amount",
+          "settledAmount",
+          "status"
         ],
         "additionalProperties": false
       },
@@ -38850,6 +39008,8 @@
         "type": "object",
         "properties": {
           "payerPersonId": {
+            "default": null,
+            "nullable": true,
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -39012,7 +39172,6 @@
           }
         },
         "required": [
-          "payerPersonId",
           "items",
           "version"
         ]
