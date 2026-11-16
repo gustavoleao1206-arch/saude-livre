@@ -162,8 +162,12 @@ const ROUTES = [
   ),
   route("POST", "finance/titles/:id/payment-key", 200, (a, [id]) => a.finance.revealPaymentKey(id!)),
   route("POST", "finance/titles/:id/write-off", 200, (a, [id], _q, b) => a.finance.writeOffTitle(id!, b), IDEM),
-  route("POST", "finance/titles/:id/charges-authorization", 200, (a, [id], _q, b) =>
-    a.finance.authorizeTitleCharges(id!, b, IDEM),
+  route(
+    "POST",
+    "finance/titles/:id/charges-authorization",
+    200,
+    (a, [id], _q, b) => a.finance.authorizeTitleCharges(id!, b),
+    IDEM,
   ),
   route("POST", "finance/settlement-batches", 201, (a, _i, _q, b) => a.finance.createSettlement(b), IDEM),
   route("GET", "finance/settlement-batches/:id", 200, (a, [id]) => a.finance.settlement(id!)),
