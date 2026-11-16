@@ -4976,7 +4976,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'POST /client-companies/{id}/deactivate': {
     acesso: EMPRESAS_GERIR,
-    inocua: () => ({ caminho: `/client-companies/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/client-companies/${rnd()}/deactivate`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -4986,12 +4991,18 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/client-companies/${id}/deactivate`,
         vic.comercial.empresaId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
   'POST /client-companies/{id}/reactivate': {
     acesso: EMPRESAS_GERIR,
-    inocua: () => ({ caminho: `/client-companies/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/client-companies/${rnd()}/reactivate`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5001,6 +5012,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/client-companies/${id}/reactivate`,
         vic.comercial.empresaId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5110,7 +5122,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'POST /company-contracts/{id}/activate': {
     acesso: EMPRESAS_GERIR,
-    inocua: () => ({ caminho: `/company-contracts/${rnd()}/activate`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/activate`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5120,6 +5137,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/activate`,
         vic.comercial.contratoId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5129,6 +5147,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/company-contracts/${rnd()}/end`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5139,6 +5158,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/end`,
         vic.comercial.contratoId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5148,6 +5168,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/company-contracts/${rnd()}/cancel`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5158,6 +5179,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/cancel`,
         vic.comercial.contratoId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5271,7 +5293,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'POST /finance/titles/{id}/review': {
     acesso: FIN_ESCREVER,
-    inocua: () => ({ caminho: `/finance/titles/${rnd()}/review`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/review`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5281,12 +5308,18 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/review`,
         vic.comercial.tituloId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
   'POST /finance/titles/{id}/approve': {
     acesso: FIN_APROVAR,
-    inocua: () => ({ caminho: `/finance/titles/${rnd()}/approve`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/approve`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5296,6 +5329,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/approve`,
         vic.comercial.tituloId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5305,6 +5339,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/finance/titles/${rnd()}/cancel`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5315,6 +5350,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/cancel`,
         vic.comercial.tituloId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5324,6 +5360,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/finance/titles/${rnd()}/not-received`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5334,6 +5371,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/not-received`,
         vic.comercial.tituloId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5343,6 +5381,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/finance/titles/${rnd()}/write-off`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5353,6 +5392,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/write-off`,
         vic.comercial.tituloId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5362,6 +5402,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/finance/titles/${rnd()}/charges-authorization`,
       corpo: { version: 1, amount: '1.00', reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5372,6 +5413,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/charges-authorization`,
         vic.comercial.tituloId,
         { version: 1, amount: '1.00', reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },

@@ -184,6 +184,14 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expectStatus(first, 201);
     const batch = SettlementBatchSchema.parse(first.body);
     expect(batch).toMatchObject({ direction: 'receivable', amount: '42.00', account: { id: bankId } });
+    // Revisão da 4b (S8): o evento da auditoria leva o CNPJ da unidade.
+    const recorded = await inT((tx) =>
+      tx.auditEvent.findFirstOrThrow({
+        where: { action: 'finance.settlement_recorded', entityId: batch.id },
+        select: { legalEntityId: true },
+      }),
+    );
+    expect(recorded.legalEntityId).toBe(legalEntityId);
     expect(await title(rent!.id)).toMatchObject({
       status: 'partially_settled',
       settledAmount: '40.00',
@@ -274,7 +282,7 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       409,
       'finance.title_not_approved',
     );
-    expectStatus(await finance.post(`/finance/titles/${bill.id}/approve`, { version: 1 }), 200);
+    expectStatus(await finance.post(`/finance/titles/${bill.id}/approve`, { version: 1 }, chave()), 200);
     expectProblem(
       await settle({ accountId: safeId, lines: [{ titleId: bill.id, principal: '80.00' }] }),
       409,
@@ -331,7 +339,7 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       lateInterestPercent: '1',
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '123.00' }],
     });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }), 200);
+    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const draft = SaleSchema.parse(
       (
         await admin.post(
@@ -642,6 +650,27 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     );
     expectStatus(await reception.post(`/sales/${draft.id}/confirm`, { version: draft.version }, opts()), 200);
 
+    // Revisão da 4b (N12): um título sem vencimento (como a nota sem duplicatas) fica à parte.
+    const [noDue] = FinanceTitleListSchema.parse(
+      (
+        await admin.post(
+          '/finance/titles',
+          {
+            direction: 'payable',
+            unitId: MCZ(),
+            counterparty: { kind: 'other', name: 'Fornecedor sem vencimento' },
+            categoryId: expenseId,
+            description: 'Sem vencimento',
+            dueOn: '2026-06-01',
+            amount: '25.00',
+          },
+          chave(),
+        )
+      ).body,
+    ).items;
+    await inT((tx) =>
+      tx.financeTitle.update({ where: { id: noDue!.id }, data: { dueOn: null, version: { increment: 1 } } }),
+    );
     const flow = CashFlowSchema.parse(
       (await admin.get('/finance/cash-flow?from=2026-01-01&to=2026-12-31&groupBy=month')).body,
     );
@@ -650,6 +679,8 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expect(flow.rows[11]).toMatchObject({ period: '2026-12-01', forecastIn: '60.00', forecastOut: '80.00' });
     expect(flow).toMatchObject({
       overdueIn: '10.00',
+      noDueIn: '0.00',
+      noDueOut: '25.00',
       inTransit: '30.00',
       personSalesOpen: '150.00',
       totals: { realizedIn: '40.00', forecastIn: '60.00', forecastOut: '80.00' },
@@ -666,7 +697,12 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     ).toBe('unitId');
 
     const alerts = FinanceAlertListSchema.parse((await admin.get('/finance/alerts')).body).items;
-    expect(alerts.filter((a) => a.kind === 'payable_to_approve').map((a) => a.refId)).toEqual([bill.id]);
+    expect(
+      alerts
+        .filter((a) => a.kind === 'payable_to_approve')
+        .map((a) => a.refId)
+        .sort(),
+    ).toEqual([bill.id, noDue!.id].sort());
     expect(alerts.some((a) => a.kind === 'title_overdue' && a.message.includes('Aluguel atrasado'))).toBe(true);
     expect(alerts.some((a) => a.kind === 'ledger_divergence')).toBe(false);
   });
@@ -719,10 +755,14 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     const active = await sold();
     expect(active).toMatchObject({ paidTotal: '150.00', paymentStatus: 'paid' });
     const title = await pixTitleOf(active.id);
-    const marked = await finance.post(`/finance/titles/${title.id}/not-received`, {
-      version: title.version,
-      reason: 'Não consta no extrato',
-    });
+    const marked = await finance.post(
+      `/finance/titles/${title.id}/not-received`,
+      {
+        version: title.version,
+        reason: 'Não consta no extrato',
+      },
+      chave(),
+    );
     expectStatus(marked, 200);
     expect(FinanceTitleSchema.parse(marked.body)).toMatchObject({
       status: 'cancelled',
@@ -733,7 +773,11 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expect(after).toMatchObject({ paidTotal: '0.00', paymentStatus: 'unpaid', openBalance: '150.00' });
     expect(after.payments[0]!.corrected?.reason).toBe('PIX ou transferência não recebido: Não consta no extrato');
     expectProblem(
-      await finance.post(`/finance/titles/${title.id}/not-received`, { version: title.version + 1, reason: 'De novo' }),
+      await finance.post(
+        `/finance/titles/${title.id}/not-received`,
+        { version: title.version + 1, reason: 'De novo' },
+        chave(),
+      ),
       409,
       'finance.invalid_transition',
     );
@@ -764,12 +808,20 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     const second = await pixTitleOf(cancelledSale.id);
     // Quem recebeu o pagamento não marca (e a Recepção nem tem finance.approve).
     expectProblem(
-      await reception.post(`/finance/titles/${second.id}/not-received`, { version: second.version, reason: 'Teste' }),
+      await reception.post(
+        `/finance/titles/${second.id}/not-received`,
+        { version: second.version, reason: 'Teste' },
+        chave(),
+      ),
       403,
       'access.forbidden',
     );
     expectStatus(
-      await finance.post(`/finance/titles/${second.id}/not-received`, { version: second.version, reason: 'Sem PIX' }),
+      await finance.post(
+        `/finance/titles/${second.id}/not-received`,
+        { version: second.version, reason: 'Sem PIX' },
+        chave(),
+      ),
       200,
     );
     const refund = await inT((tx) => tx.saleRefund.findFirstOrThrow({ where: { saleId: cancelledSale.id } }));
@@ -831,10 +883,14 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     );
     const reopened = await pixTitleOf(unpaid.sale.id);
     expectStatus(
-      await finance.post(`/finance/titles/${reopened.id}/not-received`, {
-        version: reopened.version,
-        reason: 'Sem PIX',
-      }),
+      await finance.post(
+        `/finance/titles/${reopened.id}/not-received`,
+        {
+          version: reopened.version,
+          reason: 'Sem PIX',
+        },
+        chave(),
+      ),
       200,
     );
     expect(await inT((tx) => tx.saleRefund.findUniqueOrThrow({ where: { id: unpaid.refund.id } }))).toMatchObject({
@@ -867,10 +923,14 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expect(JSON.stringify(blocked.body)).toContain('já foi paga ao cliente');
     const settledPix = await pixTitleOf(paid.sale.id);
     expectProblem(
-      await finance.post(`/finance/titles/${settledPix.id}/not-received`, {
-        version: settledPix.version,
-        reason: 'Sem PIX',
-      }),
+      await finance.post(
+        `/finance/titles/${settledPix.id}/not-received`,
+        {
+          version: settledPix.version,
+          reason: 'Sem PIX',
+        },
+        chave(),
+      ),
       409,
       'finance.invalid_transition',
     );
@@ -1076,7 +1136,7 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       installments: 2,
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '100.00' }],
     });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }), 200);
+    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const draft = SaleSchema.parse(
       (
         await admin.post(
@@ -1191,18 +1251,22 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
         )
       ).body,
     ).items;
-    expectStatus(await admin.post(`/finance/titles/${bill!.id}/approve`, { version: bill!.version }), 200);
+    expectStatus(await admin.post(`/finance/titles/${bill!.id}/approve`, { version: bill!.version }, chave()), 200);
     const withInterest = { accountId: bankId, lines: [{ titleId: bill!.id, principal: '60.00', interest: '2.00' }] };
     const refused = await settle(withInterest, finance);
     expectProblem(refused, 422, 'finance.charges_not_authorized');
     // O Administrador autoriza até R$ 5,00 de juros + multa; quem autorizou não registra a baixa.
     const current = await title(bill!.id);
     expectStatus(
-      await admin.post(`/finance/titles/${bill!.id}/charges-authorization`, {
-        version: current.version,
-        amount: '5.00',
-        reason: 'Pagamento em atraso combinado',
-      }),
+      await admin.post(
+        `/finance/titles/${bill!.id}/charges-authorization`,
+        {
+          version: current.version,
+          amount: '5.00',
+          reason: 'Pagamento em atraso combinado',
+        },
+        chave(),
+      ),
       200,
     );
     expect((await title(bill!.id)).chargesAuthorization).toMatchObject({
@@ -1223,15 +1287,23 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     const partial = await title(bill!.id);
     expect(partial).toMatchObject({ status: 'partially_settled', openAmount: '40.00' });
     expectProblem(
-      await finance.post(`/finance/titles/${bill!.id}/write-off`, { version: partial.version, reason: 'Perdoado' }),
+      await finance.post(
+        `/finance/titles/${bill!.id}/write-off`,
+        { version: partial.version, reason: 'Perdoado' },
+        chave(),
+      ),
       403,
       'finance.self_approval',
     );
     expectStatus(
-      await admin.post(`/finance/titles/${bill!.id}/write-off`, {
-        version: partial.version,
-        reason: 'Perdoado pela concessionária',
-      }),
+      await admin.post(
+        `/finance/titles/${bill!.id}/write-off`,
+        {
+          version: partial.version,
+          reason: 'Perdoado pela concessionária',
+        },
+        chave(),
+      ),
       200,
     );
     const closed = await title(bill!.id);

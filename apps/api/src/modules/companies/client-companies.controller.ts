@@ -134,6 +134,7 @@ export class ClientCompaniesController {
   }
 
   @Post(':id/deactivate')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -150,10 +151,25 @@ export class ClientCompaniesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<ClientCompany> {
-    return this.companies.setStatus(auth, meta.client, id, body.version, 'inactive');
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.companies.setStatus(auth, meta.client, id, body.version, 'inactive'),
+      { idOf: (x) => x.id, reload: (x) => this.companies.get(auth, x) },
+    );
   }
 
   @Post(':id/reactivate')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'reactivateClientCompany', summary: 'Reativa uma empresa cliente' })
@@ -165,6 +181,20 @@ export class ClientCompaniesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<ClientCompany> {
-    return this.companies.setStatus(auth, meta.client, id, body.version, 'active');
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.companies.setStatus(auth, meta.client, id, body.version, 'active'),
+      { idOf: (x) => x.id, reload: (x) => this.companies.get(auth, x) },
+    );
   }
 }

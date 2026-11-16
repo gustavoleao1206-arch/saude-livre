@@ -305,18 +305,18 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
     reviewTitle: async (id, input) =>
       parseData(
         C.FinanceTitleSchema,
-        await browserApi.POST("/api/v1/finance/titles/{id}/review", { params: byId(id), body: version(input) }),
+        await browserApi.POST("/api/v1/finance/titles/{id}/review", { params: once(id), body: version(input) }),
       ),
     approveTitle: async (id, input) =>
       parseData(
         C.FinanceTitleSchema,
-        await browserApi.POST("/api/v1/finance/titles/{id}/approve", { params: byId(id), body: version(input) }),
+        await browserApi.POST("/api/v1/finance/titles/{id}/approve", { params: once(id), body: version(input) }),
       ),
     cancelTitle: async (id, input) =>
       parseData(
         C.FinanceTitleSchema,
         await browserApi.POST("/api/v1/finance/titles/{id}/cancel", {
-          params: byId(id),
+          params: once(id),
           body: parseInput(C.FinanceTitleCancelRequestSchema, input),
         }),
       ),
@@ -324,7 +324,7 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
       parseData(
         C.FinanceTitleSchema,
         await browserApi.POST("/api/v1/finance/titles/{id}/not-received", {
-          params: byId(id),
+          params: once(id),
           body: parseInput(C.FinanceTitleNotReceivedRequestSchema, input),
         }),
       ),
@@ -332,7 +332,7 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
       parseData(
         C.FinanceTitleSchema,
         await browserApi.POST("/api/v1/finance/titles/{id}/write-off", {
-          params: byId(id),
+          params: once(id),
           body: parseInput(C.FinanceTitleWriteOffRequestSchema, input),
         }),
       ),
@@ -340,7 +340,7 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
       parseData(
         C.FinanceTitleSchema,
         await browserApi.POST("/api/v1/finance/titles/{id}/charges-authorization", {
-          params: byId(id),
+          params: once(id),
           body: parseInput(C.FinanceTitleChargesAuthorizationRequestSchema, input),
         }),
       ),

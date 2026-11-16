@@ -121,6 +121,7 @@ export class CompanyContractsController {
   }
 
   @Post(':id/activate')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'activateCompanyContract', summary: 'Ativa o contrato (rascunho → ativo)' })
@@ -132,10 +133,25 @@ export class CompanyContractsController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<CompanyContract> {
-    return this.contracts.activate(auth, meta.client, id, body.version);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.contracts.activate(auth, meta.client, id, body.version),
+      { idOf: (x) => x.id, reload: (x) => this.contracts.get(auth, x) },
+    );
   }
 
   @Post(':id/end')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -151,10 +167,25 @@ export class CompanyContractsController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<CompanyContract> {
-    return this.contracts.end(auth, meta.client, id, body.version, body.reason);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.contracts.end(auth, meta.client, id, body.version, body.reason),
+      { idOf: (x) => x.id, reload: (x) => this.contracts.get(auth, x) },
+    );
   }
 
   @Post(':id/cancel')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -169,6 +200,20 @@ export class CompanyContractsController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<CompanyContract> {
-    return this.contracts.cancel(auth, meta.client, id, body.version, body.reason);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.contracts.cancel(auth, meta.client, id, body.version, body.reason),
+      { idOf: (x) => x.id, reload: (x) => this.contracts.get(auth, x) },
+    );
   }
 }

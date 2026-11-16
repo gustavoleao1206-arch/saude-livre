@@ -116,17 +116,17 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
     // Quem lançou não aprova; o Financeiro (outra pessoa) aprova uma vez.
     const first = titles[0]!;
     expectProblem(
-      await admin.post(`/finance/titles/${first.id}/approve`, { version: 1 }),
+      await admin.post(`/finance/titles/${first.id}/approve`, { version: 1 }, chave()),
       403,
       'finance.self_approval',
     );
     const approved = FinanceTitleSchema.parse(
-      (await finance.post(`/finance/titles/${first.id}/approve`, { version: 1 })).body,
+      (await finance.post(`/finance/titles/${first.id}/approve`, { version: 1 }, chave())).body,
     );
     expect(approved).toMatchObject({ status: 'approved', approvalRequired: false, version: 2 });
     expect(approved.approved?.name).toBeTruthy();
     expectProblem(
-      await finance.post(`/finance/titles/${first.id}/approve`, { version: 2 }),
+      await finance.post(`/finance/titles/${first.id}/approve`, { version: 2 }, chave()),
       409,
       'finance.invalid_transition',
     );
@@ -215,20 +215,24 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
     );
     // A receber não se aprova.
     expectProblem(
-      await finance.post(`/finance/titles/${title!.id}/approve`, { version: 2 }),
+      await finance.post(`/finance/titles/${title!.id}/approve`, { version: 2 }, chave()),
       409,
       'finance.invalid_transition',
     );
     // Cancelamento: outra pessoa, com motivo.
     expectProblem(
-      await admin.post(`/finance/titles/${title!.id}/cancel`, { version: 2, reason: 'Lançado errado' }),
+      await admin.post(`/finance/titles/${title!.id}/cancel`, { version: 2, reason: 'Lançado errado' }, chave()),
       403,
       'finance.self_approval',
     );
-    const cancelled = await finance.post(`/finance/titles/${title!.id}/cancel`, {
-      version: 2,
-      reason: 'Lançado errado',
-    });
+    const cancelled = await finance.post(
+      `/finance/titles/${title!.id}/cancel`,
+      {
+        version: 2,
+        reason: 'Lançado errado',
+      },
+      chave(),
+    );
     expect(FinanceTitleSchema.parse(cancelled.body)).toMatchObject({
       status: 'cancelled',
       openAmount: '0.00',
@@ -244,7 +248,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
       paymentTermDays: 15,
       prices: [{ itemKind: 'vaccine', itemId: vaccineId, price: '80.00' }],
     });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }), 200);
+    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const opts = { headers: { ...chave().headers, 'X-Unit-Id': MCZ() } };
     const draft = SaleSchema.parse(
       (
@@ -284,7 +288,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
       'finance.invalid_transition',
     );
     expectProblem(
-      await finance.post(`/finance/titles/${invoice.id}/cancel`, { version: 1, reason: 'Não' }),
+      await finance.post(`/finance/titles/${invoice.id}/cancel`, { version: 1, reason: 'Não' }, chave()),
       409,
       'finance.invalid_transition',
     );
@@ -316,7 +320,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
       }),
     );
     expectProblem(
-      await finance.post(`/finance/titles/${legacy.id}/review`, { version: 1 }),
+      await finance.post(`/finance/titles/${legacy.id}/review`, { version: 1 }, chave()),
       422,
       'finance.category_required',
     );
@@ -327,18 +331,19 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
     });
     expect(FinanceTitleSchema.parse(fixed.body)).toMatchObject({ amount: '249.90', status: 'to_review', version: 2 });
     const reviewed = FinanceTitleSchema.parse(
-      (await finance.post(`/finance/titles/${legacy.id}/review`, { version: 2 })).body,
+      (await finance.post(`/finance/titles/${legacy.id}/review`, { version: 2 }, chave())).body,
     );
     expect(reviewed).toMatchObject({ status: 'open', approvalRequired: true });
     expect(reviewed.reviewed?.name).toBeTruthy();
     // Quem conferiu não aprova; outra pessoa aprova.
     expectProblem(
-      await finance.post(`/finance/titles/${legacy.id}/approve`, { version: 3 }),
+      await finance.post(`/finance/titles/${legacy.id}/approve`, { version: 3 }, chave()),
       403,
       'finance.self_approval',
     );
     expect(
-      FinanceTitleSchema.parse((await admin.post(`/finance/titles/${legacy.id}/approve`, { version: 3 })).body).status,
+      FinanceTitleSchema.parse((await admin.post(`/finance/titles/${legacy.id}/approve`, { version: 3 }, chave())).body)
+        .status,
     ).toBe('approved');
   });
 

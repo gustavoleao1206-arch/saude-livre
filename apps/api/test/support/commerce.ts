@@ -123,7 +123,7 @@ export async function semearComercial(
     ),
     'contrato',
   );
-  const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version });
+  const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version }, chave());
   if (ativado.status !== 200)
     throw new Error(`ativação do contrato: ${ativado.status} ${JSON.stringify(ativado.body)}`);
   const titulos = await created<{ items: { id: string }[] }>(

@@ -670,6 +670,22 @@ export class FinanceSettlementsService {
   }
 
   /** Transferências e depósitos das unidades com `finance.read` (as entre bancos sem unidade, só a rede). */
+  /** Releitura da transferência para a idempotência (revisão da 4b, S7): só o id fica guardado. */
+  async getTransfer(auth: RequestAuth, id: string): Promise<FinanceTransfer> {
+    const readable = this.readable(auth);
+    return this.db.run(async (tx) => {
+      const row = await tx.financeTransfer.findUnique({ where: { id }, select: { unitId: true, kind: true } });
+      if (
+        !row ||
+        !['transfer', 'deposit'].includes(row.kind) ||
+        (!this.networkReader(auth) && !(row.unitId && readable.includes(row.unitId)))
+      ) {
+        throw new ProblemException('resource.not_found');
+      }
+      return this.transferView(tx, id);
+    });
+  }
+
   async listTransfers(auth: RequestAuth, query: FinanceTransferListQueryParsed): Promise<FinanceTransferPage> {
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('finance_transfers', owner, query.cursor) : null;

@@ -151,6 +151,7 @@ _Atualizado em 14/11/2026 pelo Claude._
     - **32:** busca de empresa no corpo e CNPJ mascarado na auditoria.
 
     A 33 (reparcelamento) fica para depois.
+  - **Pendências baixas da revisão** (16/11/2026; contratos 0.6.3): S6, S7, S8, N12 e D9 resolvidos; N8 e "vendido × recebido" decididos sem mudança.
   - **Próximo:** em 18/11, concluir a T-0014-r2. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

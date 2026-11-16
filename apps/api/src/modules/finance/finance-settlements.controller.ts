@@ -188,10 +188,12 @@ export class FinanceTransfersController {
         path: meta.path,
         body,
         statusCode: 201,
-        storeResponse: true,
+        // Revisão da 4b (S7): a resposta traz nomes e notas; a idempotência guarda só o id.
+        storeResponse: false,
         required: true,
       },
       () => this.settlements.createTransfer(auth, meta.client, body),
+      { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
     );
   }
 
@@ -216,10 +218,12 @@ export class FinanceTransfersController {
         path: meta.path,
         body,
         statusCode: 200,
-        storeResponse: true,
+        // Revisão da 4b (S7): a resposta traz nomes e notas; a idempotência guarda só o id.
+        storeResponse: false,
         required: true,
       },
       () => this.settlements.confirmDeposit(auth, meta.client, id, body),
+      { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
     );
   }
 }

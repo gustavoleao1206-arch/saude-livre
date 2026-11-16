@@ -190,12 +190,12 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       400,
       'validation_failed',
     );
-    const off = await admin.post(`/client-companies/${company.id}/deactivate`, { version: 2 });
+    const off = await admin.post(`/client-companies/${company.id}/deactivate`, { version: 2 }, chave());
     expectStatus(off, 200);
     expect(ClientCompanySchema.parse(off.body).status).toBe('inactive');
     const inactive = ClientCompanyPageSchema.parse((await admin.get('/client-companies?status=inactive')).body);
     expect(inactive.items.map((c) => c.id)).toEqual([company.id]);
-    const on = await admin.post(`/client-companies/${company.id}/reactivate`, { version: 3 });
+    const on = await admin.post(`/client-companies/${company.id}/reactivate`, { version: 3 }, chave());
     expect(ClientCompanySchema.parse(on.body)).toMatchObject({ status: 'active', version: 4 });
     expect((await audits('client_company.deactivated')).length).toBe(1);
     expect((await audits('client_company.reactivated')).length).toBe(1);
@@ -222,7 +222,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
 
     // Sem preço não ativa.
     expectProblem(
-      await admin.post(`/company-contracts/${first.id}/activate`, { version: 1 }),
+      await admin.post(`/company-contracts/${first.id}/activate`, { version: 1 }, chave()),
       422,
       'contract.prices_required',
     );
@@ -248,11 +248,15 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     );
 
     // Empresa desativada: o contrato não ativa.
-    expectStatus(await admin.post(`/client-companies/${company.id}/deactivate`, { version: 1 }), 200);
-    expectProblem(await admin.post(`/company-contracts/${first.id}/activate`, { version: 2 }), 409, 'company.inactive');
-    expectStatus(await admin.post(`/client-companies/${company.id}/reactivate`, { version: 2 }), 200);
+    expectStatus(await admin.post(`/client-companies/${company.id}/deactivate`, { version: 1 }, chave()), 200);
+    expectProblem(
+      await admin.post(`/company-contracts/${first.id}/activate`, { version: 2 }, chave()),
+      409,
+      'company.inactive',
+    );
+    expectStatus(await admin.post(`/client-companies/${company.id}/reactivate`, { version: 2 }, chave()), 200);
 
-    const activated = await admin.post(`/company-contracts/${first.id}/activate`, { version: 2 });
+    const activated = await admin.post(`/company-contracts/${first.id}/activate`, { version: 2 }, chave());
     expectStatus(activated, 200);
     const active = CompanyContractSchema.parse(activated.body);
     expect(active).toMatchObject({ status: 'active', inForce: true, version: 3 });
@@ -268,12 +272,20 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       'contract.invalid_transition',
     );
     expectProblem(
-      await admin.post(`/company-contracts/${first.id}/activate`, { version: 3 }),
+      await admin.post(`/company-contracts/${first.id}/activate`, { version: 3 }, chave()),
       409,
       'contract.invalid_transition',
     );
-    expectProblem(await admin.post(`/company-contracts/${first.id}/end`, { version: 3 }), 400, 'validation_failed');
-    const ended = await admin.post(`/company-contracts/${first.id}/end`, { version: 3, reason: 'Fim da campanha' });
+    expectProblem(
+      await admin.post(`/company-contracts/${first.id}/end`, { version: 3 }, chave()),
+      400,
+      'validation_failed',
+    );
+    const ended = await admin.post(
+      `/company-contracts/${first.id}/end`,
+      { version: 3, reason: 'Fim da campanha' },
+      chave(),
+    );
     expectStatus(ended, 200);
     expect(CompanyContractSchema.parse(ended.body)).toMatchObject({
       status: 'ended',
@@ -281,7 +293,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       ended: { userId: net.admin.id, reason: 'Fim da campanha' },
     });
     expectProblem(
-      await admin.post(`/company-contracts/${first.id}/cancel`, { version: 4, reason: 'Tarde demais' }),
+      await admin.post(`/company-contracts/${first.id}/cancel`, { version: 4, reason: 'Tarde demais' }, chave()),
       409,
       'contract.invalid_transition',
     );
@@ -311,14 +323,22 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
   it('contrato: cancelamento do rascunho e do ativo sem venda; empresa, unidade e item recusados', async () => {
     const company = await newCompany();
     const draft = await newContract(company.id);
-    const cancelled = await admin.post(`/company-contracts/${draft.id}/cancel`, { version: 1, reason: 'Desistência' });
+    const cancelled = await admin.post(
+      `/company-contracts/${draft.id}/cancel`,
+      { version: 1, reason: 'Desistência' },
+      chave(),
+    );
     expect(CompanyContractSchema.parse(cancelled.body)).toMatchObject({
       status: 'cancelled',
       cancelled: { reason: 'Desistência' },
     });
     const active = await newContract(company.id, { prices: [vaccinePrice()] });
-    expectStatus(await admin.post(`/company-contracts/${active.id}/activate`, { version: 1 }), 200);
-    const gone = await admin.post(`/company-contracts/${active.id}/cancel`, { version: 2, reason: 'Sem vendas' });
+    expectStatus(await admin.post(`/company-contracts/${active.id}/activate`, { version: 1 }, chave()), 200);
+    const gone = await admin.post(
+      `/company-contracts/${active.id}/cancel`,
+      { version: 2, reason: 'Sem vendas' },
+      chave(),
+    );
     expect(CompanyContractSchema.parse(gone.body).status).toBe('cancelled');
 
     const body = { companyId: company.id, unitId: MCZ(), startsOn: '2020-01-01', paymentTermDays: 30 };
@@ -332,7 +352,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
       'prices.1.itemId',
     );
     // Empresa desativada não recebe contrato novo.
-    expectStatus(await admin.post(`/client-companies/${company.id}/deactivate`, { version: 1 }), 200);
+    expectStatus(await admin.post(`/client-companies/${company.id}/deactivate`, { version: 1 }, chave()), 200);
     expectProblem(await admin.post('/company-contracts', body, chave()), 409, 'company.inactive');
   });
 
@@ -351,7 +371,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     expect(ssa.items.map((c) => c.id)).toEqual([there.id]);
     // Gerir é só de rede.
     expectProblem(
-      await manager.post(`/company-contracts/${here.id}/cancel`, { version: 1, reason: 'Gerente' }),
+      await manager.post(`/company-contracts/${here.id}/cancel`, { version: 1, reason: 'Gerente' }, chave()),
       403,
       'access.forbidden',
     );
@@ -360,7 +380,7 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
   it('banco: contrato ativo imutável, preços só no rascunho, CNPJ fixo e sem exclusão (sl_app)', async () => {
     const company = await newCompany();
     const contract = await newContract(company.id, { prices: [vaccinePrice()] });
-    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }), 200);
+    expectStatus(await admin.post(`/company-contracts/${contract.id}/activate`, { version: 1 }, chave()), 200);
     const id = contract.id;
 
     expect(

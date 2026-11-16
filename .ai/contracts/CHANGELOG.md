@@ -1,5 +1,27 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.3 — 2026-11-16 (pendências baixas da revisão da 4b)
+
+### Mudado
+- **`Idempotency-Key` obrigatória nas transições (S6):**
+  - títulos: `review`, `approve`, `cancel`, `not-received`, `write-off` e `charges-authorization`;
+  - contratos: `activate`, `end` e `cancel`;
+  - empresas: `deactivate` e `reactivate`.
+
+  O reenvio devolve o resultado da primeira execução, pelo id. As fachadas do web mandam a chave.
+- **Transferências e confirmação do depósito (S7):** a idempotência guarda só o id. A resposta tem nomes e notas, e agora é relida a cada reenvio.
+
+### Acrescentado
+- **`CashFlow.noDueIn` e `noDueOut` (N12):** os títulos em aberto sem vencimento (ex.: nota sem duplicatas), à parte da série.
+- **Auditoria (S8):** todo evento com unidade grava o CNPJ dela (`audit_events.legal_entity_id`). É só no banco; a resposta da auditoria não muda.
+
+### Não mudado (decisões)
+- **N8:** a conta bancária com unidade padrão continua só para os títulos daquela unidade. O movimento da baixa vai para a unidade da conta, e o extrato por unidade ficaria errado. A rede usa a conta sem unidade padrão para os títulos de várias unidades.
+- **"Vendido × recebido" das empresas:**
+  - o resumo de vendas conta a venda à empresa no vendido;
+  - o recebido por operador e por forma é o dinheiro do balcão;
+  - a baixa da fatura aparece no fluxo de caixa do Financeiro.
+
 ## 0.6.2 — 2026-11-15 (decisões 29 a 32 do proprietário)
 
 Aprovadas em 15/11/2026 ("aprovo recomendações"); seção 5 de `.ai/architecture/M05-M06-vendas-financeiro.md` e seção 3 de `.ai/reports/etapa4b-revisao.md`.

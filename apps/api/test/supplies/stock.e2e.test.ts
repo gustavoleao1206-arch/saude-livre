@@ -413,7 +413,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         }
       ).id;
       expectStatus(await admin.patch(`/finance/titles/${title!.id}`, { version: 1, categoryId: category }), 200);
-      const reviewed = await admin.post(`/finance/titles/${title!.id}/review`, { version: 2 });
+      const reviewed = await admin.post(`/finance/titles/${title!.id}/review`, { version: 2 }, chave());
       expect(reviewed.body as { status: string; approvalRequired: boolean }).toMatchObject({
         status: 'approved',
         approvalRequired: false,
@@ -502,11 +502,11 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       const finance = (
         await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true })
       ).browser!;
-      const reviewed = await finance.post(`/finance/titles/${title!.id}/review`, { version: 2 });
+      const reviewed = await finance.post(`/finance/titles/${title!.id}/review`, { version: 2 }, chave());
       expect(reviewed.body as { status: string }).toMatchObject({ status: 'open' });
       // Quem mudou o valor não aprova.
       expectProblem(
-        await admin.post(`/finance/titles/${title!.id}/approve`, { version: 3 }),
+        await admin.post(`/finance/titles/${title!.id}/approve`, { version: 3 }, chave()),
         403,
         'finance.self_approval',
       );

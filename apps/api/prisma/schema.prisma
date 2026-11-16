@@ -402,6 +402,8 @@ model AuditEvent {
   actorSessionId String?  @map("actor_session_id") @db.Uuid
   unitId         String?  @map("unit_id") @db.Uuid
   unitName       String?  @map("unit_name")
+  /// Revisão da 4b (S8): o CNPJ da unidade do evento (sem FK, como o ator).
+  legalEntityId  String?  @map("legal_entity_id") @db.Uuid
   action         String
   entityType     String?  @map("entity_type")
   entityId       String?  @map("entity_id")
@@ -424,6 +426,7 @@ model AuditEvent {
   @@index([tenantId, occurredAt(sort: Desc), id(sort: Desc)])
   @@index([tenantId, actorUserId, occurredAt(sort: Desc)])
   @@index([tenantId, action, occurredAt(sort: Desc)])
+  @@index([tenantId, legalEntityId, occurredAt(sort: Desc)], map: "audit_events_tenant_id_legal_entity_id_occurred_at_idx")
   @@index([tenantId, unitId, occurredAt(sort: Desc)])
   @@index([tenantId, entityType, entityId])
   @@map("audit_events")

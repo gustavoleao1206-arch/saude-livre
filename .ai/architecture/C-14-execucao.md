@@ -150,3 +150,19 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 - **Migração:** `20261115040000_m06_decisoes_29_32`, em transação.
 - **Telas:** com o Codex na T-0014-r3.
 - **33, reparcelamento:** fica para depois da homologação.
+
+## Pendências baixas da revisão da 4b (16/11/2026; contratos 0.6.3)
+
+- **S6:** `Idempotency-Key` obrigatória nas transições de título, contrato e empresa, com repetição pelo id (o padrão da 4a).
+- **S7:** a idempotência das transferências guarda só o id (`getTransfer`).
+- **S8:** CNPJ da unidade em todo evento da auditoria (migração `20261116000000_audit_cnpj`).
+- **N12:** total à parte dos títulos sem vencimento no fluxo de caixa.
+- **D9:** texto do ADR-0011 com a ordem real das travas.
+- **Decididos sem mudança:**
+  - **N8:** a conta com unidade padrão é daquela unidade.
+  - **"Vendido × recebido" das empresas:** o recebido da empresa fica no fluxo de caixa.
+- **Seguem pendentes:**
+  - **S9:** o contato da empresa nas respostas de cadastro e edição;
+  - **D5 e S11:** cancelamento por origem e marcas além da dispensa, só pela API;
+  - **D12:** estorno do ajuste do adquirente;
+  - **devolução `pending` → `cancelled`:** só o CHECK de totais segura, sem condição no banco.

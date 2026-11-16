@@ -107,6 +107,15 @@ export class FinanceReportsService {
           FROM finance_titles t
          WHERE t.status IN ('to_review', 'open', 'approved', 'partially_settled')
            AND t.due_on < ${from}::date AND t.unit_id = ANY(${units}::uuid[])`;
+      // Revisão da 4b (N12): o título sem vencimento fica à parte (a nota sem duplicatas, até a conferência).
+      const [noDue] = await tx.$queryRaw<{ inflow: Num; outflow: Num }[]>`
+        SELECT sum((coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount))
+                 FILTER (WHERE t.direction = 'receivable') AS inflow,
+               sum((coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount))
+                 FILTER (WHERE t.direction = 'payable') AS outflow
+          FROM finance_titles t
+         WHERE t.status IN ('to_review', 'open', 'approved', 'partially_settled')
+           AND t.due_on IS NULL AND t.unit_id = ANY(${units}::uuid[])`;
       const [transit] = await tx.$queryRaw<{ total: Num }[]>`
         SELECT sum(amount) AS total FROM finance_transfers
          WHERE status IN ('in_transit', 'pending_receipt') AND kind IN ('deposit', 'cash_withdrawal')
@@ -159,6 +168,8 @@ export class FinanceReportsService {
         totals: money(totals),
         overdueIn: centsToMoney(cents(overdue?.inflow ?? null)),
         overdueOut: centsToMoney(cents(overdue?.outflow ?? null)),
+        noDueIn: centsToMoney(cents(noDue?.inflow ?? null)),
+        noDueOut: centsToMoney(cents(noDue?.outflow ?? null)),
         inTransit: centsToMoney(cents(transit?.total ?? null)),
         personSalesOpen: centsToMoney(cents(people?.total ?? null)),
         asOf: this.clock.now().toISOString(),

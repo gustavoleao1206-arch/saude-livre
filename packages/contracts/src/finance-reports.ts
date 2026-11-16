@@ -75,6 +75,9 @@ export const CashFlowSchema = z
     /** Títulos em aberto vencidos antes do período (fora da série). */
     overdueIn: MoneyValueSchema,
     overdueOut: MoneyValueSchema,
+    /** (0.6.3) Títulos em aberto sem vencimento (ex.: nota sem duplicatas), fora da série. */
+    noDueIn: MoneyValueSchema,
+    noDueOut: MoneyValueSchema,
     /** Dinheiro em trânsito (sangria a receber no cofre, depósito a confirmar). */
     inTransit: MoneyValueSchema,
     /** Saldo em aberto das vendas a pessoas (só somado, sem pessoa; S6). O detalhe exige `sales.read`. */
