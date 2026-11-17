@@ -152,6 +152,9 @@ _Atualizado em 14/11/2026 pelo Claude._
 
     A 33 (reparcelamento) fica para depois.
   - **Pendências baixas da revisão** (16/11/2026; contratos 0.6.3): S6, S7, S8, N12 e D9 resolvidos; N8 e "vendido × recebido" decididos sem mudança.
+  - **Pendências da revisão, 17/11/2026:**
+    - S9, D5/S11 e D12 (em parte) resolvidos, com a migração `20261117000000_m06_travas_marcas_devolucao`;
+    - ficam pendentes o estorno do ajuste do adquirente e o cancelamento por origem no banco.
   - **Próximo:** em 18/11, concluir a T-0014-r2. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

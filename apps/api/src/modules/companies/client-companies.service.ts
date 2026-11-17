@@ -319,7 +319,10 @@ export class ClientCompaniesService {
     return this.db.run(async (tx) => {
       const current = await this.lock(tx, id);
       assertVersion(current, version);
-      if (current.status === status) return this.view(tx, current, true);
+      if (current.status === status) {
+        await this.contactViewed(tx, auth, client, current);
+        return this.view(tx, current, true);
+      }
       const row = await tx.clientCompany.update({
         where: { id },
         data: { status, version: { increment: 1 }, updatedBy: auth.user.id },
@@ -335,8 +338,27 @@ export class ClientCompaniesService {
         },
         tx,
       );
+      await this.contactViewed(tx, auth, client, row);
       return this.view(tx, row, true);
     });
+  }
+
+  /**
+   * Revisão da 4b (S9): a resposta da desativação e da reativação traz o contato (pessoa natural) sem que ele
+   * tenha sido digitado agora; a leitura entra na auditoria, como no detalhe.
+   */
+  private async contactViewed(tx: TenantTransactionClient, auth: RequestAuth, client: ClientInfo, row: Row) {
+    if (!hasContact(row)) return;
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'client_company.contact_viewed',
+        entityType: 'client_company',
+        entityId: row.id,
+        entityLabel: companyLabel(row.cnpj),
+      },
+      tx,
+    );
   }
 
   private async lock(tx: TenantTransactionClient, id: string): Promise<Row> {

@@ -199,6 +199,8 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     expect(ClientCompanySchema.parse(on.body)).toMatchObject({ status: 'active', version: 4 });
     expect((await audits('client_company.deactivated')).length).toBe(1);
     expect((await audits('client_company.reactivated')).length).toBe(1);
+    // Revisão da 4b (S9): a resposta da desativação e da reativação trouxe o contato: a leitura fica na trilha.
+    expect((await audits('client_company.contact_viewed')).length).toBe(2);
   });
 
   it('contrato: rascunho numerado; ativação com preço e empresa ativa; termos só no rascunho; encerramento', async () => {

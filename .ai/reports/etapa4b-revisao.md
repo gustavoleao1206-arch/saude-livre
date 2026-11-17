@@ -90,7 +90,7 @@ Os contratos não mudam (continuam na 0.6.1). Seguem para o proprietário as dec
 
 ## 4. Pendências (baixa)
 
-**16/11/2026:** S6, S7, S8, N12 e D9 foram resolvidos (contratos 0.6.3). N8 e o "vendido × recebido" foram decididos sem mudança. Os detalhes estão em `.ai/architecture/C-14-execucao.md`. Ficam S9, D5/S11 e D12.
+**17/11/2026:** S9, D5/S11 (as marcas só crescem) e D12 (a devolução pendente só cai pelo "não recebido") também foram resolvidos. Ficam o estorno do ajuste do adquirente e o cancelamento por origem no banco. **16/11/2026:** S6, S7, S8, N12 e D9 foram resolvidos (contratos 0.6.3). N8 e o "vendido × recebido" foram decididos sem mudança. Os detalhes estão em `.ai/architecture/C-14-execucao.md`. Ficam S9, D5/S11 e D12.
 
 - **S6:** as transições de título e de contrato sem `Idempotency-Key`. A `version` evita efeito duplo, mas o reenvio responde 409.
 - **S7:** a idempotência das transferências guarda a resposta inteira (nomes e notas). O recebimento do M04 continua igual (S13a da Etapa 3).

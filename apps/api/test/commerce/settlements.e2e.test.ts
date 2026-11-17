@@ -1328,4 +1328,70 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     );
     expect(await divergences()).toEqual([]);
   });
+
+  it('revisão da 4b (D5/S11/D12): o banco não apaga marcas do título nem cancela a devolução pendente fora do "não recebido"', async () => {
+    const app = createAppClient();
+    try {
+      const asApp = <T>(fn: Parameters<typeof runInTenantTransaction<T>>[2]) =>
+        runInTenantTransaction(app, { tenantId: net.tenantId, userId: net.admin.id }, fn);
+      // Marcas: crescem, mas não se apagam.
+      const [rent] = await receivable('70.00');
+      await asApp(
+        (tx) =>
+          tx.$executeRaw`UPDATE finance_titles SET flags = ARRAY['door_refusal'], version = version + 1 WHERE id = ${rent!.id}::uuid`,
+      );
+      expect(
+        await dbError(
+          asApp(
+            (tx) =>
+              tx.$executeRaw`UPDATE finance_titles SET flags = '{}', version = version + 1 WHERE id = ${rent!.id}::uuid`,
+          ),
+        ),
+      ).toMatch(/finance_title_flags/);
+
+      // Devolução pendente (PIX ainda a confirmar): não se cancela sem o título "não recebido".
+      expectStatus(
+        await reception.post('/cash/sessions', { unitId: MCZ(), registerId, countedAmount: '0.00' }, opts()),
+        201,
+      );
+      const sale = await pixSale(951);
+      const current = await getSale(sale.id);
+      expectStatus(
+        await reception.post(
+          `/sales/${sale.id}/requests`,
+          {
+            kind: 'cancellation',
+            version: current.version,
+            items: [{ itemId: current.items[0]!.id, quantity: 1 }],
+            refundPlan: [{ paymentId: current.payments[0]!.id, method: 'pix', amount: '150.00' }],
+            reason: 'Desistiu',
+            pixKey: 'pagadora@exemplo.test',
+          },
+          opts(),
+        ),
+        201,
+      );
+      const asked = SaleRequestPageSchema.parse(
+        (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
+      ).items.find((r) => r.saleId === sale.id)!;
+      expectStatus(
+        await manager.post(`/sale-requests/${asked.id}/approve`, { saleVersion: asked.saleVersion }, opts()),
+        200,
+      );
+      const refund = await inT((tx) => tx.saleRefund.findFirstOrThrow({ where: { saleId: sale.id } }));
+      expect(refund.status).toBe('pending');
+      expect(
+        await dbError(
+          asApp(
+            (tx) => tx.$executeRaw`UPDATE sale_refunds
+                SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${net.admin.id}::uuid,
+                    cancel_reason = 'Teste', payment_key_ciphertext = NULL, payment_key_hint = NULL
+              WHERE id = ${refund.id}::uuid`,
+          ),
+        ),
+      ).toMatch(/sale_refund_immutable/);
+    } finally {
+      await app.$disconnect();
+    }
+  });
 });

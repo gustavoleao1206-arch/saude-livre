@@ -166,3 +166,13 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
   - **D5 e S11:** cancelamento por origem e marcas além da dispensa, só pela API;
   - **D12:** estorno do ajuste do adquirente;
   - **devolução `pending` → `cancelled`:** só o CHECK de totais segura, sem condição no banco.
+
+## Pendências da revisão da 4b (17/11/2026)
+
+- **S9:** a desativação e a reativação da empresa devolvem o contato; a leitura entra na auditoria (`client_company.contact_viewed`), como no detalhe.
+- **D5/S11:** as marcas do título só crescem; a única que sai é a dispensa da aprovação, quando o valor muda.
+- **D12, em parte:** a devolução pendente só se cancela com o título do PIX ou da transferência cancelado como "não recebido" (decisão 28).
+- **Migração:** `20261117000000_m06_travas_marcas_devolucao`.
+- **Seguem pendentes, de propósito:**
+  - **D12, ajuste do adquirente:** não tem estorno. Estornar todas as linhas de um repasse deixa o ajuste na conta. O estorno dele pede um tipo novo de lançamento no razão para um caso raro; fica para depois da homologação.
+  - **D5, cancelamento por origem:** só na API. A venda, o cartão, a devolução e a nota cancelam os títulos por caminhos legítimos diferentes, e a regra no banco teria de repetir cada um.
