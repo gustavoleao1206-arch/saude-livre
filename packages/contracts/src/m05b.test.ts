@@ -18,6 +18,9 @@ import {
   isContractInForce,
   problemCodeInfo,
   suggestLateCharges,
+  settlementLineChargesCents,
+  ClientCompanySearchRequestSchema,
+  ClientCompanyListQuerySchema,
   FinanceTitleSchema,
   FinanceTitleListItemSchema,
 } from './index.js';
@@ -321,5 +324,32 @@ describe('Etapa 4b (0.6.1): encargos de atraso sugeridos na baixa (N24)', () => 
   it('o detalhe do título traz as baixas e os encargos; a lista não', () => {
     expect(Object.keys(FinanceTitleSchema.shape)).toEqual(expect.arrayContaining(['settlements', 'lateCharges']));
     expect(Object.keys(FinanceTitleListItemSchema.shape)).not.toContain('settlements');
+  });
+});
+
+describe('Etapa 4b (0.6.2): decisões 29 e 32', () => {
+  const line = (extra: object) => ({
+    principal: '100.00',
+    interest: '0',
+    fine: '0',
+    discount: '0',
+    withheld: '0',
+    ...extra,
+  });
+
+  it('decisão 29: a pagar, todo juro ou multa conta; a receber, desconto + retenções acima de 5 %', () => {
+    expect(settlementLineChargesCents('payable', line({ interest: '1.00', fine: '0.50' }))).toEqual({
+      used: 150n,
+      free: 0n,
+    });
+    expect(settlementLineChargesCents('receivable', line({ discount: '3.00', withheld: '2.00' }))).toEqual({
+      used: 500n,
+      free: 500n,
+    });
+  });
+
+  it('decisão 32: o texto da busca vai no corpo; a lista não aceita mais o `q`', () => {
+    expect(ClientCompanySearchRequestSchema.parse({ q: 'Indústria' })).toMatchObject({ q: 'Indústria' });
+    expect(ClientCompanyListQuerySchema.parse({ q: 'Indústria' })).not.toHaveProperty('q');
   });
 });

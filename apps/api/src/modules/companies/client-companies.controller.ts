@@ -5,6 +5,8 @@ import {
   ClientCompanyCreateRequestSchema,
   type ClientCompanyListQueryParsed,
   ClientCompanyListQuerySchema,
+  type ClientCompanySearchRequestParsed,
+  ClientCompanySearchRequestSchema,
   type ClientCompanyPage,
   ClientCompanyPageSchema,
   ClientCompanySchema,
@@ -55,6 +57,22 @@ export class ClientCompaniesController {
     @Query({ schema: ClientCompanyListQuerySchema }) query: ClientCompanyListQueryParsed,
   ): Promise<ClientCompanyPage> {
     return this.companies.list(auth, query);
+  }
+
+  @Post('search')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'searchClientCompanies',
+    summary: 'Busca empresas clientes por razão social, nome fantasia ou CNPJ',
+    description: 'Decisão 32: o texto vai no corpo, fora da URL (a razão social de MEI costuma trazer nome e CPF).',
+  })
+  @ResponseSchema(ClientCompanyPageSchema, { description: 'Página de empresas, em ordem de razão social' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'auth.csrf_failed', 'validation_failed')
+  search(
+    @CurrentAuth() auth: RequestAuth,
+    @Body({ schema: ClientCompanySearchRequestSchema }) body: ClientCompanySearchRequestParsed,
+  ): Promise<ClientCompanyPage> {
+    return this.companies.list(auth, body);
   }
 
   @Post()
@@ -116,6 +134,7 @@ export class ClientCompaniesController {
   }
 
   @Post(':id/deactivate')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -132,10 +151,25 @@ export class ClientCompaniesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<ClientCompany> {
-    return this.companies.setStatus(auth, meta.client, id, body.version, 'inactive');
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.companies.setStatus(auth, meta.client, id, body.version, 'inactive'),
+      { idOf: (x) => x.id, reload: (x) => this.companies.get(auth, x) },
+    );
   }
 
   @Post(':id/reactivate')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('companies.manage', MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'reactivateClientCompany', summary: 'Reativa uma empresa cliente' })
@@ -147,6 +181,20 @@ export class ClientCompaniesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<ClientCompany> {
-    return this.companies.setStatus(auth, meta.client, id, body.version, 'active');
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.companies.setStatus(auth, meta.client, id, body.version, 'active'),
+      { idOf: (x) => x.id, reload: (x) => this.companies.get(auth, x) },
+    );
   }
 }

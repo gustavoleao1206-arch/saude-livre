@@ -18,6 +18,7 @@ import {
   type SettlementBatch,
   type SettlementBatchCreateRequestSchema,
   settlementLineCents,
+  settlementLineChargesCents,
   SETTLEMENT_ADJUSTMENT_NOTE_FROM,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -44,6 +45,8 @@ export type FinanceDepositConfirmInput = z.output<typeof FinanceDepositConfirmRe
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
+/** Títulos cuja baixa mexe na venda (e trava a venda antes do título). */
+const SALE_LINKED = new Set<string>(['sale_invoice', 'sale_credit', 'refund', 'counter_pix', 'counter_transfer']);
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 const NEEDS_APPROVAL = new Set(['manual', 'stock_receipt', 'legacy']);
@@ -164,13 +167,22 @@ export class FinanceSettlementsService {
     const readable = new Set(this.readable(auth));
     return this.db.run(async (tx) => {
       const account = await tx.financeAccount.findUnique({ where: { id: input.accountId } });
-      if (account?.status !== 'active' || !['bank', 'safe'].includes(account.kind)) {
+      // Revisão da 4b (S4/N8): a conta da unidade com `finance.write` nela; a bancária sem unidade, só de rede.
+      // Sem permissão, a mesma resposta da conta inexistente.
+      if (account?.status !== 'active' || !['bank', 'safe'].includes(account.kind) || !this.canWrite(auth, account)) {
         throw fieldError('accountId', 'Selecione uma conta bancária ou um cofre ativo');
       }
       const ids = input.lines.map((l) => l.titleId);
       // Travas: as vendas dos títulos primeiro, depois os títulos (em ordem de id).
-      const refs = await tx.financeTitle.findMany({ where: { id: { in: ids } }, select: { id: true, saleId: true } });
-      const saleIds = [...new Set(refs.flatMap((r) => (r.saleId ? [r.saleId] : [])))].sort();
+      const refs = await tx.financeTitle.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, saleId: true, origin: true },
+      });
+      // Revisão da 4b (N14/D9): a baixa do adquirente não trava vendas; só a fatura, o crédito e a devolução
+      // (e o PIX do balcão, que confirma o pagamento) mexem na venda.
+      const saleIds = [
+        ...new Set(refs.flatMap((r) => (r.saleId && SALE_LINKED.has(r.origin) ? [r.saleId] : []))),
+      ].sort();
       for (const saleId of saleIds) await tx.$queryRaw`SELECT id FROM sales WHERE id = ${saleId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM finance_titles WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       const titles = new Map((await tx.financeTitle.findMany({ where: { id: { in: ids } } })).map((t) => [t.id, t]));
@@ -237,6 +249,48 @@ export class FinanceSettlementsService {
         ) {
           throw fieldError(`${path}.principal`, 'O débito do adquirente entra só com o principal');
         }
+        // Revisão da 4b (N10): a devolução e o crédito à empresa saem pelo valor, sem juros, multa nem desconto.
+        if (
+          (title.origin === 'refund' || title.origin === 'sale_credit') &&
+          [line.interest, line.fine, line.discount].some((v) => moneyToCents(v) > 0n)
+        ) {
+          throw fieldError(
+            `${path}.discount`,
+            'A devolução e o crédito saem pelo valor, sem juros, multa nem desconto',
+          );
+        }
+      }
+      // Revisão da 4b (N3): a devolução por PIX ou transferência só se paga com o pagamento de origem confirmado.
+      const refundIds = lines.flatMap(({ title }) =>
+        title.origin === 'refund' && title.refundId ? [title.refundId] : [],
+      );
+      if (refundIds.length) {
+        const refunds = await tx.saleRefund.findMany({
+          where: { id: { in: refundIds } },
+          select: { id: true, paymentId: true },
+        });
+        const unconfirmed = await tx.financeTitle.findMany({
+          where: {
+            paymentId: { in: refunds.map((r) => r.paymentId) },
+            origin: { in: ['counter_pix', 'counter_transfer'] },
+            status: { not: 'settled' },
+          },
+          select: { paymentId: true },
+        });
+        const pending = new Set(unconfirmed.map((t) => t.paymentId));
+        lines.forEach(({ title, path }) => {
+          const refund = refunds.find((r) => r.id === title.refundId);
+          if (refund && pending.has(refund.paymentId)) {
+            throw new ProblemException('finance.invalid_transition', {
+              errors: [
+                {
+                  path: `${path}.titleId`,
+                  message: 'O PIX ou a transferência de origem ainda não foi confirmado pela baixa',
+                },
+              ],
+            });
+          }
+        });
       }
       // Ajuste: só na baixa do adquirente; categoria pelo sinal; nota acima de R$ 1,00.
       let adjustment = 0n;
@@ -261,12 +315,32 @@ export class FinanceSettlementsService {
         }
       }
       const lineCents = lines.map(({ line, title }) => settlementLineCents(line, title.origin === 'acquirer_debit'));
-      // Só o débito do adquirente entra negativo: desconto e retenções não passam do valor da própria linha.
+      // Só o débito do adquirente entra negativo, e nenhuma linha é zero (revisão da 4b, D3).
       lineCents.forEach((cents, i) => {
-        if (cents < 0n && lines[i]!.title.origin !== 'acquirer_debit') {
+        if (cents <= 0n && lines[i]!.title.origin !== 'acquirer_debit') {
           throw fieldError(`lines.${i}.discount`, 'Desconto e retenções não podem passar do valor da linha');
         }
       });
+      for (const { line, title, path } of lines) {
+        // Decisão 29: acima do livre, só com a autorização no título, de outra pessoa que não quem registra.
+        if (title.origin !== 'acquirer_debit') {
+          const { used, free } = settlementLineChargesCents(title.direction as FinanceTitleDirection, line);
+          const authorized = title.chargesAuthorizedAmount ? cents(title.chargesAuthorizedAmount) : null;
+          if (used > free && (authorized === null || used > authorized || title.chargesAuthorizedBy === auth.user.id)) {
+            throw new ProblemException('finance.charges_not_authorized', {
+              errors: [
+                {
+                  path: `${path}.${title.direction === 'payable' ? 'interest' : 'discount'}`,
+                  message:
+                    title.chargesAuthorizedBy === auth.user.id
+                      ? 'Quem autorizou não registra esta baixa'
+                      : 'Passa do que foi autorizado para este título',
+                },
+              ],
+            });
+          }
+        }
+      }
       const total = lineCents.reduce((a, b) => a + b, 0n) + adjustment;
       if (total <= 0n) throw fieldError('lines', 'O total da baixa precisa ser maior que zero');
       const today = dateOf(await unitToday(tx, lines[0]!.title.unitId));
@@ -325,6 +399,13 @@ export class FinanceSettlementsService {
             accountId: account.id,
             amount: centsToMoney(total),
             adjustment: input.adjustment ? centsToMoney(adjustment) : null,
+            // Revisão da 4b (S3): os encargos e os descontos da baixa entram na trilha.
+            charges: {
+              interest: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.interest), 0n)),
+              fine: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.fine), 0n)),
+              discount: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.discount), 0n)),
+              withheld: centsToMoney(lines.reduce((a, { line }) => a + moneyToCents(line.withheld), 0n)),
+            },
             titleIds: ids,
           },
         },
@@ -357,6 +438,26 @@ export class FinanceSettlementsService {
         throw new ProblemException('finance.invalid_transition', { detail: 'A devolução já paga não se estorna.' });
       }
       if (current.recordedBy === auth.user.id) throw new ProblemException('finance.self_approval');
+      // Decisão 31: o título abatido não reabre.
+      const written = await tx.financeTitle.findUniqueOrThrow({
+        where: { id: title.id },
+        select: { writtenOffAt: true },
+      });
+      if (written.writtenOffAt) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'O título teve o saldo abatido: a baixa não se estorna.',
+        });
+      }
+      // Revisão da 4b (N3): a baixa do PIX ou da transferência do balcão não se estorna depois que a devolução
+      // sobre esse pagamento foi paga ao cliente.
+      if (title.origin === 'counter_pix' || title.origin === 'counter_transfer') {
+        const full = await tx.financeTitle.findUniqueOrThrow({ where: { id: title.id }, select: { paymentId: true } });
+        if (full.paymentId && (await tx.saleRefund.count({ where: { paymentId: full.paymentId, status: 'done' } }))) {
+          throw new ProblemException('finance.invalid_transition', {
+            detail: 'A devolução sobre este pagamento já foi paga ao cliente: a confirmação não se estorna.',
+          });
+        }
+      }
       try {
         await tx.financeSettlement.update({
           where: { id },
@@ -372,6 +473,27 @@ export class FinanceSettlementsService {
           });
         }
         throw error;
+      }
+      // Revisão da 4b (N16): o título da nota cujo recebimento foi estornado não volta a ficar pagável.
+      const reopened = await tx.financeTitle.findUniqueOrThrow({
+        where: { id: title.id },
+        select: { flags: true, settledAmount: true, status: true },
+      });
+      if (
+        reopened.flags.includes('receipt_reversed_paid') &&
+        cents(reopened.settledAmount) === 0n &&
+        reopened.status !== 'cancelled'
+      ) {
+        await tx.financeTitle.update({
+          where: { id: title.id },
+          data: {
+            status: 'cancelled',
+            cancelledAt: this.clock.now(),
+            cancelledBy: auth.user.id,
+            cancelReason: 'Recebimento da nota estornado: o título sai com o estorno da baixa',
+            version: { increment: 1 },
+          },
+        });
       }
       await this.audit.record(
         {
@@ -453,6 +575,10 @@ export class FinanceSettlementsService {
       if (input.kind === 'deposit' && (from!.kind !== 'safe' || to!.kind !== 'bank')) {
         throw fieldError('kind', 'O depósito é do cofre para a conta bancária');
       }
+      // Revisão da 4b (N13): do cofre para o banco, só pelo depósito (passa pelo trânsito e o Financeiro confirma).
+      if (input.kind === 'transfer' && from!.kind === 'safe' && to!.kind === 'bank') {
+        throw fieldError('kind', 'Do cofre para a conta bancária, use o depósito');
+      }
       const unitId =
         from!.kind === 'safe' ? from!.unitId : to!.kind === 'safe' ? to!.unitId : (from!.unitId ?? to!.unitId);
       const transfer = await tx.financeTransfer.create({
@@ -510,6 +636,12 @@ export class FinanceSettlementsService {
       if (received !== cents(transfer.amount) && !input.note) {
         throw fieldError('note', 'Explique a diferença entre o depositado e o que chegou');
       }
+      // Decisão 30: o depósito com diferença é confirmado por outra pessoa, que não o registrou.
+      if (received !== cents(transfer.amount) && transfer.recordedBy === auth.user.id) {
+        throw new ProblemException('finance.self_approval', {
+          detail: 'O depósito com diferença é confirmado por outra pessoa, que não o registrou.',
+        });
+      }
       await tx.financeTransfer.update({
         where: { id },
         data: {
@@ -538,6 +670,22 @@ export class FinanceSettlementsService {
   }
 
   /** Transferências e depósitos das unidades com `finance.read` (as entre bancos sem unidade, só a rede). */
+  /** Releitura da transferência para a idempotência (revisão da 4b, S7): só o id fica guardado. */
+  async getTransfer(auth: RequestAuth, id: string): Promise<FinanceTransfer> {
+    const readable = this.readable(auth);
+    return this.db.run(async (tx) => {
+      const row = await tx.financeTransfer.findUnique({ where: { id }, select: { unitId: true, kind: true } });
+      if (
+        !row ||
+        !['transfer', 'deposit'].includes(row.kind) ||
+        (!this.networkReader(auth) && !(row.unitId && readable.includes(row.unitId)))
+      ) {
+        throw new ProblemException('resource.not_found');
+      }
+      return this.transferView(tx, id);
+    });
+  }
+
   async listTransfers(auth: RequestAuth, query: FinanceTransferListQueryParsed): Promise<FinanceTransferPage> {
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('finance_transfers', owner, query.cursor) : null;
@@ -583,6 +731,17 @@ export class FinanceSettlementsService {
       const account = await tx.financeAccount.findUnique({ where: { id: accountId } });
       if (!account || (!network && !(account.unitId ? readable.includes(account.unitId) : readable.length > 0))) {
         throw new ProblemException('resource.not_found');
+      }
+      // Revisão da 4b (S1, decisão 20): o caixa em uso não tem extrato (o esperado é cego), nem para o operador
+      // na própria sessão ainda não fechada.
+      if (account.kind === 'cash_register') {
+        const inUse = await tx.cashSession.count({
+          where: {
+            accountId,
+            OR: [{ status: { in: ['open', 'recount'] } }, { operatorId: auth.user.id, status: { not: 'closed' } }],
+          },
+        });
+        if (inUse) throw new ProblemException('cash.session_active');
       }
       const filters: Prisma.FinanceMovementWhereInput[] = [{ accountId }];
       if (!network) filters.push({ unitId: { in: readable } });
@@ -637,7 +796,8 @@ export class FinanceSettlementsService {
         if (saleId) return `${base} · venda nº ${String(saleNumber.get(saleId) ?? '')}`;
         return base;
       };
-      const showBalance = network || account.kind !== 'bank';
+      // O saldo da conta bancária e o do trânsito (do CNPJ inteiro) só para a rede (S11; revisão da 4b, S5).
+      const showBalance = network || (account.unitId !== null && account.kind !== 'bank');
       const balance = showBalance ? await balanceOf(tx, accountId) : null;
       return {
         items: page.items.map((r) => ({

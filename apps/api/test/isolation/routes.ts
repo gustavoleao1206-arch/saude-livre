@@ -4895,16 +4895,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
         'client_companies',
       );
-      vazia(
-        v,
-        'busca pela razão social de empresa de outro tenant',
-        await atk.admin.get(`/client-companies?q=${encodeURIComponent(vic.comercial.empresaNome)}`),
-      );
-      vazia(
-        v,
-        'busca pelo CNPJ de empresa de outro tenant',
-        await atk.admin.get(`/client-companies?q=${vic.comercial.empresaCnpj}`),
-      );
+
       await cursorAlheio(
         m,
         v,
@@ -4913,6 +4904,29 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
         'client_companies',
         vic.comercial.empresaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /client-companies/search': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: '/client-companies/search', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      vazia(
+        v,
+        'busca pela razão social de empresa de outro tenant',
+        await atk.admin.post('/client-companies/search', { q: vic.comercial.empresaNome }),
+      );
+      // O CNPJ da massa é o mesmo nas duas redes: a busca só traz a empresa da própria.
+      await soDoProprio(
+        m,
+        v,
+        'POST /client-companies/search (CNPJ)',
+        await atk.admin.post('/client-companies/search', { q: vic.comercial.empresaCnpj }),
+        atk,
+        vic,
+        'client_companies',
+        { podeSerVazia: true },
       );
     },
     contencao: na(SEM_ALVO),
@@ -4962,7 +4976,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'POST /client-companies/{id}/deactivate': {
     acesso: EMPRESAS_GERIR,
-    inocua: () => ({ caminho: `/client-companies/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/client-companies/${rnd()}/deactivate`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -4972,12 +4991,18 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/client-companies/${id}/deactivate`,
         vic.comercial.empresaId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
   'POST /client-companies/{id}/reactivate': {
     acesso: EMPRESAS_GERIR,
-    inocua: () => ({ caminho: `/client-companies/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/client-companies/${rnd()}/reactivate`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -4987,6 +5012,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/client-companies/${id}/reactivate`,
         vic.comercial.empresaId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5096,7 +5122,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'POST /company-contracts/{id}/activate': {
     acesso: EMPRESAS_GERIR,
-    inocua: () => ({ caminho: `/company-contracts/${rnd()}/activate`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/activate`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5106,6 +5137,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/activate`,
         vic.comercial.contratoId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5115,6 +5147,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/company-contracts/${rnd()}/end`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5125,6 +5158,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/end`,
         vic.comercial.contratoId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5134,6 +5168,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/company-contracts/${rnd()}/cancel`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5144,6 +5179,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}/cancel`,
         vic.comercial.contratoId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5257,7 +5293,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'POST /finance/titles/{id}/review': {
     acesso: FIN_ESCREVER,
-    inocua: () => ({ caminho: `/finance/titles/${rnd()}/review`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/review`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5267,12 +5308,18 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/review`,
         vic.comercial.tituloId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
   'POST /finance/titles/{id}/approve': {
     acesso: FIN_APROVAR,
-    inocua: () => ({ caminho: `/finance/titles/${rnd()}/approve`, corpo: { version: 1 }, status: [404] }),
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/approve`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
@@ -5282,6 +5329,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/approve`,
         vic.comercial.tituloId,
         { version: 1 },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5291,6 +5339,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/finance/titles/${rnd()}/cancel`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5301,6 +5350,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/cancel`,
         vic.comercial.tituloId,
         { version: 1, reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },
@@ -5310,6 +5360,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       caminho: `/finance/titles/${rnd()}/not-received`,
       corpo: { version: 1, reason: ISOLAMENTO },
       status: [404],
+      idempotente: true,
     }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
@@ -5320,6 +5371,49 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/finance/titles/${id}/not-received`,
         vic.comercial.tituloId,
         { version: 1, reason: ISOLAMENTO },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/write-off': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/write-off`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/write-off',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/write-off`,
+        vic.comercial.tituloId,
+        { version: 1, reason: ISOLAMENTO },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/charges-authorization': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/charges-authorization`,
+      corpo: { version: 1, amount: '1.00', reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/charges-authorization',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/charges-authorization`,
+        vic.comercial.tituloId,
+        { version: 1, amount: '1.00', reason: ISOLAMENTO },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },

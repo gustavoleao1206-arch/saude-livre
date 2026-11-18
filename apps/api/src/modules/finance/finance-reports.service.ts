@@ -11,6 +11,7 @@ import {
   type FinanceTitleFlag,
   moneyToCents,
 } from '@sl/contracts';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { networkPermissions } from '../../core/access/effective-permissions.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
@@ -21,6 +22,8 @@ import { unitsWith } from '../purchases/purchase-rules.js';
 type Num = { toFixed(d: number): string } | null;
 const cents = (v: Num): bigint => (v === null ? 0n : moneyToCents(v.toFixed(2)));
 const DAY_MS = 86_400_000;
+/** Títulos por tipo de alerta (revisão da 4b, N6). */
+const ALERTS_PER_KIND = 200;
 const brMoney = (c: bigint) => `R$ ${centsToMoney(c).replace('.', ',')}`;
 
 /** Início do período que contém o dia (semana de segunda-feira). */
@@ -84,7 +87,10 @@ export class FinanceReportsService {
                -sum(m.amount) FILTER (WHERE m.amount < 0) AS outflow
           FROM finance_movements m JOIN finance_accounts a ON a.id = m.account_id
          WHERE m.business_date BETWEEN ${from}::date AND ${to}::date
-           AND m.kind NOT IN ('transfer_in', 'transfer_out') AND a.kind <> 'transit'
+           -- revisão da 4b (N11): sem o saldo inicial (não é entrada de caixa) e sem as transferências entre contas;
+           -- do trânsito, só a diferença de chegada (perda ou sobra real da sangria e do depósito)
+           AND m.kind NOT IN ('transfer_in', 'transfer_out', 'opening')
+           AND (a.kind <> 'transit' OR m.kind = 'cash_difference')
            AND (m.unit_id = ANY(${units}::uuid[]) OR (${withoutUnit} AND m.unit_id IS NULL))
          GROUP BY m.business_date`;
       const forecast = await tx.$queryRaw<{ d: Date; inflow: Num; outflow: Num }[]>`
@@ -101,6 +107,15 @@ export class FinanceReportsService {
           FROM finance_titles t
          WHERE t.status IN ('to_review', 'open', 'approved', 'partially_settled')
            AND t.due_on < ${from}::date AND t.unit_id = ANY(${units}::uuid[])`;
+      // Revisão da 4b (N12): o título sem vencimento fica à parte (a nota sem duplicatas, até a conferência).
+      const [noDue] = await tx.$queryRaw<{ inflow: Num; outflow: Num }[]>`
+        SELECT sum((coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount))
+                 FILTER (WHERE t.direction = 'receivable') AS inflow,
+               sum((coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount))
+                 FILTER (WHERE t.direction = 'payable') AS outflow
+          FROM finance_titles t
+         WHERE t.status IN ('to_review', 'open', 'approved', 'partially_settled')
+           AND t.due_on IS NULL AND t.unit_id = ANY(${units}::uuid[])`;
       const [transit] = await tx.$queryRaw<{ total: Num }[]>`
         SELECT sum(amount) AS total FROM finance_transfers
          WHERE status IN ('in_transit', 'pending_receipt') AND kind IN ('deposit', 'cash_withdrawal')
@@ -153,6 +168,8 @@ export class FinanceReportsService {
         totals: money(totals),
         overdueIn: centsToMoney(cents(overdue?.inflow ?? null)),
         overdueOut: centsToMoney(cents(overdue?.outflow ?? null)),
+        noDueIn: centsToMoney(cents(noDue?.inflow ?? null)),
+        noDueOut: centsToMoney(cents(noDue?.outflow ?? null)),
         inTransit: centsToMoney(cents(transit?.total ?? null)),
         personSalesOpen: centsToMoney(cents(people?.total ?? null)),
         asOf: this.clock.now().toISOString(),
@@ -167,29 +184,54 @@ export class FinanceReportsService {
     const daysAgo = (n: number) => new Date(now.getTime() - n * DAY_MS);
     return this.db.run(async (tx) => {
       const out: FinanceAlert[] = [];
-      const titles = await tx.financeTitle.findMany({
-        where: {
-          unitId: { in: units },
-          status: { in: ['to_review', 'open', 'approved', 'partially_settled'] },
-        },
-        select: {
-          id: true,
-          unitId: true,
-          direction: true,
-          origin: true,
-          status: true,
-          description: true,
-          dueOn: true,
-          amount: true,
-          netAmount: true,
-          settledAmount: true,
-          flags: true,
-          createdAt: true,
-          approvedAt: true,
-        },
-        orderBy: { createdAt: 'asc' },
-        take: 500,
-      });
+      // Revisão da 4b (N6): uma busca por tipo de alerta, cada uma com o seu limite (antes, os 500 títulos
+      // abertos mais antigos escondiam os alertas novos); N5: o título já pago com marca também avisa.
+      const select = {
+        id: true,
+        unitId: true,
+        direction: true,
+        origin: true,
+        status: true,
+        description: true,
+        dueOn: true,
+        amount: true,
+        netAmount: true,
+        settledAmount: true,
+        flags: true,
+        createdAt: true,
+        approvedAt: true,
+      } as const;
+      const open = ['to_review', 'open', 'approved', 'partially_settled'];
+      const find = (where: Prisma.FinanceTitleWhereInput) =>
+        tx.financeTitle.findMany({
+          where: { unitId: { in: units }, ...where },
+          select,
+          orderBy: { createdAt: 'asc' },
+          take: ALERTS_PER_KIND,
+        });
+      const groups = await Promise.all([
+        find({ status: 'to_review' }),
+        find({
+          direction: 'payable',
+          status: 'open',
+          origin: { in: ['manual', 'stock_receipt', 'legacy'] },
+          NOT: { flags: { has: 'approval_waived' } },
+        }),
+        find({ status: { in: open }, dueOn: { lt: new Date(now.getTime() + DAY_MS) } }),
+        find({ status: { in: open }, NOT: { flags: { isEmpty: true } } }),
+        find({
+          status: { in: ['partially_settled', 'settled'] },
+          flags: { hasSome: ['receipt_reversed_paid', 'supplier_return'] },
+        }),
+        find({ status: { in: open }, origin: 'refund', direction: 'payable' }),
+        find({
+          status: { in: open },
+          origin: { in: ['counter_pix', 'counter_transfer'] },
+          createdAt: { lt: daysAgo(3) },
+        }),
+        find({ status: { in: open }, origin: 'acquirer_debit', createdAt: { lt: daysAgo(30) } }),
+      ]);
+      const titles = [...new Map(groups.flat().map((t) => [t.id, t])).values()];
       // Vencido pelo dia de cada unidade (como `overdue` no título), não pelo dia UTC.
       const unitDays = await tx.$queryRaw<{ id: string; d: Date }[]>`
         SELECT id::text, (now() AT TIME ZONE timezone)::date AS d FROM units`;
@@ -198,6 +240,13 @@ export class FinanceReportsService {
       for (const t of titles) {
         const base = { unitId: t.unitId, refId: t.id, createdAt: t.createdAt.toISOString() };
         const openCents = cents(t.netAmount ?? t.amount) - cents(t.settledAmount);
+        const isOpen = open.includes(t.status);
+        for (const flag of t.flags as FinanceTitleFlag[]) {
+          if (flag === 'approval_waived') continue;
+          if (!isOpen && flag !== 'receipt_reversed_paid' && flag !== 'supplier_return') continue;
+          out.push({ ...base, kind: 'title_flagged', message: `${t.description}: ${FINANCE_TITLE_FLAG_LABELS[flag]}` });
+        }
+        if (!isOpen) continue;
         if (t.status === 'to_review') {
           out.push({ ...base, kind: 'title_to_review', message: `${t.description}: conferir valores e vencimentos` });
         }
@@ -215,10 +264,6 @@ export class FinanceReportsService {
             kind: 'title_overdue',
             message: `${t.description}: vencido, falta ${brMoney(openCents)}`,
           });
-        }
-        for (const flag of t.flags as FinanceTitleFlag[]) {
-          if (flag === 'approval_waived') continue;
-          out.push({ ...base, kind: 'title_flagged', message: `${t.description}: ${FINANCE_TITLE_FLAG_LABELS[flag]}` });
         }
         if (t.origin === 'refund' && t.direction === 'payable') {
           out.push({ ...base, kind: 'refund_to_pay', message: `${t.description}: pagar ${brMoney(openCents)}` });

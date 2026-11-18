@@ -5,6 +5,9 @@ import {
   FINANCE_TITLE_CANCELLABLE_ORIGINS,
   FINANCE_TITLE_EDITABLE_ORIGINS,
   FINANCE_TITLE_OPEN_STATUSES,
+  FINANCE_TITLE_DIRECTION_LABELS,
+  INVOICE_TOTAL_TOLERANCE_CENTS,
+  FINANCE_TITLE_ORIGIN_LABELS,
   type FinanceCounterpartyKind,
   type FinanceTitle,
   type FinanceTitleCreateRequestSchema,
@@ -48,6 +51,14 @@ type TitleRow = Prisma.FinanceTitleGetPayload<object>;
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
+/**
+ * Rótulo do título na auditoria, gerado pelo servidor (revisão da 4b, S8): a descrição do lançamento manual
+ * é texto livre e pode trazer um nome.
+ */
+const titleLabel = (row: { direction: string; origin: string; installmentNumber: number; installmentCount: number }) =>
+  `${FINANCE_TITLE_DIRECTION_LABELS[row.direction as FinanceTitleDirection]} · ${
+    FINANCE_TITLE_ORIGIN_LABELS[row.origin as FinanceTitleOrigin]
+  } · parcela ${String(row.installmentNumber)}/${String(row.installmentCount)}`;
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 const dateColumn = (v: string): Date => new Date(`${v}T00:00:00Z`);
@@ -116,6 +127,8 @@ export class FinanceTitlesService {
               ...ids((r) => r.reviewedBy),
               ...ids((r) => r.approvedBy),
               ...ids((r) => r.cancelledBy),
+              ...ids((r) => r.writtenOffBy),
+              ...ids((r) => r.chargesAuthorizedBy),
             ],
           },
         },
@@ -137,7 +150,8 @@ export class FinanceTitlesService {
       at ? { at: at.toISOString(), userId: by, name: by ? (userName.get(by) ?? '') : '' } : null;
     return rows.map((r) => {
       const status = r.status as FinanceTitleStatus;
-      const open = cents(r.netAmount ?? r.amount) - cents(r.settledAmount);
+      // Decisão 31: o abatido sai do que falta baixar.
+      const open = cents(r.netAmount ?? r.amount) - cents(r.settledAmount) - cents(r.writtenOffAmount);
       const dueOn = r.dueOn ? dateOf(r.dueOn) : null;
       const kind = r.counterpartyKind as FinanceCounterpartyKind;
       const hint = r.refundId ? keyHint.get(r.refundId) : null;
@@ -185,6 +199,21 @@ export class FinanceTitlesService {
         approved: stamp(r.approvedAt, r.approvedBy),
         cancelled: r.cancelledAt ? { ...stamp(r.cancelledAt, r.cancelledBy)!, reason: r.cancelReason ?? '' } : null,
         settlements: extras?.settlements.get(r.id) ?? [],
+        writtenOff: r.writtenOffAt
+          ? {
+              ...stamp(r.writtenOffAt, r.writtenOffBy)!,
+              reason: r.writeOffReason ?? '',
+              amount: m2(r.writtenOffAmount),
+            }
+          : null,
+        chargesAuthorization:
+          r.chargesAuthorizedAt && r.chargesAuthorizedAmount
+            ? {
+                ...stamp(r.chargesAuthorizedAt, r.chargesAuthorizedBy)!,
+                reason: r.chargesAuthorizationReason ?? '',
+                amount: m2(r.chargesAuthorizedAmount),
+              }
+            : null,
         lateCharges: (r.contractId && extras?.lateCharges.get(r.contractId)) || null,
       };
     });
@@ -336,6 +365,8 @@ export class FinanceTitlesService {
             cancelled: _x,
             settlements: _s,
             lateCharges: _l,
+            writtenOff: _w,
+            chargesAuthorization: _ca,
             ...item
           }): FinanceTitleListItem => item,
         ),
@@ -442,7 +473,9 @@ export class FinanceTitlesService {
       | 'finance.title_updated'
       | 'finance.title_reviewed'
       | 'finance.title_approved'
-      | 'finance.title_cancelled',
+      | 'finance.title_cancelled'
+      | 'finance.title_written_off'
+      | 'finance.title_charges_authorized',
     changes: Record<string, unknown> | null,
   ): Promise<void> {
     await this.audit.record(
@@ -453,7 +486,7 @@ export class FinanceTitlesService {
         action,
         entityType: 'finance_title',
         entityId: row.id,
-        entityLabel: row.description,
+        entityLabel: titleLabel(row),
         ...(changes ? { changes } : {}),
       },
       tx,
@@ -601,6 +634,22 @@ export class FinanceTitlesService {
         after[key] = value;
       }
       if (Object.keys(after).length === 0) throw noChanges();
+      // Revisão da 4b (N2, 2.4.11): os títulos da nota não passam do total dela (tolerância do M04).
+      if (after.amount !== undefined && row.origin === 'stock_receipt' && row.stockReceiptId) {
+        const [receipt, siblings] = await Promise.all([
+          tx.stockReceipt.findUniqueOrThrow({ where: { id: row.stockReceiptId }, select: { invoiceTotal: true } }),
+          tx.financeTitle.findMany({
+            where: { stockReceiptId: row.stockReceiptId, status: { not: 'cancelled' }, id: { not: row.id } },
+            select: { amount: true },
+          }),
+        ]);
+        const sum = siblings.reduce((acc, t) => acc + cents(t.amount), moneyToCents(after.amount as string));
+        if (sum > cents(receipt.invoiceTotal) + INVOICE_TOTAL_TOLERANCE_CENTS) {
+          throw new ProblemException('finance.installments_mismatch', {
+            errors: [{ path: 'amount', message: 'Os títulos da nota passariam do total dela' }],
+          });
+        }
+      }
       if (after.categoryId)
         await this.assertCategory(tx, after.categoryId as string, row.direction as FinanceTitleDirection);
       if (after.expectedAccountId) {
@@ -612,7 +661,14 @@ export class FinanceTitlesService {
         ...(after.categoryId !== undefined ? { categoryId: after.categoryId } : {}),
         ...(after.dueOn !== undefined ? { dueOn: dateColumn(after.dueOn as string) } : {}),
         ...('expectedAccountId' in after ? { expectedAccountId: after.expectedAccountId as string | null } : {}),
-        ...(after.amount !== undefined ? { amount: after.amount as string } : {}),
+        // Revisão da 4b (decisão 12): quem muda o valor não aprova, e a dispensa da aprovação cai.
+        ...(after.amount !== undefined
+          ? {
+              amount: after.amount as string,
+              amountChangedBy: auth.user.id,
+              flags: row.flags.filter((f) => f !== 'approval_waived'),
+            }
+          : {}),
         version: { increment: 1 },
       });
       await this.record(tx, auth, client, row, 'finance.title_updated', { before, after });
@@ -651,7 +707,7 @@ export class FinanceTitlesService {
       if (row.direction !== 'payable' || !NEEDS_APPROVAL.has(row.origin) || row.status !== 'open') {
         throw new ProblemException('finance.invalid_transition');
       }
-      if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id) {
+      if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id || row.amountChangedBy === auth.user.id) {
         throw new ProblemException('finance.self_approval');
       }
       await this.write(tx, id, {
@@ -701,6 +757,84 @@ export class FinanceTitlesService {
   }
 
   /**
+   * Decisão 31: abatimento do saldo que sobrou de um título pago em parte, sem dinheiro, com motivo. Outra
+   * pessoa com `finance.approve`, que não lançou o título nem registrou as baixas dele; só nos títulos do
+   * Financeiro (manual, nota e sistema anterior). O título fica baixado; o banco confere de novo.
+   */
+  async writeOff(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    version: number,
+    reason: string,
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, version);
+      if (!EDITABLE.has(row.origin)) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'O abatimento vale para os títulos do Financeiro (manual, nota e sistema anterior).',
+        });
+      }
+      const open = cents(row.netAmount ?? row.amount) - cents(row.settledAmount) - cents(row.writtenOffAmount);
+      if (row.status !== 'partially_settled' || open <= 0n) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'O abatimento encerra o saldo de um título pago em parte.',
+        });
+      }
+      const recorders = await tx.financeSettlement.count({
+        where: { titleId: id, reversedAt: null, recordedBy: auth.user.id },
+      });
+      if (row.createdBy === auth.user.id || recorders > 0) throw new ProblemException('finance.self_approval');
+      await this.write(tx, id, {
+        status: 'settled',
+        writtenOffAmount: centsToMoney(open),
+        writtenOffAt: this.clock.now(),
+        writtenOffBy: auth.user.id,
+        writeOffReason: reason,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_written_off', { amount: centsToMoney(open), reason });
+      return this.view(tx, id);
+    });
+  }
+
+  /**
+   * Decisão 29: autorização para a baixa passar do teto (a pagar, juros + multa; a receber, desconto +
+   * retenções acima de 5 % do principal), dada por outra pessoa com `finance.approve`. Quem registra a baixa
+   * não pode ser quem autorizou (conferido na baixa e no banco).
+   */
+  async authorizeCharges(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: { version: number; amount: string; reason: string },
+  ): Promise<FinanceTitle> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.approve');
+      assertVersion(row, input.version);
+      if (!['open', 'approved', 'partially_settled'].includes(row.status) || row.origin === 'acquirer_debit') {
+        throw new ProblemException('finance.invalid_transition');
+      }
+      if (row.origin === 'refund' || row.origin === 'sale_credit') {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'A devolução e o crédito saem pelo valor, sem encargos nem descontos.',
+        });
+      }
+      const amount = centsToMoney(moneyToCents(input.amount));
+      await this.write(tx, id, {
+        chargesAuthorizedAmount: amount,
+        chargesAuthorizedAt: this.clock.now(),
+        chargesAuthorizedBy: auth.user.id,
+        chargesAuthorizationReason: input.reason,
+        version: { increment: 1 },
+      });
+      await this.record(tx, auth, client, row, 'finance.title_charges_authorized', { amount, reason: input.reason });
+      return this.view(tx, id);
+    });
+  }
+
+  /**
    * PIX ou transferência do balcão que nunca chegou (decisão 28, N2): outra pessoa com `finance.approve`, que
    * não recebeu o pagamento, marca o título como "não recebido". Na mesma transação (venda → título →
    * pagamento): o título é cancelado com a marca `not_received`; a devolução pendente sobre o pagamento é
@@ -736,6 +870,25 @@ export class FinanceTitlesService {
       });
       if (payment.correctedAt) throw new ProblemException('finance.invalid_transition');
       if (payment.receivedBy === auth.user.id) throw new ProblemException('finance.self_approval');
+      // Decisão 28 estendida (15/11/2026): a devolução sobre o pagamento que ainda não foi paga cai junto; a já
+      // paga (feita, ou com o título a pagar baixado em parte) impede a marcação.
+      const refunds = await tx.saleRefund.findMany({
+        where: { paymentId: payment.id, status: { in: ['pending', 'sent_to_finance', 'done'] } },
+        select: { id: true, status: true, payableTitleId: true },
+      });
+      const withFinance = refunds.filter((r) => r.status === 'sent_to_finance' && r.payableTitleId);
+      const refundTitles = withFinance.length
+        ? await tx.financeTitle.findMany({
+            where: { id: { in: withFinance.map((r) => r.payableTitleId!) } },
+            select: { id: true, status: true, settledAmount: true, flags: true },
+          })
+        : [];
+      if (refunds.some((r) => r.status === 'done') || refundTitles.some((t) => cents(t.settledAmount) > 0n)) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail:
+            'A devolução sobre este pagamento já foi paga ao cliente. O pagamento não pode ser anulado; registre a cobrança como conta a receber.',
+        });
+      }
       const now = this.clock.now();
       await this.write(tx, id, {
         status: 'cancelled',
@@ -746,12 +899,24 @@ export class FinanceTitlesService {
         version: { increment: 1 },
       });
       const correction = `PIX ou transferência não recebido: ${reason}`.slice(0, 300);
+      // O título a pagar da devolução com o Financeiro sai antes dela (o banco confere a ordem).
+      for (const t of refundTitles) {
+        if (t.status === 'cancelled') continue;
+        await this.write(tx, t.id, {
+          status: 'cancelled',
+          cancelledAt: now,
+          cancelledBy: auth.user.id,
+          cancelReason: `Não recebido: ${reason}`.slice(0, 300),
+          flags: [...t.flags, 'not_received'],
+          version: { increment: 1 },
+        });
+      }
       await tx.$executeRaw`
         WITH cancelled AS (
           UPDATE sale_refunds
              SET status = 'cancelled', cancelled_at = ${now}, cancelled_by = ${auth.user.id}::uuid,
                  cancel_reason = ${correction}, payment_key_ciphertext = NULL, payment_key_hint = NULL
-           WHERE payment_id = ${payment.id}::uuid AND status = 'pending'
+           WHERE payment_id = ${payment.id}::uuid AND status IN ('pending', 'sent_to_finance')
           RETURNING id)
         UPDATE sale_payments
            SET corrected_at = ${now}, corrected_by = ${auth.user.id}::uuid, correction_reason = ${correction},
@@ -765,8 +930,14 @@ export class FinanceTitlesService {
           action: 'finance.payment_not_received',
           entityType: 'finance_title',
           entityId: row.id,
-          entityLabel: row.description,
-          changes: { saleId: payment.saleId, paymentId: payment.id, amount: m2(payment.amount), reason },
+          entityLabel: titleLabel(row),
+          changes: {
+            saleId: payment.saleId,
+            paymentId: payment.id,
+            amount: m2(payment.amount),
+            reason,
+            ...(refunds.length ? { refundsCancelled: refunds.map((r) => r.id) } : {}),
+          },
         },
         tx,
       );
@@ -802,7 +973,7 @@ export class FinanceTitlesService {
           action: 'finance.payment_key_viewed',
           entityType: 'finance_title',
           entityId: row.id,
-          entityLabel: row.description,
+          entityLabel: titleLabel(row),
           changes: { refundId: row.refundId },
         },
         tx,

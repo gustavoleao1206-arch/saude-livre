@@ -90,9 +90,15 @@ if [ "$WATCH" = "--watch" ]; then
   if [ "$CONCLUSION" = "success" ]; then
     echo "CI verde."
   elif [ "$CONCLUSION" = "cancelled" ]; then
-    # Cancelada por um envio mais novo da mesma branch (grupo de concorrência): a CI dele inclui este commit.
-    echo "CI cancelada por um envio mais novo da branch $BRANCH; acompanhe a execução mais recente: https://github.com/$REPO/actions?query=branch%3A$BRANCH" >&2
-    exit 0
+    # Cancelada: por um envio mais novo da mesma branch (grupo de concorrência; a CI dele inclui este commit)
+    # ou pelo tempo máximo da tarefa. Só o primeiro caso é aceitável.
+    HEAD_NOW="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"
+    if [ -n "$HEAD_NOW" ] && [ "$HEAD_NOW" != "$SHA" ]; then
+      echo "CI cancelada por um envio mais novo da branch $BRANCH; acompanhe a execução mais recente: https://github.com/$REPO/actions?query=branch%3A$BRANCH" >&2
+      exit 0
+    fi
+    echo "CI CANCELADA sem envio mais novo (tempo máximo da tarefa?): $URL" >&2
+    exit 1
   else
     echo "CI FALHOU: $URL" >&2
     gh run view "$RUN" --log-failed 2>/dev/null | tail -40 >&2 || true

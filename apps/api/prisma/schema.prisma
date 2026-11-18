@@ -402,6 +402,8 @@ model AuditEvent {
   actorSessionId String?  @map("actor_session_id") @db.Uuid
   unitId         String?  @map("unit_id") @db.Uuid
   unitName       String?  @map("unit_name")
+  /// Revisão da 4b (S8): o CNPJ da unidade do evento (sem FK, como o ator).
+  legalEntityId  String?  @map("legal_entity_id") @db.Uuid
   action         String
   entityType     String?  @map("entity_type")
   entityId       String?  @map("entity_id")
@@ -424,6 +426,7 @@ model AuditEvent {
   @@index([tenantId, occurredAt(sort: Desc), id(sort: Desc)])
   @@index([tenantId, actorUserId, occurredAt(sort: Desc)])
   @@index([tenantId, action, occurredAt(sort: Desc)])
+  @@index([tenantId, legalEntityId, occurredAt(sort: Desc)], map: "audit_events_tenant_id_legal_entity_id_occurred_at_idx")
   @@index([tenantId, unitId, occurredAt(sort: Desc)])
   @@index([tenantId, entityType, entityId])
   @@map("audit_events")
@@ -1662,28 +1665,28 @@ model FinanceBalance {
 /// Livro-razão financeiro (ADR-0011): só inclusão, pela função finance_post; CHECK de sinal e de
 /// referência por tipo; valor derivado da referência.
 model FinanceMovement {
-  tenantId     String   @map("tenant_id") @db.Uuid
-  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  accountId    String   @map("account_id") @db.Uuid
-  unitId       String?  @map("unit_id") @db.Uuid
-  kind         String
-  amount       Decimal  @db.Decimal(14, 2)
-  businessDate DateTime @map("business_date") @db.Date
-  paymentId    String?  @map("payment_id") @db.Uuid
-  refundId     String?  @map("refund_id") @db.Uuid
-  expenseId    String?  @map("expense_id") @db.Uuid
-  transferId   String?  @map("transfer_id") @db.Uuid
-  openingId    String?  @map("opening_id") @db.Uuid
-  sessionId    String?  @map("session_id") @db.Uuid
-  reversesId   String?  @map("reverses_id") @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  unitId            String?  @map("unit_id") @db.Uuid
+  kind              String
+  amount            Decimal  @db.Decimal(14, 2)
+  businessDate      DateTime @map("business_date") @db.Date
+  paymentId         String?  @map("payment_id") @db.Uuid
+  refundId          String?  @map("refund_id") @db.Uuid
+  expenseId         String?  @map("expense_id") @db.Uuid
+  transferId        String?  @map("transfer_id") @db.Uuid
+  openingId         String?  @map("opening_id") @db.Uuid
+  sessionId         String?  @map("session_id") @db.Uuid
+  reversesId        String?  @map("reverses_id") @db.Uuid
   /// Diferença de caixa: opening | closing | transfer_receipt.
-  stage        String?
-  note         String?
-  recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
-  recordedBy   String?  @map("recorded_by") @db.Uuid
+  stage             String?
+  note              String?
+  recordedAt        DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy        String?  @map("recorded_by") @db.Uuid
   /// 4b: lote de baixa (`settlement`) e a linha estornada (`settlement_reversal`).
-  settlementBatchId String? @map("settlement_batch_id") @db.Uuid
-  settlementId      String? @map("settlement_id") @db.Uuid
+  settlementBatchId String?  @map("settlement_batch_id") @db.Uuid
+  settlementId      String?  @map("settlement_id") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, accountId, recordedAt])
@@ -1828,53 +1831,65 @@ model CardFeeRule {
 /// Título a receber ou a pagar. Na 4a nascem os recebíveis do balcão (cartão, PIX e transferência a
 /// confirmar); a 4b acrescenta faturas, notas do M04, manuais, baixas e aprovação.
 model FinanceTitle {
-  tenantId          String    @map("tenant_id") @db.Uuid
-  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId                   String    @map("tenant_id") @db.Uuid
+  id                         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// receivable | payable
-  direction         String
-  unitId            String    @map("unit_id") @db.Uuid
-  legalEntityId     String    @map("legal_entity_id") @db.Uuid
+  direction                  String
+  unitId                     String    @map("unit_id") @db.Uuid
+  legalEntityId              String    @map("legal_entity_id") @db.Uuid
   /// sale_invoice | card | counter_pix | counter_transfer | acquirer_debit | stock_receipt | refund | manual | legacy
-  origin            String
-  saleId            String?   @map("sale_id") @db.Uuid
-  paymentId         String?   @map("payment_id") @db.Uuid
-  refundId          String?   @map("refund_id") @db.Uuid
-  stockReceiptId    String?   @map("stock_receipt_id") @db.Uuid
-  contractId        String?   @map("contract_id") @db.Uuid
+  origin                     String
+  saleId                     String?   @map("sale_id") @db.Uuid
+  paymentId                  String?   @map("payment_id") @db.Uuid
+  refundId                   String?   @map("refund_id") @db.Uuid
+  stockReceiptId             String?   @map("stock_receipt_id") @db.Uuid
+  contractId                 String?   @map("contract_id") @db.Uuid
   /// acquirer | bank | person | company | supplier | other
-  counterpartyKind  String    @map("counterparty_kind")
-  personId          String?   @map("person_id") @db.Uuid
-  companyId         String?   @map("company_id") @db.Uuid
-  supplierId        String?   @map("supplier_id") @db.Uuid
-  acquirerId        String?   @map("acquirer_id") @db.Uuid
-  counterpartyName  String    @map("counterparty_name")
-  documentNumber    String?   @map("document_number")
-  description       String
-  categoryId        String?   @map("category_id") @db.Uuid
+  counterpartyKind           String    @map("counterparty_kind")
+  personId                   String?   @map("person_id") @db.Uuid
+  companyId                  String?   @map("company_id") @db.Uuid
+  supplierId                 String?   @map("supplier_id") @db.Uuid
+  acquirerId                 String?   @map("acquirer_id") @db.Uuid
+  counterpartyName           String    @map("counterparty_name")
+  documentNumber             String?   @map("document_number")
+  description                String
+  categoryId                 String?   @map("category_id") @db.Uuid
   /// Conta onde o dinheiro é esperado (conta de recebimento do PIX, conta do adquirente).
-  expectedAccountId String?   @map("expected_account_id") @db.Uuid
-  issuedOn          DateTime  @map("issued_on") @db.Date
-  dueOn             DateTime? @map("due_on") @db.Date
-  amount            Decimal   @db.Decimal(14, 2)
-  feeAmount         Decimal?  @map("fee_amount") @db.Decimal(14, 2)
-  netAmount         Decimal?  @map("net_amount") @db.Decimal(14, 2)
-  settledAmount     Decimal   @default(0) @map("settled_amount") @db.Decimal(14, 2)
-  installmentNumber Int       @default(1) @map("installment_number")
-  installmentCount  Int       @default(1) @map("installment_count")
-  groupId           String?   @map("group_id") @db.Uuid
-  flags             String[]  @default([])
+  expectedAccountId          String?   @map("expected_account_id") @db.Uuid
+  issuedOn                   DateTime  @map("issued_on") @db.Date
+  dueOn                      DateTime? @map("due_on") @db.Date
+  amount                     Decimal   @db.Decimal(14, 2)
+  feeAmount                  Decimal?  @map("fee_amount") @db.Decimal(14, 2)
+  netAmount                  Decimal?  @map("net_amount") @db.Decimal(14, 2)
+  settledAmount              Decimal   @default(0) @map("settled_amount") @db.Decimal(14, 2)
+  installmentNumber          Int       @default(1) @map("installment_number")
+  installmentCount           Int       @default(1) @map("installment_count")
+  groupId                    String?   @map("group_id") @db.Uuid
+  flags                      String[]  @default([])
   /// to_review | open | approved | partially_settled | settled | cancelled
-  status            String
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy         String?   @map("created_by") @db.Uuid
-  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz(6)
-  reviewedBy        String?   @map("reviewed_by") @db.Uuid
-  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(6)
-  approvedBy        String?   @map("approved_by") @db.Uuid
-  cancelledAt       DateTime? @map("cancelled_at") @db.Timestamptz(6)
-  cancelledBy       String?   @map("cancelled_by") @db.Uuid
-  cancelReason      String?   @map("cancel_reason")
-  version           Int       @default(1)
+  status                     String
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy                  String?   @map("created_by") @db.Uuid
+  reviewedAt                 DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy                 String?   @map("reviewed_by") @db.Uuid
+  approvedAt                 DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy                 String?   @map("approved_by") @db.Uuid
+  /// Revisão da 4b (decisão 12): quem mudou o valor na conferência não aprova.
+  amountChangedBy            String?   @map("amount_changed_by") @db.Uuid
+  /// Decisão 31: abatimento do saldo que sobrou (sem dinheiro).
+  writtenOffAmount           Decimal   @default(0) @map("written_off_amount") @db.Decimal(14, 2)
+  writtenOffAt               DateTime? @map("written_off_at") @db.Timestamptz(6)
+  writtenOffBy               String?   @map("written_off_by") @db.Uuid
+  writeOffReason             String?   @map("write_off_reason")
+  /// Decisão 29: autorização de outra pessoa para a baixa passar do teto.
+  chargesAuthorizedAmount    Decimal?  @map("charges_authorized_amount") @db.Decimal(14, 2)
+  chargesAuthorizedAt        DateTime? @map("charges_authorized_at") @db.Timestamptz(6)
+  chargesAuthorizedBy        String?   @map("charges_authorized_by") @db.Uuid
+  chargesAuthorizationReason String?   @map("charges_authorization_reason")
+  cancelledAt                DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy                String?   @map("cancelled_by") @db.Uuid
+  cancelReason               String?   @map("cancel_reason")
+  version                    Int       @default(1)
 
   @@unique([tenantId, id])
   @@index([tenantId, direction, status, dueOn])
@@ -2029,4 +2044,3 @@ model FinanceSettlement {
   @@index([tenantId, titleId])
   @@map("finance_settlements")
 }
-

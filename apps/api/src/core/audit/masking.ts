@@ -326,12 +326,14 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],
   'finance.title_cancelled': ['amount', 'reason'],
+  'finance.title_written_off': ['amount', 'reason'],
+  'finance.title_charges_authorized': ['amount', 'reason'],
   // Baixas e transferências (parte 4): contas, valores e ids.
-  'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds'],
+  'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
   'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
   'finance.deposit_confirmed': ['amount', 'receivedAmount'],
-  'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason'],
+  'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],
 };
 
 /**

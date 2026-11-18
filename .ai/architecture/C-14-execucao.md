@@ -107,3 +107,72 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
   - **linha da baixa:** só o débito do adquirente entra negativo; desconto e retenções que passam do valor da linha são recusados (`lines.N.discount`);
   - **alerta `title_overdue`:** usa o dia de cada unidade, como o `overdue` do título (antes, o dia UTC);
   - **texto do crédito:** "Crédito do cancelamento da venda nº N" (antes saía "da da").
+
+## Decisão 28 estendida (aprovada em 15/11/2026, "estender")
+
+- **Caso:** o PIX do balcão foi baixado, a devolução por PIX foi executada (ficou "com o Financeiro") e a baixa do PIX foi estornada depois. Na marcação de "não recebido", a devolução e o título a pagar dela continuavam abertos, e o sistema devolveria um dinheiro que não entrou.
+- **Regra:**
+  - a devolução ainda não paga (`pending`, ou `sent_to_finance` com o título a pagar sem baixa) é cancelada junto;
+  - o título a pagar dela é cancelado antes, com a marca `not_received`;
+  - a devolução já paga (feita, ou com o título baixado em parte) impede a marcação: `finance.invalid_transition`, com a orientação de cobrar o cliente por conta a receber. A baixa da devolução não se estorna (2.4.10).
+- **Banco:** migração `20261115020000_m06_nao_recebido_devolucao`. A trava da devolução aceita `sent_to_finance` → `cancelled` só com o título a pagar dela cancelado como "não recebido" e sem baixa.
+- **Testes:** `test/commerce/settlements.e2e.test.ts`, no bloco da decisão 28.
+
+## Revisão independente da API da 4b (15/11/2026)
+
+- **Relatório:** `.ai/reports/etapa4b-revisao.md`. Três revisores só de leitura; cada achado foi conferido pelo Claude.
+- **Correções:** migração `20261115030000_m06_revisao_4b` (em transação) e os serviços da API. As principais:
+  - extrato do caixa em uso: `cash.session_active`;
+  - decisão 12 blindada: a dispensa cai com o valor, e quem mudou não aprova;
+  - cancelamento com parcela paga em parte: recusado;
+  - lote lançado não recebe linha nova;
+  - devolução por PIX só com o pagamento confirmado;
+  - alertas por tipo;
+  - travas do banco no tipo da conta, na inclusão do título e nos gatilhos deferidos.
+- **Decisões pendentes do proprietário:** seção 3 do relatório. São elas: teto de juros, multa e desconto; controle duplo do depósito com diferença; abatimento; busca de MEI; reparcelamento.
+
+## Decisões 29 a 32 (aprovadas em 15/11/2026, "aprovo recomendações"; contratos 0.6.2)
+
+- **29, teto da baixa:**
+  - **Livre na conta a pagar:** nenhum juro nem multa (fornecedor e nota não trazem encargos).
+  - **Livre na conta a receber:** desconto + retenções até 5 % do principal.
+  - **Acima do livre:** a linha exige a autorização no título, dada **antes** por outra pessoa com `finance.approve` (valor máximo e motivo), e quem registra a baixa não pode ser quem autorizou.
+
+  A baixa continua numa operação só; a aprovação depois da baixa exigiria um lote "pendente" no razão. O serviço e a trava da linha no banco conferem a regra, e os encargos e descontos entram na auditoria.
+- **30, depósito com diferença:** confirmado por outra pessoa, que não o registrou (API e CHECK).
+- **31, abatimento:**
+  - `POST /finance/titles/:id/write-off`, só nos títulos do Financeiro pagos em parte;
+  - quem faz é outra pessoa com `finance.approve`, que não lançou o título nem registrou baixa dele;
+  - o título fica "baixado" com o abatido à parte (`written_off_*`), e a baixa dele não se estorna depois.
+- **32, empresa:**
+  - a busca por texto vai em `POST /client-companies/search`; a fachada do web escolhe a rota sozinha;
+  - na auditoria, o CNPJ aparece mascarado.
+- **Migração:** `20261115040000_m06_decisoes_29_32`, em transação.
+- **Telas:** com o Codex na T-0014-r3.
+- **33, reparcelamento:** fica para depois da homologação.
+
+## Pendências baixas da revisão da 4b (16/11/2026; contratos 0.6.3)
+
+- **S6:** `Idempotency-Key` obrigatória nas transições de título, contrato e empresa, com repetição pelo id (o padrão da 4a).
+- **S7:** a idempotência das transferências guarda só o id (`getTransfer`).
+- **S8:** CNPJ da unidade em todo evento da auditoria (migração `20261116000000_audit_cnpj`).
+- **N12:** total à parte dos títulos sem vencimento no fluxo de caixa.
+- **D9:** texto do ADR-0011 com a ordem real das travas.
+- **Decididos sem mudança:**
+  - **N8:** a conta com unidade padrão é daquela unidade.
+  - **"Vendido × recebido" das empresas:** o recebido da empresa fica no fluxo de caixa.
+- **Seguem pendentes:**
+  - **S9:** o contato da empresa nas respostas de cadastro e edição;
+  - **D5 e S11:** cancelamento por origem e marcas além da dispensa, só pela API;
+  - **D12:** estorno do ajuste do adquirente;
+  - **devolução `pending` → `cancelled`:** só o CHECK de totais segura, sem condição no banco.
+
+## Pendências da revisão da 4b (17/11/2026)
+
+- **S9:** a desativação e a reativação da empresa devolvem o contato; a leitura entra na auditoria (`client_company.contact_viewed`), como no detalhe.
+- **D5/S11:** as marcas do título só crescem; a única que sai é a dispensa da aprovação, quando o valor muda.
+- **D12, em parte:** a devolução pendente só se cancela com o título do PIX ou da transferência cancelado como "não recebido" (decisão 28).
+- **Migração:** `20261117000000_m06_travas_marcas_devolucao`.
+- **Seguem pendentes, de propósito:**
+  - **D12, ajuste do adquirente:** não tem estorno. Estornar todas as linhas de um repasse deixa o ajuste na conta. O estorno dele pede um tipo novo de lançamento no razão para um caso raro; fica para depois da homologação.
+  - **D5, cancelamento por origem:** só na API. A venda, o cartão, a devolução e a nota cancelam os títulos por caminhos legítimos diferentes, e a regra no banco teria de repetir cada um.

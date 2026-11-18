@@ -59,7 +59,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     return contract;
   };
   const activate = async (id: string, version = 1) =>
-    expectStatus(await admin.post(`/company-contracts/${id}/activate`, { version }), 200);
+    expectStatus(await admin.post(`/company-contracts/${id}/activate`, { version }, chave()), 200);
   const companyDraft = async (b: TestBrowser = manager, extra: object = {}) => {
     const res = await b.post(
       '/sales',
@@ -208,7 +208,11 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     const contract = CompanyContractSchema.parse((await admin.get(`/company-contracts/${contractId}`)).body);
     expect(contract.salesCount).toBe(1);
     expectProblem(
-      await admin.post(`/company-contracts/${contractId}/cancel`, { version: contract.version, reason: 'Teste' }),
+      await admin.post(
+        `/company-contracts/${contractId}/cancel`,
+        { version: contract.version, reason: 'Teste' },
+        chave(),
+      ),
       409,
       'contract.has_sales',
     );
@@ -281,7 +285,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     const draft = await companyDraft();
     const contract = CompanyContractSchema.parse((await admin.get(`/company-contracts/${contractId}`)).body);
     expectStatus(
-      await admin.post(`/company-contracts/${contractId}/end`, { version: contract.version, reason: 'Fim' }),
+      await admin.post(`/company-contracts/${contractId}/end`, { version: contract.version, reason: 'Fim' }, chave()),
       200,
     );
     expectProblem(
@@ -292,7 +296,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     // Empresa desativada.
     const reopened = await newContract();
     await activate(reopened.id);
-    expectStatus(await admin.post(`/client-companies/${companyId}/deactivate`, { version: 1 }), 200);
+    expectStatus(await admin.post(`/client-companies/${companyId}/deactivate`, { version: 1 }, chave()), 200);
     expectProblem(
       await manager.post(
         '/sales',
@@ -455,7 +459,7 @@ describe('Etapa 4b: venda à empresa e fatura (sl_test)', () => {
     const draft = await companyDraft();
     const contract = CompanyContractSchema.parse((await admin.get(`/company-contracts/${contractId}`)).body);
     expectStatus(
-      await admin.post(`/company-contracts/${contractId}/end`, { version: contract.version, reason: 'Fim' }),
+      await admin.post(`/company-contracts/${contractId}/end`, { version: contract.version, reason: 'Fim' }, chave()),
       200,
     );
     expect(

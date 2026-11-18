@@ -4,6 +4,10 @@ import {
   type FinanceTitle,
   type FinanceTitleCancelRequest,
   FinanceTitleCancelRequestSchema,
+  type FinanceTitleChargesAuthorizationRequest,
+  FinanceTitleChargesAuthorizationRequestSchema,
+  type FinanceTitleWriteOffRequest,
+  FinanceTitleWriteOffRequestSchema,
   FinanceTitleCreateRequestSchema,
   type FinanceTitleList,
   type FinanceTitleNotReceivedRequest,
@@ -130,6 +134,7 @@ export class FinanceTitlesController {
   }
 
   @Post(':id/review')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('finance.write')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'reviewFinanceTitle', summary: 'Confere o título ("a conferir" → "em aberto")' })
@@ -141,10 +146,25 @@ export class FinanceTitlesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FinanceTitle> {
-    return this.titles.review(auth, meta.client, id, body.version);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.review(auth, meta.client, id, body.version),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
+    );
   }
 
   @Post(':id/approve')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('finance.approve', NETWORK)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -159,10 +179,25 @@ export class FinanceTitlesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FinanceTitle> {
-    return this.titles.approve(auth, meta.client, id, body.version);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.approve(auth, meta.client, id, body.version),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
+    );
   }
 
   @Post(':id/cancel')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('finance.approve', NETWORK)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -178,10 +213,95 @@ export class FinanceTitlesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FinanceTitle> {
-    return this.titles.cancel(auth, meta.client, id, body.version, body.reason);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.cancel(auth, meta.client, id, body.version, body.reason),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
+    );
+  }
+
+  @Post(':id/write-off')
+  @ApiIdempotencyKey({ required: true })
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'writeOffFinanceTitle',
+    summary: 'Abate o saldo que sobrou de um título pago em parte (decisão 31)',
+    description:
+      'Sem dinheiro, com motivo. Outra pessoa, que não lançou o título nem registrou as baixas dele; só nos títulos do Financeiro.',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título baixado com o abatimento' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.self_approval')
+  writeOff(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleWriteOffRequestSchema }) body: FinanceTitleWriteOffRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.writeOff(auth, meta.client, id, body.version, body.reason),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
+    );
+  }
+
+  @Post(':id/charges-authorization')
+  @ApiIdempotencyKey({ required: true })
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'authorizeFinanceTitleCharges',
+    summary: 'Autoriza a baixa a passar do teto de encargos ou descontos (decisão 29)',
+    description:
+      'A pagar: o máximo de juros + multa. A receber: o máximo de desconto + retenções (acima de 5 % do principal). Quem registra a baixa não pode ser quem autorizou.',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Título com a autorização' })
+  @ApiProblems(...TITLE_PROBLEMS)
+  authorizeCharges(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTitleChargesAuthorizationRequestSchema }) body: FinanceTitleChargesAuthorizationRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.authorizeCharges(auth, meta.client, id, body),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
+    );
   }
 
   @Post(':id/not-received')
+  @ApiIdempotencyKey({ required: true })
   @RequirePermission('finance.approve', NETWORK)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -198,7 +318,21 @@ export class FinanceTitlesController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FinanceTitle> {
-    return this.titles.notReceived(auth, meta.client, id, body.version, body.reason);
+    // Revisão da 4b (S6): a chave da intenção devolve o resultado da primeira execução ao reenvio.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.notReceived(auth, meta.client, id, body.version, body.reason),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
+    );
   }
 
   @Post(':id/payment-key')

@@ -20,8 +20,11 @@ import { parseData, parseInput } from "@/lib/api/response";
 
 export interface CompaniesData {
   // --- Empresas clientes ---
-  /** `GET /client-companies` (cursor; busca por CNPJ, razão social ou nome fantasia). */
-  companies(query: C.ClientCompanyListQuery): Promise<C.ClientCompanyPage>;
+  /**
+   * `GET /client-companies` (cursor). Com texto (`q`: CNPJ, razão social ou nome fantasia), `POST
+   * /client-companies/search`: o texto vai no corpo, fora da URL (decisão 32).
+   */
+  companies(query: C.ClientCompanyListQuery & { q?: string }): Promise<C.ClientCompanyPage>;
   /** `GET /client-companies/:id` (o contato só para `companies.manage`; leitura auditada). */
   company(id: string): Promise<C.ClientCompany>;
   /** `POST /client-companies` → 201 (`company.cnpj_duplicate`). */
@@ -53,16 +56,26 @@ export interface CompaniesData {
 export function createCompaniesData(session: C.SessionContext): CompaniesData {
   const header = unitHeaders(session);
   const byId = (id: string) => ({ path: { id: pathId(id) }, header });
+  /** Transições: com `Idempotency-Key` nova a cada envio (revisão da 4b, S6). */
+  const once = (id: string) => ({ path: { id: pathId(id) }, header: creationHeaders(session) });
   const version = (input: C.VersionedRequest) => parseInput(C.VersionedRequestSchema, input);
   const reason = (input: C.CompanyContractReasonRequest) => parseInput(C.CompanyContractReasonRequestSchema, input);
   return {
-    companies: async (query) =>
-      parseData(
-        C.ClientCompanyPageSchema,
-        await browserApi.GET("/api/v1/client-companies", {
-          params: { query: queryOf(C.ClientCompanyListQuerySchema, query), header },
-        }),
-      ),
+    companies: async ({ q, ...query }) =>
+      q?.trim()
+        ? parseData(
+            C.ClientCompanyPageSchema,
+            await browserApi.POST("/api/v1/client-companies/search", {
+              params: { header },
+              body: parseInput(C.ClientCompanySearchRequestSchema, { ...query, q }),
+            }),
+          )
+        : parseData(
+            C.ClientCompanyPageSchema,
+            await browserApi.GET("/api/v1/client-companies", {
+              params: { query: queryOf(C.ClientCompanyListQuerySchema, query), header },
+            }),
+          ),
     company: async (id) =>
       parseData(C.ClientCompanySchema, await browserApi.GET("/api/v1/client-companies/{id}", { params: byId(id) })),
     createCompany: async (input) =>
@@ -84,12 +97,12 @@ export function createCompaniesData(session: C.SessionContext): CompaniesData {
     deactivateCompany: async (id, input) =>
       parseData(
         C.ClientCompanySchema,
-        await browserApi.POST("/api/v1/client-companies/{id}/deactivate", { params: byId(id), body: version(input) }),
+        await browserApi.POST("/api/v1/client-companies/{id}/deactivate", { params: once(id), body: version(input) }),
       ),
     reactivateCompany: async (id, input) =>
       parseData(
         C.ClientCompanySchema,
-        await browserApi.POST("/api/v1/client-companies/{id}/reactivate", { params: byId(id), body: version(input) }),
+        await browserApi.POST("/api/v1/client-companies/{id}/reactivate", { params: once(id), body: version(input) }),
       ),
 
     contracts: async (query) =>
@@ -120,17 +133,17 @@ export function createCompaniesData(session: C.SessionContext): CompaniesData {
     activateContract: async (id, input) =>
       parseData(
         C.CompanyContractSchema,
-        await browserApi.POST("/api/v1/company-contracts/{id}/activate", { params: byId(id), body: version(input) }),
+        await browserApi.POST("/api/v1/company-contracts/{id}/activate", { params: once(id), body: version(input) }),
       ),
     endContract: async (id, input) =>
       parseData(
         C.CompanyContractSchema,
-        await browserApi.POST("/api/v1/company-contracts/{id}/end", { params: byId(id), body: reason(input) }),
+        await browserApi.POST("/api/v1/company-contracts/{id}/end", { params: once(id), body: reason(input) }),
       ),
     cancelContract: async (id, input) =>
       parseData(
         C.CompanyContractSchema,
-        await browserApi.POST("/api/v1/company-contracts/{id}/cancel", { params: byId(id), body: reason(input) }),
+        await browserApi.POST("/api/v1/company-contracts/{id}/cancel", { params: once(id), body: reason(input) }),
       ),
   };
 }

@@ -1,5 +1,47 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.3 — 2026-11-16 (pendências baixas da revisão da 4b)
+
+### Mudado
+- **`Idempotency-Key` obrigatória nas transições (S6):**
+  - títulos: `review`, `approve`, `cancel`, `not-received`, `write-off` e `charges-authorization`;
+  - contratos: `activate`, `end` e `cancel`;
+  - empresas: `deactivate` e `reactivate`.
+
+  O reenvio devolve o resultado da primeira execução, pelo id. As fachadas do web mandam a chave.
+- **Transferências e confirmação do depósito (S7):** a idempotência guarda só o id. A resposta tem nomes e notas, e agora é relida a cada reenvio.
+
+### Acrescentado
+- **`CashFlow.noDueIn` e `noDueOut` (N12):** os títulos em aberto sem vencimento (ex.: nota sem duplicatas), à parte da série.
+- **Auditoria (S8):** todo evento com unidade grava o CNPJ dela (`audit_events.legal_entity_id`). É só no banco; a resposta da auditoria não muda.
+
+### Não mudado (decisões)
+- **N8:** a conta bancária com unidade padrão continua só para os títulos daquela unidade. O movimento da baixa vai para a unidade da conta, e o extrato por unidade ficaria errado. A rede usa a conta sem unidade padrão para os títulos de várias unidades.
+- **"Vendido × recebido" das empresas:**
+  - o resumo de vendas conta a venda à empresa no vendido;
+  - o recebido por operador e por forma é o dinheiro do balcão;
+  - a baixa da fatura aparece no fluxo de caixa do Financeiro.
+
+## 0.6.2 — 2026-11-15 (decisões 29 a 32 do proprietário)
+
+Aprovadas em 15/11/2026 ("aprovo recomendações"); seção 5 de `.ai/architecture/M05-M06-vendas-financeiro.md` e seção 3 de `.ai/reports/etapa4b-revisao.md`.
+
+### Acrescentado
+- **Decisão 29 (teto da baixa):**
+  - `POST /finance/titles/:id/charges-authorization` (`FinanceTitleChargesAuthorizationRequest`: versão, valor máximo, motivo), com `finance.approve` de rede;
+  - `FinanceTitle.chargesAuthorization` mostra a autorização;
+  - `settlementLineChargesCents()` e `SETTLEMENT_FREE_DEDUCTION_PERCENT` (5 %) fazem a conta;
+  - problema novo `finance.charges_not_authorized` (422), no caminho `lines.N.interest` (a pagar) ou `lines.N.discount` (a receber).
+- **Decisão 31 (abatimento):**
+  - `POST /finance/titles/:id/write-off` (`FinanceTitleWriteOffRequest`: versão, motivo), com `finance.approve` de rede, por outra pessoa;
+  - `FinanceTitle.writtenOff` traz o valor, quem, quando e o motivo;
+  - o abatido sai do `openAmount`, e o título fica "baixado".
+- **Auditoria:** `finance.title_written_off` e `finance.title_charges_authorized`. A baixa registra os encargos e os descontos (`charges`).
+
+### Mudado
+- **Decisão 32:** a busca de empresas por texto vai para `POST /client-companies/search` (`ClientCompanySearchRequest`). O `q` sai de `ClientCompanyListQuery`. Na auditoria, o rótulo da empresa e do contrato leva o CNPJ mascarado, sem a razão social.
+- **Decisão 30:** a confirmação do depósito com diferença por quem o registrou responde `finance.self_approval`.
+
 ## 0.6.1 — 2026-11-15 (Etapa 4b: pedidos da T-0014)
 
 Lacunas que o Codex apontou na T-0014 (`.ai/handoffs/T-0014-codex.md`, seção 5), conferidas pelo Claude.

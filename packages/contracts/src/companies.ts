@@ -106,9 +106,16 @@ export type ClientCompanyPage = z.infer<typeof ClientCompanyPageSchema>;
 
 export const ClientCompanyListQuerySchema = CursorQuerySchema.extend({
   status: ActiveStatusSchema.optional(),
-  /** Razão social, nome fantasia ou CNPJ (dado da empresa, não pessoal). */
-  q: searchText(100).optional(),
 });
+/**
+ * (0.6.2, decisão 32) Busca por razão social, nome fantasia ou CNPJ, no corpo (`POST /client-companies/search`):
+ * a razão social de MEI costuma trazer nome e CPF, e o texto fica fora da URL, como na busca de pessoas.
+ */
+export const ClientCompanySearchRequestSchema = ClientCompanyListQuerySchema.extend({
+  q: searchText(100),
+}).meta({ id: 'ClientCompanySearchRequest' });
+export type ClientCompanySearchRequest = z.input<typeof ClientCompanySearchRequestSchema>;
+export type ClientCompanySearchRequestParsed = z.output<typeof ClientCompanySearchRequestSchema>;
 export type ClientCompanyListQuery = z.input<typeof ClientCompanyListQuerySchema>;
 export type ClientCompanyListQueryParsed = z.output<typeof ClientCompanyListQuerySchema>;
 

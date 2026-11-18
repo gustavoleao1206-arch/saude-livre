@@ -65,7 +65,12 @@ export class SettlementBatchesController {
     description: 'Um movimento na conta e as linhas; o título reabre só pelo estorno de outra pessoa.',
   })
   @ResponseSchema(SettlementBatchSchema, { status: HttpStatus.CREATED, description: 'Baixa registrada' })
-  @ApiProblems(...MONEY_PROBLEMS, 'finance.settlement_exceeds_open', 'finance.title_not_approved')
+  @ApiProblems(
+    ...MONEY_PROBLEMS,
+    'finance.settlement_exceeds_open',
+    'finance.title_not_approved',
+    'finance.charges_not_authorized',
+  )
   create(
     @Body({ schema: SettlementBatchCreateRequestSchema }) body: SettlementBatchCreateInput,
     @CurrentAuth() auth: RequestAuth,
@@ -183,10 +188,12 @@ export class FinanceTransfersController {
         path: meta.path,
         body,
         statusCode: 201,
-        storeResponse: true,
+        // Revisão da 4b (S7): a resposta traz nomes e notas; a idempotência guarda só o id.
+        storeResponse: false,
         required: true,
       },
       () => this.settlements.createTransfer(auth, meta.client, body),
+      { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
     );
   }
 
@@ -211,10 +218,12 @@ export class FinanceTransfersController {
         path: meta.path,
         body,
         statusCode: 200,
-        storeResponse: true,
+        // Revisão da 4b (S7): a resposta traz nomes e notas; a idempotência guarda só o id.
+        storeResponse: false,
         required: true,
       },
       () => this.settlements.confirmDeposit(auth, meta.client, id, body),
+      { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
     );
   }
 }

@@ -28,6 +28,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { noChanges } from '../catalog/catalog.service.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
+import { companyLabel } from './client-companies.service.js';
 
 export type CompanyContractCreateInput = z.output<typeof CompanyContractCreateRequestSchema>;
 export type CompanyContractUpdateInput = z.output<typeof CompanyContractUpdateRequestSchema>;
@@ -345,15 +346,16 @@ export class CompanyContractsService {
     }));
   }
 
-  private label(row: ContractRow, corporateName: string): string {
-    return `Contrato nº ${row.number} · ${corporateName}`;
+  /** Rótulo na auditoria (decisão 32): o número do contrato e o CNPJ mascarado da empresa. */
+  private label(row: ContractRow, cnpj: string): string {
+    return `Contrato nº ${row.number} · ${companyLabel(cnpj)}`;
   }
 
   async create(auth: RequestAuth, client: ClientInfo, input: CompanyContractCreateInput): Promise<CompanyContract> {
     return this.db.run(async (tx) => {
       const company = await tx.clientCompany.findUnique({
         where: { id: input.companyId },
-        select: { id: true, status: true, corporateName: true },
+        select: { id: true, status: true, corporateName: true, cnpj: true },
       });
       if (!company) throw fieldError('companyId', 'Selecione uma empresa cadastrada');
       if (company.status !== 'active') throw new ProblemException('company.inactive');
@@ -392,7 +394,7 @@ export class CompanyContractsService {
           action: 'company_contract.created',
           entityType: 'company_contract',
           entityId: row.id,
-          entityLabel: this.label(row, company.corporateName),
+          entityLabel: this.label(row, company.cnpj),
           changes: { ...termsOf(row), companyId: row.companyId, prices: input.prices },
         },
         tx,
@@ -568,7 +570,7 @@ export class CompanyContractsService {
   ): Promise<void> {
     const company = await tx.clientCompany.findUnique({
       where: { id: row.companyId },
-      select: { corporateName: true },
+      select: { corporateName: true, cnpj: true },
     });
     await this.audit.record(
       {
@@ -578,7 +580,7 @@ export class CompanyContractsService {
         action,
         entityType: 'company_contract',
         entityId: row.id,
-        entityLabel: this.label(row, company?.corporateName ?? ''),
+        entityLabel: this.label(row, company?.cnpj ?? ''),
         ...(changes ? { changes } : {}),
       },
       tx,
