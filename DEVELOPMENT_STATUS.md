@@ -159,7 +159,12 @@ _Atualizado em 14/11/2026 pelo Claude._
     - commit `9b9e030`, mesclado no `develop` em `9ec4e96`;
     - E2E com 215 de 215;
     - os ajustes do revisor seguem na T-0017, com os contratos 0.6.4.
-  - **Próximo:** T-0017 (Codex). Depois, C-15b: o E2E de ponta a ponta da 4b e o roteiro do README, já com os rótulos reais. Por fim, a revisão final e a homologação da 4b. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
+  - **T-0017 aprovada** (19/11/2026; `.ai/reports/T-0017-review.md`):
+    - commit `9ae564c`, mesclado no `develop` em `992bb0a`;
+    - fila de aprovações sem ler vendas, botões de decisão pelos contratos 0.6.4, depósito com diferença sem o botão, baixa estável e o teste instável de CNPJ corrigido;
+    - web 1.719 testes, API 958 e E2E com 215 de 215.
+  - **C-15b:** o roteiro "Testar a Etapa 4b sozinho" está no README (`300101e`), com os rótulos reais das telas e as decisões 28 a 31.
+  - **Próximo:** o E2E de ponta a ponta da 4b (`finance-real.spec.ts`, C-15b). Depois, a revisão final e a homologação da 4b pelo proprietário.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
