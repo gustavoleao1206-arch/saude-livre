@@ -172,7 +172,7 @@ async function request(kind: "payment_correction" | "cancellation", receiver = m
         },
   );
 }
-it.each(["payment_correction", "cancellation"] as const)(
+it.each(["payment_correction"] as const)(
   "22: %s recebido pela pessoa oculta Aprovar e mantém Rejeitar",
   async (kind) => {
     await request(kind);
@@ -185,6 +185,21 @@ it.each(["payment_correction", "cancellation"] as const)(
     expect(within(card).getByRole("button", { name: "Rejeitar pedido" })).toBeVisible();
   },
 );
+it("22: cancelamento não lê pagamentos e preserva recusa de autoaprovação da API", async () => {
+  const req = await request("cancellation");
+  const api = createSalesMock(manager());
+  const get = vi.spyOn(api, "get");
+  vi.spyOn(api, "refunds").mockResolvedValue({ items: [], nextCursor: null });
+  vi.spyOn(salesData, "createSalesData").mockReturnValue(api);
+  mount(<ApprovalsPage />, manager());
+  const heading = await screen.findByRole("heading", { name: `Cancelamento com devolução · Venda ${req.saleNumber}` });
+  await userEvent.click(within(heading.closest("article")!).getByRole("button", { name: "Aprovar pedido" }));
+  await confirm("Confirmar decisão", screen.getByRole("dialog"));
+  expect(
+    await screen.findByText("Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa."),
+  ).toBeVisible();
+  expect(get).not.toHaveBeenCalled();
+});
 it("22: recusa da API mostra detail mesmo quando a tela não sabia do recebedor", async () => {
   await request("payment_correction", admin());
   const api = createSalesMock(manager());

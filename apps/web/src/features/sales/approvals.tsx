@@ -19,6 +19,7 @@ import {
   formatMoney,
   Filter,
   useLoad,
+  allPages,
 } from "./shared";
 import { RequestDetails } from "./detail";
 import { RerouteForm } from "./requests";
@@ -57,34 +58,42 @@ function Approvals() {
             next = page.nextCursor ?? undefined;
           } while (next);
         }
-        const items = await Promise.all(
-          rows.items.map(async (r) => {
-            const payments =
-              r.kind === "payment_correction"
-                ? r.payment
-                  ? [r.payment]
-                  : []
-                : r.kind === "cancellation"
-                  ? (await sales.get(r.saleId)).payments.filter((p) =>
-                      r.refundPlan.some((plan) => plan.paymentId === p.id),
-                    )
-                  : [];
-            return {
-              ...r,
-              eligible: eligible.has(r.id),
-              receivedOwn: payments.some((p) => p.received.userId === session.user.id),
-            };
-          }),
+        // O pedido não inclui customerKind. Identifique empresas pela lista mínima;
+        // só seu cancelamento precisa do detalhe da fatura.
+        const candidates = rows.items.filter((r) => r.kind === "cancellation" && !r.refundPlan.length);
+        const companyIds = new Set<string>();
+        if (candidates.length) {
+          const [lookup] = await Promise.allSettled([allPages((cursor) => sales.list({ unitId, cursor }))]);
+          if (lookup.status === "fulfilled")
+            lookup.value.forEach((s) => {
+              if (s.customerKind === "company") companyIds.add(s.id);
+            });
+        }
+        const details = await Promise.allSettled(
+          rows.items.map((r) =>
+            r.kind === "cancellation" && companyIds.has(r.saleId) ? sales.get(r.saleId) : Promise.resolve(undefined),
+          ),
         );
+        const items = rows.items.map((r, i) => {
+          const detail = details[i]!;
+          return {
+            ...r,
+            reviewSale: detail.status === "fulfilled" ? detail.value : undefined,
+            invoiceUnavailable: candidates.includes(r) && (!companyIds.has(r.saleId) || detail.status === "rejected"),
+            eligible: eligible.has(r.id),
+            receivedOwn: r.payment?.received.userId === session.user.id,
+          };
+        });
         return { ...rows, items };
       },
       [sales, unitId, mine, kind, session.user.id],
     ),
   );
   const refunds = useCursor(useCallback((cursor?: string) => sales.refunds({ unitId, cursor }), [sales, unitId]));
-  const [decision, setDecision] = useState<{ r: C.SaleRequest; action: "approve" | "reject" | "withdraw" } | null>(
-      null,
-    ),
+  const [decision, setDecision] = useState<{
+      r: C.SaleRequest & { reviewSale?: C.Sale };
+      action: "approve" | "reject" | "withdraw";
+    } | null>(null),
     [refund, setRefund] = useState<C.SaleRefund | null>(null),
     [result, setResult] = useState("");
   return (
@@ -107,7 +116,10 @@ function Approvals() {
             <h3 className="text-lg font-semibold">
               {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {r.saleNumber ? `Venda ${r.saleNumber}` : "Rascunho"}
             </h3>
-            <RequestDetails request={r} />
+            <RequestDetails request={r} reviewSale={r.reviewSale} />
+            {r.invoiceUnavailable && (
+              <Notice>Se este pedido for de empresa, consulte a fatura na venda antes de decidir.</Notice>
+            )}
             {stale[r.id] && <Notice>{stale[r.id]}</Notice>}
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (
@@ -193,7 +205,7 @@ function Approvals() {
               }
             }}
           >
-            <RequestDetails request={decision.r} />
+            <RequestDetails request={decision.r} reviewSale={decision.r.reviewSale} />
             {decision.action === "reject" && <Field name="reason" label="Motivo da rejeição" type="textarea" />}
           </CommerceForm>
         </Modal>

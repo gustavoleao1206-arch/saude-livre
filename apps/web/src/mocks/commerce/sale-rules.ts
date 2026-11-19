@@ -1,4 +1,6 @@
 import * as C from "@sl/contracts";
+import { saleContract } from "./companies";
+import { issueInvoice } from "./invoice";
 import { ProblemError } from "@/lib/api/problem";
 import {
   cents,
@@ -22,7 +24,9 @@ export function priceItems(
   unitId: string,
   items: C.SaleItemRequest[],
   saleDiscount: C.DiscountRequest | null = null,
+  contractId?: string | null,
 ): C.SaleItem[] {
+  const contract = contractId ? saleContract(db, s, contractId, unitId) : null;
   const discount = (base: bigint, d: C.DiscountRequest | null | undefined, path: string) => {
     const amount = !d ? 0n : d.kind === "amount" ? cents(d.value) : C.percentOfCents(base, d.value);
     if (amount > base) fail("validation_failed", path, "O desconto não pode ultrapassar o valor dos itens.");
@@ -32,13 +36,18 @@ export function priceItems(
     let p: C.SaleCurrentPrice;
     let beneficiary: C.SaleItem["beneficiary"] = null;
     try {
-      p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
+      if (contract) {
+        const price =
+          contract.prices.find((p) => p.itemKind === v.itemKind && p.itemId === v.itemId) ??
+          fail("contract.item_not_covered", `items.${i}.itemId`);
+        p = { ...price, source: "network", validFrom: contract.createdAt, unitPriceOlderThanNetwork: false };
+      } else p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
     } catch (e) {
       if (e instanceof ProblemError && e.code === "sale.price_not_found")
         fail(e.code, `items.${i}.itemId`, e.problem.detail);
       throw e;
     }
-    if (v.itemKind === "vaccine") {
+    if (v.itemKind === "vaccine" && (!contract || v.beneficiaryPersonId)) {
       try {
         beneficiary = person(s, v.beneficiaryPersonId!, true);
       } catch (e) {
@@ -105,11 +114,13 @@ export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sal
         });
 }
 export function confirmSale(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
+  if (sale.company) saleContract(db, s, sale.company.contractId, sale.unitId, false);
   sale.number = Math.max(0, ...db.sales.filter((r) => r.unitId === sale.unitId).map((r) => r.number ?? 0)) + 1;
   sale.status = "confirmed";
   sale.confirmed = stamp(s);
   sale.version++;
   addEntitlements(db, sale);
+  issueInvoice(db, s, sale);
 }
 export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleRequestKind): C.SaleRequest {
   return {
@@ -120,7 +131,7 @@ export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleR
     kind,
     status: "pending",
     saleVersion: sale.version,
-    payerName: sale.payer!.name,
+    payerName: sale.payer?.name ?? sale.company!.corporateName,
     grossTotal: sale.grossTotal,
     discountTotal: sale.discountTotal,
     total: sale.total,
@@ -185,6 +196,15 @@ export function validateRefundPlan(
     cents(sale.refundPendingTotal),
     newTotal,
   );
+  if (sale.customerKind === "company") {
+    if (plan.length)
+      fail(
+        "validation_failed",
+        "refundPlan",
+        "Na venda à empresa, o que passar do novo total vira crédito no Financeiro",
+      );
+    return { newTotal: money(newTotal), refundTotal: "0.00", refundPlan: [] };
+  }
   if (sum(plan.map((p) => p.amount)) !== due)
     fail("sale.refund_plan_mismatch", "refundPlan", `O plano deve somar exatamente ${money(due)} reais.`);
   const result = plan.map((p, index) => {

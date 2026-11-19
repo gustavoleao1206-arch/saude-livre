@@ -193,7 +193,7 @@ it("financeiro da unidade vê só contas da unidade e banco com saldo nulo", asy
   expect(rows.every((r) => r.unitId === a.activeUnitId)).toBe(true);
   expect(rows.find((r) => r.kind === "bank")!.balance).toBeNull();
   await expect(createFinanceMock(manager()).account(cid(110))).rejects.toMatchObject({ code: "resource.not_found" });
-  await expect(api.accounts({ unitId: cid(999) })).rejects.toMatchObject({ code: "validation_failed" });
+  expect((await api.accounts({ unitId: cid(999) })).items).toEqual([]);
 });
 it("um cofre ativo por unidade e conta em uso/saldo não desativa", async () => {
   const s = admin(),

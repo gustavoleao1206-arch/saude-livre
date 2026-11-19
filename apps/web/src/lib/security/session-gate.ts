@@ -17,6 +17,7 @@ export const SESSION_ROUTE_SEGMENTS = [
   "compras",
   "configuracoes",
   "dashboard",
+  "empresas",
   "estoque",
   "financeiro",
   "fornecedores",

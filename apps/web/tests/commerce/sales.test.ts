@@ -307,7 +307,12 @@ it("chave PIX só retorna mascarada e reroute conserva a devolução", async () 
     reason: "Cliente pediu PIX",
   });
   expect(rerouted).toMatchObject({ status: "pending", pixKeyMasked: "•••• test" });
-  expect(JSON.stringify(getCommerceStore(admin()))).not.toContain(key);
+  // A loja é o servidor fictício; a chave nunca integra a resposta pública.
+  const { paymentKeys, ...publicState } = getCommerceStore(admin());
+  expect(JSON.stringify(publicState)).not.toContain(key);
+  expect(paymentKeys[rerouted.id]).toBe(key);
+  expect(paymentKeys[refund.id]).toBeUndefined();
+  expect(JSON.stringify(await api.get(r.id))).not.toContain(key);
   expect((await api.get(r.id)).refundPendingTotal).toBe("100.00");
 });
 it("correção estorna lançamento, só com sessão aberta e outra pessoa", async () => {

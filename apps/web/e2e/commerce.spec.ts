@@ -62,7 +62,7 @@ for (const theme of ["light", "dark"] as const)
         ["/vendas/aprovacoes", "Conferência e aprovações"],
         ["/vendas/precos", "Preços e serviços"],
         ["/vendas/relatorios", "Relatórios de vendas"],
-        ["/financeiro", "Contas financeiras"],
+        ["/financeiro/contas", "Contas financeiras"],
         ["/financeiro/saldo-inicial", "Saldo inicial"],
         ["/financeiro/unidade", "Configurações da unidade"],
         ["/financeiro/adquirentes", "Adquirentes e taxas"],
@@ -233,7 +233,7 @@ test("fecha às cegas com diferença e outro perfil confere", async ({ page, con
 });
 test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page, context }) => {
   await useProfile(context, "admin");
-  await page.goto("/financeiro");
+  await page.goto("/financeiro/contas");
   await page.getByRole("button", { name: "Nova conta", exact: true }).click();
   let d = page.getByRole("dialog");
   await d.getByLabel("Nome da conta", { exact: true }).fill("Caixa implantação E2E");
@@ -241,8 +241,9 @@ test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page,
   await expect(page.getByText("Conta financeira salva.")).toBeVisible();
   await page
     .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Saldo inicial", exact: true })
+    .getByRole("link", { name: "Configurações", exact: true })
     .click();
+  await page.getByRole("link", { name: "Saldo inicial", exact: true }).click();
   await page.getByRole("button", { name: "Pedir saldo inicial", exact: true }).click();
   d = page.getByRole("dialog");
   await d.getByLabel("Conta sem movimento", { exact: true }).selectOption({ label: "Caixa implantação E2E" });
@@ -254,20 +255,13 @@ test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page,
     0,
   );
   await useProfile(context, "financeiro");
-  await page
-    .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Unidade", exact: true })
-    .click();
-  await page
-    .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Saldo inicial", exact: true })
-    .click();
+  await page.goto("/financeiro/saldo-inicial");
   await page.getByRole("button", { name: "Aprovar saldo de Caixa implantação E2E", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar decisão do saldo");
   await expect(page.getByText("Decisão registrada. O saldo reflete os movimentos do razão.")).toBeVisible();
   await page
     .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Contas", exact: true })
+    .getByRole("link", { name: "Contas e extratos", exact: true })
     .click();
   await expect(page.getByRole("row").filter({ hasText: "Caixa implantação E2E" })).toContainText("R$ 123,45");
   await axe(page);

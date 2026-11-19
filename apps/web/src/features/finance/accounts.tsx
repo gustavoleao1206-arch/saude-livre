@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -68,6 +69,9 @@ function Accounts() {
               </td>
               <td>{a.status === "active" ? "Ativa" : "Desativada"}</td>
               <td>
+                <Link className="block py-2 underline" href={`/financeiro/contas/${a.id}`}>
+                  Ver extrato de {a.name}
+                </Link>
                 {manage && a.kind !== "transit" && (
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => setEdit(a)}>

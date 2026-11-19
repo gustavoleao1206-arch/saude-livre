@@ -87,6 +87,7 @@ export const receiptFormSchema = z
       }),
     ),
     refusals: z.array(C.StockReceiptRefusalRequestSchema),
+    installments: C.StockReceiptCreateRequestSchema.shape.installments,
   })
   .transform((v): C.StockReceiptCreateRequest => v)
   .pipe(C.StockReceiptCreateRequestSchema);
@@ -111,6 +112,7 @@ const blankItem = {
 };
 export function draftFields(draft: C.NfeDraft, products: C.VaccineProduct[]) {
   return {
+    installments: draft.installments ?? [],
     invoice: {
       accessKey: draft.accessKey,
       number: draft.number,
@@ -197,6 +199,7 @@ function ReceiptForm() {
             withoutOrderReason: "",
             items: [blankItem],
             refusals: [],
+            installments: [],
           }}
           label="Confirmar recebimento"
           onSave={async (v) => {
@@ -228,9 +231,17 @@ function ReceiptFields({
   const [warnings, setWarnings] = useState<string[]>([]),
     [imported, setImported] = useState("");
   const importGeneration = useRef(0);
+  const importedInvoice = useRef<{ accessKey: string; number: number } | null>(null);
   const invoice = useWatch({ control, name: "invoice" }),
     items = useWatch({ control, name: "items" }) as z.input<typeof receiptFormSchema>["items"],
     temperature = useWatch({ control, name: "arrivalTemperatureC" });
+  useEffect(() => {
+    const source = importedInvoice.current;
+    if (source && (invoice.accessKey !== source.accessKey || invoice.number !== source.number)) {
+      setValue("installments", []);
+      importedInvoice.current = null;
+    }
+  }, [invoice.accessKey, invoice.number, setValue]);
   const issuerCnpj = C.normalizeCnpj(invoice.issuerCnpj ?? "");
   const settledCnpj = useDebounced(issuerCnpj);
   const lookupCnpj =
@@ -278,6 +289,8 @@ function ReceiptFields({
                 const draft = await readNfeFile(file);
                 if (generation !== importGeneration.current) return;
                 const values = draftFields(draft, products);
+                importedInvoice.current = { accessKey: values.invoice.accessKey, number: values.invoice.number };
+                setValue("installments", values.installments);
                 if (
                   C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj)
                 )
