@@ -1,6 +1,5 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
-import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { createTitleOperations } from "./titles";
 import { createSettlementOperations } from "./settlements";
 import { createReportOperations } from "./reports";
@@ -25,7 +24,6 @@ import {
   version,
 } from "./store";
 
-const notImplemented = (): Promise<never> => Promise.reject(new ProblemError(problemFromCode("internal_error")));
 export function createFinanceMock(s: C.SessionContext): FinanceData {
   const db = () => getCommerceStore(s);
   const manage = () => authorize(s, "finance.settings.manage", true);
@@ -442,8 +440,5 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     ...createTitleOperations(s),
     ...createSettlementOperations(s),
     ...createReportOperations(s),
-    // Contratos 0.6.2 (decisões 29 e 31) — pontos de partida do Claude depois da mescla; a T-0014-r3 implementa.
-    writeOffTitle: notImplemented,
-    authorizeTitleCharges: notImplemented,
   };
 }

@@ -55,6 +55,12 @@ function Statement({ id }: { id: string }) {
   return (
     <>
       <LoadState state={account} />
+      {account.error instanceof ProblemError && account.error.code === "cash.session_active" && (
+        <Notice>
+          O extrato do caixa fica indisponível durante a sessão aberta, a recontagem ou enquanto uma sessão sua não
+          estiver fechada. Conclua a conferência para consultar os movimentos.
+        </Notice>
+      )}
       <Section title={account.data?.name ?? "Movimentos da conta"}>
         {account.data && (
           <>

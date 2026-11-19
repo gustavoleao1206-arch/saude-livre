@@ -71,15 +71,23 @@ export function Contracts({ companyId }: { companyId?: string }) {
         <div className="grid gap-3 sm:grid-cols-3">
           {!companyId && (
             <Filter
-              label="Empresa" emptyLabel="Todas / todos"
+              label="Empresa"
+              emptyLabel="Todas / todos"
               value={company}
               onChange={setCompany}
               options={companyOptions(options.data ?? [])}
             />
           )}
-          <Filter label="Unidade" emptyLabel="Todas / todos" value={unitId} onChange={setUnit} options={optionsFor(session.units)} />
           <Filter
-            label="Situação do contrato" emptyLabel="Todas / todos"
+            label="Unidade"
+            emptyLabel="Todas / todos"
+            value={unitId}
+            onChange={setUnit}
+            options={optionsFor(session.units)}
+          />
+          <Filter
+            label="Situação do contrato"
+            emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
             options={C.COMPANY_CONTRACT_STATUS_LABELS}
@@ -362,7 +370,10 @@ function ContractPrices({ initial }: { initial: C.CompanyContractPrice[] }) {
         vaccines: can("stock.read")
           ? await allPages((cursor) => catalog.listVaccines({ cursor, status: "active" }))
           : [],
-        services: can("sales.read") || can("companies.manage") ? await allPages((cursor) => sales.services({ cursor, status: "active" })) : [],
+        services:
+          can("sales.read") || can("companies.manage")
+            ? await allPages((cursor) => sales.services({ cursor, status: "active" }))
+            : [],
       }),
       [catalog, sales, can],
     ),

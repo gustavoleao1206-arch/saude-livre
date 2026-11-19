@@ -252,7 +252,8 @@ it("baixa: principal, juros, multa, desconto e retenções; excesso atômico e c
   await expect(settle([line(p.titleId, "10000")])).rejects.toMatchObject({ code: "finance.settlement_exceeds_open" });
   expect(db()).toEqual(before);
   await expect(settle([line(p.titleId, "1")], { accountId: cid(210) })).rejects.toMatchObject({
-    code: "validation_failed", problem: { errors: [{ path: "accountId" }] },
+    code: "validation_failed",
+    problem: { errors: [{ path: "accountId" }] },
   });
   const b = await settle([
     { titleId: p.titleId, principal: "10.01", interest: "0.23", fine: "0.17", discount: "0.11", withheld: "0.03" },
@@ -340,7 +341,7 @@ it("depósito atravessa trânsito, confirmação com centavos e nota obrigatóri
     code: "validation_failed",
     problem: { errors: [{ path: "note" }] },
   });
-  await f().confirmDeposit(t.id, { receivedAmount: "9.99", note: "Diferença de contagem" });
+  await a().confirmDeposit(t.id, { receivedAmount: "9.99", note: "Diferença de contagem" });
   invariants();
   await expect(f().confirmDeposit(t.id, { receivedAmount: "9.99" })).rejects.toMatchObject({
     code: "finance.invalid_transition",
@@ -365,7 +366,7 @@ it("fluxo sem transferências, cartão pelo líquido, pessoas somente agregadas;
   expect(JSON.stringify(flow)).not.toContain("personId");
   expect(cents(flow.overdueIn) > 0n).toBe(true);
   const before = flow.totals.realizedOut;
-  await f().createTransfer({ kind: "transfer", fromAccountId: cid(101), toAccountId: cid(200), amount: "5" });
+  await f().createTransfer({ kind: "transfer", fromAccountId: cid(200), toAccountId: cid(101), amount: "5" });
   expect((await f().cashFlow(query)).totals.realizedOut).toBe(before);
   const kinds = new Set((await f().alerts({})).items.map((a) => a.kind));
   expect([...kinds]).toEqual(expect.arrayContaining(C.FINANCE_ALERT_KINDS.filter((k) => k !== "ledger_divergence")));
@@ -409,8 +410,8 @@ it("movimentos de transferência e estorno usam o dia da unidade, inclusive ante
   commerceMockControls.now = "2026-11-15T03:30:00Z";
   const t = await api.createTransfer({
     kind: "transfer",
-    fromAccountId: cid(101),
-    toAccountId: cid(200),
+    fromAccountId: cid(200),
+    toAccountId: cid(101),
     amount: "1.01",
   });
   expect(

@@ -41,8 +41,19 @@ export function contractView(db: CommerceStore, s: C.SessionContext, r: C.Compan
     ).length,
   });
 }
-export function saleContract(db: CommerceStore, s: C.SessionContext, key: string, unitId: string, requireAccess = true) {
-  if (requireAccess && !s.networkPermissions.includes("companies.read") && (s.activeUnitId !== unitId || !s.permissions.includes("companies.read"))) fail("access.forbidden");
+export function saleContract(
+  db: CommerceStore,
+  s: C.SessionContext,
+  key: string,
+  unitId: string,
+  requireAccess = true,
+) {
+  if (
+    requireAccess &&
+    !s.networkPermissions.includes("companies.read") &&
+    (s.activeUnitId !== unitId || !s.permissions.includes("companies.read"))
+  )
+    fail("access.forbidden");
   const r = db.contracts.find((c) => c.id === key) ?? fail("validation_failed", "contractId");
   if (r.unitId !== unitId) fail("validation_failed", "contractId", "Selecione um contrato desta unidade.");
   if (find(db.companies, r.company.id).status !== "active") fail("company.inactive", "contractId");
@@ -130,16 +141,17 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
   return {
     async companies(input) {
       await authorize(s, "companies.read");
-      const q = parse(C.ClientCompanyListQuerySchema, input);
+      const { q: text, ...filters } = input;
+      const q = parse(C.ClientCompanyListQuerySchema, filters);
       return page(
         db()
           .companies.filter(
             (r) =>
               (!q.status || r.status === q.status) &&
-              (!q.q ||
-                matches(q.q, r.corporateName) ||
-                matches(q.q, r.tradeName ?? "") ||
-                r.cnpj.includes(C.normalizeCnpj(q.q))),
+              (!text ||
+                matches(text, r.corporateName) ||
+                matches(text, r.tradeName ?? "") ||
+                (!!C.normalizeCnpj(text) && r.cnpj.includes(C.normalizeCnpj(text)))),
           )
           .sort((a, b) => a.corporateName.localeCompare(b.corporateName) || a.id.localeCompare(b.id))
           .map((r) => parse(C.ClientCompanyListItemSchema, r)),

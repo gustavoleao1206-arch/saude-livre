@@ -64,16 +64,21 @@ function Approvals() {
         const companyIds = new Set<string>();
         if (candidates.length) {
           const [lookup] = await Promise.allSettled([allPages((cursor) => sales.list({ unitId, cursor }))]);
-          if (lookup.status === "fulfilled") lookup.value.forEach((s) => {
-            if (s.customerKind === "company") companyIds.add(s.id);
-          });
+          if (lookup.status === "fulfilled")
+            lookup.value.forEach((s) => {
+              if (s.customerKind === "company") companyIds.add(s.id);
+            });
         }
-        const details = await Promise.allSettled(rows.items.map((r) =>
-          r.kind === "cancellation" && companyIds.has(r.saleId) ? sales.get(r.saleId) : Promise.resolve(undefined),
-        ));
+        const details = await Promise.allSettled(
+          rows.items.map((r) =>
+            r.kind === "cancellation" && companyIds.has(r.saleId) ? sales.get(r.saleId) : Promise.resolve(undefined),
+          ),
+        );
         const items = rows.items.map((r, i) => {
           const detail = details[i]!;
-          return { ...r, reviewSale: detail.status === "fulfilled" ? detail.value : undefined,
+          return {
+            ...r,
+            reviewSale: detail.status === "fulfilled" ? detail.value : undefined,
             invoiceUnavailable: candidates.includes(r) && (!companyIds.has(r.saleId) || detail.status === "rejected"),
             eligible: eligible.has(r.id),
             receivedOwn: r.payment?.received.userId === session.user.id,
@@ -112,7 +117,9 @@ function Approvals() {
               {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {r.saleNumber ? `Venda ${r.saleNumber}` : "Rascunho"}
             </h3>
             <RequestDetails request={r} reviewSale={r.reviewSale} />
-            {r.invoiceUnavailable && <Notice>Se este pedido for de empresa, consulte a fatura na venda antes de decidir.</Notice>}
+            {r.invoiceUnavailable && (
+              <Notice>Se este pedido for de empresa, consulte a fatura na venda antes de decidir.</Notice>
+            )}
             {stale[r.id] && <Notice>{stale[r.id]}</Notice>}
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (

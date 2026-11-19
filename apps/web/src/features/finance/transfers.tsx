@@ -1,7 +1,7 @@
 "use client";
 import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -34,12 +34,13 @@ export function TransfersPage() {
   );
 }
 function Transfers() {
-  const { finance, canAt } = useCommerce();
+  const { finance, canAt, session } = useCommerce();
   const [kind, setKind] = useState(""),
     [status, setStatus] = useState(""),
     [create, setCreate] = useState(false),
     [confirm, setConfirm] = useState<C.FinanceTransfer | null>(null),
-    [result, setResult] = useState("");
+    [result, setResult] = useState(""),
+    [selfDifference, setSelfDifference] = useState(false);
   const list = useCursor(
     useCallback(
       (cursor) =>
@@ -60,16 +61,20 @@ function Transfers() {
           Banco e cofre do mesmo CNPJ, em contas diferentes. O depósito sai do cofre agora e fica em trânsito até a
           confirmação. O caixa se movimenta pela sessão.
         </Notice>
-        {accounts.data?.items.some((a) => ["bank", "safe"].includes(a.kind) && canAt(a.unitId, "finance.write")) && <Button onClick={() => setCreate(true)}>Nova transferência ou depósito</Button>}
+        {accounts.data?.items.some((a) => ["bank", "safe"].includes(a.kind) && canAt(a.unitId, "finance.write")) && (
+          <Button onClick={() => setCreate(true)}>Nova transferência ou depósito</Button>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Filter
-            label="Tipo de transferência" emptyLabel="Todas / todos"
+            label="Tipo de transferência"
+            emptyLabel="Todas / todos"
             value={kind}
             onChange={setKind}
             options={C.FINANCE_TRANSFER_KIND_LABELS}
           />
           <Filter
-            label="Situação" emptyLabel="Todas / todos"
+            label="Situação"
+            emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
             options={{ in_transit: "Em trânsito", done: "Concluída" }}
@@ -102,11 +107,19 @@ function Transfers() {
                 )}
               </td>
               <td>
-                {canAt(accounts.data?.items.find((a) => a.id === t.to.id)?.unitId ?? null, "finance.write") && t.kind === "deposit" && t.status === "in_transit" && (
-                  <Button variant="outline" onClick={() => setConfirm(t)}>
-                    Confirmar depósito
-                  </Button>
-                )}
+                {canAt(accounts.data?.items.find((a) => a.id === t.to.id)?.unitId ?? null, "finance.write") &&
+                  t.kind === "deposit" &&
+                  t.status === "in_transit" && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setSelfDifference(false);
+                        setConfirm(t);
+                      }}
+                    >
+                      Confirmar depósito
+                    </Button>
+                  )}
                 <Link className="block py-2 underline" href={`/financeiro/contas/${t.to.id}`}>
                   Ver extrato
                 </Link>
@@ -134,36 +147,65 @@ function Transfers() {
       )}
       {confirm && (
         <Modal title="Confirmar depósito" onClose={() => setConfirm(null)}>
-          <CommerceForm
-            schema={z
-              .object({ receivedAmount: brazilianMoneySchema(), note: z.string() })
-              .transform(contractInput(C.FinanceDepositConfirmRequestSchema))}
-            defaults={{ receivedAmount: confirm.amount.replace(".", ","), note: "" }}
-            label="Confirmar recebimento no banco"
-            onSave={async (v) => {
-              await finance.confirmDeposit(confirm.id, v);
-              setConfirm(null);
-              list.reload();
-              accounts.reload();
-              setResult("Depósito confirmado no extrato.");
-            }}
-          >
-            <p>
-              {confirm.from.name} → {confirm.to.name}
-            </p>
-            <p>Enviado: {formatMoney(confirm.amount)}</p>
-            <Field name="receivedAmount" label="Valor recebido" type="money" />
-            <Field
-              name="note"
-              label="Nota da confirmação"
-              type="textarea"
-              help="Obrigatória se o valor recebido for diferente do enviado."
-            />
-          </CommerceForm>
+          <div className={selfDifference ? "[&_button[type=submit]]:hidden" : undefined}>
+            <CommerceForm
+              schema={z
+                .object({ receivedAmount: brazilianMoneySchema(), note: z.string() })
+                .transform(contractInput(C.FinanceDepositConfirmRequestSchema))}
+              defaults={{ receivedAmount: confirm.amount.replace(".", ","), note: "" }}
+              label="Confirmar recebimento no banco"
+              onSave={async (v) => {
+                if (selfDifference) return;
+                await finance.confirmDeposit(confirm.id, v);
+                setConfirm(null);
+                list.reload();
+                accounts.reload();
+                setResult("Depósito confirmado no extrato.");
+              }}
+            >
+              <p>
+                {confirm.from.name} → {confirm.to.name}
+              </p>
+              <p>Enviado: {formatMoney(confirm.amount)}</p>
+              <DepositDifference
+                transfer={confirm}
+                own={confirm.recorded.userId === session.user.id}
+                onChange={setSelfDifference}
+              />
+              <Field name="receivedAmount" label="Valor recebido" type="money" />
+              <Field
+                name="note"
+                label="Nota da confirmação"
+                type="textarea"
+                help="Obrigatória se o valor recebido for diferente do enviado."
+              />
+            </CommerceForm>
+          </div>
         </Modal>
       )}
     </>
   );
+}
+function DepositDifference({
+  transfer,
+  own,
+  onChange,
+}: {
+  transfer: C.FinanceTransfer;
+  own: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const { control } = useFormContext();
+  const value = useWatch({ control, name: "receivedAmount" });
+  const parsed = brazilianMoneySchema().safeParse(value);
+  const differs = parsed.success && C.moneyToCents(parsed.data) !== C.moneyToCents(transfer.amount);
+  useEffect(() => onChange(own && differs), [own, differs, onChange]);
+  return own ? (
+    <Notice>
+      Você registrou este depósito. Se o valor recebido for diferente do enviado, outra pessoa deverá confirmar.
+      {differs && " A confirmação está indisponível para você com este valor."}
+    </Notice>
+  ) : null;
 }
 const schema = z
   .object({
@@ -200,8 +242,7 @@ function TransferAccounts({ accounts }: { accounts: C.FinanceAccount[] }) {
   const from = accounts.find((a) => a.id === fromId);
   const { canAt } = useCommerce();
   const allowed = accounts.filter(
-    (a) =>
-      ["bank", "safe"].includes(a.kind) && a.status === "active" && canAt(a.unitId, "finance.write"),
+    (a) => ["bank", "safe"].includes(a.kind) && a.status === "active" && canAt(a.unitId, "finance.write"),
   );
   return (
     <>
@@ -216,7 +257,10 @@ function TransferAccounts({ accounts }: { accounts: C.FinanceAccount[] }) {
         options={optionsFor(
           allowed.filter(
             (a) =>
-              a.id !== fromId && a.legalEntityId === from?.legalEntityId && (kind !== "deposit" || a.kind === "bank"),
+              a.id !== fromId &&
+              a.legalEntityId === from?.legalEntityId &&
+              (kind !== "deposit" || a.kind === "bank") &&
+              !(kind === "transfer" && from?.kind === "safe" && a.kind === "bank"),
           ),
         )}
       />

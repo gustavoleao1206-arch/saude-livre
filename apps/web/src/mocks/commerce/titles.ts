@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
+import { getStockState } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { installmentPreview } from "@/features/finance/calculations";
 import {
@@ -45,7 +46,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
   const account = db.accounts.find((a) => a.id === t.accountId);
   const acquirer = db.acquirers.find((a) => a.id === payment?.acquirerId);
   const settled = settledCents(db, t),
-    remaining = cents(t.net) - settled,
+    remaining = cents(t.net) - settled - cents(t.meta?.writtenOff?.amount ?? "0"),
     open = t.status === "cancelled" || remaining < 0n ? 0n : remaining;
   const created = t.origin === "acquirer_debit" ? refund?.executed : (payment?.received ?? refund?.created);
   const contract = t.origin === "sale_invoice" ? db.contracts.find((c) => c.id === t.contractId) : undefined;
@@ -84,11 +85,25 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     reviewed: null,
     approved: null,
     cancelled: null,
+    writtenOff: null,
+    chargesAuthorization: null,
     ...t.meta,
-    settlements: db.batches.flatMap((b) => b.lines.filter((l) => l.titleId === t.id).map((l) => ({
-      ...l, batchId: b.id, settledOn: b.settledOn, account: b.account, recorded: b.recorded,
-    }))).sort((a, b) => a.recorded.at.localeCompare(b.recorded.at) || a.id.localeCompare(b.id)),
-    lateCharges: contract ? { finePercent: contract.lateFinePercent, interestPercentPerMonth: contract.lateInterestPercent } : null,
+    settlements: db.batches
+      .flatMap((b) =>
+        b.lines
+          .filter((l) => l.titleId === t.id)
+          .map((l) => ({
+            ...l,
+            batchId: b.id,
+            settledOn: b.settledOn,
+            account: b.account,
+            recorded: b.recorded,
+          })),
+      )
+      .sort((a, b) => a.recorded.at.localeCompare(b.recorded.at) || a.id.localeCompare(b.id)),
+    lateCharges: contract
+      ? { finePercent: contract.lateFinePercent, interestPercentPerMonth: contract.lateInterestPercent }
+      : null,
     status: t.status,
     amount: t.gross,
     settledAmount: money(settled),
@@ -139,6 +154,8 @@ export function newTitle(
     reviewed: null,
     approved: null,
     cancelled: null,
+    writtenOff: null,
+    chargesAuthorization: null,
     settlements: [],
     lateCharges: null,
     ...values,
@@ -203,6 +220,8 @@ export type TitleOperations = Pick<
   | "cancelTitle"
   | "markTitleNotReceived"
   | "revealPaymentKey"
+  | "writeOffTitle"
+  | "authorizeTitleCharges"
 >;
 export function createTitleOperations(s: C.SessionContext): TitleOperations {
   const db = () => getCommerceStore(s);
@@ -254,7 +273,8 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           t.status !== "open"
         )
           fail("finance.invalid_transition");
-        if (m.created?.userId === s.user.id || m.reviewed?.userId === s.user.id) fail("finance.self_approval");
+        if (m.created?.userId === s.user.id || m.reviewed?.userId === s.user.id || t.amountChangedBy === s.user.id)
+          fail("finance.self_approval");
         m.approved = stamp(s);
         t.status = "approved";
       }
@@ -284,12 +304,33 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           p = find(sale.payments, t.paymentId!);
         if (p.received.userId === s.user.id) fail("finance.self_approval");
         if (p.corrected) fail("finance.invalid_transition");
+        const refunds = sale.refunds.filter(
+          (f) => f.paymentId === p.id && ["pending", "sent_to_finance", "done"].includes(f.status),
+        );
+        const refundTitles = db().titles.filter(
+          (rt) => rt.origin === "refund" && refunds.some((f) => f.id === rt.refundId),
+        );
+        if (refunds.some((f) => f.status === "done") || refundTitles.some((rt) => settledCents(db(), rt) > 0n))
+          fail(
+            "finance.invalid_transition",
+            undefined,
+            "A devolução sobre este pagamento já foi paga ao cliente. O pagamento não pode ser anulado; registre a cobrança como conta a receber.",
+          );
+        for (const rt of refundTitles) {
+          if (rt.status === "cancelled") continue;
+          const rm = metadata(rt);
+          rt.status = "cancelled";
+          rm.cancelled = { ...stamp(s), reason: `Não recebido: ${reason}`.slice(0, 300) };
+          rm.flags = [...rm.flags, "not_received"];
+          rm.paymentKeyMasked = null;
+          rm.version++;
+        }
         t.status = "cancelled";
         m.cancelled = { ...stamp(s), reason: `Não recebido: ${reason}`.slice(0, 300) };
         m.flags.push("not_received");
-        p.corrected = { ...stamp(s), reason };
+        p.corrected = { ...stamp(s), reason: `PIX ou transferência não recebido: ${reason}`.slice(0, 300) };
         for (const f of sale.refunds.filter(
-          (f) => f.paymentId === p.id && f.status === "pending",
+          (f) => f.paymentId === p.id && ["pending", "sent_to_finance"].includes(f.status),
         )) {
           f.status = "cancelled";
           f.pixKeyMasked = null;
@@ -412,7 +453,22 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           m.expectedAccount = account(v.expectedAccountId, t.unitId);
           t.accountId = v.expectedAccountId;
         }
-        if (v.amount !== undefined) t.gross = t.net = t.remaining = money(cents(v.amount));
+        if (v.amount !== undefined && cents(v.amount) !== cents(t.gross)) {
+          if (t.origin === "stock_receipt") {
+            const receipt = getStockState(s).receipts.find((r) => r.id === t.stockReceiptId);
+            const total = receipt?.invoice.total ?? t.invoiceTotal;
+            const siblings = t.stockReceiptId
+              ? db().titles.filter(
+                  (r) => r.id !== t.id && r.stockReceiptId === t.stockReceiptId && r.status !== "cancelled",
+                )
+              : [];
+            if (total && sum(siblings.map((r) => r.gross)) + cents(v.amount) > cents(total) + 5n)
+              fail("finance.installments_mismatch", "amount", "Os títulos da nota passariam do total dela");
+          }
+          m.flags = m.flags.filter((f) => f !== "approval_waived");
+          t.amountChangedBy = s.user.id;
+          t.gross = t.net = t.remaining = money(cents(v.amount));
+        }
         if (v.dueOn !== undefined) t.dueOn = m.dueOn = v.dueOn;
         if (v.description !== undefined) m.description = v.description;
         if (v.documentNumber !== undefined) m.documentNumber = v.documentNumber;
@@ -424,6 +480,56 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
     approveTitle: (k, v) => action(k, v, "approve"),
     cancelTitle: (k, v) => action(k, v, "cancel"),
     markTitleNotReceived: (k, v) => action(k, v, "not_received"),
+    async writeOffTitle(key, input) {
+      await authorize(s, "finance.approve", true);
+      const v = parse(C.FinanceTitleWriteOffRequestSchema, input);
+      return atomic(db(), () => {
+        const t = get(key, "finance.approve"),
+          m = metadata(t);
+        version(m, v);
+        if (!["manual", "stock_receipt", "legacy"].includes(t.origin))
+          fail(
+            "finance.invalid_transition",
+            undefined,
+            "O abatimento vale para os títulos do Financeiro (manual, nota e sistema anterior).",
+          );
+        const open = cents(titleView(db(), s, t).openAmount);
+        if (t.status !== "partially_settled" || open <= 0n)
+          fail("finance.invalid_transition", undefined, "O abatimento encerra o saldo de um título pago em parte.");
+        if (
+          m.created?.userId === s.user.id ||
+          db().batches.some(
+            (b) => b.recorded.userId === s.user.id && b.lines.some((l) => l.titleId === key && !l.reversed),
+          )
+        )
+          fail("finance.self_approval");
+        m.writtenOff = { ...stamp(s), amount: money(open), reason: v.reason };
+        t.status = "settled";
+        t.remaining = "0.00";
+        m.version++;
+        return titleView(db(), s, t);
+      });
+    },
+    async authorizeTitleCharges(key, input) {
+      await authorize(s, "finance.approve", true);
+      const v = parse(C.FinanceTitleChargesAuthorizationRequestSchema, input);
+      return atomic(db(), () => {
+        const t = get(key, "finance.approve"),
+          m = metadata(t);
+        version(m, v);
+        if (!["open", "approved", "partially_settled"].includes(t.status) || t.origin === "acquirer_debit")
+          fail("finance.invalid_transition");
+        if (["refund", "sale_credit"].includes(t.origin))
+          fail(
+            "finance.invalid_transition",
+            undefined,
+            "A devolução e o crédito saem pelo valor, sem encargos nem descontos.",
+          );
+        m.chargesAuthorization = { ...stamp(s), amount: money(cents(v.amount)), reason: v.reason };
+        m.version++;
+        return titleView(db(), s, t);
+      });
+    },
     async revealPaymentKey(key) {
       await authorize(s, "finance.write");
       const t = get(key, "finance.write"),

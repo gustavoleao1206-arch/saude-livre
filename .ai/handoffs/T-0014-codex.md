@@ -314,3 +314,201 @@ Conferência dos padrões `allowed`/`forbidden` de `.ai/scope/T-0014.json`:
 53 arquivos alterados/novos; 0 violações de escopo.
 
 ```
+
+## Rodada 2
+
+Conclusão em 18/11/2026 da T-0014-r2, retomada pela T-0014-r3. A seção registra o estado atual e substitui as pendências históricas da rodada 1: os contratos 0.6.1–0.6.3 e as fachadas entregues pelo Claude permitem concluir o histórico, a mora, os serviços e a busca de empresas. A pendência de execução E2E fora do sandbox permanece.
+
+### Retomada e tipos
+
+Iniciei por `git show 076e384 --stat` e `git diff 9eafa04 076e384`. O WIP continha os filtros, `canAt`, a redução de consultas de vendas, duplicatas XML, histórico, sugestão de mora e parte da paridade do mock. Preservei esse trabalho e terminei os itens abaixo.
+
+Corrigi os dez usos de `exact` nos localizadores `getByRole` do Testing Library (a correspondência por string já é exata), os quatro acessos a `q` retirado do schema de listagem e a inicialização dos campos novos do título. Substituí os dois `notImplemented` do mock por operações completas. Corrigi também chaves React e formatação pendentes do WIP. Não alterei fachadas, contratos, API, dependências ou segurança; consultei o guia local Next 16 `use-client.md` antes da implementação.
+
+### Item 1 do r2 — E2E
+
+- **WIP:** `Filter` próprio com `useId` e `label htmlFor`; esperas de URL antes de guardar ids/URLs de contrato, título e lote. Isso corrige os seletores exatos de empresa, origem e alcance, e evita guardar a URL da lista antes da navegação para trocar o perfil.
+- **Agora:** revisei os cinco cenários e os localizadores pelo DOM dos testes. O teste de lançamento manual comprova que quem lançou não vê “Aprovar pagamento”, enquanto o Financeiro vê, confere os dados e aprova. Corrigi os testes de componente interrompidos do WIP.
+- **Decisão 30:** o E2E do depósito agora aguarda o fechamento do diálogo e troca de Financeiro para Administrador antes de confirmar a diferença. Coleta: 13 cenários. Execução: bloqueada por `listen EPERM` na porta 3200; não há afirmação de aprovação E2E/axe.
+
+### Item 2 do r2 — Telas
+
+| Item | Veio do WIP | Conclusão e verificação agora |
+| --- | --- | --- |
+| 2.1 Filtros vazios | Opção vazia em títulos, empresas, contratos, transferências e empresa da venda | Testes verificam valor vazio, primeira opção selecionável e nome acessível exato em todas as listas. |
+| 2.2 Escrita pela unidade | `canAt` e ações de título/depósito/transferência usando a unidade do recurso | Confirmados os testes de unidade sem escrita. A conta da baixa também é filtrada por `canAt`; banco sem unidade exige escrita de rede. |
+| 2.3 Aprovação antes de baixar | Botão e seleção ocultos com `approvalRequired` | Testes de seleção e detalhe verdes; a recusa da API continua aparecendo no formulário. |
+| 2.4 Seletores de unidade | Filtro, manual e alcance restritos às permissões | Verificados por testes com perfil sem concessão de rede. |
+| 2.5 Leituras de venda | Lista usa `companyName`; `RequestDetails` recebe a venda carregada; fila usa `Promise.allSettled` para faturas de empresas | Corrigi localizadores e isolei nos testes a fila de pedidos da seção de troca de devoluções. Falha ao ler uma fatura preserva a fila. A seção de troca de forma mantém a leitura necessária para identificar participação/aprovação anterior. |
+| 2.6 Duplicatas XML | Limpeza de `installments` ao editar chave/número | Os quatro casos de recebimento passam, inclusive editar e voltar ao identificador original sem recuperar duplicatas antigas. |
+| 2.7 Conferência de caixas | Atalho `/vendas/aprovacoes` na subnavegação financeira | Testado para Financeiro; não duplica a navegação de quem aprova vendas. |
+
+### Item 3 do r2 — Contratos 0.6.1
+
+| Item | Veio do WIP | Conclusão e verificação agora |
+| --- | --- | --- |
+| 3.1 Histórico | Tabela completa de baixas, carimbos, motivo de estorno e ação por linha | Corrigidos testes de título de devolução e de histórico preservado após recusa. Sinal/texto da saída a pagar corrigidos. Título abatido não oferece estorno; a página do lote mantém a recusa da API. |
+| 3.2 Mora sugerida | `suggestLateCharges`, consulta financeira do título e recálculo ao mudar data | Verificados vencido, em dia, sem encargos e edição manual. A baixa agora carrega também a autorização financeira de cada título, sem consultar vendas. |
+| 3.3 Serviços | Consulta aceita `companies.manage`; aviso antigo removido | Corrigido localizador “Editar rascunho”; teste do Financeiro inclui e salva serviço no contrato. |
+| 3.4 Razão social | `companyName`/`payerName` no mock e nome direto na lista | Testes confirmam razão social e ausência de consulta de detalhe por linha. |
+| 3.5 Mock do detalhe | Histórico ordenado, inclusive estornados; mora do contrato da fatura; lista mínima | Confirmados ordem e campos; acrescidos os campos 0.6.2, com `null` inicial e cálculo de saldo abatido. |
+
+### Item 4 do r2 — Mock × API
+
+| Item | Veio do WIP | Conclusão e verificação agora |
+| --- | --- | --- |
+| 4.1 Pago × devolvido/pendente | Recálculo recusa negativo; estorno da fatura com crédito recusa com `detail` | Testes atômicos verdes, com crédito pendente e pago; recusa visível no detalhe do título. |
+| 4.2 Não recebido | Implementação limitada à devolução `pending` | Substituída pela decisão 28 estendida, detalhada abaixo. Expectativa antiga do teste foi atualizada. |
+| 4.3 `companies.read` | Cancelar, descartar e pedir cancelamento exigem leitura; aprovar desconto dispensa | Testes dos quatro casos verdes. |
+| 4.4 Débito do adquirente | Carimbo e data obtidos da execução da devolução | Teste confirma executor, data e ausência de alerta prematuro de 30 dias. |
+| 4.5 Linha negativa | `validation_failed` em `lines.N.discount` | Estendido a linha zero, como na revisão 4b; ambos testados. |
+| 4.6 Visão do título | Saldo cancelado/não negativo; aprovação só a conferir/aberto | Incorporado `writtenOff` ao saldo e verificada ausência de aprovação nos demais estados. |
+| 4.7 Crédito da empresa | Conta prevista da fatura e descrição da API | Testes preservados; redução agora recusa parcela parcialmente paga antes de criar crédito. |
+| 4.8 Códigos/campos | Ajustes de conta/CNPJ, unidade, plano, correção, contrato/empresa inexistente, listas vazias, transferência, depósito e edição sem mudanças | Testes da tabela do r2 verdes. Sem escrita na conta passa a ter a mesma recusa de conta inexistente; o teste de permissão do título usa conta autorizada para isolar o erro de `lines.N.titleId`. |
+| 4.9 Filtros booleanos | Só `"true"` liga `openOnly`/`overdue` | Testes de `false`, `true` e lista integral verdes. |
+| 4.10 Motivos | Prefixos “Venda cancelada:”, “Cancelamento aprovado:” e “Não recebido:” | Acrescido prefixo da correção do pagamento; título da devolução cancelada conserva “Não recebido: <motivo>”. |
+
+### Mudança 1 do r3 — decisão 28 estendida
+
+- `pending` e `sent_to_finance` sem baixa são canceladas junto. O título `origin: refund` é cancelado antes da devolução, recebe `not_received`, motivo e incremento de versão. A chave completa e a mascarada são apagadas.
+- `done` ou qualquer baixa no título da devolução recusam a marcação atomicamente com `finance.invalid_transition` e o `detail` exato informado na tarefa.
+- O diálogo explica cancelamento da devolução e título, apagamento da chave e recusa quando já houve pagamento. A recusa aparece sem fechar o diálogo.
+- Testes separados para pendente, enviada sem baixa, paga integralmente e paga em parte, além do teste do diálogo.
+
+### Mudança 2 do r3 — revisão independente 4b
+
+1. **Extrato:** caixa aberto, em recontagem ou com sessão própria não fechada recusa com `cash.session_active`; tela explica a indisponibilidade. Casos separados nos testes.
+2. **Trânsito:** saldo do extrato só para leitura de rede; teste compara unidade e rede.
+3. **Conferência:** alteração real do valor retira `approval_waived` e guarda o autor da alteração para impedir autoaprovação. Conferência só vai direto a aprovado com dispensa. Soma das duplicatas ativas não ultrapassa total da nota + R$ 0,05. Mock consulta recebimento quando há vínculo e as sementes sintéticas têm total de nota explícito; testes incluem parcelas irmãs, limite exato e um centavo acima. Nenhum mock de suprimentos foi editado.
+4. **Cancelamento da empresa:** planejamento da redução é validado no pedido e novamente na aplicação, recusando a parcela paga em parte com o `detail` da API. O sufixo da parcela ajustada não se acumula.
+5. **PIX/transferência:** qualquer forma de execução, inclusive dinheiro, exige origem confirmada. Baixa da devolução com origem não confirmada aponta `lines.N.titleId`. Estorno da confirmação após devolução paga recusa com `detail`.
+6. **Linhas/conta:** zero/negativo recusados fora do débito do adquirente; devolução/crédito sem juros, multa ou desconto; escrita na unidade da conta e banco sem unidade só de rede. Testes com conta inexistente/sem permissão conferem a mesma resposta.
+7. **Cofre → banco:** transferência comum recusa em `kind`; seletor não oferece esse destino para transferência. O depósito continua disponível.
+8. **Nota estornada:** estornar a última baixa com `receipt_reversed_paid` cancela o título, com motivo da API.
+9. **Alertas:** pagos com `receipt_reversed_paid` ou `supplier_return` geram alerta. Seleção por grupo com 200 títulos por busca e 100 transferências; união por id como na API. Teste com 501 títulos antigos comprova que não ocultam devoluções/marcas de outros grupos.
+10. **Fluxo:** realizado exclui abertura e incorpora diferenças de chegada no trânsito. Teste compara os totais antes/depois do depósito divergente.
+
+### Mudanças 3 e 4 do r3 — contratos 0.6.2 e 0.6.3
+
+- **29:** `authorizeTitleCharges` implementado com permissão de rede, versão, estado/origem, máximo e motivo. A baixa aplica `settlementLineChargesCents`: pagar exige autorização para juros/multa; receber permite desconto+retenções até 5 %. Acima do livre, exige máximo suficiente de outra pessoa e usa código/campo da API. Tela mostra livre, autorizado, carimbo e aviso antes do envio. Detalhe permite autorizar e apresenta `chargesAuthorization`. Devolução/crédito não oferecem campos de encargos/descontos.
+- **30:** confirmação divergente pelo depositante recusa; aviso e botão de confirmação oculto enquanto o valor diverge, mantendo campos editáveis. O próprio depositante pode confirmar valor igual. Testes de mock, tela e E2E ajustados.
+- **31:** `writeOffTitle` implementado só para manual/nota/legado pago em parte, com motivo, versão e `finance.approve` de rede. Autor do título ou de baixa ativa não abate. Sem movimento financeiro; `writtenOff` registra valor/pessoa/data/motivo, estado baixado e saldo zero. Estorno posterior recusa. Tela oferece ação somente a elegíveis e mostra o registro; testes cobrem as três origens e restrições.
+- **32:** mock separa `q` dos filtros de `ClientCompanyListQuerySchema`. A busca textual continua pela fachada entregue pelo Claude, que usa `POST /client-companies/search`; não alterei a fachada nem a tela.
+- **0.6.3, fluxo:** `noDueIn`/`noDueOut` somam títulos abertos sem vencimento e aparecem em “Valores fora da série”, junto dos vencidos.
+- **0.6.3, idempotência:** títulos, contratos e empresas continuam usando as fachadas do Claude, que fornecem as chaves. As novas ações de tela chamam essas operações; nenhuma chamada paralela à API nem alteração do adaptador E2E.
+
+### Testes e saída dos comandos da seção 5
+
+Os arquivos `review-061*.ts(x)` do WIP foram concluídos. Acrescentei `review-063.test.ts` e `review-063-screens.test.tsx`: 42 casos das mudanças do r3. Atualizei expectativas antigas somente onde a regra mudou (depósito divergente, cofre → banco, lista sem acesso, devolução enviada sem baixa). As fachadas são usadas nos testes de tela.
+
+#### `pnpm --filter @sl/web lint`
+
+Código de saída: **0**.
+
+```text
+$ eslint .
+```
+
+#### `pnpm --filter @sl/web typecheck`
+
+Código de saída: **0**.
+
+```text
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+```
+
+#### `pnpm --filter @sl/web test`
+
+Código de saída: **0**.
+
+```text
+$ vitest run
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v5.0.5 /Users/luisamorim/Desktop/PROJETOS LEAO AMORIM TECNOLOGIA/saude-livre-worktrees/codex-T-0014/apps/web
+
+
+ Test Files  83 passed (83)
+      Tests  1706 passed (1706)
+   Start at  23:42:59
+   Duration  17.88s (tests 51%, environment 21%, import 18%, setup 6%, transform 3%)
+
+    Isolate  83 workers spawned · ~503ms startup each (spawn + environment, per file)
+             at least ~2.71s faster with isolate: false — reuses workers across files instead of one per file
+```
+
+#### `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.{ts,tsx}"`
+
+Código de saída: **0**.
+
+```text
+Checking formatting...
+All matched files use Prettier code style!
+```
+
+#### `pnpm --filter @sl/web exec playwright test e2e/commerce-4b.spec.ts --list`
+
+Código de saída: **0**.
+
+```text
+Listing tests:
+  [chromium] › commerce-4b.spec.ts:27:5 › 4b: axe light 375
+  [chromium] › commerce-4b.spec.ts:27:5 › 4b: axe light 768
+  [chromium] › commerce-4b.spec.ts:27:5 › 4b: axe light 1440
+  [chromium] › commerce-4b.spec.ts:27:5 › 4b: axe dark 375
+  [chromium] › commerce-4b.spec.ts:27:5 › 4b: axe dark 768
+  [chromium] › commerce-4b.spec.ts:27:5 › 4b: axe dark 1440
+  [chromium] › commerce-4b.spec.ts:60:1 › cadastra empresa, contrato, ativa e vende com fatura
+  [chromium] › commerce-4b.spec.ts:101:1 › baixa agrupada de fatura no banco e estorno por outra pessoa
+  [chromium] › commerce-4b.spec.ts:131:1 › lança conta manual, outro perfil aprova e baixa no banco
+  [chromium] › commerce-4b.spec.ts:162:1 › baixa adquirente agrupado, débito e ajuste por diferença
+  [chromium] › commerce-4b.spec.ts:181:1 › depósito sai do cofre e confirmação aparece no extrato
+  [chromium] › commerce-4b.spec.ts:207:1 › não recebido anula PIX e devolve saldo à venda
+  [chromium] › commerce-4b.spec.ts:222:1 › fluxo consolidado e alertas preservam dados pessoais
+Total: 13 tests in 1 file
+```
+
+#### `WEB_PORT=3200 pnpm --filter @sl/web test:e2e`
+
+Código de saída: **1**.
+
+```text
+$ playwright test
+[WebServer] (node:40693) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:40716) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] ⨯ Failed to start server
+[WebServer] Error: listen EPERM: operation not permitted 0.0.0.0:3200
+[WebServer]     at new Promise (<anonymous>) {
+[WebServer]   code: 'EPERM',
+[WebServer]   errno: -1,
+[WebServer]   syscall: 'listen',
+[WebServer]   address: '0.0.0.0',
+[WebServer]   port: 3200
+[WebServer] }
+Error: Process from config.webServer was not able to start. Exit code: 1
+
+[ELIFECYCLE] Command failed with exit code 1.
+Error: ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL
+
+  × "pnpm recursive run" failed in /Users/luisamorim/Desktop/PROJETOS LEAO
+  │ AMORIM TECNOLOGIA/saude-livre-worktrees/codex-T-0014/apps/web
+```
+
+### Solicitações ao Claude e limites de validação
+
+Sem solicitação de dependência ou alteração em arquivo reservado. O único passo externo de aceite é executar os E2E/axe fora do sandbox; a porta 3200 foi recusada antes de qualquer cenário. Os 13 testes coletados não equivalem a testes executados. Lint, tipos, formatação e os 1.706 testes de 83 arquivos passaram. Alterações deixadas na worktree, sem commit, push ou acesso à rede.
+
+### Escopo final
+
+`node scripts/scope-guard.mjs --base HEAD --branch feature/codex-T-0014` — código 0:
+
+```text
+scope-guard: usando escopo específico de T-0014 (.ai/scope/T-0014.json).
+scope-guard: 32 arquivo(s) verificados na branch feature/codex-T-0014 — todos no escopo de T-0014.
+```
+
+`git diff --check` — código 0, saída vazia. O argumento `--branch` apenas seleciona a política do verificador; nenhuma branch foi trocada.

@@ -101,19 +101,22 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Filter
-            label="Situação do título" emptyLabel="Todas / todos"
+            label="Situação do título"
+            emptyLabel="Todas / todos"
             value={query.status ?? ""}
             onChange={(v) => change("status", v)}
             options={C.FINANCE_TITLE_STATUS_LABELS}
           />
           <Filter
-            label="Origem" emptyLabel="Todas / todos"
+            label="Origem"
+            emptyLabel="Todas / todos"
             value={query.origin ?? ""}
             onChange={(v) => change("origin", v)}
             options={C.FINANCE_TITLE_ORIGIN_LABELS}
           />
           <Filter
-            label="Unidade" emptyLabel="Todas / todos"
+            label="Unidade"
+            emptyLabel="Todas / todos"
             value={query.unitId ?? ""}
             onChange={(v) => change("unitId", v)}
             options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.read")))}
@@ -126,7 +129,8 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
           />
           <Filter label="Vencimento até" type="date" value={query.dueTo ?? ""} onChange={(v) => change("dueTo", v)} />
           <Filter
-            label="Tipo de contraparte" emptyLabel="Todas / todos"
+            label="Tipo de contraparte"
+            emptyLabel="Todas / todos"
             value={partyKind}
             onChange={(v) => {
               setPartyKind(v);
@@ -136,20 +140,24 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
             options={{ company: "Empresa", supplier: "Fornecedor", acquirer: "Adquirente" }}
           />
           <Filter
-            label="Contraparte" emptyLabel="Todas / todos"
+            label="Contraparte"
+            emptyLabel="Todas / todos"
             value={party}
             onChange={(v) => {
               setParty(v);
               setSelected([]);
             }}
             options={
-              !partyKind ? {} : partyKind === "acquirer"
-                ? optionsFor(options.data?.acquirers ?? [])
-                : Object.fromEntries(
-                    (partyKind === "supplier" ? (options.data?.suppliers ?? []) : (options.data?.companies ?? [])).map(
-                      (p) => [p.id, p.corporateName],
-                    ),
-                  )
+              !partyKind
+                ? {}
+                : partyKind === "acquirer"
+                  ? optionsFor(options.data?.acquirers ?? [])
+                  : Object.fromEntries(
+                      (partyKind === "supplier"
+                        ? (options.data?.suppliers ?? [])
+                        : (options.data?.companies ?? [])
+                      ).map((p) => [p.id, p.corporateName]),
+                    )
             }
           />
         </div>
@@ -180,16 +188,18 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
           {list.items.map((t) => (
             <tr key={t.id}>
               <td>
-                {canAt(t.unitId, "finance.write") && !t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status) && (
-                  <input
-                    type="checkbox"
-                    aria-label={`Selecionar ${t.description}`}
-                    checked={selected.includes(t.id)}
-                    onChange={(e) =>
-                      setSelected((old) => (e.target.checked ? [...old, t.id] : old.filter((id) => id !== t.id)))
-                    }
-                  />
-                )}
+                {canAt(t.unitId, "finance.write") &&
+                  !t.approvalRequired &&
+                  ["open", "approved", "partially_settled"].includes(t.status) && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Selecionar ${t.description}`}
+                      checked={selected.includes(t.id)}
+                      onChange={(e) =>
+                        setSelected((old) => (e.target.checked ? [...old, t.id] : old.filter((id) => id !== t.id)))
+                      }
+                    />
+                  )}
               </td>
               <td>
                 {t.dueOn ? dateLabel(t.dueOn) : "Sem vencimento"}
@@ -310,6 +320,8 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
             ["Conferido", t.reviewed],
             ["Aprovado", t.approved],
             ["Cancelado", t.cancelled],
+            ["Saldo abatido", t.writtenOff],
+            ["Encargos/descontos autorizados", t.chargesAuthorization],
           ] as const
         ).map(([label, value]) => (
           <div key={label}>
@@ -318,6 +330,7 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
               {value ? (
                 <>
                   <Stamp value={value} />
+                  {"amount" in value && <p>{formatMoney(value.amount)}</p>}
                   {"reason" in value && <p>{value.reason}</p>}
                 </>
               ) : (
@@ -342,7 +355,7 @@ function TitleDetail({ id }: { id: string }) {
   const state = useLoad(useCallback(() => finance.title(id), [finance, id]));
   const options = useFinanceOptions();
   const [action, setAction] = useState<
-      "edit" | "review" | "approve" | "cancel" | "notReceived" | "settle" | "key" | null
+      "edit" | "review" | "approve" | "cancel" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | null
     >(null),
     [result, setResult] = useState(""),
     [batch, setBatch] = useState<C.SettlementBatch | null>(null);
@@ -396,6 +409,22 @@ function TitleDetail({ id }: { id: string }) {
                   )}
                 </>
               )}
+              {network("finance.approve") &&
+                ["open", "approved", "partially_settled"].includes(t.status) &&
+                !["refund", "sale_credit", "acquirer_debit"].includes(t.origin) && (
+                  <Button variant="outline" onClick={() => setAction("charges")}>
+                    Autorizar encargos/descontos
+                  </Button>
+                )}
+              {network("finance.approve") &&
+                ["manual", "stock_receipt", "legacy"].includes(t.origin) &&
+                t.status === "partially_settled" &&
+                t.created?.userId !== session.user.id &&
+                !t.settlements.some((l) => !l.reversed && l.recorded.userId === session.user.id) && (
+                  <Button variant="outline" onClick={() => setAction("writeOff")}>
+                    Abater saldo
+                  </Button>
+                )}
               {network("finance.approve") && other && (
                 <>
                   {t.approvalRequired && t.status === "open" && (
@@ -434,11 +463,54 @@ function TitleDetail({ id }: { id: string }) {
                   notReceived: "Pagamento não recebido",
                   settle: "Baixar título",
                   key: "Chave PIX da devolução",
+                  writeOff: "Abater saldo",
+                  charges: "Autorizar encargos/descontos",
                 }[action]
               }
               onClose={() => setAction(null)}
             >
-              {action === "key" ? (
+              {action === "writeOff" ? (
+                <CommerceForm
+                  schema={C.FinanceTitleWriteOffRequestSchema}
+                  defaults={{ version: t.version, reason: "" }}
+                  label="Confirmar abatimento"
+                  onSave={async (v) => {
+                    await withConflict(finance.writeOffTitle(id, v), reload);
+                    done();
+                  }}
+                >
+                  <Notice>
+                    O saldo de {formatMoney(t.openAmount)} será encerrado sem movimentar dinheiro. As baixas deste
+                    título não poderão ser estornadas.
+                  </Notice>
+                  <Field name="reason" label="Motivo do abatimento" type="textarea" />
+                </CommerceForm>
+              ) : action === "charges" ? (
+                <CommerceForm
+                  schema={z
+                    .object({ version: z.number(), amount: brazilianMoneySchema(), reason: z.string() })
+                    .transform(contractInput(C.FinanceTitleChargesAuthorizationRequestSchema))}
+                  defaults={{
+                    version: t.version,
+                    amount: moneyInput(t.chargesAuthorization?.amount ?? "0.00"),
+                    reason: "",
+                  }}
+                  label="Confirmar autorização"
+                  onSave={async (v) => {
+                    await withConflict(finance.authorizeTitleCharges(id, v), reload);
+                    done();
+                  }}
+                >
+                  <Notice>
+                    {t.direction === "payable"
+                      ? "O máximo autorizado cobre juros e multa."
+                      : "O máximo autorizado cobre desconto e retenções; até 5 % do principal é livre."}{" "}
+                    Quem autoriza não registra a baixa acima do livre.
+                  </Notice>
+                  <Field name="amount" label="Valor máximo autorizado" type="money" />
+                  <Field name="reason" label="Motivo da autorização" type="textarea" />
+                </CommerceForm>
+              ) : action === "key" ? (
                 <PaymentKey titleId={id} />
               ) : action === "edit" ? (
                 options.data && (
@@ -500,7 +572,9 @@ function TitleDetail({ id }: { id: string }) {
                   {action === "notReceived" && (
                     <Notice>
                       O título será cancelado; o pagamento será anulado e a venda voltará a ter saldo em aberto. A
-                      devolução pendente sobre esse pagamento será cancelada e sua chave apagada.
+                      devolução ainda não paga, pendente ou enviada ao Financeiro, será cancelada junto com seu título a
+                      pagar e sua chave PIX será apagada. Se a devolução já tiver qualquer baixa, a marcação será
+                      recusada; registre a cobrança como conta a receber.
                     </Notice>
                   )}
                   {action === "review" && !t.category && (
@@ -510,7 +584,7 @@ function TitleDetail({ id }: { id: string }) {
                       options={optionsFor(
                         (options.data?.categories ?? []).filter(
                           (c) =>
-                            c.direction === (t.direction === "receivable" ? "revenue" : "expense") &&
+                            c.direction === (t.direction === "receivable" ? "income" : "expense") &&
                             c.status === "active",
                         ),
                       )}
@@ -659,7 +733,11 @@ function TitleForm({
       {!title && (
         <>
           <p>{C.FINANCE_TITLE_DIRECTION_LABELS[direction]}</p>
-          <Field name="unitId" label="Unidade do título" options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.write")))} />
+          <Field
+            name="unitId"
+            label="Unidade do título"
+            options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.write")))}
+          />
           <CounterpartyFields options={options} />
         </>
       )}

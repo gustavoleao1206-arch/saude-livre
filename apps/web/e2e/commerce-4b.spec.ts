@@ -189,6 +189,9 @@ test("depósito sai do cofre e confirmação aparece no extrato", async ({ page,
   await d.getByLabel("Valor a transferir", { exact: true }).fill("100,01");
   await d.getByLabel("Nota", { exact: true }).fill("Depósito E2E centavos");
   await confirm(d, "Confirmar movimentação");
+  await expect(d).toHaveCount(0);
+  await useProfile(context, "admin");
+  await page.reload();
   const row = page.getByRole("row").filter({ hasText: "Depósito E2E centavos" });
   await expect(row).toContainText("Em trânsito");
   await row.getByRole("button", { name: "Confirmar depósito", exact: true }).click();

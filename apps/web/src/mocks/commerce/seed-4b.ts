@@ -167,8 +167,8 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
       category: i === 0 ? null : { id: expense.id, name: expense.name },
       approved: status === "approved" ? stamp(admin) : null,
     });
-  payable(0, "stock_receipt", "to_review", ["duplicates_mismatch", "door_refusal"]);
-  payable(1, "stock_receipt", "to_review", ["approval_waived"]);
+  payable(0, "stock_receipt", "to_review", ["duplicates_mismatch", "door_refusal"]).invoiceTotal = "123.45";
+  payable(1, "stock_receipt", "to_review", ["approval_waived"]).invoiceTotal = "123.45";
   payable(2, "manual", "open", []);
   payable(3, "manual", "approved", []);
   // Independent synthetic counter sale: no cash movement for PIX/card until settlement.

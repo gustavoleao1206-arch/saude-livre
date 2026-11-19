@@ -57,7 +57,8 @@ function Companies() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Filter label="Buscar CNPJ ou razão social" value={q} onChange={setQ} />
           <Filter
-            label="Situação" emptyLabel="Todas / todos"
+            label="Situação"
+            emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
             options={{ active: "Ativa", inactive: "Inativa" }}

@@ -123,6 +123,9 @@ export type Title = {
   dueOn: string | null;
   meta?: Omit<C.FinanceTitle, "status" | "amount" | "settledAmount" | "openAmount" | "overdue" | "approvalRequired">;
   contractId?: string;
+  amountChangedBy?: string;
+  stockReceiptId?: string;
+  invoiceTotal?: string;
   feeRule: C.CardFeeRule | null;
 };
 export type StoredSession = C.CashSession & { expenses: C.CashExpense[]; openingReviewedCounted?: string };
@@ -501,7 +504,8 @@ export function recalc(db: CommerceStore, sale: StoredSale) {
       }));
   }
   const net = cents(sale.paidTotal) - cents(sale.refundedTotal) - cents(sale.refundPendingTotal);
-  if (net < 0n) fail("finance.invalid_transition", undefined, "O valor pago não pode ficar abaixo do devolvido e do pendente.");
+  if (net < 0n)
+    fail("finance.invalid_transition", undefined, "O valor pago não pode ficar abaixo do devolvido e do pendente.");
   if (net > cents(sale.total)) throw new Error("Total pago excede venda sem devolução prevista");
   sale.openBalance = money(cents(sale.total) - net);
   sale.paymentStatus =

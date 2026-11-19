@@ -197,7 +197,12 @@ export function validateRefundPlan(
     newTotal,
   );
   if (sale.customerKind === "company") {
-    if (plan.length) fail("validation_failed", "refundPlan", "Na venda à empresa, o que passar do novo total vira crédito no Financeiro");
+    if (plan.length)
+      fail(
+        "validation_failed",
+        "refundPlan",
+        "Na venda à empresa, o que passar do novo total vira crédito no Financeiro",
+      );
     return { newTotal: money(newTotal), refundTotal: "0.00", refundPlan: [] };
   }
   if (sum(plan.map((p) => p.amount)) !== due)

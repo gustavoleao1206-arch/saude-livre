@@ -71,15 +71,24 @@ export function SettlementForm({
       [finance, acquirer],
     ),
   );
-  const invoices = useLoad(useCallback(async () => Promise.all(titles.map((t) =>
-    t.origin === "sale_invoice" && !("lateCharges" in t) ? finance.title(t.id) : Promise.resolve(t),
-  )), [finance, titles]));
-  const rows = [...(invoices.data ?? []), ...(extra.data ?? []).filter((t) => !titles.some((v) => v.id === t.id) && canAt(t.unitId, "finance.write"))];
+  const invoices = useLoad(
+    useCallback(
+      async () =>
+        Promise.all(titles.map((t) => (!("chargesAuthorization" in t) ? finance.title(t.id) : Promise.resolve(t)))),
+      [finance, titles],
+    ),
+  );
+  const rows = [
+    ...(invoices.data ?? []),
+    ...(extra.data ?? []).filter((t) => !titles.some((v) => v.id === t.id) && canAt(t.unitId, "finance.write")),
+  ];
   return (
     <>
       <LoadState state={extra} />
       <LoadState state={invoices} />
-      {!extra.loading && !extra.error && !invoices.loading && !invoices.error && <SettlementEditor titles={rows} options={options} onDone={onDone} />}
+      {!extra.loading && !extra.error && !invoices.loading && !invoices.error && (
+        <SettlementEditor titles={rows} options={options} onDone={onDone} />
+      )}
     </>
   );
 }
@@ -93,7 +102,7 @@ function SettlementEditor({
   options: FinanceOptions;
   onDone: (b: C.SettlementBatch) => void;
 }) {
-  const { finance, timezone } = useCommerce();
+  const { finance, timezone, canAt } = useCommerce();
   const issue = groupingIssue(titles);
   const main = titles.find((t) => t.origin !== "acquirer_debit");
   if (issue || !main) return <Notice>{issue}</Notice>;
@@ -162,6 +171,7 @@ function SettlementEditor({
           options.accounts.filter(
             (a) =>
               a.status === "active" &&
+              canAt(a.unitId, "finance.write") &&
               ["bank", "safe"].includes(a.kind) &&
               titles.every((t) => t.legalEntityId === a.legalEntityId && (!a.unitId || a.unitId === t.unitId)),
           ),
@@ -181,12 +191,31 @@ function SettlementEditor({
               Débito a compensar: <SignedMoney value={`-${t.openAmount}`} />
             </p>
           )}
+          <ChargesLimit title={t} index={i} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field name={`lines.${i}.principal`} label={`Principal · linha ${i + 1}`} type="money" />
-            {t.origin !== "acquirer_debit" && (
+            {!["acquirer_debit", "refund", "sale_credit"].includes(t.origin) && (
               <>
-                <Field name={`lines.${i}.interest`} label={`Juros · linha ${i + 1}`} type="money" help={t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges ? "sugerido pelo contrato" : undefined} />
-                <Field name={`lines.${i}.fine`} label={`Multa · linha ${i + 1}`} type="money" help={t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges ? "sugerido pelo contrato" : undefined} />
+                <Field
+                  name={`lines.${i}.interest`}
+                  label={`Juros · linha ${i + 1}`}
+                  type="money"
+                  help={
+                    t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges
+                      ? "sugerido pelo contrato"
+                      : undefined
+                  }
+                />
+                <Field
+                  name={`lines.${i}.fine`}
+                  label={`Multa · linha ${i + 1}`}
+                  type="money"
+                  help={
+                    t.origin === "sale_invoice" && "lateCharges" in t && t.lateCharges
+                      ? "sugerido pelo contrato"
+                      : undefined
+                  }
+                />
                 <Field name={`lines.${i}.discount`} label={`Desconto · linha ${i + 1}`} type="money" />
                 {t.direction === "receivable" && (
                   <Field name={`lines.${i}.withheld`} label={`Retenções · linha ${i + 1}`} type="money" />
@@ -201,6 +230,36 @@ function SettlementEditor({
     </CommerceForm>
   );
 }
+function ChargesLimit({ title, index }: { title: C.FinanceTitleListItem; index: number }) {
+  const { session } = useCommerce();
+  const { control } = useFormContext();
+  const input = useWatch({ control, name: `lines.${index}` });
+  const line = lineSchema.safeParse(input);
+  if (!line.success || ["acquirer_debit", "refund", "sale_credit"].includes(title.origin)) return null;
+  const { used, free } = C.settlementLineChargesCents(title.direction, line.data);
+  const auth = "chargesAuthorization" in title ? (title as C.FinanceTitle).chargesAuthorization : null;
+  const exceeded = used > free && (!auth || used > C.moneyToCents(auth.amount) || auth.userId === session.user.id);
+  return (
+    <div className="space-y-2 text-sm" aria-live="polite">
+      <p>
+        {title.direction === "payable" ? "Juros e multa" : "Desconto e retenções"}: livre{" "}
+        {formatMoney(C.centsToMoney(free))} · autorizado {auth ? formatMoney(auth.amount) : "sem autorização"}.
+      </p>
+      {auth && (
+        <p>
+          Autorizado por <Stamp value={auth} /> · {auth.reason}
+        </p>
+      )}
+      {exceeded && (
+        <Notice>
+          {auth?.userId === session.user.id
+            ? "Quem autorizou não registra esta baixa acima do livre."
+            : "Este valor passa do limite livre ou autorizado. Solicite autorização no detalhe do título antes de confirmar a baixa."}
+        </Notice>
+      )}
+    </div>
+  );
+}
 function SuggestedCharges({ titles }: { titles: C.FinanceTitleListItem[] }) {
   const { control, setValue } = useFormContext();
   const settledOn = useWatch({ control, name: "settledOn" });
@@ -208,9 +267,10 @@ function SuggestedCharges({ titles }: { titles: C.FinanceTitleListItem[] }) {
     if (!C.IsoDateSchema.safeParse(settledOn).success) return;
     titles.forEach((t, i) => {
       const charges = "lateCharges" in t ? (t as C.FinanceTitle).lateCharges : null;
-      const suggested = t.origin === "sale_invoice" && charges
-        ? C.suggestLateCharges({ openAmount: t.openAmount, dueOn: t.dueOn, settledOn, charges })
-        : { interest: "0.00", fine: "0.00" };
+      const suggested =
+        t.origin === "sale_invoice" && charges
+          ? C.suggestLateCharges({ openAmount: t.openAmount, dueOn: t.dueOn, settledOn, charges })
+          : { interest: "0.00", fine: "0.00" };
       setValue(`lines.${i}.interest`, moneyInput(suggested.interest));
       setValue(`lines.${i}.fine`, moneyInput(suggested.fine));
     });
@@ -377,24 +437,80 @@ function BatchDetail({ id }: { id: string }) {
 export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; onChange: () => void }) {
   const { finance, network, session } = useCommerce();
   const [reverse, setReverse] = useState<C.FinanceTitleSettlement | null>(null);
-  return <Section title="Histórico de baixas">
-    <Table caption="Baixas do título" labels={["Data", "Conta", "Principal", "Juros", "Multa", "Desconto", "Retenções", "Valor", "Registrado por", "Estorno"]}>
-      {title.settlements.map((line) => <tr key={line.id}>
-        <td>{dateLabel(line.settledOn)}</td><td>{line.account.name}</td>
-        <td>{formatMoney(line.principal)}</td><td>{formatMoney(line.interest)}</td><td>{formatMoney(line.fine)}</td>
-        <td>{formatMoney(line.discount)}</td><td>{formatMoney(line.withheld)}</td><td><SignedMoney value={line.amount} /></td>
-        <td><Stamp value={line.recorded} /></td>
-        <td>{line.reversed ? <><Stamp value={line.reversed} /><p>{line.reversed.reason}</p></> : title.origin !== "refund" && network("finance.approve") && line.recorded.userId !== session.user.id
-          ? <Button variant="outline" onClick={() => setReverse(line)}>Estornar</Button> : "—"}</td>
-      </tr>)}
-    </Table>
-    {!title.settlements.length && <p>Nenhuma baixa registrada.</p>}
-    {reverse && <Modal title="Estornar baixa do título" onClose={() => setReverse(null)}>
-      <CommerceForm schema={C.SettlementReversalRequestSchema} defaults={{ reason: "" }} label="Confirmar estorno"
-        onSave={async (v) => { await finance.reverseSettlement(reverse.id, v); setReverse(null); onChange(); }}>
-        <p>{title.description} · {dateLabel(reverse.settledOn)} · {formatMoney(reverse.principal)}</p>
-        <Field name="reason" label="Motivo do estorno" type="textarea" />
-      </CommerceForm>
-    </Modal>}
-  </Section>;
+  return (
+    <Section title="Histórico de baixas">
+      <Table
+        caption="Baixas do título"
+        labels={[
+          "Data",
+          "Conta",
+          "Principal",
+          "Juros",
+          "Multa",
+          "Desconto",
+          "Retenções",
+          "Valor",
+          "Registrado por",
+          "Estorno",
+        ]}
+      >
+        {title.settlements.map((line) => (
+          <tr key={line.id}>
+            <td>{dateLabel(line.settledOn)}</td>
+            <td>{line.account.name}</td>
+            <td>{formatMoney(line.principal)}</td>
+            <td>{formatMoney(line.interest)}</td>
+            <td>{formatMoney(line.fine)}</td>
+            <td>{formatMoney(line.discount)}</td>
+            <td>{formatMoney(line.withheld)}</td>
+            <td>
+              <SignedMoney
+                value={title.direction === "payable" && !line.amount.startsWith("-") ? `-${line.amount}` : line.amount}
+              />
+            </td>
+            <td>
+              <Stamp value={line.recorded} />
+            </td>
+            <td>
+              {line.reversed ? (
+                <>
+                  <Stamp value={line.reversed} />
+                  <p>{line.reversed.reason}</p>
+                </>
+              ) : title.origin !== "refund" &&
+                !title.writtenOff &&
+                network("finance.approve") &&
+                line.recorded.userId !== session.user.id ? (
+                <Button variant="outline" onClick={() => setReverse(line)}>
+                  Estornar
+                </Button>
+              ) : (
+                "—"
+              )}
+            </td>
+          </tr>
+        ))}
+      </Table>
+      {!title.settlements.length && <p>Nenhuma baixa registrada.</p>}
+      {reverse && (
+        <Modal title="Estornar baixa do título" onClose={() => setReverse(null)}>
+          <CommerceForm
+            schema={C.SettlementReversalRequestSchema}
+            defaults={{ reason: "" }}
+            label="Confirmar estorno"
+            onSave={async (v) => {
+              await finance.reverseSettlement(reverse.id, v);
+              setReverse(null);
+              onChange();
+            }}
+          >
+            <p>
+              {title.description} · {dateLabel(reverse.settledOn)} · {formatMoney(reverse.principal)}
+            </p>
+            <Field name="reason" label="Motivo do estorno" type="textarea" />
+          </CommerceForm>
+        </Modal>
+      )}
+    </Section>
+  );
 }

@@ -112,7 +112,8 @@ export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequ
               <tr key={p.paymentId}>
                 <td>
                   {C.PAYMENT_METHOD_LABELS[p.paymentMethod]} · recibo{" "}
-                  {reviewSale?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ?? "não informado no pedido"}
+                  {reviewSale?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ??
+                    "não informado no pedido"}
                 </td>
                 <td>{C.REFUND_METHOD_LABELS[p.method]}</td>
                 <td>{formatMoney(p.amount)}</td>

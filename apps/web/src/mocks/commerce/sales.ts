@@ -1,5 +1,5 @@
 import { saleContract } from "./companies";
-import { reduceInvoice } from "./invoice";
+import { assertInvoiceReduction, reduceInvoice } from "./invoice";
 import { getPatientStore } from "@/mocks/patients/store";
 import * as C from "@sl/contracts";
 import type { SalesData } from "@/features/sales/data";
@@ -52,8 +52,13 @@ export function createSalesMock(s: C.SessionContext): SalesData {
   const get = (key: string, permission: C.PermissionCode = "sales.read") => {
     const r = find(db().sales, key);
     unit(s, r.unitId, permission, false);
-    if (r.company && permission === "sales.write" && !s.networkPermissions.includes("companies.read") &&
-      (r.unitId !== s.activeUnitId || !s.permissions.includes("companies.read"))) fail("access.forbidden");
+    if (
+      r.company &&
+      permission === "sales.write" &&
+      !s.networkPermissions.includes("companies.read") &&
+      (r.unitId !== s.activeUnitId || !s.permissions.includes("companies.read"))
+    )
+      fail("access.forbidden");
     recalc(db(), r);
     return r;
   };
@@ -314,7 +319,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           status: r.status,
           paymentStatus: r.paymentStatus,
           customerKind: r.customerKind,
-          payerName: r.payer ? person(s, r.payer.personId, false, false).name : r.company?.corporateName ?? null,
+          payerName: r.payer ? person(s, r.payer.personId, false, false).name : (r.company?.corporateName ?? null),
           companyName: r.company?.corporateName ?? null,
           itemsLabel: r.items.map((i) => `${i.itemName} × ${i.quantity - i.cancelledQuantity}`).join(", "),
           total: r.total,
@@ -673,7 +678,9 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           r.payment = clone(p);
         } else {
           r.items = cancellation(db(), sale, v.items);
-          Object.assign(r, validateRefundPlan(sale, r.items, v.refundPlan));
+          const plan = validateRefundPlan(sale, r.items, v.refundPlan);
+          if (sale.company) assertInvoiceReduction(db(), sale, cents(plan.newTotal));
+          Object.assign(r, plan);
           if (v.pixKey && !v.refundPlan.some((p) => p.method === "pix" || p.method === "bank_transfer"))
             fail("validation_failed", "pixKey");
           r.hasPixKey = !!v.pixKey;
@@ -856,6 +863,15 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         const { sale, r } = refund(key);
         unit(s, sale.unitId, "sales.write", false);
         if (r.status !== "pending") fail("sale.invalid_transition");
+        const payment = find(sale.payments, r.paymentId);
+        const paymentTitles = db().titles.filter(
+          (t) => t.paymentId === payment.id && ["counter_pix", "counter_transfer"].includes(t.origin),
+        );
+        if (
+          ["pix", "bank_transfer"].includes(payment.method) &&
+          (!paymentTitles.length || paymentTitles.some((t) => t.status !== "settled"))
+        )
+          fail("sale.payment_unconfirmed");
         if (r.method === "cash") {
           const cs = ownSession(db(), s, r.unitId);
           db().refundSessions[r.id] = cs.id;
@@ -874,7 +890,6 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             t.remaining = "0.00";
           }
           if (left > 0n) {
-            const payment = find(sale.payments, r.paymentId);
             const acquirer = find(db().acquirers, payment.acquirerId!);
             db().titles.push({
               id: id(),
@@ -896,13 +911,6 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             });
           }
         } else {
-          const payment = find(sale.payments, r.paymentId);
-          const titles = db().titles.filter((t) => t.paymentId === payment.id && t.status !== "cancelled");
-          if (
-            (payment.method === "pix" || payment.method === "bank_transfer") &&
-            (!titles.length || titles.some((t) => t.status !== "settled"))
-          )
-            fail("sale.payment_unconfirmed");
           db().titles.push({
             id: id(),
             paymentId: null,

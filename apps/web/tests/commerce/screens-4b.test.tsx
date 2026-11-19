@@ -240,8 +240,8 @@ it("baixa pela tela registra lote exato e oferece extrato", async () => {
     `/financeiro/contas/${cid(200)}`,
   );
 });
-it("depósito pela tela envia o valor e confirma diferença", async () => {
-  mount(<TransfersPage />);
+it("depósito pela tela envia o valor e outra pessoa confirma diferença", async () => {
+  const view = mount(<TransfersPage />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Nova transferência ou depósito" }));
   await screen.findByLabelText("Tipo da movimentação");
   change("Tipo da movimentação", "deposit");
@@ -251,7 +251,9 @@ it("depósito pela tela envia o valor e confirma diferença", async () => {
   change("Nota", "Depósito teste de tela");
   await confirmForm("Confirmar movimentação");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  const row = screen.getByText("Depósito teste de tela").closest("tr")!;
+  view.unmount();
+  mount(<TransfersPage />, getMockSession("financeiro"));
+  const row = (await screen.findByText("Depósito teste de tela")).closest("tr")!;
   await userEvent.setup().click(within(row).getByRole("button", { name: "Confirmar depósito" }));
   change("Valor recebido", "99,99");
   change("Nota da confirmação", "Diferença conferida");

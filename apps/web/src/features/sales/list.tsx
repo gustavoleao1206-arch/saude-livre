@@ -86,7 +86,8 @@ function SalesList() {
         />
         {can("companies.read") && (
           <Filter
-            label="Empresa" emptyLabel="Todas / todos"
+            label="Empresa"
+            emptyLabel="Todas / todos"
             value={companyId}
             onChange={setCompanyId}
             options={Object.fromEntries((companyOptions.data ?? []).map((c) => [c.id, c.corporateName]))}
@@ -115,9 +116,7 @@ function SalesList() {
             </td>
             <td>{C.SALE_PAYMENT_STATUS_LABELS[r.paymentStatus]}</td>
             <td>
-              <p>
-                {r.customerKind === "company" ? r.companyName : r.payerName}
-              </p>
+              <p>{r.customerKind === "company" ? r.companyName : r.payerName}</p>
               <p className="min-w-40 text-xs text-muted-foreground">{r.itemsLabel}</p>
             </td>
             <td className="whitespace-nowrap">{formatMoney(r.total)}</td>
@@ -133,4 +132,3 @@ function SalesList() {
     </>
   );
 }
-

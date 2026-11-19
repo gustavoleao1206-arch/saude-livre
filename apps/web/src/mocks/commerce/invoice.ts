@@ -1,6 +1,6 @@
 import * as C from "@sl/contracts";
 import { installmentPreview } from "@/features/finance/calculations";
-import { cents, day, find, id, money, settings, stamp, sum, type CommerceStore, type StoredSale } from "./store";
+import { cents, day, fail, find, id, money, settings, stamp, sum, type CommerceStore, type StoredSale } from "./store";
 import { newTitle, settledCents, titleView } from "./titles";
 export function issueInvoice(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
   if (!sale.company || cents(sale.total) === 0n) return;
@@ -34,6 +34,26 @@ export function issueInvoice(db: CommerceStore, s: C.SessionContext, sale: Store
       c.id,
     );
 }
+/** Validate before accepting a request and again before applying its invoice reduction. */
+export function assertInvoiceReduction(db: CommerceStore, sale: StoredSale, newTotal: bigint) {
+  const rows = db.titles.filter((t) => t.meta?.saleId === sale.id && t.status !== "cancelled");
+  const invoices = rows.filter((t) => t.origin === "sale_invoice").sort((a, b) => b.installment - a.installment);
+  let excess =
+    sum(invoices.map((t) => t.gross)) -
+    sum(rows.filter((t) => t.origin === "sale_credit").map((t) => t.gross)) -
+    newTotal;
+  for (const t of invoices) {
+    if (excess <= 0n) break;
+    const paid = settledCents(db, t);
+    if (paid > 0n && paid < cents(t.gross))
+      fail(
+        "sale.invalid_transition",
+        undefined,
+        `A parcela ${t.installment} da fatura está paga em parte: conclua ou estorne a baixa dela antes de cancelar.`,
+      );
+    if (paid === 0n) excess -= cents(t.gross);
+  }
+}
 export function reduceInvoice(
   db: CommerceStore,
   s: C.SessionContext,
@@ -41,6 +61,7 @@ export function reduceInvoice(
   newTotal: bigint,
   reason: string,
 ) {
+  assertInvoiceReduction(db, sale, newTotal);
   const rows = db.titles.filter((t) => t.meta?.saleId === sale.id && t.status !== "cancelled"),
     invoices = rows.filter((t) => t.origin === "sale_invoice").sort((a, b) => b.installment - a.installment);
   let excess =
@@ -64,7 +85,8 @@ export function reduceInvoice(
           id: id(),
           status: "open",
           amount: money(amount - cut),
-          description: original.description + " (ajustada pelo cancelamento)",
+          description:
+            original.description.replace(/ \(ajustada pelo cancelamento\)$/, "") + " (ajustada pelo cancelamento)",
           cancelled: null,
           version: 1,
           created: stamp(s),

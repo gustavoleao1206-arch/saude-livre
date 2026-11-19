@@ -195,6 +195,8 @@ function Dashboard() {
               {[
                 ["A receber vencido antes do período", r.overdueIn],
                 ["A pagar vencido antes do período", r.overdueOut],
+                ["A receber sem vencimento", r.noDueIn],
+                ["A pagar sem vencimento", r.noDueOut],
                 ["Dinheiro em trânsito", r.inTransit],
                 ["Saldo das vendas a pessoas em aberto", r.personSalesOpen],
               ].map(([label, value]) => (

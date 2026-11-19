@@ -29,16 +29,37 @@ export function unitToday(timezone: string) {
   }).format(new Date());
 }
 
-export function Filter({ label, value, onChange, options, type = "text", emptyLabel }: {
-  label: string; value: string; onChange: (value: string) => void;
-  options?: Record<string, string>; type?: string; emptyLabel?: string;
+export function Filter({
+  label,
+  value,
+  onChange,
+  options,
+  type = "text",
+  emptyLabel,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options?: Record<string, string>;
+  type?: string;
+  emptyLabel?: string;
 }) {
   const id = useId();
-  return <div className="grid min-w-0 gap-2 text-sm font-medium">
-    <label htmlFor={id}>{label}</label>
-    {options ? <select id={id} className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
-      {emptyLabel && <option value="">{emptyLabel}</option>}
-      {Object.entries(options).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-    </select> : <Input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} />}
-  </div>;
+  return (
+    <div className="grid min-w-0 gap-2 text-sm font-medium">
+      <label htmlFor={id}>{label}</label>
+      {options ? (
+        <select id={id} className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+          {emptyLabel && <option value="">{emptyLabel}</option>}
+          {Object.entries(options).map(([key, text]) => (
+            <option key={key} value={key}>
+              {text}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <Input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </div>
+  );
 }

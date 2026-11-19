@@ -25,7 +25,7 @@ function ledgerDiverges(db: CommerceStore) {
         .filter((l) => l.titleId === t.id && !l.reversed)
         .map((l) => l.principal),
     );
-    if (cents(t.net) - cents(t.remaining) !== paid) return true;
+    if (cents(t.net) - cents(t.remaining) - cents(t.meta?.writtenOff?.amount ?? "0") !== paid) return true;
   }
   for (const b of db.batches) {
     const total = sum(b.lines.map((l) => l.amount)) + cents(b.adjustment?.amount ?? "0.00");
@@ -89,8 +89,8 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
       for (const m of db().movements) {
         if (
           !visible(m.unitId) ||
-          ["transfer_in", "transfer_out"].includes(m.kind) ||
-          find(db().accounts, m.accountId).kind === "transit"
+          ["transfer_in", "transfer_out", "opening"].includes(m.kind) ||
+          (find(db().accounts, m.accountId).kind === "transit" && m.kind !== "cash_difference")
         )
           continue;
         const value = cents(m.amount);
@@ -101,13 +101,19 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
         );
       }
       let overdueIn = 0n,
-        overdueOut = 0n;
+        overdueOut = 0n,
+        noDueIn = 0n,
+        noDueOut = 0n;
       for (const t of db().titles.filter(
         (t) => visible(t.unitId) && C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status),
       )) {
         const r = titleView(db(), s, t);
-        if (!r.dueOn) continue;
         const value = cents(r.openAmount);
+        if (!r.dueOn) {
+          if (r.direction === "receivable") noDueIn += value;
+          else noDueOut += value;
+          continue;
+        }
         add(r.dueOn, r.direction === "receivable" ? "forecastIn" : "forecastOut", value);
         if (r.dueOn < q.from) {
           if (r.direction === "receivable") overdueIn += value;
@@ -142,6 +148,8 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
         unitId: q.unitId ?? null,
         rows: [...rows].map(([period, r]) => ({ period, ...serialized(r) })),
         totals: serialized(totals),
+        noDueIn: money(noDueIn),
+        noDueOut: money(noDueOut),
         overdueIn: money(overdueIn),
         overdueOut: money(overdueOut),
         inTransit: money(transit),
@@ -160,10 +168,30 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
       const q = parse(C.FinanceAlertQuerySchema, input),
         visible = scope(q.unitId);
       const items: C.FinanceAlert[] = [];
-      for (const t of db().titles.filter(
-        (t) => visible(t.unitId) && C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status),
-      )) {
-        const r = titleView(db(), s, t),
+      const candidates = db()
+        .titles.filter((t) => visible(t.unitId))
+        .map((t) => titleView(db(), s, t))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const isOpen = (t: C.FinanceTitle) => C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status);
+      const older = (t: C.FinanceTitle, days: number) => Date.parse(now()) - Date.parse(t.createdAt) > days * 86400000;
+      const groups = [
+        candidates.filter((t) => t.status === "to_review"),
+        candidates.filter((t) => t.status === "open" && t.approvalRequired),
+        candidates.filter(
+          (t) => isOpen(t) && t.dueOn && t.dueOn < new Date(Date.parse(now()) + 86400000).toISOString().slice(0, 10),
+        ),
+        candidates.filter((t) => isOpen(t) && t.flags.length),
+        candidates.filter(
+          (t) =>
+            ["partially_settled", "settled"].includes(t.status) &&
+            t.flags.some((f) => ["receipt_reversed_paid", "supplier_return"].includes(f)),
+        ),
+        candidates.filter((t) => isOpen(t) && t.origin === "refund"),
+        candidates.filter((t) => isOpen(t) && ["counter_pix", "counter_transfer"].includes(t.origin) && older(t, 3)),
+        candidates.filter((t) => isOpen(t) && t.origin === "acquirer_debit" && older(t, 30)),
+      ];
+      for (const t of new Map(groups.flatMap((g) => g.slice(0, 200)).map((t) => [t.id, t])).values()) {
+        const r = t,
           age = (Date.parse(now()) - Date.parse(r.createdAt)) / 86400000;
         const add = (kind: C.FinanceAlertKind, message: string) =>
           items.push({
@@ -173,11 +201,14 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
             refId: r.id,
             createdAt: r.createdAt,
           });
+        for (const f of r.flags.filter(
+          (f) => f !== "approval_waived" && (isOpen(r) || ["receipt_reversed_paid", "supplier_return"].includes(f)),
+        ))
+          add("title_flagged", C.FINANCE_TITLE_FLAG_LABELS[f]);
+        if (!isOpen(r)) continue;
         if (r.status === "to_review") add("title_to_review", "conferir valores e vencimentos");
         if (r.status === "open" && r.approvalRequired) add("payable_to_approve", "esperando aprovação");
         if (r.overdue) add("title_overdue", `vencido, falta R$ ${r.openAmount.replace(".", ",")}`);
-        for (const f of r.flags.filter((f) => f !== "approval_waived"))
-          add("title_flagged", C.FINANCE_TITLE_FLAG_LABELS[f]);
         if (r.origin === "refund") add("refund_to_pay", "devolução a pagar");
         if (["counter_pix", "counter_transfer"].includes(r.origin) && age > 3)
           add("counter_pix_unconfirmed", "sem baixa há mais de 3 dias; confira o extrato");
@@ -191,15 +222,16 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
         ...db()
           .transfers.filter((t) => t.kind === "cash_withdrawal" && t.status === "pending_receipt")
           .map((t) => ({ id: t.id, unitId: t.unitId, at: t.created.at })),
-      ])
-        if (visible(t.unitId) && Date.parse(now()) - Date.parse(t.at) > 2 * 86400000)
-          items.push({
-            kind: "deposit_in_transit",
-            unitId: t.unitId,
-            refId: t.id,
-            createdAt: t.at,
-            message: "Dinheiro em trânsito há mais de 2 dias",
-          });
+      ]
+        .filter((t) => visible(t.unitId) && Date.parse(now()) - Date.parse(t.at) > 2 * 86400000)
+        .slice(0, 100))
+        items.push({
+          kind: "deposit_in_transit",
+          unitId: t.unitId,
+          refId: t.id,
+          createdAt: t.at,
+          message: "Dinheiro em trânsito há mais de 2 dias",
+        });
       if (!q.unitId && s.networkPermissions.includes("finance.read") && ledgerDiverges(db()))
         items.push({
           kind: "ledger_divergence",
