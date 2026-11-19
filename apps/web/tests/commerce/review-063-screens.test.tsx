@@ -137,10 +137,18 @@ it("30: depositante vê aviso e confirmação oculta com diferença, e pode corr
   const row = (await screen.findByText("Depósito próprio")).closest("tr")!;
   await userEvent.click(within(row).getByRole("button", { name: "Confirmar depósito" }));
   change("Valor recebido", "9,00");
-  expect(await screen.findByText(/A confirmação está indisponível para você com este valor/)).toBeVisible();
-  const button = within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar recebimento no banco" });
-  expect(button.closest("div.\\[\\&_button\\[type\\=submit\\]\\]\\:hidden")).not.toBeNull();
+  expect(await screen.findByText("Outra pessoa confirma o depósito com diferença.")).toBeVisible();
+  expect(
+    within(screen.getByRole("dialog")).queryByRole("button", { name: "Confirmar recebimento no banco" }),
+  ).not.toBeInTheDocument();
+  change("Nota da confirmação", "Diferença no depósito");
+  await userEvent.click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
+  await userEvent.click(screen.getByLabelText("Valor recebido"));
+  await userEvent.keyboard("{Enter}");
+  fireEvent.submit(screen.getByLabelText("Valor recebido").closest("form")!);
+  await waitFor(() => expect(screen.getByLabelText("Valor recebido")).toBeEnabled());
   expect(send).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
   change("Valor recebido", "10,00");
   await confirm("Confirmar recebimento no banco");
   await waitFor(() =>
@@ -172,4 +180,38 @@ it("4b: recusa da conferência mantém detail da API e dados para correção", a
   await userEvent.click(await screen.findByRole("button", { name: "Aprovar pagamento" }));
   await confirm("Confirmar");
   expect(await screen.findByText("Você alterou o valor deste título. Outra pessoa deve aprovar.")).toBeVisible();
+});
+
+it("0.6.4: quem mudou o valor não aprova; outro usuário pode aprovar", async () => {
+  const f = api();
+  db().titles.find((t) => t.id === cid(1042))!.status = "to_review";
+  const changed = await f.updateTitle(cid(1042), { version: 1, amount: "100.00" });
+  await createFinanceMock(fin()).reviewTitle(cid(1042), { version: changed.version });
+  const view = mount(<TitleDetailPage id={cid(1042)} />);
+  expect(await screen.findByText("Você alterou o valor deste título. Outra pessoa deve aprovar.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Aprovar pagamento" })).not.toBeInTheDocument();
+  view.unmount();
+  mount(<TitleDetailPage id={cid(1042)} />, { ...admin(), user: getMockSession("gerente").user });
+  expect(await screen.findByRole("button", { name: "Aprovar pagamento" })).toBeVisible();
+});
+it.each([false, true])("0.6.4: cancelamento depende de quem lançou, criador=%s", async (creator) => {
+  const raw = db().titles.find((t) => t.id === cid(1042))!;
+  raw.meta!.reviewed = { userId: admin().user.id, name: admin().user.name, at: "2026-11-14T15:00:00Z" };
+  if (creator) raw.meta!.created = raw.meta!.reviewed;
+  const f = api();
+  const cancel = vi.spyOn(f, "cancelTitle");
+  vi.spyOn(financeData, "createFinanceData").mockReturnValue(f);
+  mount(<TitleDetailPage id={raw.id} />);
+  await screen.findByText(raw.meta!.description);
+  expect(screen.queryByRole("button", { name: "Aprovar pagamento" })).not.toBeInTheDocument();
+  if (creator) expect(screen.queryByRole("button", { name: "Cancelar título" })).not.toBeInTheDocument();
+  else {
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar título" }));
+    change("Motivo", "Lançamento duplicado");
+    await confirm("Confirmar");
+    await waitFor(() =>
+      expect(cancel).toHaveBeenCalledWith(raw.id, expect.objectContaining({ reason: "Lançamento duplicado" })),
+    );
+    expect(await screen.findByRole("heading", { name: "Cancelado" })).toBeVisible();
+  }
 });

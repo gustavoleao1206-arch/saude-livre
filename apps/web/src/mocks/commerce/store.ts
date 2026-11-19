@@ -503,6 +503,9 @@ export function recalc(db: CommerceStore, sale: StoredSale) {
         status: t.status,
       }));
   }
+  for (const request of sale.requests) {
+    request.invoice = sale.customerKind === "company" ? sale.invoice : [];
+  }
   const net = cents(sale.paidTotal) - cents(sale.refundedTotal) - cents(sale.refundPendingTotal);
   if (net < 0n)
     fail("finance.invalid_transition", undefined, "O valor pago não pode ficar abaixo do devolvido e do pendente.");

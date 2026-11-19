@@ -313,7 +313,7 @@ it("cria CNPJ e unidade e reflete o cadastro nas tabelas", async () => {
   await user.type(screen.getByLabelText("CNPJ"), "AB123456000110");
   await user.type(screen.getByLabelText("Razão social"), "Empresa Nova Demo");
   await user.click(screen.getByRole("button", { name: "Salvar" }));
-  expect(await screen.findByText("Empresa Nova Demo")).toBeVisible();
+  await waitFor(() => expect(screen.getByText("Empresa Nova Demo")).toBeVisible());
   await user.click(screen.getByRole("tab", { name: "Unidades" }));
   await user.click(screen.getByRole("button", { name: "Nova unidade" }));
   const option = await screen.findByRole("option", { name: /Empresa Nova Demo/ });
@@ -322,7 +322,7 @@ it("cria CNPJ e unidade e reflete o cadastro nas tabelas", async () => {
   await user.type(screen.getByLabelText("Código"), "NOVA-01");
   await user.type(screen.getByLabelText("Cidade"), "Maceió");
   await user.click(screen.getByRole("button", { name: "Salvar" }));
-  expect(await screen.findByText("Unidade Nova Demo")).toBeVisible();
+  await waitFor(() => expect(screen.getByText("Unidade Nova Demo")).toBeVisible());
 });
 
 it("usuários têm uma busca e percorrem os cursores até o fim, voltando e reiniciando ao filtrar", async () => {

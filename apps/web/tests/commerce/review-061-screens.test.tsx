@@ -225,17 +225,33 @@ it("2.5: detalhe reutiliza a venda já carregada para o pedido", async () => {
   expect(screen.getAllByRole("table", { name: "Fatura da empresa" }).length).toBeGreaterThan(0);
   expect(get).toHaveBeenCalledTimes(1);
 });
-it("2.5: falha no detalhe da fatura preserva a fila e os outros pedidos", async () => {
-  await cancellation();
+it.each([false, true])("0.6.4: fila usa a fatura do pedido, indisponível=%s, sem ler vendas", async (missing) => {
+  const request = await cancellation();
   const api = createSalesMock(manager());
-  const get = vi.spyOn(api, "get").mockRejectedValue(new Error("Falha simulada"));
-  vi.spyOn(api, "refunds").mockResolvedValue({ items: [], nextCursor: null });
+  const get = vi.spyOn(api, "get").mockRejectedValue(new Error("A fila não deve ler vendas"));
+  const list = vi.spyOn(api, "list").mockRejectedValue(new Error("A fila não deve listar vendas"));
+  if (missing) vi.spyOn(api, "requests").mockResolvedValue({ items: [{ ...request, invoice: [] }], nextCursor: null });
   vi.spyOn(salesData, "createSalesData").mockReturnValue(api);
   mount(<ApprovalsPage />, manager());
   await loaded();
-  expect(await screen.findByRole("heading", { name: "Cancelamento com devolução · Venda 20" })).toBeVisible();
-  expect(get.mock.calls.every(([id]) => id === cid(1020))).toBe(true);
-  expect(screen.getByText(/consulte a fatura na venda antes de decidir/)).toBeVisible();
+  const card = (await screen.findByRole("heading", { name: "Cancelamento com devolução · Venda 20" })).closest(
+    "article",
+  )!;
+  if (missing) expect(within(card).getByText(/Fatura indisponível/)).toBeVisible();
+  else {
+    const table = within(card).getByRole("table", { name: "Fatura atual e nova fatura após cancelamento" });
+    expect(table).toHaveTextContent("Valor atual");
+    expect(table).toHaveTextContent("Valor após cancelamento");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(request.invoice.length);
+    expect(table).toHaveTextContent("Parcela cancelada");
+    expect(within(card).queryByText(/Fatura indisponível/)).not.toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Aprovar pedido" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("table", { name: "Fatura atual e nova fatura após cancelamento" }),
+    ).toBeVisible();
+  }
+  expect(get).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
 });
 it("3.1: histórico mostra valores e permite estorno por linha com confirmação", async () => {
   const batch = db().batches.find((b) => b.id === cid(1030))!;
@@ -324,8 +340,15 @@ async function settlementForm(charges: boolean) {
     companies: [],
     suppliers: [],
   };
-  mount(<SettlementForm titles={[title]} options={options} onDone={vi.fn()} />);
+  const session = admin();
+  const view = mount(<SettlementForm titles={[title]} options={options} onDone={vi.fn()} />, session);
   await loaded();
+  return () =>
+    view.rerender(
+      <SessionProvider session={session}>
+        <SettlementForm titles={[{ ...title }]} options={{ ...options }} onDone={vi.fn()} />
+      </SessionProvider>,
+    );
 }
 it("3.2: sugere mora no vencido, permite editar e recalcula quando a data muda", async () => {
   await settlementForm(true);
@@ -366,4 +389,14 @@ it("3.3: Financeiro inclui serviços nos preços do contrato", async () => {
       { itemId: cid(500), price: "30.01" },
     ]),
   );
+});
+
+it("0.6.4: baixa preserva multa e juros editados quando o pai renderiza de novo", async () => {
+  const rerender = await settlementForm(true);
+  fireEvent.change(screen.getByLabelText("Multa · linha 1"), { target: { value: "12,34" } });
+  fireEvent.change(screen.getByLabelText("Juros · linha 1"), { target: { value: "7,89" } });
+  rerender();
+  await loaded();
+  expect(screen.getByLabelText("Multa · linha 1")).toHaveValue("12,34");
+  expect(screen.getByLabelText("Juros · linha 1")).toHaveValue("7,89");
 });

@@ -1,11 +1,12 @@
 "use client";
 import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
-import { useCallback, useState, useEffect } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { useCallback, useState, useRef } from "react";
+import { FormProvider, useForm, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
+import { problemFieldErrors } from "@/lib/api/problem";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import {
@@ -21,6 +22,8 @@ import {
   Modal,
   Result,
   Notice,
+  Check,
+  SupplyError,
   optionsFor,
   Stamp,
   brazilianMoneySchema,
@@ -39,8 +42,7 @@ function Transfers() {
     [status, setStatus] = useState(""),
     [create, setCreate] = useState(false),
     [confirm, setConfirm] = useState<C.FinanceTransfer | null>(null),
-    [result, setResult] = useState(""),
-    [selfDifference, setSelfDifference] = useState(false);
+    [result, setResult] = useState("");
   const list = useCursor(
     useCallback(
       (cursor) =>
@@ -113,7 +115,6 @@ function Transfers() {
                     <Button
                       variant="outline"
                       onClick={() => {
-                        setSelfDifference(false);
                         setConfirm(t);
                       }}
                     >
@@ -147,65 +148,108 @@ function Transfers() {
       )}
       {confirm && (
         <Modal title="Confirmar depósito" onClose={() => setConfirm(null)}>
-          <div className={selfDifference ? "[&_button[type=submit]]:hidden" : undefined}>
-            <CommerceForm
-              schema={z
-                .object({ receivedAmount: brazilianMoneySchema(), note: z.string() })
-                .transform(contractInput(C.FinanceDepositConfirmRequestSchema))}
-              defaults={{ receivedAmount: confirm.amount.replace(".", ","), note: "" }}
-              label="Confirmar recebimento no banco"
-              onSave={async (v) => {
-                if (selfDifference) return;
-                await finance.confirmDeposit(confirm.id, v);
-                setConfirm(null);
-                list.reload();
-                accounts.reload();
-                setResult("Depósito confirmado no extrato.");
-              }}
-            >
-              <p>
-                {confirm.from.name} → {confirm.to.name}
-              </p>
-              <p>Enviado: {formatMoney(confirm.amount)}</p>
-              <DepositDifference
-                transfer={confirm}
-                own={confirm.recorded.userId === session.user.id}
-                onChange={setSelfDifference}
-              />
-              <Field name="receivedAmount" label="Valor recebido" type="money" />
-              <Field
-                name="note"
-                label="Nota da confirmação"
-                type="textarea"
-                help="Obrigatória se o valor recebido for diferente do enviado."
-              />
-            </CommerceForm>
-          </div>
+          <DepositConfirmation
+            transfer={confirm}
+            own={confirm.recorded.userId === session.user.id}
+            onSave={async (v) => {
+              await finance.confirmDeposit(confirm.id, v);
+              setConfirm(null);
+              list.reload();
+              accounts.reload();
+              setResult("Depósito confirmado no extrato.");
+            }}
+          />
         </Modal>
       )}
     </>
   );
 }
-function DepositDifference({
+const depositSchema = z
+  .object({
+    receivedAmount: brazilianMoneySchema(),
+    note: z.string(),
+    confirmation: z.literal(true, { error: "Confirme os dados antes de continuar" }),
+  })
+  .transform(contractInput(C.FinanceDepositConfirmRequestSchema));
+function DepositConfirmation({
   transfer,
   own,
-  onChange,
+  onSave,
 }: {
   transfer: C.FinanceTransfer;
   own: boolean;
-  onChange: (value: boolean) => void;
+  onSave: (value: C.FinanceDepositConfirmRequest) => Promise<void>;
 }) {
-  const { control } = useFormContext();
-  const value = useWatch({ control, name: "receivedAmount" });
+  const form = useForm({
+    defaultValues: { receivedAmount: transfer.amount.replace(".", ","), note: "", confirmation: false },
+  });
+  const value = useWatch({ control: form.control, name: "receivedAmount" });
   const parsed = brazilianMoneySchema().safeParse(value);
-  const differs = parsed.success && C.moneyToCents(parsed.data) !== C.moneyToCents(transfer.amount);
-  useEffect(() => onChange(own && differs), [own, differs, onChange]);
-  return own ? (
-    <Notice>
-      Você registrou este depósito. Se o valor recebido for diferente do enviado, outra pessoa deverá confirmar.
-      {differs && " A confirmação está indisponível para você com este valor."}
-    </Notice>
-  ) : null;
+  const blocked = own && parsed.success && C.moneyToCents(parsed.data) !== C.moneyToCents(transfer.amount);
+  const [error, setError] = useState<unknown>();
+  const sending = useRef(false);
+  return (
+    <FormProvider {...form}>
+      <form
+        method="post"
+        noValidate
+        className="space-y-5"
+        onSubmit={(event) => {
+          void form.handleSubmit(async (values) => {
+            if (sending.current) return;
+            form.clearErrors();
+            setError(undefined);
+            const result = depositSchema.safeParse(values);
+            if (!result.success) {
+              for (const issue of result.error.issues)
+                form.setError(issue.path.join(".") as "receivedAmount" | "note" | "confirmation", {
+                  message: issue.message,
+                });
+              return;
+            }
+            // Reconfere o valor enviado, inclusive no envio implícito pelo Enter.
+            if (own && C.moneyToCents(result.data.receivedAmount) !== C.moneyToCents(transfer.amount)) return;
+            sending.current = true;
+            try {
+              await onSave(result.data);
+            } catch (e) {
+              setError(e);
+              for (const issue of problemFieldErrors(e)) {
+                if (issue.path === "receivedAmount" || issue.path === "note") {
+                  form.setError(issue.path, { message: issue.message });
+                  form.setFocus(issue.path);
+                }
+              }
+            } finally {
+              sending.current = false;
+            }
+          })(event);
+        }}
+      >
+        <SupplyError error={error} />
+        <p>
+          {transfer.from.name} → {transfer.to.name}
+        </p>
+        <p>Enviado: {formatMoney(transfer.amount)}</p>
+        {blocked && <Notice>Outra pessoa confirma o depósito com diferença.</Notice>}
+        <fieldset disabled={form.formState.isSubmitting} className="space-y-5">
+          <Field name="receivedAmount" label="Valor recebido" type="money" />
+          <Field
+            name="note"
+            label="Nota da confirmação"
+            type="textarea"
+            help="Obrigatória se o valor recebido for diferente do enviado."
+          />
+          <Check name="confirmation" label="Conferi os dados e confirmo esta operação" />
+        </fieldset>
+        {!blocked && (
+          <Button type="submit" loading={form.formState.isSubmitting}>
+            Confirmar recebimento no banco
+          </Button>
+        )}
+      </form>
+    </FormProvider>
+  );
 }
 const schema = z
   .object({

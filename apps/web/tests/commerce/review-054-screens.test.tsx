@@ -172,33 +172,30 @@ async function request(kind: "payment_correction" | "cancellation", receiver = m
         },
   );
 }
-it.each(["payment_correction"] as const)(
+it.each(["payment_correction", "cancellation"] as const)(
   "22: %s recebido pela pessoa oculta Aprovar e mantém Rejeitar",
   async (kind) => {
     await request(kind);
     mount(<ApprovalsPage />, manager());
-    const notice = await screen.findByText(
-      "Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa.",
-    );
+    const notice = await screen.findByText("Você recebeu este pagamento: outra pessoa decide.");
     const card = notice.closest("article")!;
     expect(within(card).queryByRole("button", { name: "Aprovar pedido" })).not.toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Rejeitar pedido" })).toBeVisible();
   },
 );
-it("22: cancelamento não lê pagamentos e preserva recusa de autoaprovação da API", async () => {
+it("22: cancelamento a pessoa não lê vendas nem avisa que falta fatura", async () => {
   const req = await request("cancellation");
   const api = createSalesMock(manager());
   const get = vi.spyOn(api, "get");
-  vi.spyOn(api, "refunds").mockResolvedValue({ items: [], nextCursor: null });
+  const list = vi.spyOn(api, "list");
   vi.spyOn(salesData, "createSalesData").mockReturnValue(api);
   mount(<ApprovalsPage />, manager());
   const heading = await screen.findByRole("heading", { name: `Cancelamento com devolução · Venda ${req.saleNumber}` });
-  await userEvent.click(within(heading.closest("article")!).getByRole("button", { name: "Aprovar pedido" }));
-  await confirm("Confirmar decisão", screen.getByRole("dialog"));
-  expect(
-    await screen.findByText("Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa."),
-  ).toBeVisible();
+  const card = within(heading.closest("article")!);
+  expect(card.queryByRole("button", { name: "Aprovar pedido" })).not.toBeInTheDocument();
+  expect(card.queryByText(/Fatura indisponível/)).not.toBeInTheDocument();
   expect(get).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
 });
 it("22: recusa da API mostra detail mesmo quando a tela não sabia do recebedor", async () => {
   await request("payment_correction", admin());
@@ -215,15 +212,20 @@ it("22: recusa da API mostra detail mesmo quando a tela não sabia do recebedor"
   await confirm("Confirmar decisão", screen.getByRole("dialog"));
   expect(await screen.findByText("Você recebeu este pagamento: decisão de outra pessoa.")).toBeVisible();
 });
-it("23: aprovador não vê troca de forma; API recusa formulário aberto com detail", async () => {
+it("23: troca consulta somente a venda escolhida ao abrir e impede o aprovador", async () => {
   const req = await request("cancellation", manager());
   await createSalesMock(admin()).approveRequest(req.id, { saleVersion: req.saleVersion });
   const refund = (await createSalesMock(reception()).get(req.saleId)).refunds[0]!;
+  const api = createSalesMock(admin());
+  const get = vi.spyOn(api, "get");
+  vi.spyOn(salesData, "createSalesData").mockReturnValue(api);
   const view = mount(<ApprovalsPage />, admin());
+  const open = await screen.findByRole("button", { name: `Trocar forma da devolução da venda ${refund.saleNumber}` });
+  expect(get).not.toHaveBeenCalled();
+  await userEvent.click(open);
   expect(await screen.findByText("Outra pessoa deve trocar a forma desta devolução.")).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: `Trocar forma da devolução da venda ${refund.saleNumber}` }),
-  ).not.toBeInTheDocument();
+  expect(get).toHaveBeenCalledExactlyOnceWith(refund.saleId);
+  expect(screen.queryByRole("button", { name: "Confirmar troca da devolução" })).not.toBeInTheDocument();
   view.unmount();
   mount(<RerouteForm refund={refund} onSave={vi.fn()} />, admin());
   change("Motivo da troca de forma", "Cliente quer outra forma");

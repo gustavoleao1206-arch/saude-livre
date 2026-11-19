@@ -87,8 +87,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
-    // Contratos 0.6.4 — quem mudou o valor (ajuste mínimo do Claude).
-    amountChangedBy: t.amountChangedBy ? { userId: t.amountChangedBy, name: "" } : null,
+    amountChangedBy: null,
     ...t.meta,
     settlements: db.batches
       .flatMap((b) =>
@@ -470,6 +469,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           }
           m.flags = m.flags.filter((f) => f !== "approval_waived");
           t.amountChangedBy = s.user.id;
+          m.amountChangedBy = { userId: s.user.id, name: s.user.name };
           t.gross = t.net = t.remaining = money(cents(v.amount));
         }
         if (v.dueOn !== undefined) t.dueOn = m.dueOn = v.dueOn;
@@ -538,8 +538,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       const t = get(key, "finance.write"),
         v = titleView(db(), s, t);
       const pixKey = t.refundId ? db().paymentKeys[t.refundId] : undefined;
-      if (t.origin !== "refund" || !pixKey || t.status === "settled" || t.status === "cancelled")
-        fail("finance.invalid_transition");
+      if (!pixKey) fail("finance.invalid_transition", undefined, "Esta devolução não tem chave PIX.");
       db().audit.push({ action: "finance.payment_key_viewed", refId: key, actor: stamp(s) });
       return clone({ titleId: key, pixKey, holderName: v.counterparty.name });
     },

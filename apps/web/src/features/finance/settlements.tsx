@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useState, useEffect, useMemo } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -54,6 +54,13 @@ export function SettlementForm({
   options: FinanceOptions;
   onDone: (b: C.SettlementBatch) => void;
 }) {
+  // Uma seleção nova abre outro formulário; renders do pai preservam a edição em curso.
+  return (
+    <SelectedSettlement key={titles.map((t) => t.id).join(",")} titles={titles} options={options} onDone={onDone} />
+  );
+}
+function SelectedSettlement({ titles: selection, options, onDone }: Parameters<typeof SettlementForm>[0]) {
+  const [titles] = useState(selection);
   const { finance, canAt } = useCommerce();
   const first = titles[0];
   const acquirer =
@@ -78,10 +85,13 @@ export function SettlementForm({
       [finance, titles],
     ),
   );
-  const rows = [
-    ...(invoices.data ?? []),
-    ...(extra.data ?? []).filter((t) => !titles.some((v) => v.id === t.id) && canAt(t.unitId, "finance.write")),
-  ];
+  const rows = useMemo(
+    () => [
+      ...(invoices.data ?? []),
+      ...(extra.data ?? []).filter((t) => !titles.some((v) => v.id === t.id) && canAt(t.unitId, "finance.write")),
+    ],
+    [invoices.data, extra.data, titles, canAt],
+  );
   return (
     <>
       <LoadState state={extra} />

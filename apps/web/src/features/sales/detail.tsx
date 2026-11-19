@@ -99,10 +99,10 @@ export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequ
           Novo total da venda: <strong>{formatMoney(r.newTotal)}</strong>
         </p>
       )}
-      {reviewSale?.billing === "invoice" && r.newTotal !== null && (
-        <InvoiceTable sale={reviewSale} newTotal={r.newTotal} />
+      {r.customerKind === "company" && r.invoice.length > 0 && r.newTotal !== null && (
+        <InvoiceTable sale={r} newTotal={r.newTotal} />
       )}
-      {r.kind === "cancellation" && reviewSale?.billing !== "invoice" && (
+      {r.kind === "cancellation" && r.customerKind === "person" && (
         <>
           <p>
             Devolução total: <strong>{formatMoney(r.refundTotal)}</strong>

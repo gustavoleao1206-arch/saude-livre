@@ -209,7 +209,8 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
         if (r.status === "to_review") add("title_to_review", "conferir valores e vencimentos");
         if (r.status === "open" && r.approvalRequired) add("payable_to_approve", "esperando aprovação");
         if (r.overdue) add("title_overdue", `vencido, falta R$ ${r.openAmount.replace(".", ",")}`);
-        if (r.origin === "refund") add("refund_to_pay", "devolução a pagar");
+        if (r.origin === "refund" && r.direction === "payable")
+          add("refund_to_pay", `pagar R$ ${r.openAmount.replace(".", ",")}`);
         if (["counter_pix", "counter_transfer"].includes(r.origin) && age > 3)
           add("counter_pix_unconfirmed", "sem baixa há mais de 3 dias; confira o extrato");
         if (r.origin === "acquirer_debit" && age > 30)
@@ -218,10 +219,16 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
       for (const t of [
         ...db()
           .financeTransfers.filter((t) => t.status === "in_transit")
-          .map((t) => ({ id: t.id, unitId: find(db().accounts, t.from.id).unitId, at: t.recorded.at })),
+          .map((t) => ({
+            id: t.id,
+            unitId: find(db().accounts, t.from.id).unitId,
+            at: t.recorded.at,
+            amount: t.amount,
+            label: "Depósito",
+          })),
         ...db()
           .transfers.filter((t) => t.kind === "cash_withdrawal" && t.status === "pending_receipt")
-          .map((t) => ({ id: t.id, unitId: t.unitId, at: t.created.at })),
+          .map((t) => ({ id: t.id, unitId: t.unitId, at: t.created.at, amount: t.amount, label: "Sangria" })),
       ]
         .filter((t) => visible(t.unitId) && Date.parse(now()) - Date.parse(t.at) > 2 * 86400000)
         .slice(0, 100))
@@ -230,7 +237,7 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
           unitId: t.unitId,
           refId: t.id,
           createdAt: t.at,
-          message: "Dinheiro em trânsito há mais de 2 dias",
+          message: `${t.label} de R$ ${money(cents(t.amount)).replace(".", ",")} em trânsito há mais de 2 dias`,
         });
       if (!q.unitId && s.networkPermissions.includes("finance.read") && ledgerDiverges(db()))
         items.push({
