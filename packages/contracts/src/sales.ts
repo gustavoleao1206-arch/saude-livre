@@ -576,7 +576,6 @@ export const SaleCompanySchema = z
   .meta({ id: 'SaleCompany' });
 export type SaleCompany = z.infer<typeof SaleCompanySchema>;
 
-
 export const SaleSchema = z
   .object({
     id: UuidSchema,
