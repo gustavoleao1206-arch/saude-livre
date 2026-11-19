@@ -404,6 +404,9 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     const request = SaleRequestPageSchema.parse(
       (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
     ).items.find((r) => r.saleId === sale.id)!;
+    // 0.6.4: o pedido traz o tipo de cliente e a fatura atual (a fila não lê a venda).
+    expect(request).toMatchObject({ customerKind: 'company', refundPlan: [] });
+    expect(request.invoice.map((p) => p.amount)).toEqual(['410.00', '410.00', '410.00']);
     // Decide outra pessoa com `sales.approve`: nem quem pediu (Gerente) nem quem vendeu (Administrador).
     const roles = await systemRoleIds(owner, net.tenantId);
     const otherManager = (
@@ -863,6 +866,9 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       const asked = SaleRequestPageSchema.parse(
         (await manager.get(`/sale-requests?unitId=${MCZ()}&status=pending`, opts())).body,
       ).items.find((r) => r.saleId === sale.id)!;
+      // 0.6.4: quem recebeu o pagamento vem no plano (não decide a devolução dele).
+      expect(asked).toMatchObject({ customerKind: 'person', invoice: [] });
+      expect(asked.refundPlan[0]!.receivedById).toBe(current.payments[0]!.received.userId);
       expectStatus(
         await manager.post(`/sale-requests/${asked.id}/approve`, { saleVersion: asked.saleVersion }, opts()),
         200,

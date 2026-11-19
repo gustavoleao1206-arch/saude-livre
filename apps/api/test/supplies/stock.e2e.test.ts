@@ -497,6 +497,10 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         flags: [],
         approvalRequired: true,
       });
+      // 0.6.4: o título mostra quem mudou o valor.
+      expect((edited.body as { amountChangedBy: { userId: string } | null }).amountChangedBy?.userId).toBe(
+        net.admin.id,
+      );
       // Outra pessoa do Financeiro confere: fica "em aberto" (não "aprovado").
       const roles = await systemRoleIds(owner, net.tenantId);
       const finance = (
