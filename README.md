@@ -476,6 +476,134 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
    - tolerância acima de R$ 10,00 ou limite da despesa acima de R$ 1.000,00, só o Administrador da rede (decisão 25).
 4. O **resumo de vendas** e os **alertas** da unidade ficam em **Vendas**: vendas sem pagamento há 24 h, pedidos pendentes, devoluções a executar e fechamentos a conferir.
 
+## Testar a Etapa 4b sozinho (empresas e financeiro)
+
+Roteiro para homologar a Etapa 4b:
+- empresas clientes, contratos e venda à empresa com fatura;
+- contas a receber e a pagar;
+- baixas, transferências e depósitos;
+- fluxo de caixa e alertas.
+
+Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os preços e as vendas criados no roteiro anterior. Use só **dados fictícios**. A empresa, o fornecedor e a nota são inventados.
+
+### 1. Preparar a pessoa do Financeiro
+
+1. Administrador: crie um usuário com o papel **Financeiro** (papel de rede; passo 6 do Módulo 01) e faça o primeiro acesso dele em outro navegador. Ele precisa de MFA.
+2. O Financeiro também tem **controle duplo**: quem lança, confere ou registra não aprova nem estorna. Por isso o roteiro alterna entre o Financeiro e o Administrador.
+3. Financeiro: **Financeiro → Configurações → Categorias**, crie a despesa "Energia elétrica".
+
+### 2. Empresa e contrato (Financeiro)
+
+1. **Empresas e contratos → Nova empresa:**
+   - CNPJ `HO.MOL.EMP/0001-09` (alfanumérico, fictício);
+   - razão social "Homologação Empresa Fictícia Ltda";
+   - contato "Contato Fictício".
+2. **Contratos → Novo contrato**, para essa empresa:
+   - unidade Demo Maceió e início hoje;
+   - prazo de 30 dias, 2 parcelas, multa de 2 % e juros de 1 % ao mês;
+   - uma vacina do catálogo por R$ 120,00.
+
+   **Ativar contrato.**
+3. **O que conferir:**
+   - o mesmo CNPJ de novo é recusado;
+   - o Gerente vê a empresa, mas **não vê o contato**;
+   - o contrato ativo não se edita: só se encerra ou se cancela.
+
+### 3. Venda à empresa e fatura (Gerente)
+
+1. **Vendas → Nova venda**, escolha **Empresa** e o contrato:
+   - a vacina sai pelo preço do contrato, sem beneficiário (opcional na empresa);
+   - 3 doses.
+
+   **Confirmar venda:** R$ 360,00.
+2. A venda não tem **Receber**. O detalhe mostra a **fatura**: 2 parcelas de R$ 180,00, com o vencimento em 30 dias e no mês seguinte.
+3. **O que conferir:**
+   - o contrato com venda não se cancela mais;
+   - uma vacina fora do contrato não entra na venda.
+
+### 4. Baixa agrupada da fatura e estorno (Financeiro e Administrador)
+
+1. Financeiro: **Financeiro → A receber**, filtre a empresa, marque as duas parcelas e **Baixar selecionados**. Escolha a conta do banco e **Confirmar baixa**, com R$ 360,00. A venda passa a **Paga**.
+2. Administrador: abra o título da 2ª parcela e, no histórico de baixas, **Estornar baixa do título**, com um motivo. A parcela volta a **Em aberto**, e a venda volta a ter R$ 180,00 em aberto.
+3. **O que conferir:**
+   - o Financeiro não estorna a baixa que ele mesmo registrou;
+   - o título não mostra a vacina, só o número da venda e a empresa.
+
+### 5. PIX do balcão: baixa e "não recebido" (Financeiro e Caixa)
+
+1. Financeiro: em **A receber**, o PIX de R$ 270,00 da venda do fluxo B (passo 5 da 4a) está **a confirmar**.
+   - Ele mostra o código E2E, o valor e a data, sem o nome do pagador.
+   - **Baixar título** na conta de recebimento: o pagamento passa a **Confirmado pelo banco**.
+2. Caixa: abra o caixa contando os R$ 90,00 que ficaram nele no fechamento da 4a, faça uma venda só com o serviço e **Receber** por PIX com outro código fictício.
+3. Financeiro: no título desse PIX, **Não recebido** (decisão 28), com um motivo. O título é cancelado, o pagamento é anulado e a venda volta a ter R$ 50,00 em aberto. Quem recebeu o pagamento não consegue marcá-lo.
+
+### 6. Repasse da maquininha com ajuste (Financeiro)
+
+1. Em **A receber**, filtre a "Maquininha Fictícia" e marque:
+   - o débito de R$ 50,00 da correção (passo 6 da 4a), que entra pelo líquido, R$ 49,25;
+   - a 1ª parcela do crédito parcelado (R$ 30,00), pelo líquido, R$ 28,80;
+   - o **débito da maquininha** de R$ 27,50 da devolução no cartão (passo 7 da 4a), que entra negativo.
+2. **Baixar selecionados** na conta do banco, com o **Valor depositado pelo adquirente** de R$ 50,50. A soma dos líquidos é R$ 50,55, então a **linha de ajuste** fica em −R$ 0,05 (despesa). Até R$ 1,00, o ajuste não precisa de nota.
+
+### 7. Nota de vacina com duplicatas (Administrador, Financeiro)
+
+1. Administrador: **Estoque → Recebimentos → Novo recebimento**, importe `docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml`:
+   - lote `HOMOL04`, 2 caixas;
+   - sem pedido, com uma justificativa;
+   - 5 °C.
+
+   A tela do recebimento não mostra nada financeiro.
+2. Financeiro: **Financeiro → A pagar** mostra duas contas **A conferir** do fornecedor, `1003/001` e `1003/002`, de R$ 150,00 cada, com os vencimentos da nota. **Conferir título** em cada uma, com a categoria "Compra de vacinas": viram **Em aberto**. Sem pedido de compra, a aprovação não é dispensada.
+3. Financeiro: a tela não mostra **Aprovar pagamento** a quem conferiu (nem a quem mudou o valor).
+4. Administrador: **Aprovar pagamento** da `1003/001`. O cartão mostra o fornecedor, o documento, o valor, o vencimento, a categoria e quem conferiu.
+5. Financeiro: **Baixar título** da `1003/001`, do banco.
+
+### 8. Conta a pagar manual (Financeiro e Administrador)
+
+1. Financeiro: **A pagar → Lançamento manual**:
+   - contraparte em texto, "Concessionária Fictícia de Energia";
+   - categoria "Energia elétrica";
+   - R$ 300,00 em 3 parcelas.
+
+   A prévia mostra 3 × R$ 100,00, de mês em mês.
+2. Administrador: **Aprovar pagamento** da 1ª parcela e **Cancelar título** da 3ª, com um motivo.
+3. Financeiro: a 2ª não oferece **Baixar título** nem a seleção para baixa, porque a conta a pagar precisa de aprovação antes.
+
+### 9. Depósito em trânsito e extrato (Caixa, Gerente e Financeiro)
+
+1. Caixa: **Sangria** de R$ 50,00 para o cofre.
+2. Gerente: em **Aprovações**, receba a sangria no cofre.
+3. Financeiro: **Financeiro → Transferências → Nova transferência**, tipo "Depósito do cofre no banco", de R$ 50,00. O dinheiro sai do cofre na hora e fica **em trânsito**.
+4. Financeiro: **Confirmar depósito** com R$ 50,00. O **Extrato da conta** do banco (**Contas e extratos**) mostra a entrada. Um valor diferente exige nota e só outra pessoa confirma, não quem registrou o depósito (decisão 30).
+5. **O que conferir:**
+   - o Gerente vê só os movimentos da própria unidade e não vê o saldo do banco ("o saldo total desta conta é da rede");
+   - uma transferência entre contas de CNPJs diferentes é recusada.
+
+### 10. Fluxo de caixa e alertas (Financeiro)
+
+1. **Financeiro → Fluxo de caixa**, por unidade e consolidado, por dia, semana e mês:
+   - o **realizado** traz as baixas e o depósito;
+   - o **previsto** traz a 2ª parcela da fatura, a duplicata `1003/002`, as parcelas da energia e os recebíveis do cartão (pelo líquido);
+   - à parte, aparecem o que está **em trânsito** e o saldo das **vendas a pessoas** em aberto, só somado e sem nomes.
+2. **Alertas:**
+   - nota a conferir;
+   - conta a pagar esperando aprovação;
+   - PIX do balcão sem baixa há mais de 3 dias;
+   - débito da maquininha em aberto há mais de 30 dias;
+   - depósito em trânsito há mais de 2 dias.
+
+   Os alertas com prazo (2, 3 e 30 dias) só aparecem depois desse tempo.
+
+### 11. Teto da baixa e abatimento (Financeiro e Administrador)
+
+1. **Teto (decisão 29).** Financeiro: na 1ª parcela da energia (aprovada no passo 8), **Baixar título** de R$ 60,00 do principal mais R$ 1,00 de juros. É recusado: sem autorização, a conta a pagar não leva juros nem multa.
+   - Administrador: no título, **Autorizar encargos/descontos** até R$ 5,00, com um motivo.
+   - Financeiro: a mesma baixa agora passa, e o título fica **Baixado em parte**. Quem autorizou não registra baixa acima do teto nesse título.
+   - Na conta a receber, desconto + retenções até 5 % do principal não precisam de autorização.
+2. **Abatimento (decisão 31).** Administrador: na mesma parcela, **Abater saldo** dos R$ 40,00 restantes, com um motivo.
+   - O título fica **Baixado**, sem movimento na conta, e a baixa dele não se estorna mais.
+   - Quem lançou o título ou registrou baixa dele não abate.
+
 ## Primeiro acesso (referência técnica)
 
 Não há cadastro público. Com o banco migrado e vazio, `admin:bootstrap` cria a rede (tenant), o primeiro CNPJ, a primeira unidade, os 7 papéis do sistema e o **administrador da rede**. O passo a passo está em [Testar o Módulo 01 sozinho](#testar-o-módulo-01-sozinho).
