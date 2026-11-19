@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.4 — 2026-11-18 (revisão da T-0014-r3)
+
+### Acrescentado
+- **`SaleRequest`:**
+  - `customerKind`;
+  - `invoice`, a fatura atual da venda à empresa (vazia na venda a pessoa);
+  - `refundPlan[].receivedById`, quem recebeu o pagamento, que não decide a devolução dele (decisão 22).
+
+  A fila de aprovações deixa de ler as vendas.
+- **`FinanceTitle` (detalhe):** `amountChangedBy` (`userId`, `name`), quem mudou o valor na conferência, que não aprova (decisão 12).
+- O esquema `SaleInvoiceInstallment` passou para antes de `SaleRequest`. O conteúdo não mudou.
+
 ## 0.6.3 — 2026-11-16 (pendências baixas da revisão da 4b)
 
 ### Mudado

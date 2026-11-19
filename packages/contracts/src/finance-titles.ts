@@ -228,6 +228,8 @@ export const FinanceTitleSchema = z
     cancelled: ReasonStampSchema.nullable(),
     /** (0.6.1) Baixas do título, da mais antiga à mais nova, com o estorno. */
     settlements: z.array(FinanceTitleSettlementSchema),
+    /** (0.6.4, decisão 12) Quem mudou o valor na conferência: não aprova o título. */
+    amountChangedBy: z.object({ userId: UuidSchema, name: z.string() }).nullable(),
     /** (0.6.1) Fatura de empresa (`sale_invoice`): multa e juros do contrato, sugeridos na baixa. */
     lateCharges: FinanceLateChargesSchema.nullable(),
     /** (0.6.2, decisão 31) Abatimento do saldo que sobrou, sem dinheiro: o valor, quem, quando e o motivo. */

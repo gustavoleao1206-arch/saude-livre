@@ -338,6 +338,8 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
         kind: "discount",
         status: "pending",
         saleVersion: 1,
+        customerKind: "person",
+        invoice: [],
         payerName: payer.name,
         grossTotal: "100.00",
         discountTotal: "20.00",

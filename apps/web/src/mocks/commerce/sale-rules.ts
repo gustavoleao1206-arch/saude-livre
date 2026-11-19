@@ -131,6 +131,9 @@ export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleR
     kind,
     status: "pending",
     saleVersion: sale.version,
+    // Contratos 0.6.4 — ajuste mínimo do Claude; a T-0017 traz a fatura da empresa para o cartão de aprovação.
+    customerKind: sale.customerKind,
+    invoice: [],
     payerName: sale.payer?.name ?? sale.company!.corporateName,
     grossTotal: sale.grossTotal,
     discountTotal: sale.discountTotal,
@@ -223,7 +226,12 @@ export function validateRefundPlan(
     );
     if (cents(p.amount) <= 0n || cents(p.amount) + used > cents(payment.amount))
       fail("sale.refund_plan_mismatch", `refundPlan.${index}.amount`);
-    return { ...p, amount: money(cents(p.amount)), paymentMethod: payment.method };
+    return {
+      ...p,
+      amount: money(cents(p.amount)),
+      paymentMethod: payment.method,
+      receivedById: payment.received.userId ?? null,
+    };
   });
   return { newTotal: money(newTotal), refundTotal: money(due), refundPlan: result };
 }

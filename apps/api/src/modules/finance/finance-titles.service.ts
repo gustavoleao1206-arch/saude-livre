@@ -128,6 +128,7 @@ export class FinanceTitlesService {
               ...ids((r) => r.approvedBy),
               ...ids((r) => r.cancelledBy),
               ...ids((r) => r.writtenOffBy),
+              ...ids((r) => r.amountChangedBy),
               ...ids((r) => r.chargesAuthorizedBy),
             ],
           },
@@ -199,6 +200,9 @@ export class FinanceTitlesService {
         approved: stamp(r.approvedAt, r.approvedBy),
         cancelled: r.cancelledAt ? { ...stamp(r.cancelledAt, r.cancelledBy)!, reason: r.cancelReason ?? '' } : null,
         settlements: extras?.settlements.get(r.id) ?? [],
+        amountChangedBy: r.amountChangedBy
+          ? { userId: r.amountChangedBy, name: userName.get(r.amountChangedBy) ?? '' }
+          : null,
         writtenOff: r.writtenOffAt
           ? {
               ...stamp(r.writtenOffAt, r.writtenOffBy)!,
@@ -364,6 +368,7 @@ export class FinanceTitlesService {
             approved: _a,
             cancelled: _x,
             settlements: _s,
+            amountChangedBy: _acb,
             lateCharges: _l,
             writtenOff: _w,
             chargesAuthorization: _ca,

@@ -1,13 +1,14 @@
 # Revisão da T-0014 (Claude): telas da Etapa 4b — empresas e contratos, venda à empresa e financeiro
 
-**Parecer da rodada 1 (15/11/2026): aprovada com correções.** Segue para a rodada 2 (`T-0014-r2`).
+**Parecer: aprovada na rodada 3 (18/11/2026).** Commit `9b9e030`, mesclado no `develop` em `9ec4e96`. Os ajustes da fila de aprovações e do depósito seguem na T-0017.
 
 ## Rodadas
 
 | Rodada | O que houve |
 |---|---|
 | 1 | Entrega completa sobre os mocks, sem commits: 53 arquivos, 1.608 testes, E2E escrito (o sandbox bloqueou a porta). O Claude salvou a entrega no WIP `207e547`, corrigiu `/empresas` no `session-gate` (`d2c73ea`), mesclou o `develop` com os contratos 0.6.1 (`256d67e`) e fez um ajuste mínimo no mock para compilar (`9eafa04`). |
-| 2 (`T-0014-r2`) | Correções abaixo e uso dos contratos 0.6.1. |
+| 2 (`T-0014-r2`) | Interrompida pelo limite de uso do Codex em 15/11 (WIP `076e384`). |
+| 3 (`T-0014-r3`) | Conclusão da rodada 2, decisões 28 a 32 e regras da revisão independente (contratos 0.6.2 e 0.6.3), depois da mescla do `develop` (`84af913`). Aprovada. |
 
 ## Conferido pelo Claude (rodada 1)
 
@@ -75,3 +76,15 @@ Ajustes que vão para a rodada 2:
   - Hoje o "não recebido" cancela só a devolução **pendente** sobre o pagamento.
   - Se a devolução por PIX já estava com o Financeiro (o PIX tinha sido baixado e a baixa foi estornada depois), a devolução e o título a pagar continuam abertos.
   - Decidido e implementado: a devolução que ainda não foi paga é cancelada junto, com o título a pagar dela. Se ela já foi paga, a marcação é recusada (a baixa da devolução não se estorna) e o Financeiro cobra o cliente por conta a receber.
+
+## Conferido pelo Claude (rodada 3)
+
+| Verificação | Resultado |
+|---|---|
+| Escopo (`scope-guard --files`, 32 arquivos) | ✅ todos no escopo de T-0014 |
+| Lint, tipos, prettier, OpenAPI, auditoria | ✅ |
+| Vitest | ✅ contratos 155, web 1.706, API 958 |
+| E2E com mocks e axe (fora do sandbox, porta 3216) | ✅ 215 de 215, os 13 da 4b incluídos, na segunda tentativa (a primeira parou no aviso de versão do Next.js) |
+| Revisor independente (só leitura) | LGPD, `canAt`, decisões 28 a 31, filtros e leituras de venda conferidos. Achados que vão para a T-0017: (1) a fila de aprovações lê todas as vendas da unidade para achar as de empresa; (2) quem recebeu o pagamento vê "Aprovar" no cancelamento com devolução (a API recusa); (3) aviso de fatura em venda a pessoa; (4) a confirmação do depósito com diferença fica escondida só por CSS; (5) "Aprovar pagamento" não se esconde de quem mudou o valor (o contrato não trazia o campo); (6) frágil: a sugestão de multa e juros pode ser refeita; (7) leitura de venda por linha na troca de forma da devolução |
+
+Contratos 0.6.4 (Claude): o pedido de venda traz `customerKind`, `invoice` e `refundPlan[].receivedById`; o título traz `amountChangedBy`. Com isso, a T-0017 resolve os achados 1, 2, 3 e 5 sem ler vendas.

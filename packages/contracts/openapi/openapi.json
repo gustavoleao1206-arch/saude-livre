@@ -40653,6 +40653,25 @@
               "$ref": "#/components/schemas/FinanceTitleSettlement"
             }
           },
+          "amountChangedBy": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
           "lateCharges": {
             "nullable": true,
             "allOf": [
@@ -40768,6 +40787,7 @@
           "approved",
           "cancelled",
           "settlements",
+          "amountChangedBy",
           "lateCharges",
           "writtenOff",
           "chargesAuthorization"
@@ -43679,6 +43699,13 @@
             "minimum": 1,
             "maximum": 9007199254740991
           },
+          "customerKind": {
+            "type": "string",
+            "enum": [
+              "person",
+              "company"
+            ]
+          },
           "payerName": {
             "type": "string"
           },
@@ -43784,13 +43811,20 @@
                 "amount": {
                   "type": "string",
                   "pattern": "^\\d{1,12}\\.\\d{2}$"
+                },
+                "receivedById": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 }
               },
               "required": [
                 "paymentId",
                 "paymentMethod",
                 "method",
-                "amount"
+                "amount",
+                "receivedById"
               ],
               "additionalProperties": false
             }
@@ -43801,6 +43835,12 @@
           },
           "hasPixKey": {
             "type": "boolean"
+          },
+          "invoice": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleInvoiceInstallment"
+            }
           },
           "reason": {
             "nullable": true,
@@ -43870,6 +43910,7 @@
           "kind",
           "status",
           "saleVersion",
+          "customerKind",
           "payerName",
           "grossTotal",
           "discountTotal",
@@ -43882,6 +43923,7 @@
           "refundPlan",
           "refundTotal",
           "hasPixKey",
+          "invoice",
           "reason",
           "requested",
           "decided",

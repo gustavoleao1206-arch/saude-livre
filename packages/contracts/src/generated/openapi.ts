@@ -7002,6 +7002,11 @@ export interface components {
         reason: string;
       } | null;
       settlements: components['schemas']['FinanceTitleSettlement'][];
+      amountChangedBy: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+      } | null;
       lateCharges: components['schemas']['FinanceLateCharges'] | null;
       writtenOff: {
         /** Format: date-time */
@@ -7818,6 +7823,8 @@ export interface components {
       /** @enum {string} */
       status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
       saleVersion: number;
+      /** @enum {string} */
+      customerKind: 'person' | 'company';
       payerName: string;
       grossTotal: string;
       discountTotal: string;
@@ -7842,9 +7849,12 @@ export interface components {
         /** @enum {string} */
         method: 'cash' | 'card_reversal' | 'pix' | 'bank_transfer';
         amount: string;
+        /** Format: uuid */
+        receivedById: string | null;
       }[];
       refundTotal: string;
       hasPixKey: boolean;
+      invoice: components['schemas']['SaleInvoiceInstallment'][];
       reason: string | null;
       requested: {
         /** Format: date-time */

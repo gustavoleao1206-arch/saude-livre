@@ -87,6 +87,8 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
+    // Contratos 0.6.4 — quem mudou o valor (ajuste mínimo do Claude).
+    amountChangedBy: t.amountChangedBy ? { userId: t.amountChangedBy, name: "" } : null,
     ...t.meta,
     settlements: db.batches
       .flatMap((b) =>
@@ -156,6 +158,7 @@ export function newTitle(
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
+    amountChangedBy: null,
     settlements: [],
     lateCharges: null,
     ...values,

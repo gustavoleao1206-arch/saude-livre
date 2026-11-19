@@ -17,6 +17,7 @@ import type {
   SaleStatus,
   SaleBilling,
   SaleCompany,
+  SaleInvoiceInstallment,
 } from '@sl/contracts';
 import { centsToMoney, moneyToCents } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -220,6 +221,7 @@ function toRequest(
   names: Names,
   payments: Map<string, PaymentRow>,
   bank: Map<string, BankConfirmation>,
+  invoice: SaleInvoiceInstallment[],
 ): SaleRequest {
   const items = (r.items as unknown as RequestItemJson[]).map((i) => {
     const item = sale.items.find((x) => x.id === i.itemId);
@@ -237,6 +239,8 @@ function toRequest(
     paymentMethod: (payments.get(p.paymentId)?.method ?? 'cash') as PaymentMethod,
     method: p.method,
     amount: p.amount,
+    // 0.6.4: quem recebeu o pagamento não decide a devolução dele (decisão 22).
+    receivedById: payments.get(p.paymentId)?.receivedBy ?? null,
   }));
   const payment = r.paymentId ? payments.get(r.paymentId) : undefined;
   return {
@@ -247,6 +251,7 @@ function toRequest(
     kind: r.kind as SaleRequestKind,
     status: r.status as SaleRequestStatus,
     saleVersion: r.saleVersion,
+    customerKind: sale.customerKind as 'person' | 'company',
     payerName: customerName(sale, names),
     grossTotal: m2(sale.grossTotal),
     discountTotal: m2(sale.discountTotal),
@@ -259,6 +264,7 @@ function toRequest(
     refundPlan: plan,
     refundTotal: m2(r.refundTotal),
     hasPixKey: r.paymentKeyCiphertext !== null,
+    invoice,
     reason: r.reason,
     requested: stamp(names, r.requestedAt, r.requestedBy)!,
     decided: stamp(names, r.decidedAt, r.decidedBy),
@@ -280,6 +286,7 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
   const paidNet =
     moneyToCents(m2(sale.paidTotal)) - moneyToCents(m2(sale.refundedTotal)) - moneyToCents(m2(sale.refundPendingTotal));
   const open = moneyToCents(m2(sale.total)) - paidNet;
+  const invoice = sale.customerKind === 'company' ? await invoiceOf(tx, sale.id) : [];
   return {
     id: sale.id,
     unitId: sale.unitId,
@@ -292,7 +299,7 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
       : null,
     company: saleCompany(sale, names),
     billing: sale.billing as SaleBilling,
-    invoice: sale.customerKind === 'company' ? await invoiceOf(tx, sale.id) : [],
+    invoice,
     status: sale.status as SaleStatus,
     paymentStatus: sale.paymentStatus as SalePaymentStatus,
     grossTotal: m2(sale.grossTotal),
@@ -330,7 +337,7 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
     }),
     payments: sale.payments.map((p) => toPayment(p, names, bank)),
     refunds: sale.refunds.map((r) => toRefund(r, sale, names, payments)),
-    requests: sale.requests.map((r) => toRequest(r, sale, names, payments, bank)),
+    requests: sale.requests.map((r) => toRequest(r, sale, names, payments, bank, invoice)),
     entitlements: {
       pending: count('pending'),
       cancelled: count('cancelled'),
@@ -358,7 +365,8 @@ export async function requestViews(
   for (const r of requests) {
     const sale = sales.find((s) => s.id === r.saleId)!;
     const bank = await confirmations(tx, sale.payments);
-    out.push(toRequest(r, sale, names, new Map(sale.payments.map((p) => [p.id, p])), bank));
+    const invoice = sale.customerKind === 'company' ? await invoiceOf(tx, sale.id) : [];
+    out.push(toRequest(r, sale, names, new Map(sale.payments.map((p) => [p.id, p])), bank, invoice));
   }
   return out;
 }

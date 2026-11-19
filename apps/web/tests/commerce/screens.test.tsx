@@ -155,9 +155,19 @@ it("aprovação de cancelamento mostra item, beneficiário, doses, novo total e 
       },
     ],
     newTotal: "56.79",
-    refundPlan: [{ paymentId: cid(732), paymentMethod: "cash" as const, method: "cash" as const, amount: "43.21" }],
+    refundPlan: [
+      {
+        paymentId: cid(732),
+        paymentMethod: "cash" as const,
+        method: "cash" as const,
+        amount: "43.21",
+        receivedById: null,
+      },
+    ],
     refundTotal: "43.21",
     hasPixKey: false,
+    customerKind: "person" as const,
+    invoice: [],
     reason: "Cliente pediu cancelamento",
   };
   mount(<RequestDetails request={r} />);

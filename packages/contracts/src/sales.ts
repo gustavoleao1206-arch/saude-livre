@@ -491,6 +491,20 @@ export const SALE_REQUEST_STATUS_LABELS: Record<SaleRequestStatus, string> = {
   withdrawn: 'Retirado',
 };
 
+/** Parcela da fatura (título `sale_invoice` a receber da empresa; 4b). */
+export const SaleInvoiceInstallmentSchema = z
+  .object({
+    titleId: UuidSchema,
+    installment: z.number().int().min(1),
+    installments: z.number().int().min(1),
+    dueOn: IsoDateSchema,
+    amount: MoneyValueSchema,
+    settledAmount: MoneyValueSchema,
+    status: FinanceTitleStatusSchema,
+  })
+  .meta({ id: 'SaleInvoiceInstallment' });
+export type SaleInvoiceInstallment = z.infer<typeof SaleInvoiceInstallmentSchema>;
+
 /**
  * Pedido de aprovação, com TUDO o que se aprova (lição F1 da Etapa 3): os valores da venda, o
  * percentual, o pagamento a corrigir, os itens e o plano de devolução.
@@ -505,6 +519,8 @@ export const SaleRequestSchema = z
     status: SaleRequestStatusSchema,
     /** Versão da venda que o aprovador vê; a aprovação a confere (`resource.version_conflict`). */
     saleVersion: z.number().int().min(1),
+    /** (0.6.4) Venda a pessoa ou à empresa: a fila de aprovações não precisa ler a venda. */
+    customerKind: SaleCustomerKindSchema,
     payerName: z.string(),
     grossTotal: MoneyValueSchema,
     discountTotal: MoneyValueSchema,
@@ -531,10 +547,14 @@ export const SaleRequestSchema = z
         paymentMethod: PaymentMethodSchema,
         method: RefundMethodSchema,
         amount: MoneyValueSchema,
+        /** (0.6.4) Quem recebeu o pagamento: não decide a devolução dele (decisão 22). */
+        receivedById: UuidSchema.nullable(),
       }),
     ),
     refundTotal: MoneyValueSchema,
     hasPixKey: z.boolean(),
+    /** (0.6.4) Fatura atual da venda à empresa (vazia na venda a pessoa), para o cartão de aprovação. */
+    invoice: z.array(SaleInvoiceInstallmentSchema),
     reason: z.string().nullable(),
     requested: PersonStampSchema,
     decided: PersonStampSchema.nullable(),
@@ -556,19 +576,6 @@ export const SaleCompanySchema = z
   .meta({ id: 'SaleCompany' });
 export type SaleCompany = z.infer<typeof SaleCompanySchema>;
 
-/** Parcela da fatura (título `sale_invoice` a receber da empresa; 4b). */
-export const SaleInvoiceInstallmentSchema = z
-  .object({
-    titleId: UuidSchema,
-    installment: z.number().int().min(1),
-    installments: z.number().int().min(1),
-    dueOn: IsoDateSchema,
-    amount: MoneyValueSchema,
-    settledAmount: MoneyValueSchema,
-    status: FinanceTitleStatusSchema,
-  })
-  .meta({ id: 'SaleInvoiceInstallment' });
-export type SaleInvoiceInstallment = z.infer<typeof SaleInvoiceInstallmentSchema>;
 
 export const SaleSchema = z
   .object({

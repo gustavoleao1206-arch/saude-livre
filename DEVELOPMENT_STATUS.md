@@ -155,7 +155,11 @@ _Atualizado em 14/11/2026 pelo Claude._
   - **Pendências da revisão, 17/11/2026:**
     - S9, D5/S11 e D12 (em parte) resolvidos, com a migração `20261117000000_m06_travas_marcas_devolucao`;
     - ficam pendentes o estorno do ajuste do adquirente e o cancelamento por origem no banco.
-  - **Próximo:** em 18/11, concluir a T-0014-r2. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
+  - **T-0014 aprovada na rodada 3** (18/11/2026):
+    - commit `9b9e030`, mesclado no `develop` em `9ec4e96`;
+    - E2E com 215 de 215;
+    - os ajustes do revisor seguem na T-0017, com os contratos 0.6.4.
+  - **Próximo:** T-0017 (Codex). Depois, C-15b: o E2E de ponta a ponta da 4b e o roteiro do README, já com os rótulos reais. Por fim, a revisão final e a homologação da 4b. Depois, C-15b (E2E de ponta a ponta e roteiro), revisão da 4b e homologação.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
