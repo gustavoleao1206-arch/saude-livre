@@ -131,9 +131,8 @@ export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleR
     kind,
     status: "pending",
     saleVersion: sale.version,
-    // Contratos 0.6.4 — ajuste mínimo do Claude; a T-0017 traz a fatura da empresa para o cartão de aprovação.
     customerKind: sale.customerKind,
-    invoice: [],
+    invoice: sale.customerKind === "company" ? sale.invoice : [],
     payerName: sale.payer?.name ?? sale.company!.corporateName,
     grossTotal: sale.grossTotal,
     discountTotal: sale.discountTotal,

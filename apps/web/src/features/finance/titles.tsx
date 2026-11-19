@@ -1,7 +1,7 @@
 "use client";
 import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useMemo } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -83,7 +83,7 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
     setSelected([]);
     setQuery((q) => ({ ...q, [key]: typeof value === "boolean" ? (value ? "true" : undefined) : value || undefined }));
   };
-  const selection = list.items.filter((t) => selected.includes(t.id));
+  const selection = useMemo(() => list.items.filter((t) => selected.includes(t.id)), [list.items, selected]);
   return (
     <>
       <Result focusKey={result}>{result}</Result>
@@ -391,7 +391,10 @@ function TitleDetail({ id }: { id: string }) {
               </>
             )}
             {!other && network("finance.approve") && (
-              <Notice>Você lançou, conferiu ou recebeu este registro. A decisão cabe a outra pessoa.</Notice>
+              <Notice>Você lançou, conferiu ou recebeu este registro. A aprovação cabe a outra pessoa.</Notice>
+            )}
+            {t.amountChangedBy?.userId === session.user.id && t.approvalRequired && network("finance.approve") && (
+              <Notice>Você alterou o valor deste título. Outra pessoa deve aprovar.</Notice>
             )}
             <div className="flex flex-wrap gap-2">
               {canAt(t.unitId, "finance.write") && (
@@ -425,19 +428,21 @@ function TitleDetail({ id }: { id: string }) {
                     Abater saldo
                   </Button>
                 )}
-              {network("finance.approve") && other && (
+              {network("finance.approve") && (
                 <>
-                  {t.approvalRequired && t.status === "open" && (
-                    <Button onClick={() => setAction("approve")}>Aprovar pagamento</Button>
-                  )}
-                  {["manual", "legacy"].includes(t.origin) &&
+                  {other &&
+                    t.amountChangedBy?.userId !== session.user.id &&
+                    t.approvalRequired &&
+                    t.status === "open" && <Button onClick={() => setAction("approve")}>Aprovar pagamento</Button>}
+                  {t.created?.userId !== session.user.id &&
+                    ["manual", "legacy"].includes(t.origin) &&
                     t.settledAmount === "0.00" &&
                     ["open", "approved", "to_review"].includes(t.status) && (
                       <Button variant="outline" onClick={() => setAction("cancel")}>
                         Cancelar título
                       </Button>
                     )}
-                  {["counter_pix", "counter_transfer"].includes(t.origin) && t.status === "open" && (
+                  {other && ["counter_pix", "counter_transfer"].includes(t.origin) && t.status === "open" && (
                     <Button variant="outline" onClick={() => setAction("notReceived")}>
                       Não recebido
                     </Button>

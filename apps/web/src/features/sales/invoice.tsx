@@ -1,7 +1,7 @@
 "use client";
 import * as C from "@sl/contracts";
 import { Table, dateLabel, formatMoney, Notice } from "./shared";
-export function invoiceReduction(sale: C.Sale, newTotal: string) {
+export function invoiceReduction(sale: Pick<C.Sale, "total" | "invoice">, newTotal: string) {
   let excess = C.moneyToCents(sale.total) - C.moneyToCents(newTotal);
   const amounts = new Map(sale.invoice.map((p) => [p.titleId, p.amount]));
   for (const p of [...sale.invoice].sort((a, b) => b.installment - a.installment)) {
@@ -14,7 +14,7 @@ export function invoiceReduction(sale: C.Sale, newTotal: string) {
   }
   return { amounts, credit: C.centsToMoney(excess > 0n ? excess : 0n) };
 }
-export function InvoiceTable({ sale, newTotal }: { sale: C.Sale; newTotal?: string }) {
+export function InvoiceTable({ sale, newTotal }: { sale: Pick<C.Sale, "total" | "invoice">; newTotal?: string }) {
   const preview = newTotal !== undefined ? invoiceReduction(sale, newTotal) : null;
   return (
     <div className="space-y-3">
