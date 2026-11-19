@@ -48,9 +48,9 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
 | Modo | Comando | API | Specs |
 |---|---|---|---|
 | Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos os `*-real` |
-| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real` e `commerce-real`, nessa ordem |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real`, `commerce-real` e `finance-real`, nessa ordem |
 
-- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
+- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`). Para preservar o `sl_dev` (por exemplo, com o CRM aberto em :3100), rode a partir de outra worktree com o banco de testes no ambiente: `DATABASE_URL` e `DATABASE_MIGRATION_URL` apontando para o `sl_test` têm prioridade sobre o `.env`.
 - Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
 - `admin-real.spec.ts` (projeto `fullstack-admin`, dependente do `fullstack`) continua com a conta do administrador que o `fluxo-real` preparou: a senha atual, o segredo TOTP e o último passo usado vão num arquivo 0600 ao lado do arquivo de credenciais (`<E2E_CREDENTIALS_FILE>.estado.json`, ou `E2E_STATE_FILE`; `e2e/support/fullstack-state.ts`). Cobre CNPJ e unidade, usuário de Recepção com a senha provisória exibida uma vez (primeiro acesso, menu sem Administração, `/usuarios` sem acesso), nova senha provisória e desativação, papel de unidade (permissões só de rede bloqueadas), configurações de segurança e a auditoria dessas ações.
 - `supplies-real.spec.ts` (projeto `fullstack-supplies`, depois do `fullstack-patients`) cobre a Etapa 3 de ponta a ponta com duas pessoas. O administrador cadastra pela API a vacina, a apresentação, o fornecedor e um Gerente de unidade, que faz o primeiro acesso com MFA. Depois:
@@ -68,6 +68,14 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
   - cancelamento com devolução em dinheiro e estorno no cartão;
   - fechamento cego com diferença, conferido pelo Gerente;
   - nenhum dado pessoal em URL.
+- `finance-real.spec.ts` (projeto `fullstack-finance`, depois do `fullstack-commerce`) cobre a Etapa 4b de ponta a ponta com o administrador e uma pessoa do Financeiro (com MFA). O administrador prepara pela API o serviço, a conta bancária, a categoria de despesa e o saldo inicial do cofre, que o Financeiro aprova. Depois:
+  - o Financeiro cadastra a empresa e o contrato pela tela e o ativa;
+  - venda à empresa pelo contrato, com a fatura em 2 parcelas e sem "Receber";
+  - baixa agrupada da fatura no banco, e o estorno da 2ª parcela pelo administrador (quem registrou não estorna);
+  - conta a pagar manual em 3 parcelas: aprovação por outra pessoa, teto de juros (decisão 29), baixa em parte e abatimento do saldo (decisão 31);
+  - depósito do cofre no banco que quem registrou não confirma com diferença (decisão 30), e o extrato do banco;
+  - fluxo de caixa e alertas;
+  - nenhum CNPJ, razão social nem contato em URL.
 - Vendas, caixa e financeiro nos E2E com mocks (`e2e/support/fake-commerce-api.ts`): a API fictícia em memória `src/mocks/commerce` responde por HTTP, por mundo e no mesmo tenant fictício de suprimentos (a venda lê as vacinas do catálogo).
 - Suprimentos e estoque nos E2E com mocks (`e2e/support/fake-supplies-api.ts`): a massa da API fictícia em memória `src/mocks/supplies` é **por mundo** (o contexto do navegador, que vai no token do `useProfile`) e é compartilhada pelos perfis do mesmo teste. É assim que o Aplicador registra e o Gerente aprova.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
@@ -524,7 +532,7 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 ### 4. Baixa agrupada da fatura e estorno (Financeiro e Administrador)
 
 1. Financeiro: **Financeiro → A receber**, filtre a empresa, marque as duas parcelas e **Baixar selecionados**. Escolha a conta do banco e **Confirmar baixa**, com R$ 360,00. A venda passa a **Paga**.
-2. Administrador: abra o título da 2ª parcela e, no histórico de baixas, **Estornar baixa do título**, com um motivo. A parcela volta a **Em aberto**, e a venda volta a ter R$ 180,00 em aberto.
+2. Administrador: abra o título da 2ª parcela e, no histórico de baixas, **Estornar** (diálogo "Estornar baixa do título"), com um motivo. A parcela volta a **Em aberto**, e a venda volta a ter R$ 180,00 em aberto.
 3. **O que conferir:**
    - o Financeiro não estorna a baixa que ele mesmo registrou;
    - o título não mostra a vacina, só o número da venda e a empresa.
@@ -573,7 +581,7 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 
 1. Caixa: **Sangria** de R$ 50,00 para o cofre.
 2. Gerente: em **Aprovações**, receba a sangria no cofre.
-3. Financeiro: **Financeiro → Transferências → Nova transferência**, tipo "Depósito do cofre no banco", de R$ 50,00. O dinheiro sai do cofre na hora e fica **em trânsito**.
+3. Financeiro: **Financeiro → Transferências → Nova transferência ou depósito**, tipo "Depósito do cofre no banco", de R$ 50,00. O dinheiro sai do cofre na hora e fica **em trânsito**.
 4. Financeiro: **Confirmar depósito** com R$ 50,00. O **Extrato da conta** do banco (**Contas e extratos**) mostra a entrada. Um valor diferente exige nota e só outra pessoa confirma, não quem registrou o depósito (decisão 30).
 5. **O que conferir:**
    - o Gerente vê só os movimentos da própria unidade e não vê o saldo do banco ("o saldo total desta conta é da rede");

@@ -164,7 +164,12 @@ _Atualizado em 14/11/2026 pelo Claude._
     - fila de aprovações sem ler vendas, botões de decisão pelos contratos 0.6.4, depósito com diferença sem o botão, baixa estável e o teste instável de CNPJ corrigido;
     - web 1.719 testes, API 958 e E2E com 215 de 215.
   - **C-15b:** o roteiro "Testar a Etapa 4b sozinho" está no README (`300101e`), com os rótulos reais das telas e as decisões 28 a 31.
-  - **Próximo:** o E2E de ponta a ponta da 4b (`finance-real.spec.ts`, C-15b). Depois, a revisão final e a homologação da 4b pelo proprietário.
+  - **C-15b concluída:** E2E de ponta a ponta da 4b (`apps/web/e2e/finance-real.spec.ts`, projeto `fullstack-finance`):
+    - empresa e contrato pela tela, venda à empresa com fatura, baixa agrupada e estorno por outra pessoa;
+    - conta a pagar com o teto de juros (decisão 29) e o abatimento (decisão 31);
+    - depósito com diferença confirmado por outra pessoa (decisão 30), extrato, fluxo de caixa e alertas;
+    - 51 de 51 no `sl_test`, numa worktree à parte.
+  - **Próximo:** a revisão final da 4b e a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
