@@ -169,7 +169,12 @@ _Atualizado em 14/11/2026 pelo Claude._
     - conta a pagar com o teto de juros (decisão 29) e o abatimento (decisão 31);
     - depósito com diferença confirmado por outra pessoa (decisão 30), extrato, fluxo de caixa e alertas;
     - 51 de 51 no `sl_test`, numa worktree à parte.
-  - **Próximo:** a revisão final da 4b e a homologação pelo proprietário, com o roteiro do README.
+  - **Revisão final da 4b** (20/11/2026; `.ai/reports/etapa4b-revisao-final.md`), com um revisor funcional:
+    - 12 achados, 10 no roteiro e 2 nas regras de dinheiro;
+    - o roteiro foi corrigido: o Gerente recebe a nota, o fornecedor da Etapa 3 vem antes, o débito da maquininha entra sozinho, e o fluxo de caixa e os alertas estão como a tela mostra;
+    - o teto da decisão 29 passou a somar as baixas do título (migração `20261120000000_m06_teto_acumulado`);
+    - o desconto na conta a pagar (F7) espera a decisão do proprietário.
+  - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

@@ -321,10 +321,28 @@ export class FinanceSettlementsService {
           throw fieldError(`lines.${i}.discount`, 'Desconto e retenções não podem passar do valor da linha');
         }
       });
+      // Decisão 29 (revisão final da 4b, F6): o teto vale para o título inteiro, somando as linhas não estornadas
+      // das baixas anteriores com a nova (o título está travado acima).
+      const previous = await tx.financeSettlement.findMany({
+        where: { titleId: { in: ids }, reversedAt: null },
+        select: { titleId: true, principal: true, interest: true, fine: true, discount: true, withheld: true },
+      });
       for (const { line, title, path } of lines) {
         // Decisão 29: acima do livre, só com a autorização no título, de outra pessoa que não quem registra.
         if (title.origin !== 'acquirer_debit') {
-          const { used, free } = settlementLineChargesCents(title.direction as FinanceTitleDirection, line);
+          const direction = title.direction as FinanceTitleDirection;
+          let { used, free } = settlementLineChargesCents(direction, line);
+          for (const p of previous.filter((r) => r.titleId === title.id)) {
+            const before = settlementLineChargesCents(direction, {
+              principal: m2(p.principal),
+              interest: m2(p.interest),
+              fine: m2(p.fine),
+              discount: m2(p.discount),
+              withheld: m2(p.withheld),
+            });
+            used += before.used;
+            free += before.free;
+          }
           const authorized = title.chargesAuthorizedAmount ? cents(title.chargesAuthorizedAmount) : null;
           if (used > free && (authorized === null || used > authorized || title.chargesAuthorizedBy === auth.user.id)) {
             throw new ProblemException('finance.charges_not_authorized', {

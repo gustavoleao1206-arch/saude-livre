@@ -1289,6 +1289,15 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       422,
       'finance.charges_not_authorized',
     );
+    // Revisão final da 4b (F6): o teto soma as baixas do título; R$ 2,00 já foram, então R$ 3,01 passa dos R$ 5,00.
+    expectProblem(
+      await settle(
+        { accountId: bankId, lines: [{ titleId: bill!.id, principal: '10.00', interest: '3.01' }] },
+        finance,
+      ),
+      422,
+      'finance.charges_not_authorized',
+    );
     // Decisão 31: o saldo que sobrou (R$ 40,00) se abate, sem dinheiro, por quem não lançou nem registrou a baixa.
     const partial = await title(bill!.id);
     expect(partial).toMatchObject({ status: 'partially_settled', openAmount: '40.00' });

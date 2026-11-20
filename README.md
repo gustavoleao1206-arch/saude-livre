@@ -523,15 +523,15 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
    - a vacina sai pelo preço do contrato, sem beneficiário (opcional na empresa);
    - 3 doses.
 
-   **Confirmar venda:** R$ 360,00.
+   **Salvar rascunho** e **Confirmar venda:** R$ 360,00.
 2. A venda não tem **Receber**. O detalhe mostra a **fatura**: 2 parcelas de R$ 180,00, com o vencimento em 30 dias e no mês seguinte.
 3. **O que conferir:**
-   - o contrato com venda não se cancela mais;
+   - Financeiro: no contrato, **Cancelar contrato** é recusado, porque ele já tem venda (o Gerente não gere contratos);
    - uma vacina fora do contrato não entra na venda.
 
 ### 4. Baixa agrupada da fatura e estorno (Financeiro e Administrador)
 
-1. Financeiro: **Financeiro → A receber**, filtre a empresa, marque as duas parcelas e **Baixar selecionados**. Escolha a conta do banco e **Confirmar baixa**, com R$ 360,00. A venda passa a **Paga**.
+1. Financeiro: **Financeiro → A receber**, filtre a empresa, marque as duas parcelas e **Baixar selecionados**. Escolha a conta do banco e **Confirmar baixa**, com R$ 360,00. A venda passa a **Paga** (confira na venda como Gerente: o Financeiro não lê vendas).
 2. Administrador: abra o título da 2ª parcela e, no histórico de baixas, **Estornar** (diálogo "Estornar baixa do título"), com um motivo. A parcela volta a **Em aberto**, e a venda volta a ter R$ 180,00 em aberto.
 3. **O que conferir:**
    - o Financeiro não estorna a baixa que ele mesmo registrou;
@@ -541,35 +541,42 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 
 1. Financeiro: em **A receber**, o PIX de R$ 270,00 da venda do fluxo B (passo 5 da 4a) está **a confirmar**.
    - Ele mostra o código E2E, o valor e a data, sem o nome do pagador.
-   - **Baixar título** na conta de recebimento: o pagamento passa a **Confirmado pelo banco**.
+   - **Baixar título** na conta de recebimento: o pagamento passa a **Confirmado pelo banco** (veja na venda como Gerente ou Caixa).
 2. Caixa: abra o caixa contando os R$ 90,00 que ficaram nele no fechamento da 4a, faça uma venda só com o serviço e **Receber** por PIX com outro código fictício.
-3. Financeiro: no título desse PIX, **Não recebido** (decisão 28), com um motivo. O título é cancelado, o pagamento é anulado e a venda volta a ter R$ 50,00 em aberto. Quem recebeu o pagamento não consegue marcá-lo.
+3. Financeiro: no título desse PIX, **Não recebido** (decisão 28), com um motivo. O título é cancelado, o pagamento é anulado e a venda volta a ter R$ 50,00 em aberto (veja na venda como Gerente ou Caixa).
+   - Quem recebeu o pagamento não o marca. Para ver a regra, receba um PIX como Administrador: no título dele, o Administrador não vê **Não recebido**.
 
 ### 6. Repasse da maquininha com ajuste (Financeiro)
 
-1. Em **A receber**, filtre a "Maquininha Fictícia" e marque:
+1. Em **A receber**, filtre **Tipo de contraparte: Adquirente** e a "Maquininha Fictícia", e marque:
    - o débito de R$ 50,00 da correção (passo 6 da 4a), que entra pelo líquido, R$ 49,25;
-   - a 1ª parcela do crédito parcelado (R$ 30,00), pelo líquido, R$ 28,80;
-   - o **débito da maquininha** de R$ 27,50 da devolução no cartão (passo 7 da 4a), que entra negativo.
-2. **Baixar selecionados** na conta do banco, com o **Valor depositado pelo adquirente** de R$ 50,50. A soma dos líquidos é R$ 50,55, então a **linha de ajuste** fica em −R$ 0,05 (despesa). Até R$ 1,00, o ajuste não precisa de nota.
+   - a 1ª parcela do crédito parcelado (R$ 30,00), pelo líquido, R$ 28,80.
+2. **Baixar selecionados:** o formulário inclui sozinho, negativo, o **débito da maquininha** de R$ 27,50 da devolução no cartão (passo 7 da 4a). Ele é um título a pagar e por isso não aparece em **A receber**.
+3. Escolha a conta do banco e informe o **Valor depositado pelo adquirente**, R$ 50,50. A soma dos líquidos é R$ 50,55, então a **linha de ajuste** fica em −R$ 0,05.
+   - Em **Categoria do ajuste**, escolha "Taxas de cartão": o ajuste negativo pede uma categoria de despesa.
+   - Até R$ 1,00, o ajuste não precisa de justificativa.
 
-### 7. Nota de vacina com duplicatas (Administrador, Financeiro)
+### 7. Nota de vacina com duplicatas (Administrador, Gerente e Financeiro)
 
-1. Administrador: **Estoque → Recebimentos → Novo recebimento**, importe `docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml`:
+1. Administrador, se ainda não existirem (a 4a começa com o banco zerado), cadastre como no passo 2 da Etapa 3:
+   - em **Suprimentos → Catálogo de vacinas**, a apresentação com o GTIN `7891234567895`;
+   - em **Suprimentos → Fornecedores**, o fornecedor `11.444.777/0001-61`, com a licença sanitária válida até `31/12/2099`.
+2. Gerente: **Estoque → Recebimentos → Novo recebimento**, importe `docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml`. Quem recebe a nota fica como quem lançou a conta a pagar dela e não aprova o pagamento, por isso o Gerente recebe e o Administrador aprova:
    - lote `HOMOL04`, 2 caixas;
    - sem pedido, com uma justificativa;
    - 5 °C.
 
    A tela do recebimento não mostra nada financeiro.
-2. Financeiro: **Financeiro → A pagar** mostra duas contas **A conferir** do fornecedor, `1003/001` e `1003/002`, de R$ 150,00 cada, com os vencimentos da nota. **Conferir título** em cada uma, com a categoria "Compra de vacinas": viram **Em aberto**. Sem pedido de compra, a aprovação não é dispensada.
-3. Financeiro: a tela não mostra **Aprovar pagamento** a quem conferiu (nem a quem mudou o valor).
-4. Administrador: **Aprovar pagamento** da `1003/001`. O cartão mostra o fornecedor, o documento, o valor, o vencimento, a categoria e quem conferiu.
-5. Financeiro: **Baixar título** da `1003/001`, do banco.
+3. Financeiro: **Financeiro → A pagar** mostra duas contas **A conferir** do fornecedor, `1003/001` e `1003/002`, de R$ 150,00 cada, com os vencimentos da nota. **Conferir título** em cada uma, com a categoria "Compra de vacinas": viram **Em aberto**. Sem pedido de compra, a aprovação não é dispensada.
+4. Financeiro: a tela não mostra **Aprovar pagamento** a quem conferiu (nem a quem mudou o valor).
+5. Administrador: **Aprovar pagamento** da `1003/001`. O cartão mostra o fornecedor, o documento, o valor, o vencimento, a categoria e quem conferiu.
+6. Financeiro: **Baixar título** da `1003/001`, do banco.
 
 ### 8. Conta a pagar manual (Financeiro e Administrador)
 
 1. Financeiro: **A pagar → Lançamento manual**:
    - contraparte em texto, "Concessionária Fictícia de Energia";
+   - descrição "Conta de energia";
    - categoria "Energia elétrica";
    - R$ 300,00 em 3 parcelas.
 
@@ -585,22 +592,17 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 4. Financeiro: **Confirmar depósito** com R$ 50,00. O **Extrato da conta** do banco (**Contas e extratos**) mostra a entrada. Um valor diferente exige nota e só outra pessoa confirma, não quem registrou o depósito (decisão 30).
 5. **O que conferir:**
    - o Gerente vê só os movimentos da própria unidade e não vê o saldo do banco ("o saldo total desta conta é da rede");
-   - uma transferência entre contas de CNPJs diferentes é recusada.
+   - a nova transferência só oferece como destino as contas do mesmo CNPJ da origem.
 
 ### 10. Fluxo de caixa e alertas (Financeiro)
 
-1. **Financeiro → Fluxo de caixa**, por unidade e consolidado, por dia, semana e mês:
-   - o **realizado** traz as baixas e o depósito;
-   - o **previsto** traz a 2ª parcela da fatura, a duplicata `1003/002`, as parcelas da energia e os recebíveis do cartão (pelo líquido);
-   - à parte, aparecem o que está **em trânsito** e o saldo das **vendas a pessoas** em aberto, só somado e sem nomes.
-2. **Alertas:**
-   - nota a conferir;
-   - conta a pagar esperando aprovação;
-   - PIX do balcão sem baixa há mais de 3 dias;
-   - débito da maquininha em aberto há mais de 30 dias;
-   - depósito em trânsito há mais de 2 dias.
-
-   Os alertas com prazo (2, 3 e 30 dias) só aparecem depois desse tempo.
+1. **Financeiro → Fluxo de caixa**, por unidade e consolidado, por dia, semana e mês. Em **Período até**, escolha uma data uns 4 meses à frente (o padrão vai do dia 1º do mês até hoje):
+   - o **realizado** traz as baixas: a fatura, o estorno da 2ª parcela, o PIX, o repasse da maquininha e a `1003/001`. O depósito não entra, porque transferência entre contas fica fora do realizado; só entraria uma diferença de chegada;
+   - o **previsto** traz a 2ª parcela da fatura, a duplicata `1003/002`, a 1ª e a 2ª parcelas da energia (a 3ª foi cancelada) e os recebíveis do cartão que faltam (pelo líquido);
+   - à parte, aparecem o que está **em trânsito** (R$ 0,00, porque o depósito já foi confirmado) e o saldo das **vendas a pessoas** em aberto, só somado e sem nomes.
+2. **Alertas:** aparece **conta a pagar esperando aprovação** (a `1003/002` e a 2ª parcela da energia).
+   - "Nota a conferir" aparece no passo 7, antes de conferir as duplicatas.
+   - Os alertas com prazo não aparecem com estes dados, porque tudo foi baixado, compensado ou confirmado: PIX sem baixa há mais de 3 dias, débito da maquininha há mais de 30 dias e depósito em trânsito há mais de 2 dias. Se a 4b for feita mais de 3 dias depois da 4a, o PIX de R$ 270,00 aparece no alerta antes do passo 5.
 
 ### 11. Teto da baixa e abatimento (Financeiro e Administrador)
 
