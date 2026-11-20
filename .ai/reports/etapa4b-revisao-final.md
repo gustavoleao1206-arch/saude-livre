@@ -17,7 +17,7 @@ A revisão de segurança e LGPD desta rodada foi interrompida para poupar a cota
 **O que foi feito:**
 - **API e banco:** F6 corrigido, com a migração `20261120000000_m06_teto_acumulado` e um teste novo em `test/commerce/settlements.e2e.test.ts` (14 de 14).
 - **Roteiro do README:** F1 a F5 e F8 a F12 corrigidos.
-- **Para o proprietário:** F7 (seção 3).
+- **Para o proprietário:** F7 (seção 3), aprovado em 20/11 e feito.
 
 ## 1. Corrigido pelo Claude
 
@@ -37,7 +37,7 @@ A revisão de segurança e LGPD desta rodada foi interrompida para poupar a cota
 
 ## 2. Pendências
 
-- **Telas:** o aviso do teto no formulário da baixa (`ChargesLimit`) e o mock ainda calculam linha a linha. A API recusa certo, mas o aviso pode não aparecer na segunda baixa parcial. Fica para a próxima tarefa de telas do Codex, junto com o aviso "Você alterou o valor" (T-0017).
+- **Telas:** o aviso do teto no formulário da baixa (`ChargesLimit`) e o mock ainda calculam linha a linha (podem passar a usar `settlementTitleChargesCents`), e o aviso a pagar diz só "Juros e multa", sem o desconto do F7. A API recusa certo, mas o aviso pode não aparecer na segunda baixa parcial. Fica para a próxima tarefa de telas do Codex, junto com o aviso "Você alterou o valor" (T-0017).
 - Continuam as pendências baixas de 17/11:
   - o estorno do ajuste do adquirente;
   - o cancelamento por origem no banco;
@@ -47,7 +47,7 @@ A revisão de segurança e LGPD desta rodada foi interrompida para poupar a cota
 
 | # | Questão | Recomendação do Claude |
 |---|---|---|
-| F7 | **Desconto na conta a pagar.** Hoje o teto da decisão 29 conta só juros e multa na conta a pagar, e o desconto é livre. Uma pessoa sozinha baixa uma conta de R$ 100,00 com R$ 99,99 de desconto: sai R$ 0,01 e o título fica "Baixado". É o efeito do abatimento (decisão 31) sem a segunda pessoa | Contar o desconto na conta a pagar como na conta a receber: livre até 5 % do principal, acima disso só com a autorização de outra pessoa |
+| F7 (aprovado em 20/11, "aprovo a recomendação"; feito nos contratos 0.6.5 e na migração `20261120010000_m06_desconto_a_pagar`) | **Desconto na conta a pagar.** Hoje o teto da decisão 29 conta só juros e multa na conta a pagar, e o desconto é livre. Uma pessoa sozinha baixa uma conta de R$ 100,00 com R$ 99,99 de desconto: sai R$ 0,01 e o título fica "Baixado". É o efeito do abatimento (decisão 31) sem a segunda pessoa | Contar o desconto na conta a pagar como na conta a receber: livre até 5 % do principal, acima disso só com a autorização de outra pessoa |
 
 ## 4. Conferido e correto (pelo revisor)
 

@@ -610,6 +610,7 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
    - Administrador: no título, **Autorizar encargos/descontos** até R$ 5,00, com um motivo.
    - Financeiro: a mesma baixa agora passa, e o título fica **Baixado em parte**. Quem autorizou não registra baixa acima do teto nesse título.
    - Na conta a receber, desconto + retenções até 5 % do principal não precisam de autorização.
+   - Na conta a pagar, o desconto também: até 5 % do principal é livre; acima disso, só com a autorização, que então cobre os juros, a multa e o desconto somados. O teto soma todas as baixas do título.
 2. **Abatimento (decisão 31).** Administrador: na mesma parcela, **Abater saldo** dos R$ 40,00 restantes, com um motivo.
    - O título fica **Baixado**, sem movimento na conta, e a baixa dele não se estorna mais.
    - Quem lançou o título ou registrou baixa dele não abate.

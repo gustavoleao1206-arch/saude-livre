@@ -257,30 +257,55 @@ export const SETTLEMENT_FREE_DEDUCTION_PERCENT = '5.00';
 
 /**
  * (0.6.2, decisão 29) Autorização para a baixa passar do teto, dada por outra pessoa com `finance.approve`
- * (quem registra a baixa não pode ser quem autorizou). A pagar: o máximo de juros + multa (sem autorização,
- * zero). A receber: o máximo de desconto + retenções (sem autorização, 5 % do principal).
+ * (quem registra a baixa não pode ser quem autorizou). A pagar: o máximo de juros + multa, mais o desconto
+ * quando passa de 5 % do principal (sem autorização, nenhum juro nem multa, e desconto até 5 %; 0.6.5, F7).
+ * A receber: o máximo de desconto + retenções (sem autorização, 5 % do principal).
  */
 export const FinanceTitleChargesAuthorizationRequestSchema = z
   .object({ version: VersionSchema, amount: MoneySchema, reason: cleanText(3, 300) })
   .meta({ id: 'FinanceTitleChargesAuthorizationRequest' });
 export type FinanceTitleChargesAuthorizationRequest = z.input<typeof FinanceTitleChargesAuthorizationRequestSchema>;
 
+/** Valores de uma linha da baixa que entram no teto da decisão 29. */
+export type SettlementChargesLine = {
+  principal: string;
+  interest: string;
+  fine: string;
+  discount: string;
+  withheld: string;
+};
+
 /**
- * Quanto a linha da baixa usa do teto da decisão 29, em centavos: a pagar, juros + multa; a receber, desconto +
- * retenções acima de 5 % do principal. Zero quando a linha está dentro do livre.
+ * Quanto as linhas da baixa de um título usam do teto da decisão 29, em centavos, somadas (revisão final da 4b,
+ * F6: o teto vale para o título inteiro, com as linhas não estornadas e a nova). O livre do desconto + retenções é
+ * 5 % do principal de cada linha, somado.
+ * - A pagar: juros + multa, sem livre. (0.6.5, F7) O desconto entra também, inteiro, quando passa do livre.
+ * - A receber: desconto + retenções, com o livre.
+ * Passa do teto quando `used > free`.
  */
+export const settlementTitleChargesCents = (
+  direction: FinanceTitleDirection,
+  lines: readonly SettlementChargesLine[],
+): { used: bigint; free: bigint } => {
+  let charges = 0n;
+  let deduction = 0n;
+  let deductionFree = 0n;
+  for (const line of lines) {
+    charges += moneyToCents(line.interest) + moneyToCents(line.fine);
+    deduction += moneyToCents(line.discount) + moneyToCents(line.withheld);
+    deductionFree += percentOfCents(moneyToCents(line.principal), SETTLEMENT_FREE_DEDUCTION_PERCENT);
+  }
+  if (direction === 'payable') {
+    return { used: charges + (deduction > deductionFree ? deduction : 0n), free: 0n };
+  }
+  return { used: deduction, free: deductionFree };
+};
+
+/** O teto da decisão 29 de uma linha só (ver `settlementTitleChargesCents`). */
 export const settlementLineChargesCents = (
   direction: FinanceTitleDirection,
-  line: { principal: string; interest: string; fine: string; discount: string; withheld: string },
-): { used: bigint; free: bigint } => {
-  if (direction === 'payable') {
-    return { used: moneyToCents(line.interest) + moneyToCents(line.fine), free: 0n };
-  }
-  return {
-    used: moneyToCents(line.discount) + moneyToCents(line.withheld),
-    free: percentOfCents(moneyToCents(line.principal), SETTLEMENT_FREE_DEDUCTION_PERCENT),
-  };
-};
+  line: SettlementChargesLine,
+): { used: bigint; free: bigint } => settlementTitleChargesCents(direction, [line]);
 export type FinanceTitle = z.infer<typeof FinanceTitleSchema>;
 
 export const FinanceTitlePageSchema = pageOf(FinanceTitleListItemSchema).meta({ id: 'FinanceTitlePage' });

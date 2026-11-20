@@ -18,7 +18,7 @@ import {
   type SettlementBatch,
   type SettlementBatchCreateRequestSchema,
   settlementLineCents,
-  settlementLineChargesCents,
+  settlementTitleChargesCents,
   SETTLEMENT_ADJUSTMENT_NOTE_FROM,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -331,24 +331,29 @@ export class FinanceSettlementsService {
         // Decisão 29: acima do livre, só com a autorização no título, de outra pessoa que não quem registra.
         if (title.origin !== 'acquirer_debit') {
           const direction = title.direction as FinanceTitleDirection;
-          let { used, free } = settlementLineChargesCents(direction, line);
-          for (const p of previous.filter((r) => r.titleId === title.id)) {
-            const before = settlementLineChargesCents(direction, {
-              principal: m2(p.principal),
-              interest: m2(p.interest),
-              fine: m2(p.fine),
-              discount: m2(p.discount),
-              withheld: m2(p.withheld),
-            });
-            used += before.used;
-            free += before.free;
-          }
+          const { used, free } = settlementTitleChargesCents(direction, [
+            ...previous
+              .filter((r) => r.titleId === title.id)
+              .map((p) => ({
+                principal: m2(p.principal),
+                interest: m2(p.interest),
+                fine: m2(p.fine),
+                discount: m2(p.discount),
+                withheld: m2(p.withheld),
+              })),
+            line,
+          ]);
           const authorized = title.chargesAuthorizedAmount ? cents(title.chargesAuthorizedAmount) : null;
           if (used > free && (authorized === null || used > authorized || title.chargesAuthorizedBy === auth.user.id)) {
+            // A pagar, o campo é o dos juros quando a linha os tem; senão, o do desconto (F7).
+            const field =
+              direction === 'payable' && moneyToCents(line.interest) + moneyToCents(line.fine) > 0n
+                ? 'interest'
+                : 'discount';
             throw new ProblemException('finance.charges_not_authorized', {
               errors: [
                 {
-                  path: `${path}.${title.direction === 'payable' ? 'interest' : 'discount'}`,
+                  path: `${path}.${field}`,
                   message:
                     title.chargesAuthorizedBy === auth.user.id
                       ? 'Quem autorizou não registra esta baixa'

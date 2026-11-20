@@ -1,5 +1,18 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.6.5 — 2026-11-20 (revisão final da 4b: F6 e F7)
+
+Decisão F7 aprovada pelo proprietário em 20/11/2026 ("aprovo a recomendação"); `.ai/reports/etapa4b-revisao-final.md`, seção 3.
+
+### Acrescentado
+- `settlementTitleChargesCents(direction, lines)`: o teto da decisão 29 somado nas linhas não estornadas do título e na nova (F6). O livre do desconto + retenções é 5 % do principal de cada linha, somado. O banco faz a mesma conta (migrações `20261120000000_m06_teto_acumulado` e `20261120010000_m06_desconto_a_pagar`).
+
+### Mudado
+- **Decisão 29, conta a pagar (F7):** o desconto até 5 % do principal continua livre; acima disso, entra inteiro no teto, somado com os juros e a multa, e só passa com a autorização de outra pessoa. A autorização a pagar passa a cobrir juros + multa + esse desconto.
+- `settlementLineChargesCents` vira o caso de uma linha só de `settlementTitleChargesCents` (mesma assinatura).
+- `finance.charges_not_authorized` a pagar aponta para `lines.N.interest` quando a linha tem juros ou multa; senão, para `lines.N.discount`.
+- Sem mudança no OpenAPI.
+
 ## 0.6.4 — 2026-11-18 (revisão da T-0014-r3)
 
 ### Acrescentado

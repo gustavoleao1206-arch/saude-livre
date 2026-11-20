@@ -19,6 +19,7 @@ import {
   problemCodeInfo,
   suggestLateCharges,
   settlementLineChargesCents,
+  settlementTitleChargesCents,
   ClientCompanySearchRequestSchema,
   ClientCompanyListQuerySchema,
   FinanceTitleSchema,
@@ -345,6 +346,23 @@ describe('Etapa 4b (0.6.2): decisões 29 e 32', () => {
     expect(settlementLineChargesCents('receivable', line({ discount: '3.00', withheld: '2.00' }))).toEqual({
       used: 500n,
       free: 500n,
+    });
+  });
+
+  it('F7 (0.6.5): a pagar, o desconto até 5 % é livre; acima, entra inteiro com os juros; o título soma as linhas', () => {
+    expect(settlementLineChargesCents('payable', line({ discount: '5.00' }))).toEqual({ used: 0n, free: 0n });
+    expect(settlementLineChargesCents('payable', line({ discount: '5.01', interest: '1.00' }))).toEqual({
+      used: 601n,
+      free: 0n,
+    });
+    expect(settlementLineChargesCents('payable', line({ discount: '99.99' }))).toEqual({ used: 9999n, free: 0n });
+    // O livre soma o principal das linhas: 5,00 + 2,50; o desconto 7,51 passa.
+    const title = [line({ discount: '5.00' }), line({ principal: '50.00', discount: '2.51' })];
+    expect(settlementTitleChargesCents('payable', title)).toEqual({ used: 751n, free: 0n });
+    expect(settlementTitleChargesCents('receivable', title)).toEqual({ used: 751n, free: 750n });
+    expect(settlementTitleChargesCents('payable', [line({ discount: '5.00' }), line({ principal: '50.00' })])).toEqual({
+      used: 0n,
+      free: 0n,
     });
   });
 

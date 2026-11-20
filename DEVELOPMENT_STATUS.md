@@ -173,7 +173,8 @@ _Atualizado em 14/11/2026 pelo Claude._
     - 12 achados, 10 no roteiro e 2 nas regras de dinheiro;
     - o roteiro foi corrigido: o Gerente recebe a nota, o fornecedor da Etapa 3 vem antes, o débito da maquininha entra sozinho, e o fluxo de caixa e os alertas estão como a tela mostra;
     - o teto da decisão 29 passou a somar as baixas do título (migração `20261120000000_m06_teto_acumulado`);
-    - o desconto na conta a pagar (F7) espera a decisão do proprietário.
+    - F7 aprovado pelo proprietário (20/11): na conta a pagar, o desconto acima de 5 % do principal entra no teto (contratos 0.6.5, migração `20261120010000_m06_desconto_a_pagar`);
+    - nas telas, o aviso do teto e o mock ainda calculam baixa por baixa, e o aviso a pagar diz só "Juros e multa": fica para a próxima tarefa do Codex.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

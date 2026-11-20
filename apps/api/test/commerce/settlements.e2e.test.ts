@@ -1341,6 +1341,57 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       422,
       'finance.charges_not_authorized',
     );
+
+    // F7 (20/11): a pagar, o desconto também tem teto — até 5 % do principal, livre; acima, só com autorização.
+    const [supply] = FinanceTitleListSchema.parse(
+      (
+        await finance.post(
+          '/finance/titles',
+          {
+            direction: 'payable',
+            unitId: MCZ(),
+            counterparty: { kind: 'other', name: 'Fornecedor fictício' },
+            categoryId: expenseId,
+            description: 'Material de escritório',
+            dueOn: '2026-01-01',
+            amount: '200.00',
+          },
+          chave(),
+        )
+      ).body,
+    ).items;
+    expectStatus(await admin.post(`/finance/titles/${supply!.id}/approve`, { version: supply!.version }, chave()), 200);
+    expectStatus(
+      await settle(
+        { accountId: bankId, lines: [{ titleId: supply!.id, principal: '100.00', discount: '5.00' }] },
+        finance,
+      ),
+      201,
+    );
+    const overDiscount = { accountId: bankId, lines: [{ titleId: supply!.id, principal: '50.00', discount: '2.51' }] };
+    const overRefused = await settle(overDiscount, finance);
+    expectProblem(overRefused, 422, 'finance.charges_not_authorized');
+    expect(JSON.stringify(overRefused.body)).toContain('lines.0.discount');
+    // O caso da revisão: quitar o resto com R$ 99,99 de desconto, sozinho, não passa.
+    expectProblem(
+      await settle(
+        { accountId: bankId, lines: [{ titleId: supply!.id, principal: '100.00', discount: '99.99' }] },
+        finance,
+      ),
+      422,
+      'finance.charges_not_authorized',
+    );
+    const supplyNow = await title(supply!.id);
+    expectStatus(
+      await admin.post(
+        `/finance/titles/${supply!.id}/charges-authorization`,
+        { version: supplyNow.version, amount: '10.00', reason: 'Desconto combinado com o fornecedor' },
+        chave(),
+      ),
+      200,
+    );
+    expectStatus(await settle(overDiscount, finance), 201);
+    expect(await title(supply!.id)).toMatchObject({ status: 'partially_settled', openAmount: '50.00' });
     expect(await divergences()).toEqual([]);
   });
 
