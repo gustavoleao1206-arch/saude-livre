@@ -187,6 +187,9 @@ _Atualizado em 14/11/2026 pelo Claude._
     - feita a API: rota `POST /patients/cpf-lookup`, fornecedor simulado fora de produção, limite próprio e auditoria sem o CPF;
     - faltam as telas (CPF e nascimento primeiro, nome preenchido sozinho), uma tarefa do Codex;
     - faltam a contratação do Serpro pelo proprietário e o adaptador real.
+  - **Catálogo SBIm 2026/2027** (21/11/2026): comando `catalog:import-vaccines` com as 26 vacinas da rede privada aprovadas pelo proprietário ("só as 26").
+    - Importadas no `sl_dev`.
+    - BCG, raiva e os anticorpos contra o VSR esperam a decisão dele.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

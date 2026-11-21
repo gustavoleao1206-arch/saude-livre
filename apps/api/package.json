@@ -19,6 +19,7 @@
     "db:seed": "tsx src/scripts/seed-permissions.ts",
     "admin:bootstrap": "tsx src/scripts/admin-bootstrap.ts",
     "admin:recover": "tsx src/scripts/admin-recover.ts",
+    "catalog:import-vaccines": "tsx src/scripts/catalog-import-vaccines.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

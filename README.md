@@ -314,6 +314,12 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
 
 ### 2. Catálogo e fornecedor
 
+> **Catálogo pronto (SBIm 2026/2027):** `pnpm --filter @sl/api catalog:import-vaccines` cadastra as 26 vacinas dos Calendários SBIm 2026/2027 disponíveis na rede privada.
+> - Ficam de fora as vacinas só da rede pública e as que esperam a decisão do proprietário: BCG, raiva e os anticorpos contra o VSR.
+> - Use `--dry-run` para ver a prévia.
+> - O comando não repete vacina já cadastrada e registra cada uma na auditoria.
+> - As apresentações (fabricante e GTIN) continuam pelas telas.
+
 1. **Suprimentos → Catálogo de vacinas**:
    - **Nova vacina:** "Hepatite B adulto", via intramuscular;
    - aba **Apresentações**, **Nova apresentação:** essa vacina, fabricante "Laboratório Fictício", nome comercial "Hepatite B adulto 10 doses", registro ANVISA `1234567890123`, **GTIN `7891234567895`**, 10 doses por frasco, 1 frasco por embalagem, validade depois de aberto de 6 horas.
