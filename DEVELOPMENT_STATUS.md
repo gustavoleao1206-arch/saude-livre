@@ -174,8 +174,11 @@ _Atualizado em 14/11/2026 pelo Claude._
     - o roteiro foi corrigido: o Gerente recebe a nota, o fornecedor da Etapa 3 vem antes, o débito da maquininha entra sozinho, e o fluxo de caixa e os alertas estão como a tela mostra;
     - o teto da decisão 29 passou a somar as baixas do título (migração `20261120000000_m06_teto_acumulado`);
     - F7 aprovado pelo proprietário (20/11): na conta a pagar, o desconto acima de 5 % do principal entra no teto (contratos 0.6.5, migração `20261120010000_m06_desconto_a_pagar`);
-    - nas telas, o aviso do teto e o mock ainda calculam baixa por baixa, e o aviso a pagar diz só "Juros e multa": fica para a próxima tarefa do Codex.
-  - **T-0018 preparada** (20/11/2026, com o "pode preparar" do proprietário): o aviso do teto nas telas e o mock somam as baixas do título e contam o desconto a pagar (F6/F7), e o aviso "Você alterou o valor" fica só antes da aprovação.
+    - as telas e o mock seguiram na T-0018.
+  - **T-0018 aprovada** (21/11/2026; `.ai/reports/T-0018-review.md`):
+    - o aviso do teto nas telas e o mock somam as baixas do título e contam o desconto a pagar (F6/F7);
+    - o aviso "Você alterou o valor" fica só antes da aprovação;
+    - web 1.729 testes, API 958 e E2E com 215 de 215.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

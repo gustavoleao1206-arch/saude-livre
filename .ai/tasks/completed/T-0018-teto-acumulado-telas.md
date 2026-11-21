@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0018.json`.
 
 ## Histórico
 - 2026-11-20 — criada (pending), com o "pode preparar" do proprietário.
+- 2026-11-21 — executada pelo Codex, aprovada pelo Claude e mesclada no `develop` (`.ai/reports/T-0018-review.md`).
