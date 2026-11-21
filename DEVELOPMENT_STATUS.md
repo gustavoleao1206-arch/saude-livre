@@ -175,6 +175,7 @@ _Atualizado em 14/11/2026 pelo Claude._
     - o teto da decisão 29 passou a somar as baixas do título (migração `20261120000000_m06_teto_acumulado`);
     - F7 aprovado pelo proprietário (20/11): na conta a pagar, o desconto acima de 5 % do principal entra no teto (contratos 0.6.5, migração `20261120010000_m06_desconto_a_pagar`);
     - nas telas, o aviso do teto e o mock ainda calculam baixa por baixa, e o aviso a pagar diz só "Juros e multa": fica para a próxima tarefa do Codex.
+  - **T-0018 preparada** (20/11/2026, com o "pode preparar" do proprietário): o aviso do teto nas telas e o mock somam as baixas do título e contam o desconto a pagar (F6/F7), e o aviso "Você alterou o valor" fica só antes da aprovação.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
