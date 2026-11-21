@@ -121,3 +121,16 @@ describe('NODE_ENV × APP_ORIGIN (S9: sem NODE_ENV a API não pode cair em desen
     expect(messageOf({ NODE_ENV: 'production', APP_ORIGIN: 'http://crm.exemplo.test' })).toMatch(/APP_ORIGIN: .*HTTPS/);
   });
 });
+
+describe('CPF_LOOKUP_PROVIDER (ADR-0012)', () => {
+  const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+  it('padrão: simulada fora de produção e desligada em produção', () => {
+    expect(loadEnv(base()).CPF_LOOKUP_PROVIDER).toBe('simulated');
+    expect(loadEnv(base(https)).CPF_LOOKUP_PROVIDER).toBe('disabled');
+    expect(loadEnv(base({ CPF_LOOKUP_PROVIDER: 'disabled' })).CPF_LOOKUP_PROVIDER).toBe('disabled');
+  });
+  it('a simulada não sobe em produção, e valor desconhecido é recusado', () => {
+    expect(() => loadEnv(base({ ...https, CPF_LOOKUP_PROVIDER: 'simulated' }))).toThrow(/CPF_LOOKUP_PROVIDER/);
+    expect(() => loadEnv(base({ CPF_LOOKUP_PROVIDER: 'serpro' }))).toThrow(/CPF_LOOKUP_PROVIDER/);
+  });
+});

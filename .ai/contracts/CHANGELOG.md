@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.7.0 — 2026-11-21 (consulta de CPF no cadastro, ADR-0012)
+
+Decisão do proprietário em 21/11/2026: o CPF vem primeiro no cadastro novo, e a fonte é o Serpro (oficial).
+
+### Acrescentado
+- `POST /patients/cpf-lookup` (`patients.write`), com `PatientCpfLookupRequest` (CPF e data de nascimento) e `PatientCpfLookupResult`.
+  - A resposta traz `matched`, `fullName`, `socialName`, `situation` e `source`.
+  - `matched: false` quando o CPF e o nascimento não conferem.
+- `CpfSituation` e `CPF_SITUATION_LABELS`; `CpfLookupSource` (`serpro` ou `simulated`).
+- Problema `patient.cpf_lookup_unavailable` (503): a consulta está desligada, fora do ar ou demorou. O cadastro segue à mão.
+- O limite próprio da consulta usa `patient.usage_limit_reached`, com `bucket: "cpf_lookup"` na auditoria.
+
 ## 0.6.5 — 2026-11-20 (revisão final da 4b: F6 e F7)
 
 Decisão F7 aprovada pelo proprietário em 20/11/2026 ("aprovo a recomendação"); `.ai/reports/etapa4b-revisao-final.md`, seção 3.

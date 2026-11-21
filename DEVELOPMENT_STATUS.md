@@ -183,6 +183,10 @@ _Atualizado em 14/11/2026 pelo Claude._
     - identidade visual do manual da marca: cores, degradê e fonte Cabin;
     - marca em texto até chegarem os arquivos oficiais do logotipo;
     - web 1.760 testes, API 958 e E2E com 215 de 215.
+  - **Consulta de CPF no cadastro** (21/11/2026, ADR-0012; contratos 0.7.0):
+    - feita a API: rota `POST /patients/cpf-lookup`, fornecedor simulado fora de produção, limite próprio e auditoria sem o CPF;
+    - faltam as telas (CPF e nascimento primeiro, nome preenchido sozinho), uma tarefa do Codex;
+    - faltam a contratação do Serpro pelo proprietário e o adaptador real.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

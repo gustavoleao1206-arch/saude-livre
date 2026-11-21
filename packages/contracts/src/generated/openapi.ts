@@ -778,6 +778,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/patients/cpf-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Consulta o CPF com a data de nascimento para preencher o cadastro (ADR-0012)
+     * @description Fonte oficial (Serpro, Consulta CPF v3) ou simulada fora de produção. `matched: false` quando o CPF e o nascimento não conferem. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. `patient.cpf_lookup_unavailable` (503): consulta desligada, fora do ar ou demorada; o cadastro segue à mão.
+     */
+    post: operations['lookupPatientCpf'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/patients': {
     parameters: {
       query?: never;
@@ -3595,6 +3615,7 @@ export interface components {
         | 'patient.inactive'
         | 'patient.invalid_duplicate_target'
         | 'patient.usage_limit_reached'
+        | 'patient.cpf_lookup_unavailable'
         | 'consent.guardian_required'
         | 'consent.term_invalid'
         | 'catalog.name_duplicate'
@@ -4764,6 +4785,26 @@ export interface components {
       exact: components['schemas']['PatientDuplicateCandidate'] | null;
       possible: components['schemas']['PatientDuplicateCandidate'][];
     };
+    PatientCpfLookupRequest: {
+      /**
+       * @description CPF, com ou sem máscara
+       * @example 529.982.247-25
+       */
+      cpf: string;
+      /** Format: date */
+      birthDate: string;
+    };
+    PatientCpfLookupResult: {
+      matched: boolean;
+      fullName: string | null;
+      socialName: string | null;
+      situation: components['schemas']['CpfSituation'] | null;
+      source: components['schemas']['CpfLookupSource'];
+    };
+    /** @enum {string} */
+    CpfSituation: 'regular' | 'pending' | 'suspended' | 'cancelled' | 'null' | 'deceased';
+    /** @enum {string} */
+    CpfLookupSource: 'serpro' | 'simulated';
     PatientCreateRequest: {
       fullName: string;
       socialName?: string | null;
@@ -12279,6 +12320,83 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `patient.usage_limit_reached` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  lookupPatientCpf: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PatientCpfLookupRequest'];
+      };
+    };
+    responses: {
+      /** @description Resultado da consulta */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PatientCpfLookupResult'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.usage_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.cpf_lookup_unavailable` */
+      503: {
         headers: {
           [name: string]: unknown;
         };

@@ -130,7 +130,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ---------------------------------------------------------------- pacientes (M02 2.4.11)
   // NUNCA nome, identificador, telefone, data de nascimento nem o termo da busca: o evento guarda
   // o id do paciente (`entity_id`) e só metadados. Textos livres (observação, motivo) não entram.
-  'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter'],
+  // (ADR-0012) `result` e `source` da consulta de CPF: nunca o CPF, o nascimento ou o nome.
+  'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter', 'result', 'source'],
   'patient.created': ['isPatient', 'isMinor', 'identifiers', 'guardians', 'consents', 'acknowledgedDuplicates'],
   // Só a lista dos campos alterados, sem os valores.
   'patient.updated': ['fields'],

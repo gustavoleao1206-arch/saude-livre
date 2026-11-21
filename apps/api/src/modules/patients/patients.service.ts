@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   classifyPatientQuery,
   type GuardianLink,
@@ -16,6 +16,8 @@ import {
   type PatientCreateRequestParsed,
   type PatientDuplicateCandidate,
   PatientDuplicateCheckRequestSchema,
+  type PatientCpfLookupResult,
+  type PatientCpfLookupRequestSchema,
   type PatientDuplicateCheckResult,
   type PatientIdentifiers,
   type PatientInactivateRequest,
@@ -37,6 +39,12 @@ import { isUniqueViolation, violatedConstraintOf } from '../../core/db/db-errors
 import { joinSql, type Sql, sql } from '../../core/db/sql.js';
 import { ProblemException, type ProblemFieldError } from '../../core/errors/problem.exception.js';
 import { hasAt } from '../purchases/purchase-rules.js';
+import {
+  CPF_LOOKUP_PROVIDER,
+  type CpfLookupAnswer,
+  type CpfLookupProvider,
+  CpfLookupUnavailableError,
+} from './cpf-lookup/cpf-lookup.provider.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -61,6 +69,14 @@ import {
 
 type CreateInput = PatientCreateRequestParsed;
 export type DuplicateCheckInput = z.output<typeof PatientDuplicateCheckRequestSchema>;
+export type CpfLookupInput = z.output<typeof PatientCpfLookupRequestSchema>;
+
+/** (ADR-0012) Cada consulta real ao Serpro é paga: contador próprio, por pessoa. */
+const CPF_LOOKUP_LIMITS = [
+  { windowHours: 1, max: 20 },
+  { windowHours: 24, max: 100 },
+] as const;
+const CPF_LOOKUP_TIMEOUT_MS = 5_000;
 type UpdateInput = PatientUpdateRequestParsed;
 type GuardianInput = CreateInput['guardians'][number];
 type NewPerson = NonNullable<GuardianInput['newGuardian']>;
@@ -204,6 +220,7 @@ export class PatientsService {
     private readonly usage: UsageService,
     private readonly audit: AuditService,
     private readonly clock: ClockService,
+    @Inject(CPF_LOOKUP_PROVIDER) private readonly cpfProvider: CpfLookupProvider,
   ) {}
 
   // ================================================================ busca e leitura
@@ -437,6 +454,53 @@ export class PatientsService {
       return { ok: { exact, possible } };
     });
     return unwrap(outcome);
+  }
+
+  /**
+   * (ADR-0012) Consulta o CPF com a data de nascimento no fornecedor, fora da transação. Limite
+   * próprio; a auditoria guarda só o resultado e a fonte, nunca o CPF, o nascimento ou o nome.
+   */
+  async cpfLookup(auth: RequestAuth, client: ClientInfo, input: CpfLookupInput): Promise<PatientCpfLookupResult> {
+    const source = this.cpfProvider.source;
+    if (source === null) throw new ProblemException('patient.cpf_lookup_unavailable');
+    const ref = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    unwrap(
+      await this.db.run(async (tx): Promise<Outcome<true>> => {
+        const check = await this.usage.consume(tx, ref, 'cpf_lookup', CPF_LOOKUP_LIMITS);
+        if (!check.allowed) return this.limitReached(tx, auth, client, 'cpf_lookup', check);
+        return { ok: true };
+      }),
+    );
+    let answer: CpfLookupAnswer | null = null;
+    try {
+      answer = await this.cpfProvider.lookup(
+        { cpf: input.cpf, birthDate: input.birthDate },
+        AbortSignal.timeout(CPF_LOOKUP_TIMEOUT_MS),
+      );
+    } catch (error) {
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      if (!(error instanceof CpfLookupUnavailableError) && !timedOut) throw error;
+    }
+    await this.db.run((tx) =>
+      this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.searched',
+          entityType: 'patient',
+          entityLabel: null,
+          changes: {
+            kind: 'cpf_lookup',
+            result: answer === null ? 'unavailable' : answer.matched ? 'matched' : 'not_matched',
+            source,
+          },
+        },
+        tx,
+      ),
+    );
+    if (answer === null) throw new ProblemException('patient.cpf_lookup_unavailable');
+    return answer.matched
+      ? { matched: true, fullName: answer.fullName, socialName: answer.socialName, situation: answer.situation, source }
+      : { matched: false, fullName: null, socialName: null, situation: null, source };
   }
 
   /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */

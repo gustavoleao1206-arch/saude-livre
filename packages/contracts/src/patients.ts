@@ -689,6 +689,50 @@ export const PatientDuplicateCheckResultSchema = z
   .meta({ id: 'PatientDuplicateCheckResult' });
 export type PatientDuplicateCheckResult = z.infer<typeof PatientDuplicateCheckResultSchema>;
 
+// ---------------------------------------------------------------- consulta de CPF (0.7.0, ADR-0012)
+
+/** Situação cadastral do CPF na Receita, como a consulta devolve. */
+export const CpfSituationSchema = z
+  .enum(['regular', 'pending', 'suspended', 'cancelled', 'null', 'deceased'])
+  .meta({ id: 'CpfSituation' });
+export type CpfSituation = z.infer<typeof CpfSituationSchema>;
+export const CPF_SITUATION_LABELS: Record<CpfSituation, string> = {
+  regular: 'Regular',
+  pending: 'Pendente de regularização',
+  suspended: 'Suspensa',
+  cancelled: 'Cancelada',
+  null: 'Nula',
+  deceased: 'Titular falecido',
+};
+
+/** De onde veio a resposta: o Serpro ou a consulta simulada (desenvolvimento, dados fictícios). */
+export const CpfLookupSourceSchema = z.enum(['serpro', 'simulated']).meta({ id: 'CpfLookupSource' });
+export type CpfLookupSource = z.infer<typeof CpfLookupSourceSchema>;
+
+/**
+ * `POST /patients/cpf-lookup` (`patients.write`): CPF e data de nascimento, no corpo (nunca na URL).
+ * A fonte oficial (Serpro, Consulta CPF v3) só responde quando os dois conferem.
+ */
+export const PatientCpfLookupRequestSchema = z
+  .object({ cpf: CpfSchema, birthDate: BirthDateSchema })
+  .meta({ id: 'PatientCpfLookupRequest' });
+export type PatientCpfLookupRequest = z.input<typeof PatientCpfLookupRequestSchema>;
+
+/**
+ * Resultado da consulta. `matched: false` quando o CPF e a data de nascimento não conferem (os demais
+ * campos vêm `null`). Nada disso é guardado: só o que a pessoa salva no cadastro.
+ */
+export const PatientCpfLookupResultSchema = z
+  .object({
+    matched: z.boolean(),
+    fullName: z.string().nullable(),
+    socialName: z.string().nullable(),
+    situation: CpfSituationSchema.nullable(),
+    source: CpfLookupSourceSchema,
+  })
+  .meta({ id: 'PatientCpfLookupResult' });
+export type PatientCpfLookupResult = z.infer<typeof PatientCpfLookupResultSchema>;
+
 export const PhoneSchema = z.object({ number: PhoneNumberValueSchema, whatsapp: z.boolean() }).meta({ id: 'Phone' });
 export type Phone = z.infer<typeof PhoneSchema>;
 

@@ -144,6 +144,12 @@ const EnvSchema = z
      * estrangeiro). Fica fora do banco e dos backups; trocá-la exige recalcular os índices.
      */
     BLIND_INDEX_KEY: base64Key32('BLIND_INDEX_KEY'),
+    /**
+     * (ADR-0012) Fornecedor da consulta de CPF no cadastro de paciente. `simulated`: dados fictícios
+     * (padrão fora de produção, recusado em produção); `disabled`: rota responde indisponível (padrão em
+     * produção até o contrato com o Serpro).
+     */
+    CPF_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
   })
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
@@ -153,8 +159,17 @@ const EnvSchema = z
     message: 'BLIND_INDEX_KEY deve ser diferente de SESSION_PEPPER e de DATA_ENCRYPTION_KEY',
     path: ['BLIND_INDEX_KEY'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.CPF_LOOKUP_PROVIDER === 'simulated'), {
+    message: 'A consulta de CPF simulada não vale em produção (use disabled até o contrato com o Serpro)',
+    path: ['CPF_LOOKUP_PROVIDER'],
+  })
   .superRefine(checkEnvironment)
-  .transform(({ NODE_ENV, ...env }) => ({ ...env, NODE_ENV: NODE_ENV ?? ('development' as const) }));
+  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, ...env }) => ({
+    ...env,
+    NODE_ENV: NODE_ENV ?? ('development' as const),
+    CPF_LOOKUP_PROVIDER:
+      CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+  }));
 
 export type Env = z.output<typeof EnvSchema>;
 

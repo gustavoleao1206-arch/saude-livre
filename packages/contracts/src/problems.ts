@@ -240,6 +240,12 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Você atingiu o limite de consultas a cadastros. Tente de novo mais tarde ou fale com o administrador.',
   },
+  /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
+  {
+    code: 'patient.cpf_lookup_unavailable',
+    status: 503,
+    message: 'A consulta de CPF está indisponível agora. Preencha os dados à mão.',
+  },
 
   // ------------------------------------------------------------------ consentimentos (0.3.0)
   {
