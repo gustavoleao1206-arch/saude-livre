@@ -9,13 +9,13 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 | 2 | Pessoas | 02 Pacientes e clientes (responsável legal, deduplicação por CPF, consentimentos) | ✅ **Homologada em 12/11/2026** (`.ai/architecture/M02-pacientes-clientes.md`, ADR-0009; roteiro de teste no `README.md`, "Testar o Módulo 02 sozinho") |
 | 3 | Suprimentos | 03 Fornecedores e compras + 04 Estoque de vacinas (NF, recebimento, lotes/validade, FEFO, perdas, bloqueios) | ✅ **Homologada em 13/11/2026** (`.ai/architecture/M03-M04-suprimentos-estoque.md`, ADR-0010; revisão final em `.ai/reports/etapa3-revisao-final.md`; roteiro de teste no `README.md`, "Testar a Etapa 3 sozinho") |
 | 4 | Comercial | 05 Vendas e frente de caixa + 06 Financeiro (base), com **empresas clientes** (vacinação in company: contrato, preço e faturamento; decisão 2 do M02). Dividida em **4a** (vendas, caixa, pagamentos, devoluções, livro-razão e recebíveis do balcão) e **4b** (empresas e contratos, contas a receber e a pagar, notas do M04, fluxo de caixa), cada uma com homologação | 🔨 **Fases A–C aprovadas em 14/11/2026** (`.ai/architecture/M05-M06-vendas-financeiro.md`, 27 decisões). **4a homologada em 14/11/2026**; a seguir, a 4b |
-| 5 | Clínico | 07 Agendamentos + 08 Registro de aplicações | — |
+| 5 | Clínico | 07 Agendamentos + 08 Registro de aplicações | 🔎 **M08 em análise** desde 21/11/2026 (`.ai/architecture/M08-aplicacoes.md`, decisões D1–D7) |
 | 6 | Pacotes | 09 Pacotes de vacinação | — |
 | 7 | Rede | 10 Gestão multiunidade (transferências, aplicação em outra unidade, repasses) | — |
 | 8 | Gestão | 12 Dashboard e relatórios | — |
 | ★ | **Substituição do ERP atual** | Migração do SuaERPWeb (inventário desde a etapa 2; virada por unidade após 1–6 homologadas; rollback com ERP antigo em modo leitura) | — |
 | 9 | Relacionamento | 11 CRM comercial (LGPD + regras de publicidade em saúde) | — |
-| 10 | Fiscal | 13 Fiscal e contábil (NFS-e, integração contábil) | — |
+| 10 | Fiscal | 13 Fiscal e contábil (NFS-e, integração contábil) | 🔎 **Em análise** desde 21/11/2026 (`.ai/architecture/M13-fiscal.md`, decisões F1–F7, com o contador) |
 | 11 | Inteligência | 14 Automações e IA | — |
 | 12 | Plataforma | 15 Administração SaaS | — |
 
