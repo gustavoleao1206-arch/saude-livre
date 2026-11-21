@@ -3,27 +3,33 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrandLogo } from "./brand-logo";
 
-it("mostra a marca provisória em texto e mantém o destino e o nome acessível", async () => {
+it("mostra a marca oficial decorativa e mantém o destino, o nome acessível e o foco", async () => {
   const user = userEvent.setup();
   render(<BrandLogo />);
   const link = screen.getByRole("link", { name: "Saúde Livre CRM — início" });
   expect(link).toHaveAttribute("href", "/dashboard");
-  expect(within(link).getByText("Saúde Livre")).toBeVisible();
-  expect(within(link).getByText("CRM · Gestão integrada")).toBeVisible();
-  expect(within(link).queryByText("SL")).not.toBeInTheDocument();
-  expect(link.querySelector("img, svg")).toBeNull();
+  const image = within(link).getByAltText("");
+  expect(image).toBeVisible();
+  expect(decodeURIComponent(image.getAttribute("src")!)).toContain("/brand/saude-livre-marca-branca.png");
+  expect(image).toHaveAttribute("width", "1200");
+  expect(image).toHaveAttribute("height", "441");
+  expect(within(link).queryByRole("img")).not.toBeInTheDocument();
   await user.tab();
   expect(link).toHaveFocus();
 });
 
-it("mostra só as iniciais no modo compacto e restaura o nome ao expandir", () => {
+it("mostra o símbolo decorativo no modo compacto e restaura a marca completa ao expandir", () => {
   const { rerender } = render(<BrandLogo compact />);
   const link = screen.getByRole("link", { name: "Saúde Livre CRM — início" });
   expect(link).toHaveAttribute("href", "/dashboard");
-  expect(link).toHaveTextContent(/^SL$/);
-  expect(within(link).queryByText("Saúde Livre")).not.toBeInTheDocument();
-  expect(within(link).queryByText("CRM · Gestão integrada")).not.toBeInTheDocument();
-  expect(link.querySelector("img, svg")).toBeNull();
+  const image = within(link).getByAltText("");
+  expect(image).toBeVisible();
+  expect(decodeURIComponent(image.getAttribute("src")!)).toContain("/brand/saude-livre-simbolo-branco.png");
+  expect(image).toHaveAttribute("width", "512");
+  expect(image).toHaveAttribute("height", "486");
+  expect(within(link).queryByRole("img")).not.toBeInTheDocument();
   rerender(<BrandLogo />);
-  expect(within(link).getByText("Saúde Livre")).toBeVisible();
+  expect(decodeURIComponent(within(link).getByAltText("").getAttribute("src")!)).toContain(
+    "/brand/saude-livre-marca-branca.png",
+  );
 });

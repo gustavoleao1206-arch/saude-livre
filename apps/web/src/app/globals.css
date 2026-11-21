@@ -256,19 +256,10 @@
 }
 @layer components {
   .brand-logo {
-    color: var(--foreground);
-  }
-  .brand-logo-caption {
-    color: var(--muted-foreground);
+    --ring: var(--sidebar-ring);
   }
   [data-slot="sidebar"] {
     --ring: var(--sidebar-ring);
-  }
-  [data-slot="sidebar"] .brand-logo {
-    color: var(--sidebar-foreground);
-  }
-  [data-slot="sidebar"] .brand-logo-caption {
-    color: var(--color-slate-200);
   }
   .brand-accent-strip {
     position: relative;
