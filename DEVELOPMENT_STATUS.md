@@ -190,6 +190,7 @@ _Atualizado em 14/11/2026 pelo Claude._
   - **Catálogo SBIm 2026/2027** (21/11/2026): comando `catalog:import-vaccines` com as 26 vacinas da rede privada aprovadas pelo proprietário ("só as 26").
     - Importadas no `sl_dev`.
     - BCG, raiva e os anticorpos contra o VSR esperam a decisão dele.
+  - **T-0020 aprovada** (21/11/2026): logotipo oficial, extraído da letra-caixa, na barra lateral, no login e no ícone da aba. A aprovação do departamento de publicidade fica com o proprietário.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
