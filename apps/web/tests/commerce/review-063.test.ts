@@ -315,7 +315,7 @@ it("29: desconto + retenções até 5 % livre; teto autorizado é o total, não 
   );
   await a().authorizeTitleCharges(id, {
     version: (await a().title(id)).version,
-    amount: "1",
+    amount: "3.50",
     reason: "Condição acordada",
   });
   await expect(settle(id, "10", { discount: "1.01" })).rejects.toMatchObject(
@@ -369,4 +369,65 @@ it("32: busca de empresa aplica q separado dos filtros, inclusive texto sem díg
   expect((await api.companies({ q: "Aurora" })).items.map((c) => c.id)).toEqual([cid(1000)]);
   expect((await api.companies({ q: "Empresa inexistente" })).items).toEqual([]);
   expect((await api.companies({ q: "Aurora", status: "inactive" })).items).toEqual([]);
+});
+
+it.each(["receivable", "payable"] as const)(
+  "0.6.5: desconto de %s soma baixas anteriores e exige autorização de outra pessoa",
+  async (direction) => {
+    const title = newTitle(db(), fin(), {
+      unitId: fin().activeUnitId!,
+      direction,
+      origin: "manual",
+      status: "approved",
+      amount: "300.00",
+      description: "Título sintético para teto somado",
+      counterparty: { kind: "other", id: null, name: "Contraparte sintética" },
+    });
+    const denied = {
+      code: "finance.charges_not_authorized",
+      problem: { errors: [{ path: "lines.0.discount", message: "Passa do que foi autorizado para este título" }] },
+    };
+    expect((await settle(title.id, "100.00", { discount: "5.00" })).amount).toBe("95.00");
+    const before = clone(db());
+    await expect(settle(title.id, "50.00", { discount: "2.51" })).rejects.toMatchObject(denied);
+    await expect(settle(title.id, "100.00", { discount: "99.99" })).rejects.toMatchObject(denied);
+    expect(db()).toEqual(before);
+    await a().authorizeTitleCharges(title.id, {
+      version: (await a().title(title.id)).version,
+      amount: "7.50",
+      reason: "Limite total combinado",
+    });
+    await expect(settle(title.id, "50.00", { discount: "2.51" })).rejects.toMatchObject(denied);
+    await a().authorizeTitleCharges(title.id, {
+      version: (await a().title(title.id)).version,
+      amount: "10.00",
+      reason: "Novo limite total combinado",
+    });
+    await expect(settle(title.id, "50.00", { discount: "2.51" }, admin())).rejects.toMatchObject({
+      code: "finance.charges_not_authorized",
+      problem: { errors: [{ path: "lines.0.discount", message: "Quem autorizou não registra esta baixa" }] },
+    });
+    expect((await settle(title.id, "50.00", { discount: "2.51" })).amount).toBe("47.49");
+  },
+);
+it.each(["interest", "fine"] as const)("0.6.5: %s a pagar soma o teto e ignora linha estornada", async (charge) => {
+  const id = cid(1043);
+  await a().authorizeTitleCharges(id, { version: 1, amount: "5.00", reason: "Encargos combinados" });
+  const first = await settle(id, "60.00", { [charge]: "2.00" });
+  const before = clone(db());
+  await expect(settle(id, "10.00", { [charge]: "3.01" })).rejects.toMatchObject({
+    code: "finance.charges_not_authorized",
+    problem: { errors: [{ path: "lines.0.interest", message: "Passa do que foi autorizado para este título" }] },
+  });
+  expect(db()).toEqual(before);
+  await a().reverseSettlement(first.lines[0]!.id, { reason: "Baixa lançada por engano" });
+  expect((await settle(id, "10.00", { [charge]: "3.01" })).amount).toBe("13.01");
+});
+it("0.6.5: desconto e principal de linha estornada saem do teto livre", async () => {
+  const id = cid(1060);
+  const first = await settle(id, "60.00", { discount: "0.00" });
+  await a().reverseSettlement(first.lines[0]!.id, { reason: "Baixa lançada por engano" });
+  await expect(settle(id, "50.00", { discount: "2.51" })).rejects.toMatchObject(
+    field("finance.charges_not_authorized", "lines.0.discount"),
+  );
 });

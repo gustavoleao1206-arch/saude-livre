@@ -246,15 +246,30 @@ function ChargesLimit({ title, index }: { title: C.FinanceTitleListItem; index: 
   const input = useWatch({ control, name: `lines.${index}` });
   const line = lineSchema.safeParse(input);
   if (!line.success || ["acquirer_debit", "refund", "sale_credit"].includes(title.origin)) return null;
-  const { used, free } = C.settlementLineChargesCents(title.direction, line.data);
-  const auth = "chargesAuthorization" in title ? (title as C.FinanceTitle).chargesAuthorization : null;
+  const detail = "settlements" in title ? (title as C.FinanceTitle) : null;
+  const previous = detail?.settlements.filter((l) => !l.reversed) ?? [];
+  const lines = [...previous, line.data];
+  const { used, free } = C.settlementTitleChargesCents(title.direction, lines);
+  const deductionFree = lines.reduce(
+    (total, l) => total + C.percentOfCents(C.moneyToCents(l.principal), C.SETTLEMENT_FREE_DEDUCTION_PERCENT),
+    0n,
+  );
+  const previousUsed = C.settlementTitleChargesCents(title.direction, previous).used;
+  const auth = detail?.chargesAuthorization;
   const exceeded = used > free && (!auth || used > C.moneyToCents(auth.amount) || auth.userId === session.user.id);
   return (
     <div className="space-y-2 text-sm" aria-live="polite">
       <p>
-        {title.direction === "payable" ? "Juros e multa" : "Desconto e retenções"}: livre{" "}
-        {formatMoney(C.centsToMoney(free))} · autorizado {auth ? formatMoney(auth.amount) : "sem autorização"}.
+        {title.direction === "payable"
+          ? "Juros e multa precisam de autorização. Desconto livre até"
+          : "Desconto e retenções livres até"}{" "}
+        {formatMoney(C.centsToMoney(deductionFree))} (5% do principal das baixas não estornadas e da linha atual).
+        {title.direction === "payable" && " Acima disso, o desconto inteiro soma-se aos juros e à multa no teto."}{" "}
+        {auth ? `autorizado ${formatMoney(auth.amount)}` : "sem autorização"}.
       </p>
+      {!!detail?.settlements.length && (
+        <p>Já usado no teto nas baixas anteriores não estornadas: {formatMoney(C.centsToMoney(previousUsed))}.</p>
+      )}
       {auth && (
         <p>
           Autorizado por <Stamp value={auth} /> · {auth.reason}

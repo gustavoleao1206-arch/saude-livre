@@ -2,10 +2,13 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession } from "@/mocks/session";
 import { getCommerceStore } from "@/mocks/commerce/store";
 import { createFinanceMock } from "@/mocks/commerce/finance";
+import { newTitle } from "@/mocks/commerce/titles";
+import { SettlementForm } from "@/features/finance/settlements";
 import * as financeData from "@/features/finance/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { TitleDetailPage } from "@/features/finance/titles";
@@ -61,7 +64,9 @@ it("29: detalhe autoriza com valor máximo e motivo, mostra carimbo e limite na 
   await screen.findByLabelText("Juros · linha 1");
   change("Juros · linha 1", "1,00");
   expect(await screen.findByText("Quem autorizou não registra esta baixa acima do livre.")).toBeVisible();
-  expect(screen.getByText(/livre R\$ 0,00 · autorizado R\$ 5,00/)).toBeVisible();
+  expect(screen.getByText(/Juros e multa precisam de autorização. Desconto livre até R\$ 6,17/)).toHaveTextContent(
+    "autorizado R$ 5,00",
+  );
 });
 it("29: baixa avisa sem autorização e apresenta recusa no campo de juros", async () => {
   mount(<TitleDetailPage id={cid(1043)} />, fin());
@@ -214,4 +219,105 @@ it.each([false, true])("0.6.4: cancelamento depende de quem lançou, criador=%s"
     );
     expect(await screen.findByRole("heading", { name: "Cancelado" })).toBeVisible();
   }
+});
+
+const limitWarning =
+  "Este valor passa do limite livre ou autorizado. Solicite autorização no detalhe do título antes de confirmar a baixa.";
+async function mountSettlement(id: string) {
+  const f = createFinanceMock(fin());
+  const title = C.FinanceTitleListItemSchema.parse(await f.title(id));
+  const loadTitle = vi.spyOn(f, "title");
+  vi.spyOn(financeData, "createFinanceData").mockReturnValue(f);
+  mount(
+    <SettlementForm
+      titles={[title]}
+      options={{ accounts: (await f.accounts({})).items, categories: [], acquirers: [], companies: [], suppliers: [] }}
+      onDone={vi.fn()}
+    />,
+    fin(),
+  );
+  await screen.findByLabelText("Juros · linha 1");
+  expect(loadTitle).toHaveBeenCalledExactlyOnceWith(id);
+  return loadTitle;
+}
+it.each([false, true])("0.6.5: aviso soma juros do detalhe, baixa estornada=%s", async (reversed) => {
+  const id = cid(1043);
+  await api().authorizeTitleCharges(id, { version: 1, amount: "5.00", reason: "Encargos combinados" });
+  const first = await createFinanceMock(fin()).createSettlement({
+    accountId: cid(200),
+    settledOn: "2026-11-14",
+    lines: [{ titleId: id, principal: "60.00", interest: "2.00" }],
+  });
+  if (reversed) await api().reverseSettlement(first.lines[0]!.id, { reason: "Baixa lançada por engano" });
+  const loadTitle = await mountSettlement(id);
+  change("Principal · linha 1", "10,00");
+  change("Juros · linha 1", "3,00");
+  expect(screen.queryByText(limitWarning)).not.toBeInTheDocument();
+  change("Juros · linha 1", "3,01");
+  if (reversed) expect(screen.queryByText(limitWarning)).not.toBeInTheDocument();
+  else expect(screen.getByText(limitWarning)).toBeVisible();
+  expect(screen.getByText(/Já usado no teto nas baixas anteriores não estornadas/)).toHaveTextContent(
+    reversed ? "R$ 0,00" : "R$ 2,00",
+  );
+  expect(loadTitle).toHaveBeenCalledTimes(1);
+});
+it.each(["receivable", "payable"] as const)(
+  "0.6.5: resumo e aviso de desconto de %s usam o título inteiro",
+  async (direction) => {
+    const title = newTitle(db(), fin(), {
+      unitId: fin().activeUnitId!,
+      direction,
+      origin: "manual",
+      status: "approved",
+      amount: "200.00",
+      description: "Título sintético para teto somado",
+      counterparty: { kind: "other", id: null, name: "Contraparte sintética" },
+    });
+    await createFinanceMock(fin()).createSettlement({
+      accountId: cid(200),
+      settledOn: "2026-11-14",
+      lines: [{ titleId: title.id, principal: "100.00", discount: "5.00" }],
+    });
+    await api().authorizeTitleCharges(title.id, {
+      version: (await api().title(title.id)).version,
+      amount: "7.50",
+      reason: "Limite total combinado",
+    });
+    await mountSettlement(title.id);
+    change("Principal · linha 1", "50,00");
+    change("Desconto · linha 1", "2,50");
+    expect(screen.queryByText(limitWarning)).not.toBeInTheDocument();
+    change("Desconto · linha 1", "2,51");
+    expect(screen.getByText(limitWarning)).toBeVisible();
+    const summary = screen.getByText(
+      direction === "payable" ? /Desconto livre até/ : /Desconto e retenções livres até/,
+    );
+    expect(summary).toHaveTextContent("R$ 7,50 (5% do principal");
+    expect(summary).toHaveTextContent("autorizado R$ 7,50");
+    if (direction === "payable") {
+      expect(summary).toHaveTextContent("Juros e multa precisam de autorização");
+      expect(summary).toHaveTextContent("o desconto inteiro soma-se aos juros e à multa no teto");
+    }
+  },
+);
+it("0.6.5: aviso de alteração do valor só aparece em aberto enquanto aguarda aprovação", async () => {
+  const id = cid(1042);
+  db().titles.find((t) => t.id === id)!.status = "to_review";
+  const changed = await api().updateTitle(id, { version: 1, amount: "100.00" });
+  const message = "Você alterou o valor deste título. Outra pessoa deve aprovar.";
+  let view = mount(<TitleDetailPage id={id} />);
+  await screen.findByRole("button", { name: "Conferir título" });
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+  view.unmount();
+  const reviewed = await createFinanceMock(fin()).reviewTitle(id, { version: changed.version });
+  expect(reviewed).toMatchObject({ status: "open", approvalRequired: true });
+  view = mount(<TitleDetailPage id={id} />);
+  expect(await screen.findByText(message)).toBeVisible();
+  view.unmount();
+  const approver = { ...admin(), user: getMockSession("gerente").user };
+  const approved = await createFinanceMock(approver).approveTitle(id, { version: reviewed.version });
+  expect(approved.status).toBe("approved");
+  mount(<TitleDetailPage id={id} />);
+  await screen.findByRole("button", { name: "Baixar título" });
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
 });

@@ -121,12 +121,15 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
               );
           }
           if (t.origin !== "acquirer_debit") {
-            const { used, free } = C.settlementLineChargesCents(t.direction, l);
+            const previous = db()
+              .batches.flatMap((b) => b.lines)
+              .filter((previous) => previous.titleId === t.id && !previous.reversed);
+            const { used, free } = C.settlementTitleChargesCents(t.direction, [...previous, l]);
             const auth = r.chargesAuthorization;
             if (used > free && (!auth || used > cents(auth.amount) || auth.userId === s.user.id))
               fail(
                 "finance.charges_not_authorized",
-                `${path}.${t.direction === "payable" ? "interest" : "discount"}`,
+                `${path}.${t.direction === "payable" && cents(l.interest) + cents(l.fine) > 0n ? "interest" : "discount"}`,
                 auth?.userId === s.user.id
                   ? "Quem autorizou não registra esta baixa"
                   : "Passa do que foi autorizado para este título",
