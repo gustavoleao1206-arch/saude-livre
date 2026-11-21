@@ -393,9 +393,12 @@ function TitleDetail({ id }: { id: string }) {
             {!other && network("finance.approve") && (
               <Notice>Você lançou, conferiu ou recebeu este registro. A aprovação cabe a outra pessoa.</Notice>
             )}
-            {t.amountChangedBy?.userId === session.user.id && t.approvalRequired && network("finance.approve") && (
-              <Notice>Você alterou o valor deste título. Outra pessoa deve aprovar.</Notice>
-            )}
+            {t.amountChangedBy?.userId === session.user.id &&
+              t.approvalRequired &&
+              t.status === "open" &&
+              network("finance.approve") && (
+                <Notice>Você alterou o valor deste título. Outra pessoa deve aprovar.</Notice>
+              )}
             <div className="flex flex-wrap gap-2">
               {canAt(t.unitId, "finance.write") && (
                 <>
