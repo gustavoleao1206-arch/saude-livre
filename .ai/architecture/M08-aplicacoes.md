@@ -1,6 +1,6 @@
 # Etapa 5 — M08 Registro de aplicações (Fase A, análise)
 
-> **Situação:** análise iniciada em 21/11/2026, a pedido do proprietário ("comece o módulo aplicações"). A Fase B (arquitetura) e o código começam depois das decisões da seção 4.
+> **Situação:** análise iniciada em 21/11/2026, a pedido do proprietário ("comece o módulo aplicações"). Decisões D1–D7 aprovadas no mesmo dia ("aprovo"). A Fase B está na seção 3. A triagem e os intervalos entram como **dados configuráveis**, com a lista inicial marcada "a validar pelo RT" (D2).
 >
 > **Etapa 5 no ROADMAP:** M07 Agendamentos + M08 Registro de aplicações. Este documento trata do M08. A agenda (M07) entra depois, ou junto, conforme a decisão D1.
 
@@ -88,25 +88,84 @@ O vacinador precisa do número do conselho (COREN) no cadastro do usuário.
 - **M06 Financeiro:** faturamento pós-pago da empresa.
 - **Catálogo SBIm 2026/2027:** as 26 vacinas já importadas. Os esquemas de dose (número de doses e intervalos) entram como dado do catálogo (D5).
 
-## 3. Fase B — Arquitetura (esboço; fecha depois das decisões)
+## 3. Fase B — Arquitetura
 
-- **Tabelas:**
-  - `vaccine_applications`: aplicação, imutável, com estorno;
-  - `application_screenings`: respostas da triagem;
-  - `adverse_events`: ESAVI;
-  - `external_doses`: histórico declarado;
-  - `vaccine_schedules`: esquema por vacina.
-- **RLS e acesso:** todas com `tenant_id` e RLS; acesso pela unidade do vínculo; a aplicação é **dado de saúde cifrado** quando tiver texto livre (ADR-0009).
-- **Transação:** aplicação, baixa de estoque e direito de dose numa transação só, com `Idempotency-Key` e lock do lote e do direito.
-- **Auditoria:** quem viu e quem registrou; leitura do histórico de saúde auditada, como o "mostrar completo" do M02.
-- **RNDS:** o registro guarda os campos do Registro de Imunobiológico Administrado desde já, e o envio entra numa fila com novas tentativas, quando a D3 for decidida.
-- **Telas (Codex):**
-  - fila da unidade;
-  - triagem e aplicação em poucos passos, inclusive no tablet;
-  - caderneta da pessoa;
-  - estorno e ESAVI.
+### 3.1 Modelo de dados (todas as tabelas com `tenant_id`, RLS e FORCE)
 
-## 4. Decisões do proprietário
+| Tabela | O que guarda | Escrita |
+|---|---|---|
+| `vaccine_schedules` | Esquema por vacina: número de doses, intervalo mínimo entre elas, reforço e faixa de idade licenciada (a validar pelo RT; base SBIm 2026/2027, D5) | Rede (`catalog.manage`) |
+| `screening_questions` | Perguntas da triagem, versionadas: texto, tipo (sim/não), resposta de risco e se a resposta de risco bloqueia ou só pede confirmação | Rede (`clinical.configure`); a versão usada fica na aplicação |
+| `vaccine_applications` | A aplicação: paciente, responsável presente (menor), direito de dose, vacina, apresentação, lote, número da dose, via, local anatômico, data e hora da unidade, vacinador (usuário + COREN no momento), unidade e CNPJ, versão da triagem, alertas confirmados (intervalo, idade, lote fora do FEFO) e motivo | Só INSERT; estorno por linha nova |
+| `application_screenings` | As respostas da triagem daquela aplicação | Só INSERT, junto com a aplicação |
+| `application_reversals` | Estorno: quem pediu, quem aprovou (outra pessoa), motivo e o movimento de estoque que devolveu a dose | Só INSERT |
+| `adverse_events` | ESAVI: aplicação, início dos sintomas, gravidade (não grave / grave), descrição cifrada (ADR-0009), conduta, se foi notificado oficialmente e quando | INSERT + atualização da notificação |
+| `external_doses` | Doses declaradas fora da rede: vacina, data, local informado, foto ou dados da caderneta, sem lote obrigatório e sem estoque | INSERT; correção por inativação |
+| `open_vials` | Frasco multidose aberto: lote, unidade, aberto em, validade depois de aberto, doses usadas | INSERT + baixa da sobra como perda (M04) |
+
+**Situações do direito de dose:** `pending → applied` (ou `reserved → applied` quando o M07 existir). O estorno volta a `pending`.
+
+### 3.2 ADR-0013 — Registro de aplicação (proposta)
+
+Ver `.ai/decisions/ADR-0013-registro-de-aplicacao.md`. Em resumo:
+1. **Uma transação** faz tudo:
+   - trava o direito de dose (`FOR UPDATE`) e o lote;
+   - grava a aplicação e as respostas da triagem;
+   - chama `stock_post('consume', …)` com a referência da aplicação;
+   - marca o direito de dose como aplicado.
+   Tudo com `Idempotency-Key`.
+2. **Guardas no banco:** um gatilho confere que o lote é da vacina do direito, que o direito está pendente e é da mesma pessoa, e que a unidade é a do vínculo. O `stock_post` já recusa lote vencido, bloqueado ou sem saldo.
+3. **Imutável:** aplicação e triagem só recebem INSERT (como os livros-razão). O estorno grava `application_reversals` e um movimento de estoque `reversal`, com controle duplo no banco.
+4. **Dado de saúde:**
+   - leitura do histórico da pessoa auditada (como o "mostrar completo" do M02);
+   - texto livre cifrado;
+   - nada em log nem em URL;
+   - acesso só por quem tem vínculo com a unidade, mais o próprio responsável técnico da rede.
+5. **RNDS (D3):** a aplicação guarda desde já os campos do Registro de Imunobiológico Administrado. O envio entra depois por uma fila (`rnds_outbox`), sem mudar a aplicação.
+
+### 3.3 Permissões novas
+
+- `applications.write`: aplicar e registrar ESAVI, na unidade (papel **Vacinador**, D7).
+- `applications.reverse`: aprovar estorno, na unidade (responsável técnico).
+- `applications.read`: ver o histórico de saúde, na unidade (vacinador, RT e gerente).
+- `clinical.configure`: perguntas da triagem e esquemas, na rede (RT).
+
+O papel Vacinador é novo e exige o COREN no usuário (campo novo `professional_registry`, com conselho, número e UF).
+
+### 3.4 Organização e testes obrigatórios
+
+- **Módulo `applications`** na API: fila da unidade, triagem, aplicação, estorno, ESAVI, histórico e caderneta.
+- **Contratos `0.8.0`** antes das telas (fase C).
+- **Testes:**
+  - aplicação consome o direito e o estoque juntos, ou nada;
+  - dupla aplicação simultânea do mesmo direito: só uma passa;
+  - lote vencido, bloqueado ou de outra vacina: recusado na API e no banco;
+  - estorno por outra pessoa;
+  - matriz de isolamento com as rotas novas;
+  - leitura auditada.
+
+### 3.5 Telas (Codex, fase F)
+
+- Fila da unidade.
+- Triagem e aplicação em poucos passos, também no tablet:
+  - perguntas, depois lote (FEFO), depois via e local, depois confirmar;
+  - alertas de intervalo e idade com motivo.
+- Caderneta da pessoa, para imprimir.
+- Estorno, ESAVI e configuração da triagem e dos esquemas.
+
+### 3.6 Plano de execução
+
+1. **C-16:** contratos 0.8.0 e OpenAPI.
+2. **Banco e API:**
+   - migrações e ADR-0013;
+   - permissões e papel Vacinador;
+   - aplicação transacional, estorno e ESAVI;
+   - lista inicial da triagem e dos esquemas, marcada "a validar pelo RT".
+3. **T-0021 (Codex):** telas.
+4. **C-17:** E2E de ponta a ponta e roteiro "Testar a Etapa 5".
+5. **Homologação:** pelo proprietário e pelo RT.
+
+## 4. Decisões do proprietário (aprovadas em 21/11/2026: "aprovo")
 
 | # | Decisão | Recomendação do Claude |
 |---|---|---|
