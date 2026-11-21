@@ -179,7 +179,10 @@ _Atualizado em 14/11/2026 pelo Claude._
     - o aviso do teto nas telas e o mock somam as baixas do título e contam o desconto a pagar (F6/F7);
     - o aviso "Você alterou o valor" fica só antes da aprovação;
     - web 1.729 testes, API 958 e E2E com 215 de 215.
-  - **T-0019 preparada** (21/11/2026): identidade visual do manual da marca (cores, degradê e fonte Cabin), com a marca em texto até chegarem os arquivos oficiais do logotipo.
+  - **T-0019 aprovada** (21/11/2026, rodada 2; `.ai/reports/T-0019-review.md`):
+    - identidade visual do manual da marca: cores, degradê e fonte Cabin;
+    - marca em texto até chegarem os arquivos oficiais do logotipo;
+    - web 1.760 testes, API 958 e E2E com 215 de 215.
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

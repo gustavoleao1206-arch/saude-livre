@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0019.json`.
 
 ## Histórico
 - 2026-11-21 — criada (pending), depois do manual da marca e do "continue" do proprietário.
+- 2026-11-21 — rodada 2 (contraste do campo com erro no tema escuro); aprovada e mesclada no `develop` (`.ai/reports/T-0019-review.md`).
