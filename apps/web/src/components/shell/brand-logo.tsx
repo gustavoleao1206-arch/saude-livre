@@ -4,18 +4,18 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
     <Link
       href="/dashboard"
       aria-label="Saúde Livre CRM — início"
-      className="flex min-h-14 items-center gap-3 rounded-lg"
+      className="brand-logo flex min-h-14 items-center rounded-lg font-heading"
     >
-      <span
-        aria-hidden="true"
-        className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold-500 text-lg font-bold tracking-tight text-navy-900"
-      >
-        SL
-      </span>
-      {!compact && (
-        <span className="whitespace-nowrap text-sm font-semibold tracking-wide">
-          SAÚDE LIVRE
-          <span className="block text-[10px] font-normal tracking-[0.24em] opacity-80">CRM · GESTÃO INTEGRADA</span>
+      {compact ? (
+        <span aria-hidden="true" className="text-lg font-bold">
+          SL
+        </span>
+      ) : (
+        // O arquivo oficial de public/brand/ substituirá apenas este bloco de texto.
+        // Preservar a proporção da imagem e largura mínima de 120 px; compacto segue textual.
+        <span className="block min-w-[120px] whitespace-nowrap">
+          <span className="block text-lg font-bold">Saúde Livre</span>
+          <span className="brand-logo-caption block text-[10px] font-normal">CRM · Gestão integrada</span>
         </span>
       )}
     </Link>

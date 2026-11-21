@@ -8,7 +8,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <BrandLogo />
           <ThemeMenu />
         </header>
-        <div className="surface border-t-4 border-t-gold-500 p-5 sm:p-8">{children}</div>
+        <div className="surface brand-accent-strip border-t-4 border-t-transparent p-5 sm:p-8">{children}</div>
         <p className="mt-6 text-center text-xs text-muted-foreground">Saúde Livre CRM · Gestão integrada</p>
       </div>
     </main>

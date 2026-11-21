@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Cabin } from "next/font/google";
 import { connection } from "next/server";
 import "./globals.css";
 import { Providers } from "@/components/shell/providers";
 import { getCspNonce } from "@/lib/security/nonce";
 
-// Fonte provisória (embutida no build pelo next/font, sem CDN em execução).
-const inter = Inter({
-  variable: "--font-inter",
+// Fonte institucional embutida no build pelo next/font, sem CDN em execução.
+const cabin = Cabin({
+  variable: "--font-cabin",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
@@ -26,7 +27,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // (páginas estáticas teriam scripts bloqueados em produção). Não remova.
   await connection();
   return (
-    <html lang="pt-BR" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="pt-BR" className={`${cabin.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full flex flex-col">
         <Providers nonce={await getCspNonce()}>{children}</Providers>
       </body>

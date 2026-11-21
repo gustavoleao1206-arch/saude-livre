@@ -105,15 +105,40 @@ export function DesignSystem() {
 
         <Section
           title="Identidade e cores"
-          description="Navy como base; dourado como acento. Texto sempre com contraste acessível."
+          description="Azul-marinho como base e turquesa como acento. Paleta institucional do manual da marca."
         >
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Cores institucionais">
+            {[
+              ["Azul-marinho", "#15335e", "bg-brand-900"],
+              ["Azul", "#17497e", "bg-brand-600"],
+              ["Azul médio", "#0072a2", "bg-brand-500"],
+              ["Turquesa", "#6de0e4", "bg-aqua-500"],
+              ["Azul escuro", "#0b4780", "bg-brand-700"],
+              ["Cinza escuro", "#464753", "bg-slate-800"],
+              ["Cinza", "#8f9498", "bg-slate-500"],
+            ].map(([name, hex, color]) => (
+              <li key={hex} className="surface overflow-hidden">
+                <div aria-hidden="true" className={`h-16 ${color}`} />
+                <div className="p-3 text-sm">
+                  <span className="block font-semibold">{name}</span>
+                  <span className="text-muted-foreground">{hex}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <figure className="surface overflow-hidden">
+            <div aria-hidden="true" className="h-12 bg-[image:var(--brand-gradient)]" />
+            <figcaption className="p-3 text-sm text-muted-foreground">
+              Degradê institucional: turquesa em 30%, azul médio em 80% e azul escuro em 100%.
+            </figcaption>
+          </figure>
           <div className="grid gap-4 sm:grid-cols-2">
             {["light", "dark"].map((theme) => (
               <div key={theme} className={`${theme} rounded-lg border bg-background p-5 text-foreground`}>
                 <h3 className="mb-3 font-medium">Tema {theme === "light" ? "claro" : "escuro"}</h3>
                 <div className="flex flex-wrap gap-2">
-                  <span className="rounded bg-primary px-3 py-2 text-primary-foreground">Navy #1E2D5A</span>
-                  <span className="rounded bg-gold-500 px-3 py-2 text-navy-900">Dourado #C4962A</span>
+                  <span className="rounded bg-primary px-3 py-2 text-primary-foreground">Cor primária</span>
+                  <span className="rounded bg-accent px-3 py-2 text-accent-foreground">Acento turquesa</span>
                   <span className="rounded bg-card px-3 py-2 text-card-foreground">Superfície</span>
                   <span className="rounded bg-muted px-3 py-2 text-muted-foreground">Texto secundário</span>
                 </div>
@@ -125,6 +150,28 @@ export function DesignSystem() {
               </div>
             ))}
           </div>
+        </Section>
+
+        <Section title="Tipografia e marca provisória" description="Cabin nos quatro pesos do manual da marca.">
+          <div className="surface grid gap-4 p-5 sm:grid-cols-2">
+            <p className="font-normal">Regular · 400 — Cuidado em cada atendimento.</p>
+            <p className="font-medium">Medium · 500 — Cuidado em cada atendimento.</p>
+            <p className="font-semibold">Semibold · 600 — Cuidado em cada atendimento.</p>
+            <p className="font-bold">Bold · 700 — Cuidado em cada atendimento.</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="surface p-5">
+              <h3 className="mb-3 text-sm font-medium">Nome em texto</h3>
+              <BrandLogo />
+            </div>
+            <div className="surface p-5">
+              <h3 className="mb-3 text-sm font-medium">Modo compacto</h3>
+              <BrandLogo compact />
+            </div>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Identificação provisória em texto, até a chegada dos arquivos oficiais do logotipo.
+          </p>
         </Section>
 
         <Section title="Botões" description="Todas as variantes, tamanhos e estados.">

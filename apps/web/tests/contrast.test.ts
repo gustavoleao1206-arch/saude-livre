@@ -35,9 +35,11 @@ for (const selector of [":root, .light", ".dark"])
       ["primary-foreground", "primary"],
       ["secondary-foreground", "secondary"],
       ["muted-foreground", "card"],
+      ["muted-foreground", "background"],
       ["muted-foreground", "muted"],
       ["accent-foreground", "accent"],
       ["sidebar-foreground", "sidebar"],
+      ["sidebar-primary-foreground", "sidebar-primary"],
       ["sidebar-accent-foreground", "sidebar-accent"],
       ["success", "success-soft"],
       ["warning", "warning-soft"],
@@ -50,7 +52,11 @@ for (const selector of [":root, .light", ".dark"])
       expect(contrast(theme[token]!, theme.card!)).toBeGreaterThanOrEqual(3);
       expect(contrast(theme[token]!, theme.background!)).toBeGreaterThanOrEqual(3);
     });
+    it.each(["sidebar-ring", "sidebar-border"])("controle %s / barra lateral ≥ 3:1", (token) => {
+      expect(contrast(theme[token]!, theme.sidebar!)).toBeGreaterThanOrEqual(3);
+      expect(contrast(theme[token]!, theme["sidebar-accent"]!)).toBeGreaterThanOrEqual(3);
+    });
   });
-it("navy sobre dourado atende AA", () => {
-  expect(contrast("#1E2D5A", "#C4962A")).toBeGreaterThanOrEqual(4.5);
+it("azul-marinho sobre turquesa institucional atende AA", () => {
+  expect(contrast("#15335e", "#6de0e4")).toBeGreaterThanOrEqual(4.5);
 });
