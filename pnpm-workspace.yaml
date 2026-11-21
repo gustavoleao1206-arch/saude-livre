@@ -39,9 +39,12 @@ allowBuilds:
 # Correções de segurança em dependências transitivas (pnpm audit), revisadas em 2026-11-06:
 # - multer 2.4.0 (fixado por @nestjs/platform-express) → GHSA-q7qp-rjg7-q26m (DoS, alta)
 # - valibot <=1.4.1 (via @hookform/resolvers) → GHSA-5qjj-4xww-7phc (moderada)
+# - effect <=3.22.0 (via @hookform/resolvers) → GHSA-7589-6fvf-x4pw (ReDoS, alta), revisado em 2026-11-20 e
+#   autorizado pelo proprietário; 3.22.4 tem 29 dias e proveniência SLSA. O CRM não usa o effect (só o Zod).
 overrides:
   multer: 2.5.0
   valibot: 1.5.0
+  effect: 3.22.4
 
 saveExact: true
 engineStrict: true
