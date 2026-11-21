@@ -87,7 +87,9 @@ export function DesignSystem() {
     <div className="min-h-svh">
       <header className="border-b bg-card">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
-          <BrandLogo />
+          <div className="rounded-xl bg-brand-900 p-4">
+            <BrandLogo />
+          </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" asChild>
               <Link href="/dashboard">Voltar ao dashboard</Link>
@@ -152,7 +154,7 @@ export function DesignSystem() {
           </div>
         </Section>
 
-        <Section title="Tipografia e marca provisória" description="Cabin nos quatro pesos do manual da marca.">
+        <Section title="Tipografia e marca oficial" description="Cabin nos quatro pesos do manual da marca.">
           <div className="surface grid gap-4 p-5 sm:grid-cols-2">
             <p className="font-normal">Regular · 400 — Cuidado em cada atendimento.</p>
             <p className="font-medium">Medium · 500 — Cuidado em cada atendimento.</p>
@@ -160,18 +162,16 @@ export function DesignSystem() {
             <p className="font-bold">Bold · 700 — Cuidado em cada atendimento.</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="surface p-5">
-              <h3 className="mb-3 text-sm font-medium">Nome em texto</h3>
+            <div className="rounded-xl bg-brand-900 p-5 text-white">
+              <h3 className="mb-3 text-sm font-medium">Marca completa</h3>
               <BrandLogo />
             </div>
-            <div className="surface p-5">
-              <h3 className="mb-3 text-sm font-medium">Modo compacto</h3>
+            <div className="rounded-xl bg-brand-900 p-5 text-white">
+              <h3 className="mb-3 text-sm font-medium">Símbolo · modo compacto</h3>
               <BrandLogo compact />
             </div>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Identificação provisória em texto, até a chegada dos arquivos oficiais do logotipo.
-          </p>
+          <p className="text-sm text-muted-foreground">logotipo oficial; não recolorir, não distorcer, mínimo 120 px</p>
         </Section>
 
         <Section title="Botões" description="Todas as variantes, tamanhos e estados.">
