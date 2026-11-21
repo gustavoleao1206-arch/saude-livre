@@ -122,3 +122,85 @@ scope-guard: 8 arquivo(s) verificados na branch feature/codex-T-0019 — todos n
 - Rodar build de produção e E2E (`WEB_PORT=3200 pnpm --filter @sl/web test:e2e`) fora do sandbox, conforme a seção 2 da tarefa. Não executados aqui; não são declarados aprovados. O download de Cabin ocorre no build.
 - Conferir a renderização final com a fonte carregada em login, barra lateral expandida/compacta/mobile e demonstração nos dois temas. Os testes executados aqui verificam DOM, tipos e contraste dos tokens; não substituem essa inspeção visual em navegador.
 - Aguardar os arquivos oficiais para uma tarefa futura de substituição da identificação textual. Nenhuma dependência nova necessária.
+
+## Rodada 2
+
+### Correção e teste de regressão
+
+- Único token alterado: `.dark --destructive`, de `#ff9caf` para `#ffafbd`, igual ao `--danger` escuro. `--input`, `--card`, tema claro e demais tokens preservados. Nenhum componente `ui` alterado.
+- `tests/contrast.test.ts`: composição alfa em sRGB, por canal, com arredondamento para 8 bits. `--input` a 30% sobre `--card` resulta em `rgb(56, 75, 102)`, ou `#384b66`, reproduzindo o fundo informado pelo axe. A razão de contraste é comparada sem arredondamento ao mínimo de 4,5:1.
+- Adicionado o caso “texto do campo com erro sobre o fundo do campo no cartão, tema escuro”. Antes da troca do token, o teste falhou com `expected 4.490458758746151 to be greater than or equal to 4.5`; depois, o contraste passou a `5.121108842200749`.
+- Cobertura adicional nos dois temas: texto destrutivo em background/card/popover; botão destrutivo normal e hover nessas superfícies; aviso de erro com fundo destrutivo a 5%; descrição de alerta com texto destrutivo a 90% sobre cartão. Os testes existentes de `danger`/`danger-soft` e dos demais pares continuam aprovados.
+- Documentação local consultada antes da edição: `apps/web/node_modules/next/dist/docs/01-app/01-getting-started/11-css.md`. Sem acesso à rede, dependências novas ou commits.
+
+### Contrastes antes e depois
+
+Valores calculados por luminância relativa WCAG, com composição sRGB arredondada para 8 bits quando há transparência; razões arredondadas apenas nesta tabela. Nenhum dos pares conferidos piorou. O tema claro permaneceu idêntico.
+
+| Tema | Par / superfície | Antes | Depois |
+| --- | --- | --- | --- |
+| Escuro | Campo inválido: destructive / input a 30% sobre card | 4,4905:1 | 5,1211:1 |
+| Escuro | Texto destructive / background | 8,1516:1 | 9,2964:1 |
+| Escuro | Texto destructive / card | 7,1457:1 | 8,1492:1 |
+| Escuro | Texto destructive / popover | 6,3744:1 | 7,2696:1 |
+| Escuro | Botão normal (20%) / background | 5,4830:1 | 6,0294:1 |
+| Escuro | Botão hover (30%) / background | 4,3605:1 | 4,6439:1 |
+| Escuro | Botão normal (20%) / card | 4,8651:1 | 5,3437:1 |
+| Escuro | Botão hover (30%) / card | 3,9253:1 | 4,1781:1 |
+| Escuro | Botão normal (20%) / popover | 4,4316:1 | 4,8128:1 |
+| Escuro | Botão hover (30%) / popover | 3,6098:1 | 3,8759:1 |
+| Escuro | Aviso de erro (fundo 5%) / card | 6,5365:1 | 7,3777:1 |
+| Escuro | Descrição do alerta (texto 90%) / card | 6,0511:1 | 6,8649:1 |
+| Escuro | danger / danger-soft | 7,3047:1 | 7,3047:1 |
+| Claro | Campo inválido transparente / card | 7,4424:1 | 7,4424:1 |
+| Claro | Botão normal (10%) / card | 6,2590:1 | 6,2590:1 |
+| Claro | Botão hover (20%) / card | 5,2418:1 | 5,2418:1 |
+| Claro | Botão normal (10%) / background | 5,9625:1 | 5,9625:1 |
+| Claro | Botão hover (20%) / background | 4,9797:1 | 4,9797:1 |
+| Claro | Aviso de erro (fundo 5%) / card | 6,8614:1 | 6,8614:1 |
+| Claro | Descrição do alerta (texto 90%) / card | 6,2095:1 | 6,2095:1 |
+| Claro | danger / danger-soft | 6,3454:1 | 6,3454:1 |
+
+**Observação para o Claude:** o hover destrutivo sobre card/popover escuros já estava abaixo de AA e melhora, mas ainda fica em 4,1781:1 / 3,8759:1. Esta rodada verifica ausência de regressão nesses estados comparando com o token anterior; não declara esses dois pares aprovados em AA. Os estados normais do botão e todos os estados claros testados exigem ≥ 4,5:1. Avaliar o hover em tarefa própria; nenhuma alteração de componente foi feita nesta rodada.
+
+### Validação e saídas
+
+Os quatro comandos solicitados concluíram com código 0:
+
+```text
+pnpm --filter @sl/web lint
+$ eslint .
+
+pnpm --filter @sl/web typecheck
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+
+pnpm --filter @sl/web test
+$ vitest run
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ Test Files  85 passed (85)
+      Tests  1760 passed (1760)
+   Start at  17:27:12
+   Duration  17.86s (tests 50%, environment 22%, import 18%, setup 7%, transform 3%)
+
+    Isolate  85 workers spawned · ~511ms startup each (spawn + environment, per file)
+             at least ~2.83s faster with isolate: false — reuses workers across files instead of one per file
+
+pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/e2e/**/*.ts" "apps/web/tests/**/*.{ts,tsx}"
+Checking formatting...
+All matched files use Prettier code style!
+```
+
+O teste focado anterior à correção (`pnpm --filter @sl/web test tests/contrast.test.ts`) encerrou com código 1: 68 passaram e 2 falharam, reproduzindo o campo inválido a 4,4905:1 e identificando o botão normal sobre popover a 4,4316:1. Ambos passam após a alteração, na suíte completa. Uma verificação exploratória anterior também identificou os hovers abaixo de AA descritos acima.
+
+E2E não executados nesta rodada, conforme solicitado: o Claude fará a validação externa, incluindo os três casos dark de MFA em 375, 768 e 1440 px. Não há declaração de aprovação dos E2E.
+
+`git diff --check`: código 0, sem saída. Scope guard: código 0, somente os três arquivos desta rodada:
+
+```text
+node scripts/scope-guard.mjs --base HEAD --branch feature/codex-T-0019
+scope-guard: usando escopo específico de T-0019 (.ai/scope/T-0019.json).
+scope-guard: 3 arquivo(s) verificados na branch feature/codex-T-0019 — todos no escopo de T-0019.
+```
