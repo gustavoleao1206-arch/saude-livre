@@ -33,6 +33,12 @@ export interface PatientsData {
   recent(): Promise<C.PatientRecentList>;
   /** `POST /patients/duplicate-check` (`patients.write`): mesmo identificador e provável duplicidade. */
   duplicateCheck(input: C.PatientDuplicateCheckRequest): Promise<C.PatientDuplicateCheckResult>;
+  /**
+   * `POST /patients/cpf-lookup` (`patients.write`, ADR-0012): nome e situação do CPF pela consulta oficial (simulada
+   * fora de produção), com a data de nascimento. Nada é guardado; `patient.cpf_lookup_unavailable` (503) quando a
+   * consulta está fora do ar ou desligada, e o cadastro segue à mão. Limites próprios de uso (20/h, 100/dia).
+   */
+  cpfLookup(input: C.PatientCpfLookupRequest): Promise<C.PatientCpfLookupResult>;
   /** `POST /patients` (`patients.write`) → 201. Responsáveis e consentimentos iniciais no mesmo corpo. */
   create(input: C.PatientCreateRequest): Promise<C.Patient>;
   /** `GET /patients/:id` (`patients.read`): registra a abertura e entra nos "últimos abertos". */
@@ -104,6 +110,14 @@ export function createPatientsData(session: C.SessionContext): PatientsData {
         await browserApi.POST("/api/v1/patients/duplicate-check", {
           params: { header: unit },
           body: parseInput(C.PatientDuplicateCheckRequestSchema, input),
+        }),
+      ),
+    cpfLookup: async (input) =>
+      parseData(
+        C.PatientCpfLookupResultSchema,
+        await browserApi.POST("/api/v1/patients/cpf-lookup", {
+          params: { header: unit },
+          body: parseInput(C.PatientCpfLookupRequestSchema, input),
         }),
       ),
     create: async (input) =>
