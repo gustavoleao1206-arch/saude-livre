@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0023.json`.
 
 ## Histórico
 - 2026-11-22 — criada (pending), com o "pode seguir" do proprietário.
+- 2026-11-22 — aprovada na rodada 1 e mesclada no `develop` (`.ai/reports/T-0023-review.md`).

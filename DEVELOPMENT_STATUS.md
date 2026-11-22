@@ -202,7 +202,12 @@ _Atualizado em 14/11/2026 pelo Claude._
         - base do Claude `24b71b1` (contratos 0.9.0, `vaccines.card_group`, `placeOnVaccinationCard`, catálogo SBIm com a linha);
         - telas na T-0022, aprovada na rodada 2 (`.ai/reports/T-0022-review.md`): aba na ficha, impressão A4 e campo no catálogo;
         - web 1.808 testes, API 988, E2E com 215 de 215 e de ponta a ponta com 56 de 56 (o cartão com a dose da gripe e o estorno);
-      - falta a validação da triagem e das linhas do cartão pelo responsável técnico;
+      - **doses de outro local e situação vacinal** (22/11; o proprietário quer o cartão como registro de tudo o que a pessoa tomou e base do chatbot):
+        - base do Claude `dfe30bf` (ADR-0014, contratos 0.10.0): `external_doses`, `vaccines.also_covers`, regras SBIm v1 em `vaccinationStatus` e a leitura `GET /patients/:id/vaccination-record`;
+        - telas na T-0023, aprovada (`.ai/reports/T-0023-review.md`);
+        - web 1.818 testes, API 995, E2E com 215 de 215 e de ponta a ponta com 56 de 56;
+      - falta a validação da triagem, das linhas do cartão e das regras da situação vacinal pelo responsável técnico;
+    - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7).
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.

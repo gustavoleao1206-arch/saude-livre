@@ -661,6 +661,9 @@ Roteiro para homologar o registro de aplicações (M08, ADR-0013). Ele **continu
    - A linha de cada vacina vem do **Catálogo de vacinas** (campo "Linha no cartão de vacinas"). Vacina sem linha aparece em "Outras vacinas".
    - Teste o **Imprimir cartão** (A4 paisagem, com cores).
    - Abaixo do cartão fica o **Histórico de aplicações**, com o estorno.
+   - **Dose de outro local:** clique em **Registrar dose de outro local** e lance, por exemplo, uma febre amarela de 2020 da rede pública. Ela aparece no espaço dela com o selo "Outro local" e na lista "Doses de outro local", onde pode ser **anulada** com motivo.
+   - **Situação vacinal:** no alto da aba, "Pode tomar agora" e "Próximas doses", pelo calendário SBIm. A lista muda quando você registra ou anula uma dose. É uma sugestão, a validar pelo responsável técnico.
+   - **Vacinas combinadas:** no catálogo, "Também conta para" (por exemplo, a tetraviral conta para a varicela).
    - O papel **Aplicador** não abre a ficha do paciente (não tem a leitura de pacientes). Ele vê as doses anteriores no próprio passo a passo; a caderneta fica com o Gerente e o Administrador.
 2. Quem aplicou **não** vê **Estornar**. A tela explica que outra pessoa precisa estornar.
 3. **Outra pessoa** (o Administrador, ou o Gerente se foi outro quem aplicou) clica em **Estornar**, com o motivo. Confira:
