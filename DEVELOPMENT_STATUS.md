@@ -195,7 +195,10 @@ _Atualizado em 14/11/2026 pelo Claude._
     - M08 Registro de aplicações (`.ai/architecture/M08-aplicacoes.md`): D1–D7 aprovadas;
       - contratos 0.8.0, banco e API commitados (ADR-0013); o fluxo de aplicar e estornar tem teste de ponta a ponta;
       - telas na T-0021, aprovada em 22/11;
-      - faltam a C-17 (E2E e roteiro da Etapa 5) e a validação da triagem pelo responsável técnico;
+      - C-17 feita em 22/11: E2E de ponta a ponta (`applications-real.spec.ts`) e roteiro "Testar a Etapa 5 sozinho" no README;
+        - a fila da sala de vacina lê `GET /dose-entitlements` também com `applications.write` (ADR-0013 §4), sem ver as vendas;
+        - API com 987 testes e E2E de ponta a ponta com 56 de 56;
+      - falta a validação da triagem pelo responsável técnico;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7).
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.

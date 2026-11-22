@@ -48,7 +48,7 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
 | Modo | Comando | API | Specs |
 |---|---|---|---|
 | Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos os `*-real` |
-| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real`, `commerce-real` e `finance-real`, nessa ordem |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real`, `commerce-real`, `finance-real` e `applications-real`, nessa ordem |
 
 - `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`). Para preservar o `sl_dev` (por exemplo, com o CRM aberto em :3100), rode a partir de outra worktree com o banco de testes no ambiente: `DATABASE_URL` e `DATABASE_MIGRATION_URL` apontando para o `sl_test` têm prioridade sobre o `.env`.
 - Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
@@ -76,6 +76,7 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
   - depósito do cofre no banco que quem registrou não confirma com diferença (decisão 30), e o extrato do banco;
   - fluxo de caixa e alertas;
   - nenhum CNPJ, razão social nem contato em URL.
+- `applications-real.spec.ts` (projeto `fullstack-applications`, depois do `fullstack-finance`) cobre a Etapa 5 (M08). Pela API, o administrador acha uma vacina com saldo na unidade, cria o preço, uma pessoa adulta e uma venda confirmada para aplicar agora, cria a pessoa com o papel Aplicador na unidade e cadastra o COREN dela (ninguém cadastra o próprio). Pela tela, a Aplicadora faz o primeiro acesso, a dose aparece na fila dela, e a aplicação passa pelos passos até o comprovante com o registro. Ela não abre a ficha do paciente (o papel não tem a leitura de pacientes); o administrador abre a caderneta e estorna com motivo. Nada da pessoa vai em URL.
 - Vendas, caixa e financeiro nos E2E com mocks (`e2e/support/fake-commerce-api.ts`): a API fictícia em memória `src/mocks/commerce` responde por HTTP, por mundo e no mesmo tenant fictício de suprimentos (a venda lê as vacinas do catálogo).
 - Suprimentos e estoque nos E2E com mocks (`e2e/support/fake-supplies-api.ts`): a massa da API fictícia em memória `src/mocks/supplies` é **por mundo** (o contexto do navegador, que vai no token do `useProfile`) e é compartilhada pelos perfis do mesmo teste. É assim que o Aplicador registra e o Gerente aprova.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
@@ -620,6 +621,58 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 2. **Abatimento (decisão 31).** Administrador: na mesma parcela, **Abater saldo** dos R$ 40,00 restantes, com um motivo.
    - O título fica **Baixado**, sem movimento na conta, e a baixa dele não se estorna mais.
    - Quem lançou o título ou registrou baixa dele não abate.
+
+## Testar a Etapa 5 sozinho (registro de aplicações)
+
+Roteiro para homologar o registro de aplicações (M08, ADR-0013). Ele **continua a Etapa 4b**, com a mesma rede, e usa só **dados fictícios**.
+
+> **A triagem** traz uma lista inicial de perguntas **a validar pelo responsável técnico** antes do uso real.
+
+### 1. Preparar quem aplica
+
+1. **Administrador:** em **Usuários**, abra a pessoa que vai aplicar (o Gerente da unidade ou alguém com o papel Aplicador). Em **Registro profissional**, preencha o conselho **COREN**, o número `123456` e a UF da unidade, e clique em **Salvar**.
+2. Sem o registro, a aplicação é recusada com "Cadastre o seu registro profissional".
+
+### 2. Vacina com estoque e a venda
+
+1. **Catálogo:** se ainda não importou, rode `pnpm --filter @sl/api catalog:import-vaccines` (as 26 vacinas SBIm 2026/2027).
+2. **Estoque:** cadastre uma apresentação da vacina e dê entrada (nota ou saldo inicial), como na Etapa 3.
+3. **Venda:** em **Vendas**, faça uma venda a uma pessoa **adulta**, com essa vacina em **Aplicar agora**, e **Confirme a venda**.
+
+### 3. Aplicar
+
+1. Em **Aplicações**, a dose aparece na fila da unidade. Clique em **Aplicar**.
+2. Siga os passos:
+   - **Pessoa e vacina:** confira o nome e as doses anteriores.
+   - **Triagem:** responda **Não** em todas as perguntas. Para testar as regras:
+     - um **Sim** em "reação alérgica grave" bloqueia a aplicação;
+     - um **Sim** em "febre" pede o motivo.
+   - **Lote:** o primeiro vence antes e já vem marcado; escolher outro pede o motivo.
+   - **Dose, via e local.**
+   - **Confirmar:** clique em **Registrar aplicação**.
+3. Aparece o **comprovante**, com a vacina, o lote, a validade, a dose, o local, a data e hora e o vacinador com o COREN.
+4. **Estoque:** o lote perdeu uma dose.
+5. **Menor de idade:** repita com uma venda para uma criança que tenha o responsável cadastrado (Etapa 2). O primeiro passo pede o **responsável presente**.
+
+### 4. Caderneta e estorno
+
+1. Em **Pacientes**, abra a pessoa. Em **Vacinas aplicadas**, clique em **Ver histórico** (essa leitura fica na auditoria). A aplicação aparece. Teste o **Imprimir**.
+   - O papel **Aplicador** não abre a ficha do paciente (não tem a leitura de pacientes). Ele vê as doses anteriores no próprio passo a passo; a caderneta fica com o Gerente e o Administrador.
+2. Quem aplicou **não** vê **Estornar**. A tela explica que outra pessoa precisa estornar.
+3. **Outra pessoa** (o Administrador, ou o Gerente se foi outro quem aplicou) clica em **Estornar**, com o motivo. Confira:
+   - a aplicação fica riscada, com quem estornou e o motivo;
+   - a dose volta ao lote: no extrato do estoque aparece "Estorno de aplicação";
+   - a venda volta a ter a dose para aplicar.
+
+### 5. Auditoria
+
+Em **Auditoria**, aparecem:
+- "Vacina aplicada";
+- "Aplicação estornada";
+- "Histórico de vacinas aberto";
+- "Registro profissional do usuário alterado".
+
+Nenhum desses eventos traz o nome da pessoa, as respostas da triagem ou o texto dos motivos.
 
 ## Primeiro acesso (referência técnica)
 
