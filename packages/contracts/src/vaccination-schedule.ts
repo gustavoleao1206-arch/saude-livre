@@ -193,6 +193,13 @@ export const VACCINATION_SCHEDULE_RULES: readonly ScheduleRule[] = [
     note: 'Reforço entre 4 e 6 anos.',
   },
   {
+    group: 'rsv',
+    from: {},
+    to: M(12),
+    steps: [{ dose: 'DU', age: {} }],
+    note: 'Anticorpo monoclonal (nirsevimabe ou clesrovimabe) no primeiro ano de vida.',
+  },
+  {
     group: 'dengue',
     from: Y(4),
     to: Y(61),

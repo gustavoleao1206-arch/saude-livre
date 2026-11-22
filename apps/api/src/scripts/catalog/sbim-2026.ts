@@ -8,8 +8,10 @@ import type { VaccineCreateRequest } from '@sl/contracts';
  * Ficaram de fora:
  * - só da rede pública: Covid-19, imunoglobulinas (IGHAHB, IGHAVZ, IGHAT), pentavalente e tríplice de
  *   células inteiras, dT, VIP isolada, Hib isolada, rotavírus monovalente, HPV4 e VPC10;
- * - a confirmar pelo proprietário: BCG, raiva e os anticorpos monoclonais contra o VSR (nirsevimabe,
- *   clesrovimabe).
+ * - BCG: só da rede pública no calendário (decisão do proprietário em 22/11: fica de fora).
+ *
+ * Em 22/11/2026 o proprietário incluiu a raiva (pré-exposição) e os anticorpos monoclonais contra o VSR
+ * (nirsevimabe e clesrovimabe), que estão na rede privada. Os anticorpos entram na linha VSR do cartão.
  *
  * `cardGroup` (22/11/2026, 0.9.0): a linha do cartão de vacinas impresso, a validar pelo responsável técnico.
  * Sem linha no cartão ("Outras vacinas"): a meningocócica C e a hepatites A e B combinada.
@@ -91,4 +93,17 @@ export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
   { name: 'Herpes-zóster recombinante', abbreviation: 'VZR', route: 'intramuscular', cardGroup: 'zoster' },
   { name: 'Dengue (Qdenga)', abbreviation: 'Dengue', route: 'subcutaneous', cardGroup: 'dengue' },
   { name: 'Vírus sincicial respiratório', abbreviation: 'VSR', route: 'intramuscular', cardGroup: 'rsv' },
+  { name: 'Raiva (inativada)', abbreviation: 'Raiva', route: 'intramuscular', cardGroup: null },
+  {
+    name: 'Nirsevimabe (anticorpo monoclonal contra o VSR)',
+    abbreviation: 'Nirsevimabe',
+    route: 'intramuscular',
+    cardGroup: 'rsv',
+  },
+  {
+    name: 'Clesrovimabe (anticorpo monoclonal contra o VSR)',
+    abbreviation: 'Clesrovimabe',
+    route: 'intramuscular',
+    cardGroup: 'rsv',
+  },
 ];

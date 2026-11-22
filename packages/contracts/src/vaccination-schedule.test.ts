@@ -46,6 +46,8 @@ describe('situação vacinal pelo calendário SBIm (0.10.0)', () => {
     expect(s.pneumococcal).toBe('D1 upcoming 2027-01-10');
     expect(s.meningo_b).toBe('D1 upcoming 2027-02-10');
     expect(s.influenza).toBeUndefined();
+    // Anticorpo contra o VSR no primeiro ano (decisão de 22/11).
+    expect(s.rsv).toBe('DU due 2026-11-10');
   });
 
   it('lactente em dia segue a série; atrasado recebe o intervalo mínimo desde a última dose', () => {

@@ -2,7 +2,7 @@
 
 > **Situação:** análise feita em 22/11/2026, a pedido do proprietário: "O cartão será usado como registro das vacinas que o cliente já tomou e o que poderemos oferecer no chatbot". Ele aprovou a análise ("pode seguir").
 >
-> **Nenhum código do M11 começa antes das decisões da seção 4.** Elas envolvem serviço pago, uso de dado de saúde para oferta e regras de publicidade em saúde.
+> **Decisões C2, C3, C4 e C7 respondidas em 22/11 (seção 4).** O código do modo A espera o termo de consentimento aprovado pelo jurídico. Elas envolvem serviço pago, uso de dado de saúde para oferta e regras de publicidade em saúde.
 
 ## 1. Objetivo
 
@@ -95,6 +95,16 @@ Usar o cartão de vacinas para lembrar e oferecer à pessoa as vacinas que ela p
 | C6 | Limites: quantas mensagens por pessoa por mês, horários e repetição da mesma oferta | No máximo 2 por mês, das 8h às 20h, a mesma dose no máximo a cada 30 dias |
 | C7 | Preço na mensagem? | Não, até o jurídico validar (publicidade de imunobiológico) |
 | C8 | Contratar a API do WhatsApp (serviço pago) | Só depois de C1–C7 e do modo A em uso |
+
+**Respostas do proprietário em 22/11/2026:**
+
+| # | Decisão |
+|---|---|
+| C2 | Começar pela **lista de oportunidades** (modo A) |
+| C3 | **Com IA desde o início** na conversa. Exige contrato de operador com o fornecedor de IA (LGPD), cuidado com a transferência internacional e o mínimo de dado de saúde no prompt |
+| C4 | **O Claude faz a minuta** do termo novo e o jurídico aprova antes do uso |
+| C7 | **Com preço** nas mensagens e na lista. O jurídico deve conferir os modelos, pelas regras de propaganda de imunobiológicos |
+| C1, C5, C6 e C8 | Pendentes, para quando o modo B entrar |
 
 ## 5. Dependências e ordem sugerida
 

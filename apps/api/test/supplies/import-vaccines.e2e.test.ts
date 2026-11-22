@@ -27,8 +27,8 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
       importVaccines(tx, net.tenantId, SBIM_2026_PRIVATE_VACCINES, { dryRun }),
     );
 
-  it('cadastra as 26 com auditoria; a prévia não grava; rodar de novo e nome já existente não duplicam', async () => {
-    expect(SBIM_2026_PRIVATE_VACCINES).toHaveLength(26);
+  it('cadastra as 29 com auditoria; a prévia não grava; rodar de novo e nome já existente não duplicam', async () => {
+    expect(SBIM_2026_PRIVATE_VACCINES).toHaveLength(29);
     // Uma vacina com o mesmo nome (em outra grafia) já existe: fica como está e só ganha a linha do cartão.
     await inTenant(owner, net.tenantId, (tx) =>
       tx.vaccine.create({
@@ -43,20 +43,20 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
 
     const previa = await importar(true);
     expect(previa).toMatchObject({ grouped: ['FEBRE AMARELA'], skipped: [] });
-    expect(previa.created).toHaveLength(25);
+    expect(previa.created).toHaveLength(28);
     expect(await inTenant(owner, net.tenantId, (tx) => tx.vaccine.count())).toBe(1);
 
     const primeira = await importar();
-    expect(primeira.created).toHaveLength(25);
+    expect(primeira.created).toHaveLength(28);
     expect(primeira.grouped).toEqual(['FEBRE AMARELA']);
     const segunda = await importar();
     expect(segunda).toMatchObject({ created: [], grouped: [] });
-    expect(segunda.skipped).toHaveLength(26);
+    expect(segunda.skipped).toHaveLength(29);
 
     const vacinas = await inTenant(owner, net.tenantId, (tx) =>
       tx.vaccine.findMany({ select: { name: true, abbreviation: true, route: true, cardGroup: true, status: true } }),
     );
-    expect(vacinas).toHaveLength(26);
+    expect(vacinas).toHaveLength(29);
     expect(vacinas).toContainEqual({
       name: 'Rotavírus pentavalente',
       abbreviation: 'RV5',
@@ -86,7 +86,7 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
     const eventos = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({ where: { action: 'vaccine.created' } }),
     );
-    expect(eventos).toHaveLength(25);
+    expect(eventos).toHaveLength(28);
     expect(
       eventos.every((e) => e.actorUserId === null && (e.changes as { origin?: string }).origin === IMPORT_ORIGIN),
     ).toBe(true);

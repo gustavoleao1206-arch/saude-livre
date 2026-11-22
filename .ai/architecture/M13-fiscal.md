@@ -4,7 +4,7 @@
 >
 > **Posição no ROADMAP:** o fiscal está na Etapa 10, depois da virada do ERP (★). A decisão 16 da Etapa 4 pede para decidir até a Etapa 6 se a NFS-e é antecipada. Este documento serve para essa decisão e para a Fase B. Nenhum código fiscal começa antes das decisões da seção 4, porque elas envolvem o contador, um serviço pago e certificado digital.
 
-> **Fase B iniciada em 22/11/2026** ("pode começar", com o emissor simulado): ADR-0015, contratos 0.11.0, a fila de NFS-e na venda paga e as telas na T-0024. Pendentes: F3 (certificado A1 e o emissor nacional) e F6 (exportação contábil).
+> **Fase B iniciada em 22/11/2026** ("pode começar", com o emissor simulado): ADR-0015, contratos 0.11.0, a fila de NFS-e na venda paga e as telas na T-0024. F3 e F6 respondidas em 22/11 (tela de envio cifrado do certificado; exportação mensal).
 
 ## 1. Objetivo
 
@@ -85,10 +85,10 @@ Emitir as notas fiscais das vendas (NFS-e dos serviços e, se o contador exigir,
 |---|---|
 | F1 | A vacina sai como **serviço**: só NFS-e, sem NF-e de mercadoria |
 | F2 | **Emissor nacional gratuito** (API do Ambiente de Dados Nacional) |
-| F3 | A empresa compra o certificado A1 e o guarda. Pendente: a API precisa do certificado e da senha para se autenticar no emissor nacional. Falta combinar como ele chega à API de produção, sempre cifrado num cofre de segredos e nunca no repositório |
+| F3 | A empresa compra o certificado A1 e o guarda. **22/11: por uma tela de envio cifrado**: o administrador da rede envia o arquivo e a senha; o sistema guarda cifrado, nunca mostra de volta, avisa o vencimento e registra na auditoria. Nunca no repositório |
 | F4 | Emissão **no pagamento** |
 | F5 | O SuaERPWeb emite hoje, então **a NFS-e vem antes da virada do ERP** (decisão 16 da Etapa 4 resolvida) |
-| F6 | Formato da integração contábil: **pendente** (o escritório) |
+| F6 | **22/11: exportação mensal** por CNPJ (planilha CSV dos lançamentos e o XML das notas); a integração direta com o sistema do escritório fica para depois |
 | F7 | **Lucro Real** em todas as unidades |
 
 
