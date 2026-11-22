@@ -1,0 +1,201 @@
+// Etapa 5 (C-17): E2E DE PONTA A PONTA do Registro de aplicações (M08, ADR-0013), com a API real e o
+// banco `sl_test` (ver README, "Testes E2E"). Projeto `fullstack-applications`: roda depois do
+// finance-real.spec.ts e continua com a conta do administrador do `bootstrap --demo`
+// (support/fullstack-state.ts). Dados fictícios.
+//
+// 1. Pela API, o administrador acha uma vacina com saldo na unidade (estoque do supplies-real), cria o
+//    preço, uma pessoa adulta e uma venda confirmada com a vacina para aplicar agora, e cadastra o
+//    próprio registro profissional (COREN).
+// 2. Pela tela: a dose aparece na fila; a aplicação passa pelos passos (triagem sem risco, lote do
+//    FEFO, dose e local) e mostra o comprovante com o registro do vacinador.
+// 3. Na caderneta da pessoa, a aplicação aparece; quem aplicou não vê o estorno (outra pessoa estorna).
+// 4. Nenhum nome nem CPF da pessoa em URL.
+import { randomInt, randomUUID } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { CSRF_HEADER, CSRF_HEADER_VALUE, type SessionContext } from "@sl/contracts";
+import { WEB_ORIGIN } from "./support/env";
+import { readAdminState, writeAdminState, type FullstackAdminState } from "./support/fullstack-state";
+import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
+
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
+// IP de documentação (RFC 5737), diferente dos outros specs de ponta a ponta.
+const ADMIN_IP = "192.0.2.70";
+
+test.describe.configure({ mode: "serial" });
+
+const tag = randomUUID()
+  .replace(/[^a-f]/g, "")
+  .slice(0, 4)
+  .padEnd(4, "x")
+  .toUpperCase();
+const PERSON = `Pessoa Vacinada ${tag}`;
+
+/** CPF fictício com os dígitos verificadores certos. */
+function fictitiousCpf(): string {
+  for (;;) {
+    const base = Array.from({ length: 9 }, () => randomInt(10));
+    const dv = (ds: number[]) => {
+      const r = (ds.reduce((acc, d, i) => acc + d * (ds.length + 1 - i), 0) * 10) % 11;
+      return r === 10 ? 0 : r;
+    };
+    const d1 = dv(base);
+    const cpf = `${base.join("")}${d1}${dv([...base, d1])}`;
+    if (!/^(\d)\1+$/.test(cpf)) return cpf;
+  }
+}
+const CPF = fictitiousCpf();
+
+let account: FullstackAdminState;
+let ctx: BrowserContext;
+let page: Page;
+let unitId = "";
+let patientId = "";
+let vaccineName = "";
+const urls: string[] = [];
+
+test.beforeAll(async ({ browser }) => {
+  account = readAdminState();
+  ctx = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "pt-BR",
+    timezoneId: "America/Recife",
+    extraHTTPHeaders: { "X-Forwarded-For": ADMIN_IP },
+  });
+  ctx.on("request", (request) => urls.push(decodeURIComponent(request.url())));
+  page = await ctx.newPage();
+});
+test.afterAll(async () => {
+  await ctx?.close();
+});
+
+/** Próximo código TOTP aceitável (a API recusa repetir um passo); o passo usado fica gravado. */
+async function adminTotp(): Promise<string> {
+  let current = totpStep();
+  const step = Math.max(account.lastTotpStep + 1, current);
+  while (step > current + 1) {
+    await new Promise((resolve) => setTimeout(resolve, secondsLeftInStep() * 1000 + 200));
+    current = totpStep();
+  }
+  account.lastTotpStep = step;
+  writeAdminState(account);
+  return totpAtStep(account.secret, step);
+}
+
+/** Chamada direta à API pela origem do web (cookies da sessão + cabeçalho anti-CSRF). */
+function api() {
+  const headers = (extra: Record<string, string> = {}) => ({
+    [CSRF_HEADER]: CSRF_HEADER_VALUE,
+    Origin: WEB_ORIGIN,
+    ...(unitId ? { "X-Unit-Id": unitId } : {}),
+    ...extra,
+  });
+  const send = async <T>(method: "post" | "put", path: string, body: object, status: number): Promise<T> => {
+    const res = await ctx.request[method](`/api/v1${path}`, {
+      headers: headers({ "Idempotency-Key": randomUUID() }),
+      data: body,
+    });
+    expect(res.status(), `${method.toUpperCase()} ${path}: ${await res.text()}`).toBe(status);
+    return (await res.json()) as T;
+  };
+  return {
+    get: async <T>(path: string): Promise<T> => {
+      const res = await ctx.request.get(`/api/v1${path}`, { headers: headers() });
+      expect(res.status(), `GET ${path}: ${await res.text()}`).toBe(200);
+      return (await res.json()) as T;
+    },
+    create: <T>(path: string, body: object) => send<T>("post", path, body, 201),
+    act: <T>(path: string, body: object = {}) => send<T>("post", path, body, 200),
+    put: <T>(path: string, body: object) => send<T>("put", path, body, 200),
+  };
+}
+
+test("o administrador prepara a venda com a vacina para aplicar agora", async () => {
+  test.setTimeout(120_000);
+  await page.goto("/login");
+  await page.getByLabel("E-mail", { exact: true }).fill(ADMIN_EMAIL);
+  await page.getByLabel("Senha", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).toHaveURL(/\/login\/mfa$/);
+  await page.getByLabel("Código do autenticador").fill(await adminTotp());
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  const me = await api().get<SessionContext>("/me");
+  unitId = me.activeUnitId!;
+  const a = api();
+  const summary = await a.get<{ items: { vaccineId: string; vaccineName: string; available: number }[] }>(
+    `/stock/summary?unitId=${unitId}`,
+  );
+  const vaccine = summary.items.find((v) => v.available > 0);
+  expect(vaccine, "uma vacina com saldo na unidade (estoque do supplies-real)").toBeDefined();
+  vaccineName = vaccine!.vaccineName;
+  await a.create("/sale-prices", { itemKind: "vaccine", itemId: vaccine!.vaccineId, unitId, price: "120.00" });
+  const born = new Date();
+  born.setFullYear(born.getFullYear() - 35);
+  patientId = (
+    await a.create<{ id: string }>("/patients", {
+      fullName: PERSON,
+      birthDate: born.toISOString().slice(0, 10),
+      sex: "female",
+      cpf: CPF,
+      phones: [{ number: "82 98877-1122", whatsapp: true }],
+    })
+  ).id;
+  const sale = await a.create<{ id: string; version: number }>("/sales", {
+    unitId,
+    payerPersonId: patientId,
+    items: [
+      {
+        itemKind: "vaccine",
+        itemId: vaccine!.vaccineId,
+        beneficiaryPersonId: patientId,
+        quantity: 1,
+        intent: "immediate",
+      },
+    ],
+  });
+  await a.act(`/sales/${sale.id}/confirm`, { version: sale.version });
+  await a.put(`/users/${me.user.id}/professional-registry`, {
+    registry: { council: "COREN", number: "123456", uf: "AL" },
+  });
+});
+
+test("a dose aparece na fila e a aplicação passa pelos passos até o comprovante", async () => {
+  test.setTimeout(90_000);
+  await page.goto("/aplicacoes");
+  await page.getByRole("button", { name: `Aplicar ${vaccineName} em ${PERSON}` }).click();
+  await expect(page.getByText(PERSON).first()).toBeVisible();
+  await page.getByRole("button", { name: "Continuar" }).click();
+  // Triagem: nenhuma resposta de risco (todas as perguntas iniciais têm o risco no "Sim").
+  for (const radio of await page.getByRole("radio", { name: "Não" }).all()) await radio.check();
+  await page.getByRole("button", { name: "Continuar" }).click();
+  // Lote: o primeiro do FEFO já vem escolhido.
+  await expect(page.getByText("O primeiro lote é sugerido por vencer antes (FEFO).")).toBeVisible();
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByLabel("Dose").selectOption("D1");
+  await page.getByLabel("Local da aplicação").selectOption("left_deltoid");
+  await page.getByRole("button", { name: "Continuar" }).click();
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/applications",
+  );
+  await page.getByRole("button", { name: "Registrar aplicação" }).click();
+  expect((await saved).status()).toBe(201);
+  await expect(page.getByText("Comprovante de aplicação")).toBeVisible();
+  await expect(page.getByText(/COREN/).first()).toBeVisible();
+});
+
+test("a caderneta mostra a aplicação; quem aplicou não estorna", async () => {
+  await page.goto(`/pacientes/${patientId}`);
+  await page.getByRole("button", { name: "Ver histórico" }).click();
+  await expect(page.getByText(vaccineName).first()).toBeVisible();
+  await expect(
+    page.getByText("Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Estornar/ })).toHaveCount(0);
+});
+
+test("nenhum nome nem CPF da pessoa em URL", () => {
+  for (const url of urls) {
+    expect(url).not.toContain(PERSON);
+    expect(url).not.toContain(CPF);
+  }
+});

@@ -24,6 +24,7 @@ const SUPPLIES_REAL_SPEC = /supplies-real\.spec\.ts$/;
 const COMMERCE_REAL_SPEC = /commerce-real\.spec\.ts$/;
 // (M05/M06, Etapa 4b) Empresas e financeiro contra a API real: continua com a conta do administrador.
 const FINANCE_REAL_SPEC = /finance-real\.spec\.ts$/;
+const APPLICATIONS_REAL_SPEC = /applications-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -74,6 +75,12 @@ export default defineConfig({
           dependencies: ["fullstack-commerce"],
           use: { ...devices["Desktop Chrome"] },
         },
+        {
+          name: "fullstack-applications",
+          testMatch: APPLICATIONS_REAL_SPEC,
+          dependencies: ["fullstack-finance"],
+          use: { ...devices["Desktop Chrome"] },
+        },
       ]
     : [
         {
@@ -85,6 +92,7 @@ export default defineConfig({
             SUPPLIES_REAL_SPEC,
             COMMERCE_REAL_SPEC,
             FINANCE_REAL_SPEC,
+            APPLICATIONS_REAL_SPEC,
           ],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
