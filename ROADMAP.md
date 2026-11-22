@@ -14,7 +14,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 | 7 | Rede | 10 Gestão multiunidade (transferências, aplicação em outra unidade, repasses) | — |
 | 8 | Gestão | 12 Dashboard e relatórios | — |
 | ★ | **Substituição do ERP atual** | Migração do SuaERPWeb (inventário desde a etapa 2; virada por unidade após 1–6 homologadas; rollback com ERP antigo em modo leitura) | — |
-| 9 | Relacionamento | 11 CRM comercial (LGPD + regras de publicidade em saúde) | — |
+| 9 | Relacionamento | 11 CRM comercial (LGPD + regras de publicidade em saúde) | 🔎 **Em análise** desde 22/11/2026 (`.ai/architecture/M11-chatbot.md`, decisões C1–C8, com o jurídico): ofertas e lembretes pelo cartão de vacinas |
 | 10 | Fiscal | 13 Fiscal e contábil (NFS-e, integração contábil) | 🔎 **Em análise** desde 21/11/2026 (`.ai/architecture/M13-fiscal.md`, decisões F1–F7, com o contador) |
 | 11 | Inteligência | 14 Automações e IA | — |
 | 12 | Plataforma | 15 Administração SaaS | — |
