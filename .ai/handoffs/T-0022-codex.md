@@ -110,3 +110,22 @@ Somente caminhos autorizados pela T-0022, incluindo este relatório. Nenhum comm
 - Nenhum CPF completo é usado no cartão ou no portal de impressão. A revelação de identificadores do cadastro segue seu fluxo anterior.
 - Autorização permanece no backend; as permissões da aba servem à apresentação. Mudanças da sessão descartam o histórico visível.
 - Paginação e acessibilidade visual precisam da revisão de navegador descrita acima; contraste de cores e interação de teclado tiveram verificações locais.
+
+## Rodada 2
+
+- Capa: “Mãe não declarada” somente quando `motherUndeclared === true`; nos demais casos, exibe `motherName` ou mantém o campo em branco quando ausente, conforme o Cadastro.
+- Teste de componente parametrizado com os três casos: declaração explícita (inclusive com nome preenchido, para garantir precedência), nome informado sem declaração e nome ausente sem declaração. Removida a expectativa antiga que tratava nome ausente como mãe não declarada.
+- Impressão: usa a Cabin já carregada pelo layout, via `var(--font-cabin)`, com `Arial, sans-serif` como reserva. Mantidos os tamanhos, incluindo a base de 9 pt.
+- Consultados os guias locais `use-client.md` e `font.md` do Next.js antes das alterações. Layout e carregamento da fonte preservados.
+
+Arquivos alterados nesta rodada: `apps/web/src/features/applications/vaccination-card.tsx`, `apps/web/src/features/applications/print.css`, `apps/web/tests/applications/vaccination-card.test.tsx` e este relatório.
+
+| Verificação | Resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | saída 0 |
+| `pnpm --filter @sl/web typecheck` | saída 0 |
+| `pnpm --filter @sl/web test` | saída 0; 1.808 testes em 90 arquivos |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"` | saída 0 |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | saída 1; sandbox bloqueou a porta 3200 (`listen EPERM`); testes não iniciados |
+
+Permanece a pendência de revisão visual da impressão em ambiente com navegador liberado. Nenhuma dependência nova, commit ou acesso externo à rede nesta rodada.

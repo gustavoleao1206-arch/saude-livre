@@ -241,7 +241,8 @@
   }
   .applications-booklet .vaccine-card {
     font:
-      9pt Arial,
+      9pt var(--font-cabin),
+      Arial,
       sans-serif;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;

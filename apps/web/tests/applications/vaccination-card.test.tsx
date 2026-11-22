@@ -138,17 +138,25 @@ it("preenche as cinco linhas no fuso da unidade, mantém CPF mascarado e encontr
   expect(cover.getByText(p.cpfHint!)).toBeVisible();
   expect(screen.queryByRole("region", { name: "Outras vacinas" })).not.toBeInTheDocument();
 });
-it("deixa em branco o pai sem vínculo vigente, usa os fallbacks e exclui estornadas", async () => {
+it.each([
+  { motherUndeclared: true, motherName: "Mãe Exemplo", expected: "Mãe não declarada" },
+  { motherUndeclared: false, motherName: "Mãe Exemplo", expected: "Mãe Exemplo" },
+  { motherUndeclared: false, motherName: null, expected: "" },
+])("capa: mãe com declaração $motherUndeclared e nome $motherName", async ({ expected, ...mother }) => {
+  const p = { ...(await patient()), ...mother };
+  mount(<VaccinationCard patient={p} items={[]} timezone="America/Maceio" />);
+  const cover = within(screen.getByRole("region", { name: "Capa do cartão" }));
+  expect(cover.getByText("Nome da mãe").nextElementSibling).toHaveTextContent(new RegExp(`^${expected}$`));
+});
+it("deixa em branco o pai sem vínculo vigente, informa CPF ausente e exclui estornadas", async () => {
   const p = await patient();
   p.guardians = p.guardians.map((g) => ({ ...g, endedAt: "2026-11-20T12:00:00Z" }));
   p.cpfHint = null;
-  p.motherName = null;
   const a = await application();
   a.reversed = { ...a.applied, reason: "Registro corrigido" };
   mount(<VaccinationCard patient={p} items={[a]} timezone="America/Maceio" />);
   expect(screen.getByText("Nome do pai").nextElementSibling?.textContent?.trim()).toBe("");
   expect(screen.getByText("Ainda sem CPF")).toBeVisible();
-  expect(screen.getByText("Mãe não declarada")).toBeVisible();
   expect(
     within(screen.getByRole("group", { name: "Hepatite B · 1ª dose" })).getByText("sem registro"),
   ).toBeInTheDocument();

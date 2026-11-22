@@ -17,7 +17,7 @@ function CardCover({ patient: p }: { patient: C.Patient }) {
     Nome: p.displayName,
     CPF: p.cpfHint ?? "Ainda sem CPF",
     "Data de nascimento": p.birthDate ? date(p.birthDate) : "",
-    "Nome da mãe": p.motherName || "Mãe não declarada",
+    "Nome da mãe": p.motherUndeclared === true ? "Mãe não declarada" : p.motherName,
     "Nome do pai":
       p.guardians.find((g) => g.relationship === "father" && g.endedAt === null)?.guardian.displayName ?? "",
     Endereço: address
