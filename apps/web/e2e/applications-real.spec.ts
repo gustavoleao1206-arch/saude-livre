@@ -268,7 +268,7 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
   await page.goto(`/pacientes/${patientId}`);
   await expect(page.getByRole("tab", { name: "Cadastro" })).toHaveAttribute("aria-selected", "true");
   const history = page.waitForResponse(
-    (r) => new URL(r.url()).pathname === `/api/v1/patients/${patientId}/applications`,
+    (r) => new URL(r.url()).pathname === `/api/v1/patients/${patientId}/vaccination-record`,
   );
   await page.getByRole("tab", { name: "Cartão de vacinas" }).click();
   expect((await history).status()).toBe(200);
