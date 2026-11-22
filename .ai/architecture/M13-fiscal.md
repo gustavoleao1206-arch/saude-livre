@@ -77,6 +77,19 @@ Emitir as notas fiscais das vendas (NFS-e dos serviços e, se o contador exigir,
 
 ## 4. Decisões do proprietário (com o contador)
 
+**Respostas do proprietário em 21/11/2026:**
+
+| # | Decisão |
+|---|---|
+| F1 | A vacina sai como **serviço**: só NFS-e, sem NF-e de mercadoria |
+| F2 | **Emissor nacional gratuito** (API do Ambiente de Dados Nacional) |
+| F3 | A empresa compra o certificado A1 e o guarda. Pendente: a API precisa do certificado e da senha para se autenticar no emissor nacional. Falta combinar como ele chega à API de produção, sempre cifrado num cofre de segredos e nunca no repositório |
+| F4 | Emissão **no pagamento** |
+| F5 | O SuaERPWeb emite hoje, então **a NFS-e vem antes da virada do ERP** (decisão 16 da Etapa 4 resolvida) |
+| F6 | Formato da integração contábil: **pendente** (o escritório) |
+| F7 | **Lucro Real** em todas as unidades |
+
+
 | # | Decisão | Recomendação do Claude |
 |---|---|---|
 | F1 | A vacina sai como serviço (NFS-e só), ou como mercadoria (NF-e) mais o serviço de aplicação (NFS-e)? | **Do contador.** Muda tudo na emissão |

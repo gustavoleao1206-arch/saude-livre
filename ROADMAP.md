@@ -23,7 +23,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 
 - Escopo do MVP e ordem final dos módulos.
 - Regra de repasse financeiro entre unidades (venda em A, aplicação em B), recebimento em outra unidade e transferência entre CNPJs — etapa 7 (decisão 5 da Etapa 4).
-- **NFS-e antes da virada do ERP** (decisão 16 da Etapa 4): a emissão está na etapa 10, mas a virada (★) vem depois da etapa 6. Decidir até a Etapa 6: antecipar a emissão da NFS-e ou emitir no emissor nacional até lá — **bloqueia o marco ★**.
+- ~~**NFS-e antes da virada do ERP** (decisão 16 da Etapa 4)~~ **Resolvida em 21/11/2026:** o SuaERPWeb emite hoje, então a NFS-e (M13) vem antes da virada (★), pelo emissor nacional, na emissão no pagamento (`.ai/architecture/M13-fiscal.md`, seção 4).
 - Base legal para a empresa cliente receber a lista nominal dos funcionários vacinados (decisão 10 da Etapa 4) — assessoria jurídica, antes do M08.
 - Regra de validade das doses compradas e de crédito do cliente (Código de Defesa do Consumidor; decisões 4 e 15 da Etapa 4) — com o jurídico, no M09.
 - Responsável técnico confirmar faixas de conservação, frequência do registro de temperatura, procedimento de perdas e descarte (RDC 197/2017 e 222/2018) — antes da homologação da etapa 3.
