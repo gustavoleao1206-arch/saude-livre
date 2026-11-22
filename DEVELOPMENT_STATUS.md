@@ -185,7 +185,7 @@ _Atualizado em 14/11/2026 pelo Claude._
     - web 1.760 testes, API 958 e E2E com 215 de 215.
   - **Consulta de CPF no cadastro** (21/11/2026, ADR-0012; contratos 0.7.0):
     - feita a API: rota `POST /patients/cpf-lookup`, fornecedor simulado fora de produção, limite próprio e auditoria sem o CPF;
-    - faltam as telas (CPF e nascimento primeiro, nome preenchido sozinho), uma tarefa do Codex;
+    - telas feitas na T-0025 (22/11, `.ai/reports/T-0025-review.md`): o novo cadastro começa pelo CPF e pelo nascimento, e a consulta preenche o nome;
     - faltam a contratação do Serpro pelo proprietário e o adaptador real.
   - **Catálogo SBIm 2026/2027** (21/11/2026): comando `catalog:import-vaccines` com as 26 vacinas da rede privada aprovadas pelo proprietário ("só as 26").
     - Importadas no `sl_dev`.
