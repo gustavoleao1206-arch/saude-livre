@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
+import { useFormContext } from "react-hook-form";
+import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ds/status-badge";
@@ -14,6 +16,7 @@ import {
   Modal,
   Notice,
   statuses,
+  selectClass,
   SupplyBadge,
   SupplyError,
   SupplyForm,
@@ -136,6 +139,12 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
               </div>
               <StatusBadge status={row.status === "active" ? "Ativo" : "Desativado"} />
             </div>
+            {!("tradeName" in row) && (
+              <p className="text-sm">
+                Linha no cartão de vacinas:{" "}
+                {row.cardGroup ? C.VACCINE_CARD_GROUP_LABELS[row.cardGroup] : "Outras vacinas"}
+              </p>
+            )}
             {"tradeName" in row && (
               <>
                 <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -247,6 +256,29 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
     </div>
   );
 }
+function CardGroupField() {
+  const { control } = useFormContext();
+  return (
+    <FormField control={control} name="cardGroup" label="Linha no cartão de vacinas">
+      {(field, a11y) => (
+        <select
+          {...field}
+          {...a11y}
+          value={field.value ?? ""}
+          className={selectClass}
+          onChange={(event) => field.onChange(event.target.value || null)}
+        >
+          <option value="">Outras vacinas (sem linha no cartão)</option>
+          {C.VACCINE_CARD_GROUPS.map((group) => (
+            <option key={group} value={group}>
+              {C.VACCINE_CARD_GROUP_LABELS[group]}
+            </option>
+          ))}
+        </select>
+      )}
+    </FormField>
+  );
+}
 export function VaccineForm({
   vaccine,
   onSaved,
@@ -261,17 +293,22 @@ export function VaccineForm({
     <SupplyForm
       preventUnchanged={!!vaccine}
       schema={C.VaccineCreateRequestSchema}
-      defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular" }}
+      defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular", cardGroup: null }}
       onReload={onReload}
       onSave={async (data) => {
-        if (vaccine) await catalog.updateVaccine(vaccine.id, { ...data, version: vaccine.version });
-        else await catalog.createVaccine(data);
+        if (vaccine) {
+          const changes = Object.fromEntries(
+            Object.entries(data).filter(([key, value]) => value !== vaccine[key as keyof C.Vaccine]),
+          );
+          await catalog.updateVaccine(vaccine.id, { ...changes, version: vaccine.version });
+        } else await catalog.createVaccine(data);
         onSaved();
       }}
     >
       <Field name="name" label="Nome da vacina" required />
       <Field name="abbreviation" label="Sigla" />
       <Field name="route" label="Via de administração" options={C.VACCINE_ROUTE_LABELS} required />
+      <CardGroupField />
     </SupplyForm>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PatientApplications } from "@/features/applications/history";
 import { FormProvider, useForm, useWatch, type DefaultValues, type FieldPath, type FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -300,9 +301,22 @@ function DetailContent({ id }: { id: string }) {
     <PatientDetail key={`${result.data.id}:${result.data.version}`} patient={result.data} reload={result.reload} />
   );
 }
-export function PatientDetail({ patient: p, reload }: { patient: C.Patient; reload: () => void }) {
+export function PatientDetail(props: { patient: C.Patient; reload: () => void }) {
+  const session = useSession();
+  return (
+    <PatientDetailContent
+      key={`${props.patient.id}:${session.user.id}:${session.activeUnitId}:${session.permissions.join()}:${session.networkPermissions.join()}`}
+      {...props}
+    />
+  );
+}
+function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; reload: () => void }) {
+  const [tab, setTab] = useState("registration");
+  const [cardOpened, setCardOpened] = useState(false);
   const api = usePatients(),
     session = useSession();
+  const canReadApplications =
+    session.permissions.includes("applications.read") || session.networkPermissions.includes("applications.read");
   const write = session.permissions.includes("patients.write"),
     reveal = session.permissions.includes("patients.identifiers.reveal");
   const canReactivate = ["deceased", "duplicate"].includes(p.inactivation?.reason ?? "")
@@ -360,191 +374,222 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
           </div>
         )}
       </div>
-      {session.permissions.includes("admin.audit.read") && (
-        <Link
-          className="inline-block text-sm text-link underline"
-          href={`/auditoria?entityType=patient&entityId=${p.id}`}
-        >
-          Quem abriu este cadastro
-        </Link>
-      )}
-      {p.pendingIssues.length > 0 && (
-        <section
-          className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-warning"
-          aria-label="Pendências"
-        >
-          <h2 className="font-semibold">Pendências do cadastro</h2>
-          <ul className="mt-2 list-inside list-disc text-sm">
-            {p.pendingIssues.map((i) => (
-              <li key={i.code}>{i.label}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
-        <Section title="Dados pessoais">
-          <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
-            <Info label="Nome civil">{p.fullName}</Info>
-            <Info label="Nome social">{p.socialName}</Info>
-            <Info label="Nascimento">{dateLabel(p.birthDate)}</Info>
-            <Info label="Sexo">{p.sex ? C.PATIENT_SEX_LABELS[p.sex] : null}</Info>
-            <Info label="Mãe">{p.motherUndeclared ? "Mãe não declarada" : p.motherName}</Info>
-            <Info label="Papel">{p.isPatient ? "Paciente" : "Responsável / pagador"}</Info>
-          </dl>
-        </Section>
-        <Section title="Identificadores">
-          <dl className="space-y-3">
-            <Info label="CPF">
-              {identifiers?.cpf ? C.formatCpf(identifiers.cpf) : (p.cpfHint ?? (p.cpfPending ? "Ainda sem CPF" : null))}
-            </Info>
-            <Info label="CNS">{identifiers?.cns ? C.formatCns(identifiers.cns) : p.cnsHint}</Info>
-            <Info label="Documento estrangeiro">
-              {p.foreignDocument &&
-                `${C.FOREIGN_DOCUMENT_TYPE_LABELS[p.foreignDocument.type]} · ${p.foreignDocument.country} · ${identifiers?.foreignDocument?.number ?? p.foreignDocument.hint}`}
-            </Info>
-          </dl>
-          {reveal && (
-            <Button
-              variant="outline"
-              loading={revealing}
-              onClick={async () => {
-                if (identifiers) {
-                  setIdentifiers(undefined);
-                  return;
-                }
-                setRevealing(true);
-                setError(undefined);
-                try {
-                  setIdentifiers(await api.revealIdentifiers(p.id));
-                } catch (e) {
-                  setError(e);
-                } finally {
-                  setRevealing(false);
-                }
-              }}
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          setTab(value);
+          if (value === "card") setCardOpened(true);
+        }}
+      >
+        <TabsList aria-label="Ficha do paciente" className="min-h-11">
+          <TabsTrigger value="registration" className="min-h-11 px-4">
+            Cadastro
+          </TabsTrigger>
+          {canReadApplications && (
+            <TabsTrigger value="card" className="min-h-11 px-4">
+              Cartão de vacinas
+            </TabsTrigger>
+          )}
+        </TabsList>
+        <TabsContent value="registration" className="space-y-5">
+          {session.permissions.includes("admin.audit.read") && (
+            <Link
+              className="inline-block text-sm text-link underline"
+              href={`/auditoria?entityType=patient&entityId=${p.id}`}
             >
-              {identifiers ? "Ocultar" : "Mostrar completo"}
-            </Button>
+              Quem abriu este cadastro
+            </Link>
           )}
-          <PatientError error={error} />
-        </Section>
-        <Section title={p.isMinor ? "Contatos dos responsáveis" : "Contatos"}>
-          {contacts.length ? (
-            <ul className="space-y-2 text-sm">
-              {contacts.map((ph, i) => (
-                <li key={i}>
-                  {C.formatPhone(ph.number)}
-                  {ph.whatsapp && " · WhatsApp"}
-                  {p.isMinor && <span className="block text-muted-foreground">{ph.name}</span>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground">Nenhum telefone informado.</p>
+          {p.pendingIssues.length > 0 && (
+            <section
+              className="rounded-xl border border-warning/40 bg-warning-soft p-4 text-warning"
+              aria-label="Pendências"
+            >
+              <h2 className="font-semibold">Pendências do cadastro</h2>
+              <ul className="mt-2 list-inside list-disc text-sm">
+                {p.pendingIssues.map((i) => (
+                  <li key={i.code}>{i.label}</li>
+                ))}
+              </ul>
+            </section>
           )}
-          {!p.isMinor && <p className="break-words text-sm">{p.email ?? "E-mail não informado"}</p>}
-        </Section>
-        <Section title="Endereço">
-          <p className="break-words text-sm">
-            {p.address
-              ? [
-                  p.address.street,
-                  p.address.number,
-                  p.address.complement,
-                  p.address.district,
-                  p.address.city,
-                  p.address.uf,
-                  p.address.postalCode ? C.formatCep(p.address.postalCode) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "Não informado"
-              : "Não informado"}
-          </p>
-        </Section>
-      </div>
-      <Section title="Observações administrativas">
-        <p className="whitespace-pre-wrap break-words text-sm">{p.notes ?? "Nenhuma observação registrada."}</p>
-      </Section>
-      <Section title="Responsáveis">
-        {write && p.status === "active" && (
-          <Button variant="outline" onClick={() => setAction("link")} disabled={p.guardians.length >= 4}>
-            Vincular responsável
-          </Button>
-        )}
-        {!p.guardians.length && <p className="text-sm text-muted-foreground">Nenhum responsável vinculado.</p>}
-        <ul className="space-y-3">
-          {p.guardians.map((g) => (
-            <li key={g.id} className="flex min-w-0 flex-wrap justify-between gap-3 rounded-lg border p-4">
-              <div className="min-w-0">
-                <Link className="break-words font-medium text-link underline" href={`/pacientes/${g.guardian.id}`}>
-                  {g.guardian.displayName}
-                </Link>
-                <p className="mt-1 text-sm">
-                  {C.GUARDIAN_RELATIONSHIP_LABELS[g.relationship]} · {guardianEffectLabel(g, p.isMinor)}
-                </p>
-                {g.guardian.isMinor && <p className="text-sm text-warning">Responsável menor de 18 anos</p>}
-              </div>
-              {write && p.status === "active" && (
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => setLinkAction({ link: g, end: false })}>
-                    Alterar vínculo<span className="sr-only"> de {g.guardian.displayName}</span>
-                  </Button>
-                  <Button variant="outline" onClick={() => setLinkAction({ link: g, end: true })}>
-                    Encerrar vínculo<span className="sr-only"> de {g.guardian.displayName}</span>
-                  </Button>
-                </div>
+          <div className="grid min-w-0 items-start gap-5 lg:grid-cols-2">
+            <Section title="Dados pessoais">
+              <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
+                <Info label="Nome civil">{p.fullName}</Info>
+                <Info label="Nome social">{p.socialName}</Info>
+                <Info label="Nascimento">{dateLabel(p.birthDate)}</Info>
+                <Info label="Sexo">{p.sex ? C.PATIENT_SEX_LABELS[p.sex] : null}</Info>
+                <Info label="Mãe">{p.motherUndeclared ? "Mãe não declarada" : p.motherName}</Info>
+                <Info label="Papel">{p.isPatient ? "Paciente" : "Responsável / pagador"}</Info>
+              </dl>
+            </Section>
+            <Section title="Identificadores">
+              <dl className="space-y-3">
+                <Info label="CPF">
+                  {identifiers?.cpf
+                    ? C.formatCpf(identifiers.cpf)
+                    : (p.cpfHint ?? (p.cpfPending ? "Ainda sem CPF" : null))}
+                </Info>
+                <Info label="CNS">{identifiers?.cns ? C.formatCns(identifiers.cns) : p.cnsHint}</Info>
+                <Info label="Documento estrangeiro">
+                  {p.foreignDocument &&
+                    `${C.FOREIGN_DOCUMENT_TYPE_LABELS[p.foreignDocument.type]} · ${p.foreignDocument.country} · ${identifiers?.foreignDocument?.number ?? p.foreignDocument.hint}`}
+                </Info>
+              </dl>
+              {reveal && (
+                <Button
+                  variant="outline"
+                  loading={revealing}
+                  onClick={async () => {
+                    if (identifiers) {
+                      setIdentifiers(undefined);
+                      return;
+                    }
+                    setRevealing(true);
+                    setError(undefined);
+                    try {
+                      setIdentifiers(await api.revealIdentifiers(p.id));
+                    } catch (e) {
+                      setError(e);
+                    } finally {
+                      setRevealing(false);
+                    }
+                  }}
+                >
+                  {identifiers ? "Ocultar" : "Mostrar completo"}
+                </Button>
               )}
-            </li>
-          ))}
-        </ul>
-        {p.endedGuardians.length > 0 && (
-          <details>
-            <summary className="cursor-pointer py-3 text-sm font-medium">
-              Histórico de responsáveis ({p.endedGuardians.length})
-            </summary>
-            <ul className="space-y-2 text-sm">
-              {p.endedGuardians.map((g) => (
-                <li key={g.id}>
-                  {g.guardian.displayName} · {C.GUARDIAN_RELATIONSHIP_LABELS[g.relationship]} · Encerrado em{" "}
-                  {dateLabel(g.endedAt!.slice(0, 10))}: {g.endReason}
+              <PatientError error={error} />
+            </Section>
+            <Section title={p.isMinor ? "Contatos dos responsáveis" : "Contatos"}>
+              {contacts.length ? (
+                <ul className="space-y-2 text-sm">
+                  {contacts.map((ph, i) => (
+                    <li key={i}>
+                      {C.formatPhone(ph.number)}
+                      {ph.whatsapp && " · WhatsApp"}
+                      {p.isMinor && <span className="block text-muted-foreground">{ph.name}</span>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">Nenhum telefone informado.</p>
+              )}
+              {!p.isMinor && <p className="break-words text-sm">{p.email ?? "E-mail não informado"}</p>}
+            </Section>
+            <Section title="Endereço">
+              <p className="break-words text-sm">
+                {p.address
+                  ? [
+                      p.address.street,
+                      p.address.number,
+                      p.address.complement,
+                      p.address.district,
+                      p.address.city,
+                      p.address.uf,
+                      p.address.postalCode ? C.formatCep(p.address.postalCode) : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Não informado"
+                  : "Não informado"}
+              </p>
+            </Section>
+          </div>
+          <Section title="Observações administrativas">
+            <p className="whitespace-pre-wrap break-words text-sm">{p.notes ?? "Nenhuma observação registrada."}</p>
+          </Section>
+          <Section title="Responsáveis">
+            {write && p.status === "active" && (
+              <Button variant="outline" onClick={() => setAction("link")} disabled={p.guardians.length >= 4}>
+                Vincular responsável
+              </Button>
+            )}
+            {!p.guardians.length && <p className="text-sm text-muted-foreground">Nenhum responsável vinculado.</p>}
+            <ul className="space-y-3">
+              {p.guardians.map((g) => (
+                <li key={g.id} className="flex min-w-0 flex-wrap justify-between gap-3 rounded-lg border p-4">
+                  <div className="min-w-0">
+                    <Link className="break-words font-medium text-link underline" href={`/pacientes/${g.guardian.id}`}>
+                      {g.guardian.displayName}
+                    </Link>
+                    <p className="mt-1 text-sm">
+                      {C.GUARDIAN_RELATIONSHIP_LABELS[g.relationship]} · {guardianEffectLabel(g, p.isMinor)}
+                    </p>
+                    {g.guardian.isMinor && <p className="text-sm text-warning">Responsável menor de 18 anos</p>}
+                  </div>
+                  {write && p.status === "active" && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="outline" onClick={() => setLinkAction({ link: g, end: false })}>
+                        Alterar vínculo<span className="sr-only"> de {g.guardian.displayName}</span>
+                      </Button>
+                      <Button variant="outline" onClick={() => setLinkAction({ link: g, end: true })}>
+                        Encerrar vínculo<span className="sr-only"> de {g.guardian.displayName}</span>
+                      </Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
-          </details>
+            {p.endedGuardians.length > 0 && (
+              <details>
+                <summary className="cursor-pointer py-3 text-sm font-medium">
+                  Histórico de responsáveis ({p.endedGuardians.length})
+                </summary>
+                <ul className="space-y-2 text-sm">
+                  {p.endedGuardians.map((g) => (
+                    <li key={g.id}>
+                      {g.guardian.displayName} · {C.GUARDIAN_RELATIONSHIP_LABELS[g.relationship]} · Encerrado em{" "}
+                      {dateLabel(g.endedAt!.slice(0, 10))}: {g.endReason}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </Section>
+          <Section title="Dependentes">
+            {p.dependents.length ? (
+              <ul className="space-y-3">
+                {p.dependents.map((l) => (
+                  <li key={l.id}>
+                    <Link href={`/pacientes/${l.dependent.id}`} className="text-link underline">
+                      {l.dependent.displayName}
+                    </Link>
+                    <p className="text-sm text-muted-foreground">
+                      {C.GUARDIAN_RELATIONSHIP_LABELS[l.relationship]} · {guardianEffectLabel(l, l.dependent.isMinor)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nenhum dependente vinculado.</p>
+            )}
+          </Section>
+          <Section title="Situação">
+            <p className="text-sm">
+              {p.inactivation ? C.INACTIVATION_REASON_LABELS[p.inactivation.reason] : "Cadastro ativo"}
+            </p>
+            {p.inactivation?.deceasedOn && <p className="text-sm">Óbito: {dateLabel(p.inactivation.deceasedOn)}</p>}
+            {p.inactivation?.note && <p className="break-words text-sm">{p.inactivation.note}</p>}
+            {p.inactivation?.duplicateOfId && (
+              <Link href={`/pacientes/${p.inactivation.duplicateOfId}`} className="text-link underline">
+                Abrir cadastro correto
+              </Link>
+            )}
+          </Section>
+          <PatientConsents key={`${p.id}:${p.version}`} patient={p} />
+        </TabsContent>
+        {canReadApplications && (
+          <TabsContent
+            value="card"
+            forceMount
+            hidden={tab !== "card"}
+            className={tab !== "card" ? "hidden" : "space-y-5"}
+          >
+            {cardOpened && <PatientApplications patient={p} />}
+          </TabsContent>
         )}
-      </Section>
-      <Section title="Dependentes">
-        {p.dependents.length ? (
-          <ul className="space-y-3">
-            {p.dependents.map((l) => (
-              <li key={l.id}>
-                <Link href={`/pacientes/${l.dependent.id}`} className="text-link underline">
-                  {l.dependent.displayName}
-                </Link>
-                <p className="text-sm text-muted-foreground">
-                  {C.GUARDIAN_RELATIONSHIP_LABELS[l.relationship]} · {guardianEffectLabel(l, l.dependent.isMinor)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">Nenhum dependente vinculado.</p>
-        )}
-      </Section>
-      <Section title="Situação">
-        <p className="text-sm">
-          {p.inactivation ? C.INACTIVATION_REASON_LABELS[p.inactivation.reason] : "Cadastro ativo"}
-        </p>
-        {p.inactivation?.deceasedOn && <p className="text-sm">Óbito: {dateLabel(p.inactivation.deceasedOn)}</p>}
-        {p.inactivation?.note && <p className="break-words text-sm">{p.inactivation.note}</p>}
-        {p.inactivation?.duplicateOfId && (
-          <Link href={`/pacientes/${p.inactivation.duplicateOfId}`} className="text-link underline">
-            Abrir cadastro correto
-          </Link>
-        )}
-      </Section>
-      <PatientApplications patientId={p.id} patientName={p.displayName} />
-      <PatientConsents key={`${p.id}:${p.version}`} patient={p} />
+      </Tabs>
       {action && (
         <PatientDialog
           title={

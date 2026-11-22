@@ -54,6 +54,14 @@ export function createApplicationsStore() {
   );
   return {
     screening,
+    vaccines: [
+      {
+        id: applicationId(60),
+        name: "Vacina de demonstração",
+        route: "intramuscular" as const,
+        cardGroup: "hepatitis_b" as C.VaccineCardGroup | null,
+      },
+    ],
     lots,
     entitlements,
     patients: entitlements.map((e, i) => ({

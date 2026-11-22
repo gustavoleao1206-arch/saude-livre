@@ -49,7 +49,7 @@ export function createApplicationsData(
     return C.ApplicationOptionsSchema.parse({
       entitlementId: entitlement.id,
       patient,
-      vaccine: { id: entitlement.vaccineId, name: entitlement.vaccineName, route: "intramuscular" },
+      vaccine: db.vaccines.find((v) => v.id === entitlement.vaccineId) ?? fail("resource.not_found"),
       lots: db.lots
         .filter((l) => l.availableDoses > 0 && l.expiresOn >= db.now.slice(0, 10) && !db.blockedLots.includes(l.lotId))
         .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)),
@@ -93,7 +93,10 @@ export function createApplicationsData(
         patient,
         guardian: guardian ?? null,
         unit: { id: v.unitId, name: session.units.find((u) => u.id === v.unitId)?.name ?? "Unidade de teste" },
-        vaccine: o.vaccine,
+        vaccine: {
+          ...o.vaccine,
+          cardGroup: db.vaccines.find((vaccine) => vaccine.id === o.vaccine.id)?.cardGroup ?? null,
+        },
         product: { id: lot.productId, tradeName: lot.tradeName, manufacturer: lot.manufacturer },
         lot: { id: lot.lotId, number: lot.lotNumber, expiresOn: lot.expiresOn },
         dose: v.dose,

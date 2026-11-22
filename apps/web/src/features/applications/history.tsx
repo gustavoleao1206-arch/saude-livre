@@ -1,31 +1,25 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { VaccinationCard, PrintVaccinationCard } from "./vaccination-card";
 import { ApplicationRecord } from "./record";
 import { ErrorNotice, Field, Modal, useApplications } from "./shared";
 import "./print.css";
-export function PatientApplications({ patientId, patientName }: { patientId: string; patientName: string }) {
+export function PatientApplications({ patient }: { patient: C.Patient }) {
   const session = useSession();
+  if (!session.permissions.includes("applications.read") && !session.networkPermissions.includes("applications.read"))
+    return null;
   return (
-    <section className="surface min-w-0 space-y-4 p-4 sm:p-6">
-      <h2 className="text-lg font-semibold">Vacinas aplicadas</h2>
-      {session.permissions.includes("applications.read") ? (
-        <History
-          key={`${patientId}:${session.user.id}:${session.activeUnitId}:${session.permissions.join()}`}
-          patientId={patientId}
-          patientName={patientName}
-        />
-      ) : (
-        <p className="text-sm">Você não tem permissão para consultar o histórico de aplicações nesta unidade.</p>
-      )}
-    </section>
+    <History
+      key={`${patient.id}:${session.user.id}:${session.activeUnitId}:${session.permissions.join()}:${session.networkPermissions.join()}`}
+      patient={patient}
+    />
   );
 }
-function History({ patientId, patientName }: { patientId: string; patientName: string }) {
+function History({ patient }: { patient: C.Patient }) {
   const { api, session, timezone } = useApplications();
   const [items, setItems] = useState<C.VaccineApplication[]>();
   const [busy, setBusy] = useState(false);
@@ -40,13 +34,13 @@ function History({ patientId, patientName }: { patientId: string; patientName: s
       live.current = false;
     };
   }, []);
-  async function open() {
+  const open = useCallback(async () => {
     if (latch.current) return;
     latch.current = true;
     setBusy(true);
     setError(undefined);
     try {
-      const response = await api.history(patientId);
+      const response = await api.history(patient.id);
       if (live.current) setItems(response.items);
     } catch (e) {
       if (live.current) setError(e);
@@ -54,55 +48,56 @@ function History({ patientId, patientName }: { patientId: string; patientName: s
       latch.current = false;
       if (live.current) setBusy(false);
     }
-  }
+  }, [api, patient.id]);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void open();
+  }, [open]);
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">O acesso ao histórico de saúde é registrado na auditoria.</p>
       <ErrorNotice error={error} />
-      {!items ? (
-        <Button loading={busy} onClick={() => void open()}>
-          Ver histórico
+      <div className="flex flex-wrap gap-3">
+        <Button variant="outline" loading={busy} onClick={() => void open()}>
+          Atualizar
         </Button>
-      ) : (
+        <Button variant="outline" disabled={!items || busy || !!error} onClick={() => setPrinting(true)}>
+          Imprimir cartão
+        </Button>
+      </div>
+      {busy && <p role="status">Carregando histórico de aplicações…</p>}
+      {items && (
         <>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setItems(undefined);
-                setError(undefined);
-              }}
-            >
-              Ocultar histórico
-            </Button>
-            <Button variant="outline" onClick={() => setPrinting(true)}>
-              Imprimir caderneta
-            </Button>
-          </div>
-          {!items.length && <p>Nenhuma vacina aplicada registrada.</p>}
-          <ul className="space-y-4">
-            {items.map((a) => {
-              const canReverse =
-                session.networkPermissions.includes("applications.reverse") ||
-                (a.unit.id === session.activeUnitId && session.permissions.includes("applications.reverse"));
-              const self = a.applied.userId === session.user.id;
-              return (
-                <li key={a.id} className="space-y-3 rounded-lg border p-4">
-                  <ApplicationRecord application={a} timezone={timezone} />
-                  {!a.reversed && self && (
-                    <p className="text-sm text-muted-foreground">
-                      Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada.
-                    </p>
-                  )}
-                  {!a.reversed && !self && canReverse && (
-                    <Button variant="outline" onClick={() => setReversing(a)}>
-                      Estornar<span className="sr-only"> {a.vaccine.name}</span>
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <VaccinationCard patient={patient} items={items} timezone={timezone} />
+          <section className="surface min-w-0 space-y-4 p-4 sm:p-6" aria-label="Histórico de aplicações">
+            <h2 className="text-lg font-semibold">Histórico de aplicações</h2>
+            {!items.length && <p>Nenhuma vacina aplicada registrada.</p>}
+            <ul className="space-y-4">
+              {items.map((a) => {
+                const canReverse =
+                  session.networkPermissions.includes("applications.reverse") ||
+                  (a.unit.id === session.activeUnitId && session.permissions.includes("applications.reverse"));
+                const self = a.applied.userId === session.user.id;
+                return (
+                  <li key={a.id} className="space-y-3 rounded-lg border p-4">
+                    <ApplicationRecord application={a} timezone={timezone} />
+                    {!a.reversed && self && (
+                      <p className="text-sm text-muted-foreground">
+                        Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada.
+                      </p>
+                    )}
+                    {!a.reversed && !self && canReverse && (
+                      <Button variant="outline" disabled={busy} onClick={() => setReversing(a)}>
+                        Estornar<span className="sr-only"> {a.vaccine.name}</span>
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         </>
       )}
       {reversing && (
@@ -116,7 +111,7 @@ function History({ patientId, patientName }: { patientId: string; patientName: s
         />
       )}
       {printing && items && (
-        <PrintBooklet name={patientName} items={items} timezone={timezone} onClose={() => setPrinting(false)} />
+        <PrintVaccinationCard patient={patient} items={items} timezone={timezone} onClose={() => setPrinting(false)} />
       )}
     </div>
   );
@@ -193,48 +188,5 @@ function Reversal({
         </div>
       </form>
     </Modal>
-  );
-}
-function PrintBooklet({
-  name,
-  items,
-  timezone,
-  onClose,
-}: {
-  name: string;
-  items: C.VaccineApplication[];
-  timezone: string;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    document.body.classList.add("applications-printing");
-    return () => document.body.classList.remove("applications-printing");
-  }, []);
-  const content = (
-    <>
-      <h2>Caderneta de vacinação</h2>
-      <p>{name}</p>
-      {!items.length && <p>Nenhuma vacina aplicada registrada.</p>}
-      {items.map((a) => (
-        <article key={a.id}>
-          <ApplicationRecord application={a} timezone={timezone} />
-        </article>
-      ))}
-    </>
-  );
-  return (
-    <>
-      <Modal
-        title="Imprimir caderneta"
-        description="A impressão inclui o nome da pessoa e os registros de vacinação, com os estornos identificados."
-        onClose={onClose}
-      >
-        <p>
-          {items.length} registro(s) de {name}.
-        </p>
-        <Button onClick={() => window.print()}>Imprimir</Button>
-      </Modal>
-      {createPortal(<div className="applications-booklet">{content}</div>, document.body)}
-    </>
   );
 }
