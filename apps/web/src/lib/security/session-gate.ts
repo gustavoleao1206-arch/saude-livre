@@ -20,6 +20,8 @@ export const SESSION_ROUTE_SEGMENTS = [
   "empresas",
   "estoque",
   "financeiro",
+  // M13 (ADR-0015): notas fiscais e a configuração fiscal.
+  "fiscal",
   "fornecedores",
   "meu-perfil",
   "pacientes",
