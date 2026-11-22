@@ -17,11 +17,13 @@ import type { SessionContext } from "@sl/contracts";
 import type { CashData } from "../../src/features/cash/data";
 import type { CompaniesData } from "../../src/features/companies/data";
 import type { FinanceData } from "../../src/features/finance/data";
+import type { FiscalData } from "../../src/features/fiscal/data";
 import type { SalesData } from "../../src/features/sales/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCashMock } from "../../src/mocks/commerce/cash";
 import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
+import { createFiscalMock } from "../../src/mocks/fiscal/data";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
 import { commerceMockControls } from "../../src/mocks/commerce/store";
 
@@ -30,6 +32,7 @@ interface Apis {
   cash: CashData;
   finance: FinanceData;
   companies: CompaniesData;
+  fiscal: FiscalData;
 }
 type Query = Record<string, string>;
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
@@ -178,6 +181,14 @@ const ROUTES = [
   route("GET", "finance/accounts/:id/movements", 200, (a, [id], q) => a.finance.statement(id!, q as never)),
   route("GET", "finance/cash-flow", 200, (a, _i, q) => a.finance.cashFlow(q as never)),
   route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),
+  // --- fiscal (M13, ADR-0015): o mock da T-0024, com as regras da API
+  route("GET", "fiscal/settings", 200, (a) => a.fiscal.settings()),
+  route("PUT", "fiscal/settings/:id", 200, (a, [id], _q, b) => a.fiscal.updateSettings(id!, b)),
+  route("GET", "fiscal/documents", 200, (a, _i, q) => a.fiscal.documents(q as never)),
+  route("POST", "fiscal/documents", 201, (a, _i, _q, b) => a.fiscal.enqueue(b), IDEM),
+  route("GET", "fiscal/documents/:id", 200, (a, [id]) => a.fiscal.document(id!)),
+  route("POST", "fiscal/documents/:id/retry", 200, (a, [id]) => a.fiscal.retry(id!), IDEM),
+  route("POST", "fiscal/documents/:id/cancel", 200, (a, [id], _q, b) => a.fiscal.cancel(id!, b), IDEM),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
@@ -226,6 +237,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
       companies: createCompaniesMock(scoped),
+      fiscal: createFiscalMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);

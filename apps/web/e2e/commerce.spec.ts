@@ -67,6 +67,9 @@ for (const theme of ["light", "dark"] as const)
         ["/financeiro/unidade", "Configurações da unidade"],
         ["/financeiro/adquirentes", "Adquirentes e taxas"],
         ["/financeiro/categorias", "Categorias financeiras"],
+        // M13 (T-0024)
+        ["/fiscal", "Notas fiscais"],
+        ["/fiscal/configuracao", "Configuração fiscal"],
       ]) {
         await page.goto(url!);
         await expect(page.getByRole("heading", { name: title!, exact: true })).toBeVisible();
