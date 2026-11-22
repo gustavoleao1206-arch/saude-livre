@@ -144,7 +144,7 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     expect(await fila()).toMatchObject({ authorized: 0 });
 
     const eventos = await inTenant(owner, net.tenantId, (tx) =>
-      tx.auditEvent.findMany({ where: { action: { startsWith: 'fiscal.' } }, orderBy: { occurredAt: 'asc' } }),
+      tx.auditEvent.findMany({ where: { action: { startsWith: 'fiscal.' } }, orderBy: { id: 'asc' } }),
     );
     expect(eventos.map((e) => e.action)).toEqual(['fiscal.settings_updated', 'fiscal.document_authorized']);
     expect(eventos[0]!.changes).toMatchObject({ enabled: true, serviceCode: '040301', issRate: '2.00' });

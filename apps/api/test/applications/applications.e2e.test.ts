@@ -188,7 +188,7 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     const eventos = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({
         where: { action: { in: ['application.created', 'application.reversed', 'application.history_viewed'] } },
-        orderBy: { occurredAt: 'asc' },
+        orderBy: { id: 'asc' },
       }),
     );
     expect(eventos.map((e) => e.action)).toEqual([

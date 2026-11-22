@@ -130,7 +130,7 @@ describe('cartão de vacinas: doses de outro local e situação vacinal (sl_test
     const eventos = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({
         where: { action: { in: ['external_dose.recorded', 'external_dose.voided', 'application.history_viewed'] } },
-        orderBy: { occurredAt: 'asc' },
+        orderBy: { id: 'asc' },
       }),
     );
     expect(eventos.map((e) => e.action)).toEqual([
