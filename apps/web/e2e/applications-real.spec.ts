@@ -12,6 +12,8 @@
 //    vacinas" (T-0022), o administrador vê a dose no espaço da linha da vacina (Influenza, marcada no
 //    catálogo), com o CPF mascarado, e estorna pela tela: o espaço fica vazio. Quem aplicou não estorna:
 //    testes de componente e da API.
+//    ADR-0014: uma dose de febre amarela de outro local (lançada pela API) aparece no espaço dela com o selo
+//    "Outro local", e a situação vacinal mostra a gripe nas próximas doses.
 // 4. Nenhum nome nem CPF da pessoa em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -198,6 +200,16 @@ test("o administrador prepara a venda com a vacina para aplicar agora", async ()
   await a.put(`/users/${user.user.id}/professional-registry`, {
     registry: { council: "COREN", number: "123456", uf: "AL" },
   });
+  // Dose tomada fora da rede, do cartão antigo (ADR-0014).
+  await a.create(`/patients/${patientId}/external-doses`, {
+    vaccineName: "Febre amarela",
+    cardGroup: "yellow_fever",
+    dose: "D1",
+    appliedOn: "2020-05-10",
+    place: "public_network",
+    placeName: "UBS Centro",
+    source: "vaccination_card",
+  });
 });
 
 test("a Aplicadora faz o primeiro acesso", async () => {
@@ -268,6 +280,12 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
   await expect(cover).toContainText(PERSON);
   await expect(cover).toContainText(maskCpf(CPF));
   await expect(cover).not.toContainText(formatCpf(CPF));
+  const febre = page.getByRole("group", { name: "Febre Amarela · 1ª dose" });
+  await expect(febre).toContainText("Outro local");
+  await expect(febre).toContainText("10/05/2020");
+  await expect(febre).toContainText("UBS Centro");
+  // A gripe de hoje: a próxima dose anual entra nas próximas doses.
+  await expect(page.getByRole("region", { name: "Próximas doses" })).toContainText("Influenza (gripe)");
   await page.screenshot({ path: test.info().outputPath("cartao-de-vacinas.png"), fullPage: true });
   await page
     .getByRole("button", { name: /^Estornar/ })
