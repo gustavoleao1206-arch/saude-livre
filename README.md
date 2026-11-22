@@ -682,6 +682,23 @@ Em **Auditoria**, aparecem:
 
 Nenhum desses eventos traz o nome da pessoa, as respostas da triagem ou o texto dos motivos.
 
+## Testar o fiscal sozinho (NFS-e simulada)
+
+Roteiro do M13 com o **emissor simulado** (ADR-0015): as notas saem com número e chave fictícia, marcadas "Simulação — sem valor fiscal". O emissor nacional real chega com o certificado digital (decisão F3).
+
+1. **Configurar o CNPJ:** como Administrador ou Financeiro, abra **Fiscal** e depois **Configuração fiscal**. No CNPJ da unidade:
+   - ligue **Emitir nota automaticamente quando a venda for paga**;
+   - preencha a inscrição municipal, o código IBGE do município (Maceió é `2704302`), o regime, o código de tributação nacional do serviço (6 dígitos, a confirmar com o contador), a descrição e o ISS;
+   - clique em **Salvar**.
+2. **Vender e pagar:** faça uma venda e registre o pagamento inteiro.
+   - Na seção **Nota fiscal** da venda, a nota aparece "Na fila".
+   - Em até 30 segundos, ela fica **Autorizada**, com número e chave começando com `SIM`. Clique em **Atualizar** para ver.
+3. **Rejeição:** troque o código do serviço para `999999` e faça outra venda paga. A nota fica **Rejeitada**, com o motivo.
+   - Volte o código certo, abra a nota em **Fiscal** e clique em **Reenviar**.
+4. **Cancelar:** numa nota autorizada, clique em **Cancelar nota**, com um motivo de pelo menos 15 caracteres. A venda volta a aceitar uma nota nova (**Emitir nota**).
+5. **Venda paga antes de ligar a emissão:** na venda, **Emitir nota** põe a nota na fila à mão.
+6. **Auditoria:** aparecem "Configuração fiscal do CNPJ alterada", "Nota fiscal autorizada", "Nota fiscal rejeitada", "Nota fiscal reenviada" e "Nota fiscal cancelada".
+
 ## Primeiro acesso (referência técnica)
 
 Não há cadastro público. Com o banco migrado e vazio, `admin:bootstrap` cria a rede (tenant), o primeiro CNPJ, a primeira unidade, os 7 papéis do sistema e o **administrador da rede**. O passo a passo está em [Testar o Módulo 01 sozinho](#testar-o-módulo-01-sozinho).

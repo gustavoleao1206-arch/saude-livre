@@ -208,7 +208,11 @@ _Atualizado em 14/11/2026 pelo Claude._
         - web 1.818 testes, API 995, E2E com 215 de 215 e de ponta a ponta com 56 de 56;
       - falta a validação da triagem, das linhas do cartão e das regras da situação vacinal pelo responsável técnico;
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
-    - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7).
+    - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
+      - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
+      - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);
+      - telas na T-0024, aprovada (`.ai/reports/T-0024-review.md`): notas da unidade, configuração e a nota na venda;
+      - faltam F3 (certificado A1 e o emissor nacional) e F6 (exportação contábil);
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
