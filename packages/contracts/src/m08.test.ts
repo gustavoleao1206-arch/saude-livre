@@ -61,7 +61,7 @@ describe('M08 (0.8.0): registro de aplicações (ADR-0013)', () => {
       'application.guardian_required',
       'application.self_reversal',
       'application.already_reversed',
-    ]) {
+    ] as const) {
       expect(problemCodeInfo(code), code).toBeDefined();
     }
   });
