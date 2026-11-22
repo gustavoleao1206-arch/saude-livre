@@ -8,8 +8,10 @@
 //    Aplicadora (papel do sistema, na unidade) e cadastra o COREN dela (ninguém cadastra o próprio).
 // 2. A Aplicadora faz o primeiro acesso e, pela tela, aplica: a dose aparece na fila; os passos
 //    (triagem sem risco, lote do FEFO, dose e local) terminam no comprovante com o registro dela.
-// 3. A Aplicadora não abre a ficha do paciente (o papel não tem `patients.read`); na caderneta, o
-//    administrador (outra pessoa) estorna pela tela. Quem aplicou não estorna: testes de componente e da API.
+// 3. A Aplicadora não abre a ficha do paciente (o papel não tem `patients.read`). Na aba "Cartão de
+//    vacinas" (T-0022), o administrador vê a dose no espaço da linha da vacina (Influenza, marcada no
+//    catálogo), com o CPF mascarado, e estorna pela tela: o espaço fica vazio. Quem aplicou não estorna:
+//    testes de componente e da API.
 // 4. Nenhum nome nem CPF da pessoa em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -17,6 +19,8 @@ import {
   CSRF_HEADER,
   CSRF_HEADER_VALUE,
   type CreateUserResponse,
+  formatCpf,
+  maskCpf,
   type RoleList,
   type SessionContext,
 } from "@sl/contracts";
@@ -64,6 +68,7 @@ let vaccinatorTemporary = "";
 let unitId = "";
 let patientId = "";
 let vaccineName = "";
+let lotNumber = "";
 const urls: string[] = [];
 
 test.beforeAll(async ({ browser }) => {
@@ -111,7 +116,7 @@ function api() {
     ...(unitId ? { "X-Unit-Id": unitId } : {}),
     ...extra,
   });
-  const send = async <T>(method: "post" | "put", path: string, body: object, status: number): Promise<T> => {
+  const send = async <T>(method: "post" | "put" | "patch", path: string, body: object, status: number): Promise<T> => {
     const res = await ctx.request[method](`/api/v1${path}`, {
       headers: headers({ "Idempotency-Key": randomUUID() }),
       data: body,
@@ -128,6 +133,7 @@ function api() {
     create: <T>(path: string, body: object) => send<T>("post", path, body, 201),
     act: <T>(path: string, body: object = {}) => send<T>("post", path, body, 200),
     put: <T>(path: string, body: object) => send<T>("put", path, body, 200),
+    patch: <T>(path: string, body: object) => send<T>("patch", path, body, 200),
   };
 }
 
@@ -150,6 +156,9 @@ test("o administrador prepara a venda com a vacina para aplicar agora", async ()
   const vaccine = summary.items.find((v) => v.available > 0);
   expect(vaccine, "uma vacina com saldo na unidade (estoque do supplies-real)").toBeDefined();
   vaccineName = vaccine!.vaccineName;
+  // A linha do cartão de vacinas é do catálogo (0.9.0): a vacina do teste entra na linha da gripe.
+  const current = await a.get<{ version: number }>(`/vaccines/${vaccine!.vaccineId}`);
+  await a.patch(`/vaccines/${vaccine!.vaccineId}`, { version: current.version, cardGroup: "influenza" });
   await a.create("/sale-prices", { itemKind: "vaccine", itemId: vaccine!.vaccineId, unitId, price: "120.00" });
   const born = new Date();
   born.setFullYear(born.getFullYear() - 35);
@@ -232,20 +241,34 @@ test("a dose aparece na fila e a aplicação passa pelos passos até o comprovan
     (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/applications",
   );
   await vac.getByRole("button", { name: "Registrar aplicação" }).click();
-  expect((await saved).status()).toBe(201);
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  lotNumber = ((await response.json()) as { lot: { number: string } }).lot.number;
   await expect(vac.getByText("Comprovante de aplicação")).toBeVisible();
   await expect(vac.getByText(/COREN/).first()).toBeVisible();
 });
 
-test("a Aplicadora não abre a ficha; na caderneta, o administrador estorna com motivo", async () => {
+test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê a dose e estorna com motivo", async () => {
   await vac.goto(`/pacientes/${patientId}`);
   await expect(vac.getByText("Você não tem acesso a esta área")).toBeVisible();
-  await expect(vac.getByRole("button", { name: "Ver histórico" })).toHaveCount(0);
+  await expect(vac.getByRole("tab", { name: "Cartão de vacinas" })).toHaveCount(0);
 
   await page.goto(`/pacientes/${patientId}`);
-  await page.getByRole("button", { name: "Ver histórico" }).click();
-  await expect(page.getByText(vaccineName).first()).toBeVisible();
-  await expect(page.getByText(`Aplicadora ${tag}`).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Cadastro" })).toHaveAttribute("aria-selected", "true");
+  const history = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === `/api/v1/patients/${patientId}/applications`,
+  );
+  await page.getByRole("tab", { name: "Cartão de vacinas" }).click();
+  expect((await history).status()).toBe(200);
+  const gripe = page.getByRole("group", { name: "Influenza (gripe)" }).first();
+  await expect(gripe).toContainText(lotNumber);
+  await expect(gripe).toContainText(`Aplicadora ${tag}`);
+  await expect(gripe).toContainText("COREN 123456/AL");
+  const cover = page.getByRole("region", { name: "Capa do cartão" });
+  await expect(cover).toContainText(PERSON);
+  await expect(cover).toContainText(maskCpf(CPF));
+  await expect(cover).not.toContainText(formatCpf(CPF));
+  await page.screenshot({ path: test.info().outputPath("cartao-de-vacinas.png"), fullPage: true });
   await page
     .getByRole("button", { name: /^Estornar/ })
     .first()
@@ -258,6 +281,8 @@ test("a Aplicadora não abre a ficha; na caderneta, o administrador estorna com 
   await page.getByRole("button", { name: "Confirmar estorno" }).click();
   expect((await reversed).status()).toBe(200);
   await expect(page.getByText("Aplicação estornada").first()).toBeVisible();
+  // A dose estornada sai do cartão.
+  await expect(gripe).not.toContainText(lotNumber);
 });
 
 test("nenhum nome nem CPF da pessoa em URL", () => {
