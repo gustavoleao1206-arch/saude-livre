@@ -27,7 +27,7 @@ Registrar cada vacina aplicada, com rastreabilidade completa, do direito de dose
 | 3 | **Registro da aplicação** | Paciente, direito de dose, vacina, apresentação e **lote** (sugerido pelo FEFO, não vencido e não bloqueado), dose (1ª, 2ª, 3ª, reforço, única), via, local anatômico, data e hora, vacinador e unidade |
 | 4 | **Baixa de estoque** | Uma dose do lote, no livro-razão de estoque (ADR-0010). Frasco multidose: controle do frasco aberto e da validade depois de aberto (`openVialHours` da apresentação) |
 | 5 | **Direito de dose** | Passa a **aplicado** e guarda a unidade de aplicação (`applicationUnitId`) |
-| 6 | **Comprovante** | Caderneta de vacinação da pessoa (histórico e próxima dose sugerida), para imprimir ou enviar |
+| 6 | **Comprovante** | Caderneta de vacinação da pessoa (histórico e próxima dose sugerida), para imprimir ou enviar. **Cartão de vacinas** (22/11, pedido do proprietário, T-0022): aba na ficha do paciente no modelo impresso da rede (A4). A linha de cada vacina é um atributo do catálogo (`vaccines.card_group`, `VACCINE_CARD_GROUPS`), e o encaixe das doses é `placeOnVaccinationCard` (contratos 0.9.0). As linhas ficam a validar pelo responsável técnico |
 | 7 | **Correção e estorno** | Erro de registro: estorno com motivo, por outra pessoa (controle duplo), sem apagar. O estoque volta pelo estorno |
 | 8 | **ESAVI** | Registro de evento adverso pós-vacinação, ligado à aplicação, com a gravidade. A notificação oficial (e-SUS Notifica) fica como passo orientado na tela, até haver integração (D4) |
 | 9 | **Histórico externo** | Doses tomadas fora da rede, lançadas a partir da caderneta, marcadas como "declaradas" e sem baixa de estoque |

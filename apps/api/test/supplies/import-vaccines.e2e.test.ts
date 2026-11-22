@@ -29,7 +29,7 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
 
   it('cadastra as 26 com auditoria; a prévia não grava; rodar de novo e nome já existente não duplicam', async () => {
     expect(SBIM_2026_PRIVATE_VACCINES).toHaveLength(26);
-    // Uma vacina com o mesmo nome (em outra grafia) já existe e fica como está.
+    // Uma vacina com o mesmo nome (em outra grafia) já existe: fica como está e só ganha a linha do cartão.
     await inTenant(owner, net.tenantId, (tx) =>
       tx.vaccine.create({
         data: {
@@ -42,26 +42,36 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
     );
 
     const previa = await importar(true);
-    expect(previa).toMatchObject({ skipped: ['Febre amarela'] });
+    expect(previa).toMatchObject({ grouped: ['FEBRE AMARELA'], skipped: [] });
     expect(previa.created).toHaveLength(25);
     expect(await inTenant(owner, net.tenantId, (tx) => tx.vaccine.count())).toBe(1);
 
     const primeira = await importar();
     expect(primeira.created).toHaveLength(25);
+    expect(primeira.grouped).toEqual(['FEBRE AMARELA']);
     const segunda = await importar();
-    expect(segunda).toMatchObject({ created: [] });
+    expect(segunda).toMatchObject({ created: [], grouped: [] });
     expect(segunda.skipped).toHaveLength(26);
 
     const vacinas = await inTenant(owner, net.tenantId, (tx) =>
-      tx.vaccine.findMany({ select: { name: true, abbreviation: true, route: true, status: true } }),
+      tx.vaccine.findMany({ select: { name: true, abbreviation: true, route: true, cardGroup: true, status: true } }),
     );
     expect(vacinas).toHaveLength(26);
     expect(vacinas).toContainEqual({
       name: 'Rotavírus pentavalente',
       abbreviation: 'RV5',
       route: 'oral',
+      cardGroup: 'rotavirus',
       status: 'active',
     });
+    expect(vacinas).toContainEqual(expect.objectContaining({ name: 'FEBRE AMARELA', cardGroup: 'yellow_fever' }));
+    expect(vacinas).toContainEqual(expect.objectContaining({ name: 'Meningocócica C conjugada', cardGroup: null }));
+    const linha = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'vaccine.updated' } }),
+    );
+    expect(linha.map((e) => e.changes)).toEqual([
+      { before: { cardGroup: null }, after: { cardGroup: 'yellow_fever' }, origin: IMPORT_ORIGIN },
+    ]);
     const eventos = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({ where: { action: 'vaccine.created' } }),
     );

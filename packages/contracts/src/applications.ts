@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VaccineRouteSchema } from './catalog.js';
+import { VaccineCardGroupSchema, VaccineRouteSchema } from './catalog.js';
 import {
   cleanText,
   IsoDateTimeSchema,
@@ -208,7 +208,8 @@ export const VaccineApplicationSchema = z
     patient: z.object({ personId: UuidSchema, name: z.string() }),
     guardian: z.object({ personId: UuidSchema, name: z.string() }).nullable(),
     unit: z.object({ id: UuidSchema, name: z.string() }),
-    vaccine: z.object({ id: UuidSchema, name: z.string() }),
+    /** `cardGroup`: a linha do cartão de vacinas (0.9.0, `placeOnVaccinationCard`). */
+    vaccine: z.object({ id: UuidSchema, name: z.string(), cardGroup: VaccineCardGroupSchema.nullable() }),
     product: z.object({ id: UuidSchema, tradeName: z.string(), manufacturer: z.string() }),
     lot: z.object({ id: UuidSchema, number: z.string(), expiresOn: z.iso.date() }),
     dose: ApplicationDoseSchema,

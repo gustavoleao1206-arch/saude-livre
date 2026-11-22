@@ -5,14 +5,17 @@ export const IMPORT_ORIGIN = 'catalog:import-vaccines';
 
 export type VaccineImportResult = {
   readonly created: readonly string[];
-  /** Já existiam na rede (mesmo nome normalizado): não são alterados. */
+  /** Já existiam sem a linha do cartão de vacinas: recebem a da lista (`vaccine.updated`). */
+  readonly grouped: readonly string[];
+  /** Já existiam na rede (mesmo nome normalizado) e não mudam. */
   readonly skipped: readonly string[];
 };
 
 /**
  * Cadastra as vacinas que faltam na rede, com as regras do cadastro (`VaccineCreateRequestSchema` e o nome
- * normalizado único), numa transação da rede. Cada vacina nova entra na auditoria como `vaccine.created`,
- * sem ator, com `changes.origin`. Rodar de novo não duplica nada.
+ * normalizado único), numa transação da rede. As que já existem só recebem a linha do cartão de vacinas
+ * quando ainda não têm uma (0.9.0); nome, sigla e via não mudam. Cada mudança entra na auditoria
+ * (`vaccine.created` ou `vaccine.updated`), sem ator, com `changes.origin`. Rodar de novo não muda nada.
  */
 export async function importVaccines(
   tx: TenantTransactionClient,
@@ -23,21 +26,51 @@ export async function importVaccines(
   const parsed = list.map((item) => VaccineCreateRequestSchema.parse(item));
   const keys = parsed.map((v) => normalizeCatalogName(v.name));
   if (new Set(keys).size !== keys.length) throw new Error('A lista tem vacinas com o mesmo nome normalizado');
-  const existing = new Set(
-    (await tx.vaccine.findMany({ where: { tenantId, nameKey: { in: keys } }, select: { nameKey: true } })).map(
-      (v) => v.nameKey,
-    ),
+  const existing = new Map(
+    (
+      await tx.vaccine.findMany({
+        where: { tenantId, nameKey: { in: keys } },
+        select: { id: true, name: true, nameKey: true, cardGroup: true },
+      })
+    ).map((v) => [v.nameKey, v]),
   );
   const created: string[] = [];
+  const grouped: string[] = [];
   const skipped: string[] = [];
   for (const [i, vaccine] of parsed.entries()) {
-    if (existing.has(keys[i]!)) {
-      skipped.push(vaccine.name);
+    const current = existing.get(keys[i]!);
+    if (current) {
+      if (current.cardGroup !== null || vaccine.cardGroup === null) {
+        skipped.push(vaccine.name);
+        continue;
+      }
+      grouped.push(current.name);
+      if (options.dryRun) continue;
+      await tx.vaccine.update({
+        where: { id: current.id },
+        data: { cardGroup: vaccine.cardGroup, version: { increment: 1 } },
+      });
+      await tx.auditEvent.create({
+        data: {
+          tenantId,
+          action: 'vaccine.updated',
+          outcome: 'success',
+          entityType: 'vaccine',
+          entityId: current.id,
+          entityLabel: current.name,
+          changes: { before: { cardGroup: null }, after: { cardGroup: vaccine.cardGroup }, origin: IMPORT_ORIGIN },
+        },
+      });
       continue;
     }
     created.push(vaccine.name);
     if (options.dryRun) continue;
-    const data = { name: vaccine.name, abbreviation: vaccine.abbreviation, route: vaccine.route };
+    const data = {
+      name: vaccine.name,
+      abbreviation: vaccine.abbreviation,
+      route: vaccine.route,
+      cardGroup: vaccine.cardGroup,
+    };
     const row = await tx.vaccine.create({
       data: { tenantId, ...data, nameKey: keys[i]! },
       select: { id: true, name: true },
@@ -54,5 +87,5 @@ export async function importVaccines(
       },
     });
   }
-  return { created, skipped };
+  return { created, grouped, skipped };
 }

@@ -1,5 +1,6 @@
 import {
   SupplierPageSchema,
+  VACCINE_CARD_GROUPS,
   SupplierSchema,
   VaccinePageSchema,
   VaccineProductSchema,
@@ -113,6 +114,44 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
       res = await admin.post(`/vaccines/${v.id}/reactivate`, { version: 3 });
       expect(VaccineSchema.parse(res.body)).toMatchObject({ status: 'active', version: 4 });
       expect(await events('vaccine.deactivated')).toHaveLength(1);
+    });
+
+    it('guarda a linha do cartão de vacinas, edita e volta a "Outras vacinas"; o banco aceita só as linhas do contrato', async () => {
+      let res = await admin.post(
+        '/vaccines',
+        { name: 'Pneumocócica conjugada 21-valente', route: 'intramuscular', cardGroup: 'pneumococcal' },
+        chave(),
+      );
+      expectStatus(res, 201);
+      const v = VaccineSchema.parse(res.body);
+      expect(v.cardGroup).toBe('pneumococcal');
+      expect((await newVaccine('Sem linha')).cardGroup).toBeNull();
+      expectProblem(
+        await admin.post('/vaccines', { name: 'Linha errada', route: 'oral', cardGroup: 'nenhuma' }, chave()),
+        400,
+        'validation_failed',
+      );
+      res = await admin.patch(`/vaccines/${v.id}`, { version: 1, cardGroup: 'pneumo23' });
+      expect(VaccineSchema.parse(res.body)).toMatchObject({ cardGroup: 'pneumo23', version: 2 });
+      res = await admin.patch(`/vaccines/${v.id}`, { version: 2, cardGroup: null });
+      expect(VaccineSchema.parse(res.body)).toMatchObject({ cardGroup: null, version: 3 });
+      const criada = (await events('vaccine.created')).find((e) => e.entityId === v.id)!;
+      expect(criada.changes).toMatchObject({ cardGroup: 'pneumococcal' });
+      expect((await events('vaccine.updated')).map((e) => e.changes)).toEqual([
+        { before: { cardGroup: 'pneumococcal' }, after: { cardGroup: 'pneumo23' } },
+        { before: { cardGroup: 'pneumo23' }, after: { cardGroup: null } },
+      ]);
+      // CHECK do banco = VACCINE_CARD_GROUPS.
+      await inTenant(owner, net.tenantId, async (tx) => {
+        for (const group of VACCINE_CARD_GROUPS) {
+          await tx.vaccine.update({ where: { id: v.id }, data: { cardGroup: group, version: { increment: 1 } } });
+        }
+      });
+      await expect(
+        inTenant(owner, net.tenantId, (tx) =>
+          tx.vaccine.update({ where: { id: v.id }, data: { cardGroup: 'outra', version: { increment: 1 } } }),
+        ),
+      ).rejects.toThrow(/vaccines_card_group_check/);
     });
   });
 

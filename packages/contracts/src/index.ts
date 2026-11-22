@@ -30,3 +30,4 @@ export * from './finance-titles.js';
 export * from './finance-settlements.js';
 export * from './finance-reports.js';
 export * from './applications.js';
+export * from './vaccination-card.js';

@@ -5431,6 +5431,30 @@ export interface components {
       abbreviation: string | null;
       /** @enum {string} */
       route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+      /** @enum {string|null} */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
       /** @enum {string} */
       status: 'active' | 'inactive';
       productCount: number;
@@ -5445,6 +5469,33 @@ export interface components {
       abbreviation?: string | null;
       /** @enum {string} */
       route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
     };
     VaccineUpdateRequest: {
       version: number;
@@ -5452,6 +5503,30 @@ export interface components {
       abbreviation?: string | null;
       /** @enum {string} */
       route?: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+      /** @enum {string|null} */
+      cardGroup?:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
     };
     VersionedRequest: {
       version: number;
@@ -6834,6 +6909,30 @@ export interface components {
         /** Format: uuid */
         id: string;
         name: string;
+        /** @enum {string|null} */
+        cardGroup:
+          | 'bcg'
+          | 'hepatitis_b'
+          | 'hexa_penta'
+          | 'pneumococcal'
+          | 'rotavirus'
+          | 'yellow_fever'
+          | 'meningo_acwy'
+          | 'meningo_b'
+          | 'hepatitis_a'
+          | 'mmr'
+          | 'varicella'
+          | 'dtpa_ipv'
+          | 'hpv'
+          | 'zoster'
+          | 'pneumo23'
+          | 'dengue'
+          | 'rsv'
+          | 'influenza'
+          | 'covid'
+          | 'dtpa_adult'
+          | 'campaign'
+          | null;
       };
       product: {
         /** Format: uuid */

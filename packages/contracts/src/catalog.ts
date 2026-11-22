@@ -31,6 +31,61 @@ export const VACCINE_ROUTE_LABELS: Record<VaccineRoute, string> = {
 };
 
 /**
+ * Linha do CARTÃO DE VACINAS impresso da rede (modelo A4 de 22/11/2026, 0.9.0) em que a vacina entra.
+ * Atributo do catálogo: quem cadastra a vacina escolhe a linha; `null` = "Outras vacinas" (o cartão não
+ * tem linha para ela, por exemplo a meningocócica C). A regra de encaixe está em `vaccination-card.ts`.
+ */
+export const VACCINE_CARD_GROUPS = [
+  'bcg',
+  'hepatitis_b',
+  'hexa_penta',
+  'pneumococcal',
+  'rotavirus',
+  'yellow_fever',
+  'meningo_acwy',
+  'meningo_b',
+  'hepatitis_a',
+  'mmr',
+  'varicella',
+  'dtpa_ipv',
+  'hpv',
+  'zoster',
+  'pneumo23',
+  'dengue',
+  'rsv',
+  'influenza',
+  'covid',
+  'dtpa_adult',
+  'campaign',
+] as const;
+export const VaccineCardGroupSchema = z.enum(VACCINE_CARD_GROUPS, { error: 'Selecione a linha do cartão' });
+export type VaccineCardGroup = z.infer<typeof VaccineCardGroupSchema>;
+/** Títulos das linhas, como no cartão impresso. */
+export const VACCINE_CARD_GROUP_LABELS: Record<VaccineCardGroup, string> = {
+  bcg: 'BCG',
+  hepatitis_b: 'Hepatite B',
+  hexa_penta: 'Hexavalente / Pentavalente',
+  pneumococcal: 'Pneumocócica',
+  rotavirus: 'Rotavírus',
+  yellow_fever: 'Febre Amarela',
+  meningo_acwy: 'Meningo ACWY',
+  meningo_b: 'Meningo B',
+  hepatitis_a: 'Hepatite A',
+  mmr: 'Tríplice/Tetra viral',
+  varicella: 'Varicela',
+  dtpa_ipv: 'DTPa + IPV',
+  hpv: 'HPV',
+  zoster: 'Herpes Zoster',
+  pneumo23: 'Pneumo 23',
+  dengue: 'Dengue',
+  rsv: 'VSR',
+  influenza: 'Influenza (gripe)',
+  covid: 'COVID',
+  dtpa_adult: 'DTPa (10 em 10 anos)',
+  campaign: 'Campanha',
+};
+
+/**
  * Nome do catálogo normalizado para unicidade e busca (0.4.2): minúsculas, sem acento, letras e
  * DÍGITOS, espaços únicos. Diferente de `normalizePersonName` (que descarta dígitos): "HPV4" e
  * "HPV9", "Pneumocócica 13-valente" e "23-valente" são vacinas diferentes. A API grava
@@ -50,6 +105,8 @@ export const VaccineSchema = z
     name: z.string(),
     abbreviation: z.string().nullable(),
     route: VaccineRouteSchema,
+    /** Linha no cartão de vacinas (`null` = "Outras vacinas"). */
+    cardGroup: VaccineCardGroupSchema.nullable(),
     status: ActiveStatusSchema,
     /** Apresentações ativas. */
     productCount: z.number().int().min(0),
@@ -73,6 +130,7 @@ export const VaccineCreateRequestSchema = z
     name: VaccineNameSchema,
     abbreviation: AbbreviationSchema.default(null),
     route: VaccineRouteSchema,
+    cardGroup: VaccineCardGroupSchema.nullable().default(null),
   })
   .meta({ id: 'VaccineCreateRequest' });
 export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
@@ -83,6 +141,7 @@ export const VaccineUpdateRequestSchema = z
     name: VaccineNameSchema.optional(),
     abbreviation: AbbreviationSchema.optional(),
     route: VaccineRouteSchema.optional(),
+    cardGroup: VaccineCardGroupSchema.nullable().optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'VaccineUpdateRequest' });

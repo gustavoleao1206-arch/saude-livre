@@ -11,6 +11,7 @@ import type {
   ScreeningQuestionnaire,
   VaccineApplication,
   VaccineApplicationList,
+  VaccineCardGroup,
   VaccineRoute,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -55,6 +56,7 @@ type ApplicationRow = {
   guardian_name: string | null;
   vaccine_id: string;
   vaccine_name: string;
+  vaccine_card_group: string | null;
   product_id: string;
   trade_name: string;
   manufacturer: string;
@@ -505,7 +507,7 @@ export class ApplicationsService {
       SELECT a.id, a.unit_id, u.name AS unit_name, a.patient_person_id,
              coalesce(pt.social_name, pt.full_name) AS patient_name, a.guardian_person_id,
              coalesce(g.social_name, g.full_name) AS guardian_name, a.vaccine_id, v.name AS vaccine_name,
-             a.product_id, p.trade_name, p.manufacturer, a.lot_id, l.lot_number, l.expires_on, a.dose, a.route,
+             v.card_group AS vaccine_card_group, a.product_id, p.trade_name, p.manufacturer, a.lot_id, l.lot_number, l.expires_on, a.dose, a.route,
              a.site, a.applied_at, a.applied_by, ua.name AS applier_name, a.vaccinator_council,
              a.vaccinator_number, a.vaccinator_uf, a.entitlement_id, s.number AS sale_number,
              a.screening_version, a.alerts, a.reversed_at, a.reversed_by, ur.name AS reverser_name,
@@ -529,7 +531,11 @@ export class ApplicationsService {
       patient: { personId: r.patient_person_id, name: r.patient_name },
       guardian: r.guardian_person_id ? { personId: r.guardian_person_id, name: r.guardian_name ?? '' } : null,
       unit: { id: r.unit_id, name: r.unit_name },
-      vaccine: { id: r.vaccine_id, name: r.vaccine_name },
+      vaccine: {
+        id: r.vaccine_id,
+        name: r.vaccine_name,
+        cardGroup: r.vaccine_card_group as VaccineCardGroup | null,
+      },
       product: { id: r.product_id, tradeName: r.trade_name, manufacturer: r.manufacturer },
       lot: { id: r.lot_id, number: r.lot_number, expiresOn: isoDate(r.expires_on) },
       dose: r.dose as ApplicationDose,

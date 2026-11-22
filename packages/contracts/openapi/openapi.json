@@ -35093,6 +35093,33 @@
               "intranasal"
             ]
           },
+          "cardGroup": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -35126,6 +35153,7 @@
           "name",
           "abbreviation",
           "route",
+          "cardGroup",
           "status",
           "productCount",
           "version",
@@ -35156,6 +35184,34 @@
               "intradermal",
               "oral",
               "intranasal"
+            ]
+          },
+          "cardGroup": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
             ]
           }
         },
@@ -35191,6 +35247,33 @@
               "intradermal",
               "oral",
               "intranasal"
+            ]
+          },
+          "cardGroup": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
             ]
           }
         },
@@ -40441,11 +40524,39 @@
               },
               "name": {
                 "type": "string"
+              },
+              "cardGroup": {
+                "nullable": true,
+                "type": "string",
+                "enum": [
+                  "bcg",
+                  "hepatitis_b",
+                  "hexa_penta",
+                  "pneumococcal",
+                  "rotavirus",
+                  "yellow_fever",
+                  "meningo_acwy",
+                  "meningo_b",
+                  "hepatitis_a",
+                  "mmr",
+                  "varicella",
+                  "dtpa_ipv",
+                  "hpv",
+                  "zoster",
+                  "pneumo23",
+                  "dengue",
+                  "rsv",
+                  "influenza",
+                  "covid",
+                  "dtpa_adult",
+                  "campaign"
+                ]
               }
             },
             "required": [
               "id",
-              "name"
+              "name",
+              "cardGroup"
             ],
             "additionalProperties": false
           },

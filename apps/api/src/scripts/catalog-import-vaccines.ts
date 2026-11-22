@@ -64,15 +64,17 @@ async function main(): Promise<number> {
     );
     out(`Banco: ${databaseNameOf(url)} · Rede: ${tenant.name}`);
     out(`Novas (${preview.created.length}): ${preview.created.join('; ') || '—'}`);
+    out(`Recebem a linha do cartão (${preview.grouped.length}): ${preview.grouped.join('; ') || '—'}`);
     out(`Já existem (${preview.skipped.length}): ${preview.skipped.join('; ') || '—'}`);
-    if (values['dry-run'] || preview.created.length === 0) return 0;
+    const changes = preview.created.length + preview.grouped.length;
+    if (values['dry-run'] || changes === 0) return 0;
     if (!values.yes) {
       if (!process.stdin.isTTY) {
         console.error('Fora de um terminal, confirme com --yes.');
         return 1;
       }
       const rl = createInterface({ input: process.stdin, output: process.stdout });
-      const answer = (await rl.question(`Cadastrar ${preview.created.length} vacinas? [s/N] `)).trim().toLowerCase();
+      const answer = (await rl.question(`Gravar ${changes} mudanças no catálogo? [s/N] `)).trim().toLowerCase();
       rl.close();
       if (answer !== 's') {
         out('Nada foi gravado.');
@@ -82,7 +84,9 @@ async function main(): Promise<number> {
     const result = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
       importVaccines(tx, tenant.id, SBIM_2026_PRIVATE_VACCINES),
     );
-    out(`Cadastradas: ${result.created.length} · já existiam: ${result.skipped.length}.`);
+    out(
+      `Cadastradas: ${result.created.length} · com a linha do cartão: ${result.grouped.length} · sem mudança: ${result.skipped.length}.`,
+    );
     return 0;
   } finally {
     await owner.$disconnect();

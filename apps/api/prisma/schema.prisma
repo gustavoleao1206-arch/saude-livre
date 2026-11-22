@@ -712,6 +712,8 @@ model Vaccine {
   abbreviation String?
   /// intramuscular | subcutaneous | intradermal | oral | intranasal
   route        String
+  /// Linha do cartão de vacinas (VACCINE_CARD_GROUPS, contratos 0.9.0); nulo = "Outras vacinas"
+  cardGroup    String?  @map("card_group")
   /// active | inactive
   status       String   @default("active")
   version      Int      @default(1)

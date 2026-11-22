@@ -12,6 +12,7 @@ import {
   type VaccineProductListQueryParsed,
   type VaccineProductPage,
   type VaccineProductUpdateRequestSchema,
+  type VaccineCardGroup,
   type VaccineRoute,
   type VaccineUpdateRequestSchema,
 } from '@sl/contracts';
@@ -40,6 +41,7 @@ const VACCINE_SELECT = {
   nameKey: true,
   abbreviation: true,
   route: true,
+  cardGroup: true,
   status: true,
   version: true,
   createdAt: true,
@@ -74,6 +76,7 @@ const toVaccine = (row: VaccineRow): Vaccine => ({
   name: row.name,
   abbreviation: row.abbreviation,
   route: row.route as VaccineRoute,
+  cardGroup: row.cardGroup as VaccineCardGroup | null,
   status: row.status as ActiveStatus,
   productCount: row._count.products,
   version: row.version,
@@ -166,7 +169,12 @@ export class CatalogService {
   }
 
   async createVaccine(auth: RequestAuth, client: ClientInfo, input: VaccineCreateInput): Promise<Vaccine> {
-    const data = { name: input.name, abbreviation: input.abbreviation, route: input.route };
+    const data = {
+      name: input.name,
+      abbreviation: input.abbreviation,
+      route: input.route,
+      cardGroup: input.cardGroup,
+    };
     return this.db.run(async (tx) => {
       let row: VaccineRow;
       try {
@@ -204,8 +212,8 @@ export class CatalogService {
       const current = await this.lockVaccine(tx, id);
       assertVersion(current, input.version);
       const diff = diffFields(
-        { name: current.name, abbreviation: current.abbreviation, route: current.route },
-        { name: input.name, abbreviation: input.abbreviation, route: input.route },
+        { name: current.name, abbreviation: current.abbreviation, route: current.route, cardGroup: current.cardGroup },
+        { name: input.name, abbreviation: input.abbreviation, route: input.route, cardGroup: input.cardGroup },
       );
       if (!diff) throw noChanges();
       let row: VaccineRow;

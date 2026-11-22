@@ -165,8 +165,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route'],
-  'vaccine.updated': ['name', 'abbreviation', 'route'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup'],
+  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'vaccine.deactivated': [],
   'vaccine.reactivated': [],
   'vaccine_product.created': ['vaccineId', ...PRODUCT_FIELDS],
