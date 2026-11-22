@@ -60,6 +60,14 @@ export const VACCINE_CARD_GROUPS = [
 ] as const;
 export const VaccineCardGroupSchema = z.enum(VACCINE_CARD_GROUPS, { error: 'Selecione a linha do cartão' });
 export type VaccineCardGroup = z.infer<typeof VaccineCardGroupSchema>;
+/**
+ * Linhas que a vacina cobre além da sua (0.10.0): as combinadas contam também para o esquema das outras
+ * (hexavalente → Hepatite B; tetraviral → Varicela; hepatites A e B → as duas). Sem repetição.
+ */
+export const VaccineAlsoCoversSchema = z
+  .array(VaccineCardGroupSchema)
+  .max(VACCINE_CARD_GROUPS.length)
+  .refine((v) => new Set(v).size === v.length, 'Linha repetida');
 /** Títulos das linhas, como no cartão impresso. */
 export const VACCINE_CARD_GROUP_LABELS: Record<VaccineCardGroup, string> = {
   bcg: 'BCG',
@@ -107,6 +115,8 @@ export const VaccineSchema = z
     route: VaccineRouteSchema,
     /** Linha no cartão de vacinas (`null` = "Outras vacinas"). */
     cardGroup: VaccineCardGroupSchema.nullable(),
+    /** Outras linhas que a vacina cobre nos esquemas (combinadas). */
+    alsoCovers: z.array(VaccineCardGroupSchema),
     status: ActiveStatusSchema,
     /** Apresentações ativas. */
     productCount: z.number().int().min(0),
@@ -131,6 +141,7 @@ export const VaccineCreateRequestSchema = z
     abbreviation: AbbreviationSchema.default(null),
     route: VaccineRouteSchema,
     cardGroup: VaccineCardGroupSchema.nullable().default(null),
+    alsoCovers: VaccineAlsoCoversSchema.default([]),
   })
   .meta({ id: 'VaccineCreateRequest' });
 export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
@@ -142,6 +153,7 @@ export const VaccineUpdateRequestSchema = z
     abbreviation: AbbreviationSchema.optional(),
     route: VaccineRouteSchema.optional(),
     cardGroup: VaccineCardGroupSchema.nullable().optional(),
+    alsoCovers: VaccineAlsoCoversSchema.optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'VaccineUpdateRequest' });

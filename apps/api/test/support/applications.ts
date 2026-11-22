@@ -14,6 +14,8 @@ export interface ApplicationFixture {
   questionId: string;
   /** Pergunta ainda sem resposta na aplicação (INSERT de controle da resposta). */
   spareQuestionId: string;
+  /** Dose de outro local da pessoa (ADR-0014). */
+  externalDoseId: string;
 }
 
 /**
@@ -107,6 +109,20 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       where: { id: entitlement.id },
       data: { status: 'applied', applicationUnitId: f.unitId },
     });
+    const external = await tx.externalDose.create({
+      data: {
+        tenantId,
+        patientPersonId: f.patientId,
+        vaccineName: 'BCG',
+        cardGroup: 'bcg',
+        dose: 'DU',
+        appliedOn: new Date('2020-01-10'),
+        place: 'public_network',
+        source: 'vaccination_card',
+        recordedUnitId: f.unitId,
+        recordedBy: f.userId,
+      },
+    });
     return {
       applicationLotId: lot.id,
       applicationId: application.id,
@@ -114,6 +130,7 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       spareEntitlementId: spareEntitlement.id,
       questionId: question.id,
       spareQuestionId: spare.id,
+      externalDoseId: external.id,
     };
   });
 }

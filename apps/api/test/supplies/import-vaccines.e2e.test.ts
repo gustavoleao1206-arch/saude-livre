@@ -66,6 +66,17 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
     });
     expect(vacinas).toContainEqual(expect.objectContaining({ name: 'FEBRE AMARELA', cardGroup: 'yellow_fever' }));
     expect(vacinas).toContainEqual(expect.objectContaining({ name: 'Meningocócica C conjugada', cardGroup: null }));
+    const combinadas = await inTenant(owner, net.tenantId, (tx) =>
+      tx.vaccine.findMany({ where: { alsoCovers: { isEmpty: false } }, select: { name: true, alsoCovers: true } }),
+    );
+    expect(combinadas).toEqual(
+      expect.arrayContaining([
+        { name: 'Hexavalente acelular (DTPa-HB-VIP-Hib)', alsoCovers: ['hepatitis_b'] },
+        { name: 'Tetraviral (sarampo, caxumba, rubéola e varicela)', alsoCovers: ['varicella'] },
+        { name: 'Hepatites A e B', alsoCovers: ['hepatitis_a', 'hepatitis_b'] },
+      ]),
+    );
+    expect(combinadas).toHaveLength(3);
     const linha = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({ where: { action: 'vaccine.updated' } }),
     );

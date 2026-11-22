@@ -3548,6 +3548,61 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // Cartão de vacinas (ADR-0014)
+  'GET /patients/{id}/vaccination-record': {
+    acesso: APLIC_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}/vaccination-record`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /patients/:id/vaccination-record',
+        atk.admin,
+        'get',
+        (id) => `/patients/${id}/vaccination-record`,
+        vic.familia.filhoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/{id}/external-doses': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: `/patients/${rnd()}/external-doses`, corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'dose de outro local na pessoa de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/patients/${id}/external-doses`,
+        vic.familia.filhoId,
+        {
+          vaccineName: 'BCG',
+          cardGroup: 'bcg',
+          dose: 'DU',
+          appliedOn: '2020-01-10',
+          place: 'public_network',
+          source: 'vaccination_card',
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /external-doses/{id}/void': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: `/external-doses/${rnd()}/void`, corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'anulação de dose de outro local inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/external-doses/${id}/void`,
+        rnd(),
+        { reason: 'Tentativa de outro tenant' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /users/{id}/professional-registry': {
     acesso: USUARIOS,
     inocua: () => ({ caminho: `/users/${rnd()}/professional-registry`, status: [404] }),

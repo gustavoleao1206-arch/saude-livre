@@ -14,6 +14,7 @@ import type {
   VaccineCardGroup,
   VaccineRoute,
 } from '@sl/contracts';
+import { type ScheduleDose, type VaccinationRecord, vaccinationStatus } from '@sl/contracts';
 import type { z } from 'zod';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
@@ -24,11 +25,12 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
-import { todayIn } from '../patients/patient-rules.js';
+import { isoDateOf, todayIn } from '../patients/patient-rules.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { postStock } from '../stock/stock-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
+import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
 
 export type ApplicationCreateInput = z.output<typeof ApplicationCreateRequestSchema>;
 export type ApplicationOptionsInput = z.output<typeof ApplicationOptionsQuerySchema>;
@@ -102,6 +104,7 @@ export class ApplicationsService {
     private readonly audit: AuditService,
     private readonly clock: ClockService,
     private readonly pii: PiiCipher,
+    private readonly externalDoses: ExternalDosesService,
   ) {}
 
   // ================================================================ triagem
@@ -424,6 +427,65 @@ export class ApplicationsService {
         tx,
       );
       return { items };
+    });
+  }
+
+  /**
+   * O cartão inteiro numa leitura auditada (ADR-0014): as aplicações da rede (como no histórico), as doses de
+   * outro local (da pessoa, na rede toda) e a situação vacinal no dia da unidade da requisição.
+   */
+  async record(auth: RequestAuth, client: ClientInfo, patientId: string): Promise<VaccinationRecord> {
+    return this.db.run(async (tx) => {
+      const patient = await tx.patient.findUnique({ where: { id: patientId }, select: { id: true, birthDate: true } });
+      if (!patient) throw new ProblemException('resource.not_found');
+      const units = auth.units.filter((u) => hasAt(auth.grants, u.id, 'applications.read')).map((u) => u.id);
+      const ids = await tx.vaccineApplication.findMany({
+        where: { patientPersonId: patientId, unitId: { in: units } },
+        orderBy: { appliedAt: 'desc' },
+        select: { id: true },
+        take: 500,
+      });
+      const applications: VaccineApplication[] = [];
+      for (const { id } of ids) applications.push(await this.view(tx, auth.session.tenantId, id));
+      const externalDoses = await this.externalDoses.list(tx, auth.session.tenantId, patientId);
+      // Linhas cobertas pelas vacinas aplicadas (a do cartão e as das combinadas), pelo catálogo atual.
+      const covers = new Map(
+        (
+          await tx.vaccine.findMany({
+            where: { id: { in: [...new Set(applications.map((a) => a.vaccine.id))] } },
+            select: { id: true, cardGroup: true, alsoCovers: true },
+          })
+        ).map((v) => [v.id, [...(v.cardGroup ? [v.cardGroup] : []), ...v.alsoCovers] as VaccineCardGroup[]]),
+      );
+      const zone = (unitId: string) => auth.units.find((u) => u.id === unitId)?.timezone ?? 'America/Sao_Paulo';
+      const doses: ScheduleDose[] = [
+        ...applications
+          .filter((a) => !a.reversed)
+          .map((a) => ({
+            groups: covers.get(a.vaccine.id) ?? [],
+            dose: a.dose,
+            on: todayIn(zone(a.unit.id), new Date(a.applied.at)),
+          })),
+        ...externalDoses.map(externalScheduleDose).filter((d): d is ScheduleDose => d !== null),
+      ];
+      const unitId = (auth.requestUnitId ?? auth.activeUnitId)!;
+      const status = vaccinationStatus({
+        birthDate: isoDateOf(patient.birthDate),
+        today: todayIn(zone(unitId), this.clock.now()),
+        doses,
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'application.history_viewed',
+          entityType: 'patient',
+          entityId: patientId,
+          entityLabel: null,
+          changes: { results: applications.length, externalDoses: externalDoses.length },
+        },
+        tx,
+      );
+      return { applications, externalDoses, status };
     });
   }
 

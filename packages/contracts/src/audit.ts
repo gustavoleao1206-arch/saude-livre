@@ -182,6 +182,9 @@ export const AUDIT_ACTIONS = [
   'application.created',
   'application.reversed',
   'application.history_viewed',
+  // Doses de fora da rede (0.10.0, ADR-0014).
+  'external_dose.recorded',
+  'external_dose.voided',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -232,6 +235,7 @@ export const AUDIT_ENTITY_TYPES = [
   'settlement_batch',
   'finance_transfer',
   'vaccine_application',
+  'external_dose',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -414,6 +418,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'application.created': 'Vacina aplicada',
   'application.reversed': 'Aplicação estornada',
   'application.history_viewed': 'Histórico de vacinas aberto',
+  'external_dose.recorded': 'Dose de outro local registrada',
+  'external_dose.voided': 'Dose de outro local anulada',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -464,6 +470,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   settlement_batch: 'Baixa de títulos',
   finance_transfer: 'Transferência',
   vaccine_application: 'Aplicação de vacina',
+  external_dose: 'Dose de outro local',
 };
 
 export const AuditEventSchema = z

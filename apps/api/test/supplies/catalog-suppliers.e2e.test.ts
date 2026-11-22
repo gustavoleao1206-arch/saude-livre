@@ -135,11 +135,25 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
       expect(VaccineSchema.parse(res.body)).toMatchObject({ cardGroup: 'pneumo23', version: 2 });
       res = await admin.patch(`/vaccines/${v.id}`, { version: 2, cardGroup: null });
       expect(VaccineSchema.parse(res.body)).toMatchObject({ cardGroup: null, version: 3 });
+      // Linhas cobertas: a ordem não importa; repetir a mesma lista não é alteração.
+      res = await admin.patch(`/vaccines/${v.id}`, { version: 3, alsoCovers: ['pneumo23', 'pneumococcal'] });
+      expect(VaccineSchema.parse(res.body)).toMatchObject({ alsoCovers: ['pneumo23', 'pneumococcal'], version: 4 });
+      expectProblem(
+        await admin.patch(`/vaccines/${v.id}`, { version: 4, alsoCovers: ['pneumococcal', 'pneumo23'] }),
+        400,
+        'validation_failed',
+      );
+      expectProblem(
+        await admin.patch(`/vaccines/${v.id}`, { version: 4, alsoCovers: ['hpv', 'hpv'] }),
+        400,
+        'validation_failed',
+      );
       const criada = (await events('vaccine.created')).find((e) => e.entityId === v.id)!;
       expect(criada.changes).toMatchObject({ cardGroup: 'pneumococcal' });
       expect((await events('vaccine.updated')).map((e) => e.changes)).toEqual([
         { before: { cardGroup: 'pneumococcal' }, after: { cardGroup: 'pneumo23' } },
         { before: { cardGroup: 'pneumo23' }, after: { cardGroup: null } },
+        { before: { alsoCovers: [] }, after: { alsoCovers: ['pneumo23', 'pneumococcal'] } },
       ]);
       // CHECK do banco = VACCINE_CARD_GROUPS.
       await inTenant(owner, net.tenantId, async (tx) => {

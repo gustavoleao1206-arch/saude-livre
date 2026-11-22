@@ -182,6 +182,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'screening_questions',
       'vaccine_applications',
       'application_screening_answers',
+      // ADR-0014: a dose de outro local só ganha as colunas da anulação.
+      'external_doses',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -326,6 +328,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         screening_questions: 2,
         vaccine_applications: 1,
         application_screening_answers: 1,
+        external_doses: 1,
       });
     });
 
@@ -846,6 +849,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.applicationId,
         t.spareQuestionId,
+      ],
+      external_doses: (t) => [
+        `INSERT INTO external_doses (tenant_id, patient_person_id, vaccine_name, card_group, dose, applied_on, place,
+           source, recorded_unit_id, recorded_by)
+         VALUES ($1::uuid, $2::uuid, 'Febre amarela', 'yellow_fever', 'D1', DATE '2019-05-01', 'public_network',
+           'vaccination_card', $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.patientId,
+        t.unitId,
+        t.userId,
       ],
     };
     const insertable = TENANT_TABLES.filter((t): t is Exclude<TenantTable, LedgerTable> => !LEDGER_POST_ONLY.has(t));

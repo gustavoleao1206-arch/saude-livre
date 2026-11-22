@@ -5162,7 +5162,9 @@
                 "user.professional_registry_updated",
                 "application.created",
                 "application.reversed",
-                "application.history_viewed"
+                "application.history_viewed",
+                "external_dose.recorded",
+                "external_dose.voided"
               ]
             }
           },
@@ -5246,7 +5248,8 @@
                 "finance_title",
                 "settlement_batch",
                 "finance_transfer",
-                "vaccine_application"
+                "vaccine_application",
+                "external_dose"
               ]
             }
           },
@@ -16800,6 +16803,368 @@
           }
         },
         "summary": "Histórico de vacinas da pessoa nas unidades de quem lê (leitura auditada)",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/vaccination-record": {
+      "get": {
+        "operationId": "getPatientVaccinationRecord",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cartão de vacinas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaccinationRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cartão de vacinas da pessoa: aplicações da rede, doses de outro local e situação vacinal (leitura auditada)",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/api/v1/patients/{id}/external-doses": {
+      "post": {
+        "operationId": "createExternalDose",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalDoseCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Dose registrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalDose"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Registra uma dose tomada fora da rede (do cartão, do SUS ou declarada), sem estoque",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/api/v1/external-doses/{id}/void": {
+      "post": {
+        "operationId": "voidExternalDose",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalDoseVoidRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dose anulada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalDose"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `external_dose.already_voided`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Anula uma dose de outro local, com motivo",
         "tags": [
           "applications"
         ]
@@ -30574,6 +30939,7 @@
               "application.guardian_required",
               "application.self_reversal",
               "application.already_reversed",
+              "external_dose.already_voided",
               "patient.cpf_lookup_unavailable",
               "consent.guardian_required",
               "consent.term_invalid",
@@ -32774,7 +33140,9 @@
               "user.professional_registry_updated",
               "application.created",
               "application.reversed",
-              "application.history_viewed"
+              "application.history_viewed",
+              "external_dose.recorded",
+              "external_dose.voided"
             ]
           },
           "outcome": {
@@ -32858,7 +33226,8 @@
               "finance_title",
               "settlement_batch",
               "finance_transfer",
-              "vaccine_application"
+              "vaccine_application",
+              "external_dose"
             ]
           },
           "entityId": {
@@ -35120,6 +35489,35 @@
               "campaign"
             ]
           },
+          "alsoCovers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "bcg",
+                "hepatitis_b",
+                "hexa_penta",
+                "pneumococcal",
+                "rotavirus",
+                "yellow_fever",
+                "meningo_acwy",
+                "meningo_b",
+                "hepatitis_a",
+                "mmr",
+                "varicella",
+                "dtpa_ipv",
+                "hpv",
+                "zoster",
+                "pneumo23",
+                "dengue",
+                "rsv",
+                "influenza",
+                "covid",
+                "dtpa_adult",
+                "campaign"
+              ]
+            }
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -35154,6 +35552,7 @@
           "abbreviation",
           "route",
           "cardGroup",
+          "alsoCovers",
           "status",
           "productCount",
           "version",
@@ -35213,6 +35612,37 @@
               "dtpa_adult",
               "campaign"
             ]
+          },
+          "alsoCovers": {
+            "default": [],
+            "maxItems": 21,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "bcg",
+                "hepatitis_b",
+                "hexa_penta",
+                "pneumococcal",
+                "rotavirus",
+                "yellow_fever",
+                "meningo_acwy",
+                "meningo_b",
+                "hepatitis_a",
+                "mmr",
+                "varicella",
+                "dtpa_ipv",
+                "hpv",
+                "zoster",
+                "pneumo23",
+                "dengue",
+                "rsv",
+                "influenza",
+                "covid",
+                "dtpa_adult",
+                "campaign"
+              ]
+            }
           }
         },
         "required": [
@@ -35275,6 +35705,36 @@
               "dtpa_adult",
               "campaign"
             ]
+          },
+          "alsoCovers": {
+            "maxItems": 21,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "bcg",
+                "hepatitis_b",
+                "hexa_penta",
+                "pneumococcal",
+                "rotavirus",
+                "yellow_fever",
+                "meningo_acwy",
+                "meningo_b",
+                "hepatitis_a",
+                "mmr",
+                "varicella",
+                "dtpa_ipv",
+                "hpv",
+                "zoster",
+                "pneumo23",
+                "dengue",
+                "rsv",
+                "influenza",
+                "covid",
+                "dtpa_adult",
+                "campaign"
+              ]
+            }
           }
         },
         "required": [
@@ -40777,6 +41237,473 @@
           "items"
         ],
         "additionalProperties": false
+      },
+      "VaccinationRecord": {
+        "type": "object",
+        "properties": {
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VaccineApplication"
+            }
+          },
+          "externalDoses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExternalDose"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/VaccinationStatus"
+          }
+        },
+        "required": [
+          "applications",
+          "externalDoses",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "ExternalDose": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "patientId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "vaccine": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "cardGroup": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
+            ]
+          },
+          "alsoCovers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "bcg",
+                "hepatitis_b",
+                "hexa_penta",
+                "pneumococcal",
+                "rotavirus",
+                "yellow_fever",
+                "meningo_acwy",
+                "meningo_b",
+                "hepatitis_a",
+                "mmr",
+                "varicella",
+                "dtpa_ipv",
+                "hpv",
+                "zoster",
+                "pneumo23",
+                "dengue",
+                "rsv",
+                "influenza",
+                "covid",
+                "dtpa_adult",
+                "campaign"
+              ]
+            }
+          },
+          "dose": {
+            "type": "string",
+            "enum": [
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5",
+              "REF",
+              "REF2",
+              "DU",
+              "DA"
+            ]
+          },
+          "appliedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "public_network",
+              "private_clinic",
+              "abroad",
+              "other"
+            ]
+          },
+          "placeName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "lotNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "manufacturer": {
+            "nullable": true,
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vaccination_card",
+              "sus_record",
+              "declared"
+            ]
+          },
+          "recorded": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "recordedUnit": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "voided": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "patientId",
+          "vaccine",
+          "cardGroup",
+          "alsoCovers",
+          "dose",
+          "appliedOn",
+          "place",
+          "placeName",
+          "lotNumber",
+          "manufacturer",
+          "source",
+          "recorded",
+          "recordedUnit",
+          "voided"
+        ],
+        "additionalProperties": false
+      },
+      "VaccinationStatus": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "evaluatedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "unavailable": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "no_birth_date"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "enum": [
+                    "bcg",
+                    "hepatitis_b",
+                    "hexa_penta",
+                    "pneumococcal",
+                    "rotavirus",
+                    "yellow_fever",
+                    "meningo_acwy",
+                    "meningo_b",
+                    "hepatitis_a",
+                    "mmr",
+                    "varicella",
+                    "dtpa_ipv",
+                    "hpv",
+                    "zoster",
+                    "pneumo23",
+                    "dengue",
+                    "rsv",
+                    "influenza",
+                    "covid",
+                    "dtpa_adult",
+                    "campaign"
+                  ]
+                },
+                "dose": {
+                  "type": "string",
+                  "enum": [
+                    "D1",
+                    "D2",
+                    "D3",
+                    "D4",
+                    "D5",
+                    "REF",
+                    "REF2",
+                    "DU",
+                    "DA"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "due",
+                    "upcoming"
+                  ]
+                },
+                "dueFrom": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "note": {
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "group",
+                "dose",
+                "status",
+                "dueFrom",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "version",
+          "evaluatedOn",
+          "unavailable",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ExternalDoseCreateRequest": {
+        "type": "object",
+        "properties": {
+          "vaccineId": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "vaccineName": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "cardGroup": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
+            ]
+          },
+          "dose": {
+            "type": "string",
+            "enum": [
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5",
+              "REF",
+              "REF2",
+              "DU",
+              "DA"
+            ]
+          },
+          "appliedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "place": {
+            "type": "string",
+            "enum": [
+              "public_network",
+              "private_clinic",
+              "abroad",
+              "other"
+            ]
+          },
+          "placeName": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "lotNumber": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "manufacturer": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vaccination_card",
+              "sus_record",
+              "declared"
+            ]
+          }
+        },
+        "required": [
+          "dose",
+          "appliedOn",
+          "place",
+          "source"
+        ]
+      },
+      "ExternalDoseVoidRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApplicationReversalRequest"
+          }
+        ]
       },
       "FinanceAccountList": {
         "type": "object",

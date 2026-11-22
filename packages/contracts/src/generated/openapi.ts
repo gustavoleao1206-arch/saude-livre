@@ -2081,6 +2081,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/patients/{id}/vaccination-record': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Cartão de vacinas da pessoa: aplicações da rede, doses de outro local e situação vacinal (leitura auditada) */
+    get: operations['getPatientVaccinationRecord'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/patients/{id}/external-doses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Registra uma dose tomada fora da rede (do cartão, do SUS ou declarada), sem estoque */
+    post: operations['createExternalDose'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/external-doses/{id}/void': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Anula uma dose de outro local, com motivo */
+    post: operations['voidExternalDose'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/accounts': {
     parameters: {
       query?: never;
@@ -3726,6 +3777,7 @@ export interface components {
         | 'application.guardian_required'
         | 'application.self_reversal'
         | 'application.already_reversed'
+        | 'external_dose.already_voided'
         | 'patient.cpf_lookup_unavailable'
         | 'consent.guardian_required'
         | 'consent.term_invalid'
@@ -4787,7 +4839,9 @@ export interface components {
         | 'user.professional_registry_updated'
         | 'application.created'
         | 'application.reversed'
-        | 'application.history_viewed';
+        | 'application.history_viewed'
+        | 'external_dose.recorded'
+        | 'external_dose.voided';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -4841,6 +4895,7 @@ export interface components {
         | 'settlement_batch'
         | 'finance_transfer'
         | 'vaccine_application'
+        | 'external_dose'
         | null;
       entityId: string | null;
       entityLabel: string | null;
@@ -5455,6 +5510,29 @@ export interface components {
         | 'dtpa_adult'
         | 'campaign'
         | null;
+      alsoCovers: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
       /** @enum {string} */
       status: 'active' | 'inactive';
       productCount: number;
@@ -5496,6 +5574,30 @@ export interface components {
         | 'dtpa_adult'
         | 'campaign'
         | null;
+      /** @default [] */
+      alsoCovers: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
     };
     VaccineUpdateRequest: {
       version: number;
@@ -5527,6 +5629,29 @@ export interface components {
         | 'dtpa_adult'
         | 'campaign'
         | null;
+      alsoCovers?: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
     };
     VersionedRequest: {
       version: number;
@@ -6991,6 +7116,186 @@ export interface components {
     VaccineApplicationList: {
       items: components['schemas']['VaccineApplication'][];
     };
+    VaccinationRecord: {
+      applications: components['schemas']['VaccineApplication'][];
+      externalDoses: components['schemas']['ExternalDose'][];
+      status: components['schemas']['VaccinationStatus'];
+    };
+    ExternalDose: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      patientId: string;
+      vaccine: {
+        /** Format: uuid */
+        id: string | null;
+        name: string;
+      };
+      /** @enum {string|null} */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
+      alsoCovers: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
+      /** @enum {string} */
+      dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
+      /** Format: date */
+      appliedOn: string;
+      /** @enum {string} */
+      place: 'public_network' | 'private_clinic' | 'abroad' | 'other';
+      placeName: string | null;
+      lotNumber: string | null;
+      manufacturer: string | null;
+      /** @enum {string} */
+      source: 'vaccination_card' | 'sus_record' | 'declared';
+      recorded: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      recordedUnit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      voided: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    VaccinationStatus: {
+      version: string;
+      /** Format: date */
+      evaluatedOn: string;
+      /** @enum {string|null} */
+      unavailable: 'no_birth_date' | null;
+      items: {
+        /** @enum {string} */
+        group:
+          | 'bcg'
+          | 'hepatitis_b'
+          | 'hexa_penta'
+          | 'pneumococcal'
+          | 'rotavirus'
+          | 'yellow_fever'
+          | 'meningo_acwy'
+          | 'meningo_b'
+          | 'hepatitis_a'
+          | 'mmr'
+          | 'varicella'
+          | 'dtpa_ipv'
+          | 'hpv'
+          | 'zoster'
+          | 'pneumo23'
+          | 'dengue'
+          | 'rsv'
+          | 'influenza'
+          | 'covid'
+          | 'dtpa_adult'
+          | 'campaign';
+        /** @enum {string} */
+        dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
+        /** @enum {string} */
+        status: 'due' | 'upcoming';
+        /** Format: date */
+        dueFrom: string;
+        note: string | null;
+      }[];
+    };
+    ExternalDoseCreateRequest: {
+      /**
+       * Format: uuid
+       * @default null
+       */
+      vaccineId: string | null;
+      vaccineName?: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
+      /** @enum {string} */
+      dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
+      /** Format: date */
+      appliedOn: string;
+      /** @enum {string} */
+      place: 'public_network' | 'private_clinic' | 'abroad' | 'other';
+      placeName?: string | null;
+      lotNumber?: string | null;
+      manufacturer?: string | null;
+      /** @enum {string} */
+      source: 'vaccination_card' | 'sus_record' | 'declared';
+    };
+    ExternalDoseVoidRequest: components['schemas']['ApplicationReversalRequest'];
     FinanceAccountList: {
       items: components['schemas']['FinanceAccount'][];
     };
@@ -12497,7 +12802,9 @@ export interface operations {
           | 'user.professional_registry_updated'
           | 'application.created'
           | 'application.reversed'
-          | 'application.history_viewed';
+          | 'application.history_viewed'
+          | 'external_dose.recorded'
+          | 'external_dose.voided';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -12542,7 +12849,8 @@ export interface operations {
           | 'finance_title'
           | 'settlement_batch'
           | 'finance_transfer'
-          | 'vaccine_application';
+          | 'vaccine_application'
+          | 'external_dose';
         entityId?: string;
         from?: string;
         to?: string;
@@ -19378,6 +19686,223 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getPatientVaccinationRecord: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cartão de vacinas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinationRecord'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createExternalDose: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExternalDoseCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Dose registrada */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExternalDose'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  voidExternalDose: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExternalDoseVoidRequest'];
+      };
+    };
+    responses: {
+      /** @description Dose anulada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExternalDose'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `external_dose.already_voided` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

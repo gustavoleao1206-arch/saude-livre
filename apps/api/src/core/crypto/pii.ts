@@ -12,7 +12,7 @@ import { AeadBox, type Bytes, deriveSubkey, toBytes } from './secret-box.js';
 export type PiiField = 'cpf' | 'cns' | 'foreign_document';
 
 /** M08 (ADR-0013): textos livres da aplicação (motivos), abertos só na pessoa da aplicação. */
-export type PiiNoteField = 'application_note';
+export type PiiNoteField = 'application_note' | 'external_dose_note';
 
 /** Registro dono do identificador: o texto cifrado só abre nesta pessoa deste tenant. */
 export interface PiiOwner {

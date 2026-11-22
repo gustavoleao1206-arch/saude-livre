@@ -96,7 +96,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
   'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
   'application.reversed': [],
-  'application.history_viewed': ['results'],
+  'application.history_viewed': ['results', 'externalDoses'],
+  'external_dose.recorded': ['dose', 'place', 'source'],
+  'external_dose.voided': [],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
@@ -165,8 +167,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup'],
-  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'],
+  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
   'vaccine.deactivated': [],
   'vaccine.reactivated': [],
   'vaccine_product.created': ['vaccineId', ...PRODUCT_FIELDS],

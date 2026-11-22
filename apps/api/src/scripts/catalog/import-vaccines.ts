@@ -5,7 +5,7 @@ export const IMPORT_ORIGIN = 'catalog:import-vaccines';
 
 export type VaccineImportResult = {
   readonly created: readonly string[];
-  /** Já existiam sem a linha do cartão de vacinas: recebem a da lista (`vaccine.updated`). */
+  /** Já existiam sem a linha do cartão ou sem as linhas cobertas: recebem as da lista (`vaccine.updated`). */
   readonly grouped: readonly string[];
   /** Já existiam na rede (mesmo nome normalizado) e não mudam. */
   readonly skipped: readonly string[];
@@ -30,7 +30,7 @@ export async function importVaccines(
     (
       await tx.vaccine.findMany({
         where: { tenantId, nameKey: { in: keys } },
-        select: { id: true, name: true, nameKey: true, cardGroup: true },
+        select: { id: true, name: true, nameKey: true, cardGroup: true, alsoCovers: true },
       })
     ).map((v) => [v.nameKey, v]),
   );
@@ -40,16 +40,23 @@ export async function importVaccines(
   for (const [i, vaccine] of parsed.entries()) {
     const current = existing.get(keys[i]!);
     if (current) {
-      if (current.cardGroup !== null || vaccine.cardGroup === null) {
+      const before: { cardGroup?: null; alsoCovers?: string[] } = {};
+      const after: { cardGroup?: string; alsoCovers?: string[] } = {};
+      if (current.cardGroup === null && vaccine.cardGroup !== null) {
+        before.cardGroup = null;
+        after.cardGroup = vaccine.cardGroup;
+      }
+      if (current.alsoCovers.length === 0 && vaccine.alsoCovers.length > 0) {
+        before.alsoCovers = [];
+        after.alsoCovers = vaccine.alsoCovers;
+      }
+      if (Object.keys(after).length === 0) {
         skipped.push(vaccine.name);
         continue;
       }
       grouped.push(current.name);
       if (options.dryRun) continue;
-      await tx.vaccine.update({
-        where: { id: current.id },
-        data: { cardGroup: vaccine.cardGroup, version: { increment: 1 } },
-      });
+      await tx.vaccine.update({ where: { id: current.id }, data: { ...after, version: { increment: 1 } } });
       await tx.auditEvent.create({
         data: {
           tenantId,
@@ -58,7 +65,7 @@ export async function importVaccines(
           entityType: 'vaccine',
           entityId: current.id,
           entityLabel: current.name,
-          changes: { before: { cardGroup: null }, after: { cardGroup: vaccine.cardGroup }, origin: IMPORT_ORIGIN },
+          changes: { before, after, origin: IMPORT_ORIGIN },
         },
       });
       continue;
@@ -70,6 +77,7 @@ export async function importVaccines(
       abbreviation: vaccine.abbreviation,
       route: vaccine.route,
       cardGroup: vaccine.cardGroup,
+      alsoCovers: vaccine.alsoCovers,
     };
     const row = await tx.vaccine.create({
       data: { tenantId, ...data, nameKey: keys[i]! },

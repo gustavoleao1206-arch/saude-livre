@@ -13,6 +13,8 @@ import type { VaccineCreateRequest } from '@sl/contracts';
  *
  * `cardGroup` (22/11/2026, 0.9.0): a linha do cartão de vacinas impresso, a validar pelo responsável técnico.
  * Sem linha no cartão ("Outras vacinas"): a meningocócica C e a hepatites A e B combinada.
+ * `alsoCovers` (0.10.0): as combinadas contam também para outras linhas nos esquemas (hexavalente → hepatite B,
+ * tetraviral → varicela, hepatites A e B → as duas).
  */
 export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
   { name: 'Hepatite B', abbreviation: 'HepB', route: 'intramuscular', cardGroup: 'hepatitis_b' },
@@ -21,6 +23,7 @@ export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
     abbreviation: 'Hexa',
     route: 'intramuscular',
     cardGroup: 'hexa_penta',
+    alsoCovers: ['hepatitis_b'],
   },
   {
     name: 'Pentavalente acelular (DTPa-VIP-Hib)',
@@ -68,13 +71,20 @@ export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
   { name: 'Influenza trivalente de alta dose', abbreviation: 'HD3V', route: 'intramuscular', cardGroup: 'influenza' },
   { name: 'Febre amarela', abbreviation: 'FA', route: 'subcutaneous', cardGroup: 'yellow_fever' },
   { name: 'Hepatite A', abbreviation: 'HepA', route: 'intramuscular', cardGroup: 'hepatitis_a' },
-  { name: 'Hepatites A e B', abbreviation: 'HepA+B', route: 'intramuscular', cardGroup: null },
+  {
+    name: 'Hepatites A e B',
+    abbreviation: 'HepA+B',
+    route: 'intramuscular',
+    cardGroup: null,
+    alsoCovers: ['hepatitis_a', 'hepatitis_b'],
+  },
   { name: 'Tríplice viral (sarampo, caxumba e rubéola)', abbreviation: 'SCR', route: 'subcutaneous', cardGroup: 'mmr' },
   {
     name: 'Tetraviral (sarampo, caxumba, rubéola e varicela)',
     abbreviation: 'SCRV',
     route: 'subcutaneous',
     cardGroup: 'mmr',
+    alsoCovers: ['varicella'],
   },
   { name: 'Varicela', abbreviation: 'VZ', route: 'subcutaneous', cardGroup: 'varicella' },
   { name: 'HPV nonavalente', abbreviation: 'HPV9', route: 'intramuscular', cardGroup: 'hpv' },

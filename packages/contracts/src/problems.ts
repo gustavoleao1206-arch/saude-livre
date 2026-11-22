@@ -285,6 +285,12 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta aplicação já foi estornada.',
   },
+  /** (0.10.0, ADR-0014) Dose de outro local já anulada. */
+  {
+    code: 'external_dose.already_voided',
+    status: 409,
+    message: 'Esta dose já foi anulada.',
+  },
   /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
   {
     code: 'patient.cpf_lookup_unavailable',

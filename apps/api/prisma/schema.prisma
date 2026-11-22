@@ -714,6 +714,8 @@ model Vaccine {
   route        String
   /// Linha do cartão de vacinas (VACCINE_CARD_GROUPS, contratos 0.9.0); nulo = "Outras vacinas"
   cardGroup    String?  @map("card_group")
+  /// Outras linhas do cartão que a vacina cobre nos esquemas (combinadas; contratos 0.10.0)
+  alsoCovers   String[] @default([]) @map("also_covers")
   /// active | inactive
   status       String   @default("active")
   version      Int      @default(1)
@@ -2139,4 +2141,35 @@ model ApplicationScreeningAnswer {
 
   @@id([tenantId, applicationId, questionId])
   @@map("application_screening_answers")
+}
+
+/// Dose tomada fora da rede (M08, ADR-0014): dado de saúde declarado, sem estoque; só inclusão e anulação.
+model ExternalDose {
+  tenantId        String    @map("tenant_id") @db.Uuid
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  patientPersonId String    @map("patient_person_id") @db.Uuid
+  vaccineId       String?   @map("vaccine_id") @db.Uuid
+  vaccineName     String    @map("vaccine_name")
+  cardGroup       String?   @map("card_group")
+  alsoCovers      String[]  @default([]) @map("also_covers")
+  /// D1 | D2 | D3 | D4 | D5 | REF | REF2 | DU | DA
+  dose            String
+  appliedOn       DateTime  @map("applied_on") @db.Date
+  /// public_network | private_clinic | abroad | other
+  place           String
+  placeName       String?   @map("place_name")
+  lotNumber       String?   @map("lot_number")
+  manufacturer    String?
+  /// vaccination_card | sus_record | declared
+  source          String
+  recordedUnitId  String    @map("recorded_unit_id") @db.Uuid
+  recordedBy      String    @map("recorded_by") @db.Uuid
+  recordedAt      DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  voidedAt        DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidedBy        String?   @map("voided_by") @db.Uuid
+  voidReason      Bytes?    @map("void_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientPersonId, appliedOn(sort: Desc)])
+  @@map("external_doses")
 }

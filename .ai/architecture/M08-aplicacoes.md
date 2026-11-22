@@ -30,8 +30,8 @@ Registrar cada vacina aplicada, com rastreabilidade completa, do direito de dose
 | 6 | **Comprovante** | Caderneta de vacinação da pessoa (histórico e próxima dose sugerida), para imprimir ou enviar. **Cartão de vacinas** (22/11, pedido do proprietário, T-0022): aba na ficha do paciente no modelo impresso da rede (A4). A linha de cada vacina é um atributo do catálogo (`vaccines.card_group`, `VACCINE_CARD_GROUPS`), e o encaixe das doses é `placeOnVaccinationCard` (contratos 0.9.0). As linhas ficam a validar pelo responsável técnico |
 | 7 | **Correção e estorno** | Erro de registro: estorno com motivo, por outra pessoa (controle duplo), sem apagar. O estoque volta pelo estorno |
 | 8 | **ESAVI** | Registro de evento adverso pós-vacinação, ligado à aplicação, com a gravidade. A notificação oficial (e-SUS Notifica) fica como passo orientado na tela, até haver integração (D4) |
-| 9 | **Histórico externo** | Doses tomadas fora da rede, lançadas a partir da caderneta, marcadas como "declaradas" e sem baixa de estoque |
-| 10 | **Aprazamento** | Próxima dose sugerida pelo esquema da vacina (intervalo mínimo). É só sugestão na Etapa 5; a agenda (M07) a transforma em agendamento |
+| 9 | **Histórico externo** | Doses tomadas fora da rede, lançadas a partir da caderneta, marcadas como "declaradas" e sem baixa de estoque. **Feito em 22/11** (ADR-0014, `external_doses`, contratos 0.10.0): entram no cartão com o selo "Outro local" e na situação vacinal |
+| 10 | **Aprazamento** | Próxima dose sugerida pelo esquema da vacina (intervalo mínimo). É só sugestão na Etapa 5; a agenda (M07) a transforma em agendamento. **Feito em 22/11** (ADR-0014): a situação vacinal (`vaccinationStatus`, regras SBIm v1 em código, a validar pelo RT) mostra o que pode tomar agora e as próximas doses; é a base das ofertas do chatbot (módulo 11) |
 | 11 | **Faturamento da empresa** | Doses aplicadas a funcionários de empresa cliente, para o faturamento pós-pago (decisão 8 da Etapa 4) |
 
 ### 2.2 Fora do escopo (desta etapa)

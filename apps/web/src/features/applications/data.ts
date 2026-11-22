@@ -8,8 +8,8 @@
 //   confere a permissão nessa unidade).
 // - `Idempotency-Key` nova a cada envio na aplicação e no estorno.
 //
-// LGPD (dado de saúde): respostas da triagem, motivos e o histórico ficam só no estado do
-// componente; nada em URL, console ou storage. O histórico é uma leitura auditada.
+// LGPD (dado de saúde): respostas da triagem, motivos, o histórico e o cartão ficam só no estado do
+// componente; nada em URL, console ou storage. O histórico e o cartão são leituras auditadas.
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { idempotencyKey } from "@/lib/api/idempotency";
@@ -28,6 +28,15 @@ export interface ApplicationsData {
   reverse(id: string, input: C.ApplicationReversalRequest): Promise<C.VaccineApplication>;
   /** `GET /patients/:id/applications` (`applications.read`): histórico da pessoa (leitura auditada). */
   history(patientId: string): Promise<C.VaccineApplicationList>;
+  /**
+   * `GET /patients/:id/vaccination-record` (`applications.read`, leitura auditada, ADR-0014): o cartão inteiro
+   * numa leitura (aplicações da rede, doses de outro local e a situação vacinal).
+   */
+  record(patientId: string): Promise<C.VaccinationRecord>;
+  /** `POST /patients/:id/external-doses` (`applications.write`): dose tomada fora da rede, sem estoque. */
+  recordExternalDose(patientId: string, input: C.ExternalDoseCreateRequest): Promise<C.ExternalDose>;
+  /** `POST /external-doses/:id/void` (`applications.write`): anula a dose de outro local, com motivo. */
+  voidExternalDose(id: string, input: C.ExternalDoseVoidRequest): Promise<C.ExternalDose>;
   /** `GET /users/:id/professional-registry` (`admin.users.manage`). */
   professionalRegistry(userId: string): Promise<C.ProfessionalRegistryView>;
   /** `PUT /users/:id/professional-registry` (`admin.users.manage`); `registry: null` remove. */
@@ -80,6 +89,29 @@ export function createApplicationsData(session: C.SessionContext): ApplicationsD
         C.VaccineApplicationListSchema,
         await browserApi.GET("/api/v1/patients/{id}/applications", {
           params: { path: { id: uuid(patientId) }, header: unit },
+        }),
+      ),
+    record: async (patientId) =>
+      parseData(
+        C.VaccinationRecordSchema,
+        await browserApi.GET("/api/v1/patients/{id}/vaccination-record", {
+          params: { path: { id: uuid(patientId) }, header: unit },
+        }),
+      ),
+    recordExternalDose: async (patientId, input) =>
+      parseData(
+        C.ExternalDoseSchema,
+        await browserApi.POST("/api/v1/patients/{id}/external-doses", {
+          params: { path: { id: uuid(patientId) }, header: creation() },
+          body: parseInput(C.ExternalDoseCreateRequestSchema, input),
+        }),
+      ),
+    voidExternalDose: async (id, input) =>
+      parseData(
+        C.ExternalDoseSchema,
+        await browserApi.POST("/api/v1/external-doses/{id}/void", {
+          params: { path: { id: uuid(id) }, header: creation() },
+          body: parseInput(C.ExternalDoseVoidRequestSchema, input),
         }),
       ),
     professionalRegistry: async (userId) =>
