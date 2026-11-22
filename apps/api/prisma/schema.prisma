@@ -2044,3 +2044,97 @@ model FinanceSettlement {
   @@index([tenantId, titleId])
   @@map("finance_settlements")
 }
+
+// =====================================================================
+// M08 — Registro de aplicações (Etapa 5; ADR-0013). Modelos só com os campos: as chaves estrangeiras,
+// o RLS e as guardas estão na migração 20261122000000_m08_aplicacoes.
+// =====================================================================
+
+/// Registro profissional do vacinador (COREN e afins).
+model ProfessionalRegistry {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  council   String
+  number    String
+  uf        String
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  @@id([tenantId, userId])
+  @@map("professional_registries")
+}
+
+/// Versão da triagem pré-vacinal (só inclusão).
+model ScreeningQuestionnaire {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  version   Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?  @map("created_by") @db.Uuid
+
+  @@id([tenantId, version])
+  @@map("screening_questionnaires")
+}
+
+/// Pergunta da triagem (só inclusão).
+model ScreeningQuestion {
+  tenantId   String  @map("tenant_id") @db.Uuid
+  id         String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  version    Int
+  position   Int
+  text       String
+  riskAnswer String  @map("risk_answer")
+  blocking   Boolean
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, version, position])
+  @@map("screening_questions")
+}
+
+/// Aplicação de vacina: dado de saúde, imutável; o estorno preenche as colunas do estorno uma vez.
+model VaccineApplication {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId             String    @map("unit_id") @db.Uuid
+  patientPersonId    String    @map("patient_person_id") @db.Uuid
+  guardianPersonId   String?   @map("guardian_person_id") @db.Uuid
+  entitlementId      String    @map("entitlement_id") @db.Uuid
+  vaccineId          String    @map("vaccine_id") @db.Uuid
+  productId          String    @map("product_id") @db.Uuid
+  lotId              String    @map("lot_id") @db.Uuid
+  dose               String
+  route              String
+  site               String
+  appliedAt          DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
+  appliedBy          String    @map("applied_by") @db.Uuid
+  vaccinatorCouncil  String    @map("vaccinator_council")
+  vaccinatorNumber   String    @map("vaccinator_number")
+  vaccinatorUf       String    @map("vaccinator_uf")
+  screeningVersion   Int       @map("screening_version")
+  alerts             String[]  @default([])
+  riskConfirmation   Bytes?    @map("risk_confirmation")
+  lotReason          Bytes?    @map("lot_reason")
+  stockMovementId    String    @map("stock_movement_id") @db.Uuid
+  reversedAt         DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy         String?   @map("reversed_by") @db.Uuid
+  reversalReason     Bytes?    @map("reversal_reason")
+  reversalMovementId String?   @map("reversal_movement_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, stockMovementId], map: "vaccine_applications_movement_key")
+  @@unique([tenantId, reversalMovementId], map: "vaccine_applications_reversal_movement_key")
+  @@index([tenantId, patientPersonId, appliedAt(sort: Desc)], map: "vaccine_applications_patient_idx")
+  @@index([tenantId, unitId, appliedAt(sort: Desc)], map: "vaccine_applications_unit_idx")
+  @@map("vaccine_applications")
+}
+
+/// Resposta da triagem de uma aplicação (só inclusão).
+model ApplicationScreeningAnswer {
+  tenantId      String @map("tenant_id") @db.Uuid
+  applicationId String @map("application_id") @db.Uuid
+  questionId    String @map("question_id") @db.Uuid
+  answer        String
+
+  @@id([tenantId, applicationId, questionId])
+  @@map("application_screening_answers")
+}

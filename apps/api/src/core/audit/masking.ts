@@ -91,6 +91,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'memberships.unitName',
   ],
   'user.updated': ['before.name', 'after.name'],
+  // M08 (ADR-0013): o conselho e a UF; o número é dado público do conselho, mas não precisa estar aqui.
+  'user.professional_registry_updated': ['council', 'uf', 'removed'],
+  // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
+  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
+  'application.reversed': [],
+  'application.history_viewed': ['results'],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],

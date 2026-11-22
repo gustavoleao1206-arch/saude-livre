@@ -52,6 +52,8 @@ export const STOCK_MOVEMENT_KINDS = [
   'consume',
   'transfer_out',
   'transfer_in',
+  // (0.8.0, ADR-0013) Estorno de aplicação: devolve ao lote a dose do consumo apontado (+1).
+  'application_reversal',
 ] as const;
 export const StockMovementKindSchema = z.enum(STOCK_MOVEMENT_KINDS, { error: 'Selecione o tipo' });
 export type StockMovementKind = z.infer<typeof StockMovementKindSchema>;
@@ -70,6 +72,7 @@ export const STOCK_MOVEMENT_KIND_LABELS: Record<StockMovementKind, string> = {
   consume: 'Aplicação',
   transfer_out: 'Transferência enviada',
   transfer_in: 'Transferência recebida',
+  application_reversal: 'Estorno de aplicação',
 };
 
 /**
@@ -91,6 +94,7 @@ export const STOCK_MOVEMENT_SIGNS: Record<StockMovementKind, { onHand: string; r
   consume: { onHand: '-', reserved: '-0', blocked: '0' },
   transfer_out: { onHand: '-', reserved: '0', blocked: '0' },
   transfer_in: { onHand: '+', reserved: '0', blocked: '0' },
+  application_reversal: { onHand: '+', reserved: '0', blocked: '0' },
 };
 
 export const STOCK_BLOCK_ORIGINS = [

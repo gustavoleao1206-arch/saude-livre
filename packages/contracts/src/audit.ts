@@ -177,6 +177,11 @@ export const AUDIT_ACTIONS = [
   'finance.transfer_recorded',
   'finance.deposit_confirmed',
   'finance.payment_not_received',
+  // M08 (0.8.0, ADR-0013).
+  'user.professional_registry_updated',
+  'application.created',
+  'application.reversed',
+  'application.history_viewed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -226,6 +231,7 @@ export const AUDIT_ENTITY_TYPES = [
   'finance_title',
   'settlement_batch',
   'finance_transfer',
+  'vaccine_application',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -404,6 +410,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'finance.transfer_recorded': 'Transferência ou depósito registrado',
   'finance.deposit_confirmed': 'Depósito confirmado no extrato',
   'finance.payment_not_received': 'PIX ou transferência do balcão marcado como não recebido',
+  'user.professional_registry_updated': 'Registro profissional do usuário alterado',
+  'application.created': 'Vacina aplicada',
+  'application.reversed': 'Aplicação estornada',
+  'application.history_viewed': 'Histórico de vacinas aberto',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -453,6 +463,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   finance_title: 'Título financeiro',
   settlement_batch: 'Baixa de títulos',
   finance_transfer: 'Transferência',
+  vaccine_application: 'Aplicação de vacina',
 };
 
 export const AuditEventSchema = z

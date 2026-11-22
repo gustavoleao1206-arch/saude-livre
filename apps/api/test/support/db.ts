@@ -75,6 +75,12 @@ export const TENANT_TABLES = [
   'company_contract_prices',
   'finance_settlement_batches',
   'finance_settlements',
+  // M08 (Etapa 5)
+  'professional_registries',
+  'screening_questionnaires',
+  'screening_questions',
+  'vaccine_applications',
+  'application_screening_answers',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

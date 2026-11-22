@@ -11,8 +11,16 @@ import {
   TENANT_TABLES,
   type TenantTable,
 } from '../support/db.js';
-import { fakeInvoiceKey } from '../support/stock.js';
-import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture } from '../support/fixtures.js';
+import { fakeInvoiceKey, postStock } from '../support/stock.js';
+import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
+import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
+
+/** A rede de teste com as linhas do M08 (ADR-0013). */
+type TenantFixture = BaseFixture & ApplicationFixture;
+const withApplications = async (client: PrismaClient, label: string): Promise<TenantFixture> => {
+  const base = await createTenantFixture(client, label);
+  return { ...base, ...(await addApplicationRows(client, base)) };
+};
 
 /**
  * Suíte de isolamento entre tenants no BANCO (ADR-0004), conectada como sl_app.
@@ -33,8 +41,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     owner = createOwnerClient();
     app = createAppClient();
     await resetTenantData(owner);
-    a = await createTenantFixture(app, 'a');
-    b = await createTenantFixture(app, 'b');
+    a = await withApplications(app, 'a');
+    b = await withApplications(app, 'b');
   });
 
   afterAll(async () => {
@@ -169,6 +177,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // Etapa 4b: a baixa é só de inclusão (a linha só ganha as colunas do estorno).
       'finance_settlement_batches',
       'finance_settlements',
+      // M08 (ADR-0013): triagem e respostas só de inclusão; a aplicação só ganha as colunas do estorno.
+      'screening_questionnaires',
+      'screening_questions',
+      'vaccine_applications',
+      'application_screening_answers',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -260,7 +273,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         purchase_approval_limits: 1,
         purchase_orders: 1,
         purchase_order_items: 1,
-        stock_lots: 1,
+        // o lote da rede de teste e o do M08
+        stock_lots: 2,
         stock_recalls: 1,
         stock_receipts: 1,
         stock_receipt_items: 1,
@@ -268,8 +282,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_receipt_refusals: 1,
         stock_requests: 1,
         stock_blocks: 1,
-        stock_balances: 1,
-        stock_movements: 3,
+        stock_balances: 2,
+        // entrada, saldo inicial e bloqueio; o saldo inicial e o consumo do lote do M08
+        stock_movements: 5,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -280,7 +295,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         sale_discount_limits: 1,
         sales: 1,
         sale_items: 1,
-        dose_entitlements: 1,
+        // a aplicada (M08) e a pendente de reserva
+        dose_entitlements: 2,
         sale_requests: 1,
         sale_payments: 2,
         sale_refunds: 1,
@@ -305,6 +321,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         company_contract_prices: 1,
         finance_settlement_batches: 1,
         finance_settlements: 1,
+        professional_registries: 1,
+        screening_questionnaires: 1,
+        screening_questions: 2,
+        vaccine_applications: 1,
+        application_screening_answers: 1,
       });
     });
 
@@ -787,6 +808,45 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.contractId,
         t.saleServiceId,
       ],
+      // M08 (ADR-0013)
+      professional_registries: (t) => [
+        `INSERT INTO professional_registries (tenant_id, user_id, council, number, uf)
+         VALUES ($1::uuid, $2::uuid, 'COREN', '654321', 'AL')`,
+        t.tenantId,
+        t.user2Id,
+      ],
+      screening_questionnaires: (t) => [
+        `INSERT INTO screening_questionnaires (tenant_id, version) VALUES ($1::uuid, 2)`,
+        t.tenantId,
+      ],
+      screening_questions: (t) => [
+        `INSERT INTO screening_questions (tenant_id, version, position, text, risk_answer, blocking)
+         VALUES ($1::uuid, 1, 3, 'Pergunta de controle', 'yes', false)`,
+        t.tenantId,
+      ],
+      vaccine_applications: (t) => [
+        `INSERT INTO vaccine_applications (tenant_id, unit_id, patient_person_id, entitlement_id, vaccine_id, product_id,
+           lot_id, dose, route, site, applied_by, vaccinator_council, vaccinator_number, vaccinator_uf,
+           screening_version, stock_movement_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid, 'D2', 'intramuscular',
+           'right_deltoid', $8::uuid, 'COREN', '123456', 'AL', 1, $9::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.spareEntitlementId,
+        t.vaccineId,
+        t.productId,
+        t.applicationLotId,
+        t.userId,
+        t.consumeMovementId,
+      ],
+      application_screening_answers: (t) => [
+        `INSERT INTO application_screening_answers (tenant_id, application_id, question_id, answer)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'no')`,
+        t.tenantId,
+        t.applicationId,
+        t.spareQuestionId,
+      ],
     };
     const insertable = TENANT_TABLES.filter((t): t is Exclude<TenantTable, LedgerTable> => !LEDGER_POST_ONLY.has(t));
 
@@ -814,6 +874,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         const error = await dbError(
           asTenant(b, async (tx) => {
             // A linha de baixa entra só num lote ainda não lançado (revisão da 4b, D2): o controle cria o lote.
+            // A aplicação aponta um consumo novo (cada consumo é de uma aplicação, ADR-0013).
+            if (table === 'vaccine_applications') {
+              params[8] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'consume',
+                onHand: -1,
+                recordedBy: b.userId,
+              });
+            }
             if (table === 'finance_settlements') {
               const [batchSql, ...batchParams] = inserts.finance_settlement_batches(b);
               const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${batchSql} RETURNING id`, ...batchParams);
