@@ -198,7 +198,11 @@ _Atualizado em 14/11/2026 pelo Claude._
       - C-17 feita em 22/11: E2E de ponta a ponta (`applications-real.spec.ts`) e roteiro "Testar a Etapa 5 sozinho" no README;
         - a fila da sala de vacina lê `GET /dose-entitlements` também com `applications.write` (ADR-0013 §4), sem ver as vendas;
         - API com 987 testes e E2E de ponta a ponta com 56 de 56;
-      - falta a validação da triagem pelo responsável técnico;
+      - **cartão de vacinas** (22/11, pedido do proprietário):
+        - base do Claude `24b71b1` (contratos 0.9.0, `vaccines.card_group`, `placeOnVaccinationCard`, catálogo SBIm com a linha);
+        - telas na T-0022, aprovada na rodada 2 (`.ai/reports/T-0022-review.md`): aba na ficha, impressão A4 e campo no catálogo;
+        - web 1.808 testes, API 988, E2E com 215 de 215 e de ponta a ponta com 56 de 56 (o cartão com a dose da gripe e o estorno);
+      - falta a validação da triagem e das linhas do cartão pelo responsável técnico;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7).
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.

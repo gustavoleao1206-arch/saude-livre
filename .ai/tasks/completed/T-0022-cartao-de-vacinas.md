@@ -24,3 +24,5 @@ Os caminhos `allowed` de `.ai/scope/T-0022.json`.
 
 ## Histórico
 - 2026-11-22 — criada (pending), a pedido do proprietário.
+- 2026-11-22 — rodada 2 (nome da mãe na capa e fonte da impressão).
+- 2026-11-22 — aprovada e mesclada no `develop` (`.ai/reports/T-0022-review.md`).

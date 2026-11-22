@@ -76,7 +76,7 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
   - depósito do cofre no banco que quem registrou não confirma com diferença (decisão 30), e o extrato do banco;
   - fluxo de caixa e alertas;
   - nenhum CNPJ, razão social nem contato em URL.
-- `applications-real.spec.ts` (projeto `fullstack-applications`, depois do `fullstack-finance`) cobre a Etapa 5 (M08). Pela API, o administrador acha uma vacina com saldo na unidade, cria o preço, uma pessoa adulta e uma venda confirmada para aplicar agora, cria a pessoa com o papel Aplicador na unidade e cadastra o COREN dela (ninguém cadastra o próprio). Pela tela, a Aplicadora faz o primeiro acesso, a dose aparece na fila dela, e a aplicação passa pelos passos até o comprovante com o registro. Ela não abre a ficha do paciente (o papel não tem a leitura de pacientes); o administrador abre a caderneta e estorna com motivo. Nada da pessoa vai em URL.
+- `applications-real.spec.ts` (projeto `fullstack-applications`, depois do `fullstack-finance`) cobre a Etapa 5 (M08). Pela API, o administrador acha uma vacina com saldo na unidade, cria o preço, uma pessoa adulta e uma venda confirmada para aplicar agora, cria a pessoa com o papel Aplicador na unidade e cadastra o COREN dela (ninguém cadastra o próprio). Pela tela, a Aplicadora faz o primeiro acesso, a dose aparece na fila dela, e a aplicação passa pelos passos até o comprovante com o registro. Ela não abre a ficha do paciente (o papel não tem a leitura de pacientes). O administrador abre a aba Cartão de vacinas: a dose está no espaço da gripe (a vacina do teste vai para essa linha no catálogo), com o lote, a Aplicadora e o COREN, e a capa traz o CPF mascarado. Ele estorna com motivo, e o espaço fica vazio. Nada da pessoa vai em URL.
 - Vendas, caixa e financeiro nos E2E com mocks (`e2e/support/fake-commerce-api.ts`): a API fictícia em memória `src/mocks/commerce` responde por HTTP, por mundo e no mesmo tenant fictício de suprimentos (a venda lê as vacinas do catálogo).
 - Suprimentos e estoque nos E2E com mocks (`e2e/support/fake-supplies-api.ts`): a massa da API fictícia em memória `src/mocks/supplies` é **por mundo** (o contexto do navegador, que vai no token do `useProfile`) e é compartilhada pelos perfis do mesmo teste. É assim que o Aplicador registra e o Gerente aprova.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
@@ -654,13 +654,18 @@ Roteiro para homologar o registro de aplicações (M08, ADR-0013). Ele **continu
 4. **Estoque:** o lote perdeu uma dose.
 5. **Menor de idade:** repita com uma venda para uma criança que tenha o responsável cadastrado (Etapa 2). O primeiro passo pede o **responsável presente**.
 
-### 4. Caderneta e estorno
+### 4. Cartão de vacinas e estorno
 
-1. Em **Pacientes**, abra a pessoa. Em **Vacinas aplicadas**, clique em **Ver histórico** (essa leitura fica na auditoria). A aplicação aparece. Teste o **Imprimir**.
+1. Em **Pacientes**, abra a pessoa e clique na aba **Cartão de vacinas** (essa leitura fica na auditoria).
+   - O cartão segue o modelo impresso da rede. A dose aparece no espaço da linha da vacina, com Lab., Lote, Dose, Data e Ass.; a capa traz o CPF mascarado.
+   - A linha de cada vacina vem do **Catálogo de vacinas** (campo "Linha no cartão de vacinas"). Vacina sem linha aparece em "Outras vacinas".
+   - Teste o **Imprimir cartão** (A4 paisagem, com cores).
+   - Abaixo do cartão fica o **Histórico de aplicações**, com o estorno.
    - O papel **Aplicador** não abre a ficha do paciente (não tem a leitura de pacientes). Ele vê as doses anteriores no próprio passo a passo; a caderneta fica com o Gerente e o Administrador.
 2. Quem aplicou **não** vê **Estornar**. A tela explica que outra pessoa precisa estornar.
 3. **Outra pessoa** (o Administrador, ou o Gerente se foi outro quem aplicou) clica em **Estornar**, com o motivo. Confira:
    - a aplicação fica riscada, com quem estornou e o motivo;
+   - a dose sai do cartão;
    - a dose volta ao lote: no extrato do estoque aparece "Estorno de aplicação";
    - a venda volta a ter a dose para aplicar.
 
