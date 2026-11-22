@@ -1,0 +1,101 @@
+// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M08, ADR-0013). O Codex pode IMPORTAR, não editar.
+//
+// Fachada de dados do Registro de aplicações para as telas, pela API real com o cliente do
+// navegador (cookies first-party, cabeçalho anti-CSRF, erros como `ProblemError`). Os testes de
+// componente substituem este módulo pelo mock `@/mocks/applications/data` (a criar na T-0021).
+//
+// - `X-Unit-Id` = unidade ativa da sessão; a aplicação e as opções levam também `unitId` (a API
+//   confere a permissão nessa unidade).
+// - `Idempotency-Key` nova a cada envio na aplicação e no estorno.
+//
+// LGPD (dado de saúde): respostas da triagem, motivos e o histórico ficam só no estado do
+// componente; nada em URL, console ou storage. O histórico é uma leitura auditada.
+import * as C from "@sl/contracts";
+import { browserApi } from "@/lib/api/browser";
+import { idempotencyKey } from "@/lib/api/idempotency";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { parseData, parseInput } from "@/lib/api/response";
+
+/** Operações do Registro de aplicações. Erros chegam como `ProblemError`. */
+export interface ApplicationsData {
+  /** `GET /applications/screening` (`applications.write`): perguntas em vigor, com a versão. */
+  screening(): Promise<C.ScreeningQuestionnaire>;
+  /** `GET /applications/options` (`applications.write`): lotes FEFO, triagem e doses anteriores. */
+  options(query: C.ApplicationOptionsQuery): Promise<C.ApplicationOptions>;
+  /** `POST /applications` (`applications.write`): aplica e consome a dose do lote numa transação. */
+  apply(input: C.ApplicationCreateRequest): Promise<C.VaccineApplication>;
+  /** `POST /applications/:id/reversal` (`applications.reverse`): por outra pessoa, com motivo. */
+  reverse(id: string, input: C.ApplicationReversalRequest): Promise<C.VaccineApplication>;
+  /** `GET /patients/:id/applications` (`applications.read`): histórico da pessoa (leitura auditada). */
+  history(patientId: string): Promise<C.VaccineApplicationList>;
+  /** `GET /users/:id/professional-registry` (`admin.users.manage`). */
+  professionalRegistry(userId: string): Promise<C.ProfessionalRegistryView>;
+  /** `PUT /users/:id/professional-registry` (`admin.users.manage`); `registry: null` remove. */
+  setProfessionalRegistry(
+    userId: string,
+    input: C.ProfessionalRegistryUpdateRequest,
+  ): Promise<C.ProfessionalRegistryView>;
+}
+
+function uuid(id: string): string {
+  if (!C.UuidSchema.safeParse(id).success) throw new ProblemError(problemFromCode("resource.not_found"));
+  return id;
+}
+
+export function createApplicationsData(session: C.SessionContext): ApplicationsData {
+  const unit = { "x-unit-id": session.activeUnitId };
+  const creation = () => ({ ...unit, "Idempotency-Key": idempotencyKey() });
+
+  return {
+    screening: async () =>
+      parseData(
+        C.ScreeningQuestionnaireSchema,
+        await browserApi.GET("/api/v1/applications/screening", { params: { header: unit } }),
+      ),
+    options: async (query) =>
+      parseData(
+        C.ApplicationOptionsSchema,
+        await browserApi.GET("/api/v1/applications/options", {
+          params: { header: unit, query: parseInput(C.ApplicationOptionsQuerySchema, query) },
+        }),
+      ),
+    apply: async (input) =>
+      parseData(
+        C.VaccineApplicationSchema,
+        await browserApi.POST("/api/v1/applications", {
+          params: { header: creation() },
+          body: parseInput(C.ApplicationCreateRequestSchema, input),
+        }),
+      ),
+    reverse: async (id, input) =>
+      parseData(
+        C.VaccineApplicationSchema,
+        await browserApi.POST("/api/v1/applications/{id}/reversal", {
+          params: { path: { id: uuid(id) }, header: creation() },
+          body: parseInput(C.ApplicationReversalRequestSchema, input),
+        }),
+      ),
+    history: async (patientId) =>
+      parseData(
+        C.VaccineApplicationListSchema,
+        await browserApi.GET("/api/v1/patients/{id}/applications", {
+          params: { path: { id: uuid(patientId) }, header: unit },
+        }),
+      ),
+    professionalRegistry: async (userId) =>
+      parseData(
+        C.ProfessionalRegistryViewSchema,
+        await browserApi.GET("/api/v1/users/{id}/professional-registry", {
+          params: { path: { id: uuid(userId) }, header: unit },
+        }),
+      ),
+    setProfessionalRegistry: async (userId, input) =>
+      parseData(
+        C.ProfessionalRegistryViewSchema,
+        await browserApi.PUT("/api/v1/users/{id}/professional-registry", {
+          params: { path: { id: uuid(userId) }, header: unit },
+          body: parseInput(C.ProfessionalRegistryUpdateRequestSchema, input),
+        }),
+      ),
+  };
+}
