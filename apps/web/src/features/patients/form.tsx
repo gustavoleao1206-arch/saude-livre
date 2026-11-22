@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ds/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
+import { CpfLookupSection } from "./cpf-lookup";
 import { InitialConsents, type InitialConsentFormValues } from "./initial-consents";
 import {
   DuplicateDialog,
@@ -247,6 +248,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
       <form method="post" noValidate autoComplete="off" className="space-y-6" onSubmit={form.handleSubmit(check)}>
         {patient && <PendingIssues issues={patient.pendingIssues} />}
         <p className="text-sm text-muted-foreground">Campos com * são obrigatórios. Use apenas dados cadastrais.</p>
+        {!patient && <CpfLookupSection minor={minor} birthRequired={!!isPatient || role === "guardian"} />}
         <section className="surface space-y-5 p-4 sm:p-6">
           <h2 className="text-lg font-semibold">Dados pessoais</h2>
           <label className="block space-y-2 text-sm">
@@ -264,7 +266,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
               <option value="payer">Só pagador</option>
             </select>
           </label>
-          <PersonFields editing={patient} legal={role === "guardian"} />
+          <PersonFields editing={patient} legal={role === "guardian"} cpfFirst={!patient} />
         </section>
         <section className="surface space-y-4 p-4 sm:p-6">
           <h2 className="text-lg font-semibold">Endereço (opcional)</h2>

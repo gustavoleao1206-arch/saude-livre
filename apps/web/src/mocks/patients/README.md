@@ -1,10 +1,13 @@
-# Mock de pacientes — T-0005 / T-0006 / T-0007
+# Mock de pacientes — T-0005 / T-0006 / T-0007 / T-0025
 
 Somente dados sintéticos gerados localmente. A fachada `features/patients/data.ts` continua sendo a única entrada das telas. Cada tenant tem estado em memória; cada usuário tem seus próprios recentes e contadores. Recarregar o navegador recria a massa, pois não há persistência em storage. Latência padrão aleatória de 200 a 400 ms por operação.
 
 Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMockControls`. Os limites podem ser reduzidos com `patientMockControls.limits`; `latencyMs = 0` acelera os testes; `null` restaura a latência aleatória. Os limites usam janelas móveis de uma hora e 24 horas. A reativação usa `session.networkPermissions`, independentemente do perfil e do rótulo de apresentação. `isNetworkProfile(session)` permanece somente nas operações de administração dos termos, reconhecendo o perfil fictício `admin` pelo identificador da massa de sessões.
 
 ## Regras (uma por linha)
+
+- `cpfLookup` exige `patients.write`, valida CPF e nascimento pelo contrato e retorna `PatientCpfLookupResultSchema`, sempre com `source: "simulated"`. CPF iniciado em `999` simula indisponibilidade; nascimento em `-01-01` não confere; CPF iniciado em `000` tem situação suspensa. Os demais são regulares. O nome fictício usa a mesma soma dos dígitos e as mesmas listas da API (ADR-0012); nome social é `null`.
+- A consulta não grava CPF, nascimento ou resposta no mock. Só mantém horários de uso por pessoa: `cpfLookupsPerHour` (20) e `cpfLookupsPerDay` (100), separados dos limites de busca. Falhas e divergências também consomem esse limite.
 
 - Permissão específica em cada operação — `access.forbidden`.
 - Corpo validado pelo esquema do contrato antes das regras de negócio; caminhos Zod com pontos, inclusive pessoas aninhadas — `validation_failed`.
