@@ -27,6 +27,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 // As telas usam a fachada FICTÍCIA (mesmas assinaturas da camada real, que chama a API).
 vi.mock("@/features/admin/data", () => import("@/mocks/admin/data"));
+vi.mock("@/features/applications/data", () => import("@/mocks/applications/data"));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   resetAdminStore();

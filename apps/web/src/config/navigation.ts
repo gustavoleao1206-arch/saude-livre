@@ -213,7 +213,12 @@ export function visibleNavigation(permissions: PermissionCode[]) {
   return navigation
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)),
+      items: group.items.filter(
+        (item) =>
+          !item.permission ||
+          permissions.includes(item.permission) ||
+          (item.id === "applications" && permissions.includes("applications.write")),
+      ),
     }))
     .filter((group) => group.items.length);
 }
