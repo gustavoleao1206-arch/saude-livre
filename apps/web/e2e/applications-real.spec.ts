@@ -8,7 +8,8 @@
 //    Aplicadora (papel do sistema, na unidade) e cadastra o COREN dela (ninguém cadastra o próprio).
 // 2. A Aplicadora faz o primeiro acesso e, pela tela, aplica: a dose aparece na fila; os passos
 //    (triagem sem risco, lote do FEFO, dose e local) terminam no comprovante com o registro dela.
-// 3. Na caderneta, a Aplicadora não vê o estorno; o administrador (outra pessoa) estorna pela tela.
+// 3. A Aplicadora não abre a ficha do paciente (o papel não tem `patients.read`); na caderneta, o
+//    administrador (outra pessoa) estorna pela tela. Quem aplicou não estorna: testes de componente e da API.
 // 4. Nenhum nome nem CPF da pessoa em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -236,17 +237,15 @@ test("a dose aparece na fila e a aplicação passa pelos passos até o comprovan
   await expect(vac.getByText(/COREN/).first()).toBeVisible();
 });
 
-test("na caderneta, a Aplicadora não estorna; o administrador estorna com motivo", async () => {
+test("a Aplicadora não abre a ficha; na caderneta, o administrador estorna com motivo", async () => {
   await vac.goto(`/pacientes/${patientId}`);
-  await vac.getByRole("button", { name: "Ver histórico" }).click();
-  await expect(vac.getByText(vaccineName).first()).toBeVisible();
-  await expect(
-    vac.getByText("Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada."),
-  ).toBeVisible();
-  await expect(vac.getByRole("button", { name: /^Estornar/ })).toHaveCount(0);
+  await expect(vac.getByText("Você não tem acesso a esta área")).toBeVisible();
+  await expect(vac.getByRole("button", { name: "Ver histórico" })).toHaveCount(0);
 
   await page.goto(`/pacientes/${patientId}`);
   await page.getByRole("button", { name: "Ver histórico" }).click();
+  await expect(page.getByText(vaccineName).first()).toBeVisible();
+  await expect(page.getByText(`Aplicadora ${tag}`).first()).toBeVisible();
   await page
     .getByRole("button", { name: /^Estornar/ })
     .first()
