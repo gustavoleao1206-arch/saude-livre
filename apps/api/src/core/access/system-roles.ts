@@ -87,7 +87,9 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     select: (e) =>
       isDashboard(e) ||
       isRead(e) ||
-      inModules('patients', 'stock', 'purchases', 'sales')(e) ||
+      // M08 (ADR-0013): aplicações inteiras da unidade, para conter o Aplicador (contenção do M01) e
+      // aprovar o estorno de aplicação feito por outra pessoa. A configuração é só de rede (escopo).
+      inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||
       e.code === 'admin.users.manage',
   },
   {

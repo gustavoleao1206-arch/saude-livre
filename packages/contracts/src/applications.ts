@@ -1,0 +1,220 @@
+import { z } from 'zod';
+import { VaccineRouteSchema } from './catalog.js';
+import {
+  cleanText,
+  IsoDateTimeSchema,
+  listOf,
+  nullableFormField,
+  PersonStampSchema,
+  ReasonStampSchema,
+  UuidSchema,
+} from './common.js';
+
+/**
+ * M08 — Registro de aplicações (Etapa 5, contratos 0.8.0; ADR-0013). A aplicação consome o direito
+ * de dose da venda (M05) e uma dose do lote (M04) numa transação só; é imutável e só se corrige por
+ * estorno, feito por outra pessoa. Dado de saúde: nada em URL nem em log, leitura do histórico
+ * auditada.
+ */
+
+// ---------------------------------------------------------------- registro profissional
+
+/** Conselho profissional do vacinador. A aplicação exige o registro preenchido. */
+export const ProfessionalCouncilSchema = z.enum(['COREN', 'CRM', 'CRF']).meta({ id: 'ProfessionalCouncil' });
+export type ProfessionalCouncil = z.infer<typeof ProfessionalCouncilSchema>;
+
+const UF_PATTERN = /^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/;
+
+export const ProfessionalRegistrySchema = z
+  .object({
+    council: ProfessionalCouncilSchema,
+    number: z
+      .string()
+      .trim()
+      .regex(/^[0-9A-Za-z.-]{3,20}$/, 'Número do registro inválido'),
+    uf: z.string().trim().toUpperCase().regex(UF_PATTERN, 'UF inválida'),
+  })
+  .meta({ id: 'ProfessionalRegistry' });
+export type ProfessionalRegistry = z.infer<typeof ProfessionalRegistrySchema>;
+
+/** `PUT /users/:id/professional-registry` (`admin.users.manage`); `null` remove o registro. */
+export const ProfessionalRegistryUpdateRequestSchema = z
+  .object({ registry: ProfessionalRegistrySchema.nullable() })
+  .meta({ id: 'ProfessionalRegistryUpdateRequest' });
+export type ProfessionalRegistryUpdateRequest = z.input<typeof ProfessionalRegistryUpdateRequestSchema>;
+
+// ---------------------------------------------------------------- dose, via e local
+
+/** Dose no esquema, nos códigos usados pelo Ministério da Saúde (D1… e reforços). */
+export const APPLICATION_DOSES = ['D1', 'D2', 'D3', 'D4', 'D5', 'REF', 'REF2', 'DU', 'DA'] as const;
+export const ApplicationDoseSchema = z.enum(APPLICATION_DOSES, { error: 'Selecione a dose' });
+export type ApplicationDose = z.infer<typeof ApplicationDoseSchema>;
+export const APPLICATION_DOSE_LABELS: Record<ApplicationDose, string> = {
+  D1: '1ª dose',
+  D2: '2ª dose',
+  D3: '3ª dose',
+  D4: '4ª dose',
+  D5: '5ª dose',
+  REF: 'Reforço',
+  REF2: '2º reforço',
+  DU: 'Dose única',
+  DA: 'Dose anual',
+};
+
+/** Local anatômico da aplicação. */
+export const APPLICATION_SITES = [
+  'left_deltoid',
+  'right_deltoid',
+  'left_vastus_lateralis',
+  'right_vastus_lateralis',
+  'left_ventrogluteal',
+  'right_ventrogluteal',
+  'left_arm',
+  'right_arm',
+  'mouth',
+  'nose',
+] as const;
+export const ApplicationSiteSchema = z.enum(APPLICATION_SITES, { error: 'Selecione o local da aplicação' });
+export type ApplicationSite = z.infer<typeof ApplicationSiteSchema>;
+export const APPLICATION_SITE_LABELS: Record<ApplicationSite, string> = {
+  left_deltoid: 'Deltoide esquerdo',
+  right_deltoid: 'Deltoide direito',
+  left_vastus_lateralis: 'Vasto lateral da coxa esquerda',
+  right_vastus_lateralis: 'Vasto lateral da coxa direita',
+  left_ventrogluteal: 'Ventroglútea esquerda',
+  right_ventrogluteal: 'Ventroglútea direita',
+  left_arm: 'Braço esquerdo (região do deltoide, intradérmica ou subcutânea)',
+  right_arm: 'Braço direito (região do deltoide, intradérmica ou subcutânea)',
+  mouth: 'Boca (oral)',
+  nose: 'Narina (intranasal)',
+};
+
+// ---------------------------------------------------------------- triagem
+
+export const ScreeningAnswerSchema = z.enum(['yes', 'no'], { error: 'Responda sim ou não' });
+export type ScreeningAnswer = z.infer<typeof ScreeningAnswerSchema>;
+
+/**
+ * Pergunta da triagem pré-vacinal (lista inicial "a validar pelo RT", D2). `riskAnswer` é a resposta
+ * que pede atenção; `blocking` impede aplicar com ela (senão, pede confirmação com motivo).
+ */
+export const ScreeningQuestionSchema = z
+  .object({
+    id: UuidSchema,
+    text: z.string(),
+    riskAnswer: ScreeningAnswerSchema,
+    blocking: z.boolean(),
+    position: z.number().int().min(1),
+  })
+  .meta({ id: 'ScreeningQuestion' });
+export type ScreeningQuestion = z.infer<typeof ScreeningQuestionSchema>;
+
+/** `GET /applications/screening` (`applications.write`): as perguntas em vigor, com a versão. */
+export const ScreeningQuestionnaireSchema = z
+  .object({ version: z.number().int().min(1), questions: z.array(ScreeningQuestionSchema) })
+  .meta({ id: 'ScreeningQuestionnaire' });
+export type ScreeningQuestionnaire = z.infer<typeof ScreeningQuestionnaireSchema>;
+
+// ---------------------------------------------------------------- opções da aplicação
+
+/** Lote disponível para a vacina na unidade, na ordem FEFO (o primeiro é o sugerido). */
+export const ApplicationLotOptionSchema = z
+  .object({
+    lotId: UuidSchema,
+    lotNumber: z.string(),
+    expiresOn: z.iso.date(),
+    productId: UuidSchema,
+    tradeName: z.string(),
+    manufacturer: z.string(),
+    availableDoses: z.number().int().min(1),
+  })
+  .meta({ id: 'ApplicationLotOption' });
+export type ApplicationLotOption = z.infer<typeof ApplicationLotOptionSchema>;
+
+/**
+ * `GET /applications/options?entitlementId=` (`applications.write`, com `X-Unit-Id`): o que a tela
+ * precisa para aplicar aquele direito de dose na unidade ativa.
+ */
+export const ApplicationOptionsSchema = z
+  .object({
+    entitlementId: UuidSchema,
+    patient: z.object({ personId: UuidSchema, name: z.string(), isMinor: z.boolean() }),
+    vaccine: z.object({ id: UuidSchema, name: z.string(), route: VaccineRouteSchema }),
+    lots: z.array(ApplicationLotOptionSchema),
+    screening: ScreeningQuestionnaireSchema,
+    /** Doses desta vacina já aplicadas na pessoa (para sugerir a próxima). */
+    previousDoses: z.array(z.object({ dose: ApplicationDoseSchema, appliedAt: IsoDateTimeSchema })),
+  })
+  .meta({ id: 'ApplicationOptions' });
+export type ApplicationOptions = z.infer<typeof ApplicationOptionsSchema>;
+
+// ---------------------------------------------------------------- aplicar
+
+const reasonText = cleanText(3, 300);
+
+/**
+ * `POST /applications` (`applications.write`, `Idempotency-Key`, `X-Unit-Id`). O horário é o do
+ * servidor, no fuso da unidade.
+ * - `screening`: uma resposta por pergunta da versão informada (`application.screening_outdated`
+ *   se a versão mudou);
+ * - `riskConfirmation`: obrigatória quando alguma resposta é de risco e não bloqueia;
+ * - `lotReason`: obrigatória quando o lote não é o primeiro do FEFO;
+ * - `guardianId`: o responsável presente, obrigatório para menor de idade.
+ */
+export const ApplicationCreateRequestSchema = z
+  .object({
+    entitlementId: UuidSchema,
+    lotId: UuidSchema,
+    dose: ApplicationDoseSchema,
+    route: VaccineRouteSchema,
+    site: ApplicationSiteSchema,
+    screeningVersion: z.number().int().min(1),
+    screening: z
+      .array(z.object({ questionId: UuidSchema, answer: ScreeningAnswerSchema }))
+      .min(1, 'Responda a triagem')
+      .max(50),
+    riskConfirmation: nullableFormField(reasonText).default(null),
+    lotReason: nullableFormField(reasonText).default(null),
+    guardianId: UuidSchema.nullable().default(null),
+  })
+  .meta({ id: 'ApplicationCreateRequest' });
+export type ApplicationCreateRequest = z.input<typeof ApplicationCreateRequestSchema>;
+
+/** `POST /applications/:id/reversal` (`applications.reverse`): por outra pessoa, com motivo. */
+export const ApplicationReversalRequestSchema = z
+  .object({ reason: reasonText })
+  .meta({ id: 'ApplicationReversalRequest' });
+export type ApplicationReversalRequest = z.input<typeof ApplicationReversalRequestSchema>;
+
+// ---------------------------------------------------------------- leitura
+
+export const VaccineApplicationSchema = z
+  .object({
+    id: UuidSchema,
+    patient: z.object({ personId: UuidSchema, name: z.string() }),
+    guardian: z.object({ personId: UuidSchema, name: z.string() }).nullable(),
+    unit: z.object({ id: UuidSchema, name: z.string() }),
+    vaccine: z.object({ id: UuidSchema, name: z.string() }),
+    product: z.object({ id: UuidSchema, tradeName: z.string(), manufacturer: z.string() }),
+    lot: z.object({ id: UuidSchema, number: z.string(), expiresOn: z.iso.date() }),
+    dose: ApplicationDoseSchema,
+    route: VaccineRouteSchema,
+    site: ApplicationSiteSchema,
+    applied: PersonStampSchema,
+    vaccinatorRegistry: ProfessionalRegistrySchema,
+    entitlementId: UuidSchema,
+    saleNumber: z.number().int().min(1),
+    screeningVersion: z.number().int().min(1),
+    /** Respostas de risco confirmadas e lote fora do FEFO (sem o texto do motivo). */
+    alerts: z.array(z.enum(['screening_risk', 'lot_outside_fefo'])),
+    reversed: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'VaccineApplication' });
+export type VaccineApplication = z.infer<typeof VaccineApplicationSchema>;
+
+/**
+ * `GET /patients/:id/applications` (`applications.read`): histórico da pessoa na rede, do mais
+ * recente ao mais antigo, com as estornadas. Leitura auditada (`application.history_viewed`).
+ */
+export const VaccineApplicationListSchema = listOf(VaccineApplicationSchema).meta({ id: 'VaccineApplicationList' });
+export type VaccineApplicationList = z.infer<typeof VaccineApplicationListSchema>;

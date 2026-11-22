@@ -47,6 +47,28 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar aplicações',
   },
+  // M08 (0.8.0, Etapa 5; ADR-0013).
+  {
+    code: 'applications.write',
+    module: 'applications',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Fazer a triagem e registrar aplicações de vacina',
+  },
+  {
+    code: 'applications.reverse',
+    module: 'applications',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Estornar aplicação registrada por outra pessoa (com motivo)',
+  },
+  {
+    code: 'applications.configure',
+    module: 'applications',
+    sensitive: false,
+    networkOnly: true,
+    description: 'Configurar a triagem pré-vacinal e os esquemas de dose da rede',
+  },
   {
     code: 'sales.read',
     module: 'sales',
@@ -325,6 +347,7 @@ export const APPROVAL_PERMISSION_CODES = [
   'purchases.approve',
   'sales.approve',
   'finance.approve',
+  'applications.reverse',
 ] as const satisfies readonly PermissionCatalogEntry['code'][];
 
 const APPROVAL_SET = new Set<string>(APPROVAL_PERMISSION_CODES);

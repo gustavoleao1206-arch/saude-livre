@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.8.0 — 2026-11-21 (M08 Registro de aplicações, ADR-0013; parte 1)
+
+Decisões D1–D7 do M08 aprovadas pelo proprietário em 21/11/2026 ("aprovo"). As rotas entram com a API, na parte 2.
+
+### Acrescentado
+- `applications.ts`:
+  - registro profissional (`ProfessionalRegistry`: conselho, número, UF) e o pedido que o altera;
+  - doses nos códigos do Ministério da Saúde (`APPLICATION_DOSES`), locais anatômicos e rótulos;
+  - triagem: `ScreeningQuestion` e `ScreeningQuestionnaire`, versionada;
+  - opções da aplicação: lotes na ordem FEFO, a triagem em vigor e as doses anteriores;
+  - `ApplicationCreateRequest`, `ApplicationReversalRequest`, `VaccineApplication` e a lista do histórico.
+- Permissões:
+  - `applications.write` (Aplicador e Gerente);
+  - `applications.reverse`: aprovação, sensível, só o Gerente e o Administrador;
+  - `applications.configure`: só de rede.
+- Problemas `application.*`: dose indisponível, lote indisponível, triagem desatualizada ou que impede, registro profissional, responsável do menor, estorno pela mesma pessoa e já estornada.
+
 ## 0.7.0 — 2026-11-21 (consulta de CPF no cadastro, ADR-0012)
 
 Decisão do proprietário em 21/11/2026: o CPF vem primeiro no cadastro novo, e a fonte é o Serpro (oficial).

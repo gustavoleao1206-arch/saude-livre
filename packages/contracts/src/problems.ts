@@ -240,6 +240,51 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Você atingiu o limite de consultas a cadastros. Tente de novo mais tarde ou fale com o administrador.',
   },
+  // ------------------------------------------------------------------ aplicações (0.8.0, ADR-0013)
+  {
+    code: 'application.entitlement_unavailable',
+    status: 409,
+    message: 'Esta dose não está disponível para aplicar: já foi aplicada, foi cancelada ou é de outra unidade.',
+    field: 'entitlementId',
+  },
+  {
+    code: 'application.lot_unavailable',
+    status: 422,
+    message: 'Lote indisponível: vencido, bloqueado, sem dose ou de outra vacina. Escolha outro lote.',
+    field: 'lotId',
+  },
+  {
+    code: 'application.screening_outdated',
+    status: 409,
+    message: 'As perguntas da triagem mudaram. Abra a aplicação de novo e responda a triagem atual.',
+  },
+  {
+    code: 'application.screening_blocked',
+    status: 422,
+    message: 'Uma resposta da triagem impede a aplicação agora. Procure o responsável técnico.',
+    field: 'screening',
+  },
+  {
+    code: 'application.registry_required',
+    status: 422,
+    message: 'Cadastre o seu registro profissional (por exemplo, o COREN) antes de aplicar.',
+  },
+  {
+    code: 'application.guardian_required',
+    status: 422,
+    message: 'Informe o responsável presente: a pessoa é menor de idade.',
+    field: 'guardianId',
+  },
+  {
+    code: 'application.self_reversal',
+    status: 403,
+    message: 'Quem registrou a aplicação não a estorna. Peça a outra pessoa.',
+  },
+  {
+    code: 'application.already_reversed',
+    status: 409,
+    message: 'Esta aplicação já foi estornada.',
+  },
   /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
   {
     code: 'patient.cpf_lookup_unavailable',

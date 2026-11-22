@@ -55,6 +55,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         ...MANAGER_SUPPLIES,
         ...SALES_DAILY,
         'sales.approve',
+        // M08 (0.8.0): aplicar e aprovar o estorno de outra pessoa.
+        'applications.write',
+        'applications.reverse',
       ]),
     );
     expect(byKey.finance).toEqual(
@@ -80,7 +83,14 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     );
     expect(byKey.cashier).toEqual(sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY]));
     expect(byKey.vaccinator).toEqual(
-      sorted(['applications.read', 'appointments.read', 'dashboard.view', 'stock.read', ...STOCK_DAILY]),
+      sorted([
+        'applications.read',
+        'applications.write',
+        'appointments.read',
+        'dashboard.view',
+        'stock.read',
+        ...STOCK_DAILY,
+      ]),
     );
     expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', ...READS_BY_UNIT]));
   });
