@@ -160,7 +160,14 @@ export const navigation: NavigationGroup[] = [
         permission: "reports.read",
         status: "soon",
       },
-      { id: "fiscal", label: "Fiscal", href: "/fiscal", icon: ReceiptText, permission: "fiscal.read", status: "soon" },
+      {
+        id: "fiscal",
+        label: "Fiscal",
+        href: "/fiscal",
+        icon: ReceiptText,
+        permission: "fiscal.read",
+        status: "available",
+      },
     ],
   },
   {

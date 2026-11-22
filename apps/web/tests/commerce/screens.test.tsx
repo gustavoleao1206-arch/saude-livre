@@ -392,3 +392,7 @@ it("cancelamento sem doses selecionadas mostra erro junto aos itens", async () =
   await userEvent.click(screen.getByRole("button", { name: "Enviar pedido de cancelamento" }));
   expect(await screen.findByText("Selecione o que será cancelado")).toHaveFocus();
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));

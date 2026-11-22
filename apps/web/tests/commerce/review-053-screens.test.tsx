@@ -296,3 +296,7 @@ it("diferença positiva identifica sobra por texto e sinal", async () => {
   mount(<SalesReportsPage />, manager());
   expect(await screen.findAllByText("+R$ 5,00 · sobra")).toHaveLength(2);
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));
