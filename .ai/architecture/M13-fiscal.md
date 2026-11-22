@@ -4,6 +4,8 @@
 >
 > **Posição no ROADMAP:** o fiscal está na Etapa 10, depois da virada do ERP (★). A decisão 16 da Etapa 4 pede para decidir até a Etapa 6 se a NFS-e é antecipada. Este documento serve para essa decisão e para a Fase B. Nenhum código fiscal começa antes das decisões da seção 4, porque elas envolvem o contador, um serviço pago e certificado digital.
 
+> **Fase B iniciada em 22/11/2026** ("pode começar", com o emissor simulado): ADR-0015, contratos 0.11.0, a fila de NFS-e na venda paga e as telas na T-0024. Pendentes: F3 (certificado A1 e o emissor nacional) e F6 (exportação contábil).
+
 ## 1. Objetivo
 
 Emitir as notas fiscais das vendas (NFS-e dos serviços e, se o contador exigir, NF-e da mercadoria), cancelar e substituir, guardar o XML e entregar ao contador os dados do mês. Tudo a partir das vendas e dos pagamentos do M05 e do M06, sem digitar de novo.

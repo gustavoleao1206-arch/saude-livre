@@ -99,6 +99,21 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
+  // M13 (ADR-0015): configuração do CNPJ e a vida da nota (sem o tomador nem o motivo do cancelamento).
+  'fiscal.settings_updated': [
+    'enabled',
+    'taxRegime',
+    'municipalityCode',
+    'serviceCode',
+    'issRate',
+    'cbsRate',
+    'ibsRate',
+  ],
+  'fiscal.document_queued': ['amount'],
+  'fiscal.document_authorized': ['number', 'environment'],
+  'fiscal.document_rejected': ['code'],
+  'fiscal.document_retried': [],
+  'fiscal.document_cancelled': [],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],

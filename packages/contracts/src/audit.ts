@@ -185,6 +185,13 @@ export const AUDIT_ACTIONS = [
   // Doses de fora da rede (0.10.0, ADR-0014).
   'external_dose.recorded',
   'external_dose.voided',
+  // M13 (0.11.0, ADR-0015).
+  'fiscal.settings_updated',
+  'fiscal.document_queued',
+  'fiscal.document_authorized',
+  'fiscal.document_rejected',
+  'fiscal.document_retried',
+  'fiscal.document_cancelled',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -236,6 +243,8 @@ export const AUDIT_ENTITY_TYPES = [
   'finance_transfer',
   'vaccine_application',
   'external_dose',
+  'fiscal_settings',
+  'fiscal_document',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -420,6 +429,12 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'application.history_viewed': 'Histórico de vacinas aberto',
   'external_dose.recorded': 'Dose de outro local registrada',
   'external_dose.voided': 'Dose de outro local anulada',
+  'fiscal.settings_updated': 'Configuração fiscal do CNPJ alterada',
+  'fiscal.document_queued': 'Nota fiscal posta na fila',
+  'fiscal.document_authorized': 'Nota fiscal autorizada',
+  'fiscal.document_rejected': 'Nota fiscal rejeitada',
+  'fiscal.document_retried': 'Nota fiscal reenviada',
+  'fiscal.document_cancelled': 'Nota fiscal cancelada',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -471,6 +486,8 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   finance_transfer: 'Transferência',
   vaccine_application: 'Aplicação de vacina',
   external_dose: 'Dose de outro local',
+  fiscal_settings: 'Configuração fiscal',
+  fiscal_document: 'Nota fiscal',
 };
 
 export const AuditEventSchema = z

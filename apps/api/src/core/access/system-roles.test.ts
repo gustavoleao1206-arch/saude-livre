@@ -58,6 +58,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         // M08 (0.8.0): aplicar e aprovar o estorno de outra pessoa.
         'applications.write',
         'applications.reverse',
+        // M13 (0.11.0): reenviar e cancelar as notas da unidade.
+        'fiscal.write',
       ]),
     );
     expect(byKey.finance).toEqual(
@@ -76,6 +78,10 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         // Etapa 4b (decisão 8): empresas clientes e contratos.
         'companies.read',
         'companies.manage',
+        // M13 (0.11.0): notas fiscais e a configuração de cada CNPJ.
+        'fiscal.read',
+        'fiscal.write',
+        'fiscal.settings.manage',
       ]),
     );
     expect(byKey.reception).toEqual(

@@ -83,6 +83,9 @@ export const TENANT_TABLES = [
   'application_screening_answers',
   // ADR-0014
   'external_doses',
+  // M13 (ADR-0015)
+  'fiscal_settings',
+  'fiscal_documents',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

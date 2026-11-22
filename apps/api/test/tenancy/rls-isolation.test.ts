@@ -14,6 +14,7 @@ import {
 import { fakeInvoiceKey, postStock } from '../support/stock.js';
 import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
 import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
+import { cnpjFrom } from '../support/admin.js';
 
 /** A rede de teste com as linhas do M08 (ADR-0013). */
 type TenantFixture = BaseFixture & ApplicationFixture;
@@ -184,10 +185,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'application_screening_answers',
       // ADR-0014: a dose de outro local só ganha as colunas da anulação.
       'external_doses',
+      // M13 (ADR-0015): a nota só muda as colunas da situação (privilégio por coluna).
+      'fiscal_documents',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
       ...M05_NO_UPDATE.filter((t) => t !== 'sale_items' && t !== 'company_contract_prices'),
+      // M13 (ADR-0015): a configuração fiscal não se apaga (desliga-se).
+      'fiscal_settings',
       'client_companies',
       'company_contracts',
       'sale_services',
@@ -329,6 +334,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         vaccine_applications: 1,
         application_screening_answers: 1,
         external_doses: 1,
+        fiscal_settings: 1,
+        fiscal_documents: 1,
       });
     });
 
@@ -850,6 +857,23 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.applicationId,
         t.spareQuestionId,
       ],
+      fiscal_settings: (t) => [
+        `INSERT INTO fiscal_settings (tenant_id, legal_entity_id, updated_by) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_documents: (t) => [
+        `INSERT INTO fiscal_documents (tenant_id, sale_id, unit_id, legal_entity_id, taker_kind, taker_person_id,
+           taker_name, amount, iss_rate, iss_amount, cbs_rate, cbs_amount, ibs_rate, ibs_amount, service_code)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'person', $5::uuid, 'Controle', 10.00, 2.00, 0.20, 0.90,
+           0.09, 0.10, 0.01, '040301')`,
+        t.tenantId,
+        t.saleId,
+        t.unitId,
+        t.legalEntityId,
+        t.patientId,
+      ],
       external_doses: (t) => [
         `INSERT INTO external_doses (tenant_id, patient_person_id, vaccine_name, card_group, dose, applied_on, place,
            source, recorded_unit_id, recorded_by)
@@ -896,6 +920,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 onHand: -1,
                 recordedBy: b.userId,
               });
+            }
+            // A configuração fiscal é uma por CNPJ: o controle usa um CNPJ novo (desfeito com o resto).
+            if (table === 'fiscal_settings') {
+              const [entity] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, $2, 'CNPJ de controle')
+                 RETURNING id`,
+                b.tenantId,
+                cnpjFrom('CONTROLEFISC'),
+              );
+              params[1] = entity!.id;
             }
             if (table === 'finance_settlements') {
               const [batchSql, ...batchParams] = inserts.finance_settlement_batches(b);

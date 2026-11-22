@@ -33,3 +33,4 @@ export * from './applications.js';
 export * from './vaccination-card.js';
 export * from './external-doses.js';
 export * from './vaccination-schedule.js';
+export * from './fiscal.js';

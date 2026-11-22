@@ -16,6 +16,8 @@ export interface ApplicationFixture {
   spareQuestionId: string;
   /** Dose de outro local da pessoa (ADR-0014). */
   externalDoseId: string;
+  /** (M13, ADR-0015) Nota fiscal cancelada da venda da rede de teste. */
+  fiscalDocumentId: string;
 }
 
 /**
@@ -123,6 +125,50 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
         recordedBy: f.userId,
       },
     });
+    // M13 (ADR-0015): configuração fiscal do CNPJ (desligada) e uma nota da venda levada até cancelada pelos passos
+    // que a guarda aceita: o lugar da nota válida fica livre para o INSERT de controle.
+    await tx.fiscalSettings.create({
+      data: { tenantId, legalEntityId: f.legalEntityId, issRate: '2.00', updatedBy: f.userId },
+    });
+    const fiscal = await tx.fiscalDocument.create({
+      data: {
+        tenantId,
+        saleId: f.saleId,
+        unitId: f.unitId,
+        legalEntityId: f.legalEntityId,
+        takerKind: 'person',
+        takerPersonId: f.patientId,
+        takerName: 'Pessoa da rede de teste',
+        amount: '100.00',
+        issRate: '2.00',
+        issAmount: '2.00',
+        cbsRate: '0.90',
+        cbsAmount: '0.90',
+        ibsRate: '0.10',
+        ibsAmount: '0.10',
+        serviceCode: '040301',
+      },
+    });
+    await tx.fiscalDocument.update({ where: { id: fiscal.id }, data: { status: 'processing' } });
+    await tx.fiscalDocument.update({
+      where: { id: fiscal.id },
+      data: {
+        status: 'authorized',
+        environment: 'simulated',
+        number: '1',
+        accessKey: `SIM${'0'.repeat(47)}`,
+        issuedAt: new Date('2026-01-10T12:00:00Z'),
+      },
+    });
+    await tx.fiscalDocument.update({
+      where: { id: fiscal.id },
+      data: {
+        status: 'cancelled',
+        cancelledAt: new Date('2026-01-11T12:00:00Z'),
+        cancelledBy: f.userId,
+        cancelReason: 'Nota de teste da matriz de RLS',
+      },
+    });
     return {
       applicationLotId: lot.id,
       applicationId: application.id,
@@ -131,6 +177,7 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       questionId: question.id,
       spareQuestionId: spare.id,
       externalDoseId: external.id,
+      fiscalDocumentId: fiscal.id,
     };
   });
 }

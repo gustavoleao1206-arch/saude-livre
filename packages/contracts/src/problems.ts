@@ -291,6 +291,33 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta dose já foi anulada.',
   },
+  /** (0.11.0, ADR-0015) Fiscal. */
+  {
+    code: 'fiscal.not_configured',
+    status: 422,
+    message: 'A emissão de notas não está ligada para o CNPJ desta venda.',
+  },
+  {
+    code: 'fiscal.sale_not_paid',
+    status: 422,
+    message: 'A nota só é emitida para venda paga.',
+    field: 'saleId',
+  },
+  {
+    code: 'fiscal.document_exists',
+    status: 409,
+    message: 'Esta venda já tem nota fiscal válida ou na fila.',
+  },
+  {
+    code: 'fiscal.invalid_status',
+    status: 409,
+    message: 'A situação da nota não permite esta ação.',
+  },
+  {
+    code: 'fiscal.provider_unavailable',
+    status: 503,
+    message: 'O emissor de notas está indisponível agora. Tente de novo mais tarde.',
+  },
   /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
   {
     code: 'patient.cpf_lookup_unavailable',

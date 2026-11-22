@@ -2173,3 +2173,71 @@ model ExternalDose {
   @@index([tenantId, patientPersonId, appliedOn(sort: Desc)])
   @@map("external_doses")
 }
+
+/// Configuração fiscal por CNPJ (M13, ADR-0015).
+model FiscalSettings {
+  tenantId              String    @map("tenant_id") @db.Uuid
+  legalEntityId         String    @map("legal_entity_id") @db.Uuid
+  enabled               Boolean   @default(false)
+  enabledAt             DateTime? @map("enabled_at") @db.Timestamptz(6)
+  municipalRegistration String?   @map("municipal_registration")
+  municipalityCode      String?   @map("municipality_code")
+  /// lucro_real | lucro_presumido | simples_nacional
+  taxRegime             String    @default("lucro_real") @map("tax_regime")
+  serviceCode           String?   @map("service_code")
+  serviceDescription    String?   @map("service_description")
+  issRate               Decimal   @default(0) @map("iss_rate") @db.Decimal(5, 2)
+  cbsRate               Decimal   @default(0.90) @map("cbs_rate") @db.Decimal(5, 2)
+  ibsRate               Decimal   @default(0.10) @map("ibs_rate") @db.Decimal(5, 2)
+  version               Int       @default(1)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy             String    @map("updated_by") @db.Uuid
+
+  @@id([tenantId, legalEntityId])
+  @@map("fiscal_settings")
+}
+
+/// NFS-e (M13, ADR-0015): nasce na fila quando a venda fica paga; valores imutáveis.
+model FiscalDocument {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  kind                String    @default("nfse")
+  /// queued | processing | authorized | rejected | cancelled
+  status              String    @default("queued")
+  /// simulated | homologation | production
+  environment         String?
+  saleId              String    @map("sale_id") @db.Uuid
+  unitId              String    @map("unit_id") @db.Uuid
+  legalEntityId       String    @map("legal_entity_id") @db.Uuid
+  takerKind           String    @map("taker_kind")
+  takerPersonId       String?   @map("taker_person_id") @db.Uuid
+  takerCompanyId      String?   @map("taker_company_id") @db.Uuid
+  takerName           String    @map("taker_name")
+  amount              Decimal   @db.Decimal(14, 2)
+  issRate             Decimal   @map("iss_rate") @db.Decimal(5, 2)
+  issAmount           Decimal   @map("iss_amount") @db.Decimal(14, 2)
+  cbsRate             Decimal   @map("cbs_rate") @db.Decimal(5, 2)
+  cbsAmount           Decimal   @map("cbs_amount") @db.Decimal(14, 2)
+  ibsRate             Decimal   @map("ibs_rate") @db.Decimal(5, 2)
+  ibsAmount           Decimal   @map("ibs_amount") @db.Decimal(14, 2)
+  serviceCode         String    @map("service_code")
+  attempts            Int       @default(0)
+  nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz(6)
+  number              String?
+  accessKey           String?   @map("access_key")
+  issuedAt            DateTime? @map("issued_at") @db.Timestamptz(6)
+  rejectionCode       String?   @map("rejection_code")
+  rejectionMessage    String?   @map("rejection_message")
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy         String?   @map("cancelled_by") @db.Uuid
+  cancelReason        String?   @map("cancel_reason")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, nextAttemptAt])
+  @@index([tenantId, unitId, createdAt(sort: Desc)])
+  @@map("fiscal_documents")
+}
+

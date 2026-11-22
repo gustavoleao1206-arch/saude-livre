@@ -69,6 +69,21 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Configurar a triagem pré-vacinal e os esquemas de dose da rede',
   },
+  // M13 (0.11.0, ADR-0015); `fiscal.read` já existia (M01), abaixo.
+  {
+    code: 'fiscal.write',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Emitir, reenviar e cancelar notas fiscais da unidade',
+  },
+  {
+    code: 'fiscal.settings.manage',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Configurar a emissão fiscal de cada CNPJ',
+  },
   {
     code: 'sales.read',
     module: 'sales',
@@ -277,7 +292,13 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar relatórios',
   },
-  { code: 'fiscal.read', module: 'fiscal', sensitive: true, networkOnly: false, description: 'Consultar o fiscal' },
+  {
+    code: 'fiscal.read',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Consultar as notas fiscais da unidade',
+  },
   {
     code: 'admin.units.manage',
     module: 'admin',

@@ -150,6 +150,12 @@ const EnvSchema = z
      * produção até o contrato com o Serpro).
      */
     CPF_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
+    /**
+     * (ADR-0015) Emissor de NFS-e. `simulated`: autoriza com chave fictícia, sem valor fiscal (padrão fora de
+     * produção, recusado em produção); `disabled`: a fila não é processada (padrão em produção até o emissor
+     * nacional, decisão F3).
+     */
+    FISCAL_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
   })
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
@@ -163,12 +169,17 @@ const EnvSchema = z
     message: 'A consulta de CPF simulada não vale em produção (use disabled até o contrato com o Serpro)',
     path: ['CPF_LOOKUP_PROVIDER'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.FISCAL_PROVIDER === 'simulated'), {
+    message: 'O emissor de notas simulado não vale em produção (use disabled até o emissor nacional)',
+    path: ['FISCAL_PROVIDER'],
+  })
   .superRefine(checkEnvironment)
-  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, ...env }) => ({
+  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, FISCAL_PROVIDER, ...env }) => ({
     ...env,
     NODE_ENV: NODE_ENV ?? ('development' as const),
     CPF_LOOKUP_PROVIDER:
       CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+    FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
   }));
 
 export type Env = z.output<typeof EnvSchema>;

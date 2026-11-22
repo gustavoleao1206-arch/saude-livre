@@ -241,6 +241,10 @@ const VENDAS_ESCREVER = permissao('sales.write');
 const APLIC_LER = permissao('applications.read');
 const APLIC_ESCREVER = permissao('applications.write');
 const APLIC_ESTORNAR = permissao('applications.reverse');
+// M13 (ADR-0015)
+const FISCAL_LER = permissao('fiscal.read');
+const FISCAL_ESCREVER = permissao('fiscal.write');
+const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
 const VENDAS_APROVAR = permissao('sales.approve');
 const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
@@ -396,6 +400,7 @@ async function cursorAlheio(
     finance_titles: '/finance/titles',
     finance_transfers: '/finance/transfers',
     finance_movements: `/finance/accounts/${atk.comercial.cofreId}/movements`,
+    fiscal_documents: `/fiscal/documents?unitId=${atk.unitId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -3545,6 +3550,104 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'get',
         (id) => `/patients/${id}/applications`,
         vic.familia.filhoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // M13 — Fiscal (ADR-0015)
+  'GET /fiscal/settings': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: '/fiscal/settings', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/fiscal/settings');
+      if (v.status('GET /fiscal/settings', res, 200)) {
+        v.verdade(
+          'GET /fiscal/settings',
+          !JSON.stringify(res.body).includes(vic.legalEntityId),
+          'CNPJ de outro tenant na lista',
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /fiscal/settings/{legalEntityId}': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'configuração fiscal do CNPJ de outro tenant',
+        atk.admin,
+        'put',
+        (id) => `/fiscal/settings/${id}`,
+        vic.legalEntityId,
+        { version: 0, enabled: false, issRate: '2.00' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/documents': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: `/fiscal/documents?unitId=${rnd()}`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await listaDaUnidade('GET /fiscal/documents', (u) => `/fiscal/documents?unitId=${u}`)(m, v, atk, vic);
+      await comoInexistente(
+        v,
+        'notas da venda de outro tenant',
+        (id) => atk.admin.get(`/fiscal/documents?unitId=${atk.unitId}&saleId=${id}`),
+        vic.comercial.vendaId,
+      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (notas fiscais)', atk, vic, 'fiscal_documents', rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/documents/{id}': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(v, 'GET /fiscal/documents/:id', atk.admin, 'get', (id) => `/fiscal/documents/${id}`, rnd()),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/documents': {
+    acesso: FISCAL_ESCREVER,
+    inocua: () => ({ caminho: '/fiscal/documents', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'nota da venda de outro tenant',
+        (id) => atk.admin.post('/fiscal/documents', { saleId: id }, chave()),
+        vic.comercial.vendaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/documents/{id}/retry': {
+    acesso: FISCAL_ESCREVER,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/retry`, corpo: {}, status: [404], idempotente: true }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'reenvio de nota inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/documents/${id}/retry`,
+        rnd(),
+        {},
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/documents/{id}/cancel': {
+    acesso: FISCAL_ESCREVER,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/cancel`, corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'cancelamento de nota inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/documents/${id}/cancel`,
+        rnd(),
+        { reason: 'Teste de isolamento entre redes' },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },

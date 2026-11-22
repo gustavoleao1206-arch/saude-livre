@@ -90,6 +90,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       // M08 (ADR-0013): aplicações inteiras da unidade, para conter o Aplicador (contenção do M01) e
       // aprovar o estorno de aplicação feito por outra pessoa. A configuração é só de rede (escopo).
       inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||
+      // M13 (ADR-0015): reenviar e cancelar as notas da unidade (a configuração é só de rede, pelo escopo).
+      e.code === 'fiscal.write' ||
       e.code === 'admin.users.manage',
   },
   {
@@ -104,6 +106,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       isDashboard(e) ||
       e.module === 'finance' ||
       e.module === 'companies' ||
+      // M13 (ADR-0015): notas fiscais e a configuração de cada CNPJ.
+      e.module === 'fiscal' ||
       e.code === 'reports.read' ||
       FINANCE_SUPPLY_CODES.has(e.code),
   },

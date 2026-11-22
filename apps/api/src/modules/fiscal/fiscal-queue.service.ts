@@ -1,0 +1,186 @@
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { AuditService } from '../../core/audit/audit.service.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { APP_ENV } from '../../core/config/config.module.js';
+import type { Env } from '../../core/config/env.js';
+import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { FISCAL_PROVIDER, type FiscalProvider, type NfseEmission } from './fiscal-provider.js';
+
+const INTERVAL_MS = 30_000;
+const BATCH = 20;
+/** Nota esquecida em `processing` (API caiu no meio) volta para a fila depois disto. */
+const STALE_MINUTES = 10;
+/** Espera antes de tentar de novo um erro passageiro do emissor: 1, 5, 15 e 60 minutos. */
+const BACKOFF_MINUTES = [1, 5, 15, 60];
+
+export interface FiscalQueueResult {
+  tenants: number;
+  authorized: number;
+  rejected: number;
+  postponed: number;
+}
+
+type Claimed = NfseEmission & { readonly tenantId: string; readonly legalEntityId: string; readonly attempts: number };
+
+/**
+ * Processa a fila de NFS-e (ADR-0015) a cada 30 s, por rede: reserva até 20 notas (`processing`), emite fora da
+ * transação e grava o resultado (`authorized` ou `rejected`, ou de volta à fila num erro passageiro), com
+ * auditoria sem ator. Desligada nos testes (chamam `runOnce`) e com o emissor `disabled`.
+ */
+@Injectable()
+export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger('FiscalQueue');
+  private timer: NodeJS.Timeout | undefined;
+  private running = false;
+
+  constructor(
+    private readonly jobTenants: JobTenantsService,
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly clock: ClockService,
+    @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
+    @Inject(APP_ENV) private readonly env: Pick<Env, 'NODE_ENV'>,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (this.env.NODE_ENV === 'test' || this.provider.name === 'disabled') return;
+    this.timer = setInterval(() => void this.runOnce().catch(() => undefined), INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async runOnce(): Promise<FiscalQueueResult> {
+    const result: FiscalQueueResult = { tenants: 0, authorized: 0, rejected: 0, postponed: 0 };
+    if (this.provider.name === 'disabled' || this.running) return result;
+    this.running = true;
+    try {
+      for (const tenantId of await this.jobTenants.activeTenantIds()) {
+        result.tenants += 1;
+        for (const doc of await this.claim(tenantId)) await this.process(doc, result);
+      }
+      return result;
+    } catch (error) {
+      this.logger.error({ err: error }, 'Falha ao processar a fila de notas fiscais');
+      throw error;
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private claim(tenantId: string): Promise<Claimed[]> {
+    return this.db.runAs({ tenantId, userId: null }, async (tx) => {
+      const now = this.clock.now();
+      await tx.$executeRaw`
+        UPDATE fiscal_documents SET status = 'queued', processing_started_at = NULL, updated_at = ${now}
+         WHERE status = 'processing' AND processing_started_at < ${new Date(now.getTime() - STALE_MINUTES * 60_000)}`;
+      return tx.$queryRaw<Claimed[]>`
+        WITH picked AS (
+          SELECT id FROM fiscal_documents
+           WHERE status = 'queued' AND next_attempt_at <= ${now}
+           ORDER BY created_at
+           LIMIT ${BATCH}
+           FOR UPDATE SKIP LOCKED
+        )
+        UPDATE fiscal_documents d
+           SET status = 'processing', attempts = d.attempts + 1, processing_started_at = ${now}, updated_at = ${now}
+          FROM picked, legal_entities e, fiscal_settings s
+         WHERE d.id = picked.id AND e.tenant_id = d.tenant_id AND e.id = d.legal_entity_id
+           AND s.tenant_id = d.tenant_id AND s.legal_entity_id = d.legal_entity_id
+        RETURNING d.tenant_id AS "tenantId", d.id AS "documentId", d.legal_entity_id AS "legalEntityId",
+                  d.attempts AS "attempts", e.cnpj AS "cnpj",
+                  coalesce(s.municipal_registration, '') AS "municipalRegistration",
+                  coalesce(s.municipality_code, '') AS "municipalityCode", d.service_code AS "serviceCode",
+                  coalesce(s.service_description, '') AS "serviceDescription", d.amount::text AS "amount",
+                  d.iss_rate::text AS "issRate", d.taker_kind AS "takerKind", d.taker_name AS "takerName"`;
+    });
+  }
+
+  private async process(doc: Claimed, result: FiscalQueueResult): Promise<void> {
+    const outcome = await this.provider
+      .emit(doc, this.clock.now())
+      .catch(
+        (error: unknown) =>
+          ({ ok: false, retryable: true, code: 'provider_error', message: String(error).slice(0, 200) }) as const,
+      );
+    await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
+      const now = this.clock.now();
+      if (outcome.ok) {
+        let number = outcome.number;
+        if (number === null) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_number:${doc.legalEntityId}:${outcome.environment}`}))`;
+          const [last] = await tx.$queryRaw<{ n: number | null }[]>`
+            SELECT max(number::bigint)::int AS n FROM fiscal_documents
+             WHERE legal_entity_id = ${doc.legalEntityId}::uuid AND environment = ${outcome.environment}`;
+          number = String((last?.n ?? 0) + 1);
+        }
+        await tx.fiscalDocument.update({
+          where: { id: doc.documentId },
+          data: {
+            status: 'authorized',
+            environment: outcome.environment,
+            number,
+            accessKey: outcome.accessKey,
+            issuedAt: outcome.issuedAt,
+            rejectionCode: null,
+            rejectionMessage: null,
+            processingStartedAt: null,
+            updatedAt: now,
+          },
+        });
+        await this.record(doc, 'fiscal.document_authorized', { number, environment: outcome.environment }, tx);
+        result.authorized += 1;
+        return;
+      }
+      if (outcome.retryable) {
+        const wait = BACKOFF_MINUTES[Math.min(doc.attempts, BACKOFF_MINUTES.length) - 1] ?? 60;
+        await tx.fiscalDocument.update({
+          where: { id: doc.documentId },
+          data: {
+            status: 'queued',
+            nextAttemptAt: new Date(now.getTime() + wait * 60_000),
+            processingStartedAt: null,
+            updatedAt: now,
+          },
+        });
+        result.postponed += 1;
+        return;
+      }
+      await tx.fiscalDocument.update({
+        where: { id: doc.documentId },
+        data: {
+          status: 'rejected',
+          rejectionCode: outcome.code,
+          rejectionMessage: outcome.message,
+          processingStartedAt: null,
+          updatedAt: now,
+        },
+      });
+      await this.record(doc, 'fiscal.document_rejected', { code: outcome.code }, tx);
+      result.rejected += 1;
+    });
+  }
+
+  private record(
+    doc: Claimed,
+    action: 'fiscal.document_authorized' | 'fiscal.document_rejected',
+    changes: Record<string, unknown>,
+    tx: Parameters<Parameters<TenantDb['runAs']>[1]>[0],
+  ) {
+    return this.audit.record(
+      {
+        tenantId: doc.tenantId,
+        action,
+        outcome: action === 'fiscal.document_authorized' ? 'success' : 'failure',
+        actorUserId: null,
+        entityType: 'fiscal_document',
+        entityId: doc.documentId,
+        changes,
+      },
+      tx,
+    );
+  }
+}

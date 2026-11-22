@@ -340,6 +340,8 @@ describe('Permissões e papéis', () => {
       // M06 (0.5.0): aprovação e configuração do financeiro são da rede (decisão 13).
       'finance.approve',
       'finance.settings.manage',
+      // M13 (0.11.0, ADR-0015): a configuração fiscal é por CNPJ, na rede.
+      'fiscal.settings.manage',
       // M05 (0.5.0): a tabela de preços é da rede (decisão 1).
       'sales.prices.manage',
       // M03/M04 (0.4.0): catálogo, recolhimento e fornecedores valem para a rede inteira.
