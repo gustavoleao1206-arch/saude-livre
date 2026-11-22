@@ -102,6 +102,7 @@ function seed(session: C.SessionContext): SuppliesStore {
       id: supplyId(i + 1),
       name,
       abbreviation: ["INF", "HB", "TV", "HIS"][i],
+      cardGroup: ["influenza", "hepatitis_b", "mmr", null][i],
       route: i === 2 ? "subcutaneous" : "intramuscular",
       productCount: 0,
       status: i === 3 ? "inactive" : "active",

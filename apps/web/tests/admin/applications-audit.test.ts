@@ -14,3 +14,17 @@ it("usa os rótulos de ações do contrato para aplicações e registro profissi
   expect(actions.length).toBeGreaterThanOrEqual(4);
   for (const [action, value] of actions) expect(describeChanges({ action })).toEqual([{ label: "Ação", value }]);
 });
+it("traduz a linha do cartão, inclusive a remoção e valores nulos", () => {
+  expect(describeChanges({ cardGroup: "hexa_penta" })).toEqual([
+    { label: "Linha no cartão de vacinas", value: "Hexavalente / Pentavalente" },
+  ]);
+  expect(describeChanges({ before: { cardGroup: "hepatitis_b" }, after: { cardGroup: null } })).toEqual([
+    { label: "Linha no cartão de vacinas", value: "Hepatite B → Outras vacinas" },
+  ]);
+  expect(describeChanges({ cardGroup: null })).toEqual([
+    { label: "Linha no cartão de vacinas", value: "Outras vacinas" },
+  ]);
+  expect(describeChanges({ fields: ["cardGroup"] })).toEqual([
+    { label: "Campos alterados", value: "Linha no cartão de vacinas" },
+  ]);
+});

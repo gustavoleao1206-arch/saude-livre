@@ -19,6 +19,7 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  cardGroup: "Linha no cartão de vacinas",
   kind: "Tipo de busca",
   action: "Ação",
   screeningVersion: "Versão da triagem",
@@ -143,6 +144,7 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  cardGroup: C.VACCINE_CARD_GROUP_LABELS,
   action: C.AUDIT_ACTION_LABELS,
   kind: {
     name: "Nome",
@@ -262,6 +264,7 @@ export const labelOf = (key: string): string =>
     .join(" › ");
 
 function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
+  if (key === "cardGroup" && value === null) return "Outras vacinas";
   if (value === null || value === undefined || value === "") return "—";
   if (value === MASK) return "(oculto)";
   if (typeof value === "boolean") return value ? "Sim" : "Não";
@@ -295,7 +298,7 @@ function formatValue(key: string, value: unknown, ctx: ChangeContext): string {
 }
 
 function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, ctx: ChangeContext) {
-  if (isEmpty(value)) return;
+  if (isEmpty(value) && !(key === "cardGroup" && value === null)) return;
   const label = [...prefix, labelOf(key)].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;

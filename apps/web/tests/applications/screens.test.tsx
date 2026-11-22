@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { ApplicationsPage } from "@/features/applications/queue";
+import { createPatientsMock } from "@/mocks/patients/data";
+import { patientId, patientMockControls } from "@/mocks/patients/store";
 import { PatientApplications } from "@/features/applications/history";
 import { ProfessionalRegistry } from "@/features/applications/professional-registry";
 import { suggestedDose } from "@/features/applications/flow";
@@ -289,26 +291,27 @@ describe("Fila e aplicação M08", () => {
   });
 });
 
-describe("Caderneta e registro profissional", () => {
-  it("só consulta no clique e oculta estorno de quem aplicou", async () => {
+async function cardPatient(a?: C.VaccineApplication) {
+  patientMockControls.latencyMs = 0;
+  const p = await createPatientsMock(getMockSession()).get(patientId(1));
+  return { ...p, id: a?.patient.personId ?? p.id, displayName: a?.patient.name ?? p.displayName };
+}
+describe("Cartão e registro profissional", () => {
+  it("usa a leitura compartilhada e oculta estorno de quem aplicou", async () => {
     const a = await applied();
-    const user = userEvent.setup();
-    mount(<PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />);
-    expect(calls.history).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Ver histórico" }));
+    mount(<PatientApplications patient={await cardPatient(a)} />);
     expect(await screen.findByText(/Quem registrou esta aplicação não pode/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Estornar/ })).not.toBeInTheDocument();
     expect(db.historyReads).toEqual([a.patient.personId]);
-    await user.click(screen.getByRole("button", { name: "Ocultar histórico" }));
-    expect(screen.queryByText(/Vacinador:/)).not.toBeInTheDocument();
   });
-  it("estorna por outra pessoa com motivo e inclui estornada na impressão", async () => {
+  it("estorna por outra pessoa, libera o espaço e mantém o histórico", async () => {
     const a = await applied();
     const session = getMockSession();
     session.user = { ...session.user, id: applicationId(300), name: "Outra Pessoa Exemplo" };
     const user = userEvent.setup();
-    mount(<PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />, session);
-    await user.click(screen.getByRole("button", { name: "Ver histórico" }));
+    mount(<PatientApplications patient={await cardPatient(a)} />, session);
+    const slot = await screen.findByRole("group", { name: "Hepatite B · 1ª dose" });
+    expect(within(slot).getByText("LOTE-TESTE-1")).toBeVisible();
     await user.click(await screen.findByRole("button", { name: /^Estornar/ }));
     await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
     expect(await screen.findByText(/Informe o motivo do estorno/)).toBeVisible();
@@ -316,37 +319,41 @@ describe("Caderneta e registro profissional", () => {
     await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
     expect(await screen.findByText("Aplicação estornada")).toBeVisible();
     expect(screen.getByText("Ana Exemplo · Vacina de demonstração").parentElement).toHaveClass("line-through");
-    expect(screen.getByText(/Outra Pessoa Exemplo ·/)).toBeVisible();
+    expect(within(slot).getByText("sem registro")).toBeInTheDocument();
     expect(db.lots[0]!.availableDoses).toBe(5);
     expect(db.entitlements[0]!.status).toBe("pending");
-    await user.click(screen.getByRole("button", { name: "Imprimir caderneta" }));
+    await user.click(screen.getByRole("button", { name: "Imprimir cartão" }));
     const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    Object.defineProperty(HTMLImageElement.prototype, "decode", {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    });
     await user.click(screen.getByRole("button", { name: "Imprimir" }));
-    expect(print).toHaveBeenCalled();
-    expect(document.querySelector(".applications-booklet")).toHaveTextContent("Correção de registro sintético.");
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    expect(document.querySelector(".applications-booklet")).not.toHaveTextContent("Correção de registro sintético.");
     expect(document.body).toHaveClass("applications-printing");
+    expect(calls.history).toHaveBeenCalledTimes(1);
   });
-  it("apaga o histórico visível ao trocar de unidade sem nova leitura", async () => {
+  it("remove os dados ao perder a permissão de leitura", async () => {
     const a = await applied();
-    const user = userEvent.setup();
-    const view = mount(<PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />);
-    await user.click(screen.getByRole("button", { name: "Ver histórico" }));
+    const patient = await cardPatient(a);
+    const view = mount(<PatientApplications patient={patient} />);
     await screen.findByText(/Vacinador:/);
-    const session = { ...getMockSession(), activeUnitId: getMockSession().units[1]!.id };
     view.rerender(
-      <SessionProvider session={session}>
-        <PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />
+      <SessionProvider session={{ ...getMockSession(), permissions: [], networkPermissions: [] }}>
+        <PatientApplications patient={patient} />
       </SessionProvider>,
     );
     expect(screen.queryByText(/Vacinador:/)).not.toBeInTheDocument();
     expect(calls.history).toHaveBeenCalledTimes(1);
   });
-  it("sem permissão de leitura, não oferece nem consulta histórico", () => {
-    mount(<PatientApplications patientId={applicationId(71)} patientName="Ana Exemplo" />, {
+  it("sem permissão de leitura, não oferece nem consulta histórico", async () => {
+    mount(<PatientApplications patient={await cardPatient()} />, {
       ...getMockSession(),
       permissions: [],
+      networkPermissions: [],
     });
-    expect(screen.queryByRole("button", { name: "Ver histórico" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
     expect(calls.history).not.toHaveBeenCalled();
   });
   it("teclado navega e Escape fecha o fluxo com retorno de foco", async () => {
