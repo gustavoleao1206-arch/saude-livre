@@ -20,6 +20,13 @@ const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
   kind: "Tipo de busca",
+  action: "Ação",
+  screeningVersion: "Versão da triagem",
+  entitlementId: "Direito de dose",
+  lotId: "Lote",
+  applicationId: "Aplicação",
+  registry: "Registro profissional",
+  council: "Conselho",
   results: "Resultados",
   truncated: "Resultados limitados",
   includeInactive: "Incluir inativos",
@@ -136,9 +143,11 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  action: C.AUDIT_ACTION_LABELS,
   kind: {
     name: "Nome",
     cpf: "CPF",
+    cpf_lookup: "Consulta de CPF",
     cpf_or_phone: "CPF ou telefone",
     cns: "CNS",
     foreign_document: "Documento estrangeiro",
@@ -204,6 +213,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   origin: {
     ...C.CONSENT_ORIGIN_LABELS,
+    "catalog:import-vaccines": "Importação do catálogo SBIm",
     "admin:bootstrap": "Comando de primeiro acesso (admin:bootstrap)",
     "admin:recover": "Comando de recuperação de acesso (admin:recover)",
   },

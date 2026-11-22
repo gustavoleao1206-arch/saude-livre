@@ -1,0 +1,23 @@
+.applications-booklet {
+  display: none;
+}
+@media print {
+  body.applications-printing > * {
+    display: none !important;
+  }
+  body.applications-printing > .applications-booklet {
+    display: block !important;
+    color: #000;
+    background: #fff;
+    padding: 12mm;
+    font: 12pt sans-serif;
+  }
+  .applications-booklet h2 {
+    font-size: 18pt;
+  }
+  .applications-booklet article {
+    break-inside: avoid;
+    border-bottom: 1px solid #999;
+    padding: 6mm 0;
+  }
+}

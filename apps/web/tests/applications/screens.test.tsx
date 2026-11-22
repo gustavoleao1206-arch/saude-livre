@@ -1,0 +1,378 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import * as C from "@sl/contracts";
+import { ApplicationsPage } from "@/features/applications/queue";
+import { PatientApplications } from "@/features/applications/history";
+import { ProfessionalRegistry } from "@/features/applications/professional-registry";
+import { suggestedDose } from "@/features/applications/flow";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { getMockSession } from "@/mocks/session";
+import { applicationsStore as db, resetApplicationsStore, applicationId } from "@/mocks/applications/store";
+import { createApplicationsData } from "@/mocks/applications/data";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { installBrowserMocks } from "../browser-mocks";
+import { visibleNavigation } from "@/config/navigation";
+const calls = vi.hoisted(() => ({
+  apply: vi.fn(),
+  options: vi.fn(),
+  history: vi.fn(),
+  entitlements: vi.fn(),
+  nextError: undefined as C.ProblemCode | undefined,
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/features/applications/data", async () => {
+  const mock = await import("@/mocks/applications/data");
+  return {
+    createApplicationsData: (session: C.SessionContext) => {
+      const api = mock.createApplicationsData(session);
+      return {
+        ...api,
+        options: async (query: C.ApplicationOptionsQuery) => {
+          calls.options(query);
+          return api.options(query);
+        },
+        history: async (id: string) => {
+          calls.history(id);
+          return api.history(id);
+        },
+        apply: async (input: C.ApplicationCreateRequest) => {
+          calls.apply(input);
+          if (calls.nextError) {
+            const code = calls.nextError;
+            calls.nextError = undefined;
+            throw new ProblemError(problemFromCode(code, { detail: "Detalhe específico da API." }));
+          }
+          return api.apply(input);
+        },
+      };
+    },
+  };
+});
+vi.mock("@/features/sales/data", async () => ({
+  createSalesData: () => ({
+    entitlements: async (query: C.DoseEntitlementListQuery) => {
+      calls.entitlements(query);
+      return (await import("@/mocks/applications/data")).entitlements(query);
+    },
+  }),
+}));
+vi.mock("@/features/patients/data", () => ({
+  createPatientsData: () => ({
+    get: async (id: string) => ({
+      guardians: db.patients
+        .find((p) => p.personId === id)!
+        .guardians.map((g) => ({
+          id: applicationId(90),
+          endedAt: null,
+          guardian: { id: g.personId, displayName: g.name, status: g.active ? "active" : "inactive" },
+        })),
+    }),
+  }),
+}));
+beforeAll(installBrowserMocks);
+beforeEach(() => {
+  resetApplicationsStore();
+  vi.clearAllMocks();
+  calls.nextError = undefined;
+});
+const mount = (node: ReactNode, session = getMockSession("admin")) =>
+  render(<SessionProvider session={session}>{node}</SessionProvider>);
+const next = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole("button", { name: "Continuar" }));
+async function start(user: ReturnType<typeof userEvent.setup>, minor = false) {
+  mount(<ApplicationsPage />);
+  await user.click(
+    await screen.findByRole("button", {
+      name: `Aplicar Vacina de demonstração em ${minor ? "Bia Menor Exemplo" : "Ana Exemplo"}`,
+    }),
+  );
+  await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+}
+async function screening(user: ReturnType<typeof userEvent.setup>, risk = false) {
+  await next(user);
+  await user.click(
+    within(screen.getByRole("group", { name: "Há impedimento identificado na triagem?" })).getByLabelText("Não"),
+  );
+  await user.click(
+    within(screen.getByRole("group", { name: "Há condição que exige avaliação do profissional?" })).getByLabelText(
+      risk ? "Sim" : "Não",
+    ),
+  );
+}
+async function finish(user: ReturnType<typeof userEvent.setup>) {
+  await next(user); // lote → dose
+  await user.selectOptions(screen.getByLabelText("Local da aplicação"), "left_deltoid");
+  await next(user);
+  await user.click(screen.getByRole("button", { name: "Registrar aplicação" }));
+}
+function validInput(index = 0): C.ApplicationCreateRequest {
+  return {
+    unitId: getMockSession().activeUnitId!,
+    entitlementId: db.entitlements[index]!.id,
+    lotId: db.lots[0]!.lotId,
+    dose: "D1",
+    route: "intramuscular",
+    site: "left_deltoid",
+    screeningVersion: 1,
+    screening: db.screening.questions.map((q) => ({ questionId: q.id, answer: "no" })),
+  };
+}
+async function applied() {
+  return createApplicationsData(getMockSession()).apply(validInput());
+}
+
+describe("Fila e aplicação M08", () => {
+  it("lista a unidade, busca apenas nos itens carregados e pagina por cursor", async () => {
+    const first = db.entitlements[0]!;
+    for (let n = 0; n < 30; n++) db.entitlements.push({ ...first, id: applicationId(200 + n), saleNumber: 200 + n });
+    const user = userEvent.setup();
+    mount(<ApplicationsPage />);
+    await screen.findByText(/30 dose\(s\) encontrada/);
+    expect(calls.entitlements).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "pending", unitId: getMockSession().activeUnitId }),
+    );
+    await user.click(screen.getByRole("button", { name: "Carregar mais doses" }));
+    await screen.findByText(/32 dose\(s\) encontrada/);
+    await user.type(screen.getByLabelText("Buscar por nome na lista carregada"), "Bia");
+    expect(screen.getAllByRole("button", { name: /^Aplicar / })).toHaveLength(1);
+    expect(calls.entitlements).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Venda nº 102/)).toBeVisible();
+  });
+  it("não consulta a fila sem applications.write e mantém menu para leitura ou escrita", () => {
+    mount(<ApplicationsPage />, { ...getMockSession(), permissions: ["applications.read"] });
+    expect(screen.getByText(/Você não tem permissão para registrar/)).toBeVisible();
+    expect(calls.entitlements).not.toHaveBeenCalled();
+    for (const permission of ["applications.read", "applications.write"] as const)
+      expect(
+        visibleNavigation([permission])
+          .flatMap((g) => g.items)
+          .some((i) => i.id === "applications"),
+      ).toBe(true);
+  });
+  it("bloqueia a resposta de risco blocking e permite corrigi-la", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await next(user);
+    await user.click(
+      within(screen.getByRole("group", { name: "Há impedimento identificado na triagem?" })).getByLabelText("Sim"),
+    );
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    expect(screen.getByText(/A resposta de risco impede/)).toBeVisible();
+    await user.click(
+      within(screen.getByRole("group", { name: "Há impedimento identificado na triagem?" })).getByLabelText("Não"),
+    );
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+    expect(calls.apply).not.toHaveBeenCalled();
+  });
+  it("exige motivo de risco, motivo fora do FEFO e registra comprovante com consumo", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await screening(user, true);
+    await next(user);
+    expect(await screen.findByText(/Informe o motivo da confirmação/)).toBeVisible();
+    await user.type(
+      screen.getByLabelText("Motivo para confirmar a aplicação com risco"),
+      "Avaliação sintética do profissional.",
+    );
+    await next(user);
+    expect(screen.getByLabelText("Lote")).toHaveValue(db.lots[0]!.lotId);
+    await user.selectOptions(screen.getByLabelText("Lote"), db.lots[1]!.lotId);
+    await next(user);
+    expect(await screen.findByText(/Informe o motivo para usar outro lote/)).toBeVisible();
+    await user.type(screen.getByLabelText("Motivo para escolher outro lote"), "Justificativa sintética.");
+    await finish(user);
+    expect(await screen.findByRole("heading", { name: "Aplicação registrada" })).toBeVisible();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/COREN 123456\/AL/)).toBeVisible();
+    expect(dialog.getByText(/Lote LOTE-TESTE-2 · Validade 20\/02\/2028/)).toBeVisible();
+    expect(dialog.getByText(/Deltoide esquerdo/)).toBeVisible();
+    expect(db.entitlements[0]!.status).toBe("applied");
+    expect(db.lots[1]!.availableDoses).toBe(4);
+    expect(db.lots[0]!.availableDoses).toBe(5);
+    expect(calls.apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        riskConfirmation: "Avaliação sintética do profissional.",
+        lotReason: "Justificativa sintética.",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Concluir" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Aplicar.*Ana Exemplo/ })).not.toBeInTheDocument());
+  });
+  it("exige responsável ativo para menor", async () => {
+    const user = userEvent.setup();
+    await start(user, true);
+    await next(user);
+    expect(await screen.findByText("Selecione o responsável presente.")).toBeVisible();
+    expect(calls.apply).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByLabelText(/Responsável presente/), applicationId(80));
+    await screening(user);
+    await next(user);
+    await finish(user);
+    expect(await screen.findByText("Responsável presente: Responsável Exemplo")).toBeVisible();
+  });
+  it.each([
+    ["application.lot_unavailable", "Lote"],
+    ["application.entitlement_unavailable", undefined],
+    ["application.screening_blocked", undefined],
+    ["application.registry_required", undefined],
+  ] as const)("mostra detail da API: %s", async (code, label) => {
+    const user = userEvent.setup();
+    await start(user);
+    await screening(user);
+    await next(user);
+    calls.nextError = code;
+    await finish(user);
+    expect((await screen.findAllByText("Detalhe específico da API.")).length).toBeGreaterThan(0);
+    if (label) expect(screen.getByLabelText(label)).toHaveAttribute("aria-invalid", "true");
+    expect(db.entitlements[0]!.status).toBe("pending");
+  });
+  it("recarrega opções e exige nova triagem quando a versão mudou", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await screening(user);
+    await next(user);
+    calls.nextError = "application.screening_outdated";
+    await finish(user);
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    expect(calls.options).toHaveBeenCalledTimes(2);
+    await next(user);
+    expect(screen.getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked)).toBe(true);
+  });
+  it("não avança com triagem incompleta e não grava dados de saúde no navegador", async () => {
+    const user = userEvent.setup();
+    const storage = vi.spyOn(Storage.prototype, "setItem");
+    const url = window.location.href;
+    await start(user);
+    await next(user);
+    await next(user);
+    expect(await screen.findByText("Responda a todas as perguntas da triagem.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "2. Triagem" })).toBeVisible();
+    expect(calls.apply).not.toHaveBeenCalled();
+    expect(storage).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(url);
+    storage.mockRestore();
+  });
+  it("sem lotes disponíveis, impede seguir para o registro", async () => {
+    db.lots.forEach((lot) => {
+      lot.availableDoses = 0;
+    });
+    const user = userEvent.setup();
+    await start(user);
+    await screening(user);
+    await next(user);
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    expect(screen.getByText(/Se não houver lotes disponíveis/)).toBeVisible();
+    expect(calls.apply).not.toHaveBeenCalled();
+  });
+  it("associa o detail da API ao responsável presente", async () => {
+    const user = userEvent.setup();
+    await start(user, true);
+    await user.selectOptions(screen.getByLabelText(/Responsável presente/), applicationId(80));
+    await screening(user);
+    await next(user);
+    calls.nextError = "application.guardian_required";
+    await finish(user);
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    expect(screen.getByLabelText(/Responsável presente/)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/Responsável presente/)).toHaveAccessibleDescription("Detalhe específico da API.");
+  });
+  it("sugere a próxima dose pelo maior número já aplicado", () => {
+    expect(suggestedDose([])).toBe("D1");
+    expect(
+      suggestedDose([
+        { dose: "D2", appliedAt: db.now },
+        { dose: "D1", appliedAt: db.now },
+      ]),
+    ).toBe("D3");
+  });
+});
+
+describe("Caderneta e registro profissional", () => {
+  it("só consulta no clique e oculta estorno de quem aplicou", async () => {
+    const a = await applied();
+    const user = userEvent.setup();
+    mount(<PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />);
+    expect(calls.history).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Ver histórico" }));
+    expect(await screen.findByText(/Quem registrou esta aplicação não pode/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Estornar/ })).not.toBeInTheDocument();
+    expect(db.historyReads).toEqual([a.patient.personId]);
+    await user.click(screen.getByRole("button", { name: "Ocultar histórico" }));
+    expect(screen.queryByText(/Vacinador:/)).not.toBeInTheDocument();
+  });
+  it("estorna por outra pessoa com motivo e inclui estornada na impressão", async () => {
+    const a = await applied();
+    const session = getMockSession();
+    session.user = { ...session.user, id: applicationId(300), name: "Outra Pessoa Exemplo" };
+    const user = userEvent.setup();
+    mount(<PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />, session);
+    await user.click(screen.getByRole("button", { name: "Ver histórico" }));
+    await user.click(await screen.findByRole("button", { name: /^Estornar/ }));
+    await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
+    expect(await screen.findByText(/Informe o motivo do estorno/)).toBeVisible();
+    await user.type(screen.getByLabelText("Motivo do estorno"), "Correção de registro sintético.");
+    await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
+    expect(await screen.findByText("Aplicação estornada")).toBeVisible();
+    expect(screen.getByText("Ana Exemplo · Vacina de demonstração").parentElement).toHaveClass("line-through");
+    expect(screen.getByText(/Outra Pessoa Exemplo ·/)).toBeVisible();
+    expect(db.lots[0]!.availableDoses).toBe(5);
+    expect(db.entitlements[0]!.status).toBe("pending");
+    await user.click(screen.getByRole("button", { name: "Imprimir caderneta" }));
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    await user.click(screen.getByRole("button", { name: "Imprimir" }));
+    expect(print).toHaveBeenCalled();
+    expect(document.querySelector(".applications-booklet")).toHaveTextContent("Correção de registro sintético.");
+    expect(document.body).toHaveClass("applications-printing");
+  });
+  it("apaga o histórico visível ao trocar de unidade sem nova leitura", async () => {
+    const a = await applied();
+    const user = userEvent.setup();
+    const view = mount(<PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />);
+    await user.click(screen.getByRole("button", { name: "Ver histórico" }));
+    await screen.findByText(/Vacinador:/);
+    const session = { ...getMockSession(), activeUnitId: getMockSession().units[1]!.id };
+    view.rerender(
+      <SessionProvider session={session}>
+        <PatientApplications patientId={a.patient.personId} patientName={a.patient.name} />
+      </SessionProvider>,
+    );
+    expect(screen.queryByText(/Vacinador:/)).not.toBeInTheDocument();
+    expect(calls.history).toHaveBeenCalledTimes(1);
+  });
+  it("sem permissão de leitura, não oferece nem consulta histórico", () => {
+    mount(<PatientApplications patientId={applicationId(71)} patientName="Ana Exemplo" />, {
+      ...getMockSession(),
+      permissions: [],
+    });
+    expect(screen.queryByRole("button", { name: "Ver histórico" })).not.toBeInTheDocument();
+    expect(calls.history).not.toHaveBeenCalled();
+  });
+  it("teclado navega e Escape fecha o fluxo com retorno de foco", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    const title = screen.getByRole("heading", { name: "1. Pessoa e vacina" });
+    expect(title).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Aplicações" })).toHaveFocus();
+  });
+  it("valida, salva e remove registro profissional", async () => {
+    const user = userEvent.setup();
+    mount(<ProfessionalRegistry userId={applicationId(300)} />);
+    await user.click(await screen.findByRole("button", { name: "Salvar registro" }));
+    expect(await screen.findByText("Número do registro inválido")).toBeVisible();
+    await user.type(screen.getByLabelText("Número do registro"), "987654");
+    await user.type(screen.getByLabelText("UF do registro"), "al");
+    await user.selectOptions(screen.getByLabelText("Conselho"), "CRM");
+    await user.click(screen.getByRole("button", { name: "Salvar registro" }));
+    expect(await screen.findByText("Registro profissional salvo.")).toBeVisible();
+    expect(db.registries[applicationId(300)]).toEqual({ council: "CRM", number: "987654", uf: "AL" });
+    await user.click(screen.getByRole("button", { name: "Remover registro" }));
+    expect(await screen.findByText("Registro profissional removido.")).toBeVisible();
+    expect(db.registries[applicationId(300)]).toBeNull();
+  });
+});

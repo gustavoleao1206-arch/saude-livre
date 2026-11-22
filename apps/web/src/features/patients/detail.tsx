@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { PatientApplications } from "@/features/applications/history";
 import { FormProvider, useForm, useWatch, type DefaultValues, type FieldPath, type FieldValues } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -542,6 +543,7 @@ export function PatientDetail({ patient: p, reload }: { patient: C.Patient; relo
           </Link>
         )}
       </Section>
+      <PatientApplications patientId={p.id} patientName={p.displayName} />
       <PatientConsents key={`${p.id}:${p.version}`} patient={p} />
       {action && (
         <PatientDialog
