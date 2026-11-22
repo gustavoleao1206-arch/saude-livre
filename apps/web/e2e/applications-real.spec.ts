@@ -4,15 +4,21 @@
 // (support/fullstack-state.ts). Dados fictícios.
 //
 // 1. Pela API, o administrador acha uma vacina com saldo na unidade (estoque do supplies-real), cria o
-//    preço, uma pessoa adulta e uma venda confirmada com a vacina para aplicar agora, e cadastra o
-//    próprio registro profissional (COREN).
-// 2. Pela tela: a dose aparece na fila; a aplicação passa pelos passos (triagem sem risco, lote do
-//    FEFO, dose e local) e mostra o comprovante com o registro do vacinador.
-// 3. Na caderneta da pessoa, a aplicação aparece; quem aplicou não vê o estorno (outra pessoa estorna).
+//    preço, uma pessoa adulta e uma venda confirmada com a vacina para aplicar agora; cria a pessoa
+//    Aplicadora (papel do sistema, na unidade) e cadastra o COREN dela (ninguém cadastra o próprio).
+// 2. A Aplicadora faz o primeiro acesso e, pela tela, aplica: a dose aparece na fila; os passos
+//    (triagem sem risco, lote do FEFO, dose e local) terminam no comprovante com o registro dela.
+// 3. Na caderneta, a Aplicadora não vê o estorno; o administrador (outra pessoa) estorna pela tela.
 // 4. Nenhum nome nem CPF da pessoa em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { CSRF_HEADER, CSRF_HEADER_VALUE, type SessionContext } from "@sl/contracts";
+import {
+  CSRF_HEADER,
+  CSRF_HEADER_VALUE,
+  type CreateUserResponse,
+  type RoleList,
+  type SessionContext,
+} from "@sl/contracts";
 import { WEB_ORIGIN } from "./support/env";
 import { readAdminState, writeAdminState, type FullstackAdminState } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
@@ -20,6 +26,8 @@ import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
 // IP de documentação (RFC 5737), diferente dos outros specs de ponta a ponta.
 const ADMIN_IP = "192.0.2.70";
+const VACCINATOR_IP = "192.0.2.71";
+const VACCINATOR_PASSWORD = `Senha da aplicadora ${randomUUID()}`;
 
 test.describe.configure({ mode: "serial" });
 
@@ -48,6 +56,10 @@ const CPF = fictitiousCpf();
 let account: FullstackAdminState;
 let ctx: BrowserContext;
 let page: Page;
+let vacCtx: BrowserContext;
+let vac: Page;
+let vaccinatorEmail = "";
+let vaccinatorTemporary = "";
 let unitId = "";
 let patientId = "";
 let vaccineName = "";
@@ -63,9 +75,18 @@ test.beforeAll(async ({ browser }) => {
   });
   ctx.on("request", (request) => urls.push(decodeURIComponent(request.url())));
   page = await ctx.newPage();
+  vacCtx = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "pt-BR",
+    timezoneId: "America/Recife",
+    extraHTTPHeaders: { "X-Forwarded-For": VACCINATOR_IP },
+  });
+  vacCtx.on("request", (request) => urls.push(decodeURIComponent(request.url())));
+  vac = await vacCtx.newPage();
 });
 test.afterAll(async () => {
   await ctx?.close();
+  await vacCtx?.close();
 });
 
 /** Próximo código TOTP aceitável (a API recusa repetir um passo); o passo usado fica gravado. */
@@ -154,43 +175,90 @@ test("o administrador prepara a venda com a vacina para aplicar agora", async ()
     ],
   });
   await a.act(`/sales/${sale.id}/confirm`, { version: sale.version });
-  await a.put(`/users/${me.user.id}/professional-registry`, {
+  // A pessoa Aplicadora, na unidade; o administrador cadastra o COREN dela.
+  const roles = await a.get<RoleList>("/roles");
+  const vaccinatorRole = roles.items.find((r) => r.isSystem && r.name === "Aplicador (enfermagem)")!.id;
+  vaccinatorEmail = `aplicadora.${tag.toLowerCase()}@rede-demo.test`;
+  const user = await a.create<CreateUserResponse>("/users", {
+    name: `Aplicadora ${tag}`,
+    email: vaccinatorEmail,
+    memberships: [{ roleId: vaccinatorRole, unitId }],
+  });
+  vaccinatorTemporary = user.credentials.temporaryPassword;
+  await a.put(`/users/${user.user.id}/professional-registry`, {
     registry: { council: "COREN", number: "123456", uf: "AL" },
   });
 });
 
-test("a dose aparece na fila e a aplicação passa pelos passos até o comprovante", async () => {
-  test.setTimeout(90_000);
-  await page.goto("/aplicacoes");
-  await page.getByRole("button", { name: `Aplicar ${vaccineName} em ${PERSON}` }).click();
-  await expect(page.getByText(PERSON).first()).toBeVisible();
-  await page.getByRole("button", { name: "Continuar" }).click();
-  // Triagem: nenhuma resposta de risco (todas as perguntas iniciais têm o risco no "Sim").
-  for (const radio of await page.getByRole("radio", { name: "Não" }).all()) await radio.check();
-  await page.getByRole("button", { name: "Continuar" }).click();
-  // Lote: o primeiro do FEFO já vem escolhido.
-  await expect(page.getByText("O primeiro lote é sugerido por vencer antes (FEFO).")).toBeVisible();
-  await page.getByRole("button", { name: "Continuar" }).click();
-  await page.getByLabel("Dose").selectOption("D1");
-  await page.getByLabel("Local da aplicação").selectOption("left_deltoid");
-  await page.getByRole("button", { name: "Continuar" }).click();
-  const saved = page.waitForResponse(
-    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/applications",
-  );
-  await page.getByRole("button", { name: "Registrar aplicação" }).click();
-  expect((await saved).status()).toBe(201);
-  await expect(page.getByText("Comprovante de aplicação")).toBeVisible();
-  await expect(page.getByText(/COREN/).first()).toBeVisible();
+test("a Aplicadora faz o primeiro acesso", async () => {
+  await vac.goto("/login");
+  await vac.getByLabel("E-mail", { exact: true }).fill(vaccinatorEmail);
+  await vac.getByLabel("Senha", { exact: true }).fill(vaccinatorTemporary);
+  await vac.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(vac).toHaveURL(/\/login\/nova-senha$/);
+  await vac.getByLabel("Nova senha", { exact: true }).fill(VACCINATOR_PASSWORD);
+  await vac.getByLabel("Confirme a nova senha").fill(VACCINATOR_PASSWORD);
+  await vac.getByRole("button", { name: "Salvar nova senha" }).click();
+  // O papel não exige MFA (sem permissão sensível), salvo se a rede exigir de todos.
+  await expect(vac).toHaveURL(/\/(dashboard|login\/mfa\/cadastro)$/);
+  if (vac.url().endsWith("/login/mfa/cadastro")) {
+    const secret = (await vac.locator("code").first().textContent())?.trim() ?? "";
+    await vac.getByRole("button", { name: "Já adicionei ao aplicativo" }).click();
+    await vac.getByLabel("Código do autenticador").fill(totpAtStep(secret, totpStep()));
+    await vac.getByRole("button", { name: "Ativar autenticador" }).click();
+    await vac.getByRole("checkbox", { name: "Guardei os códigos em local seguro" }).check();
+    await vac.getByRole("button", { name: "Continuar" }).click();
+  }
+  await expect(vac).toHaveURL(/\/dashboard$/);
 });
 
-test("a caderneta mostra a aplicação; quem aplicou não estorna", async () => {
+test("a dose aparece na fila e a aplicação passa pelos passos até o comprovante", async () => {
+  test.setTimeout(90_000);
+  await vac.goto("/aplicacoes");
+  await vac.getByRole("button", { name: `Aplicar ${vaccineName} em ${PERSON}` }).click();
+  await expect(vac.getByText(PERSON).first()).toBeVisible();
+  await vac.getByRole("button", { name: "Continuar" }).click();
+  // Triagem: nenhuma resposta de risco (todas as perguntas iniciais têm o risco no "Sim").
+  for (const radio of await vac.getByRole("radio", { name: "Não" }).all()) await radio.check();
+  await vac.getByRole("button", { name: "Continuar" }).click();
+  // Lote: o primeiro do FEFO já vem escolhido.
+  await expect(vac.getByText("O primeiro lote é sugerido por vencer antes (FEFO).")).toBeVisible();
+  await vac.getByRole("button", { name: "Continuar" }).click();
+  await vac.getByLabel("Dose").selectOption("D1");
+  await vac.getByLabel("Local da aplicação").selectOption("left_deltoid");
+  await vac.getByRole("button", { name: "Continuar" }).click();
+  const saved = vac.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/applications",
+  );
+  await vac.getByRole("button", { name: "Registrar aplicação" }).click();
+  expect((await saved).status()).toBe(201);
+  await expect(vac.getByText("Comprovante de aplicação")).toBeVisible();
+  await expect(vac.getByText(/COREN/).first()).toBeVisible();
+});
+
+test("na caderneta, a Aplicadora não estorna; o administrador estorna com motivo", async () => {
+  await vac.goto(`/pacientes/${patientId}`);
+  await vac.getByRole("button", { name: "Ver histórico" }).click();
+  await expect(vac.getByText(vaccineName).first()).toBeVisible();
+  await expect(
+    vac.getByText("Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada."),
+  ).toBeVisible();
+  await expect(vac.getByRole("button", { name: /^Estornar/ })).toHaveCount(0);
+
   await page.goto(`/pacientes/${patientId}`);
   await page.getByRole("button", { name: "Ver histórico" }).click();
-  await expect(page.getByText(vaccineName).first()).toBeVisible();
-  await expect(
-    page.getByText("Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada."),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Estornar/ })).toHaveCount(0);
+  await page
+    .getByRole("button", { name: /^Estornar/ })
+    .first()
+    .click();
+  await page.getByLabel("Motivo do estorno").fill("Registro feito na pessoa errada");
+  const reversed = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && /\/api\/v1\/applications\/[^/]+\/reversal$/.test(new URL(r.url()).pathname),
+  );
+  await page.getByRole("button", { name: "Confirmar estorno" }).click();
+  expect((await reversed).status()).toBe(200);
+  await expect(page.getByText("Aplicação estornada").first()).toBeVisible();
 });
 
 test("nenhum nome nem CPF da pessoa em URL", () => {
