@@ -12,8 +12,8 @@ import { patientId, patientMockControls, resetPatientsStore } from "@/mocks/pati
 import { applicationsStore as db, resetApplicationsStore } from "@/mocks/applications/store";
 import { createApplicationsData } from "@/mocks/applications/data";
 import { installBrowserMocks } from "../browser-mocks";
-const history = vi.hoisted(() => vi.fn());
-vi.mock("@/features/applications/data", () => ({ createApplicationsData: () => ({ history }) }));
+const record = vi.hoisted(() => vi.fn());
+vi.mock("@/features/applications/data", () => ({ createApplicationsData: () => ({ record }) }));
 vi.mock("@/features/patients/data", async () => ({
   createPatientsData: (await import("@/mocks/patients/data")).createPatientsMock,
 }));
@@ -23,7 +23,12 @@ beforeEach(() => {
   resetPatientsStore();
   resetApplicationsStore();
   patientMockControls.latencyMs = 0;
-  history.mockReset().mockResolvedValue({ items: [] });
+  record.mockReset();
+  record.mockResolvedValue({
+    applications: [],
+    externalDoses: [],
+    status: C.vaccinationStatus({ birthDate: null, today: "2026-11-21", doses: [] }),
+  });
 });
 const mount = (node: ReactNode, session = getMockSession()) =>
   render(
@@ -52,16 +57,16 @@ it("abre em Cadastro, lê uma vez na primeira abertura e atualiza explicitamente
   const url = window.location.href;
   mount(<PatientDetail patient={p} reload={vi.fn()} />);
   expect(screen.getByRole("tab", { name: "Cadastro" })).toHaveAttribute("aria-selected", "true");
-  expect(history).not.toHaveBeenCalled();
+  expect(record).not.toHaveBeenCalled();
   await user.click(screen.getByRole("tab", { name: "Cartão de vacinas" }));
   await screen.findByRole("heading", { name: "Histórico de aplicações" });
-  expect(history).toHaveBeenCalledExactlyOnceWith(p.id);
+  expect(record).toHaveBeenCalledExactlyOnceWith(p.id);
   await user.click(screen.getByRole("tab", { name: "Cadastro" }));
   expect(screen.queryByRole("heading", { name: "Histórico de aplicações" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Cartão de vacinas" }));
-  expect(history).toHaveBeenCalledTimes(1);
+  expect(record).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole("button", { name: "Atualizar" }));
-  await waitFor(() => expect(history).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
   expect(storage).not.toHaveBeenCalled();
   expect(consoleLog).not.toHaveBeenCalled();
   expect(window.location.href).toBe(url);
@@ -77,12 +82,12 @@ it("não mostra a aba sem leitura e aceita a permissão de rede", async () => {
   };
   const view = mount(<PatientDetail patient={p} reload={vi.fn()} />, session);
   expect(screen.queryByRole("tab", { name: "Cartão de vacinas" })).not.toBeInTheDocument();
-  expect(history).not.toHaveBeenCalled();
+  expect(record).not.toHaveBeenCalled();
   view.unmount();
   mount(<PatientDetail patient={p} reload={vi.fn()} />, { ...session, networkPermissions: ["applications.read"] });
   await userEvent.setup().click(screen.getByRole("tab", { name: "Cartão de vacinas" }));
   await screen.findByRole("heading", { name: "Histórico de aplicações" });
-  expect(history).toHaveBeenCalledTimes(1);
+  expect(record).toHaveBeenCalledTimes(1);
 });
 it("trocar de unidade fecha a aba e descarta os dados sem nova leitura", async () => {
   const p = await patient();
@@ -100,10 +105,10 @@ it("trocar de unidade fecha a aba e descarta os dados sem nova leitura", async (
   );
   expect(screen.getByRole("tab", { name: "Cadastro" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("heading", { name: "Histórico de aplicações" })).not.toBeInTheDocument();
-  expect(history).toHaveBeenCalledTimes(1);
+  expect(record).toHaveBeenCalledTimes(1);
 });
 it("mostra erro de leitura, permite tentar novamente e navega pelas abas com teclado", async () => {
-  history.mockRejectedValueOnce(new Error("Falha sintética"));
+  record.mockRejectedValueOnce(new Error("Falha sintética"));
   mount(<PatientDetail patient={await patient()} reload={vi.fn()} />);
   const user = userEvent.setup();
   screen.getByRole("tab", { name: "Cadastro" }).focus();
@@ -112,7 +117,7 @@ it("mostra erro de leitura, permite tentar novamente e navega pelas abas com tec
   expect(screen.getByRole("button", { name: "Imprimir cartão" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Atualizar" }));
   await screen.findByRole("heading", { name: "Histórico de aplicações" });
-  expect(history).toHaveBeenCalledTimes(2);
+  expect(record).toHaveBeenCalledTimes(2);
 });
 it("preenche as cinco linhas no fuso da unidade, mantém CPF mascarado e encontra o pai no vínculo", async () => {
   const p = await patient();

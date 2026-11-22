@@ -1,4 +1,6 @@
 import * as C from "@sl/contracts";
+import { getPatientStore } from "@/mocks/patients/store";
+import { getSuppliesStore } from "@/mocks/supplies/store";
 import { z } from "zod";
 import type { ApplicationsData } from "@/features/applications/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
@@ -139,6 +141,83 @@ export function createApplicationsData(
           .filter((a) => a.patient.personId === patientId)
           .sort((a, b) => b.applied.at.localeCompare(a.applied.at)),
       });
+    },
+    async record(patientId) {
+      can("applications.read");
+      db.recordReads.push(patientId);
+      const applications = db.applications.filter((a) => a.patient.personId === patientId);
+      const externalDoses = db.externalDoses.filter((d) => d.patientId === patientId);
+      const birthDate =
+        db.patients.find((p) => p.personId === patientId)?.birthDate ??
+        getPatientStore(session.tenant.id).people.find((p) => p.id === patientId)?.birthDate ??
+        null;
+      const doses: C.ScheduleDose[] = applications
+        .filter((a) => !a.reversed)
+        .map((a) => {
+          const vaccine =
+            db.vaccines.find((v) => v.id === a.vaccine.id) ??
+            getSuppliesStore(session).vaccines.find((v) => v.id === a.vaccine.id);
+          const timezone = session.units.find((u) => u.id === a.unit.id)?.timezone ?? "America/Maceio";
+          return {
+            groups: [...(a.vaccine.cardGroup ? [a.vaccine.cardGroup] : []), ...(vaccine?.alsoCovers ?? [])],
+            dose: a.dose,
+            on: new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(a.applied.at)),
+          };
+        });
+      doses.push(
+        ...externalDoses
+          .filter((d) => !d.voided)
+          .map((d) => ({
+            groups: [...(d.cardGroup ? [d.cardGroup] : []), ...d.alsoCovers],
+            dose: d.dose,
+            on: d.appliedOn,
+          })),
+      );
+      return C.VaccinationRecordSchema.parse({
+        applications,
+        externalDoses,
+        status: C.vaccinationStatus({ birthDate, today: db.now.slice(0, 10), doses }),
+      });
+    },
+    async recordExternalDose(patientId, input) {
+      can("applications.write");
+      const v = parse(C.ExternalDoseCreateRequestSchema, input);
+      const patient =
+        db.patients.find((p) => p.personId === patientId) ??
+        getPatientStore(session.tenant.id).people.find((p) => p.id === patientId);
+      if (!patient) return fail("resource.not_found");
+      if (v.appliedOn > db.now.slice(0, 10) || (patient.birthDate && v.appliedOn < patient.birthDate))
+        return field("appliedOn", "A data não pode ser futura nem anterior ao nascimento.");
+      const vaccine = v.vaccineId
+        ? (db.vaccines.find((item) => item.id === v.vaccineId) ??
+          getSuppliesStore(session).vaccines.find((item) => item.id === v.vaccineId))
+        : undefined;
+      if (v.vaccineId && !vaccine) return field("vaccineId", "Selecione uma vacina do catálogo.");
+      const dose = C.ExternalDoseSchema.parse({
+        ...v,
+        id: applicationId(1000 + db.externalDoses.length),
+        patientId,
+        vaccine: { id: vaccine?.id ?? null, name: vaccine?.name ?? v.vaccineName },
+        cardGroup: vaccine ? vaccine.cardGroup : v.cardGroup,
+        alsoCovers: vaccine?.alsoCovers ?? [],
+        recorded: { at: db.now, userId: session.user.id, name: session.user.name },
+        recordedUnit: {
+          id: session.activeUnitId,
+          name: session.units.find((u) => u.id === session.activeUnitId)?.name ?? "Unidade de teste",
+        },
+        voided: null,
+      });
+      db.externalDoses.unshift(dose);
+      return C.ExternalDoseSchema.parse(dose);
+    },
+    async voidExternalDose(id, input) {
+      can("applications.write");
+      const v = parse(C.ExternalDoseVoidRequestSchema, input);
+      const dose = db.externalDoses.find((d) => d.id === id);
+      if (!dose) return fail("resource.not_found");
+      if (dose.voided) return fail("external_dose.already_voided");
+      dose.voided = { at: db.now, userId: session.user.id, name: session.user.name, reason: v.reason };
+      return C.ExternalDoseSchema.parse(dose);
     },
     async professionalRegistry(userId) {
       can("admin.users.manage");

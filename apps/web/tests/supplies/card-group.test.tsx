@@ -71,3 +71,38 @@ it("não envia cardGroup quando só o nome muda", async () => {
   await screen.findByText("Alterações salvas com sucesso.");
   expect(update).toHaveBeenCalledWith({ version: 1, name: "Influenza sintética editada" });
 });
+it("cadastra e edita Também conta para, exclui a linha principal e não reenvia coberturas inalteradas", async () => {
+  render(
+    <SessionProvider session={getMockSession()}>
+      <CatalogPage />
+    </SessionProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Nova vacina" }));
+  await user.type(screen.getByLabelText("Nome da vacina"), "Combinada de teste");
+  await user.selectOptions(screen.getByLabelText("Linha no cartão de vacinas"), "mmr");
+  expect(screen.queryByRole("checkbox", { name: C.VACCINE_CARD_GROUP_LABELS.mmr })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "Varicela" }));
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await screen.findByText("Vacina salva com sucesso.");
+  let row = (await screen.findByText("Combinada de teste")).closest("li")!;
+  expect(within(row).getByText("Também conta para: Varicela")).toBeVisible();
+  await user.click(within(row).getByRole("button", { name: /Editar/ }));
+  expect(screen.getByRole("checkbox", { name: "Varicela" })).toBeChecked();
+  await user.type(screen.getByLabelText("Nome da vacina"), " editada");
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await screen.findByText("Combinada de teste editada");
+  expect(update).toHaveBeenLastCalledWith({ version: 1, name: "Combinada de teste editada" });
+  row = screen.getByText("Combinada de teste editada").closest("li")!;
+  await user.click(within(row).getByRole("button", { name: /Editar/ }));
+  await user.click(screen.getByRole("checkbox", { name: "Hepatite B" }));
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await screen.findByText("Também conta para: Varicela, Hepatite B");
+  expect(update).toHaveBeenLastCalledWith({ version: 2, alsoCovers: ["varicella", "hepatitis_b"] });
+  await user.click(screen.getByRole("button", { name: "Editar Combinada de teste editada" }));
+  await user.selectOptions(screen.getByLabelText("Linha no cartão de vacinas"), "varicella");
+  expect(screen.queryByRole("checkbox", { name: "Varicela" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await screen.findByText("Também conta para: Hepatite B");
+  expect(update).toHaveBeenLastCalledWith({ version: 3, cardGroup: "varicella", alsoCovers: ["hepatitis_b"] });
+});

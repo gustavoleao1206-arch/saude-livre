@@ -8,7 +8,12 @@ import { useSession } from "@/lib/session/session-provider";
 import { date, Modal } from "./shared";
 import "./print.css";
 
-type CardProps = { patient: C.Patient; items: C.VaccineApplication[]; timezone: string };
+type CardProps = {
+  patient: C.Patient;
+  items: C.VaccineApplication[];
+  externalDoses?: C.ExternalDose[];
+  timezone: string;
+};
 const modelNote = "As linhas do cartão seguem o modelo impresso da rede e estão a validar pelo responsável técnico.";
 
 function CardCover({ patient: p }: { patient: C.Patient }) {
@@ -53,21 +58,35 @@ function CardCover({ patient: p }: { patient: C.Patient }) {
   );
 }
 
-function ApplicationLines({ application: a, timezone }: { application?: C.VaccineApplication; timezone: string }) {
+type CardEntry = C.VaccineApplication | C.ExternalDoseCardEntry;
+function ApplicationLines({ application, timezone }: { application?: CardEntry; timezone: string }) {
+  const external = application && "source" in application ? application.source : undefined;
+  const a = application && "unit" in application ? application : undefined;
   const session = useSession();
   const unitTimezone = session.units.find((unit) => unit.id === a?.unit.id)?.timezone ?? timezone;
-  const fields = {
-    "Lab.": a?.product.manufacturer,
-    Lote: a?.lot.number,
-    Dose: a ? C.APPLICATION_DOSE_LABELS[a.dose] : undefined,
-    Data: a ? new Intl.DateTimeFormat("pt-BR", { timeZone: unitTimezone }).format(new Date(a.applied.at)) : undefined,
-    "Ass.": a
-      ? `${a.applied.name} · ${a.vaccinatorRegistry.council} ${a.vaccinatorRegistry.number}/${a.vaccinatorRegistry.uf}`
-      : undefined,
-  };
+  const fields = external
+    ? {
+        "Lab.": external.manufacturer,
+        Lote: external.lotNumber,
+        Dose: C.APPLICATION_DOSE_LABELS[external.dose],
+        Data: date(external.appliedOn),
+        "Ass.": `Outro local · ${external.placeName || C.EXTERNAL_DOSE_PLACE_LABELS[external.place]}`,
+      }
+    : {
+        "Lab.": a?.product.manufacturer,
+        Lote: a?.lot.number,
+        Dose: a ? C.APPLICATION_DOSE_LABELS[a.dose] : undefined,
+        Data: a
+          ? new Intl.DateTimeFormat("pt-BR", { timeZone: unitTimezone }).format(new Date(a.applied.at))
+          : undefined,
+        "Ass.": a
+          ? `${a.applied.name} · ${a.vaccinatorRegistry.council} ${a.vaccinatorRegistry.number}/${a.vaccinatorRegistry.uf}`
+          : undefined,
+      };
   return (
     <>
-      {!a && <span className="sr-only">sem registro</span>}
+      {external && <span className="vaccine-card-external">Outro local</span>}
+      {!application && <span className="sr-only">sem registro</span>}
       <dl className="vaccine-card-lines">
         {Object.entries(fields).map(([label, value]) => (
           <div key={label}>
@@ -92,8 +111,11 @@ function rowGroups(row: readonly string[]) {
   return groups;
 }
 
-export function VaccinationCard({ patient, items, timezone }: CardProps) {
-  const { slots, others } = C.placeOnVaccinationCard(items, patient.birthDate);
+export function VaccinationCard({ patient, items, externalDoses = [], timezone }: CardProps) {
+  const { slots, others } = C.placeOnVaccinationCard<CardEntry>(
+    [...items, ...externalDoses.map(C.externalDoseCardEntry)],
+    patient.birthDate,
+  );
   return (
     <div className="vaccine-card">
       <CardCover patient={patient} />
@@ -160,8 +182,8 @@ export function VaccinationCard({ patient, items, timezone }: CardProps) {
           <h3>Outras vacinas</h3>
           <ul>
             {others.map((a) => (
-              <li key={a.id}>
-                <h4>{a.vaccine.name}</h4>
+              <li key={"source" in a ? a.source.id : a.id}>
+                <h4>{"source" in a ? a.source.vaccine.name : a.vaccine.name}</h4>
                 <ApplicationLines application={a} timezone={timezone} />
               </li>
             ))}
@@ -197,7 +219,7 @@ export function PrintVaccinationCard({ onClose, ...props }: CardProps & { onClos
     <>
       <Modal
         title="Imprimir cartão"
-        description="O cartão inclui os dados da pessoa, as duas grades e outras vacinas quando houver. Aplicações estornadas ficam apenas no histórico."
+        description="O cartão inclui os dados da pessoa, as duas grades e outras vacinas quando houver. Aplicações estornadas e doses anuladas ficam apenas no histórico. A situação vacinal não entra na impressão."
         onClose={onClose}
       >
         <p>Impressão em A4 paisagem, com cores.</p>

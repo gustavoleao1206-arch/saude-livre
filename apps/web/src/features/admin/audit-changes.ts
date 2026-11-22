@@ -20,6 +20,7 @@ const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
   cardGroup: "Linha no cartão de vacinas",
+  alsoCovers: "Também conta para",
   kind: "Tipo de busca",
   action: "Ação",
   screeningVersion: "Versão da triagem",
@@ -145,6 +146,7 @@ const KEY_LABELS: Record<string, string> = {
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   cardGroup: C.VACCINE_CARD_GROUP_LABELS,
+  alsoCovers: C.VACCINE_CARD_GROUP_LABELS,
   action: C.AUDIT_ACTION_LABELS,
   kind: {
     name: "Nome",

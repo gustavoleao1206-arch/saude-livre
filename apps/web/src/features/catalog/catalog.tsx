@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import * as C from "@sl/contracts";
-import { useFormContext } from "react-hook-form";
+import { useController, useFormContext, useWatch } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
@@ -145,6 +145,14 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                 {row.cardGroup ? C.VACCINE_CARD_GROUP_LABELS[row.cardGroup] : "Outras vacinas"}
               </p>
             )}
+            {!("tradeName" in row) && (
+              <p className="text-sm">
+                Também conta para:{" "}
+                {row.alsoCovers.length
+                  ? row.alsoCovers.map((group) => C.VACCINE_CARD_GROUP_LABELS[group]).join(", ")
+                  : "Nenhuma outra linha"}
+              </p>
+            )}
             {"tradeName" in row && (
               <>
                 <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -257,7 +265,7 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
   );
 }
 function CardGroupField() {
-  const { control } = useFormContext();
+  const { control, getValues, setValue } = useFormContext();
   return (
     <FormField control={control} name="cardGroup" label="Linha no cartão de vacinas">
       {(field, a11y) => (
@@ -266,7 +274,14 @@ function CardGroupField() {
           {...a11y}
           value={field.value ?? ""}
           className={selectClass}
-          onChange={(event) => field.onChange(event.target.value || null)}
+          onChange={(event) => {
+            field.onChange(event.target.value || null);
+            setValue(
+              "alsoCovers",
+              (getValues("alsoCovers") ?? []).filter((group: string) => group !== event.target.value),
+              { shouldDirty: true },
+            );
+          }}
         >
           <option value="">Outras vacinas (sem linha no cartão)</option>
           {C.VACCINE_CARD_GROUPS.map((group) => (
@@ -277,6 +292,51 @@ function CardGroupField() {
         </select>
       )}
     </FormField>
+  );
+}
+function AlsoCoversField() {
+  const { control } = useFormContext();
+  const cardGroup = useWatch({ control, name: "cardGroup" });
+  const { field, fieldState } = useController({ control, name: "alsoCovers" });
+  const id = useId();
+  return (
+    <fieldset
+      className="min-w-0 space-y-3"
+      aria-describedby={`${id}-help${fieldState.error ? ` ${id}-error` : ""}`}
+      aria-invalid={!!fieldState.error}
+    >
+      <legend className="text-sm font-medium">Também conta para</legend>
+      <p id={`${id}-help`} className="text-sm text-muted-foreground">
+        Para vacinas combinadas: a dose conta também para estas linhas na situação vacinal (por exemplo, a tetraviral
+        conta para a varicela).
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {C.VACCINE_CARD_GROUPS.filter((group) => group !== cardGroup).map((group, index) => (
+          <label key={group} className="flex min-h-11 items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              ref={index === 0 ? field.ref : undefined}
+              className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
+              checked={(field.value ?? []).includes(group)}
+              onBlur={field.onBlur}
+              onChange={(e) =>
+                field.onChange(
+                  e.target.checked
+                    ? [...(field.value ?? []), group]
+                    : field.value.filter((value: string) => value !== group),
+                )
+              }
+            />
+            {C.VACCINE_CARD_GROUP_LABELS[group]}
+          </label>
+        ))}
+      </div>
+      {fieldState.error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger">
+          {fieldState.error.message}
+        </p>
+      )}
+    </fieldset>
   );
 }
 export function VaccineForm({
@@ -293,12 +353,16 @@ export function VaccineForm({
     <SupplyForm
       preventUnchanged={!!vaccine}
       schema={C.VaccineCreateRequestSchema}
-      defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular", cardGroup: null }}
+      defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular", cardGroup: null, alsoCovers: [] }}
       onReload={onReload}
       onSave={async (data) => {
         if (vaccine) {
           const changes = Object.fromEntries(
-            Object.entries(data).filter(([key, value]) => value !== vaccine[key as keyof C.Vaccine]),
+            Object.entries(data).filter(([key, value]) =>
+              key === "alsoCovers"
+                ? [...data.alsoCovers].sort().join() !== [...vaccine.alsoCovers].sort().join()
+                : value !== vaccine[key as keyof C.Vaccine],
+            ),
           );
           await catalog.updateVaccine(vaccine.id, { ...changes, version: vaccine.version });
         } else await catalog.createVaccine(data);
@@ -309,6 +373,7 @@ export function VaccineForm({
       <Field name="abbreviation" label="Sigla" />
       <Field name="route" label="Via de administração" options={C.VACCINE_ROUTE_LABELS} required />
       <CardGroupField />
+      <AlsoCoversField />
     </SupplyForm>
   );
 }
