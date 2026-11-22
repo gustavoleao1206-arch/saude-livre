@@ -360,3 +360,13 @@
     break-inside: avoid;
   }
 }
+
+.vaccine-card-external {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  padding: 0.1em 0.4em;
+  margin-bottom: 0.3em;
+  font-size: 0.85em;
+  font-weight: 700;
+}

@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { VaccinationCard, PrintVaccinationCard } from "./vaccination-card";
 import { ApplicationRecord } from "./record";
 import { ErrorNotice, Field, Modal, useApplications } from "./shared";
+import { ExternalDoseForm, ExternalDoses, VoidExternalDose } from "./external-doses";
+import { VaccinationStatus } from "./vaccination-status";
 import "./print.css";
 export function PatientApplications({ patient }: { patient: C.Patient }) {
   const session = useSession();
@@ -21,7 +23,11 @@ export function PatientApplications({ patient }: { patient: C.Patient }) {
 }
 function History({ patient }: { patient: C.Patient }) {
   const { api, session, timezone } = useApplications();
-  const [items, setItems] = useState<C.VaccineApplication[]>();
+  const [record, setRecord] = useState<C.VaccinationRecord>();
+  const items = record?.applications;
+  const [registering, setRegistering] = useState(false);
+  const [voiding, setVoiding] = useState<C.ExternalDose>();
+  const canWrite = session.permissions.includes("applications.write");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [reversing, setReversing] = useState<C.VaccineApplication>();
@@ -38,10 +44,11 @@ function History({ patient }: { patient: C.Patient }) {
     if (latch.current) return;
     latch.current = true;
     setBusy(true);
+    setRecord(undefined);
     setError(undefined);
     try {
-      const response = await api.history(patient.id);
-      if (live.current) setItems(response.items);
+      const response = await api.record(patient.id);
+      if (live.current) setRecord(response);
     } catch (e) {
       if (live.current) setError(e);
     } finally {
@@ -56,11 +63,21 @@ function History({ patient }: { patient: C.Patient }) {
     void open();
   }, [open]);
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4 [&_button]:h-auto [&_button]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
       <p className="text-sm text-muted-foreground">O acesso ao histórico de saúde é registrado na auditoria.</p>
       <ErrorNotice error={error} />
       <div className="flex flex-wrap gap-3">
-        <Button variant="outline" loading={busy} onClick={() => void open()}>
+        {canWrite && (
+          <Button disabled={busy || registering || !!voiding || !!reversing} onClick={() => setRegistering(true)}>
+            Registrar dose de outro local
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          disabled={registering || !!voiding || !!reversing}
+          loading={busy}
+          onClick={() => void open()}
+        >
           Atualizar
         </Button>
         <Button variant="outline" disabled={!items || busy || !!error} onClick={() => setPrinting(true)}>
@@ -68,9 +85,11 @@ function History({ patient }: { patient: C.Patient }) {
         </Button>
       </div>
       {busy && <p role="status">Carregando histórico de aplicações…</p>}
-      {items && (
+      {record && items && (
         <>
-          <VaccinationCard patient={patient} items={items} timezone={timezone} />
+          <VaccinationStatus status={record.status} />
+          <VaccinationCard patient={patient} items={items} externalDoses={record.externalDoses} timezone={timezone} />
+          <ExternalDoses doses={record.externalDoses} timezone={timezone} canWrite={canWrite} onVoid={setVoiding} />
           <section className="surface min-w-0 space-y-4 p-4 sm:p-6" aria-label="Histórico de aplicações">
             <h2 className="text-lg font-semibold">Histórico de aplicações</h2>
             {!items.length && <p>Nenhuma vacina aplicada registrada.</p>}
@@ -104,14 +123,40 @@ function History({ patient }: { patient: C.Patient }) {
         <Reversal
           application={reversing}
           onClose={() => setReversing(undefined)}
-          onDone={(updated) => {
-            setItems((current) => current?.map((a) => (a.id === updated.id ? updated : a)));
+          onDone={() => {
             setReversing(undefined);
+            void open();
           }}
         />
       )}
-      {printing && items && (
-        <PrintVaccinationCard patient={patient} items={items} timezone={timezone} onClose={() => setPrinting(false)} />
+      {registering && (
+        <ExternalDoseForm
+          patientId={patient.id}
+          onClose={() => setRegistering(false)}
+          onDone={() => {
+            setRegistering(false);
+            void open();
+          }}
+        />
+      )}
+      {voiding && (
+        <VoidExternalDose
+          dose={voiding}
+          onClose={() => setVoiding(undefined)}
+          onDone={() => {
+            setVoiding(undefined);
+            void open();
+          }}
+        />
+      )}
+      {printing && record && items && (
+        <PrintVaccinationCard
+          patient={patient}
+          items={items}
+          externalDoses={record.externalDoses}
+          timezone={timezone}
+          onClose={() => setPrinting(false)}
+        />
       )}
     </div>
   );

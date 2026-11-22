@@ -19,7 +19,7 @@ import { visibleNavigation } from "@/config/navigation";
 const calls = vi.hoisted(() => ({
   apply: vi.fn(),
   options: vi.fn(),
-  history: vi.fn(),
+  record: vi.fn(),
   entitlements: vi.fn(),
   nextError: undefined as C.ProblemCode | undefined,
 }));
@@ -35,9 +35,9 @@ vi.mock("@/features/applications/data", async () => {
           calls.options(query);
           return api.options(query);
         },
-        history: async (id: string) => {
-          calls.history(id);
-          return api.history(id);
+        record: async (id: string) => {
+          calls.record(id);
+          return api.record(id);
         },
         apply: async (input: C.ApplicationCreateRequest) => {
           calls.apply(input);
@@ -302,7 +302,7 @@ describe("Cartão e registro profissional", () => {
     mount(<PatientApplications patient={await cardPatient(a)} />);
     expect(await screen.findByText(/Quem registrou esta aplicação não pode/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Estornar/ })).not.toBeInTheDocument();
-    expect(db.historyReads).toEqual([a.patient.personId]);
+    expect(db.recordReads).toEqual([a.patient.personId]);
   });
   it("estorna por outra pessoa, libera o espaço e mantém o histórico", async () => {
     const a = await applied();
@@ -319,7 +319,9 @@ describe("Cartão e registro profissional", () => {
     await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
     expect(await screen.findByText("Aplicação estornada")).toBeVisible();
     expect(screen.getByText("Ana Exemplo · Vacina de demonstração").parentElement).toHaveClass("line-through");
-    expect(within(slot).getByText("sem registro")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("group", { name: "Hepatite B · 1ª dose" })).getByText("sem registro"),
+    ).toBeInTheDocument();
     expect(db.lots[0]!.availableDoses).toBe(5);
     expect(db.entitlements[0]!.status).toBe("pending");
     await user.click(screen.getByRole("button", { name: "Imprimir cartão" }));
@@ -332,7 +334,7 @@ describe("Cartão e registro profissional", () => {
     await waitFor(() => expect(print).toHaveBeenCalled());
     expect(document.querySelector(".applications-booklet")).not.toHaveTextContent("Correção de registro sintético.");
     expect(document.body).toHaveClass("applications-printing");
-    expect(calls.history).toHaveBeenCalledTimes(1);
+    expect(calls.record).toHaveBeenCalledTimes(2);
   });
   it("remove os dados ao perder a permissão de leitura", async () => {
     const a = await applied();
@@ -345,7 +347,7 @@ describe("Cartão e registro profissional", () => {
       </SessionProvider>,
     );
     expect(screen.queryByText(/Vacinador:/)).not.toBeInTheDocument();
-    expect(calls.history).toHaveBeenCalledTimes(1);
+    expect(calls.record).toHaveBeenCalledTimes(1);
   });
   it("sem permissão de leitura, não oferece nem consulta histórico", async () => {
     mount(<PatientApplications patient={await cardPatient()} />, {
@@ -354,7 +356,7 @@ describe("Cartão e registro profissional", () => {
       networkPermissions: [],
     });
     expect(screen.queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
-    expect(calls.history).not.toHaveBeenCalled();
+    expect(calls.record).not.toHaveBeenCalled();
   });
   it("teclado navega e Escape fecha o fluxo com retorno de foco", async () => {
     const user = userEvent.setup();

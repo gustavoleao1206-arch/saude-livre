@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 describe("catálogo e fornecedores", () => {
   it("semeia contratos, quatro licenças e isola tenants", async () => {
-    expect((await catalog().listVaccines({})).items).toHaveLength(4);
+    expect((await catalog().listVaccines({})).items).toHaveLength(6);
     const products = (await catalog().listProducts({})).items;
     expect(products).toHaveLength(6);
     expect(products.some((p) => p.locked)).toBe(true);
@@ -44,7 +44,7 @@ describe("catálogo e fornecedores", () => {
     const other = structuredClone(admin);
     other.tenant.id = supplyId(999);
     await catalog().createVaccine({ name: "Exclusiva", route: "oral" });
-    expect((await createCatalogMock(other).listVaccines({})).items).toHaveLength(4);
+    expect((await createCatalogMock(other).listVaccines({})).items).toHaveLength(6);
   });
   it("normaliza nome, GTIN e CNPJ; erros nos campos corretos", async () => {
     await catalog().createVaccine({ name: "Éxemplo Único", route: "oral" });

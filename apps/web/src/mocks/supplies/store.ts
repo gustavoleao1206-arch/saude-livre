@@ -96,16 +96,20 @@ function seed(session: C.SessionContext): SuppliesStore {
     "Hepatite B sintética",
     "Tríplice viral sintética",
     "Vacina histórica sintética",
+    "Tetraviral sintética",
+    "Hexavalente sintética",
   ].map((name, i) =>
     C.VaccineSchema.parse({
       ...base,
       id: supplyId(i + 1),
       name,
-      abbreviation: ["INF", "HB", "TV", "HIS"][i],
-      cardGroup: ["influenza", "hepatitis_b", "mmr", null][i],
-      route: i === 2 ? "subcutaneous" : "intramuscular",
+      abbreviation: ["INF", "HB", "TV", "HIS", "TETRA", "HEXA"][i],
+      cardGroup: ["influenza", "hepatitis_b", "mmr", null, "mmr", "hexa_penta"][i],
+      alsoCovers: i === 4 ? ["varicella"] : i === 5 ? ["hepatitis_b"] : [],
+      route: i === 2 || i === 4 ? "subcutaneous" : "intramuscular",
       productCount: 0,
-      status: i === 3 ? "inactive" : "active",
+      // As combinadas são registros históricos: preservam a massa ativa de vendas.
+      status: i >= 3 ? "inactive" : "active",
     }),
   );
   const products = Array.from({ length: 6 }, (_, i) =>

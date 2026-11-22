@@ -100,3 +100,8 @@ describe("detalhes da auditoria em português", () => {
     ]);
   });
 });
+it("traduz as linhas adicionais da vacina na auditoria", () => {
+  expect(describeChanges({ alsoCovers: { before: ["varicella"], after: ["hepatitis_b"] } })).toEqual([
+    { label: "Também conta para", value: "Varicela → Hepatite B" },
+  ]);
+});
