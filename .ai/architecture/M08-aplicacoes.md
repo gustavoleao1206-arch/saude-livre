@@ -22,7 +22,7 @@ Registrar cada vacina aplicada, com rastreabilidade completa, do direito de dose
 
 | # | Item | Como |
 |---|---|---|
-| 1 | **Fila de aplicação** | Na unidade, as pessoas com direito de dose pendente para aplicar agora (fluxo A da venda) ou com dose de hoje |
+| 1 | **Fila de aplicação** | Na unidade, as pessoas com direito de dose pendente para aplicar agora (fluxo A da venda) ou com dose de hoje. Lida por `GET /dose-entitlements`, que aceita `applications.write` sem `sales.read` (ADR-0013 §4) |
 | 2 | **Triagem pré-vacinal** | Perguntas padronizadas antes de aplicar: febre, alergias, gestação, imunossupressão, vacinas recentes. As respostas ficam no registro. Uma resposta de risco exige confirmação do profissional e motivo |
 | 3 | **Registro da aplicação** | Paciente, direito de dose, vacina, apresentação e **lote** (sugerido pelo FEFO, não vencido e não bloqueado), dose (1ª, 2ª, 3ª, reforço, única), via, local anatômico, data e hora, vacinador e unidade |
 | 4 | **Baixa de estoque** | Uma dose do lote, no livro-razão de estoque (ADR-0010). Frasco multidose: controle do frasco aberto e da validade depois de aberto (`openVialHours` da apresentação) |

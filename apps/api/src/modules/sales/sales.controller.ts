@@ -552,7 +552,7 @@ export class SaleRequestsController {
   }
 }
 
-/** Direitos de dose (2.1.4): consulta e troca do beneficiário de uma dose pendente. */
+/** Direitos de dose (2.1.4): consulta (também pela fila de aplicação) e troca do beneficiário de uma dose pendente. */
 @ApiTags('vendas')
 @ApiUnitHeader()
 @Controller({ path: 'dose-entitlements', version: '1' })
@@ -563,7 +563,9 @@ export class DoseEntitlementsController {
     private readonly idempotency: IdempotencyService,
   ) {}
 
+  /** A fila da sala de vacina (M08, ADR-0013) também lê: quem aplica (`applications.write`) não vê vendas. */
   @Get()
+  @RequirePermission(['sales.read', 'applications.write'])
   @ApiOperation({ operationId: 'listDoseEntitlements', summary: 'Direitos de dose vendidos na unidade' })
   @ResponseSchema(DoseEntitlementPageSchema, { description: 'Direitos de dose' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')

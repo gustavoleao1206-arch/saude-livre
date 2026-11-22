@@ -1023,7 +1023,10 @@ export class SalesService {
   // ---------------------------------------------------------------- direitos de dose
 
   async entitlements(auth: RequestAuth, query: DoseEntitlementListQueryParsed): Promise<DoseEntitlementPage> {
-    this.assertUnit(auth, query.unitId, 'sales.read');
+    // Quem vende ou quem aplica (a fila da sala de vacina, M08): sem preço nem pagador no retorno.
+    if (!unitsWith(auth.grants, auth.units, 'applications.write').includes(query.unitId)) {
+      this.assertUnit(auth, query.unitId, 'sales.read');
+    }
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('dose_entitlements', owner, query.cursor) : null;
     return this.db.run(async (tx) => {

@@ -4992,7 +4992,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
   'GET /dose-entitlements': {
-    acesso: VENDAS_LER,
+    acesso: permissao(['sales.read', 'applications.write']),
     inocua: () => ({ caminho: `/dose-entitlements?unitId=${rnd()}`, status: [400] }),
     tenant: async (m, v, atk, vic) => {
       await listaDaUnidade('GET /dose-entitlements', (u) => `/dose-entitlements?unitId=${u}`)(m, v, atk, vic);

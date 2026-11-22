@@ -1,5 +1,6 @@
 import {
   ApplicationOptionsSchema,
+  DoseEntitlementPageSchema,
   type VaccineApplication,
   VaccineApplicationListSchema,
   VaccineApplicationSchema,
@@ -8,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
-import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
+import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
 import { type Comercial, semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
@@ -58,6 +59,25 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     );
   const direito = () =>
     inTenant(owner, net.tenantId, (tx) => tx.doseEntitlement.findUniqueOrThrow({ where: { id: com.direitoId } }));
+
+  it('a Aplicadora vê a fila de doses da unidade dela, sem ver as vendas', async () => {
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const { browser } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: papeis.vaccinator, unitId: unidade }] },
+      { login: true },
+    );
+    const aplicadora = browser!;
+    const fila = await aplicadora.get(`/dose-entitlements?unitId=${unidade}&status=pending`);
+    expectStatus(fila, 200);
+    expect(DoseEntitlementPageSchema.parse(fila.body).items.map((i) => i.id)).toContain(com.direitoId);
+    // Vendas continuam fora do papel; outra unidade, fora do vínculo.
+    expectProblem(await aplicadora.get(`/sales?unitId=${unidade}`), 403, 'access.forbidden');
+    const outra = net.units.find((u) => u.id !== unidade)!.id;
+    expectStatus(await aplicadora.get(`/dose-entitlements?unitId=${outra}`), 400);
+    expectNoInternalFields(aplicadora.responses);
+  });
 
   it('aplica com triagem, responsável e lote FEFO; não aplica duas vezes; estorno por outra pessoa devolve a dose', async () => {
     const opcoes = await gerente.get(`/applications/options?unitId=${unidade}&entitlementId=${com.direitoId}`);

@@ -50,6 +50,7 @@ Um gatilho em `vaccine_applications`, escopado a `current_user = 'sl_app'`, como
 - **Texto livre** (motivo, conduta do ESAVI, descrição): cifrado com a chave de dados pessoais (ADR-0009).
 - **Nunca em log nem em URL:** nome, CPF, respostas da triagem ou texto livre.
 - **Acesso:** pelo vínculo com a unidade da aplicação. O histórico de outras unidades da rede aparece só com `applications.read` de rede, para que a mesma pessoa tenha uma caderneta única.
+- **A fila da sala de vacina** (22/11, C-17): `GET /dose-entitlements` aceita `sales.read` **ou** `applications.write` na unidade. Quem aplica vê os direitos de dose (número da venda, vacina e pessoa), sem preço, pagador nem pagamento; as vendas continuam só com `sales.read`.
 
 ### 5. Pronto para a RNDS, sem integrar agora (D3)
 
