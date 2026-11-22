@@ -18,6 +18,7 @@ const uuid = '0193a4c2-1111-7000-8000-000000000001';
 describe('M08 (0.8.0): registro de aplicações (ADR-0013)', () => {
   it('aplicação: padrões nulos, triagem obrigatória e motivos limpos', () => {
     const parsed = ApplicationCreateRequestSchema.parse({
+      unitId: uuid,
       entitlementId: uuid,
       lotId: uuid,
       dose: 'D1',

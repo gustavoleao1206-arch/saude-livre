@@ -1,0 +1,559 @@
+import { createHash } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import type {
+  ApplicationCreateRequestSchema,
+  ApplicationDose,
+  ApplicationLotOption,
+  ApplicationOptions,
+  ApplicationOptionsQuerySchema,
+  ApplicationReversalRequestSchema,
+  ApplicationSite,
+  ScreeningQuestionnaire,
+  VaccineApplication,
+  VaccineApplicationList,
+  VaccineRoute,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { PiiCipher } from '../../core/crypto/pii.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { todayIn } from '../patients/patient-rules.js';
+import { hasAt } from '../purchases/purchase-rules.js';
+import { postStock } from '../stock/stock-ledger.js';
+import { requireUnit } from '../stock/stock-reads.service.js';
+import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
+
+export type ApplicationCreateInput = z.output<typeof ApplicationCreateRequestSchema>;
+export type ApplicationOptionsInput = z.output<typeof ApplicationOptionsQuerySchema>;
+export type ApplicationReversalInput = z.output<typeof ApplicationReversalRequestSchema>;
+
+const field = (path: string, message: string) =>
+  new ProblemException('validation_failed', { errors: [{ path, message }] });
+
+type EntitlementRow = {
+  id: string;
+  status: string;
+  beneficiaryPersonId: string | null;
+  vaccineId: string;
+  soldUnitId: string;
+  saleId: string;
+};
+
+type ApplicationRow = {
+  id: string;
+  unit_id: string;
+  unit_name: string;
+  patient_person_id: string;
+  patient_name: string;
+  guardian_person_id: string | null;
+  guardian_name: string | null;
+  vaccine_id: string;
+  vaccine_name: string;
+  product_id: string;
+  trade_name: string;
+  manufacturer: string;
+  lot_id: string;
+  lot_number: string;
+  expires_on: Date;
+  dose: string;
+  route: string;
+  site: string;
+  applied_at: Date;
+  applied_by: string;
+  applier_name: string;
+  vaccinator_council: string;
+  vaccinator_number: string;
+  vaccinator_uf: string;
+  entitlement_id: string;
+  sale_number: number;
+  screening_version: number;
+  alerts: string[];
+  reversed_at: Date | null;
+  reversed_by: string | null;
+  reverser_name: string | null;
+  reversal_reason: Uint8Array | null;
+};
+
+const isoDate = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Id fixo da pergunta inicial `position` da rede (formato UUID, a partir de um hash). */
+function defaultQuestionId(tenantId: string, position: number): string {
+  const h = createHash('sha256').update(`sl:screening:${tenantId}:1:${position}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${h.slice(18, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * M08 — Registro de aplicações (ADR-0013). Uma transação por aplicação: direito de dose travado,
+ * triagem conferida, dose consumida pelo `stock_post`, aplicação e respostas gravadas e o direito
+ * marcado como aplicado. O estorno é por outra pessoa e devolve a dose ao lote.
+ */
+@Injectable()
+export class ApplicationsService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly clock: ClockService,
+    private readonly pii: PiiCipher,
+  ) {}
+
+  // ================================================================ triagem
+
+  /**
+   * A versão em vigor da triagem. Sem versão gravada, a lista inicial (D2) aparece como versão 1, com
+   * ids fixos por rede e posição, SEM gravar (leitura sem efeito); a primeira aplicação a grava.
+   */
+  async screening(auth: RequestAuth): Promise<ScreeningQuestionnaire> {
+    return this.db.run((tx) => this.currentScreening(tx, auth, false));
+  }
+
+  private async currentScreening(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    persist: boolean,
+  ): Promise<ScreeningQuestionnaire> {
+    const current = await tx.screeningQuestionnaire.findFirst({
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    if (!current) {
+      const questions = DEFAULT_SCREENING_QUESTIONS.map((q, i) => ({
+        id: defaultQuestionId(auth.session.tenantId, i + 1),
+        text: q.text,
+        riskAnswer: q.riskAnswer,
+        blocking: q.blocking,
+        position: i + 1,
+      }));
+      if (persist) {
+        // Duas primeiras aplicações ao mesmo tempo: a trava faz a segunda ver a versão já gravada.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:screening:${auth.session.tenantId}`}))`;
+        const again = await tx.screeningQuestionnaire.findFirst({ select: { version: true } });
+        if (!again) {
+          await tx.screeningQuestionnaire.create({
+            data: { tenantId: auth.session.tenantId, version: 1, createdBy: auth.user.id },
+          });
+          await tx.screeningQuestion.createMany({
+            data: questions.map((q) => ({ tenantId: auth.session.tenantId, version: 1, ...q })),
+          });
+        }
+      }
+      return { version: 1, questions };
+    }
+    const questions = await tx.screeningQuestion.findMany({
+      where: { version: current.version },
+      orderBy: { position: 'asc' },
+      select: { id: true, text: true, riskAnswer: true, blocking: true, position: true },
+    });
+    return {
+      version: current.version,
+      questions: questions.map((q) => ({ ...q, riskAnswer: q.riskAnswer as 'yes' | 'no' })),
+    };
+  }
+
+  // ================================================================ opções
+
+  async options(auth: RequestAuth, input: ApplicationOptionsInput): Promise<ApplicationOptions> {
+    const unit = requireUnit(auth, input.unitId, 'applications.write', 'aplicar vacinas');
+    return this.db.run(async (tx) => {
+      const entitlement = await this.entitlement(tx, input.entitlementId, unit.id, false);
+      const personId = entitlement.beneficiaryPersonId!;
+      const patient = await tx.patient.findUniqueOrThrow({
+        where: { id: personId },
+        select: { id: true, fullName: true, socialName: true, birthDate: true },
+      });
+      const vaccine = await tx.vaccine.findUniqueOrThrow({
+        where: { id: entitlement.vaccineId },
+        select: { id: true, name: true, route: true },
+      });
+      const previous = await tx.vaccineApplication.findMany({
+        where: { patientPersonId: personId, vaccineId: vaccine.id, reversedAt: null },
+        orderBy: { appliedAt: 'asc' },
+        select: { dose: true, appliedAt: true },
+      });
+      return {
+        entitlementId: entitlement.id,
+        patient: {
+          personId,
+          name: patient.socialName ?? patient.fullName,
+          isMinor: this.isMinor(patient.birthDate, unit.timezone),
+        },
+        vaccine: { id: vaccine.id, name: vaccine.name, route: vaccine.route as VaccineRoute },
+        lots: await this.lots(tx, unit.id, unit.timezone, vaccine.id),
+        screening: await this.currentScreening(tx, auth, false),
+        previousDoses: previous.map((p) => ({ dose: p.dose as ApplicationDose, appliedAt: p.appliedAt.toISOString() })),
+      };
+    });
+  }
+
+  // ================================================================ aplicar
+
+  async apply(auth: RequestAuth, client: ClientInfo, input: ApplicationCreateInput): Promise<VaccineApplication> {
+    const unit = requireUnit(auth, input.unitId, 'applications.write', 'aplicar vacinas');
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const registry = await tx.professionalRegistry.findUnique({
+        where: { tenantId_userId: { tenantId, userId: auth.user.id } },
+      });
+      if (!registry) throw new ProblemException('application.registry_required');
+      const entitlement = await this.entitlement(tx, input.entitlementId, unit.id, true);
+      const personId = entitlement.beneficiaryPersonId!;
+
+      // Triagem: a versão em vigor, uma resposta por pergunta.
+      const screening = await this.currentScreening(tx, auth, true);
+      if (screening.version !== input.screeningVersion) throw new ProblemException('application.screening_outdated');
+      const answers = new Map(input.screening.map((a) => [a.questionId, a.answer]));
+      if (answers.size !== input.screening.length || screening.questions.some((q) => !answers.has(q.id))) {
+        throw field('screening', 'Responda todas as perguntas da triagem');
+      }
+      if (answers.size !== screening.questions.length) throw new ProblemException('application.screening_outdated');
+      const risky = screening.questions.filter((q) => answers.get(q.id) === q.riskAnswer);
+      if (risky.some((q) => q.blocking)) throw new ProblemException('application.screening_blocked');
+      const alerts: ('screening_risk' | 'lot_outside_fefo')[] = [];
+      if (risky.length > 0) {
+        if (!input.riskConfirmation) {
+          throw field('riskConfirmation', 'Confirme a aplicação apesar da resposta de risco, com o motivo');
+        }
+        alerts.push('screening_risk');
+      }
+
+      // Menor de idade: o responsável presente, com vínculo ativo.
+      const patient = await tx.patient.findUniqueOrThrow({ where: { id: personId }, select: { birthDate: true } });
+      if (this.isMinor(patient.birthDate, unit.timezone)) {
+        const link = input.guardianId
+          ? await tx.patientGuardian.findFirst({
+              where: { patientId: personId, guardianId: input.guardianId, endedAt: null },
+              select: { id: true },
+            })
+          : null;
+        if (!link) throw new ProblemException('application.guardian_required');
+      }
+
+      // Lote: disponível na unidade, desta vacina; fora do primeiro do FEFO, com motivo.
+      const lots = await this.lots(tx, unit.id, unit.timezone, entitlement.vaccineId);
+      const lot = lots.find((l) => l.lotId === input.lotId);
+      if (!lot) throw new ProblemException('application.lot_unavailable');
+      if (lots[0]!.lotId !== lot.lotId) {
+        if (!input.lotReason) throw field('lotReason', 'Informe o motivo de não usar o lote que vence primeiro');
+        alerts.push('lot_outside_fefo');
+      }
+
+      let movementId: string;
+      try {
+        movementId = await postStock(tx, {
+          unitId: unit.id,
+          lotId: lot.lotId,
+          kind: 'consume',
+          onHand: -1,
+          recordedBy: auth.user.id,
+        });
+      } catch (error) {
+        if (error instanceof ProblemException) throw new ProblemException('application.lot_unavailable');
+        throw error;
+      }
+
+      const owner = { tenantId, patientId: personId };
+      const application = await tx.vaccineApplication.create({
+        data: {
+          tenantId,
+          unitId: unit.id,
+          patientPersonId: personId,
+          guardianPersonId: input.guardianId,
+          entitlementId: entitlement.id,
+          vaccineId: entitlement.vaccineId,
+          productId: lot.productId,
+          lotId: lot.lotId,
+          dose: input.dose,
+          route: input.route,
+          site: input.site,
+          appliedBy: auth.user.id,
+          vaccinatorCouncil: registry.council,
+          vaccinatorNumber: registry.number,
+          vaccinatorUf: registry.uf,
+          screeningVersion: screening.version,
+          alerts,
+          riskConfirmation: alerts.includes('screening_risk')
+            ? this.pii.sealNote(owner, 'application_note', input.riskConfirmation!)
+            : null,
+          lotReason: alerts.includes('lot_outside_fefo')
+            ? this.pii.sealNote(owner, 'application_note', input.lotReason!)
+            : null,
+          stockMovementId: movementId,
+        },
+        select: { id: true },
+      });
+      await tx.applicationScreeningAnswer.createMany({
+        data: screening.questions.map((q) => ({
+          tenantId,
+          applicationId: application.id,
+          questionId: q.id,
+          answer: answers.get(q.id)!,
+        })),
+      });
+      await tx.doseEntitlement.update({
+        where: { id: entitlement.id },
+        data: { status: 'applied', applicationUnitId: unit.id },
+      });
+      const view = await this.view(tx, tenantId, application.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'application.created',
+          entityType: 'vaccine_application',
+          entityId: application.id,
+          entityLabel: view.vaccine.name,
+          changes: {
+            dose: input.dose,
+            route: input.route,
+            site: input.site,
+            alerts,
+            screeningVersion: screening.version,
+          },
+        },
+        tx,
+      );
+      return view;
+    });
+  }
+
+  // ================================================================ estorno
+
+  async reverse(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: ApplicationReversalInput,
+  ): Promise<VaccineApplication> {
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const [row] = await tx.$queryRaw<
+        {
+          id: string;
+          unit_id: string;
+          lot_id: string;
+          patient_person_id: string;
+          entitlement_id: string;
+          applied_by: string;
+          stock_movement_id: string;
+          reversed_at: Date | null;
+        }[]
+      >`SELECT id, unit_id, lot_id, patient_person_id, entitlement_id, applied_by, stock_movement_id, reversed_at
+          FROM vaccine_applications WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!row || !hasAt(auth.grants, row.unit_id, 'applications.reverse')) {
+        throw new ProblemException('resource.not_found');
+      }
+      if (row.reversed_at) throw new ProblemException('application.already_reversed');
+      if (row.applied_by === auth.user.id) throw new ProblemException('application.self_reversal');
+      await tx.$queryRaw`SELECT id FROM dose_entitlements WHERE id = ${row.entitlement_id}::uuid FOR UPDATE`;
+      const reversalMovementId = await postStock(tx, {
+        unitId: row.unit_id,
+        lotId: row.lot_id,
+        kind: 'application_reversal',
+        onHand: 1,
+        reversesId: row.stock_movement_id,
+        recordedBy: auth.user.id,
+      });
+      await tx.vaccineApplication.update({
+        where: { id: row.id },
+        data: {
+          reversedAt: this.clock.now(),
+          reversedBy: auth.user.id,
+          reversalReason: this.pii.sealNote(
+            { tenantId, patientId: row.patient_person_id },
+            'application_note',
+            input.reason,
+          ),
+          reversalMovementId,
+        },
+      });
+      await tx.doseEntitlement.update({
+        where: { id: row.entitlement_id },
+        data: { status: 'pending', applicationUnitId: null },
+      });
+      const view = await this.view(tx, tenantId, row.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: row.unit_id,
+          unitName: view.unit.name,
+          action: 'application.reversed',
+          entityType: 'vaccine_application',
+          entityId: row.id,
+          entityLabel: view.vaccine.name,
+          changes: {},
+        },
+        tx,
+      );
+      return view;
+    });
+  }
+
+  // ================================================================ histórico
+
+  /** Histórico da pessoa nas unidades em que quem lê tem `applications.read`; leitura auditada. */
+  async history(auth: RequestAuth, client: ClientInfo, patientId: string): Promise<VaccineApplicationList> {
+    return this.db.run(async (tx) => {
+      const patient = await tx.patient.findUnique({ where: { id: patientId }, select: { id: true } });
+      if (!patient) throw new ProblemException('resource.not_found');
+      const units = auth.units.filter((u) => hasAt(auth.grants, u.id, 'applications.read')).map((u) => u.id);
+      const ids = await tx.vaccineApplication.findMany({
+        where: { patientPersonId: patientId, unitId: { in: units } },
+        orderBy: { appliedAt: 'desc' },
+        select: { id: true },
+        take: 500,
+      });
+      const items = [];
+      for (const { id } of ids) items.push(await this.view(tx, auth.session.tenantId, id));
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'application.history_viewed',
+          entityType: 'patient',
+          entityId: patientId,
+          entityLabel: null,
+          changes: { results: items.length },
+        },
+        tx,
+      );
+      return { items };
+    });
+  }
+
+  // ================================================================ apoio
+
+  /** Direito de dose da unidade (venda nesta unidade; outra unidade é a Etapa 7), pendente ou reservado. */
+  private async entitlement(
+    tx: TenantTransactionClient,
+    id: string,
+    unitId: string,
+    lock: boolean,
+  ): Promise<EntitlementRow> {
+    const rows = lock
+      ? await tx.$queryRaw<EntitlementRow[]>`
+          SELECT id, status, beneficiary_person_id AS "beneficiaryPersonId", vaccine_id AS "vaccineId",
+                 sold_unit_id AS "soldUnitId", sale_id AS "saleId"
+            FROM dose_entitlements WHERE id = ${id}::uuid FOR UPDATE`
+      : await tx.$queryRaw<EntitlementRow[]>`
+          SELECT id, status, beneficiary_person_id AS "beneficiaryPersonId", vaccine_id AS "vaccineId",
+                 sold_unit_id AS "soldUnitId", sale_id AS "saleId"
+            FROM dose_entitlements WHERE id = ${id}::uuid`;
+    const row = rows[0];
+    if (
+      !row ||
+      row.soldUnitId !== unitId ||
+      !row.beneficiaryPersonId ||
+      !['pending', 'reserved'].includes(row.status)
+    ) {
+      throw new ProblemException('application.entitlement_unavailable');
+    }
+    return row;
+  }
+
+  /** Lotes da vacina com dose disponível na unidade, não vencidos no fuso dela, na ordem FEFO. */
+  private async lots(
+    tx: TenantTransactionClient,
+    unitId: string,
+    timezone: string,
+    vaccineId: string,
+  ): Promise<ApplicationLotOption[]> {
+    const today = todayIn(timezone, this.clock.now());
+    const rows = await tx.$queryRaw<
+      {
+        lot_id: string;
+        lot_number: string;
+        expires_on: Date;
+        product_id: string;
+        trade_name: string;
+        manufacturer: string;
+        available: number;
+      }[]
+    >`SELECT l.id AS lot_id, l.lot_number, l.expires_on, p.id AS product_id, p.trade_name, p.manufacturer,
+             (b.on_hand - b.reserved - b.blocked)::int AS available
+        FROM stock_balances b
+        JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
+        JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+       WHERE b.unit_id = ${unitId}::uuid AND p.vaccine_id = ${vaccineId}::uuid
+         AND b.on_hand - b.reserved - b.blocked > 0 AND l.expires_on >= ${today}::date
+       ORDER BY l.expires_on ASC, l.lot_number ASC`;
+    return rows.map((r) => ({
+      lotId: r.lot_id,
+      lotNumber: r.lot_number,
+      expiresOn: isoDate(r.expires_on),
+      productId: r.product_id,
+      tradeName: r.trade_name,
+      manufacturer: r.manufacturer,
+      availableDoses: r.available,
+    }));
+  }
+
+  private isMinor(birthDate: Date | null, timezone: string): boolean {
+    if (!birthDate) return false;
+    const today = todayIn(timezone, this.clock.now());
+    const [y, m, d] = today.split('-').map(Number) as [number, number, number];
+    const adult = new Date(Date.UTC(y - 18, m - 1, d));
+    return birthDate.getTime() > adult.getTime();
+  }
+
+  private async view(tx: TenantTransactionClient, tenantId: string, id: string): Promise<VaccineApplication> {
+    const [r] = await tx.$queryRaw<ApplicationRow[]>`
+      SELECT a.id, a.unit_id, u.name AS unit_name, a.patient_person_id,
+             coalesce(pt.social_name, pt.full_name) AS patient_name, a.guardian_person_id,
+             coalesce(g.social_name, g.full_name) AS guardian_name, a.vaccine_id, v.name AS vaccine_name,
+             a.product_id, p.trade_name, p.manufacturer, a.lot_id, l.lot_number, l.expires_on, a.dose, a.route,
+             a.site, a.applied_at, a.applied_by, ua.name AS applier_name, a.vaccinator_council,
+             a.vaccinator_number, a.vaccinator_uf, a.entitlement_id, s.number AS sale_number,
+             a.screening_version, a.alerts, a.reversed_at, a.reversed_by, ur.name AS reverser_name,
+             a.reversal_reason
+        FROM vaccine_applications a
+        JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+        JOIN patients pt ON pt.tenant_id = a.tenant_id AND pt.id = a.patient_person_id
+        LEFT JOIN patients g ON g.tenant_id = a.tenant_id AND g.id = a.guardian_person_id
+        JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
+        JOIN vaccine_products p ON p.tenant_id = a.tenant_id AND p.id = a.product_id
+        JOIN stock_lots l ON l.tenant_id = a.tenant_id AND l.id = a.lot_id
+        JOIN users ua ON ua.tenant_id = a.tenant_id AND ua.id = a.applied_by
+        LEFT JOIN users ur ON ur.tenant_id = a.tenant_id AND ur.id = a.reversed_by
+        JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
+        JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
+       WHERE a.id = ${id}::uuid`;
+    if (!r) throw new ProblemException('resource.not_found');
+    const owner = { tenantId, patientId: r.patient_person_id };
+    return {
+      id: r.id,
+      patient: { personId: r.patient_person_id, name: r.patient_name },
+      guardian: r.guardian_person_id ? { personId: r.guardian_person_id, name: r.guardian_name ?? '' } : null,
+      unit: { id: r.unit_id, name: r.unit_name },
+      vaccine: { id: r.vaccine_id, name: r.vaccine_name },
+      product: { id: r.product_id, tradeName: r.trade_name, manufacturer: r.manufacturer },
+      lot: { id: r.lot_id, number: r.lot_number, expiresOn: isoDate(r.expires_on) },
+      dose: r.dose as ApplicationDose,
+      route: r.route as VaccineRoute,
+      site: r.site as ApplicationSite,
+      applied: { at: r.applied_at.toISOString(), userId: r.applied_by, name: r.applier_name },
+      vaccinatorRegistry: {
+        council: r.vaccinator_council as 'COREN' | 'CRM' | 'CRF',
+        number: r.vaccinator_number,
+        uf: r.vaccinator_uf,
+      },
+      entitlementId: r.entitlement_id,
+      saleNumber: r.sale_number,
+      screeningVersion: r.screening_version,
+      alerts: r.alerts as ('screening_risk' | 'lot_outside_fefo')[],
+      reversed:
+        r.reversed_at && r.reversed_by && r.reversal_reason
+          ? {
+              at: r.reversed_at.toISOString(),
+              userId: r.reversed_by,
+              name: r.reverser_name ?? '',
+              reason: this.pii.openNote(owner, 'application_note', r.reversal_reason),
+            }
+          : null,
+    };
+  }
+}

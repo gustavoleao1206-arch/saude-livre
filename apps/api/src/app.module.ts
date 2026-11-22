@@ -40,6 +40,7 @@ import { CompaniesModule } from './modules/companies/companies.module.js';
 import { PatientsModule } from './modules/patients/patients.module.js';
 import { PurchasesModule } from './modules/purchases/purchases.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
+import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
@@ -76,6 +77,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     SuppliersModule,
     PurchasesModule,
     StockModule,
+    ApplicationsModule,
     FinanceModule,
     SalesModule,
     CashModule,

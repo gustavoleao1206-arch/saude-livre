@@ -43,6 +43,12 @@ export const ProfessionalRegistryUpdateRequestSchema = z
   .meta({ id: 'ProfessionalRegistryUpdateRequest' });
 export type ProfessionalRegistryUpdateRequest = z.input<typeof ProfessionalRegistryUpdateRequestSchema>;
 
+/** `GET`/`PUT /users/:id/professional-registry`: o registro do usuário, ou `null`. */
+export const ProfessionalRegistryViewSchema = z
+  .object({ registry: ProfessionalRegistrySchema.nullable() })
+  .meta({ id: 'ProfessionalRegistryView' });
+export type ProfessionalRegistryView = z.infer<typeof ProfessionalRegistryViewSchema>;
+
 // ---------------------------------------------------------------- dose, via e local
 
 /** Dose no esquema, nos códigos usados pelo Ministério da Saúde (D1… e reforços). */
@@ -131,9 +137,16 @@ export const ApplicationLotOptionSchema = z
   .meta({ id: 'ApplicationLotOption' });
 export type ApplicationLotOption = z.infer<typeof ApplicationLotOptionSchema>;
 
+/** Consulta das opções: o direito de dose e a unidade onde será aplicado. */
+export const ApplicationOptionsQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  entitlementId: z.uuid({ error: 'Selecione a dose' }),
+});
+export type ApplicationOptionsQuery = z.input<typeof ApplicationOptionsQuerySchema>;
+
 /**
- * `GET /applications/options?entitlementId=` (`applications.write`, com `X-Unit-Id`): o que a tela
- * precisa para aplicar aquele direito de dose na unidade ativa.
+ * `GET /applications/options?unitId=&entitlementId=` (`applications.write` na unidade): o que a tela
+ * precisa para aplicar aquele direito de dose.
  */
 export const ApplicationOptionsSchema = z
   .object({
@@ -153,7 +166,7 @@ export type ApplicationOptions = z.infer<typeof ApplicationOptionsSchema>;
 const reasonText = cleanText(3, 300);
 
 /**
- * `POST /applications` (`applications.write`, `Idempotency-Key`, `X-Unit-Id`). O horário é o do
+ * `POST /applications` (`applications.write` na unidade, `Idempotency-Key`). O horário é o do
  * servidor, no fuso da unidade.
  * - `screening`: uma resposta por pergunta da versão informada (`application.screening_outdated`
  *   se a versão mudou);
@@ -163,6 +176,7 @@ const reasonText = cleanText(3, 300);
  */
 export const ApplicationCreateRequestSchema = z
   .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
     entitlementId: UuidSchema,
     lotId: UuidSchema,
     dose: ApplicationDoseSchema,

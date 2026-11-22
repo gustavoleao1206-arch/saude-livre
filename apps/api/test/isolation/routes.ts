@@ -237,6 +237,10 @@ const FIN_ESCREVER = permissao('finance.write');
 const FIN_APROVAR = permissao('finance.approve', 'network');
 const FIN_CONFIG = permissao('finance.settings.manage', 'network');
 const VENDAS_ESCREVER = permissao('sales.write');
+// M08 (ADR-0013)
+const APLIC_LER = permissao('applications.read');
+const APLIC_ESCREVER = permissao('applications.write');
+const APLIC_ESTORNAR = permissao('applications.reverse');
 const VENDAS_APROVAR = permissao('sales.approve');
 const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
@@ -3465,6 +3469,137 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       v.igual('duplicate-check: nenhum candidato da outra rede', body.possible, []);
     },
     contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- M08 (ADR-0013)
+  'GET /applications/screening': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: '/applications/screening', status: [200] }),
+    tenant: na('a triagem é a da própria rede: sem id, filtro nem referência; o tenant vem da sessão'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /applications/options': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: '/applications/options', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'opções da aplicação com o direito de dose de outro tenant',
+        (id) => atk.admin.get(`/applications/options?unitId=${atk.unitId}&entitlementId=${id}`),
+        vic.comercial.direitoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /applications': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({ caminho: '/applications', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'aplicação com o direito de dose de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/applications',
+            {
+              unitId: atk.unitId,
+              entitlementId: id,
+              lotId: vic.suprimentos.loteId,
+              dose: 'D1',
+              route: 'intramuscular',
+              site: 'left_deltoid',
+              screeningVersion: 1,
+              screening: [{ questionId: rnd(), answer: 'no' }],
+            },
+            chave(),
+          ),
+        vic.comercial.direitoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /applications/{id}/reversal': {
+    acesso: APLIC_ESTORNAR,
+    inocua: () => ({ caminho: `/applications/${rnd()}/reversal`, corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'estorno de aplicação inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/applications/${id}/reversal`,
+        rnd(),
+        { reason: 'Tentativa de outro tenant' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /patients/{id}/applications': {
+    acesso: APLIC_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}/applications`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /patients/:id/applications',
+        atk.admin,
+        'get',
+        (id) => `/patients/${id}/applications`,
+        vic.familia.filhoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /users/{id}/professional-registry': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/professional-registry`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /users/:id/professional-registry',
+        atk.admin,
+        'get',
+        (id) => `/users/${id}/professional-registry`,
+        vic.userId,
+      ),
+    contencao: async (m, v) => {
+      await semRastro(
+        v,
+        'gerente lê o registro profissional de usuário de rede',
+        m.nav.gerente,
+        'get',
+        (id) => `/users/${id}/professional-registry`,
+        m.alvo.rede,
+      );
+      v.status(
+        'controle: gerente lê o registro do caixa da MCZ',
+        await m.nav.gerente.get(`/users/${m.alvo.livre}/professional-registry`),
+        200,
+      );
+    },
+  },
+  'PUT /users/{id}/professional-registry': {
+    acesso: USUARIOS,
+    inocua: () => ({ caminho: `/users/${rnd()}/professional-registry`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /users/:id/professional-registry',
+        atk.admin,
+        'put',
+        (id) => `/users/${id}/professional-registry`,
+        vic.userId,
+        { registry: null },
+      ),
+    contencao: async (m, v) => {
+      await semRastro(
+        v,
+        'gerente altera o registro profissional de usuário de rede',
+        m.nav.gerente,
+        'put',
+        (id) => `/users/${id}/professional-registry`,
+        m.alvo.rede,
+        { registry: null },
+      );
+    },
   },
   'POST /patients/cpf-lookup': {
     acesso: PACIENTES_ESCREVER,

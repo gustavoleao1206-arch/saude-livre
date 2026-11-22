@@ -11,6 +11,9 @@ import { AeadBox, type Bytes, deriveSubkey, toBytes } from './secret-box.js';
  */
 export type PiiField = 'cpf' | 'cns' | 'foreign_document';
 
+/** M08 (ADR-0013): textos livres da aplicação (motivos), abertos só na pessoa da aplicação. */
+export type PiiNoteField = 'application_note';
+
 /** Registro dono do identificador: o texto cifrado só abre nesta pessoa deste tenant. */
 export interface PiiOwner {
   readonly tenantId: string;
@@ -41,6 +44,15 @@ export class PiiCipher {
 
   open(owner: PiiOwner, field: PiiField, sealed: Uint8Array): string {
     return this.box.open(sealed, aadOf(owner, field)).toString('utf8');
+  }
+
+  /** Texto livre de saúde ligado à pessoa (mesma subchave e o mesmo formato de dados associados). */
+  sealNote(owner: PiiOwner, field: PiiNoteField, value: string): Bytes {
+    return this.box.seal(Buffer.from(value, 'utf8'), `patient:${owner.tenantId}:${owner.patientId}:${field}`);
+  }
+
+  openNote(owner: PiiOwner, field: PiiNoteField, sealed: Uint8Array): string {
+    return this.box.open(sealed, `patient:${owner.tenantId}:${owner.patientId}:${field}`).toString('utf8');
   }
 }
 
