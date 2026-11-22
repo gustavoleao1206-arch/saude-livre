@@ -400,3 +400,7 @@ it("0.6.4: baixa preserva multa e juros editados quando o pai renderiza de novo"
   expect(screen.getByLabelText("Multa · linha 1")).toHaveValue("12,34");
   expect(screen.getByLabelText("Juros · linha 1")).toHaveValue("7,89");
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));

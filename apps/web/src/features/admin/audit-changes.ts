@@ -19,6 +19,15 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  enabled: "Emissão automática ligada",
+  taxRegime: "Regime tributário",
+  municipalityCode: "Código IBGE do município",
+  serviceCode: "Código de tributação nacional do serviço",
+  issRate: "ISS (%)",
+  cbsRate: "CBS (%)",
+  ibsRate: "IBS (%)",
+  amount: "Valor",
+
   cardGroup: "Linha no cartão de vacinas",
   alsoCovers: "Também conta para",
   kind: "Tipo de busca",
@@ -145,6 +154,7 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  taxRegime: C.FISCAL_TAX_REGIME_LABELS,
   cardGroup: C.VACCINE_CARD_GROUP_LABELS,
   alsoCovers: C.VACCINE_CARD_GROUP_LABELS,
   action: C.AUDIT_ACTION_LABELS,

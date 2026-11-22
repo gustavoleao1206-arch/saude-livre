@@ -277,3 +277,7 @@ it("lista de vendas resolve a razão social mesmo com nome fantasia na resposta 
   mount(<SalesListPage />);
   expect(await screen.findByText("Aurora Serviços Exemplo Ltda.", { selector: "p" })).toBeVisible();
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));

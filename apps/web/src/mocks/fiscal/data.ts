@@ -1,0 +1,193 @@
+import * as C from "@sl/contracts";
+import { adminStore } from "@/mocks/admin/store";
+import type { FiscalData } from "@/features/fiscal/data";
+import {
+  clone,
+  fail,
+  find,
+  getCommerceStore,
+  id,
+  now,
+  page,
+  parse,
+  stamp,
+  unit,
+  version,
+} from "@/mocks/commerce/store";
+interface FiscalStore {
+  settings: C.FiscalSettings[];
+  documents: C.FiscalDocument[];
+  sequences: Record<string, number>;
+}
+const stores = new Map<string, FiscalStore>();
+export function resetFiscalStore() {
+  stores.clear();
+}
+export function getFiscalStore(session: C.SessionContext): FiscalStore {
+  let store = stores.get(session.tenant.id);
+  if (!store) {
+    store = { settings: [], documents: [], sequences: {} };
+    stores.set(session.tenant.id, store);
+  }
+  const entities = [
+    ...adminStore.entities,
+    ...session.units.map((u) => ({ id: u.legalEntityId, cnpj: u.legalEntityCnpj, corporateName: u.legalEntityName })),
+  ];
+  for (const entity of entities) {
+    if (store.settings.some((s) => s.legalEntityId === entity.id)) continue;
+    store.settings.push(
+      C.FiscalSettingsSchema.parse({
+        legalEntityId: entity.id,
+        cnpj: entity.cnpj,
+        corporateName: entity.corporateName,
+        configured: false,
+        enabled: false,
+        enabledAt: null,
+        municipalRegistration: null,
+        municipalityCode: null,
+        taxRegime: "lucro_real",
+        serviceCode: null,
+        serviceDescription: null,
+        issRate: "0.00",
+        cbsRate: "0.90",
+        ibsRate: "0.10",
+        certificateConfigured: false,
+        version: 0,
+        updated: null,
+      }),
+    );
+  }
+  return store;
+}
+function taxSnapshot(amount: string, settings: C.FiscalSettings) {
+  const tax = (rate: string) =>
+    C.centsToMoney((C.moneyToCents(amount) * BigInt(Math.round(Number(rate) * 100)) + 5000n) / 10000n);
+  return {
+    serviceCode: settings.serviceCode!,
+    issRate: settings.issRate,
+    issAmount: tax(settings.issRate),
+    cbsRate: settings.cbsRate,
+    cbsAmount: tax(settings.cbsRate),
+    ibsRate: settings.ibsRate,
+    ibsAmount: tax(settings.ibsRate),
+  };
+}
+export function createFiscalMock(session: C.SessionContext): FiscalData {
+  const db = () => getFiscalStore(session);
+  function allow(permission: C.PermissionCode, network = false) {
+    if (!(network ? session.networkPermissions : session.permissions).includes(permission)) fail("access.forbidden");
+  }
+  function document(id: string, permission: C.PermissionCode) {
+    allow(permission);
+    const row = find(db().documents, id);
+    unit(session, row.unit.id, permission, false);
+    return row;
+  }
+  function settingsFor(legalEntityId: string) {
+    const settings = db().settings.find((s) => s.legalEntityId === legalEntityId);
+    if (!settings?.enabled || !settings.serviceCode) fail("fiscal.not_configured");
+    return settings;
+  }
+  return {
+    settings: async () => {
+      allow("fiscal.settings.manage", true);
+      return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));
+    },
+    updateSettings: async (legalEntityId, input) => {
+      allow("fiscal.settings.manage", true);
+      const value = parse(C.FiscalSettingsUpdateRequestSchema, input);
+      const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
+      version(row, value);
+      const enabledAt = value.enabled ? (row.enabledAt ?? now()) : null;
+      Object.assign(row, value, {
+        version: row.version + 1,
+        configured: true,
+        enabledAt,
+        issRate: Number(value.issRate).toFixed(2),
+        cbsRate: Number(value.cbsRate).toFixed(2),
+        ibsRate: Number(value.ibsRate).toFixed(2),
+        updated: stamp(session),
+      });
+      return parse(C.FiscalSettingsSchema, clone(row));
+    },
+    documents: async (query) => {
+      allow("fiscal.read");
+      const q = parse(C.FiscalDocumentListQuerySchema, query);
+      unit(session, q.unitId, "fiscal.read");
+      const rows = db()
+        .documents.filter(
+          (d) =>
+            d.unit.id === q.unitId && (!q.status || d.status === q.status) && (!q.saleId || d.sale.id === q.saleId),
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      return parse(C.FiscalDocumentPageSchema, page(rows, q));
+    },
+    document: async (id) => parse(C.FiscalDocumentSchema, clone(document(id, "fiscal.read"))),
+    enqueue: async (input) => {
+      allow("fiscal.write");
+      const { saleId } = parse(C.FiscalDocumentCreateRequestSchema, input);
+      const sale = find(getCommerceStore(session).sales, saleId);
+      unit(session, sale.unitId, "fiscal.write", false);
+      if (sale.paymentStatus !== "paid" || C.moneyToCents(sale.total) <= 0n) fail("fiscal.sale_not_paid");
+      const settings = settingsFor(sale.legalEntityId);
+      if (db().documents.some((d) => d.sale.id === saleId && d.status !== "cancelled")) fail("fiscal.document_exists");
+      const d = parse(C.FiscalDocumentSchema, {
+        id: id(),
+        kind: "nfse",
+        status: "queued",
+        environment: null,
+        sale: { id: sale.id, number: sale.number },
+        unit: { id: sale.unitId, name: sale.unitName },
+        legalEntity: { id: settings.legalEntityId, cnpj: settings.cnpj, corporateName: settings.corporateName },
+        taker: {
+          kind: sale.customerKind,
+          name: sale.company?.corporateName ?? sale.payer?.name ?? "Consumidor fictício",
+        },
+        amount: sale.total,
+        ...taxSnapshot(sale.total, settings),
+        number: null,
+        accessKey: null,
+        issuedAt: null,
+        attempts: 0,
+        rejection: null,
+        cancelled: null,
+        createdAt: now(),
+      });
+      db().documents.push(d);
+      return clone(d);
+    },
+    retry: async (id) => {
+      const d = document(id, "fiscal.write");
+      if (d.status !== "rejected") fail("fiscal.invalid_status");
+      Object.assign(d, taxSnapshot(d.amount, settingsFor(d.legalEntity.id)), { status: "queued" });
+      return parse(C.FiscalDocumentSchema, clone(d));
+    },
+    cancel: async (id, input) => {
+      const d = document(id, "fiscal.write");
+      const value = parse(C.FiscalDocumentCancelRequestSchema, input);
+      if (d.status !== "authorized") fail("fiscal.invalid_status");
+      Object.assign(d, { status: "cancelled", cancelled: { ...stamp(session), reason: value.reason } });
+      return parse(C.FiscalDocumentSchema, clone(d));
+    },
+  };
+}
+/** Controle exclusivo de teste: simula o trabalho assíncrono do emissor, sem temporizadores ou rede. */
+export function processFiscalQueue(session: C.SessionContext) {
+  const db = getFiscalStore(session);
+  for (const d of db.documents.filter((d) => d.status === "queued")) {
+    d.attempts += 1;
+    if (d.serviceCode === "999999") {
+      d.status = "rejected";
+      d.rejection = { code: "E0312", message: "Código de tributação nacional inválido para o município (simulação)." };
+    } else {
+      d.status = "authorized";
+      d.environment = "simulated";
+      d.number = String((db.sequences[d.legalEntity.id] = (db.sequences[d.legalEntity.id] ?? 0) + 1));
+      d.accessKey = `SIM${d.id.replaceAll("-", "").toUpperCase()}`;
+      d.issuedAt = now();
+      d.rejection = null;
+    }
+    C.FiscalDocumentSchema.parse(d);
+  }
+  return clone(db.documents);
+}

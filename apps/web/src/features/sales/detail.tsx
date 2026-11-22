@@ -1,4 +1,5 @@
 "use client";
+import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useCallback, useState } from "react";
@@ -276,6 +277,7 @@ function SaleDetail({ id }: { id: string }) {
             ))}
             <ListState list={entitlements} />
           </Section>
+          <SaleFiscalSection sale={sale} />
           <Section title="Pagamentos">
             {!sale.payments.length && <p>Nenhum pagamento registrado.</p>}
             {sale.payments.map((p) => (
