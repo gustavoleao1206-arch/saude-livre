@@ -54,7 +54,8 @@ sl_wipe_tenant_data() {
       "client_companies", "company_contracts", "company_contract_prices", "finance_settlement_batches",
       "finance_settlements",
       "professional_registries", "screening_questionnaires", "screening_questions", "vaccine_applications",
-      "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "login_attempts"];
+      "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "crm_contacts",
+      "login_attempts"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
     await client.connect();
