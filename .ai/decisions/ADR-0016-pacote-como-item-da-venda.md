@@ -73,7 +73,7 @@ A devolução sai pela forma do pagamento (P5: sem crédito do cliente).
 
 ## Consequências
 
-- **Contratos 0.13.0:**
+- **Contratos 0.14.0** (eram 0.13.0; o M07a entrou antes e usou 0.13.0, em 23/11/2026):
   - tipo de item `package`;
   - catálogo, versões e termos do pacote;
   - `packageRefund()`;
