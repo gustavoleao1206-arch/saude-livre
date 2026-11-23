@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 22/11/2026 pelo Claude._
+_Atualizado em 23/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -207,6 +207,11 @@ _Atualizado em 22/11/2026 pelo Claude._
         - telas na T-0023, aprovada (`.ai/reports/T-0023-review.md`);
         - web 1.818 testes, API 995, E2E com 215 de 215 e de ponta a ponta com 56 de 56;
       - falta a validação da triagem, das linhas do cartão e das regras da situação vacinal pelo responsável técnico;
+    - M07 Agendamentos (`.ai/architecture/M07-agendamentos.md`): Fase A feita em 23/11 ("Continue o módulo de agendamento");
+      - AG1, AG2, AG3, AG5 e AG6 aprovadas como recomendadas: grade com vagas por horário, agendar sem venda (vende na chegada), reserva a 7 dias da data, falta volta a pendente, Recepção e Gerente agendam;
+      - AG4: confirmação automática pelo WhatsApp oficial, com emissor simulado até a contratação (custo a aprovar pelo proprietário);
+      - AG7: domicílio incluído (parte M07b); AG8–AG10 pendentes, e o RT confere as regras da vacinação em domicílio;
+      - próximo: Fase B, ADR-0018 (agenda e reserva) e ADR-0019 (canal de mensagens);
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
       - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
         - API do Claude (ADR-0017, contratos 0.12.0, migração `20261122040000_m11_crm_lista_de_contatos`):
