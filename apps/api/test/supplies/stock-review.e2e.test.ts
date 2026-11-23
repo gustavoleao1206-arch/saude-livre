@@ -65,7 +65,6 @@ describe('M04: revisão final independente — recolhimento, perdas, inventário
           {
             cnpj: SUPPLIER_CNPJ,
             corporateName: 'Distribuidora Fictícia Ltda',
-            licenseValidUntil: isoDay(start, 365),
           },
           chave(),
         )

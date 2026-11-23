@@ -62,7 +62,6 @@ describe('M04: estoque — inventário cego, mínimos, alertas e cadeia de frio 
           {
             cnpj: SUPPLIER_CNPJ,
             corporateName: 'Distribuidora Fictícia Ltda',
-            licenseValidUntil: isoDay(start, 365),
           },
           chave(),
         )

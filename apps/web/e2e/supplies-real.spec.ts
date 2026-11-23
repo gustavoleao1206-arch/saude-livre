@@ -238,7 +238,6 @@ test("o administrador entra e cadastra a vacina, a apresentação, o fornecedor 
   await a.create("/suppliers", {
     cnpj: data.supplierCnpj,
     corporateName: data.supplier,
-    licenseValidUntil: "2099-12-31",
   });
   const roles = await a.get<RoleList>("/roles");
   const role = roles.items.find((r) => r.isSystem && r.name === "Gerente de unidade")!;

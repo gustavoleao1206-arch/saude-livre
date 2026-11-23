@@ -773,24 +773,21 @@ model VaccineProduct {
 
 /// Fornecedor (distribuidor). Da rede. O contato é dado de pessoa natural: fora do sl_readonly.
 model Supplier {
-  tenantId          String    @map("tenant_id") @db.Uuid
-  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  cnpj              String    @db.Char(14)
-  corporateName     String    @map("corporate_name")
-  tradeName         String?   @map("trade_name")
-  contactName       String?   @map("contact_name")
-  contactEmail      String?   @map("contact_email")
-  contactPhone      String?   @map("contact_phone")
-  afeNumber         String?   @map("afe_number")
-  licenseNumber     String?   @map("license_number")
-  licenseValidUntil DateTime? @map("license_valid_until") @db.Date
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  cnpj          String   @db.Char(14)
+  corporateName String   @map("corporate_name")
+  tradeName     String?  @map("trade_name")
+  contactName   String?  @map("contact_name")
+  contactEmail  String?  @map("contact_email")
+  contactPhone  String?  @map("contact_phone")
   /// active | inactive
-  status            String    @default("active")
-  version           Int       @default(1)
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy         String?   @map("created_by") @db.Uuid
-  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy         String?   @map("updated_by") @db.Uuid
+  status        String   @default("active")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String?  @map("created_by") @db.Uuid
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String?  @map("updated_by") @db.Uuid
 
   orders   PurchaseOrder[]
   receipts StockReceipt[]
@@ -2268,4 +2265,3 @@ model FiscalDocument {
   @@index([tenantId, unitId, createdAt(sort: Desc)])
   @@map("fiscal_documents")
 }
-

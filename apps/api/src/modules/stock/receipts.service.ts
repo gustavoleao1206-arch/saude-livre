@@ -7,7 +7,6 @@ import {
   costPerDoseTicks,
   dosesPerCommercialUnit,
   INVOICE_TOTAL_TOLERANCE_CENTS,
-  isSupplierLicenseBlocking,
   moneyToCents,
   priceVariancePercent,
   type PurchaseOrderStatus,
@@ -22,7 +21,6 @@ import {
   type StockReceiptOptionsQueryParsed,
   type StockReceiptPage,
   type StockRefusalReason,
-  supplierLicenseStatus,
   ticksToUnitPrice,
   unitPriceToTicks,
 } from '@sl/contracts';
@@ -111,18 +109,19 @@ const RECEIPT_SELECT = {
 } as const satisfies Prisma.StockReceiptSelect;
 type ReceiptRow = Prisma.StockReceiptGetPayload<{ select: typeof RECEIPT_SELECT }>;
 
-/** Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa, quarentena). */
-function entryBlockOrigin(recall: boolean, outOfRange: boolean, quarantine: boolean): StockBlockOrigin | null {
+/**
+ * Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa). A quarentena
+ * pela licença do fornecedor saiu na 0.12.1 (decisão 5 revogada em 23/11/2026).
+ */
+function entryBlockOrigin(recall: boolean, outOfRange: boolean): StockBlockOrigin | null {
   if (recall) return 'recall';
   if (outOfRange) return 'arrival_temperature';
-  if (quarantine) return 'quarantine';
   return null;
 }
 
 const BLOCK_REASON: Record<string, string> = {
   recall: 'Lote em recolhimento na rede',
   arrival_temperature: 'Chegou fora da faixa de conservação',
-  quarantine: 'Fornecedor com licença sanitária vencida ou sem validade (quarentena)',
 };
 
 /**
@@ -214,21 +213,17 @@ export class ReceiptsService {
    */
   async options(auth: RequestAuth, query: StockReceiptOptionsQueryParsed): Promise<StockReceiptOptions> {
     const unit = requireUnit(auth, query.unitId, 'stock.receive', 'receber vacinas');
-    const today = todayIn(unit.timezone, this.clock.now());
     return this.db.run(async (tx) => {
       const supplier = await tx.supplier.findFirst({
         where: { cnpj: query.issuerCnpj },
-        select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true, licenseValidUntil: true },
+        select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true },
       });
       if (!supplier) return { supplier: null, orderItems: [] };
-      const licenseValidUntil = dateOrNull(supplier.licenseValidUntil);
       const view = {
         id: supplier.id,
         name: supplier.tradeName ?? supplier.corporateName,
         cnpj: supplier.cnpj,
         status: supplier.status as ActiveStatus,
-        licenseStatus: supplierLicenseStatus(licenseValidUntil, today),
-        licenseValidUntil,
       };
       if (supplier.status !== 'active') return { supplier: view, orderItems: [] };
       const orders = await tx.purchaseOrder.findMany({
@@ -296,13 +291,10 @@ export class ReceiptsService {
       // ---- fornecedor, CNPJs e chave
       const supplier = await tx.supplier.findUnique({
         where: { id: input.supplierId },
-        select: { id: true, cnpj: true, status: true, licenseValidUntil: true, corporateName: true },
+        select: { id: true, cnpj: true, status: true, corporateName: true },
       });
       if (!supplier) throw fieldError('validation_failed', 'supplierId', 'Selecione um fornecedor cadastrado');
       if (supplier.status !== 'active') throw new ProblemException('supplier.inactive');
-      const quarantine = isSupplierLicenseBlocking(
-        supplierLicenseStatus(dateOrNull(supplier.licenseValidUntil), today),
-      );
       if (input.invoice.recipientCnpj !== unit.legalEntityCnpj)
         throw new ProblemException('stock.receipt_recipient_mismatch');
       if (input.invoice.issuerCnpj !== supplier.cnpj) throw new ProblemException('stock.receipt_issuer_mismatch');
@@ -511,7 +503,8 @@ export class ReceiptsService {
             invoiceTotal: input.invoice.total,
             arrivalTemperatureC: input.arrivalTemperatureC,
             arrivalOutOfRange,
-            quarantine,
+            // Histórico: a quarentena pela licença saiu na 0.12.1.
+            quarantine: false,
             storageEquipmentId: input.storageEquipmentId,
             withoutOrder,
             withoutOrderReason: withoutOrder ? input.withoutOrderReason : null,
@@ -584,7 +577,7 @@ export class ReceiptsService {
             unitId: unit.id,
             doses: lotInput.doses,
             itemLotId: itemLot.id,
-            origin: entryBlockOrigin(recall !== undefined, outOfRange, quarantine),
+            origin: entryBlockOrigin(recall !== undefined, outOfRange),
             recallId: recall?.id ?? null,
           });
         }
@@ -666,7 +659,7 @@ export class ReceiptsService {
         approvedCents: paid.length ? approvedCents : null,
         flags: [
           ...(input.refusals.length ? (['door_refusal'] as const) : []),
-          ...(quarantine || entries.some((e) => e.origin !== null) ? (['quarantine'] as const) : []),
+          ...(entries.some((e) => e.origin !== null) ? (['quarantine'] as const) : []),
         ],
         by: auth.user.id,
       });
@@ -686,7 +679,6 @@ export class ReceiptsService {
             doses: planned.reduce((s, x) => s + x.doses, 0),
             itemCount: planned.length,
             withoutOrder,
-            quarantine,
             arrivalOutOfRange,
             priceAboveOrder: planned.some((x) => x.variance !== null && x.variance > PRICE_VARIANCE_ALERT_PERCENT),
           },

@@ -62,7 +62,6 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
           {
             cnpj: SUPPLIER_CNPJ,
             corporateName: 'Distribuidora Fictícia Ltda',
-            licenseValidUntil: isoDay(start, 365),
           },
           chave(),
         )
@@ -263,7 +262,9 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       const optionsRes = await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=${SUPPLIER_CNPJ}`);
       expectStatus(optionsRes, 200);
       const options = StockReceiptOptionsSchema.parse(optionsRes.body);
-      expect(options.supplier).toMatchObject({ id: supplierId, status: 'active', licenseStatus: 'valid' });
+      // 0.12.1: sem a licença do fornecedor nas opções.
+      expect(Object.keys(options.supplier ?? {}).sort()).toEqual(['cnpj', 'id', 'name', 'status']);
+      expect(options.supplier).toMatchObject({ id: supplierId, cnpj: SUPPLIER_CNPJ, status: 'active' });
       expect(options.supplier).not.toHaveProperty('contactName');
       expect(options.orderItems).toEqual([
         expect.objectContaining({

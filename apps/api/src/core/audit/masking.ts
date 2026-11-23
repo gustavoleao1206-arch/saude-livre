@@ -22,7 +22,7 @@ const PRODUCT_FIELDS = [
   'storageMinC',
   'storageMaxC',
 ];
-const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'afeNumber', 'licenseNumber', 'licenseValidUntil'];
+const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName'];
 /** Empresa cliente (4b): dados da empresa; o contato só como lista dos campos alterados. */
 const COMPANY_FIELDS = ['corporateName', 'tradeName', 'stateRegistration', 'municipalRegistration', 'billingEmail'];
 /** Termos do contrato (as notas livres ficam de fora). */

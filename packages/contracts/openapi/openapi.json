@@ -9133,20 +9133,6 @@
             }
           },
           {
-            "name": "licenseStatus",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "valid",
-                "expiring",
-                "expired",
-                "missing"
-              ]
-            }
-          },
-          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -10073,7 +10059,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `supplier.inactive`, `supplier.license_expired`, `catalog.product_inactive`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `supplier.inactive`, `catalog.product_inactive`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10302,7 +10288,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `supplier.license_expired`, `catalog.product_inactive`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `catalog.product_inactive`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10430,7 +10416,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `supplier.license_expired`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10559,7 +10545,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `supplier.license_expired`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -32219,7 +32205,6 @@
               "catalog.locked_after_use",
               "supplier.cnpj_duplicate",
               "supplier.inactive",
-              "supplier.license_expired",
               "purchase.invalid_transition",
               "purchase.self_approval",
               "purchase.over_limit",
@@ -37350,29 +37335,6 @@
             "nullable": true,
             "type": "string"
           },
-          "afeNumber": {
-            "nullable": true,
-            "type": "string"
-          },
-          "licenseNumber": {
-            "nullable": true,
-            "type": "string"
-          },
-          "licenseValidUntil": {
-            "nullable": true,
-            "type": "string",
-            "format": "date",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-          },
-          "licenseStatus": {
-            "type": "string",
-            "enum": [
-              "valid",
-              "expiring",
-              "expired",
-              "missing"
-            ]
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -37401,10 +37363,6 @@
           "cnpj",
           "corporateName",
           "tradeName",
-          "afeNumber",
-          "licenseNumber",
-          "licenseValidUntil",
-          "licenseStatus",
           "status",
           "version",
           "createdAt",
@@ -37452,24 +37410,6 @@
             "pattern": "^\\+?[\\d\\s().-]+$",
             "description": "Telefone com DDD, ou internacional com +",
             "example": "(82) 98765-4321"
-          },
-          "afeNumber": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 40
-          },
-          "licenseNumber": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 40
-          },
-          "licenseValidUntil": {
-            "nullable": true,
-            "type": "string",
-            "format": "date",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           }
         },
         "required": [
@@ -37509,29 +37449,6 @@
             "type": "string",
             "pattern": "^\\+[1-9]\\d{7,14}$"
           },
-          "afeNumber": {
-            "nullable": true,
-            "type": "string"
-          },
-          "licenseNumber": {
-            "nullable": true,
-            "type": "string"
-          },
-          "licenseValidUntil": {
-            "nullable": true,
-            "type": "string",
-            "format": "date",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-          },
-          "licenseStatus": {
-            "type": "string",
-            "enum": [
-              "valid",
-              "expiring",
-              "expired",
-              "missing"
-            ]
-          },
           "status": {
             "type": "string",
             "enum": [
@@ -37563,10 +37480,6 @@
           "contactName",
           "contactEmail",
           "contactPhone",
-          "afeNumber",
-          "licenseNumber",
-          "licenseValidUntil",
-          "licenseStatus",
           "status",
           "version",
           "createdAt",
@@ -37612,24 +37525,6 @@
             "pattern": "^\\+?[\\d\\s().-]+$",
             "description": "Telefone com DDD, ou internacional com +",
             "example": "(82) 98765-4321"
-          },
-          "afeNumber": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 40
-          },
-          "licenseNumber": {
-            "nullable": true,
-            "type": "string",
-            "minLength": 2,
-            "maxLength": 40
-          },
-          "licenseValidUntil": {
-            "nullable": true,
-            "type": "string",
-            "format": "date",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           }
         },
         "required": [
@@ -39096,30 +38991,13 @@
                   "active",
                   "inactive"
                 ]
-              },
-              "licenseStatus": {
-                "type": "string",
-                "enum": [
-                  "valid",
-                  "expiring",
-                  "expired",
-                  "missing"
-                ]
-              },
-              "licenseValidUntil": {
-                "nullable": true,
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
               }
             },
             "required": [
               "id",
               "name",
               "cnpj",
-              "status",
-              "licenseStatus",
-              "licenseValidUntil"
+              "status"
             ],
             "additionalProperties": false
           },
@@ -40824,8 +40702,6 @@
               "lot_expired_with_balance",
               "below_minimum",
               "recall_active",
-              "supplier_license_expiring",
-              "supplier_license_expired",
               "temperature_out_of_range",
               "temperature_reading_late",
               "purchase_awaiting_approval",

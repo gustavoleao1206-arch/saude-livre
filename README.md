@@ -326,11 +326,10 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
    - aba **Apresentações**, **Nova apresentação:** essa vacina, fabricante "Laboratório Fictício", nome comercial "Hepatite B adulto 10 doses", registro ANVISA `1234567890123`, **GTIN `7891234567895`**, 10 doses por frasco, 1 frasco por embalagem, validade depois de aberto de 6 horas.
 2. **Suprimentos → Fornecedores**, **Novo fornecedor:**
    - CNPJ `11.444.777/0001-61`, razão social "Distribuidora Fictícia de Vacinas Ltda";
-   - licença sanitária válida até `31/12/2099`;
    - um contato de teste.
 
    Confira que o contato **não** aparece na lista, só no detalhe do fornecedor.
-3. **Recusa:** mude a validade da licença para ontem e tente criar um pedido. O sistema recusa (licença vencida). Volte a validade para 2099.
+3. **Sem AFE e sem licença:** o cadastro não pede mais esses campos (23/11/2026), e o pedido de compra não depende deles.
 
 ### 3. Pedido de compra com aprovação
 
@@ -567,7 +566,7 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 
 1. Administrador, se ainda não existirem (a 4a começa com o banco zerado), cadastre como no passo 2 da Etapa 3:
    - em **Suprimentos → Catálogo de vacinas**, a apresentação com o GTIN `7891234567895`;
-   - em **Suprimentos → Fornecedores**, o fornecedor `11.444.777/0001-61`, com a licença sanitária válida até `31/12/2099`.
+   - em **Suprimentos → Fornecedores**, o fornecedor `11.444.777/0001-61`.
 2. Gerente: **Estoque → Recebimentos → Novo recebimento**, importe `docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml`. Quem recebe a nota fica como quem lançou a conta a pagar dela e não aprova o pagamento, por isso o Gerente recebe e o Administrador aprova:
    - lote `HOMOL04`, 2 caixas;
    - sem pedido, com uma justificativa;

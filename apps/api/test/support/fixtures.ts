@@ -275,7 +275,6 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         tenantId,
         cnpj: '11444777000161',
         corporateName: `Distribuidora ${label} Ltda`,
-        licenseValidUntil: new Date('2099-12-31'),
         createdBy: user.id,
         updatedBy: user.id,
       },

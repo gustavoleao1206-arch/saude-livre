@@ -3932,7 +3932,6 @@ export interface components {
         | 'catalog.locked_after_use'
         | 'supplier.cnpj_duplicate'
         | 'supplier.inactive'
-        | 'supplier.license_expired'
         | 'purchase.invalid_transition'
         | 'purchase.self_approval'
         | 'purchase.over_limit'
@@ -5895,12 +5894,6 @@ export interface components {
       cnpj: string;
       corporateName: string;
       tradeName: string | null;
-      afeNumber: string | null;
-      licenseNumber: string | null;
-      /** Format: date */
-      licenseValidUntil: string | null;
-      /** @enum {string} */
-      licenseStatus: 'valid' | 'expiring' | 'expired' | 'missing';
       /** @enum {string} */
       status: 'active' | 'inactive';
       version: number;
@@ -5925,10 +5918,6 @@ export interface components {
        * @example (82) 98765-4321
        */
       contactPhone?: string | null;
-      afeNumber?: string | null;
-      licenseNumber?: string | null;
-      /** Format: date */
-      licenseValidUntil?: string | null;
     };
     Supplier: {
       /** Format: uuid */
@@ -5939,12 +5928,6 @@ export interface components {
       contactName: string | null;
       contactEmail: string | null;
       contactPhone: string | null;
-      afeNumber: string | null;
-      licenseNumber: string | null;
-      /** Format: date */
-      licenseValidUntil: string | null;
-      /** @enum {string} */
-      licenseStatus: 'valid' | 'expiring' | 'expired' | 'missing';
       /** @enum {string} */
       status: 'active' | 'inactive';
       version: number;
@@ -5965,10 +5948,6 @@ export interface components {
        * @example (82) 98765-4321
        */
       contactPhone?: string | null;
-      afeNumber?: string | null;
-      licenseNumber?: string | null;
-      /** Format: date */
-      licenseValidUntil?: string | null;
     };
     PurchaseOrderPage: {
       items: components['schemas']['PurchaseOrderListItem'][];
@@ -6336,10 +6315,6 @@ export interface components {
         cnpj: string;
         /** @enum {string} */
         status: 'active' | 'inactive';
-        /** @enum {string} */
-        licenseStatus: 'valid' | 'expiring' | 'expired' | 'missing';
-        /** Format: date */
-        licenseValidUntil: string | null;
       } | null;
       orderItems: {
         /** Format: uuid */
@@ -6822,8 +6797,6 @@ export interface components {
         | 'lot_expired_with_balance'
         | 'below_minimum'
         | 'recall_active'
-        | 'supplier_license_expiring'
-        | 'supplier_license_expired'
         | 'temperature_out_of_range'
         | 'temperature_reading_late'
         | 'purchase_awaiting_approval'
@@ -15699,7 +15672,6 @@ export interface operations {
         cursor?: string;
         limit?: number;
         status?: 'active' | 'inactive';
-        licenseStatus?: 'valid' | 'expiring' | 'expired' | 'missing';
         q?: string;
       };
       header?: {
@@ -16243,7 +16215,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `supplier.inactive`, `supplier.license_expired`, `catalog.product_inactive`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `supplier.inactive`, `catalog.product_inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -16387,7 +16359,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `supplier.license_expired`, `catalog.product_inactive` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `catalog.product_inactive` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -16466,7 +16438,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `supplier.license_expired` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -16545,7 +16517,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive`, `supplier.license_expired` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `purchase.invalid_transition`, `supplier.inactive` */
       409: {
         headers: {
           [name: string]: unknown;

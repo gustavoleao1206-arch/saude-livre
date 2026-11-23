@@ -4,22 +4,19 @@ import {
   STOCK_EXPIRY_ALERT_DAYS,
   type StockAlert,
   type StockAlertList,
-  SUPPLIER_LICENSE_EXPIRING_DAYS,
-  supplierLicenseStatus,
 } from '@sl/contracts';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { READING_LATE_HOURS } from './cold-chain.service.js';
-import { dateColumn, dateOf, dateOrNull, daysBetween, todayIn, unitOf } from './stock-views.js';
+import { dateColumn, dateOf, daysBetween, todayIn, unitOf } from './stock-views.js';
 
 const DAY_MS = 86_400_000;
 
 /**
  * Alertas do estoque (M04 2.1.13), calculados na hora para as unidades em que o usuário lê o estoque e
- * filtrados pelas permissões (licença de fornecedor só com `suppliers.read`; fila de compras só com
- * `purchases.approve`; pedidos do estoque e recebimentos fora do comum só com `stock.adjust`). Sem dado pessoal nas mensagens.
+ * filtrados pelas permissões (fila de compras só com `purchases.approve`; pedidos do estoque e recebimentos fora do comum só com `stock.adjust`). Sem dado pessoal nas mensagens.
  */
 @Injectable()
 export class StockAlertsService {
@@ -228,44 +225,6 @@ export class StockAlertsService {
           SELECT lot_id::text FROM stock_ledger_divergences() WHERE unit_id = ${uid}::uuid`;
         for (const d of divergent)
           at('ledger_divergence', 'critical', 'Saldo divergente do livro-razão: avise o suporte', 'balance', d.lot_id);
-      }
-
-      // Licenças de fornecedores (da rede), só para quem lê fornecedores.
-      if (auth.units.some((u) => hasAt(auth.grants, u.id, 'suppliers.read'))) {
-        const tz = unitOf(auth, auth.requestUnitId ?? auth.activeUnitId ?? '')?.timezone ?? 'America/Sao_Paulo';
-        const today = todayIn(tz, now);
-        const limit = new Date(dateColumn(today).getTime() + SUPPLIER_LICENSE_EXPIRING_DAYS * DAY_MS);
-        const suppliers = await tx.supplier.findMany({
-          where: { status: 'active', OR: [{ licenseValidUntil: null }, { licenseValidUntil: { lte: limit } }] },
-          select: { id: true, corporateName: true, tradeName: true, licenseValidUntil: true },
-        });
-        for (const s of suppliers) {
-          const status = supplierLicenseStatus(dateOrNull(s.licenseValidUntil), today);
-          const name = s.tradeName ?? s.corporateName;
-          if (status === 'expiring') {
-            items.push({
-              kind: 'supplier_license_expiring',
-              severity: 'warning',
-              unitId: null,
-              unitName: null,
-              message: `${name}: licença sanitária vence em breve`,
-              entityType: 'supplier',
-              entityId: s.id,
-              dueOn: dateOrNull(s.licenseValidUntil),
-            });
-          } else if (status !== 'valid') {
-            items.push({
-              kind: 'supplier_license_expired',
-              severity: 'critical',
-              unitId: null,
-              unitName: null,
-              message: `${name}: licença sanitária vencida ou sem validade (quarentena)`,
-              entityType: 'supplier',
-              entityId: s.id,
-              dueOn: dateOrNull(s.licenseValidUntil),
-            });
-          }
-        }
       }
     });
     const rank = { critical: 0, warning: 1, info: 2 } as const;

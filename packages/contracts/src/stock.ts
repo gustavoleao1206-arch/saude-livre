@@ -27,7 +27,6 @@ import {
 } from './nfe.js';
 import { IsoDateSchema } from './patients.js';
 import { PurchaseOrderStatusSchema } from './purchases.js';
-import { SupplierLicenseStatusSchema } from './suppliers.js';
 
 /*
  * Estoque de vacinas (M04, 0.4.0). Saldo SEMPRE em doses, por unidade × lote, igual à soma do
@@ -110,6 +109,7 @@ export type StockBlockOrigin = z.infer<typeof StockBlockOriginSchema>;
 export const STOCK_BLOCK_ORIGIN_LABELS: Record<StockBlockOrigin, string> = {
   manual: 'Bloqueio manual',
   arrival_temperature: 'Chegou fora da faixa de temperatura',
+  /** Histórico (decisão 5, revogada em 23/11/2026): nenhuma entrada nova recebe esta origem. */
   quarantine: 'Quarentena (licença do fornecedor)',
   temperature_excursion: 'Excursão de temperatura',
   recall: 'Recolhimento',
@@ -482,9 +482,6 @@ export const StockReceiptOptionsSchema = z
         cnpj: CnpjValueSchema,
         /** Inativo recusa o recebimento (`supplier.inactive`). */
         status: ActiveStatusSchema,
-        /** Vencida ou sem validade = a entrada vai para a quarentena (decisão 5). */
-        licenseStatus: SupplierLicenseStatusSchema,
-        licenseValidUntil: IsoDateSchema.nullable(),
       })
       .nullable(),
     /** Vazio quando o fornecedor não existe, está inativo ou não tem pedido a receber na unidade. */
@@ -510,7 +507,10 @@ export const StockReceiptSchema = z
     }),
     arrivalTemperatureC: z.number(),
     arrivalOutOfRange: z.boolean(),
-    /** Fornecedor com licença vencida no recebimento (decisão 5). */
+    /**
+     * Histórico: o fornecedor estava com a licença vencida no recebimento (decisão 5, revogada em
+     * 23/11/2026, 0.12.1). Recebimentos novos vêm sempre com `false`.
+     */
     quarantine: z.boolean(),
     withoutOrder: z.boolean(),
     withoutOrderReason: z.string().nullable(),
@@ -1127,8 +1127,6 @@ export const STOCK_ALERT_KINDS = [
   'lot_expired_with_balance',
   'below_minimum',
   'recall_active',
-  'supplier_license_expiring',
-  'supplier_license_expired',
   'temperature_out_of_range',
   'temperature_reading_late',
   'purchase_awaiting_approval',
@@ -1144,8 +1142,6 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   lot_expired_with_balance: 'Lote vencido com saldo',
   below_minimum: 'Abaixo do estoque mínimo',
   recall_active: 'Lote em recolhimento',
-  supplier_license_expiring: 'Licença do fornecedor perto do vencimento',
-  supplier_license_expired: 'Licença do fornecedor vencida',
   temperature_out_of_range: 'Temperatura fora da faixa',
   temperature_reading_late: 'Registro de temperatura atrasado',
   purchase_awaiting_approval: 'Pedido de compra aguardando aprovação',

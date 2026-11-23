@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.12.1 — 2026-11-23 (fornecedores sem AFE e sem licença sanitária)
+
+Pedido do proprietário em 23/11/2026: "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença". A decisão 5 do M03/M04 (licença vencida recusa pedido e põe o recebimento em quarentena) fica revogada.
+
+### Removido
+- `Supplier`, `SupplierListItem`, `SupplierCreateRequest` e `SupplierUpdateRequest`: `afeNumber`, `licenseNumber`, `licenseValidUntil` e `licenseStatus`. No pedido, os campos antigos são ignorados.
+- `SupplierListQuery.licenseStatus` (o filtro por situação da licença).
+- `SUPPLIER_LICENSE_STATUSES`, `SupplierLicenseStatusSchema`, `SUPPLIER_LICENSE_STATUS_LABELS`, `SUPPLIER_LICENSE_EXPIRING_DAYS`, `supplierLicenseStatus()` e `isSupplierLicenseBlocking()`.
+- `StockReceiptOptions.supplier.licenseStatus` e `.licenseValidUntil`.
+- Alertas `supplier_license_expiring` e `supplier_license_expired`.
+- Problema `supplier.license_expired`.
+
+### Mantido como histórico
+- `StockReceipt.quarantine` e a origem de bloqueio `quarantine` continuam, para os recebimentos e bloqueios antigos. Recebimentos novos vêm com `quarantine: false`.
+
 ## 0.12.0 — 2026-11-22 (M11 CRM, modo A: lista de contatos da recepção, ADR-0017)
 
 Decisões C9 a C12 aprovadas pelo proprietário em 22/11/2026 ("Comece a trabalhar o módulo Pacotes e CRM"); `.ai/architecture/M11-chatbot.md`, seção 3.1.

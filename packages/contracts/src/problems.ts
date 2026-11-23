@@ -384,12 +384,6 @@ export const PROBLEM_CODES = [
     message: 'Este fornecedor está desativado.',
     field: 'supplierId',
   },
-  {
-    code: 'supplier.license_expired',
-    status: 409,
-    message: 'A licença sanitária deste fornecedor está vencida ou sem validade. Atualize o cadastro antes do pedido.',
-    field: 'supplierId',
-  },
 
   // ------------------------------------------------------------------ compras (0.4.0)
   {

@@ -41,7 +41,6 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
       {
         cnpj: '11444777000161',
         corporateName: 'Distribuidora Fictícia Ltda',
-        licenseValidUntil: isoDay(start, 365),
       },
       chave(),
     );
@@ -168,18 +167,18 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
       expect(await events('purchase_order.created')).toHaveLength(2);
     });
 
-    it('recusa fornecedor com licença vencida, apresentação desativada e unidade sem acesso', async () => {
-      const vencido = await admin.post(
+    it('aceita fornecedor sem licença; recusa fornecedor inativo, apresentação desativada e unidade sem acesso', async () => {
+      // 0.12.1: a licença sanitária saiu do cadastro e não recusa mais o pedido (decisão 5 revogada).
+      const semLicenca = await admin.post(
         '/suppliers',
-        { cnpj: '45723174000110', corporateName: 'Vencida Ltda', licenseValidUntil: isoDay(start, -3) },
+        { cnpj: '45723174000110', corporateName: 'Sem Licença Ltda' },
         chave(),
       );
-      const res = await admin.post(
-        '/purchase-orders',
-        body({ supplierId: (vencido.body as { id: string }).id }),
-        chave(),
-      );
-      expect(expectProblem(res, 409, 'supplier.license_expired').errors?.[0]?.path).toBe('supplierId');
+      const outroId = (semLicenca.body as { id: string }).id;
+      expectStatus(await admin.post('/purchase-orders', body({ supplierId: outroId }), chave()), 201);
+      expectStatus(await admin.post(`/suppliers/${outroId}/deactivate`, { version: 1 }), 200);
+      const res = await admin.post('/purchase-orders', body({ supplierId: outroId }), chave());
+      expect(expectProblem(res, 409, 'supplier.inactive').errors?.[0]?.path).toBe('supplierId');
 
       await admin.post(`/vaccine-products/${productId}/deactivate`, { version: 1 });
       const inativa = await admin.post('/purchase-orders', body(), chave());
