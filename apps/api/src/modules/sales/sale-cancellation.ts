@@ -1,24 +1,29 @@
 import { cancelledDosesValue, centsToMoney, moneyToCents } from '@sl/contracts';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { detachEntitlements } from '../appointments/reservations.js';
 import type { SaleRow } from './sale-views.js';
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(v.toFixed(2));
 
-/** Itens a cancelar com o valor de cada um (N12) e as doses pendentes que saem (da última para a primeira). */
+/**
+ * Itens a cancelar com o valor de cada um (N12) e as doses ainda a aplicar que saem: primeiro as pendentes, da última
+ * para a primeira; depois as agendadas ou reservadas (M07a, regra 8), que saem do agendamento na mesma transação.
+ */
 export async function cancellationOf(
   tx: TenantTransactionClient,
   sale: SaleRow,
   items: readonly { itemId: string; quantity: number }[],
   path: string,
 ) {
-  const pending = await tx.doseEntitlement.findMany({
-    where: { saleId: sale.id, status: 'pending' },
+  const open = await tx.doseEntitlement.findMany({
+    where: { saleId: sale.id, status: { in: ['pending', 'scheduled', 'reserved'] } },
     orderBy: { doseIndex: 'desc' },
-    select: { id: true, saleItemId: true },
+    select: { id: true, saleItemId: true, status: true },
   });
+  const pending = [...open].sort((a, b) => Number(a.status !== 'pending') - Number(b.status !== 'pending'));
   let total = 0n;
   const lines = items.map((req, i) => {
     const item = sale.items.find((x) => x.id === req.itemId);
@@ -31,25 +36,40 @@ export async function cancellationOf(
         errors: [
           {
             path: `${path}.${String(i)}.quantity`,
-            message: 'Só as doses ainda pendentes podem sair (as agendadas, aplicadas ou canceladas, não)',
+            message: 'Só as doses ainda a aplicar podem sair (as aplicadas ou canceladas, não)',
           },
         ],
       });
     }
     const amount = cancelledDosesValue(cents(item.total), remaining, req.quantity);
     total += amount;
-    return { item, quantity: req.quantity, amount, entitlementIds: doses.map((d) => d.id) };
+    return {
+      item,
+      quantity: req.quantity,
+      amount,
+      entitlementIds: doses.map((d) => d.id),
+      scheduledIds: doses.filter((d) => d.status !== 'pending').map((d) => d.id),
+    };
   });
   return { lines, total };
 }
 
-/** Aplica o cancelamento dos itens (doses pendentes → canceladas; total do item desce). */
+/**
+ * Aplica o cancelamento dos itens (doses a aplicar → canceladas; total do item desce). As agendadas ou reservadas saem
+ * do agendamento antes (reserva liberada; o horário que fica sem dose é cancelado).
+ */
 export async function applyCancellation(
   tx: TenantTransactionClient,
   lines: Awaited<ReturnType<typeof cancellationOf>>['lines'],
   by: string,
   now: Date,
 ): Promise<void> {
+  await detachEntitlements(
+    tx,
+    lines.flatMap((l) => l.scheduledIds),
+    by,
+    now,
+  );
   for (const line of lines) {
     if (line.entitlementIds.length) {
       await tx.doseEntitlement.updateMany({

@@ -226,7 +226,7 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
         contactName: 'Pessoa de Contato',
         contactEmail: 'Contato@Exemplo.test',
         contactPhone: '(82) 99999-0000',
-        // 0.12.1: AFE e licença saíram do cadastro; os campos antigos são ignorados.
+        // 0.13.1: AFE e licença saíram do cadastro; os campos antigos são ignorados.
         afeNumber: '1.23456-7',
         licenseValidUntil: isoDay(start, 10),
       };

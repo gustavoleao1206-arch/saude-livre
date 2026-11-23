@@ -34,6 +34,10 @@ type OwnerTransaction = Prisma.TransactionClient;
  *   beneficiário.
  * - M11 modo A (0.12.0, decisão C11): a Recepção passa a ver a lista de contatos do CRM (`crm.read`, que já
  *   existia), junto com o registro do contato.
+ * - M07a (0.13.0, AG6): o Gerente passa a selecionar o módulo `appointments` inteiro. Os dois códigos são NOVOS
+ *   (`appointments.manage` e `appointments.settings`), então chegam a ele nas redes existentes pela própria regra, na
+ *   execução que os introduz; o `appointments.read` ele já tinha. Esta lista não precisa de entrada: ela serve a
+ *   códigos que já existiam (e, mesmo com entrada, a regra do papel é que decide o que ele recebe).
  */
 export const ROLE_RULE_ROLLOUTS: readonly { introducedWith: string; role: string; codes: readonly string[] }[] = [
   { introducedWith: 'purchases.approve', role: 'finance', codes: ['stock.read', 'purchases.read', 'suppliers.read'] },

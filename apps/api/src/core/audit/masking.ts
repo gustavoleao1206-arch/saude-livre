@@ -117,6 +117,20 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
+  // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.
+  'appointment.schedule_updated': ['slotMinutes', 'capacityPerSlot', 'minNoticeMinutes', 'maxAdvanceDays', 'periods'],
+  'appointment.schedule_exception_created': ['date', 'kind', 'affectedAppointments'],
+  'appointment.schedule_exception_removed': ['date', 'kind'],
+  'appointment.created': ['date', 'time', 'items', 'toSell', 'overbookReason', 'reserved', 'beforeDueDate'],
+  'appointment.rescheduled': ['fromId', 'date', 'time', 'overbookReason'],
+  'appointment.cancelled': ['reason', 'releasedDoses'],
+  'appointment.checked_in': ['withoutReservation'],
+  'appointment.no_show': ['releasedDoses', 'byJob'],
+  'appointment.confirmed': ['via'],
+  'appointment.contact_registered': ['channel', 'outcome'],
+  'appointment.reply_received': ['reply', 'template'],
+  'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
+  'appointment.service_messages_opted_out': ['origin', 'channel'],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],

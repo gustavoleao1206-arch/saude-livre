@@ -168,7 +168,7 @@ describe('M03: pedidos de compra, transições e alçadas (sl_test)', () => {
     });
 
     it('aceita fornecedor sem licença; recusa fornecedor inativo, apresentação desativada e unidade sem acesso', async () => {
-      // 0.12.1: a licença sanitária saiu do cadastro e não recusa mais o pedido (decisão 5 revogada).
+      // 0.13.1: a licença sanitária saiu do cadastro e não recusa mais o pedido (decisão 5 revogada).
       const semLicenca = await admin.post(
         '/suppliers',
         { cnpj: '45723174000110', corporateName: 'Sem Licença Ltda' },

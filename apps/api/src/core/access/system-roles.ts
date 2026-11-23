@@ -94,6 +94,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       e.code === 'fiscal.write' ||
       // M11 modo A (ADR-0017, C11): a lista de contatos do CRM, junto com a Recepção.
       e.module === 'crm' ||
+      // M07a (ADR-0018, AG6): agenda inteira da unidade, inclusive a grade (`appointments.settings`).
+      e.module === 'appointments' ||
       e.code === 'admin.users.manage',
   },
   {
@@ -119,7 +121,12 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description: 'Atendimento: pacientes, agendamentos, vendas e a lista de contatos do CRM da unidade.',
     scope: 'unit',
     // M11 modo A (ADR-0017, C11): a Recepção trabalha a lista de contatos do CRM.
-    select: nonSensitive((e) => isDashboard(e) || inModules('patients', 'appointments', 'sales', 'crm')(e)),
+    // M07a (AG6): agenda, remarca, cancela e registra chegada, falta e contato; a grade é do Gerente.
+    select: nonSensitive(
+      (e) =>
+        isDashboard(e) ||
+        (inModules('patients', 'appointments', 'sales', 'crm')(e) && e.code !== 'appointments.settings'),
+    ),
   },
   {
     key: 'cashier',
@@ -135,8 +142,13 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description:
       'Agendamentos, aplicações e o dia a dia do estoque da unidade (recebimento, perdas, contagem e temperatura).',
     scope: 'unit',
+    // M07a (AG6): o Aplicador vê a lista do dia (`appointments.read`), sem agendar nem mexer na grade.
     select: nonSensitive(
-      (e) => isDashboard(e) || inModules('appointments', 'applications')(e) || VACCINATOR_STOCK_CODES.has(e.code),
+      (e) =>
+        isDashboard(e) ||
+        e.code === 'appointments.read' ||
+        inModules('applications')(e) ||
+        VACCINATOR_STOCK_CODES.has(e.code),
     ),
   },
   {

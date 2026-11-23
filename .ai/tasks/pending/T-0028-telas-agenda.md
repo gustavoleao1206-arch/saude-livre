@@ -1,0 +1,24 @@
+---
+id: T-0028
+titulo: Telas do M07a — agenda do dia e da semana, novo agendamento, chegada, pendências da recepção e grade da unidade
+responsavel: codex
+branch: feature/codex-T-0028-telas-agenda
+worktree: ../saude-livre-worktrees/codex-T-0028
+base: develop
+prompt: .ai/prompts/codex/T-0028-telas-agenda.md
+contrato: "@sl/contracts 0.13.0 (appointments.ts; applications.ts: ApplicationLotOption.reserved; stock.ts: appointment_doses_unreserved)"
+escopo: .ai/scope/T-0028.json
+depende_de: []
+criada_em: 2026-11-23
+---
+
+# T-0028 — Telas da agenda (M07a)
+
+## Objetivo
+O proprietário aprovou a Fase A do M07 em 23/11/2026 (AG1 a AG7). A API do M07a está pronta (ADR-0018 e ADR-0019; `.ai/architecture/M07-agendamentos.md`, seção 3). Ver o prompt.
+
+## Arquivos reservados (trava)
+Os caminhos `allowed` de `.ai/scope/T-0028.json`.
+
+## Histórico
+- 2026-11-23 — criada (pending), com a Fase B e a API do M07a. Não executada (a execução espera a ordem do Claude).

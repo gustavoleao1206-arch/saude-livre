@@ -154,7 +154,7 @@ describe('catálogo e fornecedores', () => {
     expect(normalizeCatalogName('FEBRE   amarela')).toBe('febre amarela');
   });
 
-  it('fornecedor sem AFE nem licença (0.12.1): os campos antigos são ignorados no cadastro', () => {
+  it('fornecedor sem AFE nem licença (0.13.1): os campos antigos são ignorados no cadastro', () => {
     const r = SupplierCreateRequestSchema.parse({
       cnpj: '11.444.777/0001-61',
       corporateName: 'Distribuidora Sintética',

@@ -156,6 +156,20 @@ const EnvSchema = z
      * nacional, decisão F3).
      */
     FISCAL_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
+    /**
+     * (ADR-0019) Canal das mensagens do serviço (WhatsApp). `simulated`: nada sai da máquina (padrão fora de
+     * produção, recusado em produção); `disabled`: a fila não é processada e o webhook não existe (padrão em
+     * produção até a contratação); `meta`: o WhatsApp oficial, só com a contratação aprovada pelo proprietário e
+     * os quatro valores abaixo no ambiente do servidor (nunca no repositório).
+     */
+    WHATSAPP_PROVIDER: z.enum(['disabled', 'simulated', 'meta']).optional(),
+    WHATSAPP_API_URL: z.url().default('https://graph.facebook.com/v23.0'),
+    WHATSAPP_PHONE_NUMBER_ID: z.string().min(1).optional(),
+    WHATSAPP_ACCESS_TOKEN: z.string().min(1).optional(),
+    /** Segredo do aplicativo da Meta: confere a assinatura do webhook (`X-Hub-Signature-256`). */
+    WHATSAPP_APP_SECRET: z.string().min(16).optional(),
+    /** Token da verificação da inscrição do webhook. */
+    WHATSAPP_VERIFY_TOKEN: z.string().min(16).optional(),
   })
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
@@ -173,13 +187,32 @@ const EnvSchema = z
     message: 'O emissor de notas simulado não vale em produção (use disabled até o emissor nacional)',
     path: ['FISCAL_PROVIDER'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.WHATSAPP_PROVIDER === 'simulated'), {
+    message: 'O WhatsApp simulado não vale em produção (use disabled até a contratação)',
+    path: ['WHATSAPP_PROVIDER'],
+  })
+  .refine(
+    (env) =>
+      env.WHATSAPP_PROVIDER !== 'meta' ||
+      (!!env.WHATSAPP_PHONE_NUMBER_ID &&
+        !!env.WHATSAPP_ACCESS_TOKEN &&
+        !!env.WHATSAPP_APP_SECRET &&
+        !!env.WHATSAPP_VERIFY_TOKEN),
+    {
+      message:
+        'O WhatsApp oficial exige WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_APP_SECRET e WHATSAPP_VERIFY_TOKEN',
+      path: ['WHATSAPP_PROVIDER'],
+    },
+  )
   .superRefine(checkEnvironment)
-  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, FISCAL_PROVIDER, ...env }) => ({
+  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, FISCAL_PROVIDER, WHATSAPP_PROVIDER, ...env }) => ({
     ...env,
     NODE_ENV: NODE_ENV ?? ('development' as const),
     CPF_LOOKUP_PROVIDER:
       CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
     FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+    WHATSAPP_PROVIDER:
+      WHATSAPP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
   }));
 
 export type Env = z.output<typeof EnvSchema>;

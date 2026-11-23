@@ -646,7 +646,7 @@ export class PurchasesService {
     if (!hasAt(auth.grants, unitId, code)) throw new ProblemException('access.forbidden');
   }
 
-  /** Fornecedor da rede e ativo. A licença sanitária não conta mais (0.12.1; decisão 5 revogada). */
+  /** Fornecedor da rede e ativo. A licença sanitária não conta mais (0.13.1; decisão 5 revogada). */
   private async assertSupplierUsable(tx: TenantTransactionClient, supplierId: string): Promise<void> {
     const supplier = await tx.supplier.findUnique({ where: { id: supplierId }, select: { status: true } });
     if (!supplier) throw fieldError('supplierId', 'Selecione um fornecedor cadastrado');

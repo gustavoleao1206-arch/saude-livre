@@ -7,6 +7,8 @@
 > - **AG4:** a confirmação vai por **envio automático pelo WhatsApp oficial**. O código usa um emissor simulado até a contratação do serviço, que volta ao proprietário com o custo;
 > - **AG7:** o **atendimento em domicílio entra**; a vacinação em empresas fica para depois.
 >
+> **Fase B e código do M07a em 23/11/2026** (seção 3; ADR-0018 e ADR-0019; contratos 0.13.0): agenda na unidade, reserva de estoque e confirmação pelo WhatsApp com o emissor simulado. Telas na T-0028 (Codex).
+>
 > **Ainda pendente:**
 > - AG8 a AG10 (detalhes do domicílio), antes da parte M07b;
 > - o responsável técnico (RT) confere as regras da vacinação em domicílio (seção 2.7).
@@ -171,30 +173,214 @@ O envio pelo WhatsApp feito aqui é a primeira peça do canal de mensagens. O M1
   - se o provedor tratar os dados fora do Brasil, valem as garantias do art. 33.
 - **Mensagens do serviço sem consentimento:** a base é a execução do contrato (art. 7º, V), com direito de oposição. O jurídico confirma junto com os termos do M11.
 
-## 3. Fase B — esboço (a fazer depois das decisões)
+## 3. Fase B — Arquitetura do M07a (23/11/2026)
 
-- **Tabelas novas** (todas com `tenant_id`, RLS e FORCE):
-  - `unit_schedule_settings`: intervalo, vagas por horário, antecedência mínima e máxima, e os turnos de domicílio;
-  - `unit_opening_hours`: dia da semana, início e fim;
-  - `unit_schedule_exceptions`: data, fechado ou horário especial, e motivo;
-  - `appointments`: unidade, paciente, local (unidade ou domicílio), início, situação, origem, remarcado de, chegada, cancelamento e `version`;
-  - `appointment_items`: a dose, com o direito (ou a vacina a vender) e o lote reservado;
-  - `appointment_contacts`: só inclusão, com resultados fechados, como o `crm_contacts`;
-  - `outbound_messages`: só inclusão, com o modelo, o canal, a situação e o identificador do provedor. Sem o texto da mensagem;
-  - M07b: o endereço da visita (cifrado, como no M02), o aplicador designado e as leituras da caixa.
-- **Direito de dose:** a guarda passa a aceitar as transições da regra 5, e um índice único impede a mesma dose em dois agendamentos ativos.
-- **Razão de estoque:** `reserve` e `release` apontam o item do agendamento. A Fase B decide se isso pede uma coluna de referência, já que a ADR-0010 previa os tipos sem migração do razão.
-- **Canal de mensagens:** um adaptador com três modos, simulado, desligado ou real, como o emissor fiscal (ADR-0015). O webhook confere a assinatura e só existe com o modo real configurado.
-- **Job diário:** reservas pela regra do AG3, faltas do dia anterior, confirmações da véspera e alertas.
-- **Rotas (rascunho):**
-  - `GET /appointments` (unidade e período) e `GET /appointments/availability` (unidade, data e vacina);
-  - `POST /appointments` com `Idempotency-Key`;
-  - `POST /appointments/:id/reschedule`, `/cancel`, `/check-in` e `/no-show`;
-  - `GET /appointments/follow-up` (a lista de pendências) e `POST /appointments/:id/contacts`;
-  - grade, exceções e turnos da unidade;
-  - `POST /webhooks/whatsapp`, fora da sessão e com a assinatura conferida.
-- **Registros:** ADR-0018 (agenda e reserva) e ADR-0019 (canal de mensagens). Contratos na versão seguinte à do M09 (que usa 0.13.0).
-- **Telas:** Codex, T-0028 (M07a) e T-0029 (M07b).
+> **Feita em 23/11/2026**, com o código da parte M07a (contratos **0.13.0**, migração `20261123100000_m07a_agendamentos`, ADR-0018 e ADR-0019). O M07b (domicílio) fica para depois de AG8 a AG10.
+
+### 3.1 Modelo de dados
+
+Dez tabelas novas, todas com `tenant_id`, RLS e FORCE, sem acesso do `sl_readonly` (a grade é a exceção: ele lê as três tabelas da grade, que não têm dado de pessoa).
+
+| Tabela | O que guarda | Escrita pelo `sl_app` |
+|---|---|---|
+| `unit_schedule_settings` | Uma por unidade: intervalo (5 a 60 min), vagas por horário (1 a 50), antecedência mínima (min) e máxima (dias), `version` | INSERT e UPDATE só das colunas da grade |
+| `unit_opening_hours` | Períodos por dia da semana (1 = segunda … 7 = domingo), em minutos desde a meia-noite, no fuso da unidade | INSERT e DELETE: a grade é trocada inteira |
+| `unit_schedule_exceptions` | Uma por data: fechado ou horário especial, com o motivo (sem dado de pessoa) | INSERT e DELETE (auditados) |
+| `appointments` | Unidade, pessoa, local (`unit`; `home` no M07b), início, situação, origem (`reception`; `chatbot` no M11), motivo do encaixe, remarcado de, as marcas (confirmação, pedido de remarcação, chegada, atendimento, falta, cancelamento) e `version` | INSERT e UPDATE só das colunas das marcas |
+| `appointment_items` | A dose: a vacina e o direito (`NULL` = a vender na chegada), situação (`open`, `applied`, `released`), o motivo da liberação e a aplicação | INSERT e UPDATE só do direito, da situação e da aplicação |
+| `appointment_reservations` | A reserva no estoque: o item, a unidade, o lote, o movimento `reserve` e, no fim, o `release` ou o `consume`, com o motivo | INSERT e UPDATE só das colunas do fim |
+| `appointment_contacts` | O contato da recepção: quem atendeu, canal e resultado, sem texto livre | Só INSERT |
+| `outbound_messages` | A mensagem do serviço: o modelo, quem recebe, a janela (`not_before` e `expires_at`). Sem o texto | Só INSERT |
+| `outbound_message_events` | Os eventos da mensagem: tentativa, enviada (com o id do provedor e o HMAC do número), nova tentativa, falha, entregue, lida, não enviada e resposta (só o código) | Só INSERT |
+| `service_message_opt_outs` | A oposição às mensagens do serviço pelo WhatsApp: pelo "SAIR" ou pela recepção | Só INSERT (o encerramento vem com o M11) |
+
+**Guardas no banco** (escopadas ao `sl_app`; linha de outro tenant: o RLS recusa sem a guarda se adiantar):
+- `appointments_guard`: nasce "agendado", pela pessoa da sessão; a remarcação parte de um horário "remarcado" da mesma pessoa e unidade; a identidade não muda; `version` sobe de um em um; cada marca é gravada uma vez; só as transições da seção 3.2; o horário termina sem dose em aberto; "atendido" sem chegada só com dose aplicada (dose aplicada em outra visita).
+- `appointment_items_guard`: a dose nasce em aberto num agendamento ativo; o direito é da mesma pessoa, vacina e unidade, ainda a aplicar; recebe a venda (direito, uma vez), a aplicação (do mesmo direito, já aplicado) ou a liberação (sem reserva aberta).
+- `appointment_reservations_guard`: o movimento é uma reserva de uma dose do mesmo lote e unidade; a dose está em aberto num horário ativo; o lote é da vacina e **vale na data agendada** (no fuso da unidade); fecha uma vez, com o `release` ou o `consume` do mesmo lote.
+- `appointment_insert_only_guard`: só inclusão no contato (pela pessoa da sessão), nas mensagens, nos eventos e na oposição.
+
+**Índices que garantem regras:**
+- `appointment_items_open_entitlement_key`: uma dose em no máximo um agendamento ativo (regra 3);
+- `appointment_reservations_active_item_key`: uma reserva aberta por dose;
+- `outbound_messages_appointment_template_key`: uma mensagem de cada modelo por agendamento;
+- `outbound_message_events_provider_key` e `outbound_message_events_once_key`: um envio e uma resposta por id do provedor (o WhatsApp reenvia o webhook), e cada marca da mensagem uma vez.
+
+### 3.2 Situações do agendamento e do direito de dose
+
+| Agendamento | Para | Quem |
+|---|---|---|
+| agendado | confirmado, chegou, faltou, cancelado, remarcado, atendido | Recepção ou Gerente; o WhatsApp ("Confirmar"); o job (falta) |
+| confirmado | chegou, faltou, cancelado, remarcado, atendido | idem |
+| chegou | atendido | a aplicação da última dose (M08) ou o job, no fim do dia |
+
+O direito de dose (`dose_entitlements_guard`, regra 5) passa a aceitar, sempre coerente com a dose em aberto e a reserva:
+
+| De | Para | Condição no banco |
+|---|---|---|
+| pendente | agendado | dose em aberto, sem reserva |
+| pendente | reservado | dose em aberto, com reserva (agendar perto da data, venda na chegada) |
+| agendado | reservado | reserva aberta |
+| reservado | agendado | sem reserva aberta (bloqueio sem outro lote, validade corrigida) |
+| agendado ou reservado | pendente | sem dose em aberto (cancelamento, remarcação, falta, sobra do dia) |
+| pendente, agendado ou reservado | aplicado | aplicação valendo e sem reserva aberta (consumida pela aplicação) |
+| pendente | cancelado | sem dose em aberto: a venda tira a dose do agendamento antes (regra 8) |
+
+A aplicação (`vaccine_applications_guard`) passa a aceitar também o direito agendado.
+
+### 3.3 Reserva no razão (AG3)
+
+**Decisão: sem coluna nova no razão.** A ADR-0010 previu `reserve` e `release` sem migração do razão, e isso se mantém. A referência vai ao contrário: `appointment_reservations` aponta o movimento `reserve` e, no fim, o `release` ou o `consume`, com chave única em cada um. Assim:
+- o razão continua com a mesma função única de lançamento (`stock_post`) e o mesmo formato;
+- a história de uma dose que troca de lote (bloqueio, recolhimento) fica inteira, uma reserva por lote;
+- a conferência `appointment_reservation_divergences()` (SECURITY INVOKER) compara o `reserved` de cada saldo com as reservas abertas. O job a roda a cada passada, e os testes a conferem depois de cada fluxo. Um `reserve` lançado sem reserva aparece ali.
+
+**FEFO como função pura (F14 da Etapa 3):** `fefoPick(lots, validOn, exclude)` em `@sl/contracts` escolhe, entre os lotes com dose livre que **valem na data** (vencem nela ou depois), o que vence primeiro; empate pelo número e pelo id. A agenda usa a data do horário; a aplicação continua com a de hoje.
+
+**Quando reserva:**
+- ao agendar, se faltam 7 dias ou menos;
+- na chegada, para a dose que ainda estiver sem;
+- no job, de hora em hora, para os horários de hoje a 7 dias;
+- depois de cada entrada de estoque (recebimento), fora da transação do recebimento (uma falha ali não desfaz a entrada).
+
+**Travas:** só a `stock_post` trava o lote e o saldo (o `sl_app` só lê o saldo). Uma recusa dela abortaria a transação inteira, então a reserva lança num *savepoint* e, recusada (outra transação levou a dose), tenta o lote seguinte. Quem reserva em mais de um lote segue a ordem FEFO, que nem sempre é a dos ids; o risco de impasse é aceito (só quando o primeiro lote acaba no meio) e o banco o desfaz.
+
+**Bloqueio e recolhimento (regra 7), o bloqueio prevalece:**
+- **bloqueio manual ou de qualidade:** libera só as reservas que faltam para o bloqueio caber, das horas mais distantes primeiro (que têm mais tempo de achar outro lote);
+- **recolhimento:** libera todas as reservas dos lotes atingidos e bloqueia também essas doses;
+- depois do bloqueio, na mesma transação, a agenda tenta outro lote pelo FEFO, sem os bloqueados. Sem lote, o direito volta a agendado e a dose entra no alerta;
+- a auditoria grava `appointment.reservations_released`, com as contagens.
+
+**Validade corrigida:** o job libera a reserva de um lote que não vale mais na data (motivo `invalid_date`) e reserva de novo.
+
+**Alertas:** `appointment_doses_unreserved` nos alertas do estoque (por vacina, sem dado de pessoa) e `no_stock` na lista de pendências da recepção.
+
+### 3.4 Canal de mensagens (AG4, ADR-0019)
+
+- **Adaptador com três modos** (`WHATSAPP_PROVIDER`), no desenho do emissor fiscal (ADR-0015):
+  - `simulated`: padrão fora de produção e recusado em produção; "envia" na hora com o id `sim-<mensagem>`, sem sair nada da máquina; recusa números que terminam em 0000, para testar a falha;
+  - `disabled`: padrão em produção; a fila não roda e o webhook não existe;
+  - `meta`: o WhatsApp oficial (API de nuvem), só com a contratação. Exige quatro valores no ambiente do servidor (`WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN`), nunca no repositório.
+- **Modelos fixos de "utilidade"** (`WHATSAPP_TEMPLATES`): confirmação da véspera (botões "Confirmar", "Preciso remarcar" e "Não quero receber"), aviso de remarcação e aviso de cancelamento. Os quatro parâmetros são o primeiro nome da pessoa vacinada, a unidade, a data e a hora. Sem CPF, sem vacina, sem dado de saúde. A mensagem do menor vai para o responsável legal.
+- **Fila só de inclusão:** a mensagem guarda o modelo, quem recebe e a janela. O texto é montado na hora do envio, e a situação é o último evento. A cada 30 segundos, por rede, sob uma trava consultiva por rede (o `sl_app` não trava as mensagens):
+  1. reserva até 20 mensagens (evento `attempt`), só das 8h às 20h no fuso da unidade;
+  2. confere de novo antes de enviar: o horário ainda vale para o modelo, a pessoa está ativa, tem WhatsApp e não pediu para sair. Senão, a mensagem fica "não enviada" (`cancelled`, com o motivo);
+  3. envia fora da transação;
+  4. grava `sent` (com o id do provedor e o HMAC do número), `retry` (1, 5, 15 e 60 min) ou `failed` (definitiva ou depois de 5 tentativas).
+- **Webhook** (`/webhooks/whatsapp`), só no modo real e fora da sessão:
+  - o GET responde à verificação da inscrição com o token;
+  - o POST confere a assinatura `X-Hub-Signature-256` (HMAC-SHA256 do corpo cru, com o segredo do aplicativo) antes de qualquer efeito. O CSRF não se aplica: é servidor a servidor, e a assinatura o substitui;
+  - o tenant vem do envio, nunca do corpo: as funções `outbound_message_by_provider_id` e `outbound_message_by_phone_hash` (SECURITY DEFINER, donas `sl_owner`) devolvem só o tenant e a mensagem. O tratamento segue numa transação do tenant;
+  - "Confirmar" confirma; "Preciso remarcar" marca o pedido (lista da recepção); "SAIR" (ou o botão) registra a oposição e deixa "não enviadas" as que ainda não saíram; outra coisa vai para a lista como "respondeu outra coisa". O texto da resposta é lido só para reconhecer o "SAIR" e nunca é guardado;
+  - o "SAIR" digitado sem responder a uma mensagem chega só com o número: o HMAC do número (`BlindIndex.whatsappPhone`, sem tenant) acha o último envio dos últimos 90 dias;
+  - a mesma resposta (o WhatsApp reenvia) conta uma vez.
+- **Simulado:** sem webhook; nos testes, as respostas entram pelo mesmo serviço (`InboundMessagesService`), com o corpo no formato da Meta.
+
+### 3.5 Job da agenda
+
+`AppointmentsJobService`, de hora em hora (a primeira passada 10 minutos depois de subir), por rede e no fuso de cada unidade. Cada passo é idempotente e o efeito é diário:
+1. **fim do dia:** o horário de um dia anterior sem chegada vira falta, a reserva é liberada e o direito volta a pendente (AG5). O horário com chegada é fechado como atendido, e as doses não aplicadas voltam a pendentes;
+2. **reservas:** troca a reserva de lote que não vale mais na data e reserva as doses de hoje a 7 dias;
+3. **confirmação da véspera:** o horário de amanhã ainda "agendado" ganha a mensagem na fila;
+4. **conferência:** `appointment_reservation_divergences()` (o log avisa se não for zero).
+
+### 3.6 Rotas
+
+| Rota | Permissão | Observação |
+|---|---|---|
+| `GET /appointment-schedules/:unitId` | `appointments.read` | `configured: false` sem grade |
+| `PUT /appointment-schedules/:unitId` | `appointments.settings` | A grade inteira; `version` 0 cria |
+| `GET /appointment-schedules/:unitId/exceptions?from&to` | `appointments.read` | Até 366 dias |
+| `POST /appointment-schedules/:unitId/exceptions` | `appointments.settings` | `Idempotency-Key`; devolve quantos horários ativos ficaram fora |
+| `DELETE /appointment-schedules/:unitId/exceptions/:id` | `appointments.settings` | 204 |
+| `GET /appointments/availability?unitId&date[&vaccineId]` | `appointments.read` | Horários, vagas e o estoque que vale na data |
+| `GET /appointments?unitId&from&to[&status]` | `appointments.read` | Até 31 dias (dias da unidade) |
+| `GET /appointments/follow-up?unitId[&reason]` | `appointments.read` | Lista de pendências, de hoje a 7 dias |
+| `GET /appointments/:id` | `appointments.read` | Com as mensagens e os contatos |
+| `POST /appointments` | `appointments.manage` | `Idempotency-Key`; avisos que não bloqueiam |
+| `POST /appointments/:id/reschedule` | `appointments.manage` | 201, o novo horário |
+| `POST /appointments/:id/cancel`, `/check-in`, `/no-show` | `appointments.manage` | `version`; a chegada só no dia; a falta só depois do horário |
+| `POST /appointments/:id/contacts` | `appointments.manage` | Sem texto livre |
+| `GET` e `POST /webhooks/whatsapp` | pública | Só no modo real, com a assinatura conferida |
+
+**Problemas novos:** `appointment.schedule_not_configured`, `appointment.slot_unavailable`, `appointment.slot_full`, `appointment.entitlement_unavailable`, `appointment.patient_unavailable` e `appointment.invalid_transition`.
+
+**O horário vale** (regra 2) quando está na grade e na exceção da data, no início exato de um horário, no futuro, depois da antecedência mínima e antes da máxima. As vagas são contadas sob uma trava consultiva do horário; sem vaga, só com o motivo do encaixe (lista fechada: dose com prazo, viagem, família no mesmo horário, outro motivo).
+
+**Avisos** (regra 4, não bloqueiam): `before_due_date`, quando a data fica antes do `dueFrom` da situação vacinal da linha da vacina (`vaccinationStatus`, ADR-0014), e `overbooked`.
+
+### 3.7 Permissões e papéis (AG6)
+
+- `appointments.manage` e `appointments.settings`, de unidade e não sensíveis (a Recepção, de MFA opcional, agenda).
+- **Gerente:** a regra do papel passa a selecionar o módulo `appointments` inteiro. Os dois códigos são **novos**, então chegam ao Gerente das redes existentes pela própria regra, na execução do seed que os introduz (`grantIntroducedCodes`); o `appointments.read` ele já tinha.
+  - **Desvio do esboço:** o esboço dizia "por `ROLE_RULE_ROLLOUTS`, como no CRM". Esta lista serve a códigos que **já existiam** (no CRM, a Recepção passou a receber o `crm.read` antigo), e mesmo com entrada é a regra do papel que decide o que ele recebe. Uma entrada aqui não mudaria nada; a regra do papel é o que faz o Gerente receber. O teste `test/access/m07a-rollout.test.ts` prova a chegada nas redes existentes.
+- **Recepção:** o módulo menos `appointments.settings`.
+- **Aplicador:** só `appointments.read` (antes selecionava o módulo inteiro).
+- **Administrador da rede:** todas.
+
+### 3.8 Integrações
+
+| Módulo | O que muda |
+|---|---|
+| M05 Vendas | **Venda na chegada:** ao confirmar a venda (`confirmNow`, inclusive na aprovação do desconto), cada direito novo da pessoa e da vacina entra na dose "a vender" do agendamento em que ela chegou hoje na unidade, com a reserva da vaga. **Cancelamento** (regra 8): o total, o sem dinheiro, o parcial, a troca e o pedido aprovado tiram a dose agendada ou reservada do agendamento antes de cancelar (as pendentes saem primeiro); o horário que fica sem dose é cancelado ("venda das doses cancelada") |
+| M08 Aplicações | Aceita o direito agendado. O lote reservado vem primeiro nas opções (`reserved: true`) e conta a dose reservada; aplicar nele consome a reserva (`consume` com `reserved_delta = -1`); aplicar em outro lote, com motivo, libera a reserva antes. A dose do agendamento vira aplicada, e o horário sem dose em aberto, atendido |
+| M03/M04 Estoque | Reserva e liberação no razão; bloqueio e recolhimento (3.3); a entrada de estoque tenta as reservas; o alerta `appointment_doses_unreserved` |
+| M11 CRM | A lista "Doses compradas" só mostra a dose pendente (a agendada já tem horário). Nas oportunidades, qualquer dose a aplicar da linha continua tirando a linha |
+| M02 Pacientes | O cadastro com horário ativo não é marcado como duplicado (cancele o horário antes). A mensagem de pessoa inativa não sai |
+| Dashboard | "Agendamentos de hoje" e "Próximos agendamentos" vêm de `GET /appointments` (telas da T-0028) |
+
+### 3.9 Auditoria (allowlist de mascaramento)
+
+Sem nome, sem as vacinas e sem contato; só datas, contagens e códigos:
+
+| Ação | Campos |
+|---|---|
+| `appointment.schedule_updated` | intervalo, vagas, antecedências e a quantidade de períodos |
+| `appointment.schedule_exception_created` / `_removed` | data, tipo e os horários afetados |
+| `appointment.created` | data, hora, doses, a vender, encaixe, reservadas, avisos de intervalo |
+| `appointment.rescheduled` | de qual, data, hora, encaixe |
+| `appointment.cancelled` | motivo e doses liberadas |
+| `appointment.checked_in` | doses sem reserva |
+| `appointment.no_show` | doses liberadas e se foi o job |
+| `appointment.confirmed` | por onde |
+| `appointment.contact_registered` | canal e resultado |
+| `appointment.reply_received` | a resposta e o modelo |
+| `appointment.reservations_released` | liberadas, reservadas de novo e sem estoque |
+| `appointment.service_messages_opted_out` | origem e canal |
+
+### 3.10 Testes obrigatórios
+
+| Teste | O que prova |
+|---|---|
+| `packages/contracts/src/m07a.test.ts` | Fuso (dia e hora da unidade ↔ instante), dia da semana, horários da grade e da exceção, períodos inválidos, pedido de agendamento, período de 31 dias, FEFO na data, janela de 7 dias, janela das 8h às 20h e os modelos sem dado de saúde |
+| `apps/api/src/modules/appointments/appointment-rules.test.ts` | Situação da mensagem pelos eventos, resposta pelo WhatsApp, quem atende (o menor pelo responsável legal), grade e antecedência, reserva e os motivos da lista de pendências |
+| `apps/api/src/modules/messaging/messaging-provider.test.ts` | Simulado, o adaptador oficial (corpo, falhas passageiras e definitivas) e a assinatura do webhook |
+| `apps/api/test/appointments/appointments.e2e.test.ts` | Grade e permissões; agendar com reserva FEFO, vaga, encaixe, fora da grade, remarcar e cancelar; chegada, venda na chegada e aplicação no lote reservado e em outro; job (reserva a 7 dias, véspera, falta, fim do dia), envio simulado, respostas, oposição, janela; venda cancelada, bloqueio, recolhimento, entrada de estoque e alerta; lista de pendências e contato |
+| `apps/api/test/appointments/whatsapp-webhook.e2e.test.ts` | No modo simulado o webhook não existe; no real (servidor local no lugar da Meta), a verificação, o envio, a assinatura errada recusada, a entrega, a leitura e a resposta, uma vez só |
+| `apps/api/test/access/m07a-rollout.test.ts` | Os códigos novos chegam ao Gerente, à Recepção (só agendar) e não ao Aplicador nas redes existentes |
+| `apps/api/test/tenancy/rls-isolation.test.ts` | As dez tabelas: RLS e FORCE, leitura, inclusão, alteração e exclusão cruzadas |
+| `apps/api/test/isolation/*` | As 16 rotas novas na matriz de isolamento, com a agenda semeada nas duas redes |
+
+A conferência `appointment_reservation_divergences()` (e a do razão) dá zero ao fim de cada fluxo do e2e.
+
+### 3.11 Plano de execução
+
+| Peça | Quem | Situação |
+|---|---|---|
+| Fase B, ADR-0018 e ADR-0019 | Claude | Feita (23/11) |
+| C-20: contratos 0.13.0, migração, API, job, canal e testes | Claude | Feita (23/11), sem push |
+| T-0028: telas do M07a (agenda do dia e da semana, novo agendamento, chegada, pendências, grade) | Codex | Prompt pronto; não executado |
+| Mock e API fictícia dos E2E das telas | Codex (mock) e Claude (API fictícia, na revisão da T-0028) | Depois da T-0028 |
+| Contratação do WhatsApp oficial (custo, verificação na Meta, modelos, contrato de operador) | Proprietário | Pendente |
+| M07b (domicílio) | Claude e Codex (T-0029) | Depois de AG8 a AG10 e da conferência do RT |
+
+### 3.12 Riscos e pendências da Fase B
+
+- **Reativar as mensagens** de quem pediu para sair: sem rota na v1 (a tabela já tem as colunas do encerramento). Entra com o M11, na tela de preferências do canal.
+- **Perda de uma dose reservada** (frasco quebrado): a perda só sai do livre; para registrar a perda da dose reservada, cancele ou remarque o horário antes. A regra "perda prevalece" fica para a revisão da etapa.
+- **Inativação** (óbito, sem ser duplicado) com horário ativo: o horário fica até a falta do job e nenhuma mensagem sai (a pessoa não está ativa). Cancelar junto fica para a revisão.
+- **Impasse** entre reservas em mais de um lote e o recolhimento de outro lote: aceito, o banco desfaz e quem perde tenta de novo.
+- **Um número de WhatsApp para a instalação:** os quatro valores do modo real são do servidor, não por rede. Uma rede com número próprio pede a configuração por rede (cifrada), depois da contratação.
 
 ## 4. Decisões do proprietário
 
@@ -214,8 +400,8 @@ O envio pelo WhatsApp feito aqui é a primeira peça do canal de mensagens. O M1
 ## 5. Ordem sugerida
 
 1. ~~Decisões AG1 a AG7~~, respondidas em 23/11/2026.
-2. Fase B completa, ADR-0018, ADR-0019 e contratos.
-3. **M07a** (Claude): grade, agendamento, reserva, job, integrações com M05, M08 e estoque, canal de mensagens com o emissor simulado, e testes. Telas na T-0028 (Codex): agenda do dia e da semana, novo agendamento, chegada, lista de pendências e grade da unidade.
+2. ~~Fase B completa, ADR-0018, ADR-0019 e contratos~~, feitos em 23/11/2026 (seção 3; contratos 0.13.0).
+3. **M07a** (Claude): ~~grade, agendamento, reserva, job, integrações com M05, M08 e estoque, canal de mensagens com o emissor simulado, e testes~~, feitos em 23/11/2026. Telas na T-0028 (Codex): agenda do dia e da semana, novo agendamento, chegada, lista de pendências e grade da unidade (prompt pronto).
 4. Decisões AG8 a AG10 e a conferência do RT (seção 2.7).
 5. **M07b** (Claude e Codex, T-0029): visitas em domicílio.
 6. Contratação do WhatsApp oficial, com a aprovação do proprietário: custo, verificação da empresa na Meta, modelos aprovados e contrato de operador.

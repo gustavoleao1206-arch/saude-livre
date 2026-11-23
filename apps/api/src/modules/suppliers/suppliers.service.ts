@@ -60,7 +60,7 @@ function auditable<T extends Record<string, unknown>>(changes: T): Record<string
 
 /**
  * Fornecedores da rede (M03 2.4.3). Ler com `suppliers.read`; gerir com `suppliers.manage` de rede
- * (guards no controller). Sem exclusão; o CNPJ não muda. Sem AFE nem licença sanitária desde a 0.12.1
+ * (guards no controller). Sem exclusão; o CNPJ não muda. Sem AFE nem licença sanitária desde a 0.13.1
  * (proprietário, 23/11/2026; a decisão 5 foi revogada).
  */
 @Injectable()

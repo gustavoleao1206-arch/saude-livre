@@ -27,6 +27,12 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { isoDateOf, todayIn } from '../patients/patient-rules.js';
 import { hasAt } from '../purchases/purchase-rules.js';
+import {
+  closeItemByApplication,
+  consumeReservation,
+  releaseReservation,
+  reservationOfEntitlement,
+} from '../appointments/reservations.js';
 import { postStock } from '../stock/stock-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
@@ -188,7 +194,13 @@ export class ApplicationsService {
           isMinor: this.isMinor(patient.birthDate, unit.timezone),
         },
         vaccine: { id: vaccine.id, name: vaccine.name, route: vaccine.route as VaccineRoute },
-        lots: await this.lots(tx, unit.id, unit.timezone, vaccine.id),
+        lots: await this.lots(
+          tx,
+          unit.id,
+          unit.timezone,
+          vaccine.id,
+          await reservationOfEntitlement(tx, entitlement.id),
+        ),
         screening: await this.currentScreening(tx, auth, false),
         previousDoses: previous.map((p) => ({ dose: p.dose as ApplicationDose, appliedAt: p.appliedAt.toISOString() })),
       };
@@ -238,13 +250,21 @@ export class ApplicationsService {
         if (!link) throw new ProblemException('application.guardian_required');
       }
 
-      // Lote: disponível na unidade, desta vacina; fora do primeiro do FEFO, com motivo.
-      const lots = await this.lots(tx, unit.id, unit.timezone, entitlement.vaccineId);
+      // Lote: disponível na unidade, desta vacina; o reservado pelo agendamento vem primeiro (ADR-0018); fora do
+      // primeiro (o reservado ou o do FEFO), com motivo.
+      const reservation = await reservationOfEntitlement(tx, entitlement.id);
+      const lots = await this.lots(tx, unit.id, unit.timezone, entitlement.vaccineId, reservation);
       const lot = lots.find((l) => l.lotId === input.lotId);
       if (!lot) throw new ProblemException('application.lot_unavailable');
       if (lots[0]!.lotId !== lot.lotId) {
         if (!input.lotReason) throw field('lotReason', 'Informe o motivo de não usar o lote que vence primeiro');
         alerts.push('lot_outside_fefo');
+      }
+      const now = this.clock.now();
+      const fromReservation = reservation !== null && reservation.lotId === lot.lotId && reservation.unitId === unit.id;
+      // Aplicar em outro lote devolve a dose reservada ao livre antes do consumo.
+      if (reservation && !fromReservation) {
+        await releaseReservation(tx, reservation.itemId, 'lot_changed', auth.user.id, now);
       }
 
       let movementId: string;
@@ -254,12 +274,14 @@ export class ApplicationsService {
           lotId: lot.lotId,
           kind: 'consume',
           onHand: -1,
+          reserved: fromReservation ? -1 : 0,
           recordedBy: auth.user.id,
         });
       } catch (error) {
         if (error instanceof ProblemException) throw new ProblemException('application.lot_unavailable');
         throw error;
       }
+      if (fromReservation) await consumeReservation(tx, reservation.reservationId, movementId, now);
 
       const owner = { tenantId, patientId: personId };
       const application = await tx.vaccineApplication.create({
@@ -303,6 +325,8 @@ export class ApplicationsService {
         where: { id: entitlement.id },
         data: { status: 'applied', applicationUnitId: unit.id },
       });
+      // A dose do agendamento vira aplicada (e o horário, atendido, quando não sobra dose em aberto).
+      await closeItemByApplication(tx, entitlement.id, application.id, now);
       const view = await this.view(tx, tenantId, application.id);
       await this.audit.record(
         {
@@ -491,7 +515,7 @@ export class ApplicationsService {
 
   // ================================================================ apoio
 
-  /** Direito de dose da unidade (venda nesta unidade; outra unidade é a Etapa 7), pendente ou reservado. */
+  /** Direito de dose da unidade (venda nesta unidade; outra unidade é a Etapa 7), pendente, agendado ou reservado. */
   private async entitlement(
     tx: TenantTransactionClient,
     id: string,
@@ -512,21 +536,26 @@ export class ApplicationsService {
       !row ||
       row.soldUnitId !== unitId ||
       !row.beneficiaryPersonId ||
-      !['pending', 'reserved'].includes(row.status)
+      !['pending', 'scheduled', 'reserved'].includes(row.status)
     ) {
       throw new ProblemException('application.entitlement_unavailable');
     }
     return row;
   }
 
-  /** Lotes da vacina com dose disponível na unidade, não vencidos no fuso dela, na ordem FEFO. */
+  /**
+   * Lotes da vacina com dose disponível na unidade, não vencidos no fuso dela, na ordem FEFO. Com a reserva do
+   * agendamento (ADR-0018), o lote reservado vem primeiro e conta a dose reservada para esta pessoa.
+   */
   private async lots(
     tx: TenantTransactionClient,
     unitId: string,
     timezone: string,
     vaccineId: string,
+    reservation: { lotId: string; unitId: string } | null = null,
   ): Promise<ApplicationLotOption[]> {
     const today = todayIn(timezone, this.clock.now());
+    const reservedLot = reservation && reservation.unitId === unitId ? reservation.lotId : null;
     const rows = await tx.$queryRaw<
       {
         lot_id: string;
@@ -543,17 +572,22 @@ export class ApplicationsService {
         JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
         JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
        WHERE b.unit_id = ${unitId}::uuid AND p.vaccine_id = ${vaccineId}::uuid
-         AND b.on_hand - b.reserved - b.blocked > 0 AND l.expires_on >= ${today}::date
-       ORDER BY l.expires_on ASC, l.lot_number ASC`;
-    return rows.map((r) => ({
-      lotId: r.lot_id,
-      lotNumber: r.lot_number,
-      expiresOn: isoDate(r.expires_on),
-      productId: r.product_id,
-      tradeName: r.trade_name,
-      manufacturer: r.manufacturer,
-      availableDoses: r.available,
-    }));
+         AND (b.on_hand - b.reserved - b.blocked > 0 OR b.lot_id = ${reservedLot}::uuid)
+         AND l.expires_on >= ${today}::date
+       ORDER BY (b.lot_id = ${reservedLot}::uuid) IS TRUE DESC, l.expires_on ASC, l.lot_number ASC`;
+    return rows.map((r) => {
+      const reserved = r.lot_id === reservedLot;
+      return {
+        lotId: r.lot_id,
+        lotNumber: r.lot_number,
+        expiresOn: isoDate(r.expires_on),
+        productId: r.product_id,
+        tradeName: r.trade_name,
+        manufacturer: r.manufacturer,
+        availableDoses: r.available + (reserved ? 1 : 0),
+        reserved,
+      };
+    });
   }
 
   private isMinor(birthDate: Date | null, timezone: string): boolean {

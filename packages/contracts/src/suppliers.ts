@@ -17,7 +17,7 @@ import {
  * Fornecedores da rede (M03 2.4.3, 0.4.0). Ler: `suppliers.read`. Gerenciar: `suppliers.manage`
  * (rede). O contato comercial é dado de pessoa natural (LGPD): fora do `sl_readonly` e dos logs.
  *
- * 0.12.1 (proprietário, 23/11/2026): o cadastro não tem mais AFE, licença sanitária nem a validade
+ * 0.13.1 (proprietário, 23/11/2026): o cadastro não tem mais AFE, licença sanitária nem a validade
  * da licença. Com isso, a licença deixa de recusar pedido e de pôr o recebimento em quarentena
  * (a decisão 5 do M03/M04 foi revogada).
  */

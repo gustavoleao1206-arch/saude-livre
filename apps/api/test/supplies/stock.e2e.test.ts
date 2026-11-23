@@ -262,7 +262,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       const optionsRes = await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=${SUPPLIER_CNPJ}`);
       expectStatus(optionsRes, 200);
       const options = StockReceiptOptionsSchema.parse(optionsRes.body);
-      // 0.12.1: sem a licença do fornecedor nas opções.
+      // 0.13.1: sem a licença do fornecedor nas opções.
       expect(Object.keys(options.supplier ?? {}).sort()).toEqual(['cnpj', 'id', 'name', 'status']);
       expect(options.supplier).toMatchObject({ id: supplierId, cnpj: SUPPLIER_CNPJ, status: 'active' });
       expect(options.supplier).not.toHaveProperty('contactName');

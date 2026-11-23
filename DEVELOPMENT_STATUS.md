@@ -211,7 +211,16 @@ _Atualizado em 23/11/2026 pelo Claude._
       - AG1, AG2, AG3, AG5 e AG6 aprovadas como recomendadas: grade com vagas por horário, agendar sem venda (vende na chegada), reserva a 7 dias da data, falta volta a pendente, Recepção e Gerente agendam;
       - AG4: confirmação automática pelo WhatsApp oficial, com emissor simulado até a contratação (custo a aprovar pelo proprietário);
       - AG7: domicílio incluído (parte M07b); AG8–AG10 pendentes, e o RT confere as regras da vacinação em domicílio;
-      - próximo: Fase B, ADR-0018 (agenda e reserva) e ADR-0019 (canal de mensagens);
+      - **Fase B e C-20 (M07a) feitas em 23/11**, sem push (ADR-0018, ADR-0019, contratos 0.13.0, migração `20261123100000_m07a_agendamentos`; seção 3 do documento):
+        - grade da unidade com exceções; agendamento com doses vendidas ou a vender na chegada; remarcar, cancelar, chegada e falta; lista de pendências e o contato sem texto livre;
+        - reserva no razão sem coluna nova: `appointment_reservations` aponta os movimentos `reserve`/`release`/`consume`, FEFO puro (`fefoPick`) no lote que vale na data, conferência `appointment_reservation_divergences()`; bloqueio e recolhimento trocam a reserva de lote; a entrada de estoque reserva o que faltava;
+        - M05: a venda confirmada entra na dose "a vender"; o cancelamento tira a dose do agendamento; M08: consome a reserva; CRM: a lista "Doses compradas" só mostra a pendente;
+        - canal do WhatsApp (simulado, desligado em produção, oficial só com a contratação), fila só de inclusão das 8h às 20h, webhook com a assinatura conferida, respostas "Confirmar", "Preciso remarcar" e "SAIR";
+        - job de hora em hora: falta, fim do dia, reservas a 7 dias e confirmação da véspera;
+        - `appointments.manage` (Recepção e Gerente) e `appointments.settings` (Gerente) pela regra do papel (não precisou de `ROLE_RULE_ROLLOUTS`: os códigos são novos);
+        - testes: contratos 188, API 1.077 (2 pulados), web 1.864, E2E com mocks 215 de 215 e de ponta a ponta 56 de 56 (no `sl_test`, numa worktree temporária);
+        - telas na T-0028 (Codex; prompt `.ai/prompts/codex/T-0028-telas-agenda.md`, não executado);
+        - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador), AG8–AG10 e o RT antes do M07b;
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
       - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
         - API do Claude (ADR-0017, contratos 0.12.0, migração `20261122040000_m11_crm_lista_de_contatos`):
@@ -227,7 +236,7 @@ _Atualizado em 23/11/2026 pelo Claude._
       - Fase A e decisões P1–P7 aprovadas em 22/11, como recomendadas;
       - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
       - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
-      - próximo: C-18 (contratos 0.13.0, catálogo e termos) e C-19 (venda, aplicação, troca e cancelamento); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
+      - próximo: C-18 (contratos 0.14.0, catálogo e termos; a 0.13.0 foi do M07a) e C-19 (venda, aplicação, troca e cancelamento); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);

@@ -133,6 +133,12 @@ export const ApplicationLotOptionSchema = z
     tradeName: z.string(),
     manufacturer: z.string(),
     availableDoses: z.number().int().min(1),
+    /**
+     * (0.13.0, ADR-0018) O lote reservado para esta dose pelo agendamento: vem primeiro e conta a dose reservada
+     * em `availableDoses`. Aplicar em outro lote libera a reserva. A API sempre envia (padrão `false` só para quem
+     * monta a opção sem agenda, como os mocks).
+     */
+    reserved: z.boolean().default(false),
   })
   .meta({ id: 'ApplicationLotOption' });
 export type ApplicationLotOption = z.infer<typeof ApplicationLotOptionSchema>;

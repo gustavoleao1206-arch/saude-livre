@@ -84,4 +84,16 @@ export class BlindIndex {
   of(field: PiiField, tenantId: string, value: string): Bytes {
     return toBytes(createHmac('sha256', this.key).update(`${field}:${tenantId}:${value}`).digest());
   }
+
+  /**
+   * (ADR-0019) Número de WhatsApp que recebeu uma mensagem, sem o tenant: o "SAIR" digitado chega pelo webhook sem
+   * rede nem sessão, e só o número liga a resposta ao envio. Só os dígitos (sem o "+").
+   */
+  whatsappPhone(e164: string): Bytes {
+    return toBytes(
+      createHmac('sha256', this.key)
+        .update(`whatsapp_phone:${e164.replace(/\D/g, '')}`)
+        .digest(),
+    );
+  }
 }

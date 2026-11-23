@@ -164,7 +164,7 @@ O sistema precisa:
 
 **Cancelamento com devolução** (pedido `cancellation`, que já existe):
 - No item de pacote, o pedido diz **quais** doses pendentes saem (`entitlementIds`), em vez da quantidade.
-- **O valor a devolver vem da função pura `packageRefund()`** (contratos 0.13.0), a mesma na API e na tela:
+- **O valor a devolver vem da função pura `packageRefund()`** (contratos 0.14.0), a mesma na API e na tela:
 
 ```
 pago no item (T)                 = total do item
@@ -263,7 +263,7 @@ devolução agora                  = máx(0, devolução acumulada permitida −
 
 | Passo | Quem | O quê |
 |---|---|---|
-| C-18 | Claude | Contratos 0.13.0, migração, permissões, catálogo, versões e termos do pacote, preços, testes |
+| C-18 | Claude | Contratos 0.14.0 (o M07a usou a 0.13.0 em 23/11), migração, permissões, catálogo, versões e termos do pacote, preços, testes |
 | C-19 | Claude | Venda do pacote (rateio e direitos), regra de pagamento na aplicação, troca, cancelamento com `packageRefund()`, alertas, isolamento |
 | T-0027 | Codex | Telas (3.9), sobre as fachadas |
 | C-20 | Claude | E2E de ponta a ponta e o roteiro "Testar a Etapa 6 sozinho" |
@@ -305,7 +305,7 @@ O uso com clientes reais espera:
 ## 5. Ordem sugerida
 
 1. ~~Decisões P1 a P7 e P9 (proprietário)~~ aprovadas em 22/11/2026; P3, P4, P7 e o termo seguem para o jurídico.
-2. ~~Fase B completa e ADR-0016~~ feitas em 22/11/2026 (seção 3); contratos 0.13.0 na C-18.
+2. ~~Fase B completa e ADR-0016~~ feitas em 22/11/2026 (seção 3); contratos 0.14.0 na C-18 (a 0.13.0 foi do M07a, em 23/11/2026).
 3. Banco e API (Claude): catálogo, preços, venda, rateio, regra de pagamento na aplicação, troca, cancelamento, alertas e testes de isolamento.
 4. Telas (Codex): catálogo, venda do pacote, acompanhamento na venda e no paciente, troca e cancelamento.
 5. E2E de ponta a ponta e roteiro "Testar a Etapa 6 sozinho".

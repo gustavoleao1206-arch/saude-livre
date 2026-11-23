@@ -277,6 +277,7 @@ export class PatientsController {
     'patient.inactive',
     'patient.invalid_duplicate_target',
     'patient.last_legal_guardian',
+    'appointment.invalid_transition',
   )
   inactivate(
     @Param('id', { schema: UuidSchema }) id: string,

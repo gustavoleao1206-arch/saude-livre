@@ -43,6 +43,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { attachSoldEntitlements, detachEntitlements } from '../appointments/reservations.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
 import { discountLimitAt, priceSale, withinLimit } from './sale-pricing.js';
 import { reduceInvoice, issueInvoice } from './sale-invoice.js';
@@ -561,7 +562,16 @@ export class SalesService {
         });
       }
     }
-    if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
+    if (rows.length) {
+      await tx.doseEntitlement.createMany({ data: rows });
+      // M07a (ADR-0018): a venda na chegada entra nas doses "a vender" do agendamento da pessoa, hoje, na unidade.
+      const created = await tx.doseEntitlement.findMany({
+        where: { saleId: sale.id, status: 'pending' },
+        select: { id: true, vaccineId: true, beneficiaryPersonId: true },
+        orderBy: [{ saleItemId: 'asc' }, { doseIndex: 'asc' }],
+      });
+      await attachSoldEntitlements(tx, { unitId: sale.unitId }, created);
+    }
     if (sale.customerKind === 'company') {
       await issueInvoice(
         tx,
@@ -729,7 +739,11 @@ export class SalesService {
           detail: 'A venda tem pagamento ou pedido pendente: use o pedido de cancelamento com devolução.',
         });
       }
-      if ((await tx.doseEntitlement.count({ where: { saleId: sale.id, status: { not: 'pending' } } })) > 0) {
+      // A dose agendada ou reservada sai do agendamento junto (M07a, regra 8); a aplicada não se cancela.
+      const notOpen = await tx.doseEntitlement.count({
+        where: { saleId: sale.id, status: { notIn: ['pending', 'scheduled', 'reserved'] } },
+      });
+      if (notOpen > 0) {
         throw new ProblemException('sale.entitlement_not_cancellable');
       }
       // Venda à empresa: com alguma parcela da fatura baixada, o cancelamento é pelo pedido (2.4.9).
@@ -764,6 +778,17 @@ export class SalesService {
   /** Cancela todas as doses e itens e fecha a venda (usado também pela aprovação do cancelamento total). */
   async cancelAll(tx: TenantTransactionClient, sale: SaleRow, by: string, reason: string): Promise<void> {
     const now = this.clock.now();
+    // M07a (regra 8): as doses agendadas ou reservadas saem do agendamento (reserva liberada) antes de cancelar.
+    const scheduled = await tx.doseEntitlement.findMany({
+      where: { saleId: sale.id, status: { in: ['scheduled', 'reserved'] } },
+      select: { id: true },
+    });
+    await detachEntitlements(
+      tx,
+      scheduled.map((e) => e.id),
+      by,
+      now,
+    );
     await tx.doseEntitlement.updateMany({
       where: { saleId: sale.id, status: 'pending' },
       data: { status: 'cancelled', cancelledAt: now, cancelledBy: by },

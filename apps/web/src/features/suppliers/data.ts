@@ -3,7 +3,7 @@
 // Fachada de dados de fornecedores da rede (M03 2.4.3, rotas da seção 4.1). Ler: `suppliers.read`;
 // gerir: `suppliers.manage` de rede.
 //
-// - Sem AFE, licença sanitária ou validade da licença desde a 0.12.1 (proprietário, 23/11/2026): a
+// - Sem AFE, licença sanitária ou validade da licença desde a 0.13.1 (proprietário, 23/11/2026): a
 //   licença não recusa mais pedido nem põe o recebimento em quarentena (decisão 5 revogada).
 // - O contato comercial é dado de pessoa natural (LGPD): só na tela do fornecedor, nunca em URL,
 //   console ou storage.

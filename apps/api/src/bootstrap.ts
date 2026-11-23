@@ -2,7 +2,7 @@ import { VersioningType } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
-import type { NextFunction, Request, Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
@@ -33,6 +33,9 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   // Cookies de sessão e de dispositivo confiável (sem assinatura: o token é aleatório e o banco
   // guarda só o HMAC).
   app.use(cookieParser());
+  // (ADR-0019) O webhook do WhatsApp confere a assinatura sobre o corpo CRU: só esta rota lê o corpo como bytes (o
+  // JSON dela é lido depois da assinatura). Registrado antes do leitor de JSON do Nest, que então não relê o corpo.
+  app.use('/api/v1/webhooks/whatsapp', express.raw({ type: () => true, limit: '512kb' }));
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   // Esquemas dos contratos (@Body/@Query/@Param({ schema })) → `validation_failed` (Problem).

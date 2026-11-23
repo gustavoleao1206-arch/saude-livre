@@ -92,7 +92,7 @@ for (const theme of ["light", "dark"]) {
     await page.getByLabel("Nome do contato", { exact: true }).fill("Contato Sintético E2E");
     await page.getByLabel("E-mail do contato", { exact: true }).fill("contato-e2e@example.test");
     await page.getByLabel("Telefone do contato", { exact: true }).fill("82999997777");
-    // 0.12.1: o cadastro não tem mais AFE nem licença sanitária.
+    // 0.13.1: o cadastro não tem mais AFE nem licença sanitária.
     await expect(page.getByLabel("Validade da licença", { exact: true })).toHaveCount(0);
     await expect(page.getByLabel("Número da AFE", { exact: true })).toHaveCount(0);
     await axe(page);

@@ -879,8 +879,18 @@ export class PatientsService {
     if (between > 0) throw invalidTarget();
     // Doses compradas a aplicar (2.1.22, S19): unificar exige também `sales.approve` em cada unidade
     // que vendeu essas doses. Vendas, pagamentos e títulos guardam a pessoa original (não são reescritos).
+    // M07a: o cadastro com horário ativo não é marcado como duplicado (o horário e as doses dele ficariam presos
+    // num cadastro que sai de uso): cancele ou remarque no cadastro correto antes.
+    const activeAppointments = await tx.appointment.count({
+      where: { patientId: row.id, status: { in: ['scheduled', 'confirmed', 'arrived'] } },
+    });
+    if (activeAppointments > 0) {
+      throw new ProblemException('appointment.invalid_transition', {
+        detail: 'A pessoa tem agendamento ativo: cancele o horário antes de marcar o cadastro como duplicado.',
+      });
+    }
     const pendingDoses = await tx.doseEntitlement.findMany({
-      where: { beneficiaryPersonId: row.id, status: 'pending' },
+      where: { beneficiaryPersonId: row.id, status: { in: ['pending', 'scheduled', 'reserved'] } },
       select: { soldUnitId: true },
       distinct: ['soldUnitId'],
     });

@@ -1,0 +1,27 @@
+{
+  "$comment": "T-0028 (telas do M07a: agenda do dia e da semana, novo agendamento, detalhe com chegada e venda na chegada, lista de pendências, grade da unidade, os cartões do painel e o lote reservado na aplicação; ADR-0018 e ADR-0019). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/agendamentos/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/features/dashboard/**",
+    "apps/web/src/features/applications/flow.tsx",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/mocks/appointments/**",
+    "apps/web/src/mocks/dashboard.ts",
+    "apps/web/tests/appointments/**",
+    "apps/web/tests/applications/**",
+    "apps/web/tests/admin/**",
+    "apps/web/tests/dashboard/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

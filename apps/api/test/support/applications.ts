@@ -20,6 +20,16 @@ export interface ApplicationFixture {
   fiscalDocumentId: string;
   /** (M11, ADR-0017) Contato do CRM com a pessoa da rede de teste. */
   crmContactId: string;
+  /** (M07a, ADR-0018) Exceção da grade, agendamento ativo, doses (uma reservada; outra livre para o controle). */
+  scheduleExceptionId: string;
+  appointmentId: string;
+  appointmentItemId: string;
+  spareAppointmentItemId: string;
+  appointmentReservationId: string;
+  appointmentContactId: string;
+  /** (ADR-0019) Confirmação enviada (simulada) e a oposição da pessoa às mensagens do serviço. */
+  outboundMessageId: string;
+  optOutId: string;
 }
 
 /**
@@ -185,7 +195,106 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
         createdBy: f.userId,
       },
     });
+    // M07a (ADR-0018 e ADR-0019): grade, agendamento ativo com uma dose reservada no lote do M08 (mais uma dose de
+    // saldo inicial, para o controle da aplicação continuar com dose livre), contato, mensagem enviada e oposição.
+    await postStock(tx, {
+      unitId: f.unitId,
+      lotId: lot.id,
+      kind: 'opening',
+      onHand: 1,
+      requestId: f.stockRequestId,
+      recordedBy: f.userId,
+    });
+    await tx.unitScheduleSettings.create({
+      data: { tenantId, unitId: f.unitId, slotMinutes: 30, capacityPerSlot: 2, updatedBy: f.userId },
+    });
+    await tx.unitOpeningHours.create({
+      data: { tenantId, unitId: f.unitId, weekday: 1, startMinute: 480, endMinute: 1080 },
+    });
+    const exception = await tx.unitScheduleException.create({
+      data: {
+        tenantId,
+        unitId: f.unitId,
+        date: new Date('2099-12-25T00:00:00Z'),
+        kind: 'closed',
+        reason: 'Natal',
+        createdBy: f.userId,
+      },
+    });
+    const appointment = await tx.appointment.create({
+      data: {
+        tenantId,
+        unitId: f.unitId,
+        patientId: f.patientId,
+        startsAt: new Date('2099-01-05T12:00:00Z'),
+        createdBy: f.userId,
+      },
+    });
+    const item = await tx.appointmentItem.create({
+      data: { tenantId, appointmentId: appointment.id, position: 1, vaccineId: f.vaccineId },
+    });
+    const spareItem = await tx.appointmentItem.create({
+      data: { tenantId, appointmentId: appointment.id, position: 2, vaccineId: f.vaccineId },
+    });
+    const reserveMovementId = await postStock(tx, {
+      unitId: f.unitId,
+      lotId: lot.id,
+      kind: 'reserve',
+      reserved: 1,
+      recordedBy: f.userId,
+    });
+    const reservation = await tx.appointmentReservation.create({
+      data: { tenantId, itemId: item.id, unitId: f.unitId, lotId: lot.id, reserveMovementId },
+    });
+    const appointmentContact = await tx.appointmentContact.create({
+      data: {
+        tenantId,
+        appointmentId: appointment.id,
+        unitId: f.unitId,
+        patientId: f.patientId,
+        contactedPersonId: f.patientId,
+        channel: 'phone_call',
+        outcome: 'no_answer',
+        createdBy: f.userId,
+      },
+    });
+    const message = await tx.outboundMessage.create({
+      data: {
+        tenantId,
+        unitId: f.unitId,
+        appointmentId: appointment.id,
+        patientId: f.patientId,
+        recipientPersonId: f.patientId,
+        template: 'appointment_confirmation',
+        notBefore: new Date('2099-01-04T11:00:00Z'),
+        expiresAt: new Date('2099-01-05T12:00:00Z'),
+      },
+    });
+    await tx.outboundMessageEvent.create({
+      data: { tenantId, messageId: message.id, kind: 'attempt', attempt: 1, provider: 'simulated' },
+    });
+    await tx.outboundMessageEvent.create({
+      data: {
+        tenantId,
+        messageId: message.id,
+        kind: 'sent',
+        provider: 'simulated',
+        providerMessageId: `sim-fixture-${f.label}-${message.id}`,
+        recipientPhoneHash: new Uint8Array(32),
+      },
+    });
+    const optOut = await tx.serviceMessageOptOut.create({
+      data: { tenantId, personId: f.patientId, origin: 'reception', createdBy: f.userId },
+    });
     return {
+      scheduleExceptionId: exception.id,
+      appointmentId: appointment.id,
+      appointmentItemId: item.id,
+      spareAppointmentItemId: spareItem.id,
+      appointmentReservationId: reservation.id,
+      appointmentContactId: appointmentContact.id,
+      outboundMessageId: message.id,
+      optOutId: optOut.id,
       applicationLotId: lot.id,
       applicationId: application.id,
       consumeMovementId,

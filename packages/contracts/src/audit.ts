@@ -195,6 +195,20 @@ export const AUDIT_ACTIONS = [
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
+  // M07a (0.13.0, ADR-0018 e ADR-0019).
+  'appointment.schedule_updated',
+  'appointment.schedule_exception_created',
+  'appointment.schedule_exception_removed',
+  'appointment.created',
+  'appointment.rescheduled',
+  'appointment.cancelled',
+  'appointment.checked_in',
+  'appointment.no_show',
+  'appointment.confirmed',
+  'appointment.contact_registered',
+  'appointment.reply_received',
+  'appointment.reservations_released',
+  'appointment.service_messages_opted_out',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -248,6 +262,8 @@ export const AUDIT_ENTITY_TYPES = [
   'external_dose',
   'fiscal_settings',
   'fiscal_document',
+  'appointment',
+  'schedule_exception',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -440,6 +456,19 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.document_cancelled': 'Nota fiscal cancelada',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
+  'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
+  'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',
+  'appointment.schedule_exception_removed': 'Exceção na grade de agendamento removida',
+  'appointment.created': 'Agendamento criado',
+  'appointment.rescheduled': 'Agendamento remarcado',
+  'appointment.cancelled': 'Agendamento cancelado',
+  'appointment.checked_in': 'Chegada registrada',
+  'appointment.no_show': 'Falta registrada',
+  'appointment.confirmed': 'Agendamento confirmado',
+  'appointment.contact_registered': 'Contato do agendamento registrado',
+  'appointment.reply_received': 'Resposta à mensagem do agendamento recebida',
+  'appointment.reservations_released': 'Reservas de dose liberadas por bloqueio ou recolhimento',
+  'appointment.service_messages_opted_out': 'Pessoa pediu para não receber mensagens do serviço',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -493,6 +522,8 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   external_dose: 'Dose de outro local',
   fiscal_settings: 'Configuração fiscal',
   fiscal_document: 'Nota fiscal',
+  appointment: 'Agendamento',
+  schedule_exception: 'Exceção na grade de agendamento',
 };
 
 export const AuditEventSchema = z

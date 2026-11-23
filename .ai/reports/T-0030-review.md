@@ -2,7 +2,7 @@
 
 **Parecer: aprovada (23/11/2026, rodada 1).** Mesclada na branch `feature/claude-fornecedores-sem-licenca`, que vai ao `develop` com a API.
 
-Atende ao pedido do proprietário (23/11): "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença". A API, a migração e os contratos 0.12.1 são do Claude (`abbaca8`), assim como os dois E2E dos suprimentos.
+Atende ao pedido do proprietário (23/11): "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença". A API, a migração, os contratos e os dois E2E dos suprimentos são do Claude (`abbaca8`). Os contratos, feitos como 0.12.1, viraram **0.13.1** na integração com o M07a, que levou a 0.13.0.
 
 ## Conferido pelo Claude
 

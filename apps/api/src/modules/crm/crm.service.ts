@@ -52,6 +52,11 @@ const fieldError = (path: string, message: string) =>
 
 /** Situações do direito de dose que ainda vão ser aplicadas. */
 const OPEN_ENTITLEMENT = ['pending', 'scheduled', 'reserved'];
+/**
+ * (M07a) Doses compradas que ainda precisam de contato: só as pendentes. A agendada ou reservada já tem horário e sai
+ * da lista; nas oportunidades, qualquer dose a aplicar da linha continua tirando a linha.
+ */
+const TO_CONTACT = 'pending';
 
 type ConsentRow = {
   patientId: string;
@@ -345,7 +350,15 @@ export class CrmService {
     });
     const entitlements = await tx.doseEntitlement.findMany({
       where: { beneficiaryPersonId: { in: allIds }, status: { in: OPEN_ENTITLEMENT } },
-      select: { id: true, saleId: true, vaccineId: true, doseIndex: true, soldUnitId: true, beneficiaryPersonId: true },
+      select: {
+        id: true,
+        saleId: true,
+        vaccineId: true,
+        doseIndex: true,
+        soldUnitId: true,
+        beneficiaryPersonId: true,
+        status: true,
+      },
       orderBy: [{ createdAt: 'asc' }, { doseIndex: 'asc' }, { id: 'asc' }],
     });
     const vaccineIds = [...new Set([...applications.map((a) => a.vaccineId), ...entitlements.map((e) => e.vaccineId)])];
@@ -474,7 +487,7 @@ export class CrmService {
           if (bought.length > 0) continue;
           lines.push({ ...due, prices: prices.get(due.group) ?? [], purchased: [] });
         } else {
-          const here = bought.filter((e) => e.soldUnitId === unitId);
+          const here = bought.filter((e) => e.soldUnitId === unitId && e.status === TO_CONTACT);
           if (here.length === 0) continue;
           lines.push({
             group: due.group,

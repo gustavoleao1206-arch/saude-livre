@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import {
+  APPOINTMENT_RESERVATION_DAYS,
+  addDays,
+  instantOf,
+  localDateTimeOf,
   PRICE_VARIANCE_ALERT_PERCENT,
   STOCK_EXPIRY_ALERT_DAYS,
   type StockAlert,
@@ -225,6 +229,30 @@ export class StockAlertsService {
           SELECT lot_id::text FROM stock_ledger_divergences() WHERE unit_id = ${uid}::uuid`;
         for (const d of divergent)
           at('ledger_divergence', 'critical', 'Saldo divergente do livro-razão: avise o suporte', 'balance', d.lot_id);
+
+        // M07a (AG3): doses agendadas de hoje a 7 dias ainda sem estoque para reservar (sem dado de pessoa).
+        const horizon7 = instantOf(addDays(today, APPOINTMENT_RESERVATION_DAYS + 1), '00:00', unit.timezone);
+        const unreserved = await tx.$queryRaw<{ vaccine_id: string; name: string; n: number; first: Date }[]>`
+          SELECT i.vaccine_id::text, v.name, count(*)::int AS n, min(a.starts_at) AS first
+            FROM appointment_items i
+            JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
+            JOIN vaccines v ON v.tenant_id = i.tenant_id AND v.id = i.vaccine_id
+           WHERE a.unit_id = ${uid}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived') AND i.status = 'open'
+             AND a.starts_at >= ${instantOf(today, '00:00', unit.timezone)} AND a.starts_at < ${horizon7}
+             AND NOT EXISTS (SELECT 1 FROM appointment_reservations r
+                              WHERE r.tenant_id = i.tenant_id AND r.item_id = i.id AND r.ended_at IS NULL)
+           GROUP BY i.vaccine_id, v.name
+           ORDER BY v.name`;
+        for (const u of unreserved) {
+          at(
+            'appointment_doses_unreserved',
+            'warning',
+            `${u.name}: ${String(u.n)} ${u.n === 1 ? 'dose agendada' : 'doses agendadas'} nos próximos 7 dias sem estoque para reservar`,
+            'vaccine',
+            u.vaccine_id,
+            localDateTimeOf(u.first, unit.timezone).date,
+          );
+        }
       }
     });
     const rank = { critical: 0, warning: 1, info: 2 } as const;

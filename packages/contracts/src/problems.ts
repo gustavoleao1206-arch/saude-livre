@@ -331,6 +331,44 @@ export const PROBLEM_CODES = [
     message: 'Este canal não está autorizado para esta pessoa.',
     field: 'channel',
   },
+  /** (0.13.0, ADR-0018) Agendamentos. */
+  {
+    code: 'appointment.schedule_not_configured',
+    status: 422,
+    message: 'Esta unidade ainda não tem grade de agendamento. Peça ao gerente para configurá-la.',
+    field: 'unitId',
+  },
+  {
+    code: 'appointment.slot_unavailable',
+    status: 409,
+    message:
+      'Este horário não está disponível: fora da grade da unidade, no passado ou fora da antecedência permitida.',
+    field: 'startsAt',
+  },
+  {
+    code: 'appointment.slot_full',
+    status: 409,
+    message: 'Este horário não tem mais vagas. Escolha outro ou faça um encaixe com o motivo.',
+    field: 'startsAt',
+  },
+  {
+    code: 'appointment.entitlement_unavailable',
+    status: 409,
+    message:
+      'Esta dose não pode ser agendada: já está em outro agendamento, foi aplicada, cancelada, é de outra pessoa ou de outra unidade.',
+    field: 'items',
+  },
+  {
+    code: 'appointment.patient_unavailable',
+    status: 422,
+    message: 'Só se agenda para pessoa com cadastro ativo.',
+    field: 'patientId',
+  },
+  {
+    code: 'appointment.invalid_transition',
+    status: 409,
+    message: 'A situação deste agendamento não permite esta ação. Atualize a página.',
+  },
   /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
   {
     code: 'patient.cpf_lookup_unavailable',
@@ -523,7 +561,7 @@ export const PROBLEM_CODES = [
   {
     code: 'sale.entitlement_not_cancellable',
     status: 409,
-    message: 'Só se cancelam doses ainda a aplicar.',
+    message: 'Só se cancelam doses ainda a aplicar (as agendadas saem do agendamento junto).',
   },
   {
     code: 'sale.price_changed',

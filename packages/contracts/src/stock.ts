@@ -509,7 +509,7 @@ export const StockReceiptSchema = z
     arrivalOutOfRange: z.boolean(),
     /**
      * Histórico: o fornecedor estava com a licença vencida no recebimento (decisão 5, revogada em
-     * 23/11/2026, 0.12.1). Recebimentos novos vêm sempre com `false`.
+     * 23/11/2026, 0.13.1). Recebimentos novos vêm sempre com `false`.
      */
     quarantine: z.boolean(),
     withoutOrder: z.boolean(),
@@ -1134,6 +1134,8 @@ export const STOCK_ALERT_KINDS = [
   'receipt_price_above_order',
   'stock_request_pending',
   'ledger_divergence',
+  // M07a (0.13.0, ADR-0018): doses agendadas nos próximos 7 dias sem estoque para reservar.
+  'appointment_doses_unreserved',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1149,6 +1151,7 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   receipt_price_above_order: 'Preço da nota acima do pedido',
   stock_request_pending: 'Pedido aguardando aprovação no estoque',
   ledger_divergence: 'Saldo divergente do livro-razão',
+  appointment_doses_unreserved: 'Doses agendadas sem estoque para reservar',
 };
 
 export const StockAlertSchema = z

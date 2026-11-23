@@ -1,4 +1,4 @@
--- Fornecedores sem AFE e sem licença sanitária (contratos 0.12.1).
+-- Fornecedores sem AFE e sem licença sanitária (contratos 0.13.1).
 --
 -- Pedido do proprietário em 23/11/2026: "No cadastro de fornecedores pode excluir: Número da AFE,
 -- Número da licença sanitária e a validade da licença". Com isso, a decisão 5 do M03/M04 fica revogada:

@@ -19,6 +19,7 @@ import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
+import type { AgendaSemeada } from '../support/appointments.js';
 import {
   administradoresAtivos,
   cadastrarEEntrar,
@@ -75,6 +76,8 @@ export interface Lado {
   readonly suprimentos: Suprimentos;
   /** (Etapa 4a) Serviço, preço, contas, categoria, adquirente e saldo inicial pendente da rede. */
   readonly comercial: Comercial;
+  /** (M07a) Grade, exceção e um agendamento da rede. */
+  readonly agenda: AgendaSemeada;
 }
 
 export type PersonaChave =
@@ -187,6 +190,11 @@ export interface Rota {
   readonly contencao: Prova | NaoSeAplica;
   /** (h) GET que também exige a proteção CSRF (leituras de paciente com efeito, M02 3.5). */
   readonly csrfNaLeitura?: true;
+  /**
+   * (h) Webhook de provedor, público e de servidor a servidor: a assinatura do corpo substitui o CSRF. A justificativa
+   * fica aqui; a varredura confere que, sem a assinatura, a resposta é a da chamada inócua.
+   */
+  readonly semCsrf?: string;
 }
 
 export const na = (motivo: string): NaoSeAplica => ({ na: motivo });
@@ -247,6 +255,10 @@ const FISCAL_ESCREVER = permissao('fiscal.write');
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
 const CRM_LER = permissao('crm.read');
 const CRM_CONTATAR = permissao('crm.contact');
+// M07a (ADR-0018)
+const AG_LER = permissao('appointments.read');
+const AG_GERIR = permissao('appointments.manage');
+const AG_CONFIG = permissao('appointments.settings');
 const VENDAS_APROVAR = permissao('sales.approve');
 const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
@@ -3711,6 +3723,292 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       );
       await cursorAlheio(m, v, 'cursor emitido em outro tenant (contatos do CRM)', atk, vic, 'crm_contacts', rnd());
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- M07a — agenda (ADR-0018) e WhatsApp (ADR-0019)
+  'GET /appointment-schedules/{unitId}': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointment-schedules/${rnd()}`, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(v, 'grade da unidade de outro tenant', (u) => atk.admin.get(`/appointment-schedules/${u}`), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /appointment-schedules/{unitId}': {
+    acesso: AG_CONFIG,
+    inocua: () => ({ caminho: `/appointment-schedules/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'gravar a grade da unidade de outro tenant',
+        (u) =>
+          atk.admin.put(`/appointment-schedules/${u}`, {
+            version: 0,
+            slotMinutes: 30,
+            capacityPerSlot: 1,
+            minNoticeMinutes: 0,
+            maxAdvanceDays: 30,
+            hours: [],
+          }),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointment-schedules/{unitId}/exceptions': {
+    acesso: AG_LER,
+    inocua: () => ({
+      caminho: `/appointment-schedules/${rnd()}/exceptions?from=2026-01-01&to=2026-01-31`,
+      status: [400],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'exceções da grade de outro tenant',
+        (u) => atk.admin.get(`/appointment-schedules/${u}/exceptions?from=2026-01-01&to=2026-12-31`),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointment-schedules/{unitId}/exceptions': {
+    acesso: AG_CONFIG,
+    inocua: () => ({
+      caminho: `/appointment-schedules/${rnd()}/exceptions`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'exceção na grade de outro tenant',
+        (u) =>
+          atk.admin.post(
+            `/appointment-schedules/${u}/exceptions`,
+            { date: '2099-11-20', kind: 'closed', reason: ISOLAMENTO },
+            chave(),
+          ),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /appointment-schedules/{unitId}/exceptions/{id}': {
+    acesso: AG_CONFIG,
+    inocua: () => ({ caminho: `/appointment-schedules/${rnd()}/exceptions/${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'remover exceção da unidade de outro tenant',
+        (u) => atk.admin.delete(`/appointment-schedules/${u}/exceptions/${vic.agenda.excecaoId}`),
+        vic,
+      );
+      await semRastro(
+        v,
+        'DELETE /appointment-schedules/:unitId/exceptions/:id (exceção de outro tenant na própria unidade)',
+        atk.admin,
+        'delete',
+        (id) => `/appointment-schedules/${atk.unitId}/exceptions/${id}`,
+        vic.agenda.excecaoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments?unitId=${rnd()}&from=2026-01-01&to=2026-01-31`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const de = new Date(m.t.clock.now().getTime() - 86_400_000).toISOString().slice(0, 10);
+      const ate = new Date(m.t.clock.now().getTime() + 20 * 86_400_000).toISOString().slice(0, 10);
+      const res = await atk.admin.get(`/appointments?unitId=${atk.unitId}&from=${de}&to=${ate}`);
+      semIdsDe(v, 'GET /appointments', res, vic);
+      v.verdade(
+        'GET /appointments: o próprio agendamento aparece',
+        JSON.stringify(res.body).includes(atk.agenda.agendamentoId),
+        'lista sem o agendamento da rede',
+      );
+      if (JSON.stringify(res.body).includes(vic.agenda.agendamentoId))
+        v.falha('GET /appointments', 'traz o agendamento da outra rede');
+      await unidadeAlheia(
+        v,
+        'agenda da unidade de outro tenant',
+        (u) => atk.admin.get(`/appointments?unitId=${u}&from=${de}&to=${ate}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments/availability': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments/availability?unitId=${rnd()}&date=2026-01-01`, status: [400] }),
+    tenant: listaDaUnidade(
+      'GET /appointments/availability',
+      (u) => `/appointments/availability?unitId=${u}&date=2099-01-05`,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments/follow-up': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments/follow-up?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /appointments/follow-up', (u) => `/appointments/follow-up?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments/{id}': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /appointments/:id',
+      'get',
+      (id) => `/appointments/${id}`,
+      (vic) => vic.agenda.agendamentoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: '/appointments', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      // A pessoa e a vacina de outro tenant valem o mesmo que um id inexistente (nada é criado).
+      await comoInexistente(
+        v,
+        'agendar a pessoa de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/appointments',
+            {
+              unitId: atk.unitId,
+              patientId: id,
+              startsAt: atk.agenda.horario,
+              items: [{ vaccineId: atk.suprimentos.vacinaId }],
+            },
+            chave(),
+          ),
+        vic.familia.filhoId,
+      );
+      await comoInexistente(
+        v,
+        'agendar a vacina de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/appointments',
+            {
+              unitId: atk.unitId,
+              patientId: atk.familia.filhoId,
+              startsAt: atk.agenda.horario,
+              items: [{ vaccineId: id }],
+            },
+            chave(),
+          ),
+        vic.suprimentos.vacinaId,
+      );
+      await comoInexistente(
+        v,
+        'agendar a dose vendida em outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/appointments',
+            {
+              unitId: atk.unitId,
+              patientId: atk.familia.filhoId,
+              startsAt: atk.agenda.horario,
+              items: [{ entitlementId: id }],
+            },
+            chave(),
+          ),
+        vic.comercial.direitoId,
+      );
+      await unidadeAlheia(
+        v,
+        'agendar na unidade de outro tenant',
+        (u) =>
+          atk.admin.post(
+            '/appointments',
+            {
+              unitId: u,
+              patientId: atk.familia.filhoId,
+              startsAt: atk.agenda.horario,
+              items: [{ vaccineId: atk.suprimentos.vacinaId }],
+            },
+            chave(),
+          ),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/reschedule': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/reschedule`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/reschedule',
+      'post',
+      (id) => `/appointments/${id}/reschedule`,
+      (vic) => vic.agenda.agendamentoId,
+      (atk) => ({ version: 1, startsAt: atk.agenda.horario }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/cancel': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/cancel`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/cancel',
+      'post',
+      (id) => `/appointments/${id}/cancel`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ version: 1, reason: 'other' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/check-in': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/check-in`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/check-in',
+      'post',
+      (id) => `/appointments/${id}/check-in`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/no-show': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/no-show`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/no-show',
+      'post',
+      (id) => `/appointments/${id}/no-show`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/contacts': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/contacts`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/contacts',
+      'post',
+      (id) => `/appointments/${id}/contacts`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ channel: 'phone_call', outcome: 'no_answer' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /webhooks/whatsapp': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/webhooks/whatsapp?hub.mode=subscribe', status: [404] }),
+    tenant: na('pública e só no modo real: não lê nem recebe dado de tenant (devolve só o desafio da inscrição)'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /webhooks/whatsapp': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/webhooks/whatsapp', corpo: {}, status: [404] }),
+    tenant: na(
+      'pública e só no modo real: o tenant vem do envio (id do provedor ou número da resposta), nunca do corpo, e só depois da assinatura conferida',
+    ),
+    semCsrf:
+      'webhook da Meta, de servidor a servidor, sem cookie nem navegador: a assinatura HMAC do corpo cru substitui a proteção CSRF',
     contencao: na(SEM_ALVO),
   },
   // Cartão de vacinas (ADR-0014)
