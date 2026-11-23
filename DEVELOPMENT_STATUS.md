@@ -207,6 +207,11 @@ _Atualizado em 23/11/2026 pelo Claude._
         - telas na T-0023, aprovada (`.ai/reports/T-0023-review.md`);
         - web 1.818 testes, API 995, E2E com 215 de 215 e de ponta a ponta com 56 de 56;
       - falta a validação da triagem, das linhas do cartão e das regras da situação vacinal pelo responsável técnico;
+    - **Fornecedores sem AFE e sem licença sanitária** (23/11, "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença"):
+      - contratos 0.13.1 e migração `20261123110000_fornecedores_sem_afe_e_licenca`, que tira as três colunas de `suppliers`;
+      - a decisão 5 do M03/M04 fica revogada: a licença não recusa mais pedido nem põe o recebimento em quarentena; os recebimentos e bloqueios antigos com quarentena continuam no histórico;
+      - telas na T-0030, aprovada (`.ai/reports/T-0030-review.md`);
+      - contratos 177, web 1.856, API 1.077, E2E 215 de 215 e de ponta a ponta 56 de 56;
     - M07 Agendamentos (`.ai/architecture/M07-agendamentos.md`): Fase A feita em 23/11 ("Continue o módulo de agendamento");
       - AG1, AG2, AG3, AG5 e AG6 aprovadas como recomendadas: grade com vagas por horário, agendar sem venda (vende na chegada), reserva a 7 dias da data, falta volta a pendente, Recepção e Gerente agendam;
       - AG4: confirmação automática pelo WhatsApp oficial, com emissor simulado até a contratação (custo a aprovar pelo proprietário);
