@@ -7,6 +7,8 @@
 > - **decisão 15:** a validade das doses compradas;
 > - o cancelamento de doses já pagas, pelo Código de Defesa do Consumidor (CDC).
 >
+> **Fase B feita em 22/11/2026** (seção 3, ADR-0016): o código começa pela C-18.
+>
 > **Decisões P1 a P7 aprovadas pelo proprietário em 22/11/2026**, todas como recomendadas (seção 4). P3, P4, P7 e o termo ainda passam pelo jurídico antes do uso com clientes; P10, pelo contador.
 
 ## 1. Objetivo
@@ -114,24 +116,161 @@ O sistema precisa:
 - **M13:** a nota do pacote (2.6).
 - **Marco ★:** importar do SuaERPWeb os pacotes vendidos com doses a aplicar, com a origem `legacy`.
 
-## 3. Fase B — Arquitetura (esboço; fecha depois das decisões)
+## 3. Fase B — Arquitetura (22/11/2026, depois das decisões P1–P7; ADR-0016)
 
-- **Tabelas novas** (todas com `tenant_id`, RLS e FORCE):
-  - `vaccine_packages` (o pacote);
-  - `vaccine_package_versions` (composição congelada, só INSERT);
-  - `vaccine_package_items` (vacina, doses, ordem, intervalo sugerido);
-  - `vaccine_package_prices` (rede ou unidade, vigência, só INSERT, como `sale_prices`);
-  - `package_terms` (texto versionado do termo).
-- **Tabelas que mudam:**
-  - `sale_items` ganha `item_kind = 'package'` e `package_version_id`;
-  - `dose_entitlements` ganha `package_sale_item_id`, `allocated_amount` (rateio) e `list_price` (preço avulso na venda, para o P4).
-- **Guardas no banco:**
-  - o rateio fecha com o total do item;
-  - a versão do pacote não muda depois de vendida;
-  - a troca de vacina só em dose pendente.
-- **Devolução:** calculada numa função pura, nos contratos (como `placeOnVaccinationCard`), testada com tabela de casos. A API e a tela usam a mesma função.
-- **Permissões:** `packages.read` e `packages.manage`, pelo seed, nas redes existentes.
-- **ADR-0016 (proposto):** pacote como item da venda, rateio gravado por dose e devolução por função pura.
+### 3.1 Modelo de dados (todas as tabelas com `tenant_id`, RLS e FORCE)
+
+| Tabela | Conteúdo | Regras |
+|---|---|---|
+| `vaccine_packages` *(nova)* | Nome (e a chave normalizada, única), descrição, faixa etária indicada (meses, de e até, opcionais), situação (ativo ou inativo), versão atual e a trava otimista | Inativo não é vendido; não se exclui |
+| `vaccine_package_versions` *(nova)* | Uma linha por versão da composição, com quem criou e quando | **Só inclusão.** Editar a composição cria a versão seguinte |
+| `vaccine_package_items` *(nova)* | Versão, posição, vacina, número de doses (1 a 10) e o intervalo sugerido entre as doses (dias, opcional) | **Só inclusão**, junto com a versão. A vacina precisa estar ativa e ter linha do cartão |
+| `package_terms` *(nova)* | O termo do pacote (P9): versão, texto, rascunho ou publicado, quem publicou | Como os termos do M02: publicado é imutável; vender exige um publicado |
+| `sale_prices` *(muda)* | Ganha `package_id` e o tipo `package` | O preço do pacote segue a regra das vacinas: da rede e da unidade, com vigência, nunca retroativo |
+| `sale_items` *(muda)* | Ganha o tipo `package`, `package_id`, `package_version_id` e `package_term_id` (a versão do termo aceita) | No pacote: beneficiário obrigatório, quantidade 1 e sem `intent` (as doses nascem "agendar") |
+| `dose_entitlements` *(muda)* | Ganha `list_price` (preço avulso da vacina na unidade, na confirmação) e `allocated_amount` (a parte do total do item) | Preenchidos na confirmação de **todos** os itens de vacina e de pacote. O banco confere que os rateios de um item somam o total dele |
+| `sale_requests` *(muda)* | Novo tipo `package_swap` (troca de vacina de uma dose pendente, P6) | Aprovado por outra pessoa, como os outros pedidos |
+
+### 3.2 Venda (M05)
+
+1. **Rascunho:** o item `{ itemKind: 'package', itemId: <pacote>, beneficiaryPersonId, quantity: 1 }`.
+   - O preço vem da tabela, como nas vacinas.
+   - O desconto do item e o da venda seguem a alçada (decisão 2 da Etapa 4).
+   - **Avisos, sem bloquear:**
+     - beneficiário fora da faixa etária indicada;
+     - beneficiário que já tomou uma vacina do pacote (pelo cartão, ADR-0014).
+2. **Confirmação**, na mesma transação de hoje, mais:
+   - a versão atual do pacote e a versão publicada do termo ficam no item;
+   - **preço avulso de cada vacina na unidade:** sem preço avulso de alguma, a venda recusa (`package.vaccine_without_price`), porque a regra de devolução (P4) depende dele;
+   - **um direito de dose por dose,** pela ordem da composição, com `doseIndex` por vacina, `intent = scheduled`, `list_price` e `allocated_amount`;
+   - **rateio:** o total do item (já com os descontos) é dividido pelas doses na proporção do preço avulso, em centavos, pelo maior resto. A soma fecha com o total do item, e o banco confere.
+3. **Recibo:** o recibo do pacote traz a composição, o total, a economia sobre o avulso e o termo aceito, com o espaço da assinatura (P9). Imprime uma via para o cliente.
+
+### 3.3 Aplicação (M08)
+
+- **P2:** a dose de pacote só é aplicada com a venda paga (`paid` ou `partially_refunded`). Senão, `application.package_not_paid` (422).
+- **Ordem:** a fila e as opções da aplicação mostram "dose 2 de 3 — Pacote 1º ano". A aplicação consome o direito pendente de menor posição da mesma vacina no pacote.
+- **Estorno da aplicação:** devolve o direito a pendente, como hoje.
+
+### 3.4 Troca de vacina (P6) e cancelamento (P4 e P7)
+
+**Troca pela mesma linha do cartão (`package_swap`):**
+- `sales.write` pede, com o motivo; outra pessoa com `sales.approve` aprova. É o mesmo fluxo de controle duplo dos outros pedidos.
+- **Regras:**
+  - a dose está pendente;
+  - a vacina nova está ativa e tem a mesma linha do cartão;
+  - o preço avulso e o rateio da dose **não mudam** (sem diferença de preço).
+- **Vacina de outra linha:** cancela-se a dose (regra abaixo) e vende-se a outra vacina avulsa.
+
+**Cancelamento com devolução** (pedido `cancellation`, que já existe):
+- No item de pacote, o pedido diz **quais** doses pendentes saem (`entitlementIds`), em vez da quantidade.
+- **O valor a devolver vem da função pura `packageRefund()`** (contratos 0.13.0), a mesma na API e na tela:
+
+```
+pago no item (T)                 = total do item
+cobrado pelo avulso (C)          = soma do list_price das doses aplicadas e das que continuam pendentes
+devolução acumulada permitida    = máx(0, T − C)
+devolução agora                  = máx(0, devolução acumulada permitida − já devolvido no item)
+```
+
+- **Consequências da fórmula:**
+  - sem nenhuma dose aplicada e cancelando todas, devolve tudo (P4), a qualquer tempo, o que cobre o arrependimento de 7 dias (P7);
+  - cancelar só uma parte "quebra" o pacote: as doses que ficam passam a valer pelo avulso;
+  - nunca devolve mais do que foi pago e nunca cobra a diferença do cliente.
+- **A devolução sai pela forma do pagamento** (decisão 4 da Etapa 4; P5, sem crédito do cliente).
+
+### 3.5 Validade e alertas (P3)
+
+- **Sem expiração:** o estado `expired` continua sem uso. A dose fica até ser aplicada, trocada ou cancelada.
+- **Alertas da unidade** (`/sales/alerts`, que já existe):
+  - dose de pacote com a previsão vencida há mais de 30 dias;
+  - pacote parado: dose pendente e nenhuma aplicação há mais de 90 dias.
+- **Previsão de cada dose:**
+  - a 1ª dose de cada vacina vale a partir da venda;
+  - as seguintes, a partir da dose anterior do mesmo item mais o intervalo sugerido;
+  - o cartão (situação vacinal) continua sendo a referência clínica.
+- **CRM (M11):** as doses de pacote entram na lista "Doses compradas" quando o calendário já as libera, como os outros direitos.
+
+### 3.6 Rotas novas (resumo)
+
+| Rota | Permissão |
+|---|---|
+| `GET /vaccine-packages` (busca, situação, cursor), `GET /vaccine-packages/:id` (com a versão atual e as anteriores) | `packages.read` |
+| `POST /vaccine-packages`, `PATCH /vaccine-packages/:id` (nome, descrição, faixa, situação), `POST /vaccine-packages/:id/versions` (composição nova) | `packages.manage` (rede) |
+| `GET /package-terms`, `POST /package-terms` (rascunho), `POST /package-terms/:id/publish` | leitura: `packages.read`; escrita: `packages.manage` |
+| `POST /sale-prices` com `itemKind: package` (já existe) | `sales.prices.manage` |
+| `POST /sales/:id/requests` com `kind: package_swap` (já existe para os outros tipos) | `sales.write`; aprovação com `sales.approve` |
+
+- **Problemas novos:**
+  - `package.inactive`;
+  - `package.vaccine_without_price`;
+  - `package.term_missing`;
+  - `package.swap_other_line`;
+  - `application.package_not_paid`.
+- **Auditoria:** `package.created`, `package.updated`, `package.version_created`, `package_term.published` e os pedidos de troca, nos eventos de pedido que já existem.
+
+### 3.7 Permissões
+
+- `packages.read` (já existia): Recepção, Caixa, Gerente e Administrador.
+- `packages.manage` (nova): só de rede, sensível; o Administrador.
+- **Regra 0.3.3:** gerir exige a leitura.
+
+### 3.8 Testes obrigatórios
+
+- **Função pura `packageRefund()`,** por tabela de casos:
+  - nada aplicado;
+  - parte aplicada;
+  - cancelamento em duas vezes;
+  - avulso acima do pago;
+  - descontos.
+- **Rateio:** fecha no centavo, com descontos e preço avulso desigual.
+- **Venda:**
+  - pacote inativo;
+  - vacina sem preço;
+  - sem termo publicado;
+  - a versão e o termo gravados no item;
+  - os direitos com `list_price` e `allocated_amount`.
+- **Aplicação:** recusada sem a venda paga; aceita depois de paga; a ordem das doses.
+- **Troca:**
+  - pela mesma linha;
+  - outra linha recusada;
+  - quem pede não aprova.
+- **Cancelamento:**
+  - total sem dose aplicada (devolução integral);
+  - parcial com uma aplicada (pelo avulso);
+  - a devolução pela forma do pagamento.
+- **Banco:**
+  - a versão e os itens só de inclusão;
+  - o rateio que não fecha é recusado.
+- **Isolamento:** a matriz com as rotas novas e as tabelas novas na matriz de RLS.
+
+### 3.9 Telas (Codex, T-0027)
+
+- **Catálogo de pacotes:**
+  - lista e detalhe com as versões;
+  - criação e edição da composição;
+  - o termo do pacote (rascunho e publicação).
+- **Preços:** o pacote na tabela de preços, que já existe.
+- **Venda:**
+  - escolher o pacote, com a composição, a economia sobre o avulso e os avisos de faixa etária e de dose já tomada;
+  - o recibo do pacote com o termo.
+- **Acompanhamento:** na venda e no cadastro do paciente, as doses aplicadas, a aplicar e atrasadas, com a previsão.
+- **Pedidos:**
+  - a troca de vacina;
+  - o cancelamento com a escolha das doses e a devolução calculada pela mesma função.
+
+### 3.10 Plano de execução
+
+| Passo | Quem | O quê |
+|---|---|---|
+| C-18 | Claude | Contratos 0.13.0, migração, permissões, catálogo, versões e termos do pacote, preços, testes |
+| C-19 | Claude | Venda do pacote (rateio e direitos), regra de pagamento na aplicação, troca, cancelamento com `packageRefund()`, alertas, isolamento |
+| T-0027 | Codex | Telas (3.9), sobre as fachadas |
+| C-20 | Claude | E2E de ponta a ponta e o roteiro "Testar a Etapa 6 sozinho" |
+
+O uso com clientes reais espera:
+- o jurídico aprovar o termo (`.ai/legal/termo-pacote-vacinas-minuta.md`) e as regras P3, P4 e P7;
+- o contador responder a P10.
 
 ## 4. Decisões do proprietário (com o jurídico e o contador)
 
@@ -165,8 +304,8 @@ O sistema precisa:
 
 ## 5. Ordem sugerida
 
-1. Decisões P1 a P7 e P9 (proprietário), com P3, P4, P7 e o termo validados pelo jurídico.
-2. Fase B completa e ADR-0016; contratos 0.12.0.
+1. ~~Decisões P1 a P7 e P9 (proprietário)~~ aprovadas em 22/11/2026; P3, P4, P7 e o termo seguem para o jurídico.
+2. ~~Fase B completa e ADR-0016~~ feitas em 22/11/2026 (seção 3); contratos 0.13.0 na C-18.
 3. Banco e API (Claude): catálogo, preços, venda, rateio, regra de pagamento na aplicação, troca, cancelamento, alertas e testes de isolamento.
 4. Telas (Codex): catálogo, venda do pacote, acompanhamento na venda e no paciente, troca e cancelamento.
 5. E2E de ponta a ponta e roteiro "Testar a Etapa 6 sozinho".

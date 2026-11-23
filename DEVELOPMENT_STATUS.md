@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 14/11/2026 pelo Claude._
+_Atualizado em 22/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -208,6 +208,21 @@ _Atualizado em 14/11/2026 pelo Claude._
         - web 1.818 testes, API 995, E2E com 215 de 215 e de ponta a ponta com 56 de 56;
       - falta a validação da triagem, das linhas do cartão e das regras da situação vacinal pelo responsável técnico;
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
+      - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
+        - API do Claude (ADR-0017, contratos 0.12.0, migração `20261122040000_m11_crm_lista_de_contatos`):
+          - finalidade de consentimento nova `vaccine_history_offers`;
+          - `GET /crm/contact-list`, calculada sob demanda pelo cartão, em duas listas: doses compradas e oportunidades;
+          - `POST /crm/contacts`, sem texto livre; "não quer mais receber" revoga a finalidade;
+          - `GET /crm/contacts`;
+          - `crm.contact` para a Recepção e o Gerente;
+        - testes: `test/crm/crm.e2e.test.ts` (3 casos), a matriz de isolamento com as 3 rotas e a de RLS com `crm_contacts`;
+        - desempenho com 5 mil pessoas: p95 355 ms;
+        - faltam as telas (T-0026, Codex) e, para o uso, o termo aprovado pelo jurídico (`.ai/legal/termo-historico-vacinal-minuta.md`);
+    - M09 Pacotes de vacinação (`.ai/architecture/M09-pacotes.md`):
+      - Fase A e decisões P1–P7 aprovadas em 22/11, como recomendadas;
+      - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
+      - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
+      - próximo: C-18 (contratos 0.13.0, catálogo e termos) e C-19 (venda, aplicação, troca e cancelamento); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);
