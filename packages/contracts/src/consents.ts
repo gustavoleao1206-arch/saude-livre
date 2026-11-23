@@ -24,7 +24,8 @@ export type ConsentPurpose = z.infer<typeof ConsentPurposeSchema>;
 export const CONSENT_PURPOSE_LABELS: Record<ConsentPurpose, string> = {
   vaccination_reminders: 'Lembretes de vacinação',
   promotions: 'Ofertas e promoções',
-  vaccine_history_offers: 'Lembretes e ofertas pelo histórico de vacinas',
+  // Rótulo curto (cabe nos botões "Autorizar — …" e "Retirar canais — …" a 375 px); o termo diz tudo.
+  vaccine_history_offers: 'Ofertas pelo histórico vacinal',
 };
 
 export const CONSENT_CHANNELS = ['whatsapp', 'sms', 'email', 'phone_call'] as const;

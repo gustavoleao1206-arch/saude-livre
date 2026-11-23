@@ -6,7 +6,7 @@
 >
 > **Base:** LGPD art. 11, I. O histórico de vacinas é dado pessoal sensível (art. 5º, II), e seu uso para ofertas pede consentimento específico e destacado.
 >
-> **No sistema:** o termo entra como uma versão nova de termo do M02, com a finalidade nova "Lembretes e ofertas pelo histórico de vacinas".
+> **No sistema:** o termo entra como uma versão nova de termo do M02, com a finalidade nova "Lembretes e ofertas pelo histórico de vacinas" (nas telas, pelo rótulo curto "Ofertas pelo histórico vacinal").
 
 ---
 

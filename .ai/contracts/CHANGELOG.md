@@ -11,7 +11,7 @@ Decisões C9 a C12 aprovadas pelo proprietário em 22/11/2026 ("Comece a trabalh
   - `POST /crm/contacts` (`CrmContactCreateRequest` → `CrmContact`), com os resultados `CRM_CONTACT_OUTCOMES`, sem texto livre;
   - `GET /crm/contacts` (`CrmContactHistoryQuery` → `CrmContactPage`);
   - `CRM_CONTACT_COOLDOWN_DAYS` (30) e `CRM_REACHED_OUTCOMES`.
-- Finalidade de consentimento `vaccine_history_offers` ("Lembretes e ofertas pelo histórico de vacinas", decisão C4). Sem termo publicado dela, ninguém a autoriza.
+- Finalidade de consentimento `vaccine_history_offers` (rótulo "Ofertas pelo histórico vacinal"; lembretes e ofertas pelo histórico de vacinas, decisão C4). Sem termo publicado dela, ninguém a autoriza.
 - Origem de consentimento `crm_contact`: a revogação da finalidade inteira quando a pessoa diz no contato que não quer mais receber.
 - Permissão `crm.contact` (unidade). `crm.read` passa a dar a lista e o histórico. As duas não são sensíveis (decisão C11: a Recepção trabalha a lista).
 - Problemas `crm.not_in_list` (409) e `crm.channel_not_allowed` (422).

@@ -80,7 +80,7 @@ O modo A não tem serviço pago e não envia nada. É uma tela do CRM, por unida
 | **Oportunidades** | Quem tem dose "pode tomar agora" pelo calendário SBIm, sem direito pendente daquela linha | `vaccine_history_offers` (**nova**, C4) | Oferta, com o preço da unidade (C7) |
 
 **Finalidade nova de consentimento.**
-- `vaccine_history_offers`, com o rótulo "Lembretes e ofertas pelo histórico de vacinas".
+- `vaccine_history_offers`, com o rótulo curto "Ofertas pelo histórico vacinal" (cabe nos botões a 375 px); o termo traz o nome completo, "lembretes e ofertas pelo histórico de vacinas".
 - Entra no enum dos contratos e nos CHECK de `consent_terms` e `consent_events`.
 - **O código não depende do jurídico.** Sem um termo publicado para essa finalidade, ninguém consegue dar o consentimento e a lista de oportunidades fica vazia. O termo da minuta só entra em Configurações depois da aprovação.
 
