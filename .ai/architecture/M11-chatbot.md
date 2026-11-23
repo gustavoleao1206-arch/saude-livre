@@ -2,7 +2,9 @@
 
 > **Situação:** análise feita em 22/11/2026, a pedido do proprietário: "O cartão será usado como registro das vacinas que o cliente já tomou e o que poderemos oferecer no chatbot". Ele aprovou a análise ("pode seguir").
 >
-> **Decisões C2, C3, C4 e C7 respondidas em 22/11 (seção 4).** O código do modo A espera o termo de consentimento aprovado pelo jurídico. Elas envolvem serviço pago, uso de dado de saúde para oferta e regras de publicidade em saúde.
+> **Decisões C2, C3, C4 e C7 respondidas em 22/11 (seção 4).** Elas envolvem serviço pago, uso de dado de saúde para oferta e regras de publicidade em saúde.
+>
+> **Modo A em arquitetura desde 22/11/2026** ("Comece a trabalhar o módulo Pacotes e CRM"; seção 3.1, decisões C9 a C12). O código pode ser feito agora; o **uso** da lista de oportunidades espera o termo aprovado pelo jurídico, porque sem termo publicado ninguém dá o consentimento novo.
 
 ## 1. Objetivo
 
@@ -66,7 +68,88 @@ Usar o cartão de vacinas para lembrar e oferecer à pessoa as vacinas que ela p
 - Compra e pagamento pelo WhatsApp.
 - Campanhas por SMS e e-mail (podem reaproveitar a mesma fila depois).
 
-## 3. Fase B — Arquitetura (esboço; fecha depois das decisões)
+## 3. Fase B — Arquitetura
+
+### 3.1 Modo A — Lista de contatos da recepção (iniciada em 22/11/2026, "Comece a trabalhar o módulo Pacotes e CRM")
+
+O modo A não tem serviço pago e não envia nada. É uma tela do CRM, por unidade, com duas listas:
+
+| Lista | Quem entra | Consentimento exigido | Natureza |
+|---|---|---|---|
+| **Doses compradas** | Quem tem direito de dose pendente vendido na unidade **e** já pode tomar a dose pelo calendário. Com o M09, entram também as doses de pacote atrasadas | `vaccination_reminders` (existe, M02) | Lembrete de serviço já comprado |
+| **Oportunidades** | Quem tem dose "pode tomar agora" pelo calendário SBIm, sem direito pendente daquela linha | `vaccine_history_offers` (**nova**, C4) | Oferta, com o preço da unidade (C7) |
+
+**Finalidade nova de consentimento.**
+- `vaccine_history_offers`, com o rótulo "Lembretes e ofertas pelo histórico de vacinas".
+- Entra no enum dos contratos e nos CHECK de `consent_terms` e `consent_events`.
+- **O código não depende do jurídico.** Sem um termo publicado para essa finalidade, ninguém consegue dar o consentimento e a lista de oportunidades fica vazia. O termo da minuta só entra em Configurações depois da aprovação.
+
+**De qual unidade é a pessoa (C9).** A pessoa aparece na lista de uma unidade só:
+1. a da última aplicação na rede;
+2. sem aplicação, a da última venda em que ela é beneficiária;
+3. sem nenhuma das duas, a do cadastro (`registered_unit_id`).
+
+Na lista de doses compradas, vale a unidade da venda, que é onde a dose pode ser aplicada até a Etapa 7.
+
+**Cálculo sob demanda (decisão técnica do Claude, ADR-0017):**
+- a API lê as pessoas da unidade com o consentimento vigente;
+- lê as doses delas (aplicações não estornadas e doses de outro local não anuladas);
+- roda `vaccinationStatus()` dos contratos, a mesma função do cartão;
+- ordena e pagina em memória;
+- nada é gravado até alguém registrar o contato.
+
+Assim a lista está sempre em dia com a aplicação e com a revogação. O teste de desempenho mede uma unidade com 5 mil pessoas com consentimento. Se passar do limite, a lista passa a ser um retrato diário, calculado de madrugada pelo padrão dos jobs.
+
+**Cada linha mostra:**
+- a pessoa, com a idade;
+- quem atende: o próprio ou, no menor, o responsável legal que deu o consentimento;
+- só os canais autorizados, com os telefones;
+- as doses (linha do cartão, dose e "desde dd/mm/aaaa");
+- o preço vigente na unidade de cada vacina daquela linha;
+- o último contato.
+
+Não mostra CPF nem outra informação de saúde.
+
+**Registro do contato (`crm_contacts`, só INSERT):**
+- unidade, pessoa, quem foi contatado, lista, canal, linhas oferecidas e resultado;
+- **resultados:** vai vir, comprou ou agendou, não atendeu, sem interesse, número errado e **não quer mais receber**;
+- sem texto livre: a conversa não fica no sistema;
+- **"não quer mais receber"** revoga, na mesma transação, a finalidade inteira (todos os canais) pelo fluxo do M02;
+- depois de um contato, a pessoa sai das duas listas por **30 dias** (C10).
+
+**Rotas:**
+
+| Rota | Permissão | Notas |
+|---|---|---|
+| `GET /crm/contact-list?unitId&list&group?&cursor` | `crm.read` na unidade | Leitura auditada (`crm.contact_list_viewed`, com a lista e a quantidade, sem nomes) |
+| `POST /crm/contacts` | `crm.contact` na unidade | `Idempotency-Key`. Confere de novo que a pessoa está na lista e que o canal está autorizado. Auditado (`crm.contact_registered`) |
+| `GET /crm/contacts?unitId&personId?&cursor` | `crm.read` | Histórico de contatos |
+
+**Permissões novas (C11):**
+- `crm.read` (unidade, sensível: revela a situação vacinal);
+- `crm.contact` (unidade, sensível; exige `crm.read`).
+
+O seed dá as duas à Recepção e ao Gerente das redes existentes.
+
+**Menu:** o item "CRM" deixa de ser "Em breve" para quem tem `crm.read`.
+
+**Testes obrigatórios:**
+- **consentimento:**
+  - só entra quem tem consentimento vigente da finalidade certa;
+  - a revogação tira a pessoa na hora;
+  - no menor, o contato é o responsável que autorizou;
+- **listas:**
+  - a dose estornada volta a contar como não tomada;
+  - quem já comprou a dose sai das oportunidades e entra nas doses compradas;
+  - a janela de 30 dias;
+- **"não quer mais receber"** revoga a finalidade;
+- **escopo:**
+  - outra unidade não vê;
+  - outro tenant não vê (matriz de isolamento);
+- **auditoria** sem nomes;
+- **desempenho** com 5 mil pessoas.
+
+### 3.2 Modo B — Mensagens automáticas (esboço; depois de C1, C5, C6 e C8)
 
 - **Oportunidades:**
   - uma consulta por unidade cruza a situação vacinal (`vaccinationStatus`) com o consentimento vigente (finalidade e canal);
@@ -105,6 +188,15 @@ Usar o cartão de vacinas para lembrar e oferecer à pessoa as vacinas que ela p
 | C4 | **O Claude faz a minuta** do termo novo e o jurídico aprova antes do uso |
 | C7 | **Com preço** nas mensagens e na lista. O jurídico deve conferir os modelos, pelas regras de propaganda de imunobiológicos |
 | C1, C5, C6 e C8 | Pendentes, para quando o modo B entrar |
+
+**Decisões do modo A (seção 3.1), aprovadas pelo proprietário em 22/11/2026, todas como recomendadas:**
+
+| # | Decisão | Recomendação do Claude |
+|---|---|---|
+| C9 | Em qual unidade a pessoa aparece? | Na da última aplicação; senão, na da última venda; senão, na do cadastro |
+| C10 | Depois de um contato, quando a pessoa volta para a lista? | Em 30 dias |
+| C11 | Quem trabalha a lista? | Recepção e Gerente da unidade |
+| C12 | Doses compradas e ainda não aplicadas entram na lista, com o consentimento de lembretes que já existe? | Sim, numa lista à parte das ofertas |
 
 ## 5. Dependências e ordem sugerida
 
