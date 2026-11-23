@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0030.json`.
 
 ## Histórico
 - 2026-11-23 — criada (pending).
+- 2026-11-23 — em andamento: worktree criada e `pnpm codex:task T-0030`.
