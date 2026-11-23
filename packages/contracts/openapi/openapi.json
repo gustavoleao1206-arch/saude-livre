@@ -44041,6 +44041,7 @@
             "maximum": 9007199254740991
           },
           "reserved": {
+            "default": false,
             "type": "boolean"
           }
         },

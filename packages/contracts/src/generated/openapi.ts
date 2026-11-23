@@ -7405,6 +7405,7 @@ export interface components {
       tradeName: string;
       manufacturer: string;
       availableDoses: number;
+      /** @default false */
       reserved: boolean;
     };
     ApplicationCreateRequest: {
