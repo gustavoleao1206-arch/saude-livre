@@ -40,6 +40,22 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar agendamentos',
   },
+  // M07a (0.13.0, ADR-0018; AG6): Recepção e Gerente agendam; só o Gerente cuida da grade. Não sensíveis: a
+  // Recepção, de MFA opcional, trabalha a agenda.
+  {
+    code: 'appointments.manage',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Agendar, remarcar e cancelar, registrar a chegada, a falta e o contato da confirmação',
+  },
+  {
+    code: 'appointments.settings',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Configurar a grade de agendamento da unidade (horários, vagas e exceções)',
+  },
   {
     code: 'applications.read',
     module: 'applications',

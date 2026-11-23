@@ -88,6 +88,17 @@ export const TENANT_TABLES = [
   'fiscal_documents',
   // M11 modo A (ADR-0017)
   'crm_contacts',
+  // M07a (ADR-0018 e ADR-0019)
+  'unit_schedule_settings',
+  'unit_opening_hours',
+  'unit_schedule_exceptions',
+  'appointments',
+  'appointment_items',
+  'appointment_reservations',
+  'appointment_contacts',
+  'outbound_messages',
+  'outbound_message_events',
+  'service_message_opt_outs',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

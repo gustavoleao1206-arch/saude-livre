@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import { APP_ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ProblemException } from '../errors/problem.exception.js';
+import { PUBLIC_ROUTE } from './request-auth.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -16,6 +17,14 @@ export const CSRF_ON_READ = 'sl:csrf-on-read';
  * navegação (`Sec-Fetch-Site: cross-site`, sem o cabeçalho) não age em nome do usuário.
  */
 export const RequireCsrfOnRead = (): MethodDecorator & ClassDecorator => SetMetadata(CSRF_ON_READ, true);
+
+export const CSRF_SIGNED_WEBHOOK = 'sl:csrf-signed-webhook';
+
+/**
+ * (ADR-0019) Rota de webhook de um provedor (servidor a servidor, sem navegador nem cookie): sem a proteção CSRF,
+ * porque a rota confere a assinatura do corpo antes de qualquer efeito. Só vale junto com `@Public()`.
+ */
+export const SignedWebhook = (): MethodDecorator & ClassDecorator => SetMetadata(CSRF_SIGNED_WEBHOOK, true);
 
 /**
  * Proteção CSRF (ADR-0005, M01 3.4) em POST/PUT/PATCH/DELETE — inclusive no login:
@@ -42,6 +51,15 @@ export class CsrfGuard implements CanActivate {
     if (context.getType() !== 'http') return true;
     const req = context.switchToHttp().getRequest<Request>();
     const onRead = this.reflector.getAllAndOverride<boolean>(CSRF_ON_READ, [context.getHandler(), context.getClass()]);
+    const signed = this.reflector.getAllAndOverride<boolean>(CSRF_SIGNED_WEBHOOK, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (signed && isPublic) return true;
     if (SAFE_METHODS.has(req.method) && !onRead) return true;
 
     const reason = this.check(req);

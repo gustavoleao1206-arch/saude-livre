@@ -1,5 +1,30 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.13.0 — 2026-11-23 (M07a Agendamentos: agenda na unidade, reserva de estoque e WhatsApp, ADR-0018 e ADR-0019)
+
+Fase A do M07 aprovada pelo proprietário em 23/11/2026 (AG1 a AG7); `.ai/architecture/M07-agendamentos.md`, seção 3. O M09 (pacotes), que tinha reservado a 0.13.0 na C-18 ainda não feita, passa para a **0.14.0**.
+
+### Acrescentado
+- `appointments.ts`:
+  - horários no fuso da unidade: `instantOf`, `localDateTimeOf`, `weekdayOf`, `addDays`, `daysFrom`, `minutesOf`, `timeOf` e `TimeOfDaySchema`;
+  - grade da unidade: `UnitScheduleUpdateRequest` → `UnitSchedule` (`PUT`/`GET /appointment-schedules/:unitId`), `openingHoursErrors`, `slotTimesOf` e as exceções por data (`ScheduleExceptionCreateRequest` → `ScheduleException`, lista e remoção);
+  - disponibilidade: `AppointmentAvailabilityQuery` → `AppointmentAvailability` (horários, vagas e o estoque que vale na data);
+  - agendamento: `AppointmentCreateRequest` (doses vendidas ou vacinas a vender), `AppointmentRescheduleRequest`, `AppointmentCancelRequest`, `AppointmentVersionRequest` (chegada e falta) → `AppointmentDetail` (com as mensagens, os contatos e os avisos); a lista `AppointmentListQuery` → `AppointmentList` (até 31 dias);
+  - situações (`APPOINTMENT_STATUSES`), motivos do encaixe (lista fechada) e do cancelamento, a reserva de cada dose (`reserved`, `waiting`, `no_stock`) e os avisos que não bloqueiam (`before_due_date`, `overbooked`);
+  - lista de pendências da recepção (`AppointmentFollowUpQuery` → `AppointmentFollowUpList`) com os motivos `APPOINTMENT_FOLLOW_UP_REASONS` e o modo do canal;
+  - contato da recepção (`AppointmentContactCreateRequest` → `AppointmentContact`), sem texto livre;
+  - mensagens (ADR-0019): `OUTBOUND_MESSAGE_TEMPLATES`, `OUTBOUND_MESSAGE_STATUSES`, `MESSAGE_REPLIES`, `MESSAGING_MODES`, `WHATSAPP_TEMPLATES` (os modelos para a Meta), `nextSendAt` e `inMessageWindow` (8h às 20h) e `firstNameOf`;
+  - FEFO como função pura (F14 da Etapa 3): `fefoPick` e `fefoCompare`, com o lote que vale na data; `withinReservationWindow` (7 dias).
+- Permissões `appointments.manage` (Recepção e Gerente) e `appointments.settings` (Gerente), de unidade e não sensíveis.
+- Problemas `appointment.schedule_not_configured` (422), `appointment.slot_unavailable` (409), `appointment.slot_full` (409), `appointment.entitlement_unavailable` (409), `appointment.patient_unavailable` (422) e `appointment.invalid_transition` (409).
+- Ações de auditoria `appointment.*` (grade, exceções, criado, remarcado, cancelado, chegada, falta, confirmado, contato, resposta, reservas liberadas e oposição às mensagens) e os tipos de entidade `appointment` e `schedule_exception`.
+- Alerta de estoque `appointment_doses_unreserved` (doses agendadas nos próximos 7 dias sem estoque para reservar).
+- `ApplicationLotOption.reserved`: o lote reservado pelo agendamento vem primeiro nas opções da aplicação (padrão `false`).
+- Rotas públicas `GET` e `POST /webhooks/whatsapp` (só no modo real; a assinatura substitui o CSRF).
+
+### Mudado
+- `sale.entitlement_not_cancellable`: a dose agendada também se cancela (sai do agendamento junto); a mensagem diz isso.
+
 ## 0.12.0 — 2026-11-22 (M11 CRM, modo A: lista de contatos da recepção, ADR-0017)
 
 Decisões C9 a C12 aprovadas pelo proprietário em 22/11/2026 ("Comece a trabalhar o módulo Pacotes e CRM"); `.ai/architecture/M11-chatbot.md`, seção 3.1.

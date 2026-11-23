@@ -39,6 +39,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { issueReceiptPayables } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { reserveDueItems } from '../appointments/reservations.js';
 import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import {
@@ -292,7 +293,7 @@ export class ReceiptsService {
     const now = this.clock.now();
     const today = todayIn(unit.timezone, now);
     const tenantId = auth.session.tenantId;
-    return this.db.run(async (tx) => {
+    const created = await this.db.run(async (tx) => {
       // ---- fornecedor, CNPJs e chave
       const supplier = await tx.supplier.findUnique({
         where: { id: input.supplierId },
@@ -695,6 +696,20 @@ export class ReceiptsService {
       );
       return this.view(tx, auth, receipt.id);
     });
+    // M07a (AG3): a entrada de estoque dá a reserva às doses agendadas para os próximos 7 dias que estavam sem. Fora da
+    // transação do recebimento: uma falha aqui não desfaz a entrada (o job da agenda tenta de novo).
+    await this.db
+      .run((tx) =>
+        reserveDueItems(tx, {
+          tenantId,
+          unitId: unit.id,
+          timezone: unit.timezone,
+          now: this.clock.now(),
+          recordedBy: auth.user.id,
+        }),
+      )
+      .catch(() => undefined);
+    return created;
   }
 
   // ---------------------------------------------------------------- apoio

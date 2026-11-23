@@ -62,6 +62,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'fiscal.write',
         // M11 modo A (0.12.0, C11): registrar o contato da lista do CRM.
         'crm.contact',
+        // M07a (0.13.0, AG6): agendar e cuidar da grade da unidade.
+        'appointments.manage',
+        'appointments.settings',
       ]),
     );
     expect(byKey.finance).toEqual(
@@ -97,6 +100,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         // M11 modo A (0.12.0, C11): a lista de contatos do CRM.
         'crm.read',
         'crm.contact',
+        // M07a (0.13.0, AG6): agenda, remarca, cancela, chegada, falta e contato; a grade, não.
+        'appointments.manage',
       ]),
     );
     expect(byKey.cashier).toEqual(sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY]));

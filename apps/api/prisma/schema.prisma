@@ -2269,3 +2269,243 @@ model FiscalDocument {
   @@map("fiscal_documents")
 }
 
+
+// =====================================================================
+// M07a — Agendamentos (contratos 0.13.0, ADR-0018 e ADR-0019). FKs para unidades, pessoas, usuários, vacinas,
+// direitos de dose, lotes e movimentos só na migração (seção MANUAL, como no M11): os modelos antigos não ganham
+// campos de volta. Índices parciais e guardas também só na migração.
+// =====================================================================
+
+/// Grade de agendamento da unidade (AG1).
+model UnitScheduleSettings {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  slotMinutes      Int      @map("slot_minutes")
+  capacityPerSlot  Int      @map("capacity_per_slot")
+  minNoticeMinutes Int      @default(0) @map("min_notice_minutes")
+  maxAdvanceDays   Int      @default(90) @map("max_advance_days")
+  version          Int      @default(1)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy        String   @map("updated_by") @db.Uuid
+
+  hours UnitOpeningHours[]
+
+  @@id([tenantId, unitId])
+  @@map("unit_schedule_settings")
+}
+
+/// Período de atendimento num dia da semana (1 = segunda … 7 = domingo), em minutos desde a meia-noite.
+model UnitOpeningHours {
+  tenantId    String @map("tenant_id") @db.Uuid
+  unitId      String @map("unit_id") @db.Uuid
+  weekday     Int    @db.SmallInt
+  startMinute Int    @map("start_minute")
+  endMinute   Int    @map("end_minute")
+
+  settings UnitScheduleSettings @relation(fields: [tenantId, unitId], references: [tenantId, unitId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, unitId, weekday, startMinute])
+  @@map("unit_opening_hours")
+}
+
+/// Exceção da grade numa data: fechado ou horário especial.
+model UnitScheduleException {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  date        DateTime @db.Date
+  /// closed | special_hours
+  kind        String
+  startMinute Int?     @map("start_minute")
+  endMinute   Int?     @map("end_minute")
+  reason      String
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, date])
+  @@map("unit_schedule_exceptions")
+}
+
+/// Agendamento na unidade (M07a, AG2).
+model Appointment {
+  tenantId              String    @map("tenant_id") @db.Uuid
+  id                    String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId                String    @map("unit_id") @db.Uuid
+  patientId             String    @map("patient_id") @db.Uuid
+  /// unit (home no M07b)
+  location              String    @default("unit")
+  startsAt              DateTime  @map("starts_at") @db.Timestamptz(6)
+  /// scheduled | confirmed | arrived | completed | no_show | cancelled | rescheduled
+  status                String    @default("scheduled")
+  /// reception
+  origin                String    @default("reception")
+  overbookReason        String?   @map("overbook_reason")
+  rescheduledFromId     String?   @map("rescheduled_from_id") @db.Uuid
+  confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  confirmedVia          String?   @map("confirmed_via")
+  rescheduleRequestedAt DateTime? @map("reschedule_requested_at") @db.Timestamptz(6)
+  arrivedAt             DateTime? @map("arrived_at") @db.Timestamptz(6)
+  arrivedBy             String?   @map("arrived_by") @db.Uuid
+  completedAt           DateTime? @map("completed_at") @db.Timestamptz(6)
+  noShowAt              DateTime? @map("no_show_at") @db.Timestamptz(6)
+  noShowBy              String?   @map("no_show_by") @db.Uuid
+  cancelledAt           DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy           String?   @map("cancelled_by") @db.Uuid
+  cancelReason          String?   @map("cancel_reason")
+  createdBy             String    @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  version               Int       @default(1)
+
+  items    AppointmentItem[]
+  contacts AppointmentContact[]
+  messages OutboundMessage[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, rescheduledFromId])
+  @@index([tenantId, unitId, startsAt])
+  @@index([tenantId, patientId, startsAt(sort: Desc)])
+  @@map("appointments")
+}
+
+/// Dose do agendamento: um direito já vendido ou uma vacina a vender na chegada.
+model AppointmentItem {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  appointmentId  String    @map("appointment_id") @db.Uuid
+  position       Int       @db.SmallInt
+  vaccineId      String    @map("vaccine_id") @db.Uuid
+  entitlementId  String?   @map("entitlement_id") @db.Uuid
+  /// open | applied | released
+  status         String    @default("open")
+  releasedReason String?   @map("released_reason")
+  releasedAt     DateTime? @map("released_at") @db.Timestamptz(6)
+  applicationId  String?   @map("application_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  appointment  Appointment              @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  reservations AppointmentReservation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, appointmentId, position])
+  @@index([tenantId, appointmentId])
+  @@map("appointment_items")
+}
+
+/// Reserva de uma dose no estoque (AG3), pelos movimentos do razão; fecha uma vez.
+model AppointmentReservation {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  itemId            String    @map("item_id") @db.Uuid
+  unitId            String    @map("unit_id") @db.Uuid
+  lotId             String    @map("lot_id") @db.Uuid
+  reserveMovementId String    @map("reserve_movement_id") @db.Uuid
+  endedAt           DateTime? @map("ended_at") @db.Timestamptz(6)
+  /// released | blocked | invalid_date | lot_changed | consumed
+  endReason         String?   @map("end_reason")
+  releaseMovementId String?   @map("release_movement_id") @db.Uuid
+  consumeMovementId String?   @map("consume_movement_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  item AppointmentItem @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reserveMovementId])
+  @@unique([tenantId, releaseMovementId])
+  @@unique([tenantId, consumeMovementId])
+  @@map("appointment_reservations")
+}
+
+/// Contato da recepção pela lista de pendências (só inclusão, sem texto livre).
+model AppointmentContact {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  appointmentId     String   @map("appointment_id") @db.Uuid
+  unitId            String   @map("unit_id") @db.Uuid
+  patientId         String   @map("patient_id") @db.Uuid
+  contactedPersonId String   @map("contacted_person_id") @db.Uuid
+  /// whatsapp | sms | email | phone_call
+  channel           String
+  /// confirmed | cancelled | no_answer | wrong_number | opted_out
+  outcome           String
+  createdBy         String   @map("created_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  appointment Appointment @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, appointmentId, createdAt(sort: Desc)])
+  @@map("appointment_contacts")
+}
+
+/// Mensagem do serviço (ADR-0019): só inclusão, sem o texto; a situação vem dos eventos.
+model OutboundMessage {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId            String   @map("unit_id") @db.Uuid
+  appointmentId     String   @map("appointment_id") @db.Uuid
+  patientId         String   @map("patient_id") @db.Uuid
+  recipientPersonId String   @map("recipient_person_id") @db.Uuid
+  /// whatsapp
+  channel           String   @default("whatsapp")
+  /// appointment_confirmation | appointment_rescheduled | appointment_cancelled
+  template          String
+  notBefore         DateTime @map("not_before") @db.Timestamptz(6)
+  expiresAt         DateTime @map("expires_at") @db.Timestamptz(6)
+  createdBy         String?  @map("created_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  appointment Appointment            @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  events      OutboundMessageEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, appointmentId, template])
+  @@index([tenantId, notBefore])
+  @@map("outbound_messages")
+}
+
+/// Evento de uma mensagem: tentativa, envio, nova tentativa, falha, entrega, leitura, não envio ou resposta.
+model OutboundMessageEvent {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  messageId          String    @map("message_id") @db.Uuid
+  /// attempt | sent | retry | failed | delivered | read | cancelled | reply
+  kind               String
+  attempt            Int?      @db.SmallInt
+  /// simulated | meta
+  provider           String?
+  providerMessageId  String?   @map("provider_message_id")
+  errorCode          String?   @map("error_code")
+  nextAttemptAt      DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+  /// confirm | reschedule | opt_out | other
+  reply              String?
+  recipientPhoneHash Bytes?    @map("recipient_phone_hash")
+  occurredAt         DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  message OutboundMessage @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, messageId, createdAt])
+  @@map("outbound_message_events")
+}
+
+/// Oposição às mensagens do serviço (regra 11): o "SAIR" do WhatsApp ou o pedido à recepção.
+model ServiceMessageOptOut {
+  tenantId  String    @map("tenant_id") @db.Uuid
+  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  personId  String    @map("person_id") @db.Uuid
+  /// whatsapp
+  channel   String    @default("whatsapp")
+  /// whatsapp_reply | reception
+  origin    String
+  messageId String?   @map("message_id") @db.Uuid
+  createdBy String?   @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy   String?   @map("ended_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@map("service_message_opt_outs")
+}
