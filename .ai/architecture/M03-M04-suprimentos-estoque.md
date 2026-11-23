@@ -7,7 +7,7 @@
 > - as FKs para tenants, unidades e usuários ficam só na migração;
 > - as recusas do banco levam o código estável no começo da mensagem.
 >
-> **Decisão 5 revogada em 23/11/2026** pelo proprietário ("No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença"). O cadastro de fornecedores não tem mais AFE nem licença, e a licença não recusa pedido nem põe o recebimento em quarentena (contratos 0.12.1, migração `20261123100000_fornecedores_sem_afe_e_licenca`). Os recebimentos e bloqueios antigos com quarentena continuam no histórico.
+> **Decisão 5 revogada em 23/11/2026** pelo proprietário ("No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença"). O cadastro de fornecedores não tem mais AFE nem licença, e a licença não recusa pedido nem põe o recebimento em quarentena (contratos 0.12.1, migração `20261123110000_fornecedores_sem_afe_e_licenca`). Os recebimentos e bloqueios antigos com quarentena continuam no histórico.
 >
 > Autor: Claude · 12/11/2026 · início autorizado pelo proprietário em 12/11/2026, logo após a homologação do M02.
 >

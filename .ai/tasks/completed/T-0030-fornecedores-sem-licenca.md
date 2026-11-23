@@ -23,3 +23,4 @@ Os caminhos `allowed` de `.ai/scope/T-0030.json`.
 ## Histórico
 - 2026-11-23 — criada (pending).
 - 2026-11-23 — em andamento: worktree criada e `pnpm codex:task T-0030`.
+- 2026-11-23 — aprovada na rodada 1 e mesclada na branch `feature/claude-fornecedores-sem-licenca` (`.ai/reports/T-0030-review.md`).
