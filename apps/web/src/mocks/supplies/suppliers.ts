@@ -9,7 +9,6 @@ import {
   now,
   paginate,
   parse,
-  today,
   touch,
   version,
 } from "./store";
@@ -21,8 +20,7 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
     await authorize(session, "suppliers.manage", true);
   };
   const find = (id: string) => db.suppliers.find((s) => s.id === id) ?? fail("resource.not_found");
-  const view = (s: C.Supplier) =>
-    C.SupplierSchema.parse({ ...s, licenseStatus: C.supplierLicenseStatus(s.licenseValidUntil, today(session)) });
+  const view = (s: C.Supplier) => C.SupplierSchema.parse(s);
   async function status(id: string, input: C.VersionedRequest, status: C.ActiveStatus) {
     await manage();
     const row = find(id);
@@ -42,7 +40,6 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
           .filter(
             (s) =>
               (!q.status || s.status === q.status) &&
-              (!q.licenseStatus || s.licenseStatus === q.licenseStatus) &&
               (matches(q.q, s.corporateName, s.tradeName) ||
                 (!!q.q && /^[0-9A-Z]{2,14}$/.test(C.normalizeCnpj(q.q)) && s.cnpj.includes(C.normalizeCnpj(q.q)))),
           )
@@ -62,7 +59,6 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
       const row = C.SupplierSchema.parse({
         ...data,
         id: crypto.randomUUID(),
-        licenseStatus: C.supplierLicenseStatus(data.licenseValidUntil, today(session)),
         status: "active",
         version: 1,
         createdAt: now(),

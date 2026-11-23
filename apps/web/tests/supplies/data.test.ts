@@ -32,14 +32,14 @@ beforeEach(() => {
   suppliesMockControls.now = "2026-11-13T12:00:00Z";
 });
 describe("catálogo e fornecedores", () => {
-  it("semeia contratos, quatro licenças e isola tenants", async () => {
+  it("semeia contratos, quatro fornecedores e isola tenants", async () => {
     expect((await catalog().listVaccines({})).items).toHaveLength(6);
     const products = (await catalog().listProducts({})).items;
     expect(products).toHaveLength(6);
     expect(products.some((p) => p.locked)).toBe(true);
     expect(products.some((p) => p.dosesPerVial > 1)).toBe(true);
     const rows = (await suppliers().list({})).items;
-    expect(rows.map((s) => s.licenseStatus)).toEqual(["valid", "expiring", "expired", "missing"]);
+    expect(rows).toHaveLength(4);
     for (const s of rows) expect(C.SupplierListItemSchema.safeParse(s).success).toBe(true);
     const other = structuredClone(admin);
     other.tenant.id = supplyId(999);
@@ -100,7 +100,8 @@ describe("catálogo e fornecedores", () => {
     const next = await catalog().listProducts({ limit: 2, cursor: first.nextCursor! });
     expect(next.items.some((p) => first.items.some((f) => f.id === p.id))).toBe(false);
     expect((await catalog().listProducts({ status: "inactive" })).items).toHaveLength(1);
-    expect((await suppliers().list({ licenseStatus: "expired" })).items).toHaveLength(1);
+    await suppliers().deactivate(supplyId(203), { version: 1 });
+    expect((await suppliers().list({ status: "inactive" })).items).toHaveLength(1);
     expect((await suppliers().list({ q: "12.abc.345/01de-35" })).items).toHaveLength(1);
     expect((await catalog().listVaccines({ q: "influenza" })).items).toHaveLength(1);
   });
@@ -115,7 +116,7 @@ describe("catálogo e fornecedores", () => {
     });
     await expect(createPurchasesMock(session).approvalLimits()).rejects.toMatchObject({ code: "access.forbidden" });
   });
-  it("licença usa hoje no fuso da unidade", () => {
+  it("data de hoje usa o fuso da unidade", () => {
     suppliesMockControls.now = "2026-11-14T01:00:00Z";
     expect(today(admin)).toBe("2026-11-13");
   });
@@ -129,11 +130,10 @@ describe("pedidos e alçadas", () => {
     expect((await catalog().getProduct(supplyId(102))).locked).toBe(true);
     expect(C.PurchaseOrderSchema.safeParse(o).success).toBe(true);
   });
-  it.each([203, 204])("licença %s bloqueia criação", async (id) => {
-    await expect(purchases().create({ ...input(), supplierId: supplyId(id) })).rejects.toMatchObject({
-      code: "supplier.license_expired",
-      problem: { errors: [{ path: "supplierId" }] },
-    });
+  it.each([201, 202, 203, 204])("fornecedor ativo %s permite criar e submeter pedido", async (id) => {
+    const order = await purchases().create({ ...input(), supplierId: supplyId(id) });
+    expect(order.supplier.id).toBe(supplyId(id));
+    expect((await purchases().submit(order.id, { version: order.version })).status).toBe("submitted");
   });
   it("fornecedor e produto inativos; falha não grava nem trava itens", async () => {
     await suppliers().deactivate(supplyId(201), { version: 1 });
@@ -273,12 +273,11 @@ describe("paridade C-09 e contratos 0.4.2", () => {
     ];
     return session;
   }
-  it.each(["inactive", "expired", "missing"] as const)("aprovação revalida fornecedor %s", async (state) => {
+  it("aprovação revalida fornecedor inativo", async () => {
     const db = getSuppliesStore(admin);
-    if (state === "inactive") db.suppliers[0]!.status = "inactive";
-    else db.suppliers[0]!.licenseValidUntil = state === "expired" ? "2020-01-01" : null;
+    db.suppliers[0]!.status = "inactive";
     await expect(purchases().approve(supplyId(302), { version: 1 })).rejects.toMatchObject({
-      code: state === "inactive" ? "supplier.inactive" : "supplier.license_expired",
+      code: "supplier.inactive",
     });
     expect(db.orders[1]!.status).toBe("submitted");
     expect(db.orders[1]!.version).toBe(1);
@@ -345,23 +344,20 @@ describe("paridade C-09 e contratos 0.4.2", () => {
     expect(view.allowedActions).not.toContain("approve");
     expect((await api.reject(view.id, { version: 1, reason: "Rever orçamento" })).status).toBe("draft");
   });
-  it.each(["inactive", "expired", "missing"] as const)(
-    "edita rascunho sem revalidar fornecedor atual %s",
-    async (state) => {
-      const db = getSuppliesStore(admin);
-      if (state === "inactive") db.suppliers[0]!.status = "inactive";
-      else db.suppliers[0]!.licenseValidUntil = state === "expired" ? "2020-01-01" : null;
-      const edited = await purchases().update(supplyId(301), {
-        version: 1,
-        supplierId: supplyId(201),
-        notes: "Nova observação",
-      });
-      expect(edited.notes).toBe("Nova observação");
-      await expect(purchases().update(edited.id, { version: 2, supplierId: supplyId(203) })).rejects.toMatchObject({
-        code: "supplier.license_expired",
-      });
-    },
-  );
+  it.each(["inactive", "active"] as const)("edita rascunho sem revalidar fornecedor atual %s", async (state) => {
+    const db = getSuppliesStore(admin);
+    if (state === "inactive") db.suppliers[0]!.status = "inactive";
+    const edited = await purchases().update(supplyId(301), {
+      version: 1,
+      supplierId: supplyId(201),
+      notes: "Nova observação",
+    });
+    expect(edited.notes).toBe("Nova observação");
+    db.suppliers[2]!.status = "inactive";
+    await expect(purchases().update(edited.id, { version: 2, supplierId: supplyId(203) })).rejects.toMatchObject({
+      code: "supplier.inactive",
+    });
+  });
   it("editorIds exclui criador, inclui editor e só acrescenta submetedor na rejeição", async () => {
     const o = await purchases().create(input());
     const ownEdit = await purchases().update(o.id, { version: 1, notes: "Minha edição" });
@@ -427,10 +423,10 @@ describe("paridade C-09 e contratos 0.4.2", () => {
     });
     expect((await purchases().submit(supplyId(301), { version: 1 })).status).toBe("submitted");
   });
-  it("submissão ainda revalida licença", async () => {
-    getSuppliesStore(admin).suppliers[0]!.licenseValidUntil = null;
+  it("submissão revalida fornecedor inativo", async () => {
+    getSuppliesStore(admin).suppliers[0]!.status = "inactive";
     await expect(purchases().submit(supplyId(301), { version: 1 })).rejects.toMatchObject({
-      code: "supplier.license_expired",
+      code: "supplier.inactive",
     });
   });
   it("PATCH sem mudança recusa com caminho vazio e não sobe versão", async () => {

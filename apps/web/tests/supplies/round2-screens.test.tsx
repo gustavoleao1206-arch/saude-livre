@@ -71,31 +71,22 @@ it("Gerente rejeita R$ 25 mil mesmo com aprovação bloqueada pela alçada", asy
   await screen.findByText("Rascunho");
   expect(getSuppliesStore(s).orders[1]!.lastRejection?.reason).toBe("Rever orçamento");
 });
-it.each(["inactive", "expired", "missing"] as const)(
-  "aprovação mostra licença e recusa fornecedor %s",
-  async (kind) => {
-    const db = getSuppliesStore(getMockSession());
-    if (kind === "inactive") db.suppliers[0]!.status = "inactive";
-    else db.suppliers[0]!.licenseValidUntil = kind === "missing" ? null : "2020-01-01";
-    mount(<PurchaseDetailPage id={supplyId(302)} />);
-    await screen.findByText(C.SUPPLIER_LICENSE_STATUS_LABELS[kind === "inactive" ? "valid" : kind]);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Aprovar" }));
-    await user.click(screen.getByRole("button", { name: "Confirmar" }));
-    expect(
-      await screen.findByText(
-        C.problemCodeInfo(kind === "inactive" ? "supplier.inactive" : "supplier.license_expired").message,
-      ),
-    ).toBeVisible();
-    expect(db.orders[1]!.status).toBe("submitted");
-  },
-);
-it.each(["inactive", "expired", "missing"] as const)(
+it("aprovação recusa fornecedor inativo", async () => {
+  const db = getSuppliesStore(getMockSession());
+  db.suppliers[0]!.status = "inactive";
+  mount(<PurchaseDetailPage id={supplyId(302)} />);
+  await screen.findByRole("heading", { name: "Pedido 2" });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Aprovar" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByText(C.problemCodeInfo("supplier.inactive").message)).toBeVisible();
+  expect(db.orders[1]!.status).toBe("submitted");
+});
+it.each(["inactive", "active"] as const)(
   "preserva fornecedor atual %s e permite mudar só observações",
   async (kind) => {
     const db = getSuppliesStore(getMockSession());
     if (kind === "inactive") db.suppliers[0]!.status = "inactive";
-    else db.suppliers[0]!.licenseValidUntil = kind === "missing" ? null : "2020-01-01";
     // Uma edição de observações também não deve reenviar/revalidar os itens atuais.
     db.products[0]!.status = "inactive";
     mount(<PurchaseFormPage id={supplyId(301)} />);
@@ -103,7 +94,6 @@ it.each(["inactive", "expired", "missing"] as const)(
       name: kind === "inactive" ? "Fornecedor Exemplo 1 (desativado)" : "Fornecedor Exemplo 1",
     });
     expect(screen.getByLabelText("Fornecedor")).toHaveValue(supplyId(201));
-    if (kind !== "inactive") expect(screen.getByText(C.SUPPLIER_LICENSE_STATUS_LABELS[kind])).toBeVisible();
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Observações"), " alterado");
     await waitFor(() => expect(screen.getByRole("button", { name: "Salvar rascunho" })).toBeEnabled());

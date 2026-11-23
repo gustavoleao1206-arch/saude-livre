@@ -1,6 +1,6 @@
 import * as C from "@sl/contracts";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
-import { fail, now, parse, today, type SuppliesStore } from "./store";
+import { fail, now, parse, type SuppliesStore } from "./store";
 import {
   balance,
   daysUntil,
@@ -41,7 +41,6 @@ export function receive(
   )
     fail("validation_failed", "storageEquipmentId");
   const receiptId = stockId(db);
-  const quarantine = C.isSupplierLicenseBlocking(C.supplierLicenseStatus(supplier.licenseValidUntil, today(s, u.id)));
   let outOfRange = false,
     total = 0n;
   const items = data.items.map((item, index): C.StockReceipt["items"][number] => {
@@ -91,7 +90,7 @@ export function receive(
         fail("validation_failed", `${path}.lots.${j}.manufacturedOn`);
       const l = ensureLot(db, supplies, { ...line, productId: p.id }, `${path}.lots.${j}.expiresOn`);
       const recall = recallFor(db, l);
-      const origin = recall ? "recall" : quarantine ? "quarantine" : arrival ? "arrival_temperature" : null;
+      const origin = recall ? "recall" : arrival ? "arrival_temperature" : null;
       const block = origin
         ? newBlock(db, s, u.id, l, line.doses, origin, C.STOCK_BLOCK_ORIGIN_LABELS[origin], {
             receiptId,
@@ -144,7 +143,7 @@ export function receive(
     invoice: { ...data.invoice, total: C.centsToMoney(C.moneyToCents(data.invoice.total)) },
     arrivalTemperatureC: data.arrivalTemperatureC,
     arrivalOutOfRange: outOfRange,
-    quarantine,
+    quarantine: false,
     withoutOrder: data.items.some((i) => !i.isBonus && !i.orderItemId),
     withoutOrderReason: data.withoutOrderReason,
     items,

@@ -8,7 +8,7 @@ import { getMockSession, type MockProfile } from "@/mocks/session";
 import { getSuppliesStore, resetSuppliesStore, roleIds, suppliesMockControls, supplyId } from "@/mocks/supplies/store";
 import { createPurchasesMock } from "@/mocks/supplies/purchases";
 import { CatalogPage, ProductForm, VaccineForm } from "@/features/catalog/catalog";
-import { SuppliersPage, SupplierDetailPage, SupplierForm, LicenseBadge } from "@/features/suppliers/suppliers";
+import { SuppliersPage, SupplierDetailPage, SupplierForm } from "@/features/suppliers/suppliers";
 import { PurchasesPage } from "@/features/purchases/list";
 import { PurchaseFormPage } from "@/features/purchases/form";
 import { PurchaseDetailPage } from "@/features/purchases/detail";
@@ -132,12 +132,26 @@ it("vacina inativa chega ao campo vaccineId", async () => {
   await user.click(screen.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(screen.getByLabelText("Vacina")).toHaveAttribute("aria-invalid", "true"));
 });
-it.each(C.SUPPLIER_LICENSE_STATUSES)("licença %s tem selo textual", (status) => {
-  mount(<LicenseBadge status={status} />);
-  expect(screen.getByText(C.SUPPLIER_LICENSE_STATUS_LABELS[status])).toBeVisible();
-  expect(screen.queryByText("Pedido novo recusado; o recebimento entra em quarentena") !== null).toBe(
-    C.isSupplierLicenseBlocking(status),
+it.each(["novo", "edição"])("formulário %s não oferece os campos removidos", (mode) => {
+  mount(
+    <SupplierForm
+      supplier={mode === "edição" ? getSuppliesStore(getMockSession()).suppliers[0] : undefined}
+      onSaved={noop}
+      onReload={noop}
+    />,
   );
+  for (const label of ["Número da AFE", "Número da licença sanitária", "Validade da licença"])
+    expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Razão social")).toBeVisible();
+  expect(screen.getByLabelText("E-mail do contato")).toBeVisible();
+});
+it("lista mantém busca e situação sem filtro sanitário", async () => {
+  mount(<SuppliersPage />);
+  await screen.findByText("Distribuidora Sintética 1");
+  expect(screen.queryByLabelText("Licença sanitária")).not.toBeInTheDocument();
+  expect(screen.queryByText(/licença|\bAFE\b/i)).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Buscar razão social, nome fantasia ou CNPJ")).toBeVisible();
+  expect(screen.getByLabelText("Situação")).toBeVisible();
 });
 it("contato fica fora da lista, aparece formatado só no detalhe", async () => {
   const mounted = mount(<SuppliersPage />);
@@ -147,6 +161,7 @@ it("contato fica fora da lista, aparece formatado só no detalhe", async () => {
   mounted.unmount();
   mount(<SupplierDetailPage id={supplyId(202)} />);
   await screen.findByText("12.ABC.345/01DE-35");
+  expect(screen.queryByText(/licença|\bAFE\b/i)).not.toBeInTheDocument();
   expect(screen.getByText("Contato fictício")).toBeVisible();
   expect(screen.getByText("(82) 99999-8888")).toBeVisible();
 });
@@ -225,14 +240,13 @@ it("conflito de versão exige recarregar e refazer", async () => {
   await screen.findByText("Alteração concorrente");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
-it("novo pedido valida itens, calcula total e impede licença vencida", async () => {
+it("novo pedido valida itens, calcula total e permite fornecedor ativo", async () => {
   mount(<PurchaseFormPage />);
   const user = userEvent.setup();
   await screen.findByLabelText("Fornecedor");
   await screen.findByRole("option", { name: "Fornecedor Exemplo 3" });
   await user.selectOptions(screen.getByLabelText("Fornecedor"), supplyId(203));
-  expect(screen.getByRole("button", { name: "Criar pedido" })).toBeDisabled();
-  await user.selectOptions(screen.getByLabelText("Fornecedor"), supplyId(201));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Criar pedido" })).toBeEnabled());
   await user.click(screen.getByRole("button", { name: "Criar pedido" }));
   expect(screen.getByLabelText("Apresentação do item 1")).toHaveAttribute("aria-invalid", "true");
   await screen.findByRole("option", { name: /Apresentação sintética 1/ });
@@ -288,7 +302,7 @@ it("salva nome de apresentação travada preservando fatores desabilitados", asy
   expect(db.products[0]!.tradeName).toBe("Nome atualizado");
   expect(db.products[0]!.dosesPerVial).toBe(1);
 });
-it("licença que vence após a carga responde no campo supplierId", async () => {
+it("fornecedor desativado após a carga responde no campo supplierId", async () => {
   mount(<PurchaseFormPage />);
   const user = userEvent.setup();
   await screen.findByRole("option", { name: "Fornecedor Exemplo 1" });
@@ -296,10 +310,12 @@ it("licença que vence após a carga responde no campo supplierId", async () => 
   await screen.findByRole("option", { name: /Apresentação sintética 1/ });
   await user.selectOptions(screen.getByLabelText("Apresentação do item 1"), supplyId(101));
   await user.type(screen.getByLabelText("Preço por embalagem do item 1"), "10,00");
-  getSuppliesStore(getMockSession()).suppliers[0]!.licenseValidUntil = "2020-01-01";
+  getSuppliesStore(getMockSession()).suppliers[0]!.status = "inactive";
   await user.click(screen.getByRole("button", { name: "Criar pedido" }));
   await waitFor(() => expect(screen.getByLabelText("Fornecedor")).toHaveAttribute("aria-invalid", "true"));
-  expect(screen.getByLabelText("Fornecedor")).toHaveAccessibleDescription(/licença sanitária/);
+  expect(screen.getByLabelText("Fornecedor")).toHaveAccessibleDescription(
+    C.problemCodeInfo("supplier.inactive").message,
+  );
   expect(routing.push).not.toHaveBeenCalled();
 });
 it("apresentação desativada após a carga responde no item correto", async () => {

@@ -54,11 +54,11 @@ it.each(["arrival_temperature", "quarantine", "none"] as const)(
       reason: "Alerta do fabricante",
     });
     if (quality === "arrival_temperature") input.arrivalTemperatureC = 12;
-    if (quality === "quarantine")
-      getSuppliesStore(admin()).suppliers.find((s) => s.id === input.supplierId)!.licenseValidUntil = null;
     const received = await api.createReceipt(input);
     const l = received.items[0]!.lots[0]!.lot;
     const db = getStockState(admin());
+    // Simula recebimento histórico, anterior à remoção da quarentena automática.
+    if (quality === "quarantine") db.receipts.find((r) => r.id === received.id)!.quarantine = true;
     const original = db.blocks.find((b) => b.recallId === recall.id && b.lot.id === l.id)!;
     await api.endRecall(recall.id, { reason: "Fim do primeiro alerta" });
     expect(balance(db, admin(), unitId, l)).toMatchObject({
