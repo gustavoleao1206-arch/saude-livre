@@ -15,15 +15,8 @@ it("Aplicador consulta opções sem contato nem permissões de fornecedores/comp
   expect(session.permissions).not.toContain("suppliers.read");
   expect(session.permissions).not.toContain("purchases.read");
   const result = await nurse().receiptOptions(query());
-  expect(result.supplier).toMatchObject({ id: supplyId(201), status: "active", licenseStatus: "valid" });
-  expect(Object.keys(result.supplier!).sort()).toEqual([
-    "cnpj",
-    "id",
-    "licenseStatus",
-    "licenseValidUntil",
-    "name",
-    "status",
-  ]);
+  expect(result.supplier).toMatchObject({ id: supplyId(201), status: "active" });
+  expect(Object.keys(result.supplier!).sort()).toEqual(["cnpj", "id", "name", "status"]);
   expect(
     result.orderItems.every(
       (i) => i.pendingDoses > 0 && ["approved", "sent", "partially_received"].includes(i.orderStatus),
@@ -58,13 +51,14 @@ it("fornecedor inexistente retorna nulo e inativo não traz itens", async () => 
   expect(await api.receiptOptions(query())).toMatchObject({ supplier: { status: "inactive" }, orderItems: [] });
   await expect(api.createReceipt(receipt())).rejects.toMatchObject({ code: "supplier.inactive" });
 });
-it.each([null, "2020-01-01"])("licença %s permite consultar e receber em quarentena", async (validity) => {
+it("fornecedor ativo permite consultar e receber sem quarentena", async () => {
   const api = nurse();
-  getSuppliesStore(admin()).suppliers[0]!.licenseValidUntil = validity;
   const options = await api.receiptOptions(query());
-  expect(options.supplier?.licenseStatus).toBe(validity ? "expired" : "missing");
   expect(options.orderItems.length).toBeGreaterThan(0);
-  expect((await api.createReceipt(receipt())).quarantine).toBe(true);
+  const received = await api.createReceipt(receipt());
+  expect(received.quarantine).toBe(false);
+  expect(received.items.flatMap((item) => item.lots).every((lot) => lot.blockedDoses === 0)).toBe(true);
+  expect((await api.blocks({ unitId })).items.some((block) => block.receiptId === received.id)).toBe(false);
 });
 it("filtra unidade, fornecedor, situação e saldo; parcial e estorno recalculam opções", async () => {
   const api = nurse(),

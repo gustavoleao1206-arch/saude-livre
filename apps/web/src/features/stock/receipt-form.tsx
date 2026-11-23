@@ -361,9 +361,6 @@ function ReceiptFields({
         {invoice.recipientCnpj && C.normalizeCnpj(invoice.recipientCnpj) !== recipient && (
           <Notice>A nota é de outro CNPJ. Confira o destinatário antes de receber.</Notice>
         )}
-        {supplier && C.isSupplierLicenseBlocking(supplier.licenseStatus) && (
-          <Notice>Fornecedor com licença vencida ou sem validade: a entrada vai para a quarentena.</Notice>
-        )}
       </fieldset>
       <LoadState state={orders} />
       <fieldset className="space-y-4">
