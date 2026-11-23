@@ -3,7 +3,7 @@ id: T-0030
 titulo: Fornecedores sem AFE e sem licença sanitária
 responsavel: codex
 branch: feature/codex-T-0030-fornecedores-sem-licenca
-worktree: ../saude-livre-worktrees/codex-T-0030
+worktree: ../codex-T-0030
 base: feature/claude-fornecedores-sem-licenca
 prompt: .ai/prompts/codex/T-0030-fornecedores-sem-licenca.md
 contrato: "@sl/contracts 0.12.1 (suppliers.ts, stock.ts, problems.ts)"
