@@ -70,7 +70,7 @@ Usar o cartão de vacinas para lembrar e oferecer à pessoa as vacinas que ela p
 
 ## 3. Fase B — Arquitetura
 
-### 3.1 Modo A — Lista de contatos da recepção (iniciada em 22/11/2026, "Comece a trabalhar o módulo Pacotes e CRM")
+### 3.1 Modo A — Lista de contatos da recepção (iniciada em 22/11/2026, "Comece a trabalhar o módulo Pacotes e CRM"; API feita, ADR-0017)
 
 O modo A não tem serviço pago e não envia nada. É uma tela do CRM, por unidade, com duas listas:
 
@@ -98,7 +98,7 @@ Na lista de doses compradas, vale a unidade da venda, que é onde a dose pode se
 - ordena e pagina em memória;
 - nada é gravado até alguém registrar o contato.
 
-Assim a lista está sempre em dia com a aplicação e com a revogação. O teste de desempenho mede uma unidade com 5 mil pessoas com consentimento. Se passar do limite, a lista passa a ser um retrato diário, calculado de madrugada pelo padrão dos jobs.
+Assim a lista está sempre em dia com a aplicação e com a revogação. O teste de desempenho mede uma unidade com 5 mil pessoas com consentimento: p95 de 355 ms na primeira página (22/11/2026). Se passar do limite de 2 s, a lista passa a ser um retrato diário, calculado de madrugada pelo padrão dos jobs.
 
 **Cada linha mostra:**
 - a pessoa, com a idade;
@@ -125,9 +125,11 @@ Não mostra CPF nem outra informação de saúde.
 | `POST /crm/contacts` | `crm.contact` na unidade | `Idempotency-Key`. Confere de novo que a pessoa está na lista e que o canal está autorizado. Auditado (`crm.contact_registered`) |
 | `GET /crm/contacts?unitId&personId?&cursor` | `crm.read` | Histórico de contatos |
 
-**Permissões novas (C11):**
-- `crm.read` (unidade, sensível: revela a situação vacinal);
-- `crm.contact` (unidade, sensível; exige `crm.read`).
+**Permissões (C11):**
+- `crm.read` (unidade; já existia): a lista e o histórico;
+- `crm.contact` (unidade, nova; exige `crm.read`): o registro do contato.
+
+As duas **não são sensíveis**: a Recepção, de MFA opcional, trabalha a lista, e os papéis sem MFA não recebem permissão sensível. Em compensação, a lista mostra só as doses a tomar (sem histórico e sem CPF), a leitura pede o token CSRF e é auditada (ADR-0017).
 
 O seed dá as duas à Recepção e ao Gerente das redes existentes.
 
@@ -164,7 +166,7 @@ O seed dá as duas à Recepção e ao Gerente das redes existentes.
   - "SAIR" revoga o consentimento do canal na hora (M02).
 - **Modelos de mensagem:** versionados e aprovados pelo jurídico, com variáveis só de nome, vacina, dose e unidade.
 - **Painel:** enviadas, respostas, revogações e doses aplicadas depois de uma mensagem (conversão), sem dado de saúde em relatório agregado.
-- **Permissões novas:** `crm.read`, `crm.campaigns.manage` (rede, sensível) e `crm.contact` (unidade, para a lista de oportunidades).
+- **Permissão nova:** `crm.campaigns.manage` (rede, sensível). `crm.read` e `crm.contact` já vêm do modo A.
 
 ## 4. Decisões do proprietário (com o jurídico)
 

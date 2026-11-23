@@ -51,7 +51,9 @@ export type NameCursorList =
   | 'finance_titles'
   | 'finance_transfers'
   | 'finance_movements'
-  | 'fiscal_documents';
+  | 'fiscal_documents'
+  | 'crm_contact_list'
+  | 'crm_contacts';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

@@ -53,7 +53,8 @@ describe('bootstrap: pessoas de demonstração e termos (sl_test)', () => {
     );
     expect(inativos.items.map((i) => i.status).sort()).toEqual(['active', 'inactive']);
     const termos = (await admin.get('/consent-terms')).body as { items: { status: string; controllers: unknown[] }[] };
-    expect(termos.items.map((i) => i.status)).toEqual(['published', 'published']);
+    // M02 e, desde 0.12.0, o termo de lembretes e ofertas pelo histórico de vacinas (M11).
+    expect(termos.items.map((i) => i.status)).toEqual(['published', 'published', 'published']);
     expect(termos.items.every((i) => i.controllers.length === 2)).toBe(true);
   });
 
@@ -71,6 +72,7 @@ describe('bootstrap: pessoas de demonstração e termos (sl_test)', () => {
     expect(termos.map((x) => [x.purpose, x.status, x.version])).toEqual([
       ['promotions', 'draft', 1],
       ['vaccination_reminders', 'draft', 1],
+      ['vaccine_history_offers', 'draft', 1],
     ]);
     expect(termos.every((x) => x.body.startsWith('[RASCUNHO'))).toBe(true);
   });

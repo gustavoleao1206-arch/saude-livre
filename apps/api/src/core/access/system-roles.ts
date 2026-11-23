@@ -92,6 +92,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||
       // M13 (ADR-0015): reenviar e cancelar as notas da unidade (a configuração é só de rede, pelo escopo).
       e.code === 'fiscal.write' ||
+      // M11 modo A (ADR-0017, C11): a lista de contatos do CRM, junto com a Recepção.
+      e.module === 'crm' ||
       e.code === 'admin.users.manage',
   },
   {
@@ -114,9 +116,10 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     key: 'reception',
     name: 'Recepção',
-    description: 'Atendimento: pacientes, agendamentos e vendas da unidade.',
+    description: 'Atendimento: pacientes, agendamentos, vendas e a lista de contatos do CRM da unidade.',
     scope: 'unit',
-    select: nonSensitive((e) => isDashboard(e) || inModules('patients', 'appointments', 'sales')(e)),
+    // M11 modo A (ADR-0017, C11): a Recepção trabalha a lista de contatos do CRM.
+    select: nonSensitive((e) => isDashboard(e) || inModules('patients', 'appointments', 'sales', 'crm')(e)),
   },
   {
     key: 'cashier',

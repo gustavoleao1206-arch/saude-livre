@@ -127,7 +127,22 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar pacotes',
   },
-  { code: 'crm.read', module: 'crm', sensitive: false, networkOnly: false, description: 'Consultar CRM comercial' },
+  // M11 modo A (0.12.0, ADR-0017): lista de contatos da recepção. Não sensíveis por decisão (C11): a Recepção,
+  // de MFA opcional, trabalha a lista, que só mostra as doses a tomar (sem histórico, sem CPF).
+  {
+    code: 'crm.read',
+    module: 'crm',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Ver a lista de contatos do CRM (doses compradas e oportunidades) e o histórico de contatos',
+  },
+  {
+    code: 'crm.contact',
+    module: 'crm',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Registrar o contato com a pessoa da lista do CRM',
+  },
   {
     code: 'stock.read',
     module: 'stock',

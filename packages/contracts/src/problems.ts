@@ -318,6 +318,19 @@ export const PROBLEM_CODES = [
     status: 503,
     message: 'O emissor de notas está indisponível agora. Tente de novo mais tarde.',
   },
+  /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
+  {
+    code: 'crm.not_in_list',
+    status: 409,
+    message:
+      'Esta pessoa não está mais na lista desta unidade (contato recente, autorização retirada ou nada a oferecer). Atualize a lista.',
+  },
+  {
+    code: 'crm.channel_not_allowed',
+    status: 422,
+    message: 'Este canal não está autorizado para esta pessoa.',
+    field: 'channel',
+  },
   /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
   {
     code: 'patient.cpf_lookup_unavailable',

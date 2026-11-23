@@ -1,0 +1,606 @@
+import { Injectable } from '@nestjs/common';
+import {
+  type ApplicationDose,
+  type ConsentChannel,
+  type CrmContact,
+  type CrmContactHistoryQueryParsed,
+  type CrmContactListItem,
+  type CrmContactListPage,
+  type CrmContactListQueryParsed,
+  type CrmContactOutcome,
+  type CrmContactPage,
+  type CrmDueLine,
+  type CrmList,
+  type CrmPurchasedDose,
+  type CrmVaccinePrice,
+  type GuardianRelationship,
+  type ScheduleDose,
+  type VaccineCardGroup,
+  CRM_LIST_PURPOSE,
+  CrmContactCreateRequestSchema,
+  VACCINATION_SCHEDULE_VERSION,
+  vaccinationStatus,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { ConsentsService } from '../patients/consents.service.js';
+import {
+  ageFacts,
+  consentStatuses,
+  displayNameOf,
+  isLegalEffective,
+  isoDateOf,
+  type LatestConsent,
+  todayIn,
+} from '../patients/patient-rules.js';
+import { unitsWith } from '../purchases/purchase-rules.js';
+import { currentPrices, priceKey } from '../sales/sales-config.service.js';
+import { compareItems, type ContactData, contactFacts, inCooldown, sortKeyOf, visibleContact } from './crm-rules.js';
+
+export type CrmContactCreateInput = z.output<typeof CrmContactCreateRequestSchema>;
+
+const fieldError = (path: string, message: string) =>
+  new ProblemException('validation_failed', { errors: [{ path, message }] });
+
+/** Situações do direito de dose que ainda vão ser aplicadas. */
+const OPEN_ENTITLEMENT = ['pending', 'scheduled', 'reserved'];
+
+type ConsentRow = {
+  patientId: string;
+  channels: string[];
+  givenBy: string;
+  givenByGuardianId: string | null;
+  recordedAt: Date;
+};
+
+type PersonRow = ContactData & {
+  id: string;
+  fullName: string;
+  socialName: string | null;
+  birthDate: Date | null;
+  status: string;
+  duplicateOfId: string | null;
+  registeredUnitId: string;
+};
+
+const PERSON_SELECT = {
+  id: true,
+  fullName: true,
+  socialName: true,
+  birthDate: true,
+  status: true,
+  duplicateOfId: true,
+  registeredUnitId: true,
+  phone1: true,
+  phone1Whatsapp: true,
+  phone2: true,
+  phone2Whatsapp: true,
+  email: true,
+} as const;
+
+/** Uma pessoa da lista, antes de cortar a página. */
+type Entry = { key: string; id: string; item: CrmContactListItem };
+
+/**
+ * M11 — CRM comercial, modo A (ADR-0017): a lista de contatos da recepção, calculada na hora pelo cartão de
+ * vacinas, e o registro de cada contato. Nada é enviado pelo sistema.
+ */
+@Injectable()
+export class CrmService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
+    private readonly consents: ConsentsService,
+  ) {}
+
+  // ================================================================ lista
+
+  async contactList(
+    auth: RequestAuth,
+    client: ClientInfo,
+    query: CrmContactListQueryParsed,
+  ): Promise<CrmContactListPage> {
+    if (!unitsWith(auth.grants, auth.units, 'crm.read').includes(query.unitId)) {
+      throw fieldError('unitId', 'Selecione uma unidade em que você vê a lista do CRM');
+    }
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('crm_contact_list', owner, query.cursor) : null;
+    const now = this.clock.now();
+    const today = todayIn(this.timezoneOf(auth, query.unitId), now);
+    return this.db.run(async (tx) => {
+      let entries = await this.evaluate(tx, query.unitId, query.list, today, now, null);
+      if (query.group) {
+        entries = entries
+          .map((e) => ({ ...e, item: { ...e.item, lines: e.item.lines.filter((l) => l.group === query.group) } }))
+          .filter((e) => e.item.lines.length > 0)
+          .map((e) => ({ ...e, key: sortKeyOf(e.item) }))
+          .sort(compareItems);
+      }
+      if (after) entries = entries.filter((e) => compareItems(e, { key: after.name, id: after.id }) > 0);
+      const page = pageFrom(entries, query.limit, (last) =>
+        this.cursors.encodeName('crm_contact_list', owner, { name: last.key, id: last.id }),
+      );
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'crm.contact_list_viewed',
+          entityType: 'unit',
+          entityId: query.unitId,
+          entityLabel: null,
+          changes: { list: query.list, results: page.items.length },
+        },
+        tx,
+      );
+      return {
+        items: page.items.map((e) => e.item),
+        nextCursor: page.nextCursor,
+        evaluatedOn: today,
+        scheduleVersion: VACCINATION_SCHEDULE_VERSION,
+      };
+    });
+  }
+
+  // ================================================================ registro do contato
+
+  async register(auth: RequestAuth, client: ClientInfo, input: CrmContactCreateInput): Promise<CrmContact> {
+    if (!unitsWith(auth.grants, auth.units, 'crm.contact').includes(input.unitId)) {
+      throw fieldError('unitId', 'Selecione uma unidade em que você registra contatos do CRM');
+    }
+    const now = this.clock.now();
+    const today = todayIn(this.timezoneOf(auth, input.unitId), now);
+    return this.db.run(async (tx) => {
+      // Trava a pessoa: o consentimento lido é o que vale até o fim (a revogação concorrente espera).
+      await tx.$executeRaw`SELECT 1 FROM patients WHERE id = ${input.personId}::uuid FOR UPDATE`;
+      const [entry] = await this.evaluate(tx, input.unitId, input.list, today, now, input.personId);
+      if (!entry) throw new ProblemException('crm.not_in_list');
+      if (!entry.item.channels.includes(input.channel)) throw new ProblemException('crm.channel_not_allowed');
+      const lines = new Set(entry.item.lines.map((l) => l.group));
+      if (input.groups.some((g) => !lines.has(g))) {
+        throw fieldError('groups', 'Escolha só as vacinas da lista desta pessoa');
+      }
+      const consentEventId =
+        input.outcome === 'opted_out'
+          ? await this.consents.revokeFromCrm(tx, auth, client, input.personId, CRM_LIST_PURPOSE[input.list])
+          : null;
+      const row = await tx.crmContact.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          unitId: input.unitId,
+          patientId: input.personId,
+          contactedPersonId: entry.item.contact.personId,
+          list: input.list,
+          channel: input.channel,
+          outcome: input.outcome,
+          cardGroups: input.groups,
+          consentEventId,
+          createdBy: auth.user.id,
+          createdAt: now,
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'crm.contact_registered',
+          entityType: 'patient',
+          entityId: input.personId,
+          entityLabel: null,
+          changes: {
+            list: input.list,
+            channel: input.channel,
+            outcome: input.outcome,
+            consentRevoked: consentEventId !== null,
+          },
+        },
+        tx,
+      );
+      return (await this.views(tx, [row]))[0]!;
+    });
+  }
+
+  async history(auth: RequestAuth, query: CrmContactHistoryQueryParsed): Promise<CrmContactPage> {
+    if (!unitsWith(auth.grants, auth.units, 'crm.read').includes(query.unitId)) {
+      throw fieldError('unitId', 'Selecione uma unidade em que você vê a lista do CRM');
+    }
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('crm_contacts', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const rows = await tx.crmContact.findMany({
+        where: {
+          unitId: query.unitId,
+          ...(query.personId ? { patientId: query.personId } : {}),
+          ...(after ? { id: { lt: after.id } } : {}),
+        },
+        orderBy: { id: 'desc' },
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('crm_contacts', owner, { name: last.id, id: last.id }),
+      );
+      return { items: await this.views(tx, page.items), nextCursor: page.nextCursor };
+    });
+  }
+
+  // ================================================================ cálculo da lista
+
+  /**
+   * A lista de uma unidade (ou só uma pessoa, no registro do contato), já em ordem. Sob demanda (ADR-0017):
+   * consentimento vigente → pessoa ativa → unidade da pessoa (C9) → doses (rede inteira, sem estornadas nem
+   * anuladas, juntando os cadastros marcados como duplicados dela) → `vaccinationStatus` → linhas que ela já
+   * pode tomar → doses compradas ou oportunidades → janela de 30 dias.
+   */
+  private async evaluate(
+    tx: TenantTransactionClient,
+    unitId: string,
+    list: CrmList,
+    today: string,
+    now: Date,
+    onlyPersonId: string | null,
+  ): Promise<Entry[]> {
+    const purpose = CRM_LIST_PURPOSE[list];
+    const consentRows = await tx.$queryRaw<ConsentRow[]>`
+      SELECT DISTINCT ON (patient_id)
+             patient_id AS "patientId", channels, given_by AS "givenBy",
+             given_by_guardian_id AS "givenByGuardianId", recorded_at AS "recordedAt"
+        FROM consent_events
+       WHERE purpose = ${purpose}
+         AND (${onlyPersonId}::uuid IS NULL OR patient_id = ${onlyPersonId}::uuid)
+       ORDER BY patient_id, recorded_at DESC, id DESC`;
+    const consented = new Map(consentRows.filter((r) => r.channels.length > 0).map((r) => [r.patientId, r]));
+    if (consented.size === 0) return [];
+
+    const people = (await tx.patient.findMany({
+      where: { id: { in: [...consented.keys()] }, status: 'active' },
+      select: PERSON_SELECT,
+    })) as PersonRow[];
+    if (people.length === 0) return [];
+    const ids = people.map((p) => p.id);
+
+    // Cadastros marcados como duplicados de cada pessoa: as doses e as vendas deles contam para ela.
+    const duplicates = await tx.patient.findMany({
+      where: { duplicateOfId: { in: ids } },
+      select: { id: true, duplicateOfId: true },
+    });
+    const mainOf = new Map<string, string>(ids.map((id) => [id, id]));
+    for (const d of duplicates) mainOf.set(d.id, d.duplicateOfId!);
+    const allIds = [...mainOf.keys()];
+
+    // Quem deu o consentimento (responsáveis) e os vínculos legais vigentes do menor.
+    const guardianIds = [...new Set(consentRows.map((r) => r.givenByGuardianId).filter((g): g is string => !!g))];
+    const guardians = new Map(
+      (
+        (await tx.patient.findMany({
+          where: { id: { in: guardianIds } },
+          select: PERSON_SELECT,
+        })) as PersonRow[]
+      ).map((g) => [g.id, g]),
+    );
+    const links = await tx.patientGuardian.findMany({
+      where: { patientId: { in: ids }, endedAt: null },
+      select: {
+        patientId: true,
+        guardianId: true,
+        relationship: true,
+        isLegal: true,
+        guardian: { select: { status: true } },
+      },
+    });
+
+    // Unidade de cada pessoa (C9): última aplicação; senão, última venda em que é beneficiária; senão, o cadastro.
+    const unitOf = new Map<string, string>();
+    if (list === 'offers') {
+      const lastApplication = await tx.$queryRaw<{ personId: string; unitId: string }[]>`
+        SELECT DISTINCT ON (patient_person_id) patient_person_id AS "personId", unit_id AS "unitId"
+          FROM vaccine_applications
+         WHERE patient_person_id = ANY(${allIds}::uuid[]) AND reversed_at IS NULL
+         ORDER BY patient_person_id, applied_at DESC, id DESC`;
+      const lastSale = await tx.$queryRaw<{ personId: string; unitId: string }[]>`
+        SELECT DISTINCT ON (beneficiary_person_id) beneficiary_person_id AS "personId", sold_unit_id AS "unitId"
+          FROM dose_entitlements
+         WHERE beneficiary_person_id = ANY(${allIds}::uuid[])
+         ORDER BY beneficiary_person_id, created_at DESC, id DESC`;
+      // Entre a pessoa e os duplicados dela, vale a mais recente: as consultas já vêm uma por cadastro.
+      const pick = async (rows: { personId: string; unitId: string }[], table: 'applications' | 'sales') => {
+        if (rows.length === 0) return;
+        const byMain = new Map<string, { personId: string; unitId: string }[]>();
+        for (const r of rows) byMain.set(mainOf.get(r.personId)!, [...(byMain.get(mainOf.get(r.personId)!) ?? []), r]);
+        for (const [main, found] of byMain) {
+          if (unitOf.has(main)) continue;
+          if (found.length === 1) {
+            unitOf.set(main, found[0]!.unitId);
+            continue;
+          }
+          unitOf.set(
+            main,
+            await this.latestUnit(
+              tx,
+              table,
+              found.map((r) => r.personId),
+            ),
+          );
+        }
+      };
+      await pick(lastApplication, 'applications');
+      await pick(lastSale, 'sales');
+      for (const p of people) if (!unitOf.has(p.id)) unitOf.set(p.id, p.registeredUnitId);
+    }
+
+    // Doses (rede inteira) e direitos ainda a aplicar.
+    const applications = await tx.vaccineApplication.findMany({
+      where: { patientPersonId: { in: allIds }, reversedAt: null },
+      select: { patientPersonId: true, vaccineId: true, dose: true, appliedAt: true, unitId: true },
+    });
+    const externalDoses = await tx.externalDose.findMany({
+      where: { patientPersonId: { in: allIds }, voidedAt: null },
+      select: { patientPersonId: true, cardGroup: true, alsoCovers: true, dose: true, appliedOn: true },
+    });
+    const entitlements = await tx.doseEntitlement.findMany({
+      where: { beneficiaryPersonId: { in: allIds }, status: { in: OPEN_ENTITLEMENT } },
+      select: { id: true, saleId: true, vaccineId: true, doseIndex: true, soldUnitId: true, beneficiaryPersonId: true },
+      orderBy: [{ createdAt: 'asc' }, { doseIndex: 'asc' }, { id: 'asc' }],
+    });
+    const vaccineIds = [...new Set([...applications.map((a) => a.vaccineId), ...entitlements.map((e) => e.vaccineId)])];
+    const vaccines = new Map(
+      (
+        await tx.vaccine.findMany({
+          where: { id: { in: vaccineIds } },
+          select: { id: true, name: true, cardGroup: true, alsoCovers: true },
+        })
+      ).map((v) => [v.id, v]),
+    );
+    const groupsOf = (vaccineId: string): VaccineCardGroup[] => {
+      const v = vaccines.get(vaccineId);
+      return v ? ([...(v.cardGroup ? [v.cardGroup] : []), ...v.alsoCovers] as VaccineCardGroup[]) : [];
+    };
+    const zones = new Map(
+      (await tx.unit.findMany({ select: { id: true, timezone: true } })).map((u) => [u.id, u.timezone]),
+    );
+    const dosesOf = new Map<string, ScheduleDose[]>();
+    const push = (personId: string, dose: ScheduleDose) => {
+      const main = mainOf.get(personId)!;
+      dosesOf.set(main, [...(dosesOf.get(main) ?? []), dose]);
+    };
+    for (const a of applications) {
+      push(a.patientPersonId, {
+        groups: groupsOf(a.vaccineId),
+        dose: a.dose as ApplicationDose,
+        on: todayIn(zones.get(a.unitId) ?? 'America/Sao_Paulo', a.appliedAt),
+      });
+    }
+    for (const d of externalDoses) {
+      push(d.patientPersonId, {
+        groups: [...(d.cardGroup ? [d.cardGroup] : []), ...d.alsoCovers] as VaccineCardGroup[],
+        dose: d.dose as ApplicationDose,
+        on: isoDateOf(d.appliedOn)!,
+      });
+    }
+    const openOf = new Map<string, typeof entitlements>();
+    for (const e of entitlements) {
+      const main = mainOf.get(e.beneficiaryPersonId!)!;
+      openOf.set(main, [...(openOf.get(main) ?? []), e]);
+    }
+    const sales = new Map(
+      (
+        await tx.sale.findMany({
+          where: { id: { in: [...new Set(entitlements.map((e) => e.saleId))] } },
+          select: { id: true, number: true },
+        })
+      ).map((s) => [s.id, s.number]),
+    );
+
+    // Contatos recentes (janela de 30 dias) e o último de cada pessoa, em qualquer unidade.
+    const contacts = await tx.$queryRaw<
+      { patientId: string; outcome: CrmContactOutcome; channel: ConsentChannel; createdAt: Date }[]
+    >`
+      SELECT DISTINCT ON (patient_id) patient_id AS "patientId", outcome, channel, created_at AS "createdAt"
+        FROM crm_contacts
+       WHERE patient_id = ANY(${ids}::uuid[])
+       ORDER BY patient_id, created_at DESC, id DESC`;
+    const recentReached = await tx.crmContact.findMany({
+      where: {
+        patientId: { in: ids },
+        outcome: { in: ['will_come', 'bought', 'not_interested'] },
+        createdAt: { gte: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000) },
+      },
+      select: { patientId: true, outcome: true, createdAt: true },
+    });
+    const cooling = new Set(
+      recentReached.filter((c) => inCooldown(c.outcome as CrmContactOutcome, c.createdAt, now)).map((c) => c.patientId),
+    );
+    const lastContactOf = new Map(contacts.map((c) => [c.patientId, c]));
+
+    const prices = list === 'offers' ? await this.offerPrices(tx, unitId, now) : new Map<string, CrmVaccinePrice[]>();
+
+    const entries: Entry[] = [];
+    for (const person of people) {
+      if (cooling.has(person.id)) continue;
+      if (list === 'offers' && unitOf.get(person.id) !== unitId) continue;
+      const consent = consented.get(person.id)!;
+      const { age, isMinor } = ageFacts(isoDateOf(person.birthDate), today);
+      const latest: LatestConsent = {
+        channels: consent.channels as ConsentChannel[],
+        givenBy: consent.givenBy as 'self' | 'guardian',
+        givenByGuardianId: consent.givenByGuardianId,
+        recordedAt: consent.recordedAt,
+      };
+      const contactPerson = latest.givenBy === 'guardian' ? guardians.get(latest.givenByGuardianId!) : person;
+      if (!contactPerson) continue;
+      const effective = new Set(
+        links
+          .filter(
+            (l) =>
+              l.patientId === person.id &&
+              isLegalEffective(
+                {
+                  relationship: l.relationship as GuardianRelationship,
+                  isLegal: l.isLegal,
+                  guardianActive: l.guardian.status === 'active',
+                },
+                isMinor,
+              ),
+          )
+          .map((l) => l.guardianId),
+      );
+      // O "pode contatar?" do M02, com o contato de quem vai atender.
+      const channels = consentStatuses(new Map([[purpose, latest]]), {
+        active: true,
+        isMinor,
+        effectiveLegalGuardianIds: effective,
+        contact: contactFacts(contactPerson),
+      })
+        .filter((s) => s.purpose === purpose && s.canContact)
+        .map((s) => s.channel);
+      if (channels.length === 0) continue;
+
+      const status = vaccinationStatus({
+        birthDate: isoDateOf(person.birthDate),
+        today,
+        doses: dosesOf.get(person.id) ?? [],
+      });
+      const open = openOf.get(person.id) ?? [];
+      const lines: CrmDueLine[] = [];
+      for (const due of status.items.filter((i) => i.status === 'due')) {
+        const bought = open.filter((e) => groupsOf(e.vaccineId).includes(due.group));
+        if (list === 'offers') {
+          if (bought.length > 0) continue;
+          lines.push({ ...due, prices: prices.get(due.group) ?? [], purchased: [] });
+        } else {
+          const here = bought.filter((e) => e.soldUnitId === unitId);
+          if (here.length === 0) continue;
+          lines.push({
+            group: due.group,
+            dose: due.dose,
+            dueFrom: due.dueFrom,
+            note: due.note,
+            prices: [],
+            purchased: here.map((e): CrmPurchasedDose => ({
+              entitlementId: e.id,
+              saleId: e.saleId,
+              saleNumber: sales.get(e.saleId) ?? 1,
+              vaccineId: e.vaccineId,
+              vaccineName: vaccines.get(e.vaccineId)?.name ?? '',
+              doseIndex: e.doseIndex,
+            })),
+          });
+        }
+      }
+      if (lines.length === 0) continue;
+
+      const visible = visibleContact(contactPerson, channels);
+      const last = lastContactOf.get(person.id);
+      const item: CrmContactListItem = {
+        person: { id: person.id, name: displayNameOf(person), age },
+        contact: {
+          personId: contactPerson.id,
+          name: displayNameOf(contactPerson),
+          relation: contactPerson.id === person.id ? 'self' : 'guardian',
+          phones: visible.phones,
+          email: visible.email,
+        },
+        channels,
+        lines,
+        lastContact: last ? { at: last.createdAt.toISOString(), outcome: last.outcome, channel: last.channel } : null,
+      };
+      entries.push({ key: sortKeyOf(item), id: person.id, item });
+    }
+    return entries.sort(compareItems);
+  }
+
+  /** A unidade do registro mais recente entre a pessoa e os duplicados dela. */
+  private async latestUnit(
+    tx: TenantTransactionClient,
+    table: 'applications' | 'sales',
+    personIds: string[],
+  ): Promise<string> {
+    const rows =
+      table === 'applications'
+        ? await tx.$queryRaw<{ unitId: string }[]>`
+            SELECT unit_id AS "unitId" FROM vaccine_applications
+             WHERE patient_person_id = ANY(${personIds}::uuid[]) AND reversed_at IS NULL
+             ORDER BY applied_at DESC, id DESC LIMIT 1`
+        : await tx.$queryRaw<{ unitId: string }[]>`
+            SELECT sold_unit_id AS "unitId" FROM dose_entitlements
+             WHERE beneficiary_person_id = ANY(${personIds}::uuid[])
+             ORDER BY created_at DESC, id DESC LIMIT 1`;
+    return rows[0]!.unitId;
+  }
+
+  /** As vacinas ativas de cada linha do cartão com o preço vigente na unidade (C7), da mais barata à mais cara. */
+  private async offerPrices(
+    tx: TenantTransactionClient,
+    unitId: string,
+    now: Date,
+  ): Promise<Map<string, CrmVaccinePrice[]>> {
+    const table = await currentPrices(tx, unitId, now);
+    const vaccines = await tx.vaccine.findMany({
+      where: { status: 'active', cardGroup: { not: null } },
+      select: { id: true, name: true, cardGroup: true },
+      orderBy: [{ nameKey: 'asc' }, { id: 'asc' }],
+    });
+    const out = new Map<string, CrmVaccinePrice[]>();
+    for (const v of vaccines) {
+      const price = table.get(priceKey('vaccine', v.id));
+      if (!price) continue;
+      out.set(v.cardGroup!, [
+        ...(out.get(v.cardGroup!) ?? []),
+        { vaccineId: v.id, vaccineName: v.name, price: price.price },
+      ]);
+    }
+    for (const list of out.values()) list.sort((a, b) => Number(a.price) - Number(b.price));
+    return out;
+  }
+
+  // ================================================================ apoio
+
+  private timezoneOf(auth: RequestAuth, unitId: string): string {
+    return auth.units.find((u) => u.id === unitId)?.timezone ?? 'America/Sao_Paulo';
+  }
+
+  private async views(
+    tx: TenantTransactionClient,
+    rows: Awaited<ReturnType<TenantTransactionClient['crmContact']['findMany']>>,
+  ): Promise<CrmContact[]> {
+    const personIds = [...new Set(rows.flatMap((r) => [r.patientId, r.contactedPersonId]))];
+    const people = new Map(
+      (
+        await tx.patient.findMany({
+          where: { id: { in: personIds } },
+          select: { id: true, fullName: true, socialName: true },
+        })
+      ).map((p) => [p.id, displayNameOf(p)]),
+    );
+    const users = new Map(
+      (
+        await tx.user.findMany({
+          where: { id: { in: [...new Set(rows.map((r) => r.createdBy))] } },
+          select: { id: true, name: true },
+        })
+      ).map((u) => [u.id, u.name]),
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      unitId: r.unitId,
+      list: r.list as CrmList,
+      person: { personId: r.patientId, name: people.get(r.patientId) ?? '' },
+      contacted: {
+        personId: r.contactedPersonId,
+        name: people.get(r.contactedPersonId) ?? '',
+        relation: r.contactedPersonId === r.patientId ? 'self' : 'guardian',
+      },
+      channel: r.channel as ConsentChannel,
+      outcome: r.outcome as CrmContactOutcome,
+      groups: r.cardGroups as VaccineCardGroup[],
+      consentRevoked: r.consentEventId !== null,
+      created: { at: r.createdAt.toISOString(), userId: r.createdBy, name: users.get(r.createdBy) ?? '' },
+    }));
+  }
+}

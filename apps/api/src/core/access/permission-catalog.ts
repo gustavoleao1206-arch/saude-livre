@@ -32,10 +32,13 @@ type OwnerTransaction = Prisma.TransactionClient;
  *   gerir fornecedores.
  * - M05 (decisão 14 da Etapa 4): o Caixa passa a consultar pacientes, para escolher o pagador e o
  *   beneficiário.
+ * - M11 modo A (0.12.0, decisão C11): a Recepção passa a ver a lista de contatos do CRM (`crm.read`, que já
+ *   existia), junto com o registro do contato.
  */
 export const ROLE_RULE_ROLLOUTS: readonly { introducedWith: string; role: string; codes: readonly string[] }[] = [
   { introducedWith: 'purchases.approve', role: 'finance', codes: ['stock.read', 'purchases.read', 'suppliers.read'] },
   { introducedWith: 'sales.write', role: 'cashier', codes: ['patients.read'] },
+  { introducedWith: 'crm.contact', role: 'reception', codes: ['crm.read'] },
 ];
 
 /** Alçadas padrão de desconto (decisão 2 da Etapa 4) para os papéis do sistema que ainda não têm. */

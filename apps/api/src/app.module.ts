@@ -42,6 +42,7 @@ import { PurchasesModule } from './modules/purchases/purchases.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
 import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { FiscalModule } from './modules/fiscal/fiscal.module.js';
+import { CrmModule } from './modules/crm/crm.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 
@@ -80,6 +81,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     StockModule,
     ApplicationsModule,
     FiscalModule,
+    CrmModule,
     FinanceModule,
     SalesModule,
     CashModule,

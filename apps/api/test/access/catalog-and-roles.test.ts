@@ -87,7 +87,9 @@ describe('catálogo de permissões e papéis do sistema', () => {
       expect(result.updated.sort()).toEqual(['crm.read', 'reports.read']);
       expect(result.flagsChanged).toEqual(['reports.read']);
       const restored = await app.permission.findUnique({ where: { code: 'crm.read' } });
-      expect(restored?.description).toBe('Consultar CRM comercial');
+      expect(restored?.description).toBe(
+        'Ver a lista de contatos do CRM (doses compradas e oportunidades) e o histórico de contatos',
+      );
       expect((await seedPermissionCatalog(owner)).updated).toEqual([]);
     });
   });
@@ -130,14 +132,14 @@ describe('catálogo de permissões e papéis do sistema', () => {
       await inA(async (tx) => {
         await tx.rolePermission.deleteMany({ where: { roleId: reception.id, permissionCode: 'sales.read' } });
         await tx.rolePermission.create({
-          data: { tenantId: a.tenantId, roleId: reception.id, permissionCode: 'crm.read' },
+          data: { tenantId: a.tenantId, roleId: reception.id, permissionCode: 'reports.read' },
         });
       });
 
       const keep = await inA((tx) => syncSystemRoles(tx, a.tenantId));
       expect(keep.updated).toEqual([]);
       const kept = (await systemRoles()).find((r) => r.systemKey === 'reception')!;
-      expect(kept.permissions.map((p) => p.permissionCode)).toContain('crm.read');
+      expect(kept.permissions.map((p) => p.permissionCode)).toContain('reports.read');
 
       const reset = await inA((tx) => syncSystemRoles(tx, a.tenantId, { resetPermissions: true }));
       expect(reset.updated).toEqual(['reception']);

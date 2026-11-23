@@ -192,6 +192,9 @@ export const AUDIT_ACTIONS = [
   'fiscal.document_rejected',
   'fiscal.document_retried',
   'fiscal.document_cancelled',
+  // M11 modo A (0.12.0, ADR-0017).
+  'crm.contact_list_viewed',
+  'crm.contact_registered',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -435,6 +438,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.document_rejected': 'Nota fiscal rejeitada',
   'fiscal.document_retried': 'Nota fiscal reenviada',
   'fiscal.document_cancelled': 'Nota fiscal cancelada',
+  'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
+  'crm.contact_registered': 'Contato do CRM registrado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {

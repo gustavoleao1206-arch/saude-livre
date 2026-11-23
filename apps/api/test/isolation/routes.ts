@@ -245,6 +245,8 @@ const APLIC_ESTORNAR = permissao('applications.reverse');
 const FISCAL_LER = permissao('fiscal.read');
 const FISCAL_ESCREVER = permissao('fiscal.write');
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
+const CRM_LER = permissao('crm.read');
+const CRM_CONTATAR = permissao('crm.contact');
 const VENDAS_APROVAR = permissao('sales.approve');
 const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
@@ -401,6 +403,8 @@ async function cursorAlheio(
     finance_transfers: '/finance/transfers',
     finance_movements: `/finance/accounts/${atk.comercial.cofreId}/movements`,
     fiscal_documents: `/fiscal/documents?unitId=${atk.unitId}`,
+    crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
+    crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -3649,6 +3653,64 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         { reason: 'Teste de isolamento entre redes' },
         true,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // M11 modo A — lista de contatos do CRM (ADR-0017)
+  'GET /crm/contact-list': {
+    acesso: CRM_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/crm/contact-list?unitId=${rnd()}&list=offers`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      for (const list of ['purchased', 'offers']) {
+        await listaDaUnidade(`GET /crm/contact-list (${list})`, (u) => `/crm/contact-list?unitId=${u}&list=${list}`)(
+          m,
+          v,
+          atk,
+          vic,
+        );
+      }
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (lista do CRM)', atk, vic, 'crm_contact_list', rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /crm/contacts': {
+    acesso: CRM_CONTATAR,
+    inocua: () => ({ caminho: '/crm/contacts', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'contato do CRM com a pessoa de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/crm/contacts',
+            {
+              unitId: atk.unitId,
+              personId: id,
+              list: 'offers',
+              channel: 'phone_call',
+              outcome: 'no_answer',
+              groups: ['influenza'],
+            },
+            chave(),
+          ),
+        vic.familia.filhoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /crm/contacts': {
+    acesso: CRM_LER,
+    inocua: () => ({ caminho: `/crm/contacts?unitId=${rnd()}`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await listaDaUnidade('GET /crm/contacts', (u) => `/crm/contacts?unitId=${u}`)(m, v, atk, vic);
+      await comoInexistente(
+        v,
+        'contatos da pessoa de outro tenant',
+        (id) => atk.admin.get(`/crm/contacts?unitId=${atk.unitId}&personId=${id}`),
+        vic.familia.filhoId,
+      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (contatos do CRM)', atk, vic, 'crm_contacts', rnd());
+    },
     contencao: na(SEM_ALVO),
   },
   // Cartão de vacinas (ADR-0014)

@@ -621,7 +621,8 @@ model ConsentEvent {
   givenByGuardianId String?  @map("given_by_guardian_id") @db.Uuid
   /// verbal_in_person | signed_form | digital
   method            String
-  /// recorded (registro na tela) | duplicate_merge (interseção na unificação de duplicados)
+  /// recorded (registro na tela) | duplicate_merge (interseção na unificação de duplicados) |
+  /// crm_contact (revogação pedida no contato do CRM, M11)
   origin            String   @default("recorded")
   recordedBy        String?  @map("recorded_by") @db.Uuid
   unitId            String?  @map("unit_id") @db.Uuid
@@ -636,6 +637,7 @@ model ConsentEvent {
 
   @@unique([tenantId, id])
   @@index([tenantId, patientId, purpose, recordedAt(sort: Desc), id(sort: Desc)])
+  @@index([tenantId, purpose, patientId, recordedAt(sort: Desc), id(sort: Desc)])
   @@map("consent_events")
 }
 
@@ -2172,6 +2174,32 @@ model ExternalDose {
   @@unique([tenantId, id])
   @@index([tenantId, patientPersonId, appliedOn(sort: Desc)])
   @@map("external_doses")
+}
+
+/// Contato da recepção com a pessoa da lista do CRM (M11 modo A, ADR-0017). Só inclusão, sem texto livre.
+model CrmContact {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId            String   @map("unit_id") @db.Uuid
+  patientId         String   @map("patient_id") @db.Uuid
+  /// Quem atendeu: a própria pessoa ou o responsável legal que autorizou.
+  contactedPersonId String   @map("contacted_person_id") @db.Uuid
+  /// purchased | offers
+  list              String
+  /// whatsapp | sms | email | phone_call
+  channel           String
+  /// will_come | bought | no_answer | not_interested | wrong_number | opted_out
+  outcome           String
+  cardGroups        String[] @map("card_groups")
+  /// A revogação gravada junto (resultado opted_out).
+  consentEventId    String?  @map("consent_event_id") @db.Uuid
+  createdBy         String   @map("created_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, patientId, createdAt(sort: Desc)])
+  @@index([tenantId, unitId, id(sort: Desc)])
+  @@map("crm_contacts")
 }
 
 /// Configuração fiscal por CNPJ (M13, ADR-0015).

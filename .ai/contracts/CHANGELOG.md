@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.12.0 — 2026-11-22 (M11 CRM, modo A: lista de contatos da recepção, ADR-0017)
+
+Decisões C9 a C12 aprovadas pelo proprietário em 22/11/2026 ("Comece a trabalhar o módulo Pacotes e CRM"); `.ai/architecture/M11-chatbot.md`, seção 3.1.
+
+### Acrescentado
+- `crm.ts`:
+  - as duas listas (`CRM_LISTS`: doses compradas e oportunidades) e a finalidade de cada uma (`CRM_LIST_PURPOSE`);
+  - `GET /crm/contact-list` (`CrmContactListQuery` → `CrmContactListPage`): a pessoa, quem atende (ela ou o responsável que autorizou), os canais autorizados, as linhas do cartão que ela já pode tomar (com o preço vigente nas oportunidades ou os direitos pendentes nas doses compradas) e o último contato;
+  - `POST /crm/contacts` (`CrmContactCreateRequest` → `CrmContact`), com os resultados `CRM_CONTACT_OUTCOMES`, sem texto livre;
+  - `GET /crm/contacts` (`CrmContactHistoryQuery` → `CrmContactPage`);
+  - `CRM_CONTACT_COOLDOWN_DAYS` (30) e `CRM_REACHED_OUTCOMES`.
+- Finalidade de consentimento `vaccine_history_offers` ("Lembretes e ofertas pelo histórico de vacinas", decisão C4). Sem termo publicado dela, ninguém a autoriza.
+- Origem de consentimento `crm_contact`: a revogação da finalidade inteira quando a pessoa diz no contato que não quer mais receber.
+- Permissão `crm.contact` (unidade). `crm.read` passa a dar a lista e o histórico. As duas não são sensíveis (decisão C11: a Recepção trabalha a lista).
+- Problemas `crm.not_in_list` (409) e `crm.channel_not_allowed` (422).
+- Ações de auditoria `crm.contact_list_viewed` e `crm.contact_registered`.
+
 ## 0.8.0 — 2026-11-21 (M08 Registro de aplicações, ADR-0013; parte 1)
 
 Decisões D1–D7 do M08 aprovadas pelo proprietário em 21/11/2026 ("aprovo"). As rotas entram com a API, na parte 2.

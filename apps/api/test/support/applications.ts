@@ -18,6 +18,8 @@ export interface ApplicationFixture {
   externalDoseId: string;
   /** (M13, ADR-0015) Nota fiscal cancelada da venda da rede de teste. */
   fiscalDocumentId: string;
+  /** (M11, ADR-0017) Contato do CRM com a pessoa da rede de teste. */
+  crmContactId: string;
 }
 
 /**
@@ -169,6 +171,20 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
         cancelReason: 'Nota de teste da matriz de RLS',
       },
     });
+    // M11 (ADR-0017): um contato do CRM (só inclusão).
+    const crm = await tx.crmContact.create({
+      data: {
+        tenantId,
+        unitId: f.unitId,
+        patientId: f.patientId,
+        contactedPersonId: f.patientId,
+        list: 'offers',
+        channel: 'phone_call',
+        outcome: 'no_answer',
+        cardGroups: ['influenza'],
+        createdBy: f.userId,
+      },
+    });
     return {
       applicationLotId: lot.id,
       applicationId: application.id,
@@ -178,6 +194,7 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       spareQuestionId: spare.id,
       externalDoseId: external.id,
       fiscalDocumentId: fiscal.id,
+      crmContactId: crm.id,
     };
   });
 }

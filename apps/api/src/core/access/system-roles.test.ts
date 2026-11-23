@@ -60,6 +60,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'applications.reverse',
         // M13 (0.11.0): reenviar e cancelar as notas da unidade.
         'fiscal.write',
+        // M11 modo A (0.12.0, C11): registrar o contato da lista do CRM.
+        'crm.contact',
       ]),
     );
     expect(byKey.finance).toEqual(
@@ -85,7 +87,17 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
       ]),
     );
     expect(byKey.reception).toEqual(
-      sorted(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read', ...PATIENT_WRITES, ...SALES_DAILY]),
+      sorted([
+        'appointments.read',
+        'dashboard.view',
+        'patients.read',
+        'sales.read',
+        ...PATIENT_WRITES,
+        ...SALES_DAILY,
+        // M11 modo A (0.12.0, C11): a lista de contatos do CRM.
+        'crm.read',
+        'crm.contact',
+      ]),
     );
     expect(byKey.cashier).toEqual(sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY]));
     expect(byKey.vaccinator).toEqual(

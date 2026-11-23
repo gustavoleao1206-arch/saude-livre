@@ -114,6 +114,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.document_rejected': ['code'],
   'fiscal.document_retried': [],
   'fiscal.document_cancelled': [],
+  // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
+  'crm.contact_list_viewed': ['list', 'results'],
+  'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],

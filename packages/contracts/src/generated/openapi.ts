@@ -2235,6 +2235,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/crm/contact-list': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lista de contatos da unidade: doses compradas ou oportunidades, pelo cartão de vacinas e pelo consentimento (leitura auditada) */
+    get: operations['getCrmContactList'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/crm/contacts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Contatos registrados na unidade (cursor) */
+    get: operations['listCrmContacts'];
+    put?: never;
+    /** Registra o contato com uma pessoa da lista (sem texto livre); "não quer mais receber" revoga a finalidade */
+    post: operations['createCrmContact'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/accounts': {
     parameters: {
       query?: never;
@@ -3886,6 +3921,8 @@ export interface components {
         | 'fiscal.document_exists'
         | 'fiscal.invalid_status'
         | 'fiscal.provider_unavailable'
+        | 'crm.not_in_list'
+        | 'crm.channel_not_allowed'
         | 'patient.cpf_lookup_unavailable'
         | 'consent.guardian_required'
         | 'consent.term_invalid'
@@ -4060,6 +4097,7 @@ export interface components {
         | 'sales.prices.manage'
         | 'packages.read'
         | 'crm.read'
+        | 'crm.contact'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -4109,6 +4147,7 @@ export interface components {
         | 'sales.prices.manage'
         | 'packages.read'
         | 'crm.read'
+        | 'crm.contact'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -4545,6 +4584,7 @@ export interface components {
         | 'sales.prices.manage'
         | 'packages.read'
         | 'crm.read'
+        | 'crm.contact'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -4605,6 +4645,7 @@ export interface components {
         | 'sales.prices.manage'
         | 'packages.read'
         | 'crm.read'
+        | 'crm.contact'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -4658,6 +4699,7 @@ export interface components {
         | 'sales.prices.manage'
         | 'packages.read'
         | 'crm.read'
+        | 'crm.contact'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -4713,6 +4755,7 @@ export interface components {
         | 'sales.prices.manage'
         | 'packages.read'
         | 'crm.read'
+        | 'crm.contact'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -4967,7 +5010,9 @@ export interface components {
         | 'fiscal.document_authorized'
         | 'fiscal.document_rejected'
         | 'fiscal.document_retried'
-        | 'fiscal.document_cancelled';
+        | 'fiscal.document_cancelled'
+        | 'crm.contact_list_viewed'
+        | 'crm.contact_registered';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -5261,7 +5306,7 @@ export interface components {
     };
     InitialConsentInput: {
       /** @enum {string} */
-      purpose: 'vaccination_reminders' | 'promotions';
+      purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       channels: ('whatsapp' | 'sms' | 'email' | 'phone_call')[];
       /** Format: uuid */
       termId?: string | null;
@@ -5516,7 +5561,7 @@ export interface components {
     };
     ConsentStatus: {
       /** @enum {string} */
-      purpose: 'vaccination_reminders' | 'promotions';
+      purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       /** @enum {string} */
       channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
       authorized: boolean;
@@ -5530,7 +5575,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
-      purpose: 'vaccination_reminders' | 'promotions';
+      purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       channels: ('whatsapp' | 'sms' | 'email' | 'phone_call')[];
       term: {
         /** Format: uuid */
@@ -5547,7 +5592,7 @@ export interface components {
       /** @enum {string} */
       method: 'verbal_in_person' | 'signed_form' | 'digital';
       /** @enum {string} */
-      origin: 'recorded' | 'duplicate_merge';
+      origin: 'recorded' | 'duplicate_merge' | 'crm_contact';
       recordedBy: {
         /** Format: uuid */
         userId: string;
@@ -5559,7 +5604,7 @@ export interface components {
     };
     ConsentRecordRequest: {
       /** @enum {string} */
-      purpose: 'vaccination_reminders' | 'promotions';
+      purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       channels: ('whatsapp' | 'sms' | 'email' | 'phone_call')[];
       /** Format: uuid */
       termId?: string | null;
@@ -5577,7 +5622,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
-      purpose: 'vaccination_reminders' | 'promotions';
+      purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       version: number;
       /** @enum {string} */
       status: 'draft' | 'published';
@@ -5600,7 +5645,7 @@ export interface components {
     };
     ConsentTermDraftRequest: {
       /** @enum {string} */
-      purpose: 'vaccination_reminders' | 'promotions';
+      purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       body: string;
     };
     VaccinePage: {
@@ -7558,6 +7603,185 @@ export interface components {
     };
     FiscalDocumentCancelRequest: {
       reason: string;
+    };
+    CrmContactListPage: {
+      items: components['schemas']['CrmContactListItem'][];
+      nextCursor: string | null;
+      /** Format: date */
+      evaluatedOn: string;
+      scheduleVersion: string;
+    };
+    CrmContactListItem: {
+      person: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        age: number | null;
+      };
+      contact: components['schemas']['CrmContactPerson'];
+      channels: ('whatsapp' | 'sms' | 'email' | 'phone_call')[];
+      lines: components['schemas']['CrmDueLine'][];
+      lastContact: components['schemas']['CrmLastContact'] | null;
+    };
+    CrmContactPerson: {
+      /** Format: uuid */
+      personId: string;
+      name: string;
+      /** @enum {string} */
+      relation: 'self' | 'guardian';
+      phones: components['schemas']['Phone'][];
+      email: string | null;
+    };
+    CrmDueLine: {
+      /** @enum {string} */
+      group:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign';
+      /** @enum {string} */
+      dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
+      /** Format: date */
+      dueFrom: string;
+      note: string | null;
+      prices: components['schemas']['CrmVaccinePrice'][];
+      purchased: components['schemas']['CrmPurchasedDose'][];
+    };
+    CrmVaccinePrice: {
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      price: string;
+    };
+    CrmPurchasedDose: {
+      /** Format: uuid */
+      entitlementId: string;
+      /** Format: uuid */
+      saleId: string;
+      saleNumber: number;
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      doseIndex: number;
+    };
+    CrmLastContact: {
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      outcome: 'will_come' | 'bought' | 'no_answer' | 'not_interested' | 'wrong_number' | 'opted_out';
+      /** @enum {string} */
+      channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
+    };
+    CrmContactCreateRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: uuid */
+      personId: string;
+      /** @enum {string} */
+      list: 'purchased' | 'offers';
+      /** @enum {string} */
+      channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
+      /** @enum {string} */
+      outcome: 'will_come' | 'bought' | 'no_answer' | 'not_interested' | 'wrong_number' | 'opted_out';
+      groups: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
+    };
+    CrmContact: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      /** @enum {string} */
+      list: 'purchased' | 'offers';
+      person: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+      };
+      contacted: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        /** @enum {string} */
+        relation: 'self' | 'guardian';
+      };
+      /** @enum {string} */
+      channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
+      /** @enum {string} */
+      outcome: 'will_come' | 'bought' | 'no_answer' | 'not_interested' | 'wrong_number' | 'opted_out';
+      groups: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
+      consentRevoked: boolean;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    CrmContactPage: {
+      items: components['schemas']['CrmContact'][];
+      nextCursor: string | null;
     };
     FinanceAccountList: {
       items: components['schemas']['FinanceAccount'][];
@@ -13073,7 +13297,9 @@ export interface operations {
           | 'fiscal.document_authorized'
           | 'fiscal.document_rejected'
           | 'fiscal.document_retried'
-          | 'fiscal.document_cancelled';
+          | 'fiscal.document_cancelled'
+          | 'crm.contact_list_viewed'
+          | 'crm.contact_registered';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -20681,6 +20907,223 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `fiscal.provider_unavailable` */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCrmContactList: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        unitId: string;
+        list: 'purchased' | 'offers';
+        group?:
+          | 'bcg'
+          | 'hepatitis_b'
+          | 'hexa_penta'
+          | 'pneumococcal'
+          | 'rotavirus'
+          | 'yellow_fever'
+          | 'meningo_acwy'
+          | 'meningo_b'
+          | 'hepatitis_a'
+          | 'mmr'
+          | 'varicella'
+          | 'dtpa_ipv'
+          | 'hpv'
+          | 'zoster'
+          | 'pneumo23'
+          | 'dengue'
+          | 'rsv'
+          | 'influenza'
+          | 'covid'
+          | 'dtpa_adult'
+          | 'campaign';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Pessoas a contatar */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CrmContactListPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listCrmContacts: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        unitId: string;
+        personId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contatos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CrmContactPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createCrmContact: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CrmContactCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Contato registrado */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CrmContact'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `crm.not_in_list` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `crm.channel_not_allowed` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

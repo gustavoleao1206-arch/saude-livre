@@ -187,6 +187,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'external_doses',
       // M13 (ADR-0015): a nota só muda as colunas da situação (privilégio por coluna).
       'fiscal_documents',
+      // M11 (ADR-0017): o contato do CRM é só de inclusão.
+      'crm_contacts',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -336,6 +338,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         external_doses: 1,
         fiscal_settings: 1,
         fiscal_documents: 1,
+        crm_contacts: 1,
       });
     });
 
@@ -873,6 +876,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.legalEntityId,
         t.patientId,
+      ],
+      crm_contacts: (t) => [
+        `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,
+           card_groups, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'purchased', 'whatsapp', 'will_come', ARRAY['hpv'],
+           $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.userId,
       ],
       external_doses: (t) => [
         `INSERT INTO external_doses (tenant_id, patient_person_id, vaccine_name, card_group, dose, applied_on, place,
