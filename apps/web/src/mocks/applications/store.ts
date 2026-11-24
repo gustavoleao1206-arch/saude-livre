@@ -34,7 +34,7 @@ export function createApplicationsStore() {
       availableDoses: 5,
     }),
   );
-  const entitlements = [1, 2].map((n) =>
+  const entitlements = [1, 2, 3, 4].map((n) =>
     C.DoseEntitlementSchema.parse({
       id: applicationId(30 + n),
       saleId: applicationId(40 + n),
@@ -43,10 +43,13 @@ export function createApplicationsStore() {
       soldUnitId: session.activeUnitId,
       vaccineId: applicationId(60),
       vaccineName: "Vacina de demonstração",
-      beneficiary: { personId: applicationId(70 + n), name: n === 1 ? "Ana Exemplo" : "Bia Menor Exemplo" },
+      beneficiary: {
+        personId: applicationId(70 + n),
+        name: ["Ana Exemplo", "Bia Menor Exemplo", "Clara Reserva Exemplo", "Dora Agenda Exemplo"][n - 1],
+      },
       doseIndex: 1,
       intent: "immediate",
-      status: "pending",
+      status: n === 3 ? "reserved" : n === 4 ? "scheduled" : "pending",
       applicationUnitId: null,
       createdAt: "2026-11-21T12:00:00Z",
       cancelledAt: null,
@@ -65,6 +68,7 @@ export function createApplicationsStore() {
     ],
     lots,
     entitlements,
+    reservations: { [applicationId(33)]: lots[1]!.lotId } as Record<string, string>,
     patients: entitlements.map((e, i) => ({
       personId: e.beneficiary!.personId,
       name: e.beneficiary!.name,

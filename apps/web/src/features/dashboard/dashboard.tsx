@@ -1,10 +1,8 @@
 "use client";
-// Painel da área logada (revisão final do M01, F1). Nada aqui é inventado: os blocos de Vendas,
-// Aplicações, Agendamentos e Estoque ficam num estado honesto até os módulos existirem, e o cartão
-// "Seu acesso" mostra só o que veio da sessão no servidor (GET /me → SessionContext). Os dados
-// fictícios de demonstração vivem apenas na vitrine (/dev/design-system) e nos testes.
+// O resumo da agenda vem da API da unidade ativa.
 import Link from "next/link";
-import { ArrowRight, Boxes, CalendarDays, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
+import { DashboardAppointments } from "./appointments";
+import { ArrowRight, Boxes, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
 import { ADMIN_GROUP_LABEL, visibleNavigation } from "@/config/navigation";
 import { formatDateTimeIn } from "@/lib/format";
 import { useActiveUnit, useSession } from "@/lib/session/session-provider";
@@ -15,7 +13,6 @@ import { PageHeader } from "@/components/ds/page-header";
 export const UPCOMING_BLOCKS: readonly { id: string; label: string; module: string; icon: LucideIcon }[] = [
   { id: "sales", label: "Vendas do dia", module: "Vendas e caixa (M05)", icon: ShoppingBag },
   { id: "applications", label: "Aplicações do dia", module: "Registro de aplicações (M08)", icon: Syringe },
-  { id: "appointments", label: "Agendamentos de hoje", module: "Agendamentos (M07)", icon: CalendarDays },
   { id: "stock", label: "Lotes vencendo em 30 dias", module: "Estoque de vacinas (M04)", icon: Boxes },
 ];
 
@@ -68,6 +65,7 @@ export function Dashboard() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <DashboardAppointments />
         {UPCOMING_BLOCKS.map((block) => (
           <UpcomingBlock key={block.id} {...block} />
         ))}

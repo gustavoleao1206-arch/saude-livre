@@ -5,6 +5,9 @@ import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession, type MockProfile } from "@/mocks/session";
 import { Dashboard, UPCOMING_BLOCKS } from "./dashboard";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/features/appointments/data", () => ({
+  createAppointmentsData: () => ({ list: async () => ({ items: [], timezone: "America/Maceio" }) }),
+}));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 const mount = (session: SessionContext) =>
   render(
@@ -29,7 +32,7 @@ describe("Dashboard (sessão real, sem números inventados)", () => {
     }
     expect(screen.getByText(/Vendas e caixa \(M05\)/)).toBeVisible();
     expect(screen.getByText(/Registro de aplicações \(M08\)/)).toBeVisible();
-    expect(screen.getByText(/Agendamentos \(M07\)/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Agendamentos de hoje" })).toBeVisible();
     expect(screen.getByText(/Estoque de vacinas \(M04\)/)).toBeVisible();
     // Nada dos antigos dados de demonstração: valores em reais, data fixa, pacientes e lotes fictícios.
     expect(container.textContent).not.toMatch(/R\$|06\/11\/2026|\(demo\)|DEMO-0|\*{3}\.\d{3}/);

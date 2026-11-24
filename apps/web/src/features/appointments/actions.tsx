@@ -1,0 +1,225 @@
+"use client";
+import { useCallback, useState } from "react";
+import Link from "next/link";
+import * as C from "@sl/contracts";
+import { Button } from "@/components/ui/button";
+import { SlotPicker, type SlotChoice } from "./slot-picker";
+import {
+  useAppointments,
+  useAppointmentClock,
+  useLoad,
+  useMutation,
+  Modal,
+  SupplyError,
+  Loading,
+  selectClass,
+  date,
+  linkClass,
+  FieldError,
+} from "./shared";
+export function AppointmentActions({
+  appointment: a,
+  timezone,
+  reload,
+  contact = false,
+}: {
+  appointment: C.Appointment;
+  timezone: string;
+  reload: () => void;
+  contact?: boolean;
+}) {
+  const { api, can } = useAppointments();
+  const now = useAppointmentClock();
+  const [dialog, setDialog] = useState<"cancel" | "reschedule" | "contact">();
+  const [result, setResult] = useState<C.AppointmentDetail>();
+  const action = useMutation(reload);
+  const open = a.status === "scheduled" || a.status === "confirmed";
+  if (!can("appointments.manage")) return null;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {open && (
+          <>
+            {a.date === C.localDateTimeOf(now, timezone).date && (
+              <Button
+                variant="outline"
+                disabled={action.busy}
+                onClick={() => void action.run(() => api.checkIn(a.id, { version: a.version }), reload)}
+              >
+                Registrar chegada
+              </Button>
+            )}
+            {Date.parse(a.startsAt) < now.getTime() && (
+              <Button
+                variant="outline"
+                disabled={action.busy}
+                onClick={() => void action.run(() => api.noShow(a.id, { version: a.version }), reload)}
+              >
+                Registrar falta
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setDialog("reschedule")}>
+              Remarcar
+            </Button>
+            <Button variant="outline" onClick={() => setDialog("cancel")}>
+              Cancelar
+            </Button>
+            {contact && <Button onClick={() => setDialog("contact")}>Registrar contato</Button>}
+          </>
+        )}
+      </div>
+      <SupplyError error={action.error} reload={reload} />
+      {result && (
+        <p role="status" aria-live="polite">
+          Novo horário: {date(result.date)} às {result.time}.{" "}
+          <Link className={linkClass} href={`/agendamentos/${result.id}`}>
+            Ver novo agendamento
+          </Link>
+        </p>
+      )}
+      {dialog && (
+        <ActionDialog
+          kind={dialog}
+          appointment={a}
+          onClose={() => setDialog(undefined)}
+          reload={reload}
+          onDone={(newAppointment) => {
+            if (dialog === "reschedule" && newAppointment) setResult(newAppointment);
+            setDialog(undefined);
+            reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+function ActionDialog({
+  kind,
+  appointment: a,
+  onClose,
+  reload,
+  onDone,
+}: {
+  kind: "cancel" | "reschedule" | "contact";
+  appointment: C.Appointment;
+  onClose: () => void;
+  reload: () => void;
+  onDone: (a?: C.AppointmentDetail) => void;
+}) {
+  const { api, unitId } = useAppointments();
+  const schedule = useLoad(
+    useCallback(async () => (kind === "reschedule" ? api.schedule(unitId) : null), [api, unitId, kind]),
+  );
+  const action = useMutation(reload);
+  const [choice, setChoice] = useState<SlotChoice>({ startsAt: "" });
+  const [reason, setReason] = useState<C.AppointmentCancelRequest["reason"] | "">("");
+  const [channel, setChannel] = useState<C.ConsentChannel>("phone_call");
+  const [outcome, setOutcome] = useState<C.AppointmentContactOutcome | "">("");
+  const title =
+    kind === "cancel" ? "Cancelar agendamento" : kind === "reschedule" ? "Remarcar agendamento" : "Registrar contato";
+  return (
+    <Modal
+      title={title}
+      onClose={() => {
+        if (!action.busy) onClose();
+      }}
+      description={`${a.patient.name} · ${date(a.date)} às ${a.time}`}
+    >
+      <form
+        method="post"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void action.run(async () => {
+            if (kind === "cancel" && reason) return api.cancel(a.id, { version: a.version, reason });
+            if (kind === "reschedule") return api.reschedule(a.id, { version: a.version, ...choice });
+            if (kind === "contact" && outcome) await api.registerContact(a.id, { channel, outcome });
+          }, onDone);
+        }}
+      >
+        {kind === "cancel" && (
+          <label className="block space-y-2">
+            Motivo
+            <select
+              required
+              className={selectClass}
+              value={reason}
+              onChange={(e) => setReason(e.target.value as typeof reason)}
+            >
+              <option value="">Selecione o motivo</option>
+              {(["patient_request", "unit_request", "other"] as const).map((v) => (
+                <option key={v} value={v}>
+                  {C.APPOINTMENT_CANCEL_REASON_LABELS[v]}
+                </option>
+              ))}
+            </select>
+            <FieldError message={action.fields.reason} />
+          </label>
+        )}
+        {kind === "reschedule" && (
+          <>
+            <Loading loading={schedule.loading} error={schedule.error} reload={schedule.reload} />
+            {schedule.data && (
+              <SlotPicker
+                schedule={schedule.data}
+                vaccineId={a.items.length === 1 ? a.items[0]?.vaccine.id : undefined}
+                value={choice}
+                onChange={setChoice}
+                error={action.fields.startsAt ?? action.fields.overbookReason}
+              />
+            )}
+          </>
+        )}
+        {kind === "contact" && (
+          <>
+            <label className="block space-y-2">
+              Canal
+              <select
+                className={selectClass}
+                value={channel}
+                onChange={(e) => setChannel(e.target.value as C.ConsentChannel)}
+              >
+                {C.APPOINTMENT_CONTACT_CHANNELS.map((v) => (
+                  <option key={v} value={v}>
+                    {C.CONSENT_CHANNEL_LABELS[v]}
+                  </option>
+                ))}
+              </select>
+              <FieldError message={action.fields.channel} />
+            </label>
+            <label className="block space-y-2">
+              Resultado
+              <select
+                required
+                className={selectClass}
+                value={outcome}
+                onChange={(e) => setOutcome(e.target.value as typeof outcome)}
+              >
+                <option value="">Selecione o resultado</option>
+                {Object.entries(C.APPOINTMENT_CONTACT_OUTCOME_LABELS).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+              <FieldError message={action.fields.outcome} />
+            </label>
+          </>
+        )}
+        <SupplyError error={action.error} reload={reload} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={action.busy} onClick={onClose}>
+            Voltar
+          </Button>
+          <Button
+            type="submit"
+            loading={action.busy}
+            disabled={kind === "reschedule" ? !choice.startsAt : kind === "cancel" ? !reason : !outcome}
+          >
+            Confirmar
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

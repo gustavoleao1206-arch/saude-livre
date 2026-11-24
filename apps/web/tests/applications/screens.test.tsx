@@ -17,13 +17,14 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
 import { visibleNavigation } from "@/config/navigation";
 const calls = vi.hoisted(() => ({
+  replace: vi.fn(),
   apply: vi.fn(),
   options: vi.fn(),
   record: vi.fn(),
   entitlements: vi.fn(),
   nextError: undefined as C.ProblemCode | undefined,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: calls.replace }) }));
 vi.mock("@/features/applications/data", async () => {
   const mock = await import("@/mocks/applications/data");
   return {
@@ -139,8 +140,149 @@ describe("Fila e aplicação M08", () => {
     await screen.findByText(/32 dose\(s\) encontrada/);
     await user.type(screen.getByLabelText("Buscar por nome na lista carregada"), "Bia");
     expect(screen.getAllByRole("button", { name: /^Aplicar / })).toHaveLength(1);
-    expect(calls.entitlements).toHaveBeenCalledTimes(2);
+    expect(calls.entitlements).toHaveBeenCalledTimes(4);
     expect(screen.getByText(/Venda nº 102/)).toBeVisible();
+  });
+  it("mostra os três grupos na ordem, com selos e busca em todos eles", async () => {
+    const user = userEvent.setup();
+    mount(<ApplicationsPage />);
+    await screen.findByText("Clara Reserva Exemplo");
+    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby"))).toEqual([
+      "queue-reserved",
+      "queue-scheduled",
+      "queue-pending",
+    ]);
+    for (const [group, badge, count] of [
+      ["Reservadas", "Reservado", 1],
+      ["Agendadas", "Agendado", 1],
+      ["Pendentes", "Pendente", 2],
+    ] as const) {
+      expect(within(screen.getByRole("region", { name: group })).getAllByText(badge)).toHaveLength(count);
+    }
+    expect(calls.entitlements.mock.calls.map(([q]) => q.status)).toEqual(["reserved", "scheduled", "pending"]);
+    for (const name of ["Clara", "Dora", "Ana"]) {
+      await user.clear(screen.getByLabelText("Buscar por nome na lista carregada"));
+      await user.type(screen.getByLabelText("Buscar por nome na lista carregada"), name);
+      expect(screen.getAllByRole("button", { name: /^Aplicar / })).toHaveLength(1);
+      expect(screen.getByRole("button", { name: new RegExp(`Aplicar.*${name}`) })).toBeVisible();
+    }
+  });
+  it("pagina cada grupo de forma independente", async () => {
+    for (const [i, status] of ["reserved", "scheduled", "pending"].entries()) {
+      const first = db.entitlements.find((item) => item.status === status)!;
+      for (let n = 0; n < 30; n++) db.entitlements.push({ ...first, id: applicationId(200 + i * 100 + n) });
+    }
+    const user = userEvent.setup();
+    mount(<ApplicationsPage />);
+    await screen.findAllByRole("button", { name: "Carregar mais doses" });
+    for (const [title, status, count] of [
+      ["Reservadas", "reserved", 31],
+      ["Agendadas", "scheduled", 31],
+      ["Pendentes", "pending", 32],
+    ] as const) {
+      const group = within(screen.getByRole("region", { name: title }));
+      await user.click(group.getByRole("button", { name: "Carregar mais doses" }));
+      await waitFor(() => expect(group.getAllByRole("listitem")).toHaveLength(count));
+      expect(calls.entitlements).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status, cursor: expect.any(String), limit: 30 }),
+      );
+    }
+    expect(calls.entitlements).toHaveBeenCalledTimes(6);
+  });
+  it.each([2, 3, 0])("abre o direito do link no grupo correto (índice %s) e limpa a URL ao fechar", async (index) => {
+    const user = userEvent.setup();
+    const entitlement = db.entitlements[index]!;
+    mount(<ApplicationsPage entitlementId={entitlement.id} />);
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    expect(calls.options).toHaveBeenCalledWith({ unitId: entitlement.soldUnitId, entitlementId: entitlement.id });
+    expect(calls.entitlements.mock.calls.filter(([q]) => q.limit === 100).map(([q]) => q.status)).toEqual(
+      index === 2 ? ["reserved"] : index === 3 ? ["reserved", "scheduled"] : ["reserved", "scheduled", "pending"],
+    );
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(calls.replace).toHaveBeenCalledWith("/aplicacoes");
+    await screen.findByText("Clara Reserva Exemplo");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.options).toHaveBeenCalledTimes(1);
+  });
+  it("localiza o direito na segunda página de 100", async () => {
+    const target = db.entitlements[3]!;
+    for (let n = 0; n < 100; n++) db.entitlements.unshift({ ...target, id: applicationId(200 + n) });
+    mount(<ApplicationsPage entitlementId={target.id} />);
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    expect(calls.entitlements.mock.calls.filter(([q]) => q.limit === 100).map(([q]) => [q.status, q.cursor])).toEqual([
+      ["reserved", undefined],
+      ["scheduled", undefined],
+      ["scheduled", applicationId(200)],
+    ]);
+    expect(calls.options).toHaveBeenCalledWith(expect.objectContaining({ entitlementId: target.id }));
+  });
+  it("limita a busca a dez páginas de 100 por grupo e mantém a fila no aviso", async () => {
+    for (const [i, status] of ["reserved", "scheduled", "pending"].entries()) {
+      const first = db.entitlements.find((item) => item.status === status)!;
+      for (let n = 0; n < 1001; n++) db.entitlements.push({ ...first, id: applicationId(2000 + i * 2000 + n) });
+    }
+    mount(<ApplicationsPage entitlementId={applicationId(9999)} />);
+    const notice = await screen.findByText("Esta dose não está mais em aberto nesta unidade.");
+    expect(notice).toHaveAttribute("role", "status");
+    const searches = calls.entitlements.mock.calls.filter(([q]) => q.limit === 100);
+    expect(searches.map(([q]) => q.status)).toEqual([
+      ...Array(10).fill("reserved"),
+      ...Array(10).fill("scheduled"),
+      ...Array(10).fill("pending"),
+    ]);
+    expect(screen.getAllByRole("region")).toHaveLength(3);
+    expect(calls.options).not.toHaveBeenCalled();
+  });
+  it.each(["applied", "other-unit"])("avisa quando o direito está indisponível: %s", async (reason) => {
+    const target = db.entitlements[2]!;
+    if (reason === "applied") target.status = "applied";
+    else target.soldUnitId = getMockSession().units[1]!.id;
+    mount(<ApplicationsPage entitlementId={target.id} />);
+    expect(await screen.findByText("Esta dose não está mais em aberto nesta unidade.")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(calls.options).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Aplicar.*Ana Exemplo/ })).toBeVisible();
+  });
+  it("ignora identificador inválido sem fazer busca adicional", async () => {
+    mount(<ApplicationsPage entitlementId="invalido" />);
+    await screen.findByText("Clara Reserva Exemplo");
+    expect(calls.entitlements).toHaveBeenCalledTimes(3);
+    expect(calls.options).not.toHaveBeenCalled();
+    expect(screen.queryByText("Esta dose não está mais em aberto nesta unidade.")).not.toBeInTheDocument();
+  });
+  it.each([false, true])("aplica a dose reservada, usando outro lote: %s", async (otherLot) => {
+    const user = userEvent.setup();
+    const target = db.entitlements[2]!;
+    mount(<ApplicationsPage entitlementId={target.id} />);
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    await screening(user);
+    await next(user);
+    expect(screen.getByLabelText("Lote")).toHaveValue(db.lots[1]!.lotId);
+    if (otherLot) {
+      await user.selectOptions(screen.getByLabelText("Lote"), db.lots[0]!.lotId);
+      await next(user);
+      expect(await screen.findByText(/Informe o motivo para usar outro lote/)).toBeVisible();
+      expect(calls.apply).not.toHaveBeenCalled();
+      await user.type(screen.getByLabelText("Motivo para escolher outro lote"), "Troca de lote sintética.");
+    }
+    await finish(user);
+    expect(await screen.findByRole("heading", { name: "Aplicação registrada" })).toBeVisible();
+    expect(target.status).toBe("applied");
+    expect(db.reservations[target.id]).toBeUndefined();
+    expect(db.lots.map((lot) => lot.availableDoses)).toEqual(otherLot ? [4, 6] : [5, 5]);
+    expect(calls.apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entitlementId: target.id,
+        lotId: db.lots[otherLot ? 0 : 1]!.lotId,
+        ...(otherLot ? { lotReason: "Troca de lote sintética." } : {}),
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Concluir" }));
+    expect(calls.replace).toHaveBeenCalledWith("/aplicacoes");
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Aplicar.*Clara/ })).not.toBeInTheDocument());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
   it("não consulta a fila sem applications.write e mantém menu para leitura ou escrita", () => {
     mount(<ApplicationsPage />, { ...getMockSession(), permissions: ["applications.read"] });
@@ -166,6 +308,21 @@ describe("Fila e aplicação M08", () => {
       within(screen.getByRole("group", { name: "Há impedimento identificado na triagem?" })).getByLabelText("Não"),
     );
     expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+    expect(calls.apply).not.toHaveBeenCalled();
+  });
+
+  it("identifica o lote reservado primeiro e continua exigindo motivo para escolher outro", async () => {
+    const user = userEvent.setup();
+    mount(<ApplicationsPage entitlementId={db.entitlements[2]!.id} />);
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    await screening(user);
+    await next(user);
+    expect(screen.getByLabelText("Lote")).toHaveValue(db.lots[1]!.lotId);
+    expect(screen.getByText("Reservado para esta dose", { selector: "span" })).toBeVisible();
+    expect(screen.getAllByRole("option")[1]).toHaveTextContent("Reservado para esta dose");
+    await user.selectOptions(screen.getByLabelText("Lote"), db.lots[0]!.lotId);
+    await next(user);
+    expect(await screen.findByText(/Informe o motivo para usar outro lote/)).toBeVisible();
     expect(calls.apply).not.toHaveBeenCalled();
   });
   it("exige motivo de risco, motivo fora do FEFO e registra comprovante com consumo", async () => {

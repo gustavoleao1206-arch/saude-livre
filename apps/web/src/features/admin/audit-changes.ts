@@ -19,6 +19,31 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  slotMinutes: "Intervalo entre horários (minutos)",
+  capacityPerSlot: "Vagas por horário",
+  minNoticeMinutes: "Antecedência mínima (minutos)",
+  maxAdvanceDays: "Antecedência máxima (dias)",
+  periods: "Quantidade de períodos",
+  affectedAppointments: "Agendamentos afetados",
+  date: "Data",
+  time: "Hora",
+  items: "Doses",
+  toSell: "Doses a vender",
+  overbookReason: "Motivo do encaixe",
+  reserved: "Doses reservadas",
+  beforeDueDate: "Avisos de intervalo mínimo",
+  fromId: "Agendamento anterior",
+  releasedDoses: "Doses liberadas",
+  withoutReservation: "Doses sem reserva",
+  byJob: "Registrado automaticamente",
+  channel: "Canal",
+  outcome: "Resultado do contato",
+  reply: "Resposta",
+  template: "Modelo da mensagem",
+  released: "Reservas liberadas",
+  reReserved: "Doses reservadas novamente",
+  withoutStock: "Doses sem estoque",
+
   enabled: "Emissão automática ligada",
   taxRegime: "Regime tributário",
   municipalityCode: "Código IBGE do município",
@@ -154,11 +179,18 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
+  channel: C.CONSENT_CHANNEL_LABELS,
+  outcome: C.APPOINTMENT_CONTACT_OUTCOME_LABELS,
+  reply: C.MESSAGE_REPLY_LABELS,
+  template: C.OUTBOUND_MESSAGE_TEMPLATE_LABELS,
+
   taxRegime: C.FISCAL_TAX_REGIME_LABELS,
   cardGroup: C.VACCINE_CARD_GROUP_LABELS,
   alsoCovers: C.VACCINE_CARD_GROUP_LABELS,
   action: C.AUDIT_ACTION_LABELS,
   kind: {
+    ...C.SCHEDULE_EXCEPTION_KIND_LABELS,
     name: "Nome",
     cpf: "CPF",
     cpf_lookup: "Consulta de CPF",
@@ -188,6 +220,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     reveal: "Mostrar documentos",
   },
   reason: {
+    ...C.APPOINTMENT_CANCEL_REASON_LABELS,
     ...C.INACTIVATION_REASON_LABELS,
     ...C.DUPLICATE_REASON_LABELS,
     account_locked: "Acesso bloqueado por excesso de tentativas",
@@ -200,6 +233,11 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     too_many_attempts: "Excesso de senhas atuais erradas (sessão encerrada)",
   },
   via: {
+    whatsapp: "WhatsApp",
+    phone_call: "Ligação",
+    sms: "SMS",
+    email: "E-mail",
+    in_person: "Presencial",
     password: "Senha",
     trusted_device: "Senha e dispositivo confiável",
     password_change: "Troca da senha provisória",
@@ -288,6 +326,7 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
   if (key === "reason" && PROBLEM_CODE_SET.has(value)) return problemCodeInfo(value as ProblemCode).message;
   if (PERMISSION_KEYS.has(key)) return PERMISSION_LABELS.get(value) ?? value;
   if (UNIT_KEYS.has(key)) return ctx.units?.find((unit) => unit.id === value)?.name ?? value;
+  if (key === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split("-").reverse().join("/");
   if (ISO_DATETIME.test(value) && !Number.isNaN(Date.parse(value))) return dateTime.format(new Date(value));
   return value;
 }
@@ -311,7 +350,15 @@ function formatValue(key: string, value: unknown, ctx: ChangeContext): string {
 
 function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, ctx: ChangeContext) {
   if (isEmpty(value) && !(key === "cardGroup" && value === null)) return;
-  const label = [...prefix, labelOf(key)].join(" › ");
+  const contextualLabel =
+    key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
+      ? "Tipo de exceção"
+      : key === "via" &&
+          typeof value === "string" &&
+          ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
+        ? "Confirmação por"
+        : labelOf(key);
+  const label = [...prefix, contextualLabel].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;
     if (isRecord(before) || isRecord(after)) {

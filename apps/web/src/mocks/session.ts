@@ -27,6 +27,8 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "suppliers.manage",
   ],
   gerente: [
+    "appointments.manage",
+    "appointments.settings",
     "sales.write",
     "sales.cash.operate",
     "sales.approve",
@@ -48,6 +50,7 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   ],
   auditor: [...PERMISSION_CODES.filter((code) => code.endsWith(".read")), "dashboard.view"],
   recepcao: [
+    "appointments.manage",
     "sales.write",
     "sales.cash.operate",
     "dashboard.view",

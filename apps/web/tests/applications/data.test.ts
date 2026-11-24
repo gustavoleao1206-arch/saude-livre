@@ -24,6 +24,34 @@ describe("Mock M08: transação e guardas", () => {
     expect(db.entitlements[0]!.status).toBe("applied");
     expect(db.applications).toHaveLength(1);
   });
+  it("aplica direito agendado e impede reutilizá-lo", async () => {
+    await api().apply(input(3));
+    expect(db.entitlements[3]!.status).toBe("applied");
+    expect(db.lots[0]!.availableDoses).toBe(4);
+    await expect(api().apply(input(3))).rejects.toMatchObject({ code: "application.entitlement_unavailable" });
+  });
+  it("prioriza a reserva mesmo sem saldo livre e não a oferece para outra dose", async () => {
+    db.lots[1]!.availableDoses = 0;
+    const options = await api().options(input(2));
+    expect(options.lots[0]).toMatchObject({ lotId: db.lots[1]!.lotId, reserved: true, availableDoses: 1 });
+    expect((await api().options(input())).lots.map((lot) => lot.lotId)).toEqual([db.lots[0]!.lotId]);
+    await api().apply({ ...input(2), lotId: db.lots[1]!.lotId });
+    expect(db.lots[1]!.availableDoses).toBe(0);
+    expect(db.entitlements[2]!.status).toBe("applied");
+    expect(db.reservations).toEqual({});
+  });
+  it("preserva a reserva sem motivo e a libera ao aplicar em outro lote com motivo", async () => {
+    const v = input(2);
+    await expect(api().apply(v)).rejects.toMatchObject({ problem: { errors: [{ path: "lotReason" }] } });
+    expect(db.entitlements[2]!.status).toBe("reserved");
+    expect(db.reservations[v.entitlementId]).toBe(db.lots[1]!.lotId);
+    expect(db.lots.map((lot) => lot.availableDoses)).toEqual([5, 5]);
+    const result = await api().apply({ ...v, lotReason: "Troca de lote sintética." });
+    expect(result.alerts).toContain("lot_outside_fefo");
+    expect(db.lots.map((lot) => lot.availableDoses)).toEqual([4, 6]);
+    expect(db.entitlements[2]!.status).toBe("applied");
+    expect(db.reservations).toEqual({});
+  });
   it("bloqueia risco impeditivo sem nenhuma baixa", async () => {
     const v = input();
     v.screening[0]!.answer = "yes";
