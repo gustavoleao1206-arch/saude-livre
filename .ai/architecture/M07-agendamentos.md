@@ -9,9 +9,9 @@
 >
 > **Fase B e código do M07a em 23/11/2026** (seção 3; ADR-0018 e ADR-0019; contratos 0.13.0): agenda na unidade, reserva de estoque e confirmação pelo WhatsApp com o emissor simulado. Telas na T-0028 (Codex).
 >
-> **Ainda pendente:**
-> - AG8 a AG10 (detalhes do domicílio), antes da parte M07b;
-> - o responsável técnico (RT) confere as regras da vacinação em domicílio (seção 2.7).
+> **AG8 a AG10 respondidas em 24/11/2026** (seção 4): a taxa de domicílio vem da tabela e a venda é paga antes da visita; não há limite fixo de área nem de visitas por turno; a aplicação é registrada na hora, no celular do aplicador.
+>
+> **Ainda pendente:** o responsável técnico (RT) confere as regras da vacinação em domicílio (seção 2.7), antes da parte M07b.
 
 ## 1. Objetivo
 
@@ -72,7 +72,7 @@ O envio pelo WhatsApp feito aqui é a primeira peça do canal de mensagens. O M1
 
 | # | Item | Como |
 |---|---|---|
-| 14 | **Agenda de visitas** | Por unidade, em turnos (por exemplo, manhã e tarde), com quantas visitas cabem por turno e a área atendida (AG9) |
+| 14 | **Agenda de visitas** | Por unidade, em turnos (por exemplo, manhã e tarde), sem limite fixo de área nem de visitas por turno: a recepção decide caso a caso (AG9). O sistema só impede duas visitas no mesmo horário para o mesmo aplicador |
 | 15 | **Visita** | Endereço da pessoa (do cadastro ou informado), doses, taxa de domicílio (AG8) e o aplicador designado |
 | 16 | **Saída e volta** | Lista de saída: doses, lotes reservados e leitura da caixa térmica. Na volta: outra leitura, e as doses não aplicadas voltam ao disponível |
 | 17 | **Aplicação na casa** | Pelo M08, no celular ou tablet do aplicador (AG10) |
@@ -368,11 +368,11 @@ A conferência `appointment_reservation_divergences()` (e a do razão) dá zero 
 | Peça | Quem | Situação |
 |---|---|---|
 | Fase B, ADR-0018 e ADR-0019 | Claude | Feita (23/11) |
-| C-20: contratos 0.13.0, migração, API, job, canal e testes | Claude | Feita (23/11), sem push |
+| C-20: contratos 0.13.0, migração, API, job, canal e testes | Claude | Feita e enviada (23/11) |
 | T-0028: telas do M07a (agenda do dia e da semana, novo agendamento, chegada, pendências, grade) | Codex | Prompt pronto; não executado |
 | Mock e API fictícia dos E2E das telas | Codex (mock) e Claude (API fictícia, na revisão da T-0028) | Depois da T-0028 |
 | Contratação do WhatsApp oficial (custo, verificação na Meta, modelos, contrato de operador) | Proprietário | Pendente |
-| M07b (domicílio) | Claude e Codex (T-0029) | Depois de AG8 a AG10 e da conferência do RT |
+| M07b (domicílio) | Claude e Codex (T-0029) | Depois da conferência do RT (AG8 a AG10 respondidas em 24/11) |
 
 ### 3.12 Riscos e pendências da Fase B
 
@@ -384,7 +384,7 @@ A conferência `appointment_reservation_divergences()` (e a do razão) dá zero 
 
 ## 4. Decisões do proprietário
 
-| # | Pergunta | Recomendação | Resposta (23/11/2026) |
+| # | Pergunta | Recomendação | Resposta (AG1 a AG7 em 23/11/2026; AG8 a AG10 em 24/11/2026) |
 |---|---|---|---|
 | AG1 | Como é a grade? | Por unidade, com vagas por horário, sem agenda nominal por profissional | ✅ Como recomendado |
 | AG2 | Pode agendar sem ter vendido? | Sim: a vacina é vendida na chegada (sem isso, o chatbot não consegue marcar) | ✅ Como recomendado |
@@ -393,16 +393,16 @@ A conferência `appointment_reservation_divergences()` (e a do razão) dá zero 
 | AG5 | O que acontece na falta? | O direito volta a pendente e a falta fica registrada, sem multa nem bloqueio | ✅ Como recomendado |
 | AG6 | Quem agenda? | Recepção e Gerente agendam; o Aplicador vê a lista do dia; o Gerente cuida da grade | ✅ Como recomendado |
 | AG7 | Domicílio e empresas entram agora? | Não: só a unidade | **Domicílio entra**; empresas ficam para depois |
-| AG8 | Domicílio: taxa e pagamento | **Taxa como serviço da tabela de preços** (o valor é da rede ou da unidade e pode ser zero). **A venda é paga antes da visita** (PIX ou cartão), porque não há caixa fora da unidade | Pendente (antes do M07b) |
-| AG9 | Domicílio: área e capacidade | **Cada unidade lista os bairros ou cidades que atende e quantas visitas cabem por turno**, sem roteirização | Pendente (antes do M07b) |
-| AG10 | Domicílio: registro da aplicação | **No celular ou tablet do aplicador, na hora, com internet.** Sem conexão, o registro é feito na volta, com a hora real e o motivo. A Fase B confere se o M08 aceita a hora informada | Pendente (antes do M07b) |
+| AG8 | Domicílio: taxa e pagamento | **Taxa como serviço da tabela de preços** (o valor é da rede ou da unidade e pode ser zero). **A venda é paga antes da visita** (PIX ou cartão), porque não há caixa fora da unidade | ✅ Como recomendado |
+| AG9 | Domicílio: área e capacidade | **Cada unidade lista os bairros ou cidades que atende e quantas visitas cabem por turno**, sem roteirização | **Sem limite fixo:** a recepção decide caso a caso, sem lista de área nem limite de visitas por turno |
+| AG10 | Domicílio: registro da aplicação | **No celular ou tablet do aplicador, na hora, com internet.** Sem conexão, o registro é feito na volta, com a hora real e o motivo. A Fase B confere se o M08 aceita a hora informada | ✅ Como recomendado |
 
 ## 5. Ordem sugerida
 
 1. ~~Decisões AG1 a AG7~~, respondidas em 23/11/2026.
 2. ~~Fase B completa, ADR-0018, ADR-0019 e contratos~~, feitos em 23/11/2026 (seção 3; contratos 0.13.0).
 3. **M07a** (Claude): ~~grade, agendamento, reserva, job, integrações com M05, M08 e estoque, canal de mensagens com o emissor simulado, e testes~~, feitos em 23/11/2026. Telas na T-0028 (Codex): agenda do dia e da semana, novo agendamento, chegada, lista de pendências e grade da unidade (prompt pronto).
-4. Decisões AG8 a AG10 e a conferência do RT (seção 2.7).
+4. ~~Decisões AG8 a AG10~~, respondidas em 24/11/2026. Falta a conferência do RT (seção 2.7).
 5. **M07b** (Claude e Codex, T-0029): visitas em domicílio.
 6. Contratação do WhatsApp oficial, com a aprovação do proprietário: custo, verificação da empresa na Meta, modelos aprovados e contrato de operador.
 7. Homologação da Etapa 5 completa (M07 e M08).
