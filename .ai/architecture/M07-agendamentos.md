@@ -7,7 +7,7 @@
 > - **AG4:** a confirmação vai por **envio automático pelo WhatsApp oficial**. O código usa um emissor simulado até a contratação do serviço, que volta ao proprietário com o custo;
 > - **AG7:** o **atendimento em domicílio entra**; a vacinação em empresas fica para depois.
 >
-> **Fase B e código do M07a em 23/11/2026** (seção 3; ADR-0018 e ADR-0019; contratos 0.13.0): agenda na unidade, reserva de estoque e confirmação pelo WhatsApp com o emissor simulado. Telas na T-0028 (Codex).
+> **Fase B e código do M07a em 23/11/2026** (seção 3; ADR-0018 e ADR-0019; contratos 0.13.0): agenda na unidade, reserva de estoque e confirmação pelo WhatsApp com o emissor simulado. Telas na T-0028 (Codex), aprovadas em 24/11/2026.
 >
 > **AG8 a AG10 respondidas em 24/11/2026** (seção 4): a taxa de domicílio vem da tabela e a venda é paga antes da visita; não há limite fixo de área nem de visitas por turno; a aplicação é registrada na hora, no celular do aplicador.
 >
@@ -369,8 +369,8 @@ A conferência `appointment_reservation_divergences()` (e a do razão) dá zero 
 |---|---|---|
 | Fase B, ADR-0018 e ADR-0019 | Claude | Feita (23/11) |
 | C-20: contratos 0.13.0, migração, API, job, canal e testes | Claude | Feita e enviada (23/11) |
-| T-0028: telas do M07a (agenda do dia e da semana, novo agendamento, chegada, pendências, grade) | Codex | Prompt pronto; não executado |
-| Mock e API fictícia dos E2E das telas | Codex (mock) e Claude (API fictícia, na revisão da T-0028) | Depois da T-0028 |
+| T-0028: telas do M07a (agenda do dia e da semana, novo agendamento, chegada, pendências, grade) | Codex | Aprovada em 24/11/2026 (`.ai/reports/T-0028-review.md`) |
+| Mock e API fictícia dos E2E das telas | Codex (mock) e Claude (API fictícia, na revisão da T-0028) | Feitos em 24/11/2026 (`d2df2fc`) |
 | Contratação do WhatsApp oficial (custo, verificação na Meta, modelos, contrato de operador) | Proprietário | Pendente |
 | M07b (domicílio) | Claude e Codex (T-0029) | Depois da conferência do RT (AG8 a AG10 respondidas em 24/11) |
 
@@ -401,7 +401,7 @@ A conferência `appointment_reservation_divergences()` (e a do razão) dá zero 
 
 1. ~~Decisões AG1 a AG7~~, respondidas em 23/11/2026.
 2. ~~Fase B completa, ADR-0018, ADR-0019 e contratos~~, feitos em 23/11/2026 (seção 3; contratos 0.13.0).
-3. **M07a** (Claude): ~~grade, agendamento, reserva, job, integrações com M05, M08 e estoque, canal de mensagens com o emissor simulado, e testes~~, feitos em 23/11/2026. Telas na T-0028 (Codex): agenda do dia e da semana, novo agendamento, chegada, lista de pendências e grade da unidade (prompt pronto).
+3. **M07a** (Claude): ~~grade, agendamento, reserva, job, integrações com M05, M08 e estoque, canal de mensagens com o emissor simulado, e testes~~, feitos em 23/11/2026. Telas na T-0028 (Codex): agenda do dia e da semana, novo agendamento, chegada, lista de pendências e grade da unidade (aprovadas em 24/11/2026).
 4. ~~Decisões AG8 a AG10~~, respondidas em 24/11/2026. Falta a conferência do RT (seção 2.7).
 5. **M07b** (Claude e Codex, T-0029): visitas em domicílio.
 6. Contratação do WhatsApp oficial, com a aprovação do proprietário: custo, verificação da empresa na Meta, modelos aprovados e contrato de operador.

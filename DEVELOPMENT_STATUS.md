@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 23/11/2026 pelo Claude._
+_Atualizado em 24/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -215,7 +215,7 @@ _Atualizado em 23/11/2026 pelo Claude._
     - M07 Agendamentos (`.ai/architecture/M07-agendamentos.md`): Fase A feita em 23/11 ("Continue o módulo de agendamento");
       - AG1, AG2, AG3, AG5 e AG6 aprovadas como recomendadas: grade com vagas por horário, agendar sem venda (vende na chegada), reserva a 7 dias da data, falta volta a pendente, Recepção e Gerente agendam;
       - AG4: confirmação automática pelo WhatsApp oficial, com emissor simulado até a contratação (custo a aprovar pelo proprietário);
-      - AG7: domicílio incluído (parte M07b); AG8–AG10 pendentes, e o RT confere as regras da vacinação em domicílio;
+      - AG7: domicílio incluído (parte M07b); AG8–AG10 respondidas em 24/11 (AG8 e AG10 como recomendadas; AG9 sem limite fixo de área nem de visitas por turno); o RT ainda confere as regras da vacinação em domicílio;
       - **Fase B e C-20 (M07a) feitas em 23/11**, sem push (ADR-0018, ADR-0019, contratos 0.13.0, migração `20261123100000_m07a_agendamentos`; seção 3 do documento):
         - grade da unidade com exceções; agendamento com doses vendidas ou a vender na chegada; remarcar, cancelar, chegada e falta; lista de pendências e o contato sem texto livre;
         - reserva no razão sem coluna nova: `appointment_reservations` aponta os movimentos `reserve`/`release`/`consume`, FEFO puro (`fefoPick`) no lote que vale na data, conferência `appointment_reservation_divergences()`; bloqueio e recolhimento trocam a reserva de lote; a entrada de estoque reserva o que faltava;
@@ -224,8 +224,9 @@ _Atualizado em 23/11/2026 pelo Claude._
         - job de hora em hora: falta, fim do dia, reservas a 7 dias e confirmação da véspera;
         - `appointments.manage` (Recepção e Gerente) e `appointments.settings` (Gerente) pela regra do papel (não precisou de `ROLE_RULE_ROLLOUTS`: os códigos são novos);
         - testes: contratos 188, API 1.077 (2 pulados), web 1.864, E2E com mocks 215 de 215 e de ponta a ponta 56 de 56 (no `sl_test`, numa worktree temporária);
-        - telas na T-0028 (Codex; prompt `.ai/prompts/codex/T-0028-telas-agenda.md`, não executado);
-        - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador), AG8–AG10 e o RT antes do M07b;
+        - **telas na T-0028, aprovada em 24/11** (`.ai/reports/T-0028-review.md`, três rodadas): agenda do dia e da semana, novo agendamento, detalhe com chegada e venda, pendências, grade, cartões do painel e a fila de aplicação com a dose agendada ou reservada (aberta pelo link "Aplicar");
+        - testes depois da T-0028: contratos 188, API 1.077 (2 pulados), web 1.911, E2E com mocks 225 (10 novos) e de ponta a ponta 60 de 60 (4 novos, no `sl_test`);
+        - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador), a sugestão da próxima dose para a Recepção (leitura própria na API) e o RT antes do M07b;
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
       - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
         - API do Claude (ADR-0017, contratos 0.12.0, migração `20261122040000_m11_crm_lista_de_contatos`):
