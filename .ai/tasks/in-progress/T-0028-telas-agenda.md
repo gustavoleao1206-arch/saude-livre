@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0028.json`.
 
 ## Histórico
 - 2026-11-23 — criada (pending), com a Fase B e a API do M07a. Não executada (a execução espera a ordem do Claude).
+- 2026-11-24 — em andamento (in-progress): o Luis escolheu "Seguir agora"; worktree `../saude-livre-worktrees/codex-T-0028` a partir do `develop` (aa58af8).
