@@ -330,18 +330,27 @@ function FlowForm({
         )}
         {step === 2 && (
           <>
-            <p className="text-sm">O primeiro lote é sugerido por vencer antes (FEFO).</p>
+            <p className="text-sm">
+              {o.lots[0]?.reserved
+                ? "O lote reservado para esta dose aparece primeiro."
+                : "O primeiro lote é sugerido por vencer antes (FEFO)."}
+            </p>
             <Field id="lotId" label="Lote" error={errors.lotId}>
               <select {...a11y("lotId")} className={selectClass} value={lotId} onChange={(e) => setLot(e.target.value)}>
                 <option value="">Selecione o lote</option>
                 {o.lots.map((l, i) => (
                   <option key={l.lotId} value={l.lotId}>
                     {l.lotNumber} · {date(l.expiresOn)}
-                    {i === 0 ? " · Sugerido" : ""}
+                    {l.reserved ? " · Reservado para esta dose" : i === 0 ? " · Sugerido" : ""}
                   </option>
                 ))}
               </select>
             </Field>
+            {lot?.reserved && (
+              <span className="inline-flex rounded-md bg-secondary px-2 py-1 text-sm font-medium text-secondary-foreground">
+                Reservado para esta dose
+              </span>
+            )}
             {lot ? (
               <dl className="space-y-2 rounded-lg bg-muted p-4 text-sm">
                 <div>

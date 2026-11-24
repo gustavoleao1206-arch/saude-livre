@@ -243,7 +243,7 @@ export const quickActions: NavigationItem[] = [
     label: "Novo agendamento",
     href: "/agendamentos/novo",
     icon: CalendarDays,
-    permission: "appointments.read",
+    permission: "appointments.manage",
     status: "available",
   },
   {

@@ -32,12 +32,12 @@ export function createApplicationsData(
     ))
       fail("access.forbidden");
   };
-  function pending(query: C.ApplicationOptionsQuery) {
+  function openEntitlement(query: C.ApplicationOptionsQuery) {
     can("applications.write", query.unitId);
     const entitlement = db.entitlements.find((e) => e.id === query.entitlementId);
     if (
       !entitlement ||
-      entitlement.status !== "pending" ||
+      !["pending", "scheduled", "reserved"].includes(entitlement.status) ||
       entitlement.soldUnitId !== query.unitId ||
       !entitlement.beneficiary
     )
@@ -47,14 +47,20 @@ export function createApplicationsData(
     return { entitlement, patient };
   }
   function options(query: C.ApplicationOptionsQuery) {
-    const { entitlement, patient } = pending(query);
+    const { entitlement, patient } = openEntitlement(query);
+    const reservedLotId = entitlement.status === "reserved" ? db.reservations[entitlement.id] : undefined;
     return C.ApplicationOptionsSchema.parse({
       entitlementId: entitlement.id,
       patient,
       vaccine: db.vaccines.find((v) => v.id === entitlement.vaccineId) ?? fail("resource.not_found"),
       lots: db.lots
+        .map((lot) => ({
+          ...lot,
+          reserved: lot.lotId === reservedLotId,
+          availableDoses: lot.availableDoses + (lot.lotId === reservedLotId ? 1 : 0),
+        }))
         .filter((l) => l.availableDoses > 0 && l.expiresOn >= db.now.slice(0, 10) && !db.blockedLots.includes(l.lotId))
-        .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)),
+        .sort((a, b) => Number(b.reserved) - Number(a.reserved) || a.expiresOn.localeCompare(b.expiresOn)),
       screening: db.screening,
       previousDoses: db.applications
         .filter((a) => a.patient.personId === patient.personId && a.vaccine.id === entitlement.vaccineId && !a.reversed)
@@ -71,7 +77,7 @@ export function createApplicationsData(
     },
     async apply(input) {
       const v = parse(C.ApplicationCreateRequestSchema, input);
-      const { entitlement, patient } = pending(v);
+      const { entitlement, patient } = openEntitlement(v);
       const registry = db.registries[session.user.id];
       if (!registry) return fail("application.registry_required");
       const o = options(v);
@@ -89,7 +95,7 @@ export function createApplicationsData(
       const lot = o.lots.find((l) => l.lotId === v.lotId);
       if (!lot) return fail("application.lot_unavailable");
       const outside = lot.lotId !== o.lots[0]?.lotId;
-      if (outside && !v.lotReason) return field("lotReason", "Informe o motivo de não usar o lote que vence primeiro");
+      if (outside && !v.lotReason) return field("lotReason", "Informe o motivo para usar outro lote");
       const application = C.VaccineApplicationSchema.parse({
         id: applicationId(100 + db.applications.length),
         patient,
@@ -114,6 +120,11 @@ export function createApplicationsData(
       });
       // Mutações só após todas as guardas, como a transação da API.
       db.applications.unshift(application);
+      const reservedLotId = entitlement.status === "reserved" ? db.reservations[entitlement.id] : undefined;
+      if (reservedLotId) {
+        db.lots.find((l) => l.lotId === reservedLotId)!.availableDoses += 1;
+        delete db.reservations[entitlement.id];
+      }
       db.lots.find((l) => l.lotId === lot.lotId)!.availableDoses -= 1;
       entitlement.status = "applied";
       entitlement.applicationUnitId = v.unitId;

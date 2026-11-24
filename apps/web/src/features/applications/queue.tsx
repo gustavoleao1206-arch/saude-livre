@@ -1,5 +1,8 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { z } from "zod";
+import { StatusBadge } from "@/components/ds/status-badge";
 import type { DoseEntitlement, DoseEntitlementPage } from "@sl/contracts";
 import { PageHeader } from "@/components/ds/page-header";
 import { Button } from "@/components/ui/button";
@@ -7,44 +10,90 @@ import { Input } from "@/components/ui/input";
 import { useSession } from "@/lib/session/session-provider";
 import { ApplicationFlow } from "./flow";
 import { dateTime, ErrorNotice, LoadState, useApplications, useLoad } from "./shared";
-export function ApplicationsPage() {
+const groups = [
+  { status: "reserved", title: "Reservadas", badge: "Reservado" },
+  { status: "scheduled", title: "Agendadas", badge: "Agendado" },
+  { status: "pending", title: "Pendentes", badge: "Pendente" },
+] as const;
+type QueueGroup = (typeof groups)[number];
+export function ApplicationsPage({ entitlementId }: { entitlementId?: string }) {
   const session = useSession();
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader
         title="Aplicações"
-        description="Doses pendentes da unidade ativa. Confira a pessoa antes de iniciar."
+        description="Doses em aberto da unidade ativa. Confira a pessoa antes de iniciar."
         breadcrumb={[{ label: "Início", href: "/dashboard" }, { label: "Aplicações" }]}
       />
       {session.activeUnitId && session.permissions.includes("applications.write") ? (
-        <Queue key={`${session.user.id}:${session.activeUnitId}:${session.permissions.join()}`} />
+        <Queue
+          key={`${session.user.id}:${session.activeUnitId}:${session.permissions.join()}:${entitlementId ?? ""}`}
+          entitlementId={z.uuid().safeParse(entitlementId).success ? entitlementId : undefined}
+        />
       ) : (
         <p className="surface p-6">Você não tem permissão para registrar aplicações nesta unidade.</p>
       )}
     </div>
   );
 }
-function Queue() {
+function Queue({ entitlementId }: { entitlementId?: string }) {
+  const router = useRouter();
   const { session, sales, timezone } = useApplications();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<DoseEntitlement>();
   const [revision, setRevision] = useState(0);
-  const load = useCallback(
-    (cursor?: string) => sales.entitlements({ unitId: session.activeUnitId!, status: "pending", cursor, limit: 30 }),
-    [sales, session.activeUnitId],
+  const [linkDismissed, setLinkDismissed] = useState(false);
+  const linked = useLoad(
+    useCallback(async () => {
+      if (!entitlementId) return null;
+      for (const { status } of groups) {
+        let cursor: string | undefined;
+        for (let pageNumber = 0; pageNumber < 10; pageNumber++) {
+          const page = await sales.entitlements({ unitId: session.activeUnitId!, status, cursor, limit: 100 });
+          const found = page.items.find((item) => item.id === entitlementId);
+          if (found) return found;
+          if (!page.nextCursor) break;
+          cursor = page.nextCursor;
+        }
+      }
+      return null;
+    }, [entitlementId, sales, session.activeUnitId]),
   );
+  const active = selected ?? (!linkDismissed && !linked.loading ? linked.data : undefined);
   return (
     <div className="space-y-4">
+      {entitlementId && !linkDismissed && (
+        <>
+          <LoadState loading={linked.loading} error={linked.error} retry={linked.refresh} />
+          {!linked.loading && !linked.error && !linked.data && (
+            <p role="status" className="surface p-4">
+              Esta dose não está mais em aberto nesta unidade.
+            </p>
+          )}
+        </>
+      )}
       <label className="block space-y-2 text-sm">
         <span>Buscar por nome na lista carregada</span>
         <Input value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
       </label>
-      <QueueItems key={revision} query={query} load={load} timezone={timezone} onSelect={setSelected} />
-      {selected && (
+      {groups.map((group) => (
+        <QueueItems
+          key={`${revision}:${group.status}`}
+          group={group}
+          query={query}
+          sales={sales}
+          unitId={session.activeUnitId!}
+          timezone={timezone}
+          onSelect={setSelected}
+        />
+      ))}
+      {active && (
         <ApplicationFlow
-          entitlement={selected}
+          entitlement={active}
           onClose={() => {
             setSelected(undefined);
+            setLinkDismissed(true);
+            router.replace("/aplicacoes");
             setRevision((v) => v + 1);
           }}
         />
@@ -54,15 +103,24 @@ function Queue() {
 }
 function QueueItems({
   query,
-  load,
+  group,
+  sales,
+  unitId,
   timezone,
   onSelect,
 }: {
   query: string;
-  load: (cursor?: string) => Promise<DoseEntitlementPage>;
+  group: QueueGroup;
+  sales: ReturnType<typeof useApplications>["sales"];
+  unitId: string;
   timezone: string;
   onSelect: (item: DoseEntitlement) => void;
 }) {
+  const load = useCallback(
+    (cursor?: string): Promise<DoseEntitlementPage> =>
+      sales.entitlements({ unitId, status: group.status, cursor, limit: 30 }),
+    [sales, unitId, group.status],
+  );
   const result = useLoad(useCallback(() => load(), [load]));
   const [extra, setExtra] = useState<{ items: DoseEntitlement[]; nextCursor: string | null }>();
   const [error, setError] = useState<unknown>();
@@ -74,7 +132,10 @@ function QueueItems({
   );
   const cursor = extra ? extra.nextCursor : result.data?.nextCursor;
   return (
-    <>
+    <section aria-labelledby={`queue-${group.status}`} className="space-y-3">
+      <h2 id={`queue-${group.status}`} className="text-lg font-semibold">
+        {group.title}
+      </h2>
       <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
       {!result.loading && !result.error && (
         <>
@@ -83,16 +144,17 @@ function QueueItems({
           </p>
           {!shown.length && (
             <p className="surface p-6">
-              {query ? "Nenhuma pessoa encontrada na lista carregada." : "Nenhuma dose pendente nesta unidade."}
+              {query ? "Nenhuma pessoa encontrada na lista carregada." : `Nenhuma dose neste grupo na unidade ativa.`}
             </p>
           )}
           <ul className="space-y-3">
             {shown.map((item) => (
               <li key={item.id} className="surface flex min-w-0 flex-wrap items-center justify-between gap-4 p-4">
                 <div className="min-w-0 space-y-1">
-                  <h2 className="break-words font-semibold">
+                  <h3 className="break-words font-semibold">
                     {item.beneficiary?.name ?? "Beneficiário não informado"}
-                  </h2>
+                  </h3>
+                  <StatusBadge status={group.badge} />
                   <p className="break-words text-sm">{item.vaccineName}</p>
                   <p className="text-sm text-muted-foreground">
                     Venda nº {item.saleNumber} · {dateTime(item.createdAt, timezone)}
@@ -138,6 +200,6 @@ function QueueItems({
           )}
         </>
       )}
-    </>
+    </section>
   );
 }

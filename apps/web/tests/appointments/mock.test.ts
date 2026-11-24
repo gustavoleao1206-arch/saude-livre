@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import * as C from "@sl/contracts";
+import { getMockSession } from "@/mocks/session";
+import {
+  createAppointmentsMock,
+  makeAppointmentsStore,
+  processAppointmentsQueue,
+  appointmentMockId,
+  type AppointmentsStore,
+} from "@/mocks/appointments/data";
+const session = getMockSession("admin");
+let db: AppointmentsStore;
+let api: ReturnType<typeof createAppointmentsMock>;
+const input = (time = "11:00", date = "2026-11-24"): C.AppointmentCreateRequest => ({
+  unitId: session.activeUnitId!,
+  patientId: db.patients[0]!.id,
+  startsAt: C.instantOf(date, time, "America/Maceio").toISOString(),
+  items: [{ entitlementId: db.entitlements[0]!.id }],
+});
+beforeEach(() => {
+  db = makeAppointmentsStore(session, () => new Date("2026-11-24T13:00:00Z"));
+  api = createAppointmentsMock(session, db);
+});
+describe("Mock da agenda: regras e contratos", () => {
+  it("valida contratos, reserva o lote válido na data e impede dose em dois horários", async () => {
+    db.lots.unshift({ ...db.lots[0]!, lotId: appointmentMockId(8), expiresOn: "2026-11-23", available: 20 });
+    const a = await api.create(input());
+    expect(C.AppointmentDetailSchema.safeParse(a).success).toBe(true);
+    expect(a.items[0]!.reservation?.lotNumber).toBe("L-DEMO-01");
+    expect(db.lots[0]!.available).toBe(20);
+    await expect(api.create(input("12:00"))).rejects.toMatchObject({ code: "appointment.entitlement_unavailable" });
+    expect(
+      (await api.availability({ unitId: a.unitId, date: a.date })).slots.find((s) => s.time === a.time)?.available,
+    ).toBe(2);
+  });
+  it("recusa sem grade, passado, pessoa inativa e dose de outra unidade", async () => {
+    db.schedules[0]!.configured = false;
+    await expect(api.create(input())).rejects.toMatchObject({ code: "appointment.schedule_not_configured" });
+    db.schedules[0]!.configured = true;
+    await expect(api.create(input("09:00"))).rejects.toMatchObject({ code: "appointment.slot_unavailable" });
+    db.patients[0]!.active = false;
+    await expect(api.create(input())).rejects.toMatchObject({ code: "appointment.patient_unavailable" });
+    db.patients[0]!.active = true;
+    db.entitlements[0]!.soldUnitId = appointmentMockId(90);
+    await expect(api.create(input())).rejects.toMatchObject({ code: "appointment.entitlement_unavailable" });
+  });
+  it("exige encaixe quando lotado e gera os avisos sem bloquear", async () => {
+    db.schedules[0]!.capacityPerSlot = 1;
+    await api.create(input());
+    const v = { ...input(), items: [{ vaccineId: db.vaccines[0]!.id }] };
+    await expect(api.create(v)).rejects.toMatchObject({ code: "appointment.slot_full" });
+    db.patients[0]!.due[db.vaccines[0]!.id] = "2026-11-26";
+    const a = await api.create({ ...v, overbookReason: "family_group" });
+    expect(a.warnings.map((w) => w.kind)).toEqual(["overbooked", "before_due_date"]);
+    expect(a.items[0]!.toSell).toBe(true);
+  });
+  it("remarca com novo id, libera o antigo e protege a versão", async () => {
+    const a = await api.create(input());
+    const b = await api.reschedule(a.id, { version: 1, startsAt: input("12:00").startsAt });
+    expect(b.id).not.toBe(a.id);
+    expect(b.rescheduledFromId).toBe(a.id);
+    expect((await api.get(a.id)).rescheduledToId).toBe(b.id);
+    expect(db.lots[0]!.available).toBe(29);
+    await expect(api.cancel(b.id, { version: 4, reason: "other" })).rejects.toMatchObject({
+      code: "resource.version_conflict",
+    });
+    await api.cancel(b.id, { version: 1, reason: "patient_request" });
+    expect(db.entitlements[0]!.status).toBe("pending");
+    expect(db.lots[0]!.available).toBe(30);
+  });
+  it("remarcação recusada não solta a reserva nem a vaga original", async () => {
+    const a = await api.create(input());
+    await expect(api.reschedule(a.id, { version: 1, startsAt: input("09:00").startsAt })).rejects.toMatchObject({
+      code: "appointment.slot_unavailable",
+    });
+    expect((await api.get(a.id)).status).toBe("scheduled");
+    expect(db.lots[0]!.available).toBe(29);
+  });
+  it("chegada somente no dia, falta somente depois; devolve a dose sem multa", async () => {
+    const a = await api.create(input("11:00", "2026-11-25"));
+    await expect(api.checkIn(a.id, { version: 1 })).rejects.toMatchObject({
+      code: "appointment.invalid_transition",
+      problem: { detail: expect.stringMatching(/dia do horário/) },
+    });
+    await expect(api.noShow(a.id, { version: 1 })).rejects.toMatchObject({ code: "appointment.invalid_transition" });
+    db.now = () => new Date("2026-11-25T15:00:00Z");
+    await api.noShow(a.id, { version: 1 });
+    expect(db.entitlements[0]!.status).toBe("pending");
+    const b = await api.create(input("13:00", "2026-11-25"));
+    expect((await api.checkIn(b.id, { version: 1 })).status).toBe("arrived");
+    await expect(api.cancel(b.id, { version: 2, reason: "other" })).rejects.toMatchObject({
+      code: "appointment.invalid_transition",
+    });
+  });
+  it("grade versionada, exceção com afetados e pendências", async () => {
+    const a = await api.create(input());
+    const s = await api.schedule(a.unitId);
+    await expect(api.updateSchedule(a.unitId, { ...s, version: 0 })).rejects.toMatchObject({
+      code: "resource.version_conflict",
+    });
+    const x = await api.createException(a.unitId, { date: a.date, kind: "closed", reason: "Feriado de demonstração" });
+    expect(x.affectedAppointments).toBe(1);
+    expect((await api.followUp({ unitId: a.unitId, reason: "outside_schedule" })).items).toHaveLength(1);
+    expect((await api.availability({ unitId: a.unitId, date: a.date })).closedReason).toBe("exception");
+    await api.removeException(a.unitId, x.id);
+    expect((await api.followUp({ unitId: a.unitId })).items).toHaveLength(0);
+  });
+  it("fila simulada na véspera, contato confirma e oposição persiste", async () => {
+    const a = await api.create(input("11:00", "2026-11-25"));
+    db.now = () => new Date("2026-11-24T09:00:00Z");
+    processAppointmentsQueue(db);
+    expect((await api.get(a.id)).messages).toHaveLength(0);
+    db.now = () => new Date("2026-11-24T13:00:00Z");
+    processAppointmentsQueue(db);
+    processAppointmentsQueue(db);
+    const m = (await api.get(a.id)).messages;
+    expect(m).toHaveLength(1);
+    expect(m[0]).toMatchObject({ simulated: true, status: "sent", attempts: 1 });
+    expect((await api.followUp({ unitId: a.unitId })).items[0]?.reasons).toContain("no_reply");
+    await api.registerContact(a.id, { channel: "phone_call", outcome: "confirmed" });
+    expect((await api.get(a.id)).status).toBe("confirmed");
+    await api.registerContact(a.id, { channel: "whatsapp", outcome: "opted_out" });
+    expect(db.patients[0]!.contact!.whatsappOptedOut).toBe(true);
+  });
+  it("espera a janela de reserva e filtra unidade, tenant e permissões", async () => {
+    const a = await api.create(input("11:00", "2026-12-08"));
+    expect(a.items[0]?.reservationState).toBe("waiting");
+    const reader = createAppointmentsMock(
+      { ...session, permissions: ["appointments.read"], networkPermissions: [] },
+      db,
+    );
+    await expect(reader.create(input())).rejects.toMatchObject({ code: "access.forbidden" });
+    await expect(reader.list({ unitId: session.units[1]!.id, from: a.date, to: a.date })).rejects.toMatchObject({
+      code: "access.forbidden",
+    });
+    const outsider = createAppointmentsMock(
+      { ...session, tenant: { ...session.tenant, id: appointmentMockId(99) } },
+      db,
+    );
+    await expect(outsider.get(a.id)).rejects.toMatchObject({ code: "access.forbidden" });
+  });
+});
