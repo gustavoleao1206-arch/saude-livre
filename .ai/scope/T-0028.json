@@ -1,5 +1,5 @@
 {
-  "$comment": "T-0028 (telas do M07a: agenda do dia e da semana, novo agendamento, detalhe com chegada e venda na chegada, lista de pendências, grade da unidade, os cartões do painel e o lote reservado na aplicação; ADR-0018 e ADR-0019). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "$comment": "T-0028 (telas do M07a: agenda do dia e da semana, novo agendamento, detalhe com chegada e venda na chegada, lista de pendências, grade da unidade, os cartões do painel e o lote reservado na aplicação; ADR-0018 e ADR-0019). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude. Rodada 2 (24/11): a fila de aplicação abre a dose agendada ou reservada (queue.tsx, página e mock de aplicações) e os perfis do mock de sessão com as permissões da agenda.",
   "allowed": [
     "apps/web/src/app/(app)/agendamentos/**",
     "apps/web/src/features/appointments/**",
@@ -13,6 +13,11 @@
     "apps/web/tests/applications/**",
     "apps/web/tests/admin/**",
     "apps/web/tests/dashboard/**",
+    "apps/web/src/features/applications/queue.tsx",
+    "apps/web/src/app/(app)/aplicacoes/page.tsx",
+    "apps/web/src/mocks/applications/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
     ".ai/handoffs/{task}-codex.md"
   ],
   "forbidden": [
