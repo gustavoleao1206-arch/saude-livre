@@ -13,7 +13,7 @@ Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprova�
 | 6 | Pacotes | 09 Pacotes de vacinação | 🏗️ **Em arquitetura** desde 22/11/2026: Fase A e decisões P1–P7 aprovadas (`.ai/architecture/M09-pacotes.md`); termo do pacote com o jurídico, nota fiscal com o contador |
 | 7 | Rede | 10 Gestão multiunidade (transferências, aplicação em outra unidade, repasses) | — |
 | 8 | Gestão | 12 Dashboard e relatórios | — |
-| ★ | **Substituição do ERP atual** | Migração do SuaERPWeb (inventário desde a etapa 2; virada por unidade após 1–6 homologadas; rollback com ERP antigo em modo leitura) | — |
+| ★ | **Substituição do ERP atual** | Migração do SuaERPWeb (inventário desde a etapa 2; virada por unidade após 1–6 homologadas; rollback com ERP antigo em modo leitura) | 🏗️ **Importador de pacientes (MIG-01) em arquitetura** desde 25/11/2026: fases A–C propostas (`.ai/architecture/MIG-01-importacao-pacientes.md`, ADR-0020 proposto), aguardando as decisões D1–D9. Testes só com dados fictícios; a base real espera a produção e os requisitos da LGPD abaixo |
 | 9 | Relacionamento | 11 CRM comercial (LGPD + regras de publicidade em saúde) | 🏗️ **Modo A em arquitetura** desde 22/11/2026 (`.ai/architecture/M11-chatbot.md`, seção 3.1, decisões C9–C12): lista de contatos da recepção pelo cartão de vacinas. O uso das ofertas espera o termo aprovado pelo jurídico; o modo B (WhatsApp), as decisões C1, C5, C6 e C8 |
 | 10 | Fiscal | 13 Fiscal e contábil (NFS-e, integração contábil) | 🔎 **Em análise** desde 21/11/2026 (`.ai/architecture/M13-fiscal.md`, decisões F1–F7, com o contador) |
 | 11 | Inteligência | 14 Automações e IA | — |

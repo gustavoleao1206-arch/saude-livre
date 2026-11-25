@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 24/11/2026 pelo Claude._
+_Atualizado em 25/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -248,6 +248,10 @@ _Atualizado em 24/11/2026 pelo Claude._
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);
       - telas na T-0024, aprovada (`.ai/reports/T-0024-review.md`): notas da unidade, configuração e a nota na venda;
       - faltam F3 (certificado A1 e o emissor nacional) e F6 (exportação contábil);
+  - **Marco ★, importador de pacientes do SuaERPWeb** (25/11/2026, "Importador"; `.ai/architecture/MIG-01-importacao-pacientes.md`):
+    - fases A–C propostas, com o inventário do relatório real de Maceió só em contagens (o arquivo não entra no projeto);
+    - ADR-0020 proposto: comando de terminal pelo mesmo código de gravação da API, tabela `patient_legacy_refs`, CSV sem dependência nova, nenhum consentimento presumido;
+    - aguardando as decisões D1–D9 do proprietário; depois, a C-21 (Claude), sem tarefa do Codex;
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
