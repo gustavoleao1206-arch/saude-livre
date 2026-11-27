@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0027.json`.
 
 ## Histórico
 - 2026-11-27 — criada (pending), com a fachada `features/packages/data.ts`; retomada pedida pelo Luis via Arnon ("Continue com trabalho retorne as atividades e a construção do site do CRM saúde Livre").
+- 2026-11-27 — em andamento (in-progress): a C-19 foi conferida pela sessão principal, que mandou seguir; worktree `../saude-livre-worktrees/codex-T-0027` a partir do `develop` (16836c5).
