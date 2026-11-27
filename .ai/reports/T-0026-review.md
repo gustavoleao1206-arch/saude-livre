@@ -33,7 +33,7 @@ A sessão principal mandou seguir para a T-0026 depois de conferir a T-0027. A A
 | Prettier, lint, tipos e gitleaks | ✅ |
 | Testes de componente do web | ✅ 2.020 (1.976 antes; os novos do Codex e o teste do menu ajustado) |
 | E2E com mocks | ✅ 240 de 240; os do CRM são 7 de 7 (`e2e/crm.spec.ts`) |
-| E2E de ponta a ponta | ⏸️ Não rodou: o Docker Desktop estava fechado e o banco não respondia, nem o do `pnpm dev` do Luis. A T-0026 não mexe na API, e na T-0027 ele deu 60 de 60 |
+| E2E de ponta a ponta | ✅ 60 de 60, com a API real, no banco próprio `sl_m09_test` (sem tocar no `sl_dev`). Ele rodou depois que a sessão principal reabriu o Docker Desktop, que estava fechado na primeira tentativa |
 | Segurança e LGPD | ✅ Nenhum CPF, `dangerouslySetInnerHTML` nem `localStorage`. Só o id da pessoa vai na URL. Não há texto livre no contato. As páginas chamam `requireSession` e `SessionSync` |
 | Acessibilidade e largura | ✅ axe sem violações e sem rolagem horizontal em 375, 768 e 1440 px, claro e escuro. Telas conferidas: as duas abas da lista, o diálogo de registro e o histórico |
 
