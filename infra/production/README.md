@@ -114,7 +114,7 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
   recomenda um separado desta VPS).
 - **Banco novo e chaves novas**, guardadas fora do backup do banco (ADR-0009): as atuais já estão nos
   backups da homologação.
-- Atualizar o PostgreSQL compartilhado (hoje 18.0) e restringir os papéis `sl_*` ao banco
-  `saude_livre` no `pg_hba.conf`.
+- Restringir os papéis `sl_*` ao banco `saude_livre` no `pg_hba.conf` (o PostgreSQL compartilhado
+  já foi atualizado para a 18.7 em 27/11/2026) e mantê-lo na versão menor mais recente.
 - Rede Docker exclusiva para o web (sem vizinhos alcançando a porta 3100) e cifra em disco.
 - Bloquear `/api/v1/health` para fora (hoje é público e mostra a versão e o estado do banco).
