@@ -78,4 +78,5 @@ Detalhes em ADR-0004 e ADR-0005. Resumo:
 |---|---|
 | Desenvolvimento local | PostgreSQL em Docker (127.0.0.1:5433), API :3333, web :3100 |
 | CI | GitHub Actions com PostgreSQL efêmero |
-| Homologação/produção | **A definir com o proprietário** (recomendação: ambiente separado da VPS atual, no Brasil, por se tratar de dados de saúde) |
+| Homologação | VPS compartilhada (Hostinger, Brasil; Coolify/Traefik) em https://ccasaude.com, **só com dados fictícios** — decisão do proprietário em 27/11/2026. Imagem e operação em `infra/production/` |
+| Produção (dados reais) | **A definir com o proprietário** (recomendação mantida: ambiente separado da VPS atual, no Brasil, por se tratar de dados de saúde). Pré-requisitos em `infra/production/README.md` |
