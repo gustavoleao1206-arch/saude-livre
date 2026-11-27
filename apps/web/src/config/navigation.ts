@@ -101,7 +101,7 @@ export const navigation: NavigationGroup[] = [
         permission: "packages.read",
         status: "available",
       },
-      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "soon" },
+      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "available" },
     ],
   },
   {

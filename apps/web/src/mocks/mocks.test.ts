@@ -30,7 +30,7 @@ describe("Mocks e permissões", () => {
     );
     expect(
       visibleNavigation(getMockSession("recepcao").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "patients", "appointments", "sales", "packages"]);
+    ).toEqual(["dashboard", "patients", "appointments", "sales", "packages", "crm"]);
     expect(
       visibleNavigation(getMockSession("aplicador").permissions).flatMap((group) => group.items.map((item) => item.id)),
     ).toEqual(["dashboard", "appointments", "applications", "catalog", "stock"]);

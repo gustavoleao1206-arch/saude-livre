@@ -136,3 +136,21 @@ it("rotula os campos fiscais e usa os rótulos de ações do contrato", () => {
     AUDIT_ACTION_LABELS["fiscal.document_queued"],
   );
 });
+
+it("traduz os campos do CRM preservando os resultados de agendamentos", () => {
+  expect(describeChanges({ list: "purchased", results: 3 })).toEqual([
+    { label: "Lista", value: "Doses compradas" },
+    { label: "Resultados", value: "3" },
+  ]);
+  expect(
+    describeChanges({ list: "offers", channel: "phone_call", outcome: "opted_out", consentRevoked: true }),
+  ).toEqual([
+    { label: "Lista", value: "Oportunidades" },
+    { label: "Canal", value: "Ligação" },
+    { label: "Resultado do contato", value: "Não quer mais receber" },
+    { label: "Autorização retirada", value: "Sim" },
+  ]);
+  expect(describeChanges({ outcome: "opted_out" })).toEqual([
+    { label: "Resultado do contato", value: "Não quer mais mensagens" },
+  ]);
+});
