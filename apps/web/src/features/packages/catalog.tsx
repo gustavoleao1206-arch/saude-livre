@@ -1,0 +1,203 @@
+"use client";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import * as C from "@sl/contracts";
+import { Button } from "@/components/ui/button";
+import {
+  useCommerce,
+  useCursor,
+  useLoad,
+  useDebounced,
+  ListState,
+  LoadState,
+  Filter,
+  Section,
+  Modal,
+  Stamp,
+  Result,
+  formatMoney,
+} from "@/features/sales/shared";
+import { SupplyForm } from "@/features/sales/form-errors";
+import { PackagesPage, usePackages, Composition, ageRange } from "./shared";
+import { PackageEditor } from "./editor";
+export function PackageListPage() {
+  return (
+    <PackagesPage title="Pacotes">
+      <PackageList />
+    </PackagesPage>
+  );
+}
+function PackageList() {
+  const api = usePackages();
+  const { network } = useCommerce();
+  const [q, setQ] = useState(""),
+    [status, setStatus] = useState("active");
+  const search = useDebounced(q);
+  const list = useCursor(
+    useCallback(
+      (cursor?: string) =>
+        api.list({
+          q: search || undefined,
+          status: status === "active" || status === "inactive" ? status : undefined,
+          cursor,
+        }),
+      [api, search, status],
+    ),
+  );
+  return (
+    <>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Filter label="Buscar por nome" value={q} onChange={setQ} />
+        <Filter
+          label="Situação"
+          value={status}
+          onChange={setStatus}
+          options={{ active: "Ativos", inactive: "Inativos", "": "Todos" }}
+        />
+      </div>
+      {network("packages.manage") && (
+        <Button asChild>
+          <Link href="/pacotes/novo">Novo pacote</Link>
+        </Button>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {list.items.map((p) => (
+          <article key={p.id} className="min-w-0 space-y-3 rounded-xl border bg-card p-5">
+            <h2 className="font-semibold">
+              <Link className="underline" href={`/pacotes/${p.id}`}>
+                {p.name}
+              </Link>
+            </h2>
+            <p>
+              {ageRange(p)} · {p.status === "active" ? "Ativo" : "Inativo"}
+            </p>
+            <Composition version={p.current} />
+          </article>
+        ))}
+      </div>
+      <ListState list={list} />
+    </>
+  );
+}
+export function PackageDetailPage({ id }: { id: string }) {
+  return (
+    <PackagesPage title="Detalhes do pacote">
+      <PackageDetail id={id} />
+    </PackagesPage>
+  );
+}
+function PackageDetail({ id }: { id: string }) {
+  const api = usePackages();
+  const { sales, unitId, network, can } = useCommerce();
+  const state = useLoad(useCallback(() => api.get(id), [api, id]));
+  const prices = useLoad(
+    useCallback(
+      () => (can("sales.read") ? sales.currentPrices({ unitId }) : Promise.resolve(null)),
+      [sales, unitId, can],
+    ),
+  );
+  const [action, setAction] = useState<"edit" | "composition" | "status" | null>(null),
+    [result, setResult] = useState("");
+  const p = state.data,
+    price = prices.data?.items.find((i) => i.itemKind === "package" && i.itemId === id);
+  const done = () => {
+    setAction(null);
+    state.reload();
+    setResult("Pacote atualizado.");
+  };
+  return (
+    <>
+      <LoadState state={state} />
+      <Result>{result}</Result>
+      {p && (
+        <>
+          <Section title={p.name}>
+            <p>{p.description}</p>
+            <p>
+              {ageRange(p)} · {p.status === "active" ? "Ativo" : "Inativo"}
+            </p>
+            <Composition version={p.current} />
+            {network("packages.manage") && (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setAction("edit")}>Editar dados</Button>
+                <Button variant="outline" onClick={() => setAction("composition")}>
+                  Nova composição
+                </Button>
+                <Button variant="outline" onClick={() => setAction("status")}>
+                  {p.status === "active" ? "Desativar" : "Reativar"}
+                </Button>
+              </div>
+            )}
+          </Section>
+          {can("sales.read") && (
+            <Section title="Preço na unidade ativa">
+              <LoadState state={prices} />
+              <p>
+                {price
+                  ? `${formatMoney(price.price)} · Tabela da ${price.source === "unit" ? "unidade" : "rede"}`
+                  : "Sem preço vigente"}
+              </p>
+              <Link className="underline" href="/vendas/precos">
+                Abrir tabela de preços
+              </Link>
+            </Section>
+          )}
+          <Section title="Histórico de versões">
+            <p>As vendas antigas ficam com a versão delas.</p>
+            {p.versions.map((v) => (
+              <article className="space-y-3 rounded-lg border p-4" key={v.id}>
+                <h3 className="font-semibold">Versão {v.number}</h3>
+                <Composition version={v} />
+                <p>
+                  Criada por <Stamp value={v.created} />
+                </p>
+              </article>
+            ))}
+          </Section>
+          {action && (
+            <Modal
+              title={
+                action === "edit"
+                  ? "Editar dados"
+                  : action === "composition"
+                    ? "Nova composição"
+                    : p.status === "active"
+                      ? "Desativar pacote"
+                      : "Reativar pacote"
+              }
+              onClose={() => setAction(null)}
+            >
+              {action === "status" ? (
+                <SupplyForm
+                  schema={C.VaccinePackageStatusRequestSchema}
+                  defaults={{ version: p.version }}
+                  onReload={() => {
+                    setAction(null);
+                    state.reload();
+                  }}
+                  label="Confirmar situação"
+                  onSave={async (v) => {
+                    await api[p.status === "active" ? "deactivate" : "reactivate"](id, v);
+                    done();
+                  }}
+                >
+                  <p>{p.name}. As vendas existentes mantêm as doses e a composição gravadas.</p>
+                </SupplyForm>
+              ) : (
+                <PackageEditor
+                  initial={p}
+                  compositionOnly={action === "composition"}
+                  onDone={done}
+                  onReload={() => {
+                    setAction(null);
+                    state.reload();
+                  }}
+                />
+              )}
+            </Modal>
+          )}
+        </>
+      )}
+    </>
+  );
+}

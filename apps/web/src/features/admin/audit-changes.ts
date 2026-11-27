@@ -19,6 +19,17 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  package: "Pacote",
+  package_term: "Termo do pacote",
+  ageFromMonths: "Idade inicial (meses)",
+  ageToMonths: "Idade final (meses)",
+  vaccineName: "Vacina",
+  doses: "Número de doses",
+  intervalDays: "Intervalo sugerido (dias)",
+  position: "Ordem de aplicação",
+  body: "Texto",
+  totalDoses: "Total de doses",
+
   slotMinutes: "Intervalo entre horários (minutos)",
   capacityPerSlot: "Vagas por horário",
   minNoticeMinutes: "Antecedência mínima (minutos)",
@@ -281,7 +292,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     unit_out_of_scope: "Unidade fora do seu alcance",
     network_role: "Papel de rede",
   },
-  status: { active: "Ativo", disabled: "Desativado" },
+  status: { active: "Ativo", inactive: "Inativo", disabled: "Desativado", ...C.PACKAGE_TERM_STATUS_LABELS },
   rolesAdded: { network_admin: "Administrador da rede" },
 };
 

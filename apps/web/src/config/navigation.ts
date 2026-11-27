@@ -99,7 +99,7 @@ export const navigation: NavigationGroup[] = [
         href: "/pacotes",
         icon: Package,
         permission: "packages.read",
-        status: "soon",
+        status: "available",
       },
       { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "soon" },
     ],

@@ -1,4 +1,6 @@
 "use client";
+import { PackageDoses, SwapRequestSummary } from "@/features/packages/doses";
+import { PackageWarnings } from "@/features/packages/shared";
 import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
@@ -57,6 +59,7 @@ export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequ
       {r.discountPercent !== null && (
         <p>{r.courtesy ? "Cortesia" : `Percentual efetivo: ${r.discountPercent.replace(".", ",")}%`}</p>
       )}
+      {r.swap && <SwapRequestSummary request={r} />}
       {r.payment && (
         <div className="rounded-lg border p-3">
           <p>
@@ -248,6 +251,12 @@ function SaleDetail({ id }: { id: string }) {
                   <td>
                     <p>{i.itemName}</p>
                     <p>{i.beneficiary?.name}</p>
+                    <PackageWarnings item={i} />
+                    {i.package && (
+                      <Link className="underline" href={`/vendas/${sale.id}/pacote/${i.id}`}>
+                        Imprimir termo do pacote
+                      </Link>
+                    )}
                     {i.intent && <p>{C.SALE_ITEM_INTENT_LABELS[i.intent]}</p>}
                   </td>
                   <td>{i.quantity}</td>
@@ -262,19 +271,35 @@ function SaleDetail({ id }: { id: string }) {
               Direitos: {sale.entitlements.pending} pendentes · {sale.entitlements.cancelled} cancelados ·{" "}
               {sale.entitlements.other} em outras situações
             </p>
-            {entitlements.items.map((e) => (
-              <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-                <p>
-                  {e.vaccineName} · dose {e.doseIndex} · {e.beneficiary?.name} ·{" "}
-                  {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
-                </p>
-                {sale.customerKind === "person" && can("sales.write") && e.status === "pending" && (
-                  <Button disabled={state.loading} variant="outline" onClick={() => setBeneficiary(e)}>
-                    Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
-                  </Button>
-                )}
-              </div>
-            ))}
+            {sale.items
+              .filter((i) => i.package)
+              .map((i) => (
+                <section className="space-y-3" key={i.id}>
+                  <h3 className="font-semibold">
+                    {i.itemName} · {i.beneficiary?.name}
+                  </h3>
+                  <PackageDoses
+                    doses={entitlements.items.filter((e) => e.saleItemId === i.id)}
+                    sale={sale}
+                    onChange={() => done("Pedido de troca enviado para aprovação.")}
+                  />
+                </section>
+              ))}
+            {entitlements.items
+              .filter((e) => !e.package)
+              .map((e) => (
+                <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                  <p>
+                    {e.vaccineName} · dose {e.doseIndex} · {e.beneficiary?.name} ·{" "}
+                    {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
+                  </p>
+                  {sale.customerKind === "person" && can("sales.write") && e.status === "pending" && (
+                    <Button disabled={state.loading} variant="outline" onClick={() => setBeneficiary(e)}>
+                      Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
+                    </Button>
+                  )}
+                </div>
+              ))}
             <ListState list={entitlements} />
           </Section>
           <SaleFiscalSection sale={sale} />

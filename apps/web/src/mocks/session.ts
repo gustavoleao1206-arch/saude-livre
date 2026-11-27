@@ -11,7 +11,7 @@ export function isNetworkProfile(session: SessionContext): boolean {
 }
 export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   admin: [...PERMISSION_CODES],
-  caixa: ["dashboard.view", "patients.read", "sales.read", "sales.write", "sales.cash.operate"],
+  caixa: ["packages.read", "dashboard.view", "patients.read", "sales.read", "sales.write", "sales.cash.operate"],
   financeiro: [
     "companies.read",
     "companies.manage",
@@ -50,6 +50,7 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   ],
   auditor: [...PERMISSION_CODES.filter((code) => code.endsWith(".read")), "dashboard.view"],
   recepcao: [
+    "packages.read",
     "appointments.manage",
     "sales.write",
     "sales.cash.operate",

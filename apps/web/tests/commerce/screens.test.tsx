@@ -326,7 +326,7 @@ it("preço alterado mostra antes/depois e pede salvar e confirmar novamente", as
   await userEvent.click(within(d).getByRole("button", { name: "Confirmar operação" }));
   await screen.findByText(/A tabela mudou. Os preços atuais foram recarregados/);
   expect((await api.get(sale.id)).status).toBe("draft");
-  await userEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+  await userEvent.click(screen.getByRole("button", { name: "Gravar o rascunho de novo" }));
   await screen.findByText("Rascunho salvo. Confira os valores antes de confirmar a venda.");
   expect((await api.get(sale.id)).items[0]!.listPrice).toBe("120.01");
 });

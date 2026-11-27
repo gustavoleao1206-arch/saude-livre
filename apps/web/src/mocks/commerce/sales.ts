@@ -1,3 +1,5 @@
+import { checkPackageDraft, refreshPackageDates } from "./packages";
+import { applicationsStore } from "@/mocks/applications/store";
 import { saleContract } from "./companies";
 import { assertInvoiceReduction, reduceInvoice } from "./invoice";
 import { getPatientStore } from "@/mocks/patients/store";
@@ -199,6 +201,9 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       const q = parse(C.SaleCurrentPriceQuerySchema, input);
       unit(s, q.unitId, "sales.read");
       const items = [
+        ...db()
+          .packages.filter((p) => p.status === "active")
+          .map((p) => ({ kind: "package" as const, id: p.id })),
         ...getSuppliesStore(s)
           .vaccines.filter((v) => v.status === "active")
           .map((v) => ({ kind: "vaccine" as const, id: v.id })),
@@ -430,6 +435,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         if (r.payer) person(s, r.payer.personId);
         const contract = r.company ? saleContract(db(), s, r.company.contractId, r.unitId) : null;
         for (const i of r.items) {
+          checkPackageDraft(db(), s, r, i);
           if (
             (contract
               ? contract.prices.find((p) => p.itemKind === i.itemKind && p.itemId === i.itemId)?.price
@@ -616,6 +622,8 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         confirmed(r);
         pending(r);
         version(r, v);
+        if (v.cancel.some((i) => find(r.items, i.itemId).package) || v.add.some((i) => i.itemKind === "package"))
+          fail("validation_failed", "cancel", "As doses do pacote saem pelo cancelamento");
         const rows = cancellation(db(), r, v.cancel),
           added = priceItems(db(), s, r.unitId, v.add);
         const newTotal = cents(r.total) - sum(rows.map((i) => i.amount)) + sum(added.map((i) => i.total));
@@ -677,7 +685,17 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             fail("sale.invalid_transition");
           r.payment = clone(p);
         } else {
-          r.items = cancellation(db(), sale, v.items);
+          const rows = cancellation(db(), sale, v.items);
+          db().packageCancellationDoses[r.id] = Object.fromEntries(
+            v.items.filter((i) => i.entitlementIds).map((i) => [i.itemId, i.entitlementIds!]),
+          );
+          r.items = rows.map(({ itemId, itemName, beneficiaryName, quantity, amount }) => ({
+            itemId,
+            itemName,
+            beneficiaryName,
+            quantity,
+            amount,
+          }));
           const plan = validateRefundPlan(sale, r.items, v.refundPlan);
           if (sale.company) assertInvoiceReduction(db(), sale, cents(plan.newTotal));
           Object.assign(r, plan);
@@ -734,6 +752,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           if (sale.payer) person(s, sale.payer.personId);
           const contract = sale.company ? saleContract(db(), s, sale.company.contractId, sale.unitId, false) : null;
           for (const i of sale.items) {
+            checkPackageDraft(db(), s, sale, i);
             if (i.beneficiary) person(s, i.beneficiary.personId, true);
             let price: string | undefined;
             try {
@@ -764,8 +783,29 @@ export function createSalesMock(s: C.SessionContext): SalesData {
               t.remaining = "0.00";
             });
           sale.version++;
+        } else if (r.kind === "package_swap") {
+          const swap = r.swap ?? fail("sale.invalid_transition");
+          const dose = find(db().entitlements, swap.entitlementId);
+          if (
+            dose.saleId !== sale.id ||
+            !dose.package ||
+            dose.status !== "pending" ||
+            dose.vaccineId !== swap.fromVaccineId
+          )
+            fail("sale.entitlement_not_cancellable");
+          const from = find(getSuppliesStore(s).vaccines, dose.vaccineId),
+            to = find(getSuppliesStore(s).vaccines, swap.toVaccineId);
+          if (to.status !== "active") fail("validation_failed", "vaccineId");
+          if (!from.cardGroup || from.cardGroup !== to.cardGroup) fail("package.swap_other_line");
+          dose.vaccineId = to.id;
+          dose.vaccineName = to.name;
+          sale.version++;
         } else {
-          const rows = cancellation(db(), sale, r.items);
+          const rows = cancellation(
+            db(),
+            sale,
+            r.items.map((i) => ({ ...i, entitlementIds: db().packageCancellationDoses[r.id]?.[i.itemId] })),
+          );
           const checked = validateRefundPlan(sale, rows, r.refundPlan);
           if (checked.newTotal !== r.newTotal) fail("resource.version_conflict");
           if (sale.company) reduceInvoice(db(), s, sale, cents(checked.newTotal), `Cancelamento aprovado: ${r.reason}`);
@@ -992,6 +1032,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       await authorize(s, "sales.read");
       const q = parse(C.DoseEntitlementListQuerySchema, input);
       unit(s, q.unitId, "sales.read");
+      refreshPackageDates(db());
       return page(
         db().entitlements.filter(
           (e) =>
@@ -1116,6 +1157,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       await authorize(s, "sales.read");
       const q = parse(C.SalesAlertQuerySchema, input);
       unit(s, q.unitId, "sales.read");
+      refreshPackageDates(db());
       const items: C.SalesAlert[] = [];
       const add = (kind: C.SalesAlertKind, refId: string, message: string, createdAt = now()) =>
         items.push({ kind, unitId: q.unitId, refId, message, createdAt });
@@ -1128,6 +1170,34 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         }
       }
       for (const sale of db().sales.filter((r) => r.unitId === q.unitId)) {
+        for (const item of sale.items.filter((i) => i.package)) {
+          const doses = db().entitlements.filter((d) => d.saleItemId === item.id && d.package);
+          for (const d of doses.filter((d) => d.status === "pending"))
+            if (Date.parse(now()) - Date.parse(d.package!.dueAt) > C.PACKAGE_DOSE_OVERDUE_DAYS * 86400000)
+              add(
+                "package_dose_overdue",
+                sale.id,
+                `${item.itemName}: ${d.vaccineName}, dose ${d.doseIndex}, está atrasada há mais de ${C.PACKAGE_DOSE_OVERDUE_DAYS} dias.`,
+                d.package!.dueAt,
+              );
+          const last =
+            applicationsStore.applications
+              .filter((a) => !a.reversed && doses.some((d) => d.id === a.entitlementId))
+              .map((a) => a.applied.at)
+              .sort()
+              .at(-1) ?? sale.confirmed?.at;
+          if (
+            last &&
+            doses.some((d) => !["applied", "cancelled"].includes(d.status)) &&
+            Date.parse(now()) - Date.parse(last) >= C.PACKAGE_STALLED_DAYS * 86400000
+          )
+            add(
+              "package_stalled",
+              sale.id,
+              `${item.itemName}: pacote parado há ${C.PACKAGE_STALLED_DAYS} dias ou mais.`,
+              last,
+            );
+        }
         if (
           sale.customerKind === "person" &&
           sale.status === "confirmed" &&
