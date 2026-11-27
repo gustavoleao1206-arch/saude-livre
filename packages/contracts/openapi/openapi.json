@@ -30911,6 +30911,109 @@
         ]
       }
     },
+    "/api/v1/dose-entitlements/{id}/package-swap-options": {
+      "get": {
+        "operationId": "listPackageSwapOptions",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vacinas da mesma linha, menos a atual",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageSwapOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Vacinas ativas da mesma linha do cartão para trocar a dose do pacote",
+        "tags": [
+          "vendas"
+        ]
+      }
+    },
     "/api/v1/dose-entitlements/{id}/beneficiary": {
       "post": {
         "operationId": "changeEntitlementBeneficiary",
@@ -55784,6 +55887,70 @@
           "applicationUnitId",
           "createdAt",
           "cancelledAt"
+        ],
+        "additionalProperties": false
+      },
+      "PackageSwapOptions": {
+        "type": "object",
+        "properties": {
+          "entitlementId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "cardGroup": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vaccineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "vaccineName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "vaccineId",
+                "vaccineName"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "entitlementId",
+          "cardGroup",
+          "items"
         ],
         "additionalProperties": false
       },

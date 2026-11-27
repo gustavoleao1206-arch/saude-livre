@@ -2,6 +2,7 @@ import {
   ApplicationOptionsSchema,
   type DoseEntitlement,
   DoseEntitlementPageSchema,
+  PackageSwapOptionsSchema,
   SaleRequestSchema,
   SaleSchema,
   SalesAlertListSchema,
@@ -235,6 +236,15 @@ describe('Pacotes: troca, cancelamento e alertas (sl_test)', () => {
   it('troca de vacina: pela mesma linha, aprovada por outra pessoa; outra linha é recusada', async () => {
     const venda = await vendaPaga();
     const d = await doses(venda.id);
+    // A Recepção (sem o catálogo do estoque) vê as vacinas da mesma linha para a troca.
+    const recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const opcoes = await recepcao.get(`/dose-entitlements/${d[1]!.id}/package-swap-options`, na());
+    expectStatus(opcoes, 200);
+    expect(PackageSwapOptionsSchema.parse(opcoes.body)).toEqual({
+      entitlementId: d[1]!.id,
+      cardGroup: 'influenza',
+      items: [{ vaccineId: gripeB, vaccineName: 'Influenza trivalente' }],
+    });
     // Outra linha do cartão (HPV no lugar da gripe): recusada.
     expectProblem(
       await trocar(venda.id, {

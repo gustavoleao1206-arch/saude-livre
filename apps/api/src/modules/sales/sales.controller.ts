@@ -19,6 +19,8 @@ import {
   SaleRefundSchema,
   SaleRequestCreateRequestSchema,
   SalePackageSwapRequestSchema,
+  type PackageSwapOptions,
+  PackageSwapOptionsSchema,
   SalePaymentCreateRequestSchema,
   type SaleReceipt,
   SaleReceiptSchema,
@@ -621,6 +623,22 @@ export class DoseEntitlementsController {
     @Query({ schema: DoseEntitlementListQuerySchema }) query: DoseEntitlementListQueryParsed,
   ): Promise<DoseEntitlementPage> {
     return this.sales.entitlements(auth, query);
+  }
+
+  /** M09 (P6): as vacinas da mesma linha do cartão para a troca da dose do pacote, sem ler o catálogo do estoque. */
+  @Get(':id/package-swap-options')
+  @RequirePermission('sales.write')
+  @ApiOperation({
+    operationId: 'listPackageSwapOptions',
+    summary: 'Vacinas ativas da mesma linha do cartão para trocar a dose do pacote',
+  })
+  @ResponseSchema(PackageSwapOptionsSchema, { description: 'Vacinas da mesma linha, menos a atual' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  packageSwapOptions(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<PackageSwapOptions> {
+    return this.sales.packageSwapOptions(auth, id);
   }
 
   @Post(':id/beneficiary')
