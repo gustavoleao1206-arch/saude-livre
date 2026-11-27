@@ -23,3 +23,4 @@ Os caminhos `allowed` de `.ai/scope/T-0026.json`.
 ## Histórico
 - 2026-11-27 — criada (pending), com a fachada `features/crm/data.ts`; a sessão principal mandou seguir depois da T-0027.
 - 2026-11-27 — em andamento (in-progress): worktree `../saude-livre-worktrees/codex-T-0026` a partir do `develop` (3c7997c).
+- 2026-11-27 — rodada 1 entregue; **aprovada** (`.ai/reports/T-0026-review.md`): commit `bd308e7`, merge `e2901f9`; a rota `crm` na lista de sessão, o teste do menu, a API fictícia e os E2E do Claude no commit seguinte.

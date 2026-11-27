@@ -16,6 +16,8 @@ export const SESSION_ROUTE_SEGMENTS = [
   "catalogo",
   "compras",
   "configuracoes",
+  // M11 modo A (ADR-0017, T-0026): a lista de contatos da recepção e o histórico.
+  "crm",
   "dashboard",
   "empresas",
   "estoque",

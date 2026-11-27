@@ -238,7 +238,8 @@ _Atualizado em 27/11/2026 pelo Claude._
           - `crm.contact` para a Recepção e o Gerente;
         - testes: `test/crm/crm.e2e.test.ts` (3 casos), a matriz de isolamento com as 3 rotas e a de RLS com `crm_contacts`;
         - desempenho com 5 mil pessoas: p95 355 ms;
-        - faltam as telas (T-0026, Codex) e, para o uso, o termo aprovado pelo jurídico (`.ai/legal/termo-historico-vacinal-minuta.md`);
+        - telas na T-0026, aprovada em 27/11 (`.ai/reports/T-0026-review.md`): as duas listas da unidade, o registro do contato sem texto livre e o histórico, com o aviso do termo na aba Oportunidades; E2E `e2e/crm.spec.ts` (7 casos);
+        - para o uso da lista de oportunidades, falta o termo aprovado pelo jurídico (`.ai/legal/termo-historico-vacinal-minuta.md`);
     - M09 Pacotes de vacinação (`.ai/architecture/M09-pacotes.md`):
       - Fase A e decisões P1–P7 aprovadas em 22/11, como recomendadas;
       - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
@@ -247,7 +248,7 @@ _Atualizado em 27/11/2026 pelo Claude._
       - C-19a feita em 27/11 (contratos 0.14.1): o pacote na tabela de preços e na venda a pessoa (versão e termo gravados), doses com o preço avulso e o rateio conferido no banco, e a 1ª dose só com o pacote pago; testes `test/packages/package-sale.e2e.test.ts` (2 casos);
       - C-19b feita em 27/11 (contratos 0.14.2): troca de vacina pela mesma linha (pedido `package_swap`, aprovado por outra pessoa), cancelamento das doses escolhidas com a devolução do P4 pela forma do pagamento, avisos do rascunho (faixa etária e vacina já tomada), previsão das doses e alertas de dose atrasada e de pacote parado; testes `test/packages/package-changes.e2e.test.ts` (3 casos) e a rota nova na matriz de isolamento;
       - T-0027 aprovada em 27/11 (`.ai/reports/T-0027-review.md`): telas do catálogo com as versões, do termo, do pacote no preço e na venda (composição, economia e avisos), das doses com a previsão, da troca de vacina e do cancelamento pelo P4; a leitura das vacinas da troca para quem vende (contratos 0.14.3); E2E `e2e/packages.spec.ts` (8 casos, axe e largura em 375/768/1440, claro e escuro);
-      - próximo: T-0026 (telas do CRM modo A); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes; o jurídico aprova o termo do pacote antes do uso;
+      - P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes; o jurídico aprova o termo do pacote antes do uso;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);

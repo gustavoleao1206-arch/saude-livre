@@ -1,4 +1,4 @@
-// Rotas de EMPRESAS CLIENTES, VENDAS, CAIXA, FINANCEIRO e PACOTES (M09) da API fictícia dos E2E com mocks (somente
+// Rotas de EMPRESAS CLIENTES, VENDAS, CAIXA, FINANCEIRO, PACOTES (M09) e CRM modo A (M11) da API fictícia dos E2E com mocks (somente
 // testes; ver fake-api.ts), seções 4.1 a 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`.
 // Mesmas rotas, métodos e status da API real. As regras e a massa vêm da API fictícia em memória
 // `src/mocks/commerce/*`, a mesma dos testes de componente.
@@ -26,6 +26,8 @@ import { createFinanceMock } from "../../src/mocks/commerce/finance";
 import { createFiscalMock } from "../../src/mocks/fiscal/data";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
 import type { PackagesData } from "../../src/features/packages/data";
+import type { CrmData } from "../../src/features/crm/data";
+import { createCrmMock } from "../../src/mocks/crm/data";
 import { createPackagesMock } from "../../src/mocks/packages/data";
 import { commerceMockControls } from "../../src/mocks/commerce/store";
 
@@ -36,6 +38,7 @@ interface Apis {
   companies: CompaniesData;
   fiscal: FiscalData;
   packages: PackagesData;
+  crm: CrmData;
 }
 type Query = Record<string, string>;
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
@@ -120,6 +123,10 @@ const ROUTES = [
   route("GET", "package-terms", 200, (a) => a.packages.terms()),
   route("POST", "package-terms", 201, (a, _i, _q, b) => a.packages.draftTerm(b)),
   route("POST", "package-terms/:id/publish", 200, (a, [id]) => a.packages.publishTerm(id!)),
+  // --- CRM modo A (M11, ADR-0017; T-0026): a lista de contatos da recepção, o registro e o histórico
+  route("GET", "crm/contact-list", 200, (a, _i, q) => a.crm.contactList(q as never)),
+  route("POST", "crm/contacts", 201, (a, _i, _q, b) => a.crm.registerContact(b), IDEM),
+  route("GET", "crm/contacts", 200, (a, _i, q) => a.crm.history(q as never)),
   route("GET", "sale-refunds", 200, (a, _i, q) => a.sales.refunds(q as never)),
   route("POST", "sale-refunds/:id/execute", 200, (a, [id], _q, b) => a.sales.executeRefund(id!, b), IDEM),
   route("POST", "sale-refunds/:id/reroute", 200, (a, [id], _q, b) => a.sales.rerouteRefund(id!, b), IDEM),
@@ -256,6 +263,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       companies: createCompaniesMock(scoped),
       fiscal: createFiscalMock(scoped),
       packages: createPackagesMock(scoped),
+      crm: createCrmMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);

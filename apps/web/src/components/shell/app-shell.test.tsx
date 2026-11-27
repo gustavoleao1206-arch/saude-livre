@@ -59,7 +59,11 @@ describe("App Shell", () => {
     const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
     expect(!!menu.queryByRole("link", { name: "Pacientes" })).toBe(patients);
     expect(!!menu.queryByRole("link", { name: "Estoque de vacinas" })).toBe(stock);
-    if (profile === "admin") expect(menu.getByRole("button", { name: "CRM" })).toHaveAttribute("aria-disabled", "true");
+    // O CRM (T-0026) já é um link; "Relatórios" continua em breve.
+    if (profile === "admin") {
+      expect(menu.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/crm");
+      expect(menu.getByRole("button", { name: /Relatórios/ })).toHaveAttribute("aria-disabled", "true");
+    }
   });
   it("busca e troca a unidade ativa pela API e revalida a página", async () => {
     const session = getMockSession("admin");
