@@ -5577,6 +5577,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (P6, 0.14.3): as vacinas da troca, pela dose do pacote.
+  'GET /dose-entitlements/{id}/package-swap-options': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/dose-entitlements/${rnd()}/package-swap-options`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /dose-entitlements/{id}/package-swap-options',
+        atk.admin,
+        'get',
+        (id) => `/dose-entitlements/${id}/package-swap-options`,
+        vic.comercial.direitoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   // M09 (C-19b, P6): a troca de vacina da dose do pacote.
   'POST /sales/{id}/package-swap': {
     acesso: VENDAS_ESCREVER,

@@ -52,6 +52,11 @@ export interface PackagesData {
    * recusar: `approveRequest` e `rejectRequest` de `features/sales/data.ts`.
    */
   requestSwap(saleId: string, input: C.SalePackageSwapRequest): Promise<C.SaleRequest>;
+  /**
+   * `GET /dose-entitlements/:id/package-swap-options` (`sales.write`): as vacinas ativas da mesma linha do cartão da dose,
+   * menos a atual. É a lista do diálogo de troca (quem vende não lê o catálogo do estoque).
+   */
+  swapOptions(entitlementId: string): Promise<C.PackageSwapOptions>;
 }
 
 export function createPackagesData(session: C.SessionContext): PackagesData {
@@ -132,6 +137,13 @@ export function createPackagesData(session: C.SessionContext): PackagesData {
         await browserApi.POST("/api/v1/sales/{id}/package-swap", {
           params: { path: { id: pathId(saleId) }, header: creationHeaders(session) },
           body: parseInput(C.SalePackageSwapRequestSchema, input),
+        }),
+      ),
+    swapOptions: async (entitlementId) =>
+      parseData(
+        C.PackageSwapOptionsSchema,
+        await browserApi.GET("/api/v1/dose-entitlements/{id}/package-swap-options", {
+          params: { path: { id: pathId(entitlementId) }, header },
         }),
       ),
   };

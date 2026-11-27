@@ -3675,6 +3675,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/dose-entitlements/{id}/package-swap-options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Vacinas ativas da mesma linha do cartão para trocar a dose do pacote */
+    get: operations['listPackageSwapOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/dose-entitlements/{id}/beneficiary': {
     parameters: {
       query?: never;
@@ -10490,6 +10507,39 @@ export interface components {
         /** Format: date-time */
         dueAt: string;
       };
+    };
+    PackageSwapOptions: {
+      /** Format: uuid */
+      entitlementId: string;
+      /** @enum {string|null} */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
+      items: {
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+      }[];
     };
     EntitlementBeneficiaryRequest: {
       /** Format: uuid */
@@ -29457,6 +29507,71 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listPackageSwapOptions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vacinas da mesma linha, menos a atual */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageSwapOptions'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };

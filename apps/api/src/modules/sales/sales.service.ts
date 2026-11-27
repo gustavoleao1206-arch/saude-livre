@@ -18,6 +18,8 @@ import {
   type SaleExchangeRequestSchema,
   type SaleItemIntent,
   type SaleItemKind,
+  type PackageSwapOptions,
+  type VaccineCardGroup,
   type SaleItemRequest,
   type SaleListQuerySchema,
   type SalePage,
@@ -1146,6 +1148,38 @@ export class SalesService {
       cancelledAt: r.cancelledAt?.toISOString() ?? null,
       ...(packageOf.has(r.id) ? { package: packageOf.get(r.id)! } : {}),
     }));
+  }
+
+  /**
+   * M09 (P6): as vacinas ativas da mesma linha do cartão da dose do pacote, menos a atual, para o diálogo de troca.
+   * Dose de outra unidade (sem `sales.write` nela) ou inexistente: `resource.not_found`.
+   */
+  async packageSwapOptions(auth: RequestAuth, id: string): Promise<PackageSwapOptions> {
+    return this.db.run(async (tx) => {
+      const dose = await tx.doseEntitlement.findUnique({
+        where: { id },
+        select: { soldUnitId: true, vaccineId: true, packageItemPosition: true },
+      });
+      if (!dose || !hasAt(auth.grants, dose.soldUnitId, 'sales.write'))
+        throw new ProblemException('resource.not_found');
+      if (dose.packageItemPosition === null) throw fieldError('id', 'Esta dose não é de pacote');
+      const current = await tx.vaccine.findUniqueOrThrow({
+        where: { id: dose.vaccineId },
+        select: { cardGroup: true },
+      });
+      const options = current.cardGroup
+        ? await tx.vaccine.findMany({
+            where: { status: 'active', cardGroup: current.cardGroup, id: { not: dose.vaccineId } },
+            select: { id: true, name: true },
+            orderBy: { name: 'asc' },
+          })
+        : [];
+      return {
+        entitlementId: id,
+        cardGroup: (current.cardGroup as VaccineCardGroup | null) ?? null,
+        items: options.map((v) => ({ vaccineId: v.id, vaccineName: v.name })),
+      };
+    });
   }
 
   /** Troca o beneficiário de uma dose pendente da venda a pessoa (paciente ativo; auditado). */

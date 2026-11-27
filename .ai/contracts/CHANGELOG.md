@@ -1,5 +1,12 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.14.3 — 2026-11-27 (M09: as vacinas da troca para quem vende)
+
+Achado na revisão da T-0027: o diálogo de troca de vacina lia o catálogo do estoque (`stock.read`), que a Recepção e o Caixa não têm.
+
+### Acrescentado
+- `GET /dose-entitlements/:id/package-swap-options` (`sales.write`) → `PackageSwapOptions`: as vacinas ativas da mesma linha do cartão da dose do pacote, menos a atual.
+
 ## 0.14.2 — 2026-11-27 (M09 Pacotes, C-19b: troca, cancelamento com devolução, avisos e alertas, ADR-0016)
 
 ### Acrescentado

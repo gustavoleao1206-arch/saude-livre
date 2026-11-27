@@ -202,6 +202,22 @@ export const PackageTermDraftRequestSchema = z
   .meta({ id: 'PackageTermDraftRequest' });
 export type PackageTermDraftRequest = z.input<typeof PackageTermDraftRequestSchema>;
 
+// ---------------------------------------------------------------- troca de vacina (P6)
+
+/**
+ * (0.14.3) `GET /dose-entitlements/:id/package-swap-options` (`sales.write` na unidade da venda): as vacinas ativas da
+ * mesma linha do cartão da dose do pacote, menos a atual. É a lista do diálogo de troca: quem vende não precisa ler o
+ * catálogo do estoque (`stock.read`). Dose sem linha do cartão: lista vazia.
+ */
+export const PackageSwapOptionsSchema = z
+  .object({
+    entitlementId: UuidSchema,
+    cardGroup: VaccineCardGroupSchema.nullable(),
+    items: z.array(z.object({ vaccineId: UuidSchema, vaccineName: z.string() })),
+  })
+  .meta({ id: 'PackageSwapOptions' });
+export type PackageSwapOptions = z.infer<typeof PackageSwapOptionsSchema>;
+
 // ---------------------------------------------------------------- dinheiro do pacote (P4, ADR-0016)
 
 /**
