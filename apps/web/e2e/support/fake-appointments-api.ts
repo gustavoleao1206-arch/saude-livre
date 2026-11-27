@@ -29,7 +29,7 @@ const route = (method: string, path: string, status: number, handler: Handler, i
   ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
 const IDEM = true;
 
-// As rotas fixas (`availability`, `follow-up`) vêm antes das com `:id`, como na API real.
+// As rotas fixas (`availability`, `follow-up`, `next-doses`) vêm antes das com `:id`, como na API real.
 const ROUTES = [
   route("GET", "appointment-schedules/:id", 200, (a, [unit]) => a.schedule(unit!)),
   route("PUT", "appointment-schedules/:id", 200, (a, [unit], _q, b) => a.updateSchedule(unit!, b)),
@@ -38,6 +38,7 @@ const ROUTES = [
   route("DELETE", "appointment-schedules/:id/exceptions/:id", 204, (a, [unit, id]) => a.removeException(unit!, id!)),
   route("GET", "appointments/availability", 200, (a, _i, q) => a.availability(q as never)),
   route("GET", "appointments/follow-up", 200, (a, _i, q) => a.followUp(q as never)),
+  route("GET", "appointments/next-doses", 200, (a, _i, q) => a.nextDoses(q as never)),
   route("GET", "appointments", 200, (a, _i, q) => a.list(q as never)),
   route("POST", "appointments", 201, (a, _i, _q, b) => a.create(b), IDEM),
   route("GET", "appointments/:id", 200, (a, [id]) => a.get(id!)),

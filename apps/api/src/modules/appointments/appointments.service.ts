@@ -16,18 +16,16 @@ import {
   type AppointmentFollowUpQuery,
   type AppointmentList,
   type AppointmentListQuery,
+  type AppointmentNextDoses,
+  type AppointmentNextDosesQuery,
   type AppointmentOverbookReason,
   type AppointmentRescheduleRequestSchema,
   type AppointmentVersionRequestSchema,
   type AppointmentWarning,
-  type ApplicationDose,
-  type ScheduleDose,
-  type VaccineCardGroup,
   addDays,
   instantOf,
   localDateTimeOf,
   slotTimesOf,
-  vaccinationStatus,
   withinReservationWindow,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -40,7 +38,6 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { MESSAGING_PROVIDER, type MessagingProvider } from '../messaging/messaging-provider.js';
-import { isoDateOf } from '../patients/patient-rules.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { unitOf } from '../stock/stock-views.js';
@@ -56,6 +53,7 @@ import {
   type ViewContext,
   contactViews,
 } from './appointment-views.js';
+import { patientVaccinationStatus } from './next-doses.js';
 import { cancelQueuedMessages, enqueueMessage } from './outbound.js';
 import { contactView, hasWhatsapp, optedOutOf, peopleFacts } from './people.js';
 import { releaseOpenItems, reserveOpenItems, setEntitlement, validDosesOn } from './reservations.js';
@@ -131,6 +129,55 @@ export class AppointmentsService {
         throw new ProblemException('resource.not_found');
       }
       return appointmentDetail(tx, id, await this.ctx(tx, now));
+    });
+  }
+
+  /**
+   * A próxima dose de cada esquema da pessoa, para agendar (0.13.2): a situação vacinal no dia da unidade, sem o
+   * histórico, com as vacinas ativas do catálogo de cada linha. Leitura auditada (a recepção não tem o cartão).
+   */
+  async nextDoses(
+    auth: RequestAuth,
+    client: ClientInfo,
+    query: AppointmentNextDosesQuery,
+  ): Promise<AppointmentNextDoses> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.manage', 'agendar');
+    const today = todayOf(unit.timezone, this.clock.now());
+    return this.db.run(async (tx) => {
+      const patient = await tx.patient.findUnique({
+        where: { id: query.patientId },
+        select: { id: true, birthDate: true },
+      });
+      if (!patient) throw new ProblemException('resource.not_found');
+      const status = await patientVaccinationStatus(tx, patient, today);
+      const groups = [...new Set(status.items.map((i) => i.group))];
+      const vaccines = groups.length
+        ? await tx.vaccine.findMany({
+            where: { status: 'active', cardGroup: { in: groups } },
+            select: { id: true, cardGroup: true },
+            orderBy: { id: 'asc' },
+          })
+        : [];
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'appointment.next_doses_viewed',
+          entityType: 'patient',
+          entityId: patient.id,
+          entityLabel: null,
+          changes: { results: status.items.length },
+        },
+        tx,
+      );
+      return {
+        patientId: patient.id,
+        evaluatedOn: status.evaluatedOn,
+        unavailable: status.unavailable,
+        items: status.items.map((i) => ({
+          ...i,
+          vaccineIds: vaccines.filter((v) => v.cardGroup === i.group).map((v) => v.id),
+        })),
+      };
     });
   }
 
@@ -799,37 +846,7 @@ export class AppointmentsService {
         })
       ).map((v) => [v.id, v]),
     );
-    const applications = await tx.vaccineApplication.findMany({
-      where: { patientPersonId: patient.id, reversedAt: null },
-      select: { vaccineId: true, dose: true, appliedAt: true, unitId: true },
-    });
-    const external = await tx.externalDose.findMany({
-      where: { patientPersonId: patient.id, voidedAt: null },
-      select: { cardGroup: true, alsoCovers: true, dose: true, appliedOn: true },
-    });
-    const appliedVaccines = new Map(
-      (
-        await tx.vaccine.findMany({
-          where: { id: { in: [...new Set(applications.map((a) => a.vaccineId))] } },
-          select: { id: true, cardGroup: true, alsoCovers: true },
-        })
-      ).map((v) => [v.id, v]),
-    );
-    const groups = (v: { cardGroup: string | null; alsoCovers: string[] } | undefined): VaccineCardGroup[] =>
-      v ? ([...(v.cardGroup ? [v.cardGroup] : []), ...v.alsoCovers] as VaccineCardGroup[]) : [];
-    const doses: ScheduleDose[] = [
-      ...applications.map((a) => ({
-        groups: groups(appliedVaccines.get(a.vaccineId)),
-        dose: a.dose as ApplicationDose,
-        on: a.appliedAt.toISOString().slice(0, 10),
-      })),
-      ...external.map((d) => ({
-        groups: groups(d),
-        dose: d.dose as ApplicationDose,
-        on: isoDateOf(d.appliedOn)!,
-      })),
-    ];
-    const status = vaccinationStatus({ birthDate: isoDateOf(patient.birthDate), today, doses });
+    const status = await patientVaccinationStatus(tx, { id: patient.id, birthDate: patient.birthDate }, today);
     for (const vaccineId of new Set(items.map((i) => i.vaccineId))) {
       const group = vaccines.get(vaccineId)?.cardGroup;
       const line = group ? status.items.find((l) => l.group === group) : undefined;

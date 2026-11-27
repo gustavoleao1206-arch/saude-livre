@@ -2376,6 +2376,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/appointments/next-doses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Próxima dose de cada esquema da pessoa, para agendar (sem o histórico do cartão; leitura auditada) */
+    get: operations['getAppointmentNextDoses'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/appointments/follow-up': {
     parameters: {
       query?: never;
@@ -5267,7 +5284,8 @@ export interface components {
         | 'appointment.contact_registered'
         | 'appointment.reply_received'
         | 'appointment.reservations_released'
-        | 'appointment.service_messages_opted_out';
+        | 'appointment.service_messages_opted_out'
+        | 'appointment.next_doses_viewed';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -8209,6 +8227,48 @@ export interface components {
       booked: number;
       available: number;
       bookable: boolean;
+    };
+    AppointmentNextDoses: {
+      /** Format: uuid */
+      patientId: string;
+      /** Format: date */
+      evaluatedOn: string;
+      /** @enum {string|null} */
+      unavailable: 'no_birth_date' | null;
+      items: components['schemas']['AppointmentNextDose'][];
+    };
+    AppointmentNextDose: {
+      /** @enum {string} */
+      group:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign';
+      /** @enum {string} */
+      dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
+      /** @enum {string} */
+      status: 'due' | 'upcoming';
+      /** Format: date */
+      dueFrom: string;
+      note: string | null;
+      vaccineIds: string[];
     };
     AppointmentFollowUpList: {
       items: components['schemas']['AppointmentFollowUpItem'][];
@@ -13939,7 +13999,8 @@ export interface operations {
           | 'appointment.contact_registered'
           | 'appointment.reply_received'
           | 'appointment.reservations_released'
-          | 'appointment.service_messages_opted_out';
+          | 'appointment.service_messages_opted_out'
+          | 'appointment.next_doses_viewed';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -22367,6 +22428,72 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getAppointmentNextDoses: {
+    parameters: {
+      query: {
+        unitId: string;
+        patientId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Próximas doses da pessoa */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentNextDoses'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };

@@ -5,6 +5,7 @@ import {
   AppointmentDetailSchema,
   AppointmentFollowUpListSchema,
   AppointmentListSchema,
+  AppointmentNextDosesSchema,
   ApplicationOptionsSchema,
   ScheduleExceptionListSchema,
   ScheduleExceptionSchema,
@@ -844,5 +845,52 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
         tx.appointmentContact.update({ where: { id: linha.id }, data: { outcome: 'no_answer' } }),
       ),
     ).rejects.toThrow(/somente inserção/);
+  });
+  it('próximas doses (0.13.2): a Recepção vê a próxima dose de cada esquema, sem o histórico, com leitura auditada', async () => {
+    // A vacina do teste entra na linha da gripe do cartão (pelo catálogo, como o administrador faz).
+    const vacina = await admin.get(`/vaccines/${sup.vacinaId}`);
+    expectStatus(vacina, 200);
+    expectStatus(
+      await admin.patch(
+        `/vaccines/${sup.vacinaId}`,
+        { version: (vacina.body as { version: number }).version, cardGroup: 'influenza' },
+        chave(),
+      ),
+      200,
+    );
+    const res = await recepcao.get(
+      `/appointments/next-doses?unitId=${unidade}&patientId=${ana.id}`,
+      soUnidade(unidade),
+    );
+    expectStatus(res, 200);
+    const doses = AppointmentNextDosesSchema.parse(res.body);
+    expect(doses.patientId).toBe(ana.id);
+    expect(doses.evaluatedOn).toBe(ag.hoje());
+    expect(doses.unavailable).toBeNull();
+    const gripe = doses.items.find((i) => i.group === 'influenza');
+    expect(gripe).toMatchObject({ dose: 'DA', status: 'due' });
+    expect(gripe!.dueFrom <= ag.hoje()).toBe(true);
+    expect(gripe!.vaccineIds).toContain(sup.vacinaId);
+    // Só a próxima dose: nada do histórico do cartão, nem dados da pessoa.
+    expect(Object.keys(res.body as object).sort()).toEqual(['evaluatedOn', 'items', 'patientId', 'unavailable']);
+    expect(JSON.stringify(res.body)).not.toMatch(/applications|externalDoses|cpf|birthDate|name/i);
+    const eventos = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'appointment.next_doses_viewed' } }),
+    );
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]).toMatchObject({
+      entityType: 'patient',
+      entityId: ana.id,
+      changes: { results: doses.items.length },
+    });
+    // Pessoa inexistente: 404.
+    expectProblem(
+      await recepcao.get(
+        `/appointments/next-doses?unitId=${unidade}&patientId=00000000-0000-4000-8000-000000000000`,
+        soUnidade(unidade),
+      ),
+      404,
+      'resource.not_found',
+    );
   });
 });

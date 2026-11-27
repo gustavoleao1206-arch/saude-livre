@@ -3,6 +3,9 @@ import { cleanText, hasNoDuplicates, IsoDateTimeSchema, listOf, PersonStampSchem
 import { type ConsentChannel, ConsentChannelSchema } from './consents.js';
 import { CrmContactRelationSchema } from './crm.js';
 import { PhoneSchema } from './patients.js';
+import { ApplicationDoseSchema } from './applications.js';
+import { VaccineCardGroupSchema } from './catalog.js';
+import { VaccinationStatusKindSchema } from './vaccination-schedule.js';
 
 /*
  * M07 — Agendamentos, parte M07a (0.13.0, ADR-0018 e ADR-0019; `.ai/architecture/M07-agendamentos.md`, seção 3).
@@ -823,6 +826,46 @@ export type AppointmentFollowUpList = z.infer<typeof AppointmentFollowUpListSche
 
 /** Canais em que a recepção registra o contato. */
 export const APPOINTMENT_CONTACT_CHANNELS: readonly ConsentChannel[] = ['phone_call', 'whatsapp', 'sms', 'email'];
+
+// ---------------------------------------------------------------- próximas doses para agendar (0.13.2)
+
+/**
+ * `GET /appointments/next-doses?unitId&patientId` (`appointments.manage`, leitura auditada): a próxima dose de cada
+ * esquema da pessoa, para a recepção escolher a data ao agendar, sem abrir o cartão de vacinas (que pede
+ * `applications.read`). Não traz o histórico: só a linha do cartão, a dose, a partir de quando e as vacinas ativas do
+ * catálogo daquela linha (para a tela ligar a vacina escolhida à data).
+ */
+export const AppointmentNextDosesQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  patientId: z.uuid({ error: 'Selecione a pessoa' }),
+});
+export type AppointmentNextDosesQuery = z.input<typeof AppointmentNextDosesQuerySchema>;
+
+export const AppointmentNextDoseSchema = z
+  .object({
+    group: VaccineCardGroupSchema,
+    dose: ApplicationDoseSchema,
+    /** `due`: já pode tomar; `upcoming`: a partir de `dueFrom`. */
+    status: VaccinationStatusKindSchema,
+    dueFrom: z.iso.date(),
+    note: z.string().nullable(),
+    /** Vacinas ativas do catálogo cuja linha do cartão é `group`. */
+    vaccineIds: z.array(UuidSchema),
+  })
+  .meta({ id: 'AppointmentNextDose' });
+export type AppointmentNextDose = z.infer<typeof AppointmentNextDoseSchema>;
+
+export const AppointmentNextDosesSchema = z
+  .object({
+    patientId: UuidSchema,
+    /** O dia da unidade em que a situação foi calculada. */
+    evaluatedOn: z.iso.date(),
+    /** `no_birth_date`: sem a data de nascimento, não dá para calcular (lista vazia). */
+    unavailable: z.enum(['no_birth_date']).nullable(),
+    items: z.array(AppointmentNextDoseSchema),
+  })
+  .meta({ id: 'AppointmentNextDoses' });
+export type AppointmentNextDoses = z.infer<typeof AppointmentNextDosesSchema>;
 
 // ---------------------------------------------------------------- reserva (FEFO, F14)
 
