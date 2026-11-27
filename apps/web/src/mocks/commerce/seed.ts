@@ -11,6 +11,10 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
   const actor = { userId: getMockSession("recepcao").user.id, name: "Davi Exemplo", at: now() };
   const approver = { userId: getMockSession("gerente").user.id, name: "Bruno Modelo", at: now() };
   const db: CommerceStore = {
+    packages: [],
+    packageTerms: [],
+    packageSnapshots: {},
+    packageCancellationDoses: {},
     companies: [],
     contracts: [],
     batches: [],

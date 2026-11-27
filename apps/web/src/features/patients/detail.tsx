@@ -1,4 +1,5 @@
 "use client";
+import { PatientPackages } from "@/features/packages/doses";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -496,6 +497,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
               </p>
             </Section>
           </div>
+          <PatientPackages personId={p.id} />
           <Section title="Observações administrativas">
             <p className="whitespace-pre-wrap break-words text-sm">{p.notes ?? "Nenhuma observação registrada."}</p>
           </Section>

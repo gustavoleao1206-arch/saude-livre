@@ -1,0 +1,199 @@
+import * as C from "@sl/contracts";
+import type { PackagesData } from "@/features/packages/data";
+import { getSuppliesStore } from "@/mocks/supplies/store";
+import {
+  atomic,
+  authorize,
+  clone,
+  fail,
+  find,
+  getCommerceStore,
+  id,
+  now,
+  page,
+  parse,
+  stamp,
+  unit,
+  version,
+} from "@/mocks/commerce/store";
+import { requestBase } from "@/mocks/commerce/sale-rules";
+export function createPackagesMock(s: C.SessionContext): PackagesData {
+  const db = () => getCommerceStore(s);
+  const unique = (name: string, key?: string) => {
+    if (db().packages.some((p) => p.id !== key && C.normalizeCatalogName(p.name) === C.normalizeCatalogName(name)))
+      fail("package.name_duplicate", "name");
+  };
+  const composition = (items: C.VaccinePackageItemRequest[], number: number): C.VaccinePackageVersion => ({
+    id: id(),
+    number,
+    created: stamp(s),
+    totalDoses: items.reduce((n, i) => n + i.doses, 0),
+    items: items.map((i, index) => {
+      const v = getSuppliesStore(s).vaccines.find((v) => v.id === i.vaccineId);
+      if (!v || v.status !== "active" || !v.cardGroup)
+        fail("validation_failed", `items.${index}.vaccineId`, "Selecione uma vacina ativa com linha do cartão.");
+      return {
+        ...i,
+        intervalDays: i.intervalDays ?? null,
+        position: index + 1,
+        vaccineName: v.name,
+        cardGroup: v.cardGroup,
+      };
+    }),
+  });
+  const touch = (p: C.VaccinePackageDetail) => {
+    p.version++;
+    p.updatedAt = now();
+    return p;
+  };
+  const status = async (key: string, input: C.VaccinePackageStatusRequest, value: C.ActiveStatus) => {
+    await authorize(s, "packages.manage", true);
+    const v = parse(C.VaccinePackageStatusRequestSchema, input);
+    return atomic(db(), () => {
+      const p = find(db().packages, key);
+      version(p, v);
+      p.status = value;
+      return touch(p);
+    });
+  };
+  return {
+    async list(input) {
+      await authorize(s, "packages.read");
+      const q = parse(C.VaccinePackageListQuerySchema, input);
+      return page(
+        db()
+          .packages.filter(
+            (p) =>
+              (!q.status || p.status === q.status) &&
+              (!q.q || C.normalizeCatalogName(p.name).includes(C.normalizeCatalogName(q.q))),
+          )
+          .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+        q,
+      );
+    },
+    async get(key) {
+      await authorize(s, "packages.read");
+      return clone(find(db().packages, key));
+    },
+    async create(input) {
+      await authorize(s, "packages.manage", true);
+      const v = parse(C.VaccinePackageCreateRequestSchema, input);
+      return atomic(db(), () => {
+        unique(v.name);
+        const current = composition(v.items, 1);
+        const p = C.VaccinePackageDetailSchema.parse({
+          ...v,
+          id: id(),
+          current,
+          versions: [current],
+          version: 1,
+          status: "active",
+          createdAt: now(),
+          updatedAt: now(),
+        });
+        db().packages.push(p);
+        return p;
+      });
+    },
+    async update(key, input) {
+      await authorize(s, "packages.manage", true);
+      const v = parse(C.VaccinePackageUpdateRequestSchema, input);
+      return atomic(db(), () => {
+        const p = find(db().packages, key);
+        version(p, v);
+        unique(v.name, key);
+        Object.assign(p, v);
+        return touch(p);
+      });
+    },
+    async createVersion(key, input) {
+      await authorize(s, "packages.manage", true);
+      const v = parse(C.VaccinePackageVersionCreateRequestSchema, input);
+      return atomic(db(), () => {
+        const p = find(db().packages, key);
+        version(p, v);
+        const next = composition(v.items, p.current.number + 1);
+        const shape = (rows: C.VaccinePackageItem[]) => rows.map((i) => [i.vaccineId, i.doses, i.intervalDays]);
+        if (JSON.stringify(shape(next.items)) === JSON.stringify(shape(p.current.items)))
+          fail("validation_failed", "items", "Mude a composição antes de salvar uma nova versão.");
+        p.current = next;
+        p.versions.unshift(next);
+        return touch(p);
+      });
+    },
+    deactivate: (key, input) => status(key, input, "inactive"),
+    reactivate: (key, input) => status(key, input, "active"),
+    async terms() {
+      await authorize(s, "packages.read");
+      return clone({
+        items: db()
+          .packageTerms.filter((t) => t.status === "published" || s.networkPermissions.includes("packages.manage"))
+          .sort((a, b) => b.version - a.version),
+      });
+    },
+    async draftTerm(input) {
+      await authorize(s, "packages.manage", true);
+      const v = parse(C.PackageTermDraftRequestSchema, input);
+      return atomic(db(), () => {
+        const term: C.PackageTerm = {
+          id: id(),
+          version: Math.max(0, ...db().packageTerms.map((t) => t.version)) + 1,
+          status: "draft",
+          current: false,
+          body: v.body,
+          created: stamp(s),
+          published: null,
+        };
+        db().packageTerms.push(term);
+        return term;
+      });
+    },
+    async publishTerm(key) {
+      await authorize(s, "packages.manage", true);
+      return atomic(db(), () => {
+        const t = find(db().packageTerms, key);
+        if (t.status !== "draft") fail("validation_failed", "body", "Este termo já foi publicado e não pode mudar.");
+        t.status = "published";
+        t.published = stamp(s);
+        const latest = Math.max(
+          ...db()
+            .packageTerms.filter((v) => v.status === "published")
+            .map((v) => v.version),
+        );
+        db().packageTerms.forEach((v) => {
+          v.current = v.status === "published" && v.version === latest;
+        });
+        return t;
+      });
+    },
+    async requestSwap(saleId, input) {
+      await authorize(s, "sales.write");
+      const v = parse(C.SalePackageSwapRequestSchema, input);
+      return atomic(db(), () => {
+        const sale = find(db().sales, saleId);
+        unit(s, sale.unitId, "sales.write", false);
+        version(sale, v);
+        if (sale.status !== "confirmed") fail("sale.invalid_transition");
+        if (sale.requests.some((r) => r.status === "pending")) fail("sale.request_pending");
+        const dose = db().entitlements.find((d) => d.id === v.entitlementId && d.saleId === saleId);
+        if (!dose?.package || dose.status !== "pending") fail("sale.entitlement_not_cancellable", "entitlementId");
+        const from = find(getSuppliesStore(s).vaccines, dose.vaccineId),
+          to = find(getSuppliesStore(s).vaccines, v.vaccineId);
+        if (to.status !== "active" || to.id === from.id)
+          fail("validation_failed", "vaccineId", "Selecione outra vacina ativa.");
+        if (!from.cardGroup || from.cardGroup !== to.cardGroup) fail("package.swap_other_line", "vaccineId");
+        const r = requestBase(s, sale, "package_swap");
+        r.reason = v.reason;
+        r.swap = {
+          entitlementId: dose.id,
+          fromVaccineId: from.id,
+          fromVaccineName: from.name,
+          toVaccineId: to.id,
+          toVaccineName: to.name,
+        };
+        sale.requests.push(r);
+        return r;
+      });
+    },
+  };
+}

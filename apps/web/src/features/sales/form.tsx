@@ -1,4 +1,6 @@
 "use client";
+import { PackageSalePreview } from "@/features/packages/sale-preview";
+import { PackageWarnings } from "@/features/packages/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import Link from "next/link";
@@ -44,7 +46,13 @@ export const itemInput = z
       .transform((v) => v || null),
     discount: discountInput,
   })
-  .transform((v) => (v.itemKind === "service" ? { ...v, beneficiaryPersonId: null, intent: null } : v))
+  .transform((v) =>
+    v.itemKind === "service"
+      ? { ...v, beneficiaryPersonId: null, intent: null }
+      : v.itemKind === "package"
+        ? { ...v, quantity: 1, intent: null }
+        : v,
+  )
   .transform(contractInput(C.SaleItemRequestSchema));
 const formSchema = z.object({
   customerKind: C.SaleCustomerKindSchema.default("person"),
@@ -126,7 +134,7 @@ function SaleEditor({ id }: { id?: string }) {
               key={`${sale?.id ?? "new"}:${sale?.version ?? 0}:${prices.data.items.map((p) => p.price).join()}`}
               schema={formSchema}
               defaults={draftDefaults(sale)}
-              label="Salvar rascunho"
+              label={result.startsWith("A tabela mudou") ? "Gravar o rascunho de novo" : "Salvar rascunho"}
               onSave={async (v) => {
                 const input = {
                   ...v,
@@ -168,11 +176,13 @@ export function ItemsFields({
   name = "items",
   initialItems,
   company = false,
+  excludePackages = false,
 }: {
   prices: C.SaleCurrentPrice[];
   name?: string;
   initialItems?: C.SaleItem[];
   company?: boolean;
+  excludePackages?: boolean;
 }) {
   const { control } = useFormContext();
   const { fields, append, remove } = useFieldArray({ control, name });
@@ -183,6 +193,7 @@ export function ItemsFields({
           <legend className="px-2 font-medium">Item {i + 1}</legend>
           <ItemFields
             company={company}
+            excludePackages={excludePackages}
             prices={prices}
             prefix={`${name}.${i}`}
             initialPerson={initialItems?.[i]?.beneficiary}
@@ -208,11 +219,13 @@ function ItemFields({
   prefix,
   initialPerson,
   company = false,
+  excludePackages = false,
 }: {
   prices: C.SaleCurrentPrice[];
   prefix: string;
   initialPerson?: C.SaleItem["beneficiary"];
   company?: boolean;
+  excludePackages?: boolean;
 }) {
   const { control } = useFormContext();
   const kind = useWatch({ control, name: `${prefix}.itemKind` });
@@ -221,25 +234,41 @@ function ItemFields({
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field name={`${prefix}.itemKind`} label="Tipo do item" options={C.SALE_ITEM_KIND_LABELS} />
+        <Field
+          name={`${prefix}.itemKind`}
+          label="Tipo do item"
+          options={
+            company || excludePackages
+              ? { vaccine: C.SALE_ITEM_KIND_LABELS.vaccine, service: C.SALE_ITEM_KIND_LABELS.service }
+              : C.SALE_ITEM_KIND_LABELS
+          }
+        />
         <Field
           name={`${prefix}.itemId`}
-          label="Vacina ou serviço"
+          label={kind === "package" ? "Pacote" : "Vacina ou serviço"}
           options={Object.fromEntries(prices.filter((p) => p.itemKind === kind).map((p) => [p.itemId, p.itemName]))}
         />
       </div>
       {p ? (
         <p>
-          {company ? "Preço fixo do contrato:" : "Preço vigente:"} <strong>{formatMoney(p.price)}</strong> por
-          dose/unidade · {company ? "Preço não editável" : p.source === "unit" ? "Tabela da unidade" : "Tabela da rede"}
+          {company ? "Preço fixo do contrato:" : "Preço vigente:"} <strong>{formatMoney(p.price)}</strong> por{" "}
+          {kind === "package" ? "pacote" : "dose/unidade"} ·{" "}
+          {company ? "Preço não editável" : p.source === "unit" ? "Tabela da unidade" : "Tabela da rede"}
         </p>
       ) : (
         <Notice>
           Selecione um item com preço vigente. Itens sem preço precisam ser cadastrados em Preços e serviços.
         </Notice>
       )}
-      <Field name={`${prefix}.quantity`} label="Quantidade em doses / unidades" type="number" />
-      {kind === "vaccine" ? (
+      {kind === "package" ? (
+        <>
+          <p>Quantidade: 1 pacote</p>
+          {itemId && <PackageSalePreview id={itemId} prices={prices} />}
+        </>
+      ) : (
+        <Field name={`${prefix}.quantity`} label="Quantidade em doses / unidades" type="number" />
+      )}
+      {kind === "vaccine" || kind === "package" ? (
         <>
           {company && (
             <p className="text-sm text-muted-foreground">
@@ -252,7 +281,9 @@ function ItemFields({
             beneficiary
             initialPerson={initialPerson}
           />
-          <Field name={`${prefix}.intent`} label="Quando aplicar" options={C.SALE_ITEM_INTENT_LABELS} />
+          {kind === "vaccine" && (
+            <Field name={`${prefix}.intent`} label="Quando aplicar" options={C.SALE_ITEM_INTENT_LABELS} />
+          )}
         </>
       ) : (
         <p className="text-sm text-muted-foreground">Serviço não precisa de beneficiário.</p>
@@ -281,7 +312,7 @@ function SalePreview({ prices, discountLimitPercent }: { prices: C.SaleCurrentPr
   for (const i of parsed.data.items) {
     const p = prices.find((p) => p.itemId === i.itemId && p.itemKind === i.itemKind);
     if (!p) return null;
-    const line = C.moneyToCents(p.price) * BigInt(i.quantity);
+    const line = C.moneyToCents(p.price) * BigInt(i.itemKind === "package" ? 1 : i.quantity);
     gross += line;
     discount += i.discount
       ? i.discount.kind === "amount"
@@ -421,6 +452,11 @@ function SaleCustomerFields({ sale, prices, limit }: { sale?: C.Sale; prices: C.
             {i.itemName}: preço salvo {formatMoney(i.listPrice)} → vigente{" "}
             {formatMoney(current.find((p) => p.itemId === i.itemId)!.price)}. Revise e salve antes de confirmar.
           </Notice>
+        ))}
+      {sale?.items
+        .filter((i) => i.package)
+        .map((i) => (
+          <PackageWarnings key={i.id} item={i} />
         ))}
       <ItemsFields prices={current} initialItems={sale?.items} company={kind === "company"} />
       <div className="grid gap-3 sm:grid-cols-2">

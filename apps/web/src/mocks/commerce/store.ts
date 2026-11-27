@@ -136,6 +136,11 @@ export type StoredSale = Omit<C.Sale, "payments" | "refunds"> & {
   draftInput: C.SaleCreateRequest;
 };
 export interface CommerceStore {
+  packages: C.VaccinePackageDetail[];
+  packageTerms: C.PackageTerm[];
+  packageSnapshots: Record<string, string[]>;
+  packageCancellationDoses: Record<string, Record<string, string[]>>;
+
   companies: C.ClientCompany[];
   contracts: C.CompanyContract[];
   batches: C.SettlementBatch[];
@@ -420,7 +425,13 @@ export function person(
   return { personId: p.id, name: p.socialName ?? p.fullName };
 }
 export function itemName(db: CommerceStore, s: C.SessionContext, kind: C.SaleItemKind, itemId: string) {
-  const row = kind === "service" ? find(db.services, itemId) : find(getSuppliesStore(s).vaccines, itemId);
+  const row =
+    kind === "package"
+      ? find(db.packages, itemId)
+      : kind === "service"
+        ? find(db.services, itemId)
+        : find(getSuppliesStore(s).vaccines, itemId);
+  if (kind === "package" && row.status !== "active") fail("package.inactive", "itemId");
   if (row.status !== "active") fail("sale.price_not_found", "itemId", "O item está desativado.");
   return row.name;
 }
@@ -469,7 +480,14 @@ export function discountLimit(db: CommerceStore, s: C.SessionContext, unitId = s
 export function recalc(db: CommerceStore, sale: StoredSale) {
   sale.total = money(sum(sale.items.map((i) => i.total)));
   sale.grossTotal = money(
-    sale.items.reduce((a, i) => a + cents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity), 0n),
+    sale.items.reduce(
+      (a, i) =>
+        a +
+        (i.package
+          ? cents(i.total) + (i.cancelledQuantity ? 0n : cents(i.discountAmount))
+          : cents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity)),
+      0n,
+    ),
   );
   sale.discountTotal = money(cents(sale.grossTotal) - cents(sale.total));
   sale.paidTotal = money(sum(sale.payments.filter((p) => !p.corrected).map((p) => p.amount)));
