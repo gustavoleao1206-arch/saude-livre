@@ -6,8 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createPatientsData } from "@/features/patients/data";
 import { createSalesData } from "@/features/sales/data";
-import { createApplicationsData } from "@/features/applications/data";
-import { createCatalogData } from "@/features/catalog/data";
 import { formatMoney } from "@/features/purchases/money";
 import { useDebounced } from "@/features/purchases/shared";
 import { SlotPicker, type SlotChoice } from "./slot-picker";
@@ -118,10 +116,8 @@ function NewAppointment() {
 }
 type SelectedDose = { key: string; name: string; vaccineId: string; input: C.AppointmentItemInput; price?: string };
 function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; schedule: C.UnitSchedule }) {
-  const { api, session, unitId, can } = useAppointments();
+  const { api, session, unitId } = useAppointments();
   const sales = useMemo(() => createSalesData(session), [session]);
-  const applications = useMemo(() => createApplicationsData(session), [session]);
-  const catalog = useMemo(() => createCatalogData(session), [session]);
   const entitlements = useLoad(
     useCallback(async () => {
       const items: C.DoseEntitlement[] = [];
@@ -135,23 +131,14 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
     }, [sales, unitId, patient.id]),
   );
   const prices = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
-  const record = useLoad(
-    useCallback(
-      async () => (can("applications.read") ? applications.record(patient.id) : null),
-      [applications, patient.id, can],
-    ),
+  const nextDoses = useLoad(
+    useCallback(() => api.nextDoses({ unitId, patientId: patient.id }), [api, unitId, patient.id]),
   );
   const [items, setItems] = useState<SelectedDose[]>([]);
   const vaccineIds = items
     .map((i) => i.vaccineId)
     .sort()
     .join();
-  const groups = useLoad(
-    useCallback(async () => {
-      if (!can("applications.read") || !can("stock.read")) return [];
-      return Promise.all([...new Set(vaccineIds.split(",").filter(Boolean))].map((id) => catalog.getVaccine(id)));
-    }, [catalog, vaccineIds, can]),
-  );
   const [choice, setChoice] = useState<SlotChoice>({ startsAt: "" });
   const [created, setCreated] = useState<C.AppointmentDetail>();
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -188,6 +175,8 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
+        // A recarga dos componentes de estado não deve enviar o formulário.
+        if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute("type") !== "submit") return;
         void action.run(
           () => api.create({ unitId, patientId: patient.id, items: items.map((i) => i.input), ...choice }),
           setCreated,
@@ -247,10 +236,7 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
         <h3 className="font-medium">Doses selecionadas</h3>
         <ul className="space-y-3">
           {items.map((i, index) => {
-            const group =
-              groups.data?.find((v) => v.id === i.vaccineId)?.cardGroup ??
-              record.data?.applications.find((a) => a.vaccine.id === i.vaccineId)?.vaccine.cardGroup;
-            const due = group ? record.data?.status.items.find((s) => s.group === group)?.dueFrom : undefined;
+            const suggestion = nextDoses.data?.items.find((r) => r.vaccineIds.includes(i.vaccineId));
             return (
               <li key={i.key} className="rounded-lg border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -269,7 +255,7 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
                     Remover
                   </Button>
                 </div>
-                {due && <p className="text-sm">Sugestão do cartão: a partir de {date(due)}</p>}
+                {suggestion && <p className="text-sm">Pelo cartão: {nextDoseLabel(suggestion)}</p>}
                 <FieldError
                   message={
                     action.fields[`items.${index}`] ??
@@ -281,26 +267,26 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
             );
           })}
         </ul>
-        {can("applications.read") && (
-          <>
-            <Loading loading={record.loading} error={record.error} reload={record.reload} />
-            <Loading loading={groups.loading} error={groups.error} reload={groups.reload} />
-            {record.data?.status.unavailable && <p>Sem data de nascimento para calcular sugestões.</p>}
-            {record.data && !can("stock.read") && (
-              <details>
-                <summary className="cursor-pointer rounded py-2 focus-visible:outline-2 focus-visible:outline-ring">
-                  Sugestões por linha do cartão de vacinas
-                </summary>
-                <ul>
-                  {record.data.status.items.map((r, i) => (
-                    <li key={i}>
-                      {C.VACCINE_CARD_GROUP_LABELS[r.group]}: a partir de {date(r.dueFrom)}
-                    </li>
-                  ))}
-                </ul>
-              </details>
+        <Loading loading={nextDoses.loading} error={nextDoses.error} reload={nextDoses.reload} />
+        {nextDoses.data && (
+          <details>
+            <summary className="cursor-pointer rounded py-2 focus-visible:outline-2 focus-visible:outline-ring">
+              Próximas doses pelo cartão de vacinas
+            </summary>
+            {nextDoses.data.unavailable === "no_birth_date" ? (
+              <p>Sem data de nascimento para calcular sugestões.</p>
+            ) : nextDoses.data.items.length === 0 ? (
+              <p>Nenhuma dose prevista pelo calendário.</p>
+            ) : (
+              <ul>
+                {nextDoses.data.items.map((r) => (
+                  <li key={r.group}>
+                    {C.VACCINE_CARD_GROUP_LABELS[r.group]} · {C.APPLICATION_DOSE_LABELS[r.dose]}: {nextDoseLabel(r)}
+                  </li>
+                ))}
+              </ul>
             )}
-          </>
+          </details>
         )}
       </section>
       <section className="surface space-y-4 p-4">
@@ -345,4 +331,8 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
       </section>
     </form>
   );
+}
+
+function nextDoseLabel(dose: C.AppointmentNextDose) {
+  return dose.status === "due" ? "já pode tomar" : `a partir de ${date(dose.dueFrom)}`;
 }
