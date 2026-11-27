@@ -1,0 +1,40 @@
+# Contexto do build de produção (Dockerfile na raiz): só o que instala e compila o sistema.
+# Padrões com **/ valem em qualquer pasta (sem o prefixo, o Docker só olha a raiz).
+
+# Git, CI, protocolo dos agentes e documentação
+.git
+.github
+.ai
+.claude
+docs
+
+# Ferramentas de desenvolvimento (banco local, seeds e resets destrutivos) — nunca na imagem
+scripts
+infra/docker
+
+# Segredos e dados: um .env seria carregado pelo main.ts/prisma.config.ts e preencheria
+# variáveis não definidas no Coolify (que grava o próprio .env no contexto antes do build)
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.dump
+**/*.backup
+**/*.sql.gz
+**/*.tar.gz
+**/*.age
+**/backups
+
+# Artefatos gerados (o build recria tudo a partir do lockfile)
+**/node_modules
+**/.pnpm-store
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+apps/api/src/generated
+apps/web/next-env.d.ts
+apps/web/test-results
+apps/web/playwright-report
