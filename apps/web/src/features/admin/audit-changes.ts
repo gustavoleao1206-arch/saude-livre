@@ -13,12 +13,16 @@ export interface ChangeRow {
 export interface ChangeContext {
   /** Unidades conhecidas (as da sessão), para trocar o id pelo nome. */
   units?: readonly { id: string; name: string }[];
+  /** Inferido dos campos do evento CRM, para preservar os rótulos de agendamentos. */
+  crmList?: C.CrmList;
 }
 
 /** Valor que a API grava no lugar de dados sensíveis. */
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  list: "Lista",
+  consentRevoked: "Autorização retirada",
   package: "Pacote",
   package_term: "Termo do pacote",
   ageFromMonths: "Idade inicial (meses)",
@@ -192,6 +196,7 @@ const KEY_LABELS: Record<string, string> = {
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
   channel: C.CONSENT_CHANNEL_LABELS,
+  list: C.CRM_LIST_LABELS,
   outcome: C.APPOINTMENT_CONTACT_OUTCOME_LABELS,
   reply: C.MESSAGE_REPLY_LABELS,
   template: C.OUTBOUND_MESSAGE_TEMPLATE_LABELS,
@@ -331,6 +336,10 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
   if (typeof value === "boolean") return value ? "Sim" : "Não";
   if (typeof value === "number") return formatNumber(value);
   if (typeof value !== "string") return JSON.stringify(value);
+  if (key === "outcome" && ctx.crmList) {
+    const outcome = C.CrmContactOutcomeSchema.safeParse(value);
+    if (outcome.success) return C.CRM_CONTACT_OUTCOME_LABELS[outcome.data];
+  }
   const known = VALUE_LABELS[key]?.[value];
   if (known) return known;
   if (key === "fields" || key === "identifiers") return value.split(".").map(labelOf).join(" › ");
@@ -401,6 +410,7 @@ function pairRows(rows: ChangeRow[], prefix: string[], before: unknown, after: u
 /** Linhas "rótulo: valor" do `changes` (vazio = nada a mostrar). */
 export function describeChanges(changes: Record<string, unknown> | null, ctx: ChangeContext = {}): ChangeRow[] {
   if (!changes) return [];
+  ctx = { ...ctx, crmList: C.CrmListSchema.safeParse(changes.list).data ?? ctx.crmList };
   const rows: ChangeRow[] = [];
   const { before, after, ...rest } = changes;
   // Alteração de cadastro: `before`/`after` no topo, só com os campos que mudaram.
