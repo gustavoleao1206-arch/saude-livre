@@ -131,3 +131,21 @@ Somente caminhos permitidos de T-0027 e o presente relatório. Fachadas `feature
 - LGPD: telas novas usam nomes e referências da venda; nenhum CPF/identificador pessoal foi acrescentado nem há logs de dados pessoais. Conteúdo de termo é renderizado como texto.
 - Acessibilidade: componentes existentes mantêm foco e diálogos acessíveis; avisos e erros são anunciados. A verificação visual real de contraste, overflow e impressão está pendente.
 - Desempenho: catálogo de seleção e cálculo de cancelamento percorrem todas as páginas para não omitir vacinas/doses. Listagem principal é paginada. Doses na venda preservam o botão de carregar mais existente.
+
+## Rodada 2
+
+`SwapForm` passa a usar `usePackages().swapOptions(dose.id)`, renderiza somente os itens retornados e mostra a linha com `VACCINE_CARD_GROUP_LABELS`. Lista vazia apresenta o aviso solicitado e esconde o formulário. O mock valida dose de pacote e `sales.write` na unidade da dose; retorna outras vacinas ativas da mesma linha em ordem de nome, ou lista vazia quando não há linha.
+
+Alterados apenas `features/packages/doses.tsx`, `mocks/packages/data.ts`, os dois testes em `tests/packages/` e este relatório. Seis testes novos cobrem retorno exato para Recepção sem `stock.read`, estado vazio, filtros/ordenação, ausência de linha, recusa de dose avulsa e permissão/unidade. O teste existente de pedido e aprovação agora começa com Recepção. O editor de composição permanece intacto. A pendência 2 da rodada 1 está resolvida; rota de sessão e API fictícia/E2E seguem com Claude na integração.
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Aprovado |
+| `pnpm --filter @sl/web typecheck` | Aprovado |
+| `pnpm --filter @sl/web test` | 1.975 aprovados / 1 falhou; somente a falha esperada em `session-gate.test.ts` por ausência de `pacotes` |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"` | Aprovado |
+| `node scripts/scope-guard.mjs --branch feature/codex-T-0027-telas-pacotes` | Aprovado: 34 arquivos da branch no escopo |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | Bloqueado antes dos testes: `listen EPERM 0.0.0.0:3200` |
+| `git diff --check` | Aprovado |
+
+Sem dependências novas, commits ou acesso à rede externa. Alterações deixadas na mesma worktree e branch para revisão.

@@ -166,6 +166,24 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
         return t;
       });
     },
+    async swapOptions(entitlementId) {
+      await authorize(s, "sales.write");
+      const dose = find(db().entitlements, entitlementId);
+      unit(s, dose.soldUnitId, "sales.write", false);
+      if (!dose.package) fail("validation_failed", "id", "Esta dose não é de pacote");
+      const vaccines = getSuppliesStore(s).vaccines;
+      const { cardGroup } = find(vaccines, dose.vaccineId);
+      return C.PackageSwapOptionsSchema.parse({
+        entitlementId,
+        cardGroup,
+        items: cardGroup
+          ? vaccines
+              .filter((v) => v.status === "active" && v.cardGroup === cardGroup && v.id !== dose.vaccineId)
+              .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+              .map((v) => ({ vaccineId: v.id, vaccineName: v.name }))
+          : [],
+      });
+    },
     async requestSwap(saleId, input) {
       await authorize(s, "sales.write");
       const v = parse(C.SalePackageSwapRequestSchema, input);

@@ -2,13 +2,63 @@ import { beforeEach, expect, it } from "vitest";
 import * as C from "@sl/contracts";
 import { createPackagesMock } from "@/mocks/packages/data";
 import { createSalesMock } from "@/mocks/commerce/sales";
+import { getSuppliesStore } from "@/mocks/supplies/store";
 import { commerceMockControls, getCommerceStore } from "@/mocks/commerce/store";
 import { resetApplicationsStore } from "@/mocks/applications/store";
-import { reset, admin, reception, manager, input, payer } from "../commerce/fixtures";
+import { reset, admin, reception, manager, input, payer, cid } from "../commerce/fixtures";
 import { setupPackage, packageSale } from "./fixtures";
 beforeEach(() => {
   reset();
   resetApplicationsStore();
+});
+it("opções de troca trazem só outras vacinas ativas da linha, em ordem de nome, sem stock.read", async () => {
+  const { doses, vaccines } = await packageSale();
+  const session = reception();
+  expect(session.permissions).not.toContain("stock.read");
+  const current = vaccines[0]!;
+  const zeta = { ...current, id: cid(8001), name: "Zeta sintética" };
+  const alpha = { ...current, id: cid(8002), name: "Alfa sintética" };
+  getSuppliesStore(session).vaccines = [
+    current,
+    zeta,
+    { ...current, id: cid(8003), name: "Inativa sintética", status: "inactive" },
+    vaccines[2]!,
+    alpha,
+  ];
+  await expect(createPackagesMock(session).swapOptions(doses[0]!.id)).resolves.toEqual({
+    entitlementId: doses[0]!.id,
+    cardGroup: "hepatitis_b",
+    items: [alpha, zeta].map((v) => ({ vaccineId: v.id, vaccineName: v.name })),
+  });
+});
+it("opções de troca ficam vazias quando a vacina não tem linha do cartão", async () => {
+  const { doses, vaccines } = await packageSale();
+  vaccines[0]!.cardGroup = null;
+  await expect(createPackagesMock(reception()).swapOptions(doses[0]!.id)).resolves.toEqual({
+    entitlementId: doses[0]!.id,
+    cardGroup: null,
+    items: [],
+  });
+});
+it("opções de troca recusam dose que não é de pacote", async () => {
+  const { doses } = await packageSale();
+  delete getCommerceStore(admin()).entitlements.find((d) => d.id === doses[0]!.id)!.package;
+  await expect(createPackagesMock(reception()).swapOptions(doses[0]!.id)).rejects.toMatchObject({
+    code: "validation_failed",
+    problem: { errors: [{ path: "id", message: "Esta dose não é de pacote" }] },
+  });
+});
+it("opções de troca exigem sales.write na unidade da dose", async () => {
+  const { doses } = await packageSale();
+  const session = reception();
+  const denied = { ...session, permissions: session.permissions.filter((p) => p !== "sales.write") };
+  await expect(createPackagesMock(denied).swapOptions(doses[0]!.id)).rejects.toMatchObject({
+    code: "access.forbidden",
+  });
+  getCommerceStore(session).entitlements.find((d) => d.id === doses[0]!.id)!.soldUnitId = cid(8004);
+  await expect(createPackagesMock(session).swapOptions(doses[0]!.id)).rejects.toMatchObject({
+    code: "resource.not_found",
+  });
 });
 it("catálogo valida nome sem acento, linha, versões imutáveis, conflito e permissões", async () => {
   const { api, pack, vaccines } = await setupPackage();

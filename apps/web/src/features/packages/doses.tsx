@@ -99,16 +99,7 @@ export function PackageDoses({
 }
 export function SwapForm({ dose, sale, onDone }: { dose: C.DoseEntitlement; sale: C.Sale; onDone: () => void }) {
   const api = usePackages();
-  const { catalog } = useCommerce();
-  const state = useLoad(
-    useCallback(
-      async () => ({
-        current: await catalog.getVaccine(dose.vaccineId),
-        vaccines: await allPages((cursor) => catalog.listVaccines({ status: "active", cursor, limit: 100 })),
-      }),
-      [catalog, dose.vaccineId],
-    ),
-  );
+  const state = useLoad(useCallback(() => api.swapOptions(dose.id), [api, dose.id]));
   return (
     <>
       <Notice>
@@ -118,7 +109,13 @@ export function SwapForm({ dose, sale, onDone }: { dose: C.DoseEntitlement; sale
         {dose.vaccineName} · dose {dose.doseIndex} de {dose.package?.vaccineDoses}
       </p>
       <LoadState state={state} />
-      {state.data && (
+      {state.data?.cardGroup && <p>Linha do cartão: {C.VACCINE_CARD_GROUP_LABELS[state.data.cardGroup]}</p>}
+      {state.data && !state.data.items.length && (
+        <Notice>
+          Não há outra vacina ativa da mesma linha do cartão. Para outra vacina, cancele a dose e venda a outra à parte.
+        </Notice>
+      )}
+      {state.data && state.data.items.length > 0 && (
         <SupplyForm
           schema={C.SalePackageSwapRequestSchema}
           defaults={{ version: sale.version, entitlementId: dose.id, vaccineId: "", reason: "" }}
@@ -131,16 +128,7 @@ export function SwapForm({ dose, sale, onDone }: { dose: C.DoseEntitlement; sale
           <Field
             name="vaccineId"
             label="Nova vacina da mesma linha"
-            options={Object.fromEntries(
-              state.data.vaccines
-                .filter(
-                  (v) =>
-                    state.data!.current.cardGroup &&
-                    v.cardGroup === state.data!.current.cardGroup &&
-                    v.id !== dose.vaccineId,
-                )
-                .map((v) => [v.id, v.name]),
-            )}
+            options={Object.fromEntries(state.data.items.map((v) => [v.vaccineId, v.vaccineName]))}
           />
           <Field name="reason" label="Motivo da troca" type="textarea" />
         </SupplyForm>

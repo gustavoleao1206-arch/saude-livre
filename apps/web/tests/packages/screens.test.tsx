@@ -10,6 +10,8 @@ import { resetApplicationsStore } from "@/mocks/applications/store";
 import { PackageListPage, PackageDetailPage } from "@/features/packages/catalog";
 import { NewPackagePage } from "@/features/packages/editor";
 import { PackageTermsPage } from "@/features/packages/terms";
+import * as packagesData from "@/features/packages/data";
+import { createPackagesMock } from "@/mocks/packages/data";
 import { PackageDoses, PatientPackages, SwapForm, overdueDose } from "@/features/packages/doses";
 import { PackagePrintPage } from "@/features/packages/print-term";
 import { SaleFormPage } from "@/features/sales/form";
@@ -157,7 +159,7 @@ it("seção do paciente é exclusiva de sales.read e liga à venda", async () =>
 });
 it("troca lista só mesma linha e o pedido aparece com de → para na fila", async () => {
   const { sale, doses, vaccines } = await packageSale();
-  const view = mount(<SwapForm dose={doses[0]!} sale={sale} onDone={vi.fn()} />, admin());
+  const view = mount(<SwapForm dose={doses[0]!} sale={sale} onDone={vi.fn()} />, reception());
   await screen.findByLabelText("Nova vacina da mesma linha");
   expect(screen.queryByRole("option", { name: vaccines[0]!.name })).not.toBeInTheDocument();
   expect(screen.queryByRole("option", { name: vaccines[2]!.name })).not.toBeInTheDocument();
@@ -168,6 +170,49 @@ it("troca lista só mesma linha e o pedido aparece com de → para na fila", asy
   view.unmount();
   mount(<ApprovalsPage />, manager());
   await screen.findByText(`${vaccines[0]!.name} → ${vaccines[1]!.name}`);
+});
+it("diálogo da Recepção sem stock.read lista exatamente o retorno de swapOptions", async () => {
+  const { sale, doses, vaccines } = await packageSale();
+  const session = reception();
+  expect(session.permissions).not.toContain("stock.read");
+  const options: C.PackageSwapOptions = {
+    entitlementId: doses[0]!.id,
+    cardGroup: "hepatitis_b",
+    items: [{ vaccineId: vaccines[1]!.id, vaccineName: "Alternativa retornada pela operação" }],
+  };
+  const swapOptions = vi.fn().mockResolvedValue(options);
+  vi.spyOn(packagesData, "createPackagesData").mockReturnValue({ ...createPackagesMock(session), swapOptions });
+  mount(<PackageDoses doses={doses} sale={sale} />, session);
+  await userEvent.click(screen.getByRole("button", { name: `Trocar vacina, dose 1 de ${doses[0]!.vaccineName}` }));
+  const dialog = within(screen.getByRole("dialog", { name: "Trocar vacina do pacote" }));
+  const select = await dialog.findByLabelText("Nova vacina da mesma linha");
+  expect(swapOptions).toHaveBeenCalledWith(doses[0]!.id);
+  expect(dialog.getByText(`Linha do cartão: ${C.VACCINE_CARD_GROUP_LABELS.hepatitis_b}`)).toBeVisible();
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .filter((option) => (option as HTMLOptionElement).value)
+      .map((option) => [option.getAttribute("value"), option.textContent]),
+  ).toEqual([[vaccines[1]!.id, options.items[0]!.vaccineName]]);
+});
+it("lista de troca vazia mostra aviso e esconde o formulário", async () => {
+  const { sale, doses } = await packageSale();
+  const session = reception();
+  const swapOptions = vi.fn().mockResolvedValue({
+    entitlementId: doses[0]!.id,
+    cardGroup: "hepatitis_b",
+    items: [],
+  } satisfies C.PackageSwapOptions);
+  vi.spyOn(packagesData, "createPackagesData").mockReturnValue({ ...createPackagesMock(session), swapOptions });
+  mount(<SwapForm dose={doses[0]!} sale={sale} onDone={vi.fn()} />, session);
+  expect(
+    await screen.findByText(
+      "Não há outra vacina ativa da mesma linha do cartão. Para outra vacina, cancele a dose e venda a outra à parte.",
+    ),
+  ).toBeVisible();
+  expect(document.querySelector("form")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Nova vacina da mesma linha")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Pedir troca" })).not.toBeInTheDocument();
 });
 it.each([false, true])(
   "cancelamento seleciona doses, calcula devolução P4 e trava aplicadas (aplicada=%s)",
