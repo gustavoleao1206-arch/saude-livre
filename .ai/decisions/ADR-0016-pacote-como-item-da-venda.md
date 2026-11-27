@@ -76,7 +76,7 @@ A devolução sai pela forma do pagamento (P5: sem crédito do cliente).
 - **Contratos** (eram 0.13.0; o M07a entrou antes e usou 0.13.0, em 23/11/2026):
   - **0.14.0 (C-18, 27/11/2026):** catálogo, versões e termo do pacote, `packageAllocationCents()` e `packageRefundCents()`;
   - **0.14.1 (C-19a, 27/11/2026):** o tipo de item `package` (venda e preços), os problemas da venda e da aplicação. Os preços do pacote saíram da C-18 para entrar junto com o tipo de item;
-  - **na C-19b:** `package_swap`, o cancelamento com `packageRefundCents()` e os avisos.
+  - **0.14.2 (C-19b, 27/11/2026):** a troca `package_swap` (por `POST /sales/:id/package-swap`, rota própria para o pedido de cancelamento não mudar de forma), o cancelamento das doses escolhidas com `packageRefundCents()`, os avisos do rascunho, a previsão das doses e os alertas.
 - **Ajuste da C-19a:** `list_price` e `allocated_amount` são gravados só nas doses de **pacote**. As doses avulsas continuam com o cancelamento proporcional do N12, que não precisa deles. O número da dose do pacote é por vacina, com a posição da vacina na composição (`package_item_position`).
 - **Migração:**
   - as tabelas novas;

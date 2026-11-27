@@ -167,7 +167,20 @@ describe('Pacotes: preço, venda e aplicação paga (sl_test)', () => {
     );
     expectStatus(regravado, 200);
     venda = SaleSchema.parse(regravado.body);
-    expect(venda.items[0]!.package).toMatchObject({ versionNumber: 3, termVersion: 1 });
+    expect(venda.items[0]!.package).toMatchObject({ versionNumber: 3, termVersion: 1, warnings: [] });
+    // Aviso sem bloquear: o filho está fora da faixa etária indicada (até 12 meses).
+    const comV3 = VaccinePackageDetailSchema.parse((await admin.get(`/vaccine-packages/${pacote}`)).body);
+    expectStatus(
+      await admin.patch(`/vaccine-packages/${pacote}`, {
+        version: comV3.version,
+        name: comV3.name,
+        ageFromMonths: 0,
+        ageToMonths: 12,
+      }),
+      200,
+    );
+    venda = SaleSchema.parse((await admin.get(`/sales/${venda.id}`, na())).body);
+    expect(venda.items[0]!.package!.warnings).toEqual(['age_out_of_range']);
 
     const confirmada = await admin.post(`/sales/${venda.id}/confirm`, { version: venda.version }, na());
     expectStatus(confirmada, 200);
@@ -198,7 +211,7 @@ describe('Pacotes: preço, venda e aplicação paga (sl_test)', () => {
     const opcoes = (id: string) => admin.get(`/applications/options?unitId=${unidade}&entitlementId=${id}`, na());
     expectProblem(await opcoes(doses[0]!.id), 422, 'application.package_not_paid');
 
-    // O pacote não entra no cancelamento por item nem na troca (C-19b).
+    // O cancelamento do pacote pede as doses que saem (C-19b, P4).
     const cancelamento = await admin.post(
       `/sales/${venda.id}/requests`,
       {
@@ -211,7 +224,7 @@ describe('Pacotes: preço, venda e aplicação paga (sl_test)', () => {
       na(),
     );
     expect(expectProblem(cancelamento, 400, 'validation_failed').errors?.[0]?.message).toBe(
-      'O cancelamento de doses de pacote ainda não está disponível',
+      'Selecione as doses do pacote que saem',
     );
 
     // Pago no caixa da unidade: a dose passa a ter as opções de aplicação.

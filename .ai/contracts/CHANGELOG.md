@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.14.2 — 2026-11-27 (M09 Pacotes, C-19b: troca, cancelamento com devolução, avisos e alertas, ADR-0016)
+
+### Acrescentado
+- Cancelamento do pacote: no pedido `cancellation`, o item de pacote informa as doses que saem (`items[].entitlementIds`; `quantity` é o número delas). O valor segue `packageRefundCents()` (P4 e P7): as doses aplicadas e as que ficam valem pelo preço avulso, nunca acima do pago. A devolução sai pela forma do pagamento, como os outros cancelamentos.
+- Troca de vacina (P6): `POST /sales/:id/package-swap` (`SalePackageSwapRequest`) cria o pedido `package_swap` (novo em `SALE_REQUEST_KINDS`), aprovado por outra pessoa em `/sale-requests/:id/approve`. A dose precisa estar pendente e a vacina nova tem de ser da mesma linha do cartão (`package.swap_other_line`, 422); o preço avulso e o rateio não mudam. `SaleRequest.swap` (opcional) mostra a dose e as duas vacinas.
+- `packageDueDates()`: a previsão de cada dose (a 1ª de cada vacina a partir da venda; as seguintes, da anterior mais o intervalo). `DoseEntitlement.package.dueAt` traz a previsão.
+- Alertas `package_dose_overdue` (previsão vencida há mais de 30 dias) e `package_stalled` (sem aplicação há mais de 90), com `PACKAGE_DOSE_OVERDUE_DAYS` e `PACKAGE_STALLED_DAYS`.
+- Avisos do rascunho, sem bloquear: `SaleItem.package.warnings` com `age_out_of_range` e `vaccine_already_taken` (`PACKAGE_SALE_WARNINGS` e rótulos).
+
+### Mudado
+- A troca de vacina tem rota própria, em vez de `kind: package_swap` em `POST /sales/:id/requests` (como o ADR-0016 previa): o pedido de cancelamento e o de correção não mudam de forma.
+
 ## 0.14.1 — 2026-11-27 (M09 Pacotes, C-19a: o pacote no preço, na venda e na aplicação, ADR-0016)
 
 ### Acrescentado

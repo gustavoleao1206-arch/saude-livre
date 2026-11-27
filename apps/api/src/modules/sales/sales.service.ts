@@ -843,8 +843,14 @@ export class SalesService {
         throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, input.version);
       if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
+      // M09: o pacote não entra na troca sem devolução: as doses dele saem pelo pedido de cancelamento (P4), e uma
+      // venda nova vende o pacote.
+      input.cancel.forEach((c, i) => {
+        if (sale.items.find((x) => x.id === c.itemId)?.itemKind === 'package') {
+          throw fieldError(`cancel.${String(i)}.itemId`, 'As doses do pacote saem pelo pedido de cancelamento');
+        }
+      });
       const { lines, total: cancelled } = await cancellationOf(tx, sale, input.cancel, 'cancel');
-      // M09: o pacote não entra na troca (C-19a): uma venda nova vende o pacote.
       input.add.forEach((item, i) => {
         if (item.itemKind === 'package') {
           throw fieldError(`add.${String(i)}.itemKind`, 'O pacote não entra na troca; faça uma venda nova');

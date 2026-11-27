@@ -3,6 +3,7 @@ import {
   AUDIT_ACTIONS,
   PERMISSION_CATALOG,
   packageAllocationCents,
+  packageDueDates,
   packageRefundCents,
   PackageTermDraftRequestSchema,
   type PackageRefundDoseState,
@@ -175,5 +176,32 @@ describe('M09: o pacote como item da venda (0.14.1)', () => {
       items: [item],
     });
     expect(empresa.error?.issues.map((i) => i.message)).toEqual(['O pacote é vendido só à pessoa']);
+  });
+});
+
+describe('M09: previsão das doses do pacote (P3)', () => {
+  const venda = '2026-01-10T12:00:00.000Z';
+  const gripe = (doseIndex: number, appliedAt: string | null = null) => ({
+    position: 1,
+    doseIndex,
+    intervalDays: 30,
+    appliedAt,
+  });
+
+  it('a 1ª dose de cada vacina vale da venda; as seguintes, da anterior mais o intervalo', () => {
+    const hpv = { position: 2, doseIndex: 1, intervalDays: null, appliedAt: null };
+    expect(packageDueDates(venda, [gripe(1), gripe(2), gripe(3), hpv])).toEqual([
+      '2026-01-10T12:00:00.000Z',
+      '2026-02-09T12:00:00.000Z',
+      '2026-03-11T12:00:00.000Z',
+      '2026-01-10T12:00:00.000Z',
+    ]);
+  });
+
+  it('a dose aplicada move a previsão das seguintes', () => {
+    expect(packageDueDates(venda, [gripe(1, '2026-03-01T15:00:00.000Z'), gripe(2)])).toEqual([
+      '2026-01-10T12:00:00.000Z',
+      '2026-03-31T15:00:00.000Z',
+    ]);
   });
 });

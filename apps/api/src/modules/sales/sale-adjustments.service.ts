@@ -14,6 +14,7 @@ import {
   type SaleRefundRerouteRequestSchema,
   type SaleRequest,
   type SaleRequestCreateRequestSchema,
+  type SalePackageSwapRequestSchema,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -46,6 +47,9 @@ import {
 import { recomputeSaleTotals, type SaleRequestApproveInput, SalesService } from './sales.service.js';
 
 export type SaleRequestCreateInput = z.output<typeof SaleRequestCreateRequestSchema>;
+/** (M09 P6) A troca de vacina do pacote chega pela rota própria e vira um pedido `package_swap`. */
+export type SalePackageSwapInput = z.output<typeof SalePackageSwapRequestSchema>;
+type AnyRequestInput = SaleRequestCreateInput | ({ kind: 'package_swap' } & SalePackageSwapInput);
 export type SaleRefundListQueryParsed = z.output<typeof SaleRefundListQuerySchema>;
 export type SaleRefundExecuteInput = z.output<typeof SaleRefundExecuteRequestSchema>;
 export type SaleRefundRerouteInput = z.output<typeof SaleRefundRerouteRequestSchema>;
@@ -97,7 +101,7 @@ export class SaleAdjustmentsService {
     auth: RequestAuth,
     client: ClientInfo,
     saleId: string,
-    input: SaleRequestCreateInput,
+    input: AnyRequestInput,
   ): Promise<SaleRequest> {
     const id = await this.db.run(async (tx) => {
       const sale = await loadSale(tx, saleId, this.canRead(auth), true);
@@ -136,6 +140,16 @@ export class SaleAdjustmentsService {
         if (session?.status !== 'open') throw new ProblemException('cash.session_not_open');
         data = { ...base, paymentId: payment.id };
         audited = { kind: input.kind, number: sale.number, paymentId: payment.id, reason: input.reason };
+      } else if (input.kind === 'package_swap') {
+        // M09 (P6): a dose pendente do pacote troca por outra vacina da mesma linha do cartão, sem diferença de preço.
+        const swap = await swapTarget(tx, sale, input.entitlementId, input.vaccineId);
+        data = {
+          ...base,
+          swapEntitlementId: swap.entitlementId,
+          swapFromVaccineId: swap.fromVaccineId,
+          swapVaccineId: swap.toVaccineId,
+        };
+        audited = { kind: input.kind, number: sale.number, reason: input.reason };
       } else {
         const { lines, total: cancelled } = await cancellationOf(tx, sale, input.items, 'items');
         const newTotal = cents(sale.total) - cancelled;
@@ -181,6 +195,8 @@ export class SaleAdjustmentsService {
           itemId: l.item.id,
           quantity: l.quantity,
           amount: centsToMoney(l.amount),
+          // M09: no pacote, as doses escolhidas (a aprovação refaz a conta com elas).
+          ...(l.item.itemKind === 'package' ? { entitlementIds: l.entitlementIds } : {}),
         }));
         data = {
           ...base,
@@ -306,6 +322,27 @@ export class SaleAdjustmentsService {
             amount: m2(payment.amount),
             requestId: id,
           },
+        },
+        tx,
+      );
+      return;
+    }
+    if (request.kind === 'package_swap') {
+      // A regra vale de novo na decisão: a dose pode ter sido agendada, aplicada ou cancelada enquanto o pedido esperava.
+      const swap = await swapTarget(tx, sale, request.swapEntitlementId!, request.swapVaccineId!);
+      if (swap.fromVaccineId !== request.swapFromVaccineId) throw new ProblemException('resource.version_conflict');
+      await tx.saleRequest.update({
+        where: { id },
+        data: { status: 'approved', decidedAt: now, decidedBy: auth.user.id, decisionNote: input.note },
+      });
+      await tx.doseEntitlement.update({ where: { id: swap.entitlementId }, data: { vaccineId: swap.toVaccineId } });
+      await this.audit.record(
+        {
+          ...actor,
+          action: 'sale.request_approved',
+          entityType: 'sale_request',
+          entityId: id,
+          changes: { kind: request.kind, number: sale.number, refundTotal: '0.00' },
         },
         tx,
       );
@@ -675,4 +712,36 @@ export class SaleAdjustmentsService {
       return this.refundView(tx, sale.id, newId);
     });
   }
+}
+
+/**
+ * Troca de vacina do pacote (P6; ADR-0016): a dose é desta venda, de um item de pacote e está pendente (sem
+ * agendamento); a vacina nova está ativa e é da mesma linha do cartão. O preço avulso e o rateio da dose não mudam.
+ */
+async function swapTarget(
+  tx: TenantTransactionClient,
+  sale: SaleRow,
+  entitlementId: string,
+  vaccineId: string,
+): Promise<{ entitlementId: string; fromVaccineId: string; toVaccineId: string }> {
+  const dose = await tx.doseEntitlement.findFirst({
+    where: { id: entitlementId, saleId: sale.id },
+    select: { id: true, status: true, vaccineId: true, packageItemPosition: true },
+  });
+  if (!dose || dose.packageItemPosition === null) {
+    throw fieldError('entitlementId', 'Selecione uma dose de pacote desta venda');
+  }
+  if (dose.status !== 'pending') {
+    throw new ProblemException('sale.entitlement_not_cancellable', {
+      errors: [{ path: 'entitlementId', message: 'Só a dose pendente (sem agendamento) troca de vacina' }],
+    });
+  }
+  if (dose.vaccineId === vaccineId) throw fieldError('vaccineId', 'Selecione outra vacina');
+  const [from, to] = await Promise.all([
+    tx.vaccine.findUnique({ where: { id: dose.vaccineId }, select: { cardGroup: true } }),
+    tx.vaccine.findUnique({ where: { id: vaccineId }, select: { cardGroup: true, status: true } }),
+  ]);
+  if (!to || to.status !== 'active') throw fieldError('vaccineId', 'Selecione uma vacina ativa');
+  if (!from?.cardGroup || to.cardGroup !== from.cardGroup) throw new ProblemException('package.swap_other_line');
+  return { entitlementId: dose.id, fromVaccineId: dose.vaccineId, toVaccineId: vaccineId };
 }

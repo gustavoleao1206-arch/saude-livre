@@ -1,4 +1,13 @@
-import { centsToMoney, type DoseEntitlement, moneyToCents, packageAllocationCents } from '@sl/contracts';
+import {
+  centsToMoney,
+  type DoseEntitlement,
+  moneyToCents,
+  PACKAGE_DOSE_OVERDUE_DAYS,
+  PACKAGE_STALLED_DAYS,
+  packageAllocationCents,
+  packageDueDates,
+  type SalesAlert,
+} from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -160,7 +169,101 @@ export async function packageEntitlementRows(
   }));
 }
 
-/** Dose de pacote na visão do direito de dose: o pacote, a posição da vacina, quantas doses ela tem e os valores. */
+interface PackageItemTimeline {
+  readonly saleId: string;
+  readonly saleNumber: number | null;
+  readonly packageId: string;
+  readonly packageName: string;
+  /** A última atividade do pacote: a aplicação mais recente ou, sem nenhuma, a confirmação da venda. */
+  readonly lastActivity: Date;
+  readonly doses: readonly {
+    readonly id: string;
+    readonly status: string;
+    readonly position: number;
+    readonly vaccineDoses: number;
+    readonly dueAt: string;
+  }[];
+}
+
+const OPEN_STATUSES = ['pending', 'scheduled', 'reserved'];
+
+/** Doses de cada item de pacote com a previsão (`packageDueDates`) e a última atividade. */
+async function timelines(
+  tx: TenantTransactionClient,
+  itemIds: readonly string[],
+): Promise<Map<string, PackageItemTimeline>> {
+  const out = new Map<string, PackageItemTimeline>();
+  if (itemIds.length === 0) return out;
+  const [items, doses] = await Promise.all([
+    tx.saleItem.findMany({
+      where: { id: { in: [...itemIds] }, itemKind: 'package' },
+      select: {
+        id: true,
+        saleId: true,
+        packageId: true,
+        packageVersionId: true,
+        sale: { select: { number: true, confirmedAt: true, createdAt: true } },
+      },
+    }),
+    tx.doseEntitlement.findMany({
+      where: { saleItemId: { in: [...itemIds] }, packageItemPosition: { not: null } },
+      select: { id: true, saleItemId: true, status: true, packageItemPosition: true, doseIndex: true },
+      orderBy: [{ packageItemPosition: 'asc' }, { doseIndex: 'asc' }],
+    }),
+  ]);
+  const [composition, applications, packages] = await Promise.all([
+    tx.vaccinePackageItem.findMany({
+      where: { versionId: { in: items.map((i) => i.packageVersionId!) } },
+      select: { versionId: true, position: true, doses: true, intervalDays: true },
+    }),
+    tx.vaccineApplication.findMany({
+      where: { entitlementId: { in: doses.map((d) => d.id) }, reversedAt: null },
+      select: { entitlementId: true, appliedAt: true },
+    }),
+    tx.vaccinePackage.findMany({
+      where: { id: { in: items.map((i) => i.packageId!) } },
+      select: { id: true, name: true },
+    }),
+  ]);
+  const step = new Map(composition.map((c) => [`${c.versionId}:${String(c.position)}`, c]));
+  const applied = new Map(applications.map((a) => [a.entitlementId, a.appliedAt]));
+  const name = new Map(packages.map((p) => [p.id, p.name]));
+  for (const item of items) {
+    const own = doses.filter((d) => d.saleItemId === item.id);
+    const soldAt = item.sale.confirmedAt ?? item.sale.createdAt;
+    const timing = own.map((d) => {
+      const c = step.get(`${item.packageVersionId!}:${String(d.packageItemPosition)}`);
+      return {
+        position: d.packageItemPosition!,
+        doseIndex: d.doseIndex,
+        intervalDays: c?.intervalDays ?? null,
+        appliedAt: applied.get(d.id)?.toISOString() ?? null,
+      };
+    });
+    const due = packageDueDates(soldAt.toISOString(), timing);
+    const lastApplied = own
+      .map((d) => applied.get(d.id))
+      .filter((x): x is Date => !!x)
+      .reduce<Date>((a, b) => (b > a ? b : a), soldAt);
+    out.set(item.id, {
+      saleId: item.saleId,
+      saleNumber: item.sale.number,
+      packageId: item.packageId!,
+      packageName: name.get(item.packageId!) ?? '',
+      lastActivity: lastApplied,
+      doses: own.map((d, i) => ({
+        id: d.id,
+        status: d.status,
+        position: d.packageItemPosition!,
+        vaccineDoses: step.get(`${item.packageVersionId!}:${String(d.packageItemPosition)}`)?.doses ?? 1,
+        dueAt: due[i]!,
+      })),
+    });
+  }
+  return out;
+}
+
+/** Dose de pacote na visão do direito de dose: o pacote, a posição da vacina, as doses dela, os valores e a previsão. */
 export async function packageDoses(
   tx: TenantTransactionClient,
   rows: readonly {
@@ -173,35 +276,66 @@ export async function packageDoses(
 ): Promise<Map<string, NonNullable<DoseEntitlement['package']>>> {
   const out = new Map<string, NonNullable<DoseEntitlement['package']>>();
   const own = rows.filter((r) => r.packageItemPosition !== null);
-  if (own.length === 0) return out;
-  const items = await tx.saleItem.findMany({
-    where: { id: { in: [...new Set(own.map((r) => r.saleItemId))] } },
-    select: { id: true, packageId: true, packageVersionId: true },
-  });
-  const [packages, composition] = await Promise.all([
-    tx.vaccinePackage.findMany({
-      where: { id: { in: items.map((i) => i.packageId!).filter(Boolean) } },
-      select: { id: true, name: true },
-    }),
-    tx.vaccinePackageItem.findMany({
-      where: { versionId: { in: items.map((i) => i.packageVersionId!).filter(Boolean) } },
-      select: { versionId: true, position: true, doses: true },
-    }),
-  ]);
-  const item = new Map(items.map((i) => [i.id, i]));
-  const name = new Map(packages.map((p) => [p.id, p.name]));
-  const doses = new Map(composition.map((c) => [`${c.versionId}:${String(c.position)}`, c.doses]));
+  const lines = await timelines(tx, [...new Set(own.map((r) => r.saleItemId))]);
   for (const r of own) {
-    const it = item.get(r.saleItemId);
-    if (!it?.packageId || !it.packageVersionId) continue;
+    const line = lines.get(r.saleItemId);
+    const dose = line?.doses.find((d) => d.id === r.id);
+    if (!line || !dose) continue;
     out.set(r.id, {
-      packageId: it.packageId,
-      packageName: name.get(it.packageId) ?? '',
-      position: r.packageItemPosition!,
-      vaccineDoses: doses.get(`${it.packageVersionId}:${String(r.packageItemPosition)}`) ?? 1,
+      packageId: line.packageId,
+      packageName: line.packageName,
+      position: dose.position,
+      vaccineDoses: dose.vaccineDoses,
       listPrice: r.listPrice!.toFixed(2),
       allocatedAmount: r.allocatedAmount!.toFixed(2),
+      dueAt: dose.dueAt,
     });
+  }
+  return out;
+}
+
+/**
+ * Alertas do pacote na unidade (P3; M09 3.5): dose a aplicar com a previsão vencida há mais de 30 dias e pacote parado
+ * (dose a aplicar e nenhuma aplicação há mais de 90 dias). Um alerta por item, sem o nome da pessoa.
+ */
+export async function packageAlerts(tx: TenantTransactionClient, unitId: string, now: Date): Promise<SalesAlert[]> {
+  const open = await tx.doseEntitlement.findMany({
+    where: { soldUnitId: unitId, packageItemPosition: { not: null }, status: { in: OPEN_STATUSES } },
+    select: { saleItemId: true },
+    distinct: ['saleItemId'],
+    take: 500,
+  });
+  const lines = await timelines(
+    tx,
+    open.map((o) => o.saleItemId),
+  );
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const out: SalesAlert[] = [];
+  for (const line of lines.values()) {
+    const sale = `Venda ${String(line.saleNumber ?? '')}`;
+    const late = line.doses
+      .filter((d) => OPEN_STATUSES.includes(d.status))
+      .map((d) => Date.parse(d.dueAt))
+      .filter((due) => now.getTime() - due > PACKAGE_DOSE_OVERDUE_DAYS * DAY_MS)
+      .sort((a, b) => a - b);
+    if (late.length) {
+      out.push({
+        kind: 'package_dose_overdue',
+        unitId,
+        refId: line.saleId,
+        message: `${sale}: dose do ${line.packageName} atrasada há mais de ${String(PACKAGE_DOSE_OVERDUE_DAYS)} dias`,
+        createdAt: new Date(late[0]!).toISOString(),
+      });
+    }
+    if (now.getTime() - line.lastActivity.getTime() > PACKAGE_STALLED_DAYS * DAY_MS) {
+      out.push({
+        kind: 'package_stalled',
+        unitId,
+        refId: line.saleId,
+        message: `${sale}: ${line.packageName} sem aplicação há mais de ${String(PACKAGE_STALLED_DAYS)} dias`,
+        createdAt: line.lastActivity.toISOString(),
+      });
+    }
   }
   return out;
 }

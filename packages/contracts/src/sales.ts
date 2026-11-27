@@ -381,6 +381,18 @@ export type SaleCancelRequest = z.input<typeof SaleCancelRequestSchema>;
 
 const PersonRefSchema = z.object({ personId: UuidSchema, name: z.string() });
 
+/**
+ * (0.14.2, M09) Avisos do pacote no rascunho, sem bloquear: o beneficiário fora da faixa etária indicada e o
+ * beneficiário que já tomou uma vacina da mesma linha do cartão (aplicação ou dose de outro local).
+ */
+export const PACKAGE_SALE_WARNINGS = ['age_out_of_range', 'vaccine_already_taken'] as const;
+export const PackageSaleWarningSchema = z.enum(PACKAGE_SALE_WARNINGS);
+export type PackageSaleWarning = z.infer<typeof PackageSaleWarningSchema>;
+export const PACKAGE_SALE_WARNING_LABELS: Record<PackageSaleWarning, string> = {
+  age_out_of_range: 'Fora da faixa etária indicada para o pacote',
+  vaccine_already_taken: 'Já tomou uma vacina da mesma linha do cartão; confira o cartão antes de vender',
+};
+
 export const SaleItemSchema = z
   .object({
     id: UuidSchema,
@@ -403,7 +415,13 @@ export const SaleItemSchema = z
      * (0.14.1) Pacote: a versão da composição e a do termo gravadas no item (ADR-0016). Ausente nos outros itens.
      */
     package: z
-      .object({ versionId: UuidSchema, versionNumber: z.number().int().min(1), termVersion: z.number().int().min(1) })
+      .object({
+        versionId: UuidSchema,
+        versionNumber: z.number().int().min(1),
+        termVersion: z.number().int().min(1),
+        /** (0.14.2) Avisos do rascunho, sem bloquear (M09 3.2). Vazio depois da confirmação. */
+        warnings: z.array(PackageSaleWarningSchema),
+      })
       .optional(),
   })
   .meta({ id: 'SaleItem' });
@@ -497,13 +515,15 @@ export const SaleRefundSchema = z
   .meta({ id: 'SaleRefund' });
 export type SaleRefund = z.infer<typeof SaleRefundSchema>;
 
-export const SALE_REQUEST_KINDS = ['discount', 'payment_correction', 'cancellation'] as const;
+/** (0.14.2, M09 P6) `package_swap`: troca a vacina de uma dose pendente de pacote por outra da mesma linha do cartão. */
+export const SALE_REQUEST_KINDS = ['discount', 'payment_correction', 'cancellation', 'package_swap'] as const;
 export const SaleRequestKindSchema = z.enum(SALE_REQUEST_KINDS, { error: 'Selecione o tipo do pedido' });
 export type SaleRequestKind = z.infer<typeof SaleRequestKindSchema>;
 export const SALE_REQUEST_KIND_LABELS: Record<SaleRequestKind, string> = {
   discount: 'Desconto acima da alçada',
   payment_correction: 'Correção de pagamento',
   cancellation: 'Cancelamento com devolução',
+  package_swap: 'Troca de vacina do pacote',
 };
 
 export const SALE_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
@@ -578,6 +598,16 @@ export const SaleRequestSchema = z
     ),
     refundTotal: MoneyValueSchema,
     hasPixKey: z.boolean(),
+    /** (0.14.2) Troca de vacina do pacote: a dose e as duas vacinas (mesma linha do cartão, sem diferença de preço). */
+    swap: z
+      .object({
+        entitlementId: UuidSchema,
+        fromVaccineId: UuidSchema,
+        fromVaccineName: z.string(),
+        toVaccineId: UuidSchema,
+        toVaccineName: z.string(),
+      })
+      .optional(),
     /** (0.6.4) Fatura atual da venda à empresa (vazia na venda a pessoa), para o cartão de aprovação. */
     invoice: z.array(SaleInvoiceInstallmentSchema),
     reason: z.string().nullable(),
@@ -830,7 +860,27 @@ export const SaleRequestCreateRequestSchema = z
       kind: z.literal('cancellation'),
       version: VersionSchema,
       items: z
-        .array(z.object({ itemId: z.uuid(), quantity: z.number().int().min(1).max(MAX_DOSES_PER_ITEM) }))
+        .array(
+          z
+            .object({
+              itemId: z.uuid(),
+              quantity: z.number().int().min(1).max(MAX_DOSES_PER_ITEM),
+              /**
+               * (0.14.2) Pacote: as doses a aplicar que saem; `quantity` é o número delas. A devolução segue o P4
+               * (`packageRefundCents`): as doses aplicadas e as que ficam valem pelo preço avulso.
+               */
+              entitlementIds: z
+                .array(z.uuid())
+                .min(1)
+                .max(MAX_DOSES_PER_ITEM)
+                .refine(hasNoDuplicates, 'Cada dose aparece uma vez')
+                .optional(),
+            })
+            .refine((i) => !i.entitlementIds || i.entitlementIds.length === i.quantity, {
+              path: ['quantity'],
+              message: 'A quantidade é o número de doses escolhidas',
+            }),
+        )
         .min(1, 'Selecione o que será cancelado')
         .max(MAX_SALE_ITEMS)
         .refine((items) => hasNoDuplicates(items.map((i) => i.itemId)), 'Cada item aparece uma vez'),
@@ -859,6 +909,21 @@ export const SaleRequestCreateRequestSchema = z
   })
   .meta({ id: 'SaleRequestCreateRequest' });
 export type SaleRequestCreateRequest = z.input<typeof SaleRequestCreateRequestSchema>;
+
+/**
+ * (0.14.2, M09 P6) `POST /sales/:id/package-swap` (`sales.write`): pede a troca da vacina de uma dose PENDENTE do pacote
+ * por outra da mesma linha do cartão, sem diferença de preço → `SaleRequest` do tipo `package_swap` (201). Aprovar e
+ * recusar seguem `/sale-requests/:id/approve` e `/reject`, por outra pessoa com `sales.approve`.
+ */
+export const SalePackageSwapRequestSchema = z
+  .object({
+    version: VersionSchema,
+    entitlementId: z.uuid({ error: 'Selecione a dose do pacote' }),
+    vaccineId: z.uuid({ error: 'Selecione a vacina nova' }),
+    reason: cleanText(3, 300),
+  })
+  .meta({ id: 'SalePackageSwapRequest' });
+export type SalePackageSwapRequest = z.input<typeof SalePackageSwapRequestSchema>;
 
 export const SaleRequestApproveRequestSchema = z
   .object({ saleVersion: VersionSchema, note: cleanText(1, 300).nullable().default(null) })
@@ -958,6 +1023,8 @@ export const DoseEntitlementSchema = z
         vaccineDoses: z.number().int().min(1),
         listPrice: MoneyValueSchema,
         allocatedAmount: MoneyValueSchema,
+        /** (0.14.2) Previsão da dose (`packageDueDates`): a partir da venda ou da dose anterior mais o intervalo. */
+        dueAt: IsoDateTimeSchema,
       })
       .optional(),
   })
@@ -1070,6 +1137,9 @@ export const SALES_ALERT_KINDS = [
   'sale_request_pending',
   'refund_to_execute',
   'sale_unpaid_24h',
+  // (0.14.2, M09 P3) As doses do pacote não vencem; a unidade é avisada da dose atrasada e do pacote parado.
+  'package_dose_overdue',
+  'package_stalled',
 ] as const;
 export const SalesAlertKindSchema = z.enum(SALES_ALERT_KINDS);
 export type SalesAlertKind = z.infer<typeof SalesAlertKindSchema>;

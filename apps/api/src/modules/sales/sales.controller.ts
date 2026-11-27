@@ -18,6 +18,7 @@ import {
   SaleRefundRerouteRequestSchema,
   SaleRefundSchema,
   SaleRequestCreateRequestSchema,
+  SalePackageSwapRequestSchema,
   SalePaymentCreateRequestSchema,
   type SaleReceipt,
   SaleReceiptSchema,
@@ -59,6 +60,7 @@ import {
   type SaleRefundListQueryParsed,
   type SaleRefundRerouteInput,
   type SaleRequestCreateInput,
+  type SalePackageSwapInput,
 } from './sale-adjustments.service.js';
 import { type SalePaymentCreateInput, SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
@@ -409,6 +411,45 @@ export class SalesController {
     );
   }
 
+  @Post(':id/package-swap')
+  @RequirePermission('sales.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createSalePackageSwap',
+    summary:
+      'Pede a troca da vacina de uma dose pendente do pacote por outra da mesma linha do cartão (aprovação de outra pessoa)',
+  })
+  @ResponseSchema(SaleRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido pendente' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    ...SALE_PROBLEMS,
+    'sale.request_pending',
+    'sale.entitlement_not_cancellable',
+    'package.swap_other_line',
+    'conflict.idempotency',
+  )
+  createPackageSwap(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SalePackageSwapRequestSchema }) body: SalePackageSwapInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleRequest> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.adjustments.createRequest(auth, meta.client, id, { kind: 'package_swap', ...body }),
+      { idOf: (r) => r.id, reload: (rid) => this.sales.getRequest(auth, rid) },
+    );
+  }
+
   @Post(':id/receipts/:paymentId/print')
   @RequirePermission('sales.write')
   @HttpCode(HttpStatus.OK)
@@ -493,6 +534,8 @@ export class SaleRequestsController {
     'sale.price_changed',
     'sale.payer_incomplete',
     'sale.beneficiary_required',
+    'sale.entitlement_not_cancellable',
+    'package.swap_other_line',
     'cash.session_not_open',
     'contract.inactive',
     'company.inactive',

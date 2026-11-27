@@ -245,7 +245,8 @@ _Atualizado em 27/11/2026 pelo Claude._
       - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
       - C-18 feita em 27/11 (contratos 0.14.0): catálogo da rede com a composição versionada (só inclusão, conferida no banco), termo do pacote (rascunho e publicação), permissão `packages.manage` (Administrador) e `packages.read` para a Recepção e o Caixa; testes `test/packages/packages.e2e.test.ts` (4 casos), as 10 rotas na matriz de isolamento e as 4 tabelas na de RLS;
       - C-19a feita em 27/11 (contratos 0.14.1): o pacote na tabela de preços e na venda a pessoa (versão e termo gravados), doses com o preço avulso e o rateio conferido no banco, e a 1ª dose só com o pacote pago; testes `test/packages/package-sale.e2e.test.ts` (2 casos);
-      - próximo: C-19b (troca, cancelamento com devolução, avisos e alertas) e T-0027 (telas); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
+      - C-19b feita em 27/11 (contratos 0.14.2): troca de vacina pela mesma linha (pedido `package_swap`, aprovado por outra pessoa), cancelamento das doses escolhidas com a devolução do P4 pela forma do pagamento, avisos do rascunho (faixa etária e vacina já tomada), previsão das doses e alertas de dose atrasada e de pacote parado; testes `test/packages/package-changes.e2e.test.ts` (3 casos) e a rota nova na matriz de isolamento;
+      - próximo: T-0027 (telas dos pacotes, Codex) e T-0026 (telas do CRM); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);

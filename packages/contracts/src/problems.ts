@@ -354,6 +354,13 @@ export const PROBLEM_CODES = [
     field: 'items',
   },
   {
+    code: 'package.swap_other_line',
+    status: 422,
+    message:
+      'A troca no pacote é por uma vacina da mesma linha do cartão. Para outra vacina, cancele a dose e venda a outra à parte.',
+    field: 'vaccineId',
+  },
+  {
     code: 'application.package_not_paid',
     status: 422,
     message: 'A dose do pacote só é aplicada com o pacote pago.',

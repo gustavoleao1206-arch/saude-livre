@@ -1459,7 +1459,7 @@ model SaleRequest {
   id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   saleId               String    @map("sale_id") @db.Uuid
   unitId               String    @map("unit_id") @db.Uuid
-  /// discount | payment_correction | cancellation
+  /// discount | payment_correction | cancellation | package_swap
   kind                 String
   /// pending | approved | rejected | withdrawn
   status               String    @default("pending")
@@ -1481,6 +1481,10 @@ model SaleRequest {
   decidedAt            DateTime? @map("decided_at") @db.Timestamptz(6)
   decidedBy            String?   @map("decided_by") @db.Uuid
   decisionNote         String?   @map("decision_note")
+  /// M09 (P6): troca de vacina da dose pendente do pacote, pela mesma linha do cartão.
+  swapEntitlementId    String?   @map("swap_entitlement_id") @db.Uuid
+  swapFromVaccineId    String?   @map("swap_from_vaccine_id") @db.Uuid
+  swapVaccineId        String?   @map("swap_vaccine_id") @db.Uuid
 
   sale Sale @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 

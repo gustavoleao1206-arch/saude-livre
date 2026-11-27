@@ -6,6 +6,7 @@ import type {
   RefundMethod,
   RefundStatus,
   Sale,
+  PackageSaleWarning,
   SaleItemIntent,
   SaleItemKind,
   SalePayment,
@@ -42,6 +43,8 @@ export interface RequestItemJson {
   readonly itemId: string;
   readonly quantity: number;
   readonly amount: string;
+  /** M09: as doses escolhidas do pacote (ausente nos outros itens). */
+  readonly entitlementIds?: readonly string[];
 }
 export interface RefundPlanJson {
   readonly paymentId: string;
@@ -82,7 +85,11 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
       if (p.acquirerId) acquirerIds.add(p.acquirerId);
     }
     for (const r of s.refunds) for (const u of [r.createdBy, r.executedBy, r.reroutedBy]) if (u) userIds.add(u);
-    for (const r of s.requests) for (const u of [r.requestedBy, r.decidedBy]) if (u) userIds.add(u);
+    for (const r of s.requests) {
+      for (const u of [r.requestedBy, r.decidedBy]) if (u) userIds.add(u);
+      // M09: a troca de vacina do pacote mostra as duas vacinas.
+      for (const v of [r.swapFromVaccineId, r.swapVaccineId]) if (v) vaccineIds.add(v);
+    }
   }
   // M09: o nome do pacote, o número da versão da composição e a versão do termo gravados no item.
   const [packages, packageVersions, packageTerms] = await Promise.all([
@@ -292,12 +299,24 @@ function toRequest(
     requested: stamp(names, r.requestedAt, r.requestedBy)!,
     decided: stamp(names, r.decidedAt, r.decidedBy),
     decisionNote: r.decisionNote,
+    ...(r.swapEntitlementId && r.swapFromVaccineId && r.swapVaccineId
+      ? {
+          swap: {
+            entitlementId: r.swapEntitlementId,
+            fromVaccineId: r.swapFromVaccineId,
+            fromVaccineName: names.item.get(r.swapFromVaccineId) ?? '',
+            toVaccineId: r.swapVaccineId,
+            toVaccineName: names.item.get(r.swapVaccineId) ?? '',
+          },
+        }
+      : {}),
   };
 }
 
 /** Visão completa da venda (2.4.16: nada de CPF; pessoas só por nome de exibição). */
 export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Promise<Sale> {
   const names = await namesFor(tx, [sale]);
+  const warnings = await packageWarnings(tx, sale);
   const bank = await confirmations(tx, sale.payments);
   const payments = new Map(sale.payments.map((p) => [p.id, p]));
   const counts = await tx.doseEntitlement.groupBy({
@@ -362,6 +381,7 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
                 versionId: i.packageVersionId,
                 versionNumber: names.packageVersion.get(i.packageVersionId) ?? 1,
                 termVersion: names.packageTerm.get(i.packageTermId) ?? 1,
+                warnings: warnings.get(i.id) ?? [],
               },
             }
           : {}),
@@ -429,3 +449,72 @@ export async function loadSale(
 }
 
 export const personNames = (tx: TenantTransactionClient, sales: readonly SaleRow[]) => namesFor(tx, sales);
+
+/**
+ * Avisos do pacote no rascunho (M09 3.2), sem bloquear: idade fora da faixa indicada e vacina da mesma linha do cartão
+ * já tomada (aplicação não estornada ou dose de outro local não anulada). Depois da confirmação, nenhum.
+ */
+async function packageWarnings(tx: TenantTransactionClient, sale: SaleRow): Promise<Map<string, PackageSaleWarning[]>> {
+  const out = new Map<string, PackageSaleWarning[]>();
+  const items = sale.items.filter((i) => i.itemKind === 'package' && i.beneficiaryPersonId && i.packageVersionId);
+  if (items.length === 0 || !['draft', 'awaiting_approval'].includes(sale.status)) return out;
+  const people = [...new Set(items.map((i) => i.beneficiaryPersonId!))];
+  const [packages, composition, patients, applications, external] = await Promise.all([
+    tx.vaccinePackage.findMany({
+      where: { id: { in: items.map((i) => i.packageId!) } },
+      select: { id: true, ageFromMonths: true, ageToMonths: true },
+    }),
+    tx.vaccinePackageItem.findMany({
+      where: { versionId: { in: items.map((i) => i.packageVersionId!) } },
+      select: { versionId: true, vaccineId: true },
+    }),
+    tx.patient.findMany({ where: { id: { in: people } }, select: { id: true, birthDate: true } }),
+    tx.vaccineApplication.findMany({
+      where: { patientPersonId: { in: people }, reversedAt: null },
+      select: { patientPersonId: true, vaccineId: true },
+    }),
+    tx.externalDose.findMany({
+      where: { patientPersonId: { in: people }, voidedAt: null },
+      select: { patientPersonId: true, cardGroup: true },
+    }),
+  ]);
+  const vaccines = await tx.vaccine.findMany({
+    where: { id: { in: [...composition.map((c) => c.vaccineId), ...applications.map((a) => a.vaccineId)] } },
+    select: { id: true, cardGroup: true },
+  });
+  const group = new Map(vaccines.map((v) => [v.id, v.cardGroup]));
+  const pkg = new Map(packages.map((p) => [p.id, p]));
+  const birth = new Map(patients.map((p) => [p.id, p.birthDate]));
+  // A idade é a da data do rascunho (a última gravação).
+  const now = sale.updatedAt;
+  for (const item of items) {
+    const list: PackageSaleWarning[] = [];
+    const p = pkg.get(item.packageId!);
+    const born = birth.get(item.beneficiaryPersonId!);
+    if (p && born && (p.ageFromMonths !== null || p.ageToMonths !== null)) {
+      const months =
+        (now.getUTCFullYear() - born.getUTCFullYear()) * 12 +
+        (now.getUTCMonth() - born.getUTCMonth()) -
+        (now.getUTCDate() < born.getUTCDate() ? 1 : 0);
+      if (
+        (p.ageFromMonths !== null && months < p.ageFromMonths) ||
+        (p.ageToMonths !== null && months > p.ageToMonths)
+      ) {
+        list.push('age_out_of_range');
+      }
+    }
+    const lines = new Set(
+      composition
+        .filter((c) => c.versionId === item.packageVersionId)
+        .map((c) => group.get(c.vaccineId))
+        .filter((g): g is string => !!g),
+    );
+    const taken =
+      applications.some(
+        (a) => a.patientPersonId === item.beneficiaryPersonId && lines.has(group.get(a.vaccineId) ?? ''),
+      ) || external.some((e) => e.patientPersonId === item.beneficiaryPersonId && lines.has(e.cardGroup ?? ''));
+    if (taken) list.push('vaccine_already_taken');
+    out.set(item.id, list);
+  }
+  return out;
+}

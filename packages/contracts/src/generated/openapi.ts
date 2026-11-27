@@ -3556,6 +3556,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sales/{id}/package-swap': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Pede a troca da vacina de uma dose pendente do pacote por outra da mesma linha do cartão (aprovação de outra pessoa) */
+    post: operations['createSalePackageSwap'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sales/{id}/receipts/{paymentId}/print': {
     parameters: {
       query?: never;
@@ -4291,6 +4308,7 @@ export interface components {
         | 'package.inactive'
         | 'package.vaccine_without_price'
         | 'package.term_missing'
+        | 'package.swap_other_line'
         | 'application.package_not_paid'
         | 'appointment.schedule_not_configured'
         | 'appointment.slot_unavailable'
@@ -9954,6 +9972,7 @@ export interface components {
         versionId: string;
         versionNumber: number;
         termVersion: number;
+        warnings: ('age_out_of_range' | 'vaccine_already_taken')[];
       };
     };
     SalePayment: {
@@ -10048,7 +10067,7 @@ export interface components {
       /** Format: uuid */
       unitId: string;
       /** @enum {string} */
-      kind: 'discount' | 'payment_correction' | 'cancellation';
+      kind: 'discount' | 'payment_correction' | 'cancellation' | 'package_swap';
       /** @enum {string} */
       status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
       saleVersion: number;
@@ -10083,6 +10102,16 @@ export interface components {
       }[];
       refundTotal: string;
       hasPixKey: boolean;
+      swap?: {
+        /** Format: uuid */
+        entitlementId: string;
+        /** Format: uuid */
+        fromVaccineId: string;
+        fromVaccineName: string;
+        /** Format: uuid */
+        toVaccineId: string;
+        toVaccineName: string;
+      };
       invoice: components['schemas']['SaleInvoiceInstallment'][];
       reason: string | null;
       requested: {
@@ -10126,7 +10155,9 @@ export interface components {
         | 'cash_supply_to_confirm'
         | 'sale_request_pending'
         | 'refund_to_execute'
-        | 'sale_unpaid_24h';
+        | 'sale_unpaid_24h'
+        | 'package_dose_overdue'
+        | 'package_stalled';
       /** Format: uuid */
       unitId: string;
       /** Format: uuid */
@@ -10345,6 +10376,7 @@ export interface components {
             /** Format: uuid */
             itemId: string;
             quantity: number;
+            entitlementIds?: string[];
           }[];
           refundPlan: {
             /** Format: uuid */
@@ -10364,6 +10396,14 @@ export interface components {
           pixKey: string | null;
           reason: string;
         };
+    SalePackageSwapRequest: {
+      version: number;
+      /** Format: uuid */
+      entitlementId: string;
+      /** Format: uuid */
+      vaccineId: string;
+      reason: string;
+    };
     SaleReceipt: {
       /** @enum {string} */
       kind: 'payment' | 'refund';
@@ -10447,6 +10487,8 @@ export interface components {
         vaccineDoses: number;
         listPrice: string;
         allocatedAmount: string;
+        /** Format: date-time */
+        dueAt: string;
       };
     };
     EntitlementBeneficiaryRequest: {
@@ -28889,6 +28931,97 @@ export interface operations {
       };
     };
   };
+  createSalePackageSwap: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SalePackageSwapRequest'];
+      };
+    };
+    responses: {
+      /** @description Pedido pendente */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SaleRequest'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `contract.inactive`, `company.inactive`, `sale.request_pending`, `sale.entitlement_not_cancellable`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`, `package.swap_other_line` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   printSalePaymentReceipt: {
     parameters: {
       query?: never;
@@ -28972,7 +29105,7 @@ export interface operations {
         limit?: number;
         unitId: string;
         status?: 'pending' | 'approved' | 'rejected' | 'withdrawn';
-        kind?: 'discount' | 'payment_correction' | 'cancellation';
+        kind?: 'discount' | 'payment_correction' | 'cancellation' | 'package_swap';
         awaitingMyApproval?: 'true' | 'false';
       };
       header?: {
@@ -29094,7 +29227,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `cash.session_not_open`, `contract.inactive`, `company.inactive`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `sale.price_changed`, `sale.entitlement_not_cancellable`, `cash.session_not_open`, `contract.inactive`, `company.inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -29104,7 +29237,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.payer_incomplete`, `sale.beneficiary_required` */
+      /** @description Problem (application/problem+json): `sale.payer_incomplete`, `sale.beneficiary_required`, `package.swap_other_line` */
       422: {
         headers: {
           [name: string]: unknown;

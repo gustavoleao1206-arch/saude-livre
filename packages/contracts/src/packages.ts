@@ -29,6 +29,9 @@ export const PACKAGE_DOSES_MAX = 10;
 export const PACKAGE_AGE_MAX_MONTHS = 1_200;
 export const PACKAGE_INTERVAL_MAX_DAYS = 3_650;
 export const PACKAGE_TERM_BODY_MAX = 20_000;
+/** (0.14.2) Alertas da unidade (P3): dose com a previsão vencida há mais de 30 dias; pacote sem aplicação há 90. */
+export const PACKAGE_DOSE_OVERDUE_DAYS = 30;
+export const PACKAGE_STALLED_DAYS = 90;
 
 // ---------------------------------------------------------------- composição (versões)
 
@@ -241,4 +244,39 @@ export const packageRefundCents = (input: PackageRefundInput): bigint => {
     }, 0n);
   const allowed = input.itemTotalCents > charged ? input.itemTotalCents - charged : 0n;
   return allowed > input.alreadyRefundedCents ? allowed - input.alreadyRefundedCents : 0n;
+};
+
+// ---------------------------------------------------------------- previsão das doses (P3)
+
+export interface PackageDoseTiming {
+  /** Posição da vacina na composição e a dose dela. */
+  readonly position: number;
+  readonly doseIndex: number;
+  /** Intervalo sugerido entre as doses da vacina (dias). */
+  readonly intervalDays: number | null;
+  /** Aplicação não estornada da dose (ISO), se houver. */
+  readonly appliedAt: string | null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Previsão de cada dose do pacote (P3; M09 3.5): a 1ª dose de cada vacina vale a partir da venda; as seguintes, a partir
+ * da dose anterior da mesma vacina (a aplicação, se houve; senão, a previsão dela) mais o intervalo sugerido. As doses
+ * não vencem: a previsão serve aos alertas e à tela. O cartão de vacinas continua sendo a referência clínica.
+ */
+export const packageDueDates = (soldAt: string, doses: readonly PackageDoseTiming[]): string[] => {
+  const byKey = new Map(doses.map((d) => [`${String(d.position)}:${String(d.doseIndex)}`, d]));
+  const memo = new Map<string, number>();
+  const due = (d: PackageDoseTiming): number => {
+    const key = `${String(d.position)}:${String(d.doseIndex)}`;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    const prev = d.doseIndex > 1 ? byKey.get(`${String(d.position)}:${String(d.doseIndex - 1)}`) : undefined;
+    const base = prev ? (prev.appliedAt ? Date.parse(prev.appliedAt) : due(prev)) : Date.parse(soldAt);
+    const at = prev ? base + (d.intervalDays ?? 0) * DAY_MS : base;
+    memo.set(key, at);
+    return at;
+  };
+  return doses.map((d) => new Date(due(d)).toISOString());
 };

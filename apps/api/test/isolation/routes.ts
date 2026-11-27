@@ -5577,6 +5577,24 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (C-19b, P6): a troca de vacina da dose do pacote.
+  'POST /sales/{id}/package-swap': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/sales/${rnd()}/package-swap`,
+      corpo: { version: 1, entitlementId: rnd(), vaccineId: rnd(), reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /sales/{id}/package-swap',
+      'post',
+      (id) => `/sales/${id}/package-swap`,
+      (vic) => vic.comercial.vendaId,
+      () => ({ version: 1, entitlementId: rnd(), vaccineId: rnd(), reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /sales/{id}/receipts/{paymentId}/print': {
     acesso: VENDAS_ESCREVER,
     inocua: () => ({ caminho: `/sales/${rnd()}/receipts/${rnd()}/print`, status: [404] }),

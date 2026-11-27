@@ -16,6 +16,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { packageAlerts } from './sale-packages.js';
 import { unitDayRange } from './sales.service.js';
 
 export type SalesSummaryQueryParsed = z.output<typeof SalesSummaryQuerySchema>;
@@ -350,6 +351,8 @@ export class SalesReportsService {
           createdAt: s.confirmedAt!.toISOString(),
         });
       }
+      // M09 (P3): dose do pacote atrasada e pacote parado (`sales.read`, como a venda sem pagamento).
+      out.push(...(await packageAlerts(tx, unitId, this.clock.now())));
       return { items: out };
     });
   }

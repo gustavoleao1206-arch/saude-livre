@@ -199,7 +199,7 @@ devolução agora                  = máx(0, devolução acumulada permitida −
 | `POST /vaccine-packages`, `PATCH /vaccine-packages/:id` (nome, descrição, faixa), `POST /vaccine-packages/:id/deactivate` e `/reactivate` (situação, como os serviços vendáveis), `POST /vaccine-packages/:id/versions` (composição nova) | `packages.manage` (rede) |
 | `GET /package-terms`, `POST /package-terms` (rascunho), `POST /package-terms/:id/publish` | leitura: `packages.read`; escrita: `packages.manage` |
 | `POST /sale-prices` com `itemKind: package` (já existe) | `sales.prices.manage` |
-| `POST /sales/:id/requests` com `kind: package_swap` (já existe para os outros tipos) | `sales.write`; aprovação com `sales.approve` |
+| `POST /sales/:id/package-swap` (rota própria desde a C-19b; cria o pedido `package_swap`) | `sales.write`; aprovação com `sales.approve` |
 
 - **Problemas novos:**
   - `package.inactive`;
@@ -265,7 +265,7 @@ devolução agora                  = máx(0, devolução acumulada permitida −
 |---|---|---|
 | C-18 | Claude | ✅ 27/11/2026: contratos 0.14.0, migração `20261127100000_m09_pacotes_catalogo`, permissão `packages.manage`, catálogo, versões e termo do pacote, `packageAllocationCents()` e `packageRefundCents()`, testes |
 | C-19a | Claude | ✅ 27/11/2026 (contratos 0.14.1, migração `20261127200000_m09_venda_do_pacote`): preço do pacote, item `package` na venda a pessoa (versão e termo gravados no rascunho), direitos de dose com o preço avulso e o rateio (o banco confere a soma), regra de pagamento na aplicação (P2) |
-| C-19b | Claude | Troca de vacina (`package_swap`), cancelamento com `packageRefundCents()`, avisos da venda (faixa etária e dose já tomada), alertas e o isolamento das rotas novas |
+| C-19b | Claude | ✅ 27/11/2026 (contratos 0.14.2, migração `20261127300000_m09_troca_e_cancelamento`): troca de vacina por `POST /sales/:id/package-swap` (pedido `package_swap`), cancelamento das doses escolhidas com `packageRefundCents()`, avisos do rascunho, previsão das doses (`packageDueDates`) e os alertas `package_dose_overdue` e `package_stalled` |
 | T-0027 | Codex | Telas (3.9), sobre as fachadas |
 | C-20 | Claude | E2E de ponta a ponta e o roteiro "Testar a Etapa 6 sozinho" |
 
