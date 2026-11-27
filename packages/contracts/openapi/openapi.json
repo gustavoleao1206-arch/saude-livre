@@ -5192,7 +5192,8 @@
                 "appointment.contact_registered",
                 "appointment.reply_received",
                 "appointment.reservations_released",
-                "appointment.service_messages_opted_out"
+                "appointment.service_messages_opted_out",
+                "appointment.next_doses_viewed"
               ]
             }
           },
@@ -20546,6 +20547,119 @@
           }
         },
         "summary": "Horários de um dia pela grade, com as vagas, e o estoque da vacina que vale na data",
+        "tags": [
+          "appointments"
+        ]
+      }
+    },
+    "/api/v1/appointments/next-doses": {
+      "get": {
+        "operationId": "getAppointmentNextDoses",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "patientId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Próximas doses da pessoa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentNextDoses"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Próxima dose de cada esquema da pessoa, para agendar (sem o histórico do cartão; leitura auditada)",
         "tags": [
           "appointments"
         ]
@@ -37493,7 +37607,8 @@
               "appointment.contact_registered",
               "appointment.reply_received",
               "appointment.reservations_released",
-              "appointment.service_messages_opted_out"
+              "appointment.service_messages_opted_out",
+              "appointment.next_doses_viewed"
             ]
           },
           "outcome": {
@@ -48394,6 +48509,119 @@
           "booked",
           "available",
           "bookable"
+        ],
+        "additionalProperties": false
+      },
+      "AppointmentNextDoses": {
+        "type": "object",
+        "properties": {
+          "patientId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "evaluatedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "unavailable": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "no_birth_date"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppointmentNextDose"
+            }
+          }
+        },
+        "required": [
+          "patientId",
+          "evaluatedOn",
+          "unavailable",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "AppointmentNextDose": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string",
+            "enum": [
+              "bcg",
+              "hepatitis_b",
+              "hexa_penta",
+              "pneumococcal",
+              "rotavirus",
+              "yellow_fever",
+              "meningo_acwy",
+              "meningo_b",
+              "hepatitis_a",
+              "mmr",
+              "varicella",
+              "dtpa_ipv",
+              "hpv",
+              "zoster",
+              "pneumo23",
+              "dengue",
+              "rsv",
+              "influenza",
+              "covid",
+              "dtpa_adult",
+              "campaign"
+            ]
+          },
+          "dose": {
+            "type": "string",
+            "enum": [
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5",
+              "REF",
+              "REF2",
+              "DU",
+              "DA"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "due",
+              "upcoming"
+            ]
+          },
+          "dueFrom": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "note": {
+            "nullable": true,
+            "type": "string"
+          },
+          "vaccineIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "required": [
+          "group",
+          "dose",
+          "status",
+          "dueFrom",
+          "note",
+          "vaccineIds"
         ],
         "additionalProperties": false
       },

@@ -4,8 +4,9 @@
 //
 // 1. Pela API, o administrador abre a grade da unidade o dia inteiro, acha uma vacina com saldo (estoque do
 //    supplies-real), cria uma pessoa adulta e vende uma dose para agendar (direito pendente).
-// 2. Pela tela "Novo agendamento", agenda essa dose no próximo horário livre de hoje: a dose fica reservada no estoque
-//    (faltam menos de 7 dias). A agenda do dia mostra a pessoa.
+// 2. Pela tela "Novo agendamento", agenda essa dose no próximo horário livre de hoje: a sugestão do cartão vem da
+//    leitura da agenda (`GET /appointments/next-doses`, 0.13.2) e a dose fica reservada no estoque (faltam menos de
+//    7 dias). A agenda do dia mostra a pessoa.
 // 3. No detalhe, registra a chegada; na agenda, o link "Aplicar" abre a aplicação daquela dose
 //    (`/aplicacoes?entitlementId=…`), com o lote reservado primeiro.
 // 4. Nenhum nome nem CPF da pessoa em URL.
@@ -87,7 +88,7 @@ function api() {
     ...(unitId ? { "X-Unit-Id": unitId } : {}),
     ...extra,
   });
-  const send = async <T>(method: "post" | "put", path: string, body: object, status: number): Promise<T> => {
+  const send = async <T>(method: "post" | "put" | "patch", path: string, body: object, status: number): Promise<T> => {
     const res = await ctx.request[method](`/api/v1${path}`, {
       headers: headers({ "Idempotency-Key": randomUUID() }),
       data: body,
@@ -104,6 +105,7 @@ function api() {
     create: <T>(path: string, body: object) => send<T>("post", path, body, 201),
     act: <T>(path: string, body: object = {}) => send<T>("post", path, body, 200),
     put: <T>(path: string, body: object) => send<T>("put", path, body, 200),
+    patch: <T>(path: string, body: object) => send<T>("patch", path, body, 200),
   };
 }
 
@@ -137,6 +139,11 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
   const vaccine = summary.items.find((v) => v.available > 0);
   expect(vaccine, "uma vacina com saldo na unidade (estoque do supplies-real)").toBeDefined();
   vaccineName = vaccine!.vaccineName;
+  // A vacina entra na linha da gripe do cartão: a pessoa adulta sem dose dela "já pode tomar" (0.13.2).
+  const catalogVaccine = await a.get<{ version: number; cardGroup: string | null }>(`/vaccines/${vaccine!.vaccineId}`);
+  if (catalogVaccine.cardGroup !== "influenza") {
+    await a.patch(`/vaccines/${vaccine!.vaccineId}`, { version: catalogVaccine.version, cardGroup: "influenza" });
+  }
   const current = await a.get<{ items: { itemId: string }[] } | { itemId: string }[]>(
     `/sale-prices/current?unitId=${unitId}`,
   );
@@ -178,6 +185,8 @@ test("agenda a dose vendida no próximo horário de hoje e a dose fica reservada
   await page.getByLabel("Buscar pessoa por nome").fill(PERSON);
   await page.getByRole("button", { name: new RegExp(`^${PERSON}`) }).click();
   await page.getByRole("button", { name: new RegExp(`^Adicionar ${vaccineName} · Dose 1`) }).click();
+  // A sugestão vem da leitura própria da agenda (GET /appointments/next-doses), sem o cartão de vacinas.
+  await expect(page.getByText("Pelo cartão: já pode tomar").first()).toBeVisible();
   const slots = page.getByRole("group", { name: "Horários disponíveis" });
   await slots.locator("button:not([disabled])").first().click();
   await page.getByRole("button", { name: "Confirmar agendamento" }).click();

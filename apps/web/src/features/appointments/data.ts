@@ -49,6 +49,12 @@ export interface AppointmentsData {
   checkIn(id: string, input: C.AppointmentVersionRequest): Promise<C.AppointmentDetail>;
   /** `POST /appointments/:id/no-show` (depois do horário). */
   noShow(id: string, input: C.AppointmentVersionRequest): Promise<C.AppointmentDetail>;
+  /**
+   * `GET /appointments/next-doses?unitId&patientId` (`appointments.manage`, leitura auditada; 0.13.2): a próxima dose
+   * de cada esquema da pessoa, com as vacinas do catálogo de cada linha do cartão. É a sugestão de data ao agendar,
+   * sem o cartão de vacinas (que pede `applications.read`).
+   */
+  nextDoses(query: C.AppointmentNextDosesQuery): Promise<C.AppointmentNextDoses>;
   /** `GET /appointments/follow-up?unitId[&reason]`: a lista de pendências da recepção (hoje a 7 dias). */
   followUp(query: C.AppointmentFollowUpQuery): Promise<C.AppointmentFollowUpList>;
   /** `POST /appointments/:id/contacts` → 201: o resultado do contato (sem texto livre). */
@@ -154,6 +160,13 @@ export function createAppointmentsData(session: C.SessionContext): AppointmentsD
         await browserApi.POST("/api/v1/appointments/{id}/no-show", {
           params: { path: { id: pathId(id) }, header: creationHeaders(session) },
           body: parseInput(C.AppointmentVersionRequestSchema, input),
+        }),
+      ),
+    nextDoses: async (query) =>
+      parseData(
+        C.AppointmentNextDosesSchema,
+        await browserApi.GET("/api/v1/appointments/next-doses", {
+          params: { query: queryOf(C.AppointmentNextDosesQuerySchema, query), header },
         }),
       ),
     followUp: async (query) =>

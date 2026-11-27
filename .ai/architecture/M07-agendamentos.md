@@ -296,6 +296,7 @@ A aplicação (`vaccine_applications_guard`) passa a aceitar também o direito a
 | `GET /appointments/availability?unitId&date[&vaccineId]` | `appointments.read` | Horários, vagas e o estoque que vale na data |
 | `GET /appointments?unitId&from&to[&status]` | `appointments.read` | Até 31 dias (dias da unidade) |
 | `GET /appointments/follow-up?unitId[&reason]` | `appointments.read` | Lista de pendências, de hoje a 7 dias |
+| `GET /appointments/next-doses?unitId&patientId` | `appointments.manage` | Próxima dose de cada esquema da pessoa, para sugerir a data ao agendar: sem o histórico do cartão, com leitura auditada (`appointment.next_doses_viewed`). Contratos 0.13.2, de 27/11/2026, T-0031 |
 | `GET /appointments/:id` | `appointments.read` | Com as mensagens e os contatos |
 | `POST /appointments` | `appointments.manage` | `Idempotency-Key`; avisos que não bloqueiam |
 | `POST /appointments/:id/reschedule` | `appointments.manage` | 201, o novo horário |

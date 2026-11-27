@@ -23,6 +23,8 @@ const state = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
   record: vi.fn(),
+  getVaccine: vi.fn(),
+  nextDoses: vi.fn<(q: C.AppointmentNextDosesQuery) => Promise<C.AppointmentNextDoses>>(),
   sale: vi.fn(),
   push: vi.fn(),
   error: undefined as unknown,
@@ -35,6 +37,7 @@ vi.mock("@/features/appointments/data", async () => {
       const api = createAppointmentsMock(session, state.db);
       return {
         ...api,
+        nextDoses: (q: C.AppointmentNextDosesQuery) => state.nextDoses(q) ?? api.nextDoses(q),
         list: (q: C.AppointmentListQuery) => {
           state.list(q);
           return api.list(q);
@@ -104,24 +107,10 @@ vi.mock("@/features/sales/data", () => ({
   }),
 }));
 vi.mock("@/features/applications/data", () => ({
-  createApplicationsData: () => ({
-    record: async (id: string) => {
-      state.record(id);
-      return {
-        applications: [],
-        externalDoses: [],
-        status: {
-          version: "1",
-          evaluatedOn: "2026-11-24",
-          unavailable: null,
-          items: [{ group: "hepatitis_b", dose: "dose_1", status: "upcoming", dueFrom: "2026-11-26", note: null }],
-        },
-      };
-    },
-  }),
+  createApplicationsData: () => ({ record: state.record }),
 }));
 vi.mock("@/features/catalog/data", () => ({
-  createCatalogData: () => ({ getVaccine: async (id: string) => ({ id, cardGroup: "hepatitis_b" }) }),
+  createCatalogData: () => ({ getVaccine: state.getVaccine }),
 }));
 const session = getMockSession("admin");
 let db: AppointmentsStore;
@@ -142,6 +131,7 @@ beforeEach(() => {
   db = makeAppointmentsStore(session);
   state.db = db;
   state.error = undefined;
+  state.nextDoses.mockReset();
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
@@ -191,7 +181,7 @@ describe("Telas da agenda", () => {
     mount(<NewAppointmentPage />);
     await choosePatient(user);
     await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
-    expect(await screen.findByText("Sugestão do cartão: a partir de 26/11/2026")).toBeVisible();
+    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
     await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
     expect(await screen.findByRole("heading", { name: "Agendamento criado" })).toBeVisible();
@@ -202,8 +192,10 @@ describe("Telas da agenda", () => {
       }),
     );
     expect(screen.getByText(/Dose reservada no lote L-DEMO-01/)).toBeVisible();
+    expect(state.record).not.toHaveBeenCalled();
+    expect(state.getVaccine).not.toHaveBeenCalled();
   });
-  it("vacina a vender com encaixe, dia fechado e avisos; sem leitura do cartão não consulta", async () => {
+  it("Recepção agenda vacina a vender com sugestão, encaixe, dia fechado e avisos", async () => {
     db.schedules[0]!.capacityPerSlot = 1;
     await seed();
     db.patients[0]!.due[db.vaccines[0]!.id] = "2026-11-26";
@@ -213,12 +205,12 @@ describe("Telas da agenda", () => {
       reason: "Feriado exemplo",
     });
     const user = userEvent.setup();
-    mount(<NewAppointmentPage />, {
-      ...session,
-      permissions: session.permissions.filter((p) => p !== "applications.read"),
-    });
+    mount(<NewAppointmentPage />, getMockSession("recepcao"));
     await choosePatient(user);
-    await user.click(await screen.findByRole("button", { name: /R\$ 150,00 · A vender/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Adicionar Vacina de demonstração · R\$ 150,00 · A vender/ }),
+    );
+    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Dia"), { target: { value: "2026-11-25" } });
     expect(await screen.findByText(/A unidade está fechada nesta data: Feriado exemplo/)).toBeVisible();
     fireEvent.change(screen.getByLabelText("Dia"), { target: { value: "2026-11-24" } });
@@ -231,9 +223,114 @@ describe("Telas da agenda", () => {
     expect(await screen.findByText("Encaixe acima das vagas")).toBeVisible();
     expect(screen.getByText(/Quem decide é o profissional na triagem/)).toBeVisible();
     expect(state.record).not.toHaveBeenCalled();
+    expect(state.getVaccine).not.toHaveBeenCalled();
     expect(state.create).toHaveBeenCalledWith(
       expect.objectContaining({ overbookReason: "travel", items: [{ vaccineId: db.vaccines[0]!.id }] }),
     );
+  });
+  it("Recepção vê sugestões due/upcoming nas doses e todas as linhas sem permissões clínicas ou de estoque", async () => {
+    const reception = getMockSession("recepcao");
+    expect(reception.permissions).toContain("appointments.manage");
+    expect(reception.permissions).not.toContain("applications.read");
+    expect(reception.permissions).not.toContain("stock.read");
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />, reception);
+    expect(state.nextDoses).not.toHaveBeenCalled();
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Adicionar Vacina anual.*A vender/ }));
+    expect(screen.getByText("Pelo cartão: já pode tomar")).toBeVisible();
+    const summary = screen.getByText("Próximas doses pelo cartão de vacinas");
+    const details = summary.closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    await user.click(summary);
+    expect(details).toHaveAttribute("open");
+    const rows = within(details).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(
+      `${C.VACCINE_CARD_GROUP_LABELS.hepatitis_b} · ${C.APPLICATION_DOSE_LABELS.D1}: a partir de 26/11/2026`,
+    );
+    expect(rows[1]).toHaveTextContent(
+      `${C.VACCINE_CARD_GROUP_LABELS.influenza} · ${C.APPLICATION_DOSE_LABELS.DA}: já pode tomar`,
+    );
+    expect(state.nextDoses).toHaveBeenCalledExactlyOnceWith({
+      unitId: reception.activeUnitId,
+      patientId: db.patients[0]!.id,
+    });
+    expect(state.record).not.toHaveBeenCalled();
+    expect(state.getVaccine).not.toHaveBeenCalled();
+  });
+  it.each(["no_birth_date", "empty"] as const)("mostra o estado %s sem sugestão na dose", async (kind) => {
+    if (kind === "no_birth_date") db.patients[0]!.birthDate = null;
+    else db.patients[0]!.nextDoses = [];
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />, getMockSession("recepcao"));
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    await user.click(await screen.findByText("Próximas doses pelo cartão de vacinas"));
+    expect(
+      screen.getByText(
+        kind === "no_birth_date"
+          ? "Sem data de nascimento para calcular sugestões."
+          : "Nenhuma dose prevista pelo calendário.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Pelo cartão:/)).not.toBeInTheDocument();
+  });
+  it("não associa sugestão a uma vacina ausente de vaccineIds", async () => {
+    db.vaccines[0]!.active = false;
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    await user.click(await screen.findByText("Próximas doses pelo cartão de vacinas"));
+    expect(screen.getByText(/Hepatite B.*a partir de 26/)).toBeVisible();
+    expect(screen.queryByText(/Pelo cartão:/)).not.toBeInTheDocument();
+  });
+  it("carrega sugestões sem bloquear a criação do agendamento", async () => {
+    state.nextDoses.mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    expect(screen.getByText("Carregando…")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+    expect(await screen.findByRole("heading", { name: "Agendamento criado" })).toBeVisible();
+  });
+  it("permite recarregar as sugestões após erro", async () => {
+    state.nextDoses.mockRejectedValueOnce(new Error("Falha sintética"));
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await choosePatient(user);
+    expect(await screen.findByText("Não foi possível carregar os dados.")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    expect(screen.getByRole("button", { name: "Confirmar agendamento" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Recarregar" }));
+    expect(await screen.findByText("Próximas doses pelo cartão de vacinas")).toBeVisible();
+    expect(state.nextDoses).toHaveBeenCalledTimes(2);
+    expect(state.create).not.toHaveBeenCalled();
+  });
+  it("descarta as sugestões anteriores ao trocar a pessoa", async () => {
+    const other = structuredClone(db.patients[0]!);
+    other.id = appointmentMockId(80);
+    other.name = "Bia Exemplo";
+    other.nextDoses = [];
+    db.patients.push(other);
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Trocar pessoa" }));
+    await user.type(screen.getByLabelText("Buscar pessoa por nome"), "Bia");
+    await user.click(await screen.findByRole("button", { name: "Bia Exemplo · 30 anos" }));
+    await user.click(await screen.findByText("Próximas doses pelo cartão de vacinas"));
+    expect(screen.getByText("Nenhuma dose prevista pelo calendário.")).toBeVisible();
+    expect(screen.queryByText(/Pelo cartão:/)).not.toBeInTheDocument();
+    expect(state.nextDoses).toHaveBeenLastCalledWith({ unitId: session.activeUnitId, patientId: other.id });
   });
   it("remarca mostrando o novo horário e cancela com motivo", async () => {
     const a = await seed(),

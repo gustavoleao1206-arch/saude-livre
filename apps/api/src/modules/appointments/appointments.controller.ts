@@ -20,6 +20,10 @@ import {
   type AppointmentListQuery,
   AppointmentListQuerySchema,
   AppointmentListSchema,
+  type AppointmentNextDoses,
+  type AppointmentNextDosesQuery,
+  AppointmentNextDosesQuerySchema,
+  AppointmentNextDosesSchema,
   AppointmentRescheduleRequestSchema,
   AppointmentVersionRequestSchema,
   UuidSchema,
@@ -82,6 +86,22 @@ export class AppointmentsController {
     @CurrentAuth() auth: RequestAuth,
   ): Promise<AppointmentAvailability> {
     return this.appointments.availability(auth, query);
+  }
+
+  @Get('next-doses')
+  @RequirePermission('appointments.manage')
+  @ApiOperation({
+    operationId: 'getAppointmentNextDoses',
+    summary: 'Próxima dose de cada esquema da pessoa, para agendar (sem o histórico do cartão; leitura auditada)',
+  })
+  @ResponseSchema(AppointmentNextDosesSchema, { description: 'Próximas doses da pessoa' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  nextDoses(
+    @Query({ schema: AppointmentNextDosesQuerySchema }) query: AppointmentNextDosesQuery,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentNextDoses> {
+    return this.appointments.nextDoses(auth, meta.client, query);
   }
 
   @Get('follow-up')

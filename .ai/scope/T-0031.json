@@ -1,0 +1,18 @@
+{
+  "$comment": "T-0031 (novo agendamento com a sugestão da próxima dose pela leitura GET /appointments/next-doses, 0.13.2). A fachada features/appointments/data.ts, os E2E e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/appointments/new.tsx",
+    "apps/web/src/mocks/appointments/**",
+    "apps/web/tests/appointments/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

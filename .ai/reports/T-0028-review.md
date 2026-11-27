@@ -40,7 +40,7 @@ O proprietário escolheu "Seguir agora" para estas telas em 24/11. A API do M07a
 
 ## Fica de fora
 
-- **Sugestão da próxima dose para a Recepção:** a Recepção não tem `applications.read`, e a sugestão do cartão de vacinas só aparece para quem lê as aplicações. Resolver isso pede uma leitura própria na API, com `appointments.manage`, sem abrir o cartão inteiro. É trabalho do Claude e ainda não foi feito.
+- **Sugestão da próxima dose para a Recepção** (resolvida em 27/11/2026 pela T-0031 e pelos contratos 0.13.2): a Recepção não tem `applications.read`, e a sugestão do cartão de vacinas só aparece para quem lê as aplicações. A solução foi a leitura própria `GET /appointments/next-doses`, com `appointments.manage` e sem o cartão inteiro.
 - **Mocks separados:** o mock da agenda não se liga aos de pacientes, vendas e aplicações. Por isso o fluxo que cruza os módulos só é testado de ponta a ponta.
 - **Aplicação concluída a partir da agenda no E2E:** o teste de ponta a ponta para no fluxo aberto. A aplicação no lote reservado já é coberta pelos testes da API e pelos de componente.
 - **Fora da T-0028:** a contratação do WhatsApp oficial e o M07b (domicílio), que espera a conferência do RT.

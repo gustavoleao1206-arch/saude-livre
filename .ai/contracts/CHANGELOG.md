@@ -18,6 +18,19 @@ Decisões P1–P7 aprovadas pelo proprietário em 22/11/2026; retomada pedida em
 ### Fica para a C-19
 - O tipo de item `package` na venda e na tabela de preços, os pedidos `package_swap` e os problemas da venda (`package.inactive`, `package.vaccine_without_price`, `package.term_missing`, `package.swap_other_line` e `application.package_not_paid`). Entram juntos para a tela de vendas não receber um tipo que ainda não sabe tratar.
 
+## 0.13.2 — 2026-11-27 (M07a: próximas doses para agendar)
+
+Entrou no `develop` depois da 0.14.0 do M09, no mesmo dia. O pacote segue na 0.14.0; esta entrada registra o que a 0.13.2 acrescentou.
+
+Pendência da revisão da T-0028: a Recepção agenda, mas não tem `applications.read`, e a sugestão de data vinha do cartão de vacinas. Agora vem de uma leitura própria da agenda, que mostra só o necessário (LGPD).
+
+### Adicionado
+- `GET /appointments/next-doses?unitId&patientId` (`appointments.manage`, leitura auditada): `AppointmentNextDosesQuery`, `AppointmentNextDoses` e `AppointmentNextDose`. A resposta traz, para cada esquema, a linha do cartão, a dose, a situação (`due`/`upcoming`), `dueFrom`, a nota da regra e as vacinas ativas do catálogo naquela linha (`vaccineIds`). Não traz o histórico de aplicações, as doses de outro local nem os dados da pessoa.
+- Ação de auditoria `appointment.next_doses_viewed` (só a contagem de linhas em `changes`).
+
+### Mudado
+- O aviso `before_due_date` do agendamento e a leitura nova usam o mesmo cálculo (`patientVaccinationStatus`, na API).
+
 ## 0.13.1 — 2026-11-23 (fornecedores sem AFE e sem licença sanitária)
 
 Pedido do proprietário em 23/11/2026: "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença". A decisão 5 do M03/M04 (licença vencida recusa pedido e põe o recebimento em quarentena) fica revogada.

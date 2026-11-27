@@ -226,7 +226,8 @@ _Atualizado em 27/11/2026 pelo Claude._
         - testes: contratos 188, API 1.077 (2 pulados), web 1.864, E2E com mocks 215 de 215 e de ponta a ponta 56 de 56 (no `sl_test`, numa worktree temporária);
         - **telas na T-0028, aprovada em 24/11** (`.ai/reports/T-0028-review.md`, três rodadas): agenda do dia e da semana, novo agendamento, detalhe com chegada e venda, pendências, grade, cartões do painel e a fila de aplicação com a dose agendada ou reservada (aberta pelo link "Aplicar");
         - testes depois da T-0028: contratos 188, API 1.077 (2 pulados), web 1.911, E2E com mocks 225 (10 novos) e de ponta a ponta 60 de 60 (4 novos, no `sl_test`);
-        - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador), a sugestão da próxima dose para a Recepção (leitura própria na API) e o RT antes do M07b;
+        - **próxima dose para a Recepção (27/11)**: `GET /appointments/next-doses` (contratos 0.13.2, `appointments.manage`, leitura auditada, sem o histórico do cartão); o aviso "antes do intervalo" e a leitura usam o mesmo cálculo; tela na T-0031, aprovada (`.ai/reports/T-0031-review.md`); testes com o M09 (C-18) já no `develop`: contratos 206, API 1.099 (2 pulados), web 1.927; antes da integração, E2E com mocks 225 de 225 e de ponta a ponta 60 de 60;
+        - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador) e o RT antes do M07b;
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
       - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
         - API do Claude (ADR-0017, contratos 0.12.0, migração `20261122040000_m11_crm_lista_de_contatos`):

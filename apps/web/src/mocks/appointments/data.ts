@@ -7,6 +7,8 @@ export type MockPatient = {
   id: string;
   name: string;
   age: number;
+  birthDate: string | null;
+  nextDoses: Omit<C.AppointmentNextDose, "status" | "vaccineIds">[];
   isMinor: boolean;
   active: boolean;
   contact: C.AppointmentContactPerson | null;
@@ -21,7 +23,7 @@ export interface AppointmentsStore {
   exceptions: C.ScheduleException[];
   appointments: C.AppointmentDetail[];
   patients: MockPatient[];
-  vaccines: { id: string; name: string }[];
+  vaccines: { id: string; name: string; cardGroup: C.VaccineCardGroup; active: boolean }[];
   entitlements: C.DoseEntitlement[];
   lots: MockLot[];
 }
@@ -32,6 +34,8 @@ export function makeAppointmentsStore(
   const unit = session.units.find((u) => u.id === session.activeUnitId)!;
   const patientId = appointmentMockId(1),
     vaccineId = appointmentMockId(2);
+  const today = C.localDateTimeOf(now(), unit.timezone).date;
+  const upcoming = C.addDays(today, 2);
   return {
     tenantId: session.tenant.id,
     now,
@@ -59,7 +63,12 @@ export function makeAppointmentsStore(
         age: 30,
         isMinor: false,
         active: true,
-        due: {},
+        birthDate: "1996-01-01",
+        nextDoses: [
+          { group: "hepatitis_b", dose: "D1", dueFrom: upcoming, note: null },
+          { group: "influenza", dose: "DA", dueFrom: today, note: null },
+        ],
+        due: { [vaccineId]: upcoming, [appointmentMockId(7)]: today },
         contact: {
           personId: patientId,
           name: "Ana Exemplo",
@@ -69,7 +78,10 @@ export function makeAppointmentsStore(
         },
       },
     ],
-    vaccines: [{ id: vaccineId, name: "Vacina de demonstração" }],
+    vaccines: [
+      { id: vaccineId, name: "Vacina de demonstração", cardGroup: "hepatitis_b", active: true },
+      { id: appointmentMockId(7), name: "Vacina anual de demonstração", cardGroup: "influenza", active: true },
+    ],
     entitlements: [
       C.DoseEntitlementSchema.parse({
         id: appointmentMockId(3),
@@ -327,6 +339,26 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     return a;
   }
   const api: AppointmentsData = {
+    async nextDoses(query) {
+      const q = parse(C.AppointmentNextDosesQuerySchema, query);
+      can("appointments.manage", q.unitId);
+      const patient = db.patients.find((p) => p.id === q.patientId);
+      if (!patient) return fail("resource.not_found");
+      const unit = session.units.find((u) => u.id === q.unitId)!;
+      const evaluatedOn = C.localDateTimeOf(db.now(), unit.timezone).date;
+      return C.AppointmentNextDosesSchema.parse({
+        patientId: patient.id,
+        evaluatedOn,
+        unavailable: patient.birthDate ? null : "no_birth_date",
+        items: patient.birthDate
+          ? patient.nextDoses.map((dose) => ({
+              ...dose,
+              status: dose.dueFrom <= evaluatedOn ? "due" : "upcoming",
+              vaccineIds: db.vaccines.filter((v) => v.active && v.cardGroup === dose.group).map((v) => v.id),
+            }))
+          : [],
+      });
+    },
     async schedule(unitId) {
       return copy(schedule(unitId));
     },

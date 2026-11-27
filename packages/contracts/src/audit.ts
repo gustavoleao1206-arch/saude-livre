@@ -217,6 +217,7 @@ export const AUDIT_ACTIONS = [
   'appointment.reply_received',
   'appointment.reservations_released',
   'appointment.service_messages_opted_out',
+  'appointment.next_doses_viewed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -486,6 +487,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointment.reply_received': 'Resposta à mensagem do agendamento recebida',
   'appointment.reservations_released': 'Reservas de dose liberadas por bloqueio ou recolhimento',
   'appointment.service_messages_opted_out': 'Pessoa pediu para não receber mensagens do serviço',
+  'appointment.next_doses_viewed': 'Próximas doses da pessoa consultadas para agendar',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {

@@ -4019,6 +4019,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     tenant: listaDaUnidade('GET /appointments/follow-up', (u) => `/appointments/follow-up?unitId=${u}`),
     contencao: na(SEM_ALVO),
   },
+  'GET /appointments/next-doses': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/next-doses?unitId=${rnd()}&patientId=${rnd()}`, status: [400] }),
+    // A pessoa da outra rede responde como uma inexistente, sem rastro; a unidade da outra rede é recusada.
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /appointments/next-doses',
+        atk.admin,
+        'get',
+        (id) => `/appointments/next-doses?unitId=${atk.unitId}&patientId=${id}`,
+        vic.familia.filhoId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /appointments/next-doses com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/appointments/next-doses?unitId=${unitId}&patientId=${vic.familia.filhoId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /appointments/{id}': {
     acesso: AG_LER,
     inocua: () => ({ caminho: `/appointments/${rnd()}`, status: [404] }),

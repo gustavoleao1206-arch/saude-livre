@@ -140,3 +140,97 @@ describe("Mock da agenda: regras e contratos", () => {
     await expect(outsider.get(a.id)).rejects.toMatchObject({ code: "access.forbidden" });
   });
 });
+
+describe("Próximas doses da agenda", () => {
+  const query = () => ({ unitId: session.activeUnitId!, patientId: db.patients[0]!.id });
+  it("Recepção recebe o esquema com due/upcoming e apenas as vacinas ativas de cada linha", async () => {
+    const reception = getMockSession("recepcao");
+    expect(reception.permissions).not.toContain("applications.read");
+    expect(reception.permissions).not.toContain("stock.read");
+    db.vaccines.push(
+      { ...db.vaccines[0]!, id: appointmentMockId(70) },
+      { ...db.vaccines[0]!, id: appointmentMockId(71), active: false },
+    );
+    const result = await createAppointmentsMock(reception, db).nextDoses(query());
+    expect(C.AppointmentNextDosesSchema.parse(result)).toEqual(result);
+    expect(result).toEqual({
+      patientId: db.patients[0]!.id,
+      evaluatedOn: "2026-11-24",
+      unavailable: null,
+      items: [
+        {
+          group: "hepatitis_b",
+          dose: "D1",
+          status: "upcoming",
+          dueFrom: "2026-11-26",
+          note: null,
+          vaccineIds: [db.vaccines[0]!.id, appointmentMockId(70)],
+        },
+        {
+          group: "influenza",
+          dose: "DA",
+          status: "due",
+          dueFrom: "2026-11-24",
+          note: null,
+          vaccineIds: [db.vaccines[1]!.id],
+        },
+      ],
+    });
+    result.items[0]!.vaccineIds.length = 0;
+    expect((await api.nextDoses(query())).items[0]!.vaccineIds).toHaveLength(2);
+  });
+  it("usa o dia da unidade e muda upcoming para due no dia previsto, sem exigir appointments.read", async () => {
+    const manager = createAppointmentsMock(
+      { ...session, permissions: ["appointments.manage"], networkPermissions: [] },
+      db,
+    );
+    db.now = () => new Date("2026-11-26T01:00:00Z");
+    expect(await manager.nextDoses(query())).toMatchObject({
+      evaluatedOn: "2026-11-25",
+      items: [expect.objectContaining({ status: "upcoming" }), expect.anything()],
+    });
+    db.now = () => new Date("2026-11-26T03:00:00Z");
+    expect(await manager.nextDoses(query())).toMatchObject({
+      evaluatedOn: "2026-11-26",
+      items: [expect.objectContaining({ status: "due" }), expect.anything()],
+    });
+  });
+  it("exige appointments.manage na unidade ativa e isola o tenant", async () => {
+    const reader = createAppointmentsMock(
+      { ...session, permissions: ["appointments.read"], networkPermissions: [] },
+      db,
+    );
+    await expect(reader.nextDoses(query())).rejects.toMatchObject({ code: "access.forbidden" });
+    await expect(api.nextDoses({ ...query(), unitId: session.units[1]!.id })).rejects.toMatchObject({
+      code: "access.forbidden",
+    });
+    const outsider = createAppointmentsMock(
+      { ...session, tenant: { ...session.tenant, id: appointmentMockId(99) } },
+      db,
+    );
+    await expect(outsider.nextDoses(query())).rejects.toMatchObject({ code: "access.forbidden" });
+  });
+  it("devolve 404 para pessoa desconhecida", async () => {
+    await expect(api.nextDoses({ ...query(), patientId: appointmentMockId(99) })).rejects.toMatchObject({
+      code: "resource.not_found",
+      problem: { status: 404 },
+    });
+  });
+  it.each(["unitId", "patientId"] as const)("valida %s no esquema da consulta", async (field) => {
+    await expect(api.nextDoses({ ...query(), [field]: "inválido" })).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+  });
+  it("valida também o esquema da resposta", async () => {
+    db.patients[0]!.nextDoses[0]!.dueFrom = "data inválida";
+    await expect(api.nextDoses(query())).rejects.toThrow();
+  });
+  it("retorna no_birth_date sem linhas quando a pessoa não tem nascimento", async () => {
+    db.patients[0]!.birthDate = null;
+    expect(await api.nextDoses(query())).toMatchObject({ unavailable: "no_birth_date", items: [] });
+  });
+  it("retorna uma lista vazia quando não há próximas doses", async () => {
+    db.patients[0]!.nextDoses = [];
+    expect(await api.nextDoses(query())).toMatchObject({ unavailable: null, items: [] });
+  });
+});
