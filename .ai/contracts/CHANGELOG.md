@@ -1,5 +1,23 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.14.0 — 2026-11-27 (M09 Pacotes, C-18: catálogo, composição versionada e termo do pacote, ADR-0016)
+
+Decisões P1–P7 aprovadas pelo proprietário em 22/11/2026; retomada pedida em 27/11/2026. `.ai/architecture/M09-pacotes.md`, seção 3.
+
+### Acrescentado
+- `packages.ts`:
+  - catálogo da rede: `VaccinePackage` (com a composição atual), `VaccinePackageDetail` (com todas as versões), `VaccinePackagePage` e `VaccinePackageListQuery` (busca e situação);
+  - composição versionada: `VaccinePackageVersion` e `VaccinePackageItem` (vacina, doses de 1 a 10 e o intervalo sugerido, só com mais de uma dose);
+  - pedidos: `VaccinePackageCreateRequest` (com a primeira composição), `VaccinePackageUpdateRequest` (nome, descrição e faixa etária), `VaccinePackageVersionCreateRequest` (composição nova) e `VaccinePackageStatusRequest` (desativar e reativar);
+  - termo do pacote (P9): `PackageTerm`, `PackageTermList`, `PackageTermDraftRequest` e as situações rascunho e publicado;
+  - dinheiro do pacote, para a C-19 e a tela: `packageAllocationCents()` (rateio pelo preço avulso, pelo maior resto) e `packageRefundCents()` (a devolução do P4 e do P7).
+- Permissão `packages.manage` (rede, sensível): o Administrador gere o catálogo e o termo. A Recepção e o Caixa passam a ter `packages.read`.
+- Problema `package.name_duplicate` (409).
+- Auditoria: `package.created`, `package.updated`, `package.deactivated`, `package.reactivated`, `package.version_created`, `package_term.drafted` e `package_term.published`; entidades `vaccine_package` e `package_term`.
+
+### Fica para a C-19
+- O tipo de item `package` na venda e na tabela de preços, os pedidos `package_swap` e os problemas da venda (`package.inactive`, `package.vaccine_without_price`, `package.term_missing`, `package.swap_other_line` e `application.package_not_paid`). Entram juntos para a tela de vendas não receber um tipo que ainda não sabe tratar.
+
 ## 0.13.1 — 2026-11-23 (fornecedores sem AFE e sem licença sanitária)
 
 Pedido do proprietário em 23/11/2026: "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença". A decisão 5 do M03/M04 (licença vencida recusa pedido e põe o recebimento em quarentena) fica revogada.

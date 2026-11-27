@@ -88,6 +88,11 @@ export const TENANT_TABLES = [
   'fiscal_documents',
   // M11 modo A (ADR-0017)
   'crm_contacts',
+  // M09 Pacotes (ADR-0016)
+  'vaccine_packages',
+  'vaccine_package_versions',
+  'vaccine_package_items',
+  'package_terms',
   // M07a (ADR-0018 e ADR-0019)
   'unit_schedule_settings',
   'unit_opening_hours',

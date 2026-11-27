@@ -73,12 +73,9 @@ A devolução sai pela forma do pagamento (P5: sem crédito do cliente).
 
 ## Consequências
 
-- **Contratos 0.14.0** (eram 0.13.0; o M07a entrou antes e usou 0.13.0, em 23/11/2026):
-  - tipo de item `package`;
-  - catálogo, versões e termos do pacote;
-  - `packageRefund()`;
-  - `package_swap`;
-  - os problemas `package.*` e `application.package_not_paid`.
+- **Contratos** (eram 0.13.0; o M07a entrou antes e usou 0.13.0, em 23/11/2026):
+  - **0.14.0 (C-18, 27/11/2026):** catálogo, versões e termo do pacote, `packageAllocationCents()` e `packageRefundCents()`;
+  - **na C-19:** o tipo de item `package` (venda e preços), `package_swap` e os problemas da venda e da aplicação. Os preços do pacote saíram da C-18 para entrar junto com o tipo de item, sem a tela de vendas receber um tipo que ainda não trata.
 - **Migração:**
   - as tabelas novas;
   - as colunas novas em `sale_prices`, `sale_items` e `dose_entitlements`;

@@ -125,7 +125,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     select: nonSensitive(
       (e) =>
         isDashboard(e) ||
-        (inModules('patients', 'appointments', 'sales', 'crm')(e) && e.code !== 'appointments.settings'),
+        // M09 (ADR-0016): consulta os pacotes para vender; gerir o catálogo é sensível e de rede.
+        (inModules('patients', 'appointments', 'sales', 'crm', 'packages')(e) && e.code !== 'appointments.settings'),
     ),
   },
   {
@@ -134,7 +135,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description: 'Vendas e caixa da unidade.',
     scope: 'unit',
     // M05 (decisão 14): consulta pacientes para escolher o pagador e o beneficiário.
-    select: nonSensitive((e) => isDashboard(e) || inModules('sales')(e) || e.code === 'patients.read'),
+    // M09 (ADR-0016): consulta os pacotes para vender.
+    select: nonSensitive((e) => isDashboard(e) || inModules('sales', 'packages')(e) || e.code === 'patients.read'),
   },
   {
     key: 'vaccinator',

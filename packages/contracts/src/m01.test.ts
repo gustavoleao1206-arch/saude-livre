@@ -343,6 +343,7 @@ describe('Permissões e papéis', () => {
       // M13 (0.11.0, ADR-0015): a configuração fiscal é por CNPJ, na rede.
       'fiscal.settings.manage',
       // M05 (0.5.0): a tabela de preços é da rede (decisão 1).
+      'packages.manage',
       'sales.prices.manage',
       // M03/M04 (0.4.0): catálogo, recolhimento e fornecedores valem para a rede inteira.
       'stock.catalog.manage',

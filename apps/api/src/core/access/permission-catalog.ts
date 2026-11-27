@@ -38,11 +38,15 @@ type OwnerTransaction = Prisma.TransactionClient;
  *   (`appointments.manage` e `appointments.settings`), então chegam a ele nas redes existentes pela própria regra, na
  *   execução que os introduz; o `appointments.read` ele já tinha. Esta lista não precisa de entrada: ela serve a
  *   códigos que já existiam (e, mesmo com entrada, a regra do papel é que decide o que ele recebe).
+ * - M09 Pacotes (0.14.0, ADR-0016): a Recepção e o Caixa passam a consultar os pacotes (`packages.read`, que já
+ *   existia), junto com a gestão do catálogo (`packages.manage`, nova, que vai só ao Administrador).
  */
 export const ROLE_RULE_ROLLOUTS: readonly { introducedWith: string; role: string; codes: readonly string[] }[] = [
   { introducedWith: 'purchases.approve', role: 'finance', codes: ['stock.read', 'purchases.read', 'suppliers.read'] },
   { introducedWith: 'sales.write', role: 'cashier', codes: ['patients.read'] },
   { introducedWith: 'crm.contact', role: 'reception', codes: ['crm.read'] },
+  { introducedWith: 'packages.manage', role: 'reception', codes: ['packages.read'] },
+  { introducedWith: 'packages.manage', role: 'cashier', codes: ['packages.read'] },
 ];
 
 /** Alçadas padrão de desconto (decisão 2 da Etapa 4) para os papéis do sistema que ainda não têm. */

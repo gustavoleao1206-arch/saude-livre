@@ -195,6 +195,14 @@ export const AUDIT_ACTIONS = [
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
+  // M09 Pacotes (0.14.0, ADR-0016): catálogo, composição e termo.
+  'package.created',
+  'package.updated',
+  'package.deactivated',
+  'package.reactivated',
+  'package.version_created',
+  'package_term.drafted',
+  'package_term.published',
   // M07a (0.13.0, ADR-0018 e ADR-0019).
   'appointment.schedule_updated',
   'appointment.schedule_exception_created',
@@ -262,6 +270,8 @@ export const AUDIT_ENTITY_TYPES = [
   'external_dose',
   'fiscal_settings',
   'fiscal_document',
+  'vaccine_package',
+  'package_term',
   'appointment',
   'schedule_exception',
 ] as const;
@@ -456,6 +466,13 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.document_cancelled': 'Nota fiscal cancelada',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
+  'package.created': 'Pacote de vacinação cadastrado',
+  'package.updated': 'Pacote de vacinação alterado',
+  'package.deactivated': 'Pacote de vacinação desativado',
+  'package.reactivated': 'Pacote de vacinação reativado',
+  'package.version_created': 'Nova composição do pacote de vacinação',
+  'package_term.drafted': 'Rascunho do termo do pacote criado',
+  'package_term.published': 'Termo do pacote publicado',
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
   'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',
   'appointment.schedule_exception_removed': 'Exceção na grade de agendamento removida',
@@ -522,6 +539,8 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   external_dose: 'Dose de outro local',
   fiscal_settings: 'Configuração fiscal',
   fiscal_document: 'Nota fiscal',
+  vaccine_package: 'Pacote de vacinação',
+  package_term: 'Termo do pacote',
   appointment: 'Agendamento',
   schedule_exception: 'Exceção na grade de agendamento',
 };

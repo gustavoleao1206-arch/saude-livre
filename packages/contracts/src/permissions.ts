@@ -143,6 +143,14 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar pacotes',
   },
+  // M09 Pacotes (0.14.0, ADR-0016): catálogo, composição e termo do pacote são da rede.
+  {
+    code: 'packages.manage',
+    module: 'packages',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Gerenciar o catálogo de pacotes e o termo do pacote',
+  },
   // M11 modo A (0.12.0, ADR-0017): lista de contatos da recepção. Não sensíveis por decisão (C11): a Recepção,
   // de MFA opcional, trabalha a lista, que só mostra as doses a tomar (sem histórico, sem CPF).
   {

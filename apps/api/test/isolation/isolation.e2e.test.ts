@@ -57,6 +57,7 @@ import {
 import { semearFamilia } from '../support/patients.js';
 import { semearComercial, semearDevolucao } from '../support/commerce.js';
 import { semearAgenda } from '../support/appointments.js';
+import { semearPacotes } from '../support/packages.js';
 import { semearSuprimentos } from '../support/supplies.js';
 
 /**
@@ -786,6 +787,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (M07a) Grade, exceção e um agendamento em cada rede, pela API.
   const agendaA = await semearAgenda(admin, un.MCZ, suprimentosA.vacinaId, familiaA.filhoId, t.clock);
   const agendaB = await semearAgenda(adminB, redeB.unidades.BEL, suprimentosB.vacinaId, familiaB.filhoId, t.clock);
+  const pacotesA = await semearPacotes(admin, 'A');
+  const pacotesB = await semearPacotes(adminB, 'B');
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -815,6 +818,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     suprimentos: suprimentosA,
     comercial: comercialA,
     agenda: agendaA,
+    pacotes: pacotesA,
   };
   const B: Lado = {
     nome: 'B',
@@ -841,6 +845,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     suprimentos: suprimentosB,
     comercial: comercialB,
     agenda: agendaB,
+    pacotes: pacotesB,
   };
 
   return {

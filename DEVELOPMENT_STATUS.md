@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 24/11/2026 pelo Claude._
+_Atualizado em 27/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -242,7 +242,8 @@ _Atualizado em 24/11/2026 pelo Claude._
       - Fase A e decisões P1–P7 aprovadas em 22/11, como recomendadas;
       - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
       - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
-      - próximo: C-18 (contratos 0.14.0, catálogo e termos; a 0.13.0 foi do M07a) e C-19 (venda, aplicação, troca e cancelamento); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
+      - C-18 feita em 27/11 (contratos 0.14.0): catálogo da rede com a composição versionada (só inclusão, conferida no banco), termo do pacote (rascunho e publicação), permissão `packages.manage` (Administrador) e `packages.read` para a Recepção e o Caixa; testes `test/packages/packages.e2e.test.ts` (4 casos), as 10 rotas na matriz de isolamento e as 4 tabelas na de RLS;
+      - próximo: C-19 (preços e venda do pacote, aplicação, troca e cancelamento) e T-0027 (telas); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);
