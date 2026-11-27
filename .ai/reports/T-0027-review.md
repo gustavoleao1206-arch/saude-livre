@@ -42,8 +42,9 @@ A retomada foi pedida pelo Luis em 27/11, repassada pelo Arnon. A sessão princi
 | Prettier, lint, tipos, OpenAPI em dia e gitleaks | ✅ |
 | Testes de componente do web | ✅ 1.976 (1.927 antes; 49 novos do Codex) |
 | Testes dos contratos | ✅ 210 |
-| Suíte da API | Ver o status da entrega (rodada com a 0.14.3) |
-| E2E com mocks dos pacotes | ✅ 8 de 8 (`e2e/packages.spec.ts`) |
+| Suíte da API | ✅ 1.104 (2 pulados), com a 0.14.3 |
+| E2E com mocks | ✅ 233 de 233; os dos pacotes são 8 de 8 (`e2e/packages.spec.ts`) |
+| E2E de ponta a ponta | ✅ 60 de 60, no banco próprio `sl_m09_test` |
 | Segurança e LGPD | ✅ Detalhes abaixo da tabela |
 | Acessibilidade e largura | ✅ axe sem violações e sem rolagem horizontal em 375, 768 e 1440 px, claro e escuro. Telas conferidas: catálogo, novo pacote, detalhe, termo, a venda com as doses do pacote e a página do termo para assinatura |
 
@@ -69,7 +70,6 @@ A retomada foi pedida pelo Luis em 27/11, repassada pelo Arnon. A sessão princi
 - **Termo para assinatura:** o aviso aparece como "Este documento não é nota fiscal", sem o ponto final do `RECEIPT_NOTICE`. É só o texto.
 - **Detalhe do pacote:** o título é "Detalhes do pacote" e o nome fica no cartão. É coerente com as outras telas de detalhe.
 - **Mock de aplicações:** continua com o estado dele e não simula `application.package_not_paid`. A regra vale na API, testada em `test/packages/package-sale.e2e.test.ts`, e a tela mostra a mensagem do problema.
-- **E2E de ponta a ponta (`pnpm test:e2e:fullstack`):** não rodado.
-  - O script apaga os dados do banco do `.env` (o `sl_dev` do Luis).
-  - Contra o `sl_test`, ele disputaria o banco com a sessão do M07.
-  - Fica para quando o banco puder ser usado sozinho.
+- **E2E de ponta a ponta (`pnpm test:e2e:fullstack`):** ✅ 60 de 60, com a API real, no banco próprio `sl_m09_test`.
+  - O script apaga os dados do banco de `DATABASE_MIGRATION_URL`, e o `.env` aponta para o `sl_dev` do Luis, por isso o banco foi trocado no ambiente.
+  - Os specs de ponta a ponta ainda não cobrem o pacote; o fluxo dele está nos testes da API e nos E2E com mocks.
