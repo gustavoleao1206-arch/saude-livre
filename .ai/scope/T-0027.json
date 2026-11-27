@@ -1,0 +1,30 @@
+{
+  "$comment": "T-0027 (telas do M09 Pacotes: catálogo com a composição e as versões, termo do pacote, o pacote no preço e na venda, as doses do pacote na venda e no paciente, a troca de vacina e o cancelamento com a devolução do P4; ADR-0016). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/pacotes/**",
+    "apps/web/src/app/(app)/vendas/**",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/mocks/packages/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/packages/**",
+    "apps/web/tests/commerce/**",
+    "apps/web/tests/patients/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
