@@ -1,4 +1,4 @@
-// Rotas de EMPRESAS CLIENTES, VENDAS, CAIXA e FINANCEIRO da API fictícia dos E2E com mocks (somente
+// Rotas de EMPRESAS CLIENTES, VENDAS, CAIXA, FINANCEIRO e PACOTES (M09) da API fictícia dos E2E com mocks (somente
 // testes; ver fake-api.ts), seções 4.1 a 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`.
 // Mesmas rotas, métodos e status da API real. As regras e a massa vêm da API fictícia em memória
 // `src/mocks/commerce/*`, a mesma dos testes de componente.
@@ -25,6 +25,8 @@ import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
 import { createFiscalMock } from "../../src/mocks/fiscal/data";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
+import type { PackagesData } from "../../src/features/packages/data";
+import { createPackagesMock } from "../../src/mocks/packages/data";
 import { commerceMockControls } from "../../src/mocks/commerce/store";
 
 interface Apis {
@@ -33,6 +35,7 @@ interface Apis {
   finance: FinanceData;
   companies: CompaniesData;
   fiscal: FiscalData;
+  packages: PackagesData;
 }
 type Query = Record<string, string>;
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
@@ -96,6 +99,8 @@ const ROUTES = [
   route("POST", "sales/:id/payments", 201, (a, [id], _q, b) => a.sales.pay(id!, b), IDEM),
   route("POST", "sales/:id/exchanges", 200, (a, [id], _q, b) => a.sales.exchange(id!, b), IDEM),
   route("POST", "sales/:id/requests", 201, (a, [id], _q, b) => a.sales.createRequest(id!, b), IDEM),
+  // M09 (T-0027): a troca de vacina da dose do pacote (P6).
+  route("POST", "sales/:id/package-swap", 201, (a, [id], _q, b) => a.packages.requestSwap(id!, b), IDEM),
   route("POST", "sales/:id/receipts/:id/print", 200, (a, [id, payment]) => a.sales.printPaymentReceipt(id!, payment!)),
   route("GET", "sale-requests", 200, (a, _i, q) => a.sales.requests(q as never)),
   route("POST", "sale-requests/:id/approve", 200, (a, [id], _q, b) => a.sales.approveRequest(id!, b), IDEM),
@@ -103,6 +108,18 @@ const ROUTES = [
   route("POST", "sale-requests/:id/withdraw", 200, (a, [id]) => a.sales.withdrawRequest(id!), IDEM),
   route("GET", "dose-entitlements", 200, (a, _i, q) => a.sales.entitlements(q as never)),
   route("POST", "dose-entitlements/:id/beneficiary", 200, (a, [id], _q, b) => a.sales.changeBeneficiary(id!, b), IDEM),
+  route("GET", "dose-entitlements/:id/package-swap-options", 200, (a, [id]) => a.packages.swapOptions(id!)),
+  // --- pacotes de vacinação (M09, ADR-0016; T-0027): catálogo da rede com versões e o termo do pacote
+  route("GET", "vaccine-packages", 200, (a, _i, q) => a.packages.list(q as never)),
+  route("POST", "vaccine-packages", 201, (a, _i, _q, b) => a.packages.create(b), IDEM),
+  route("GET", "vaccine-packages/:id", 200, (a, [id]) => a.packages.get(id!)),
+  route("PATCH", "vaccine-packages/:id", 200, (a, [id], _q, b) => a.packages.update(id!, b)),
+  route("POST", "vaccine-packages/:id/versions", 200, (a, [id], _q, b) => a.packages.createVersion(id!, b)),
+  route("POST", "vaccine-packages/:id/deactivate", 200, (a, [id], _q, b) => a.packages.deactivate(id!, b)),
+  route("POST", "vaccine-packages/:id/reactivate", 200, (a, [id], _q, b) => a.packages.reactivate(id!, b)),
+  route("GET", "package-terms", 200, (a) => a.packages.terms()),
+  route("POST", "package-terms", 201, (a, _i, _q, b) => a.packages.draftTerm(b)),
+  route("POST", "package-terms/:id/publish", 200, (a, [id]) => a.packages.publishTerm(id!)),
   route("GET", "sale-refunds", 200, (a, _i, q) => a.sales.refunds(q as never)),
   route("POST", "sale-refunds/:id/execute", 200, (a, [id], _q, b) => a.sales.executeRefund(id!, b), IDEM),
   route("POST", "sale-refunds/:id/reroute", 200, (a, [id], _q, b) => a.sales.rerouteRefund(id!, b), IDEM),
@@ -238,6 +255,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       finance: createFinanceMock(scoped),
       companies: createCompaniesMock(scoped),
       fiscal: createFiscalMock(scoped),
+      packages: createPackagesMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);
