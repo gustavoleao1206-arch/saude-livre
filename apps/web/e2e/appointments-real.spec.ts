@@ -140,8 +140,10 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
   expect(vaccine, "uma vacina com saldo na unidade (estoque do supplies-real)").toBeDefined();
   vaccineName = vaccine!.vaccineName;
   // A vacina entra na linha da gripe do cartão: a pessoa adulta sem dose dela "já pode tomar" (0.13.2).
-  const catalogVaccine = await a.get<{ version: number }>(`/vaccines/${vaccine!.vaccineId}`);
-  await a.patch(`/vaccines/${vaccine!.vaccineId}`, { version: catalogVaccine.version, cardGroup: "influenza" });
+  const catalogVaccine = await a.get<{ version: number; cardGroup: string | null }>(`/vaccines/${vaccine!.vaccineId}`);
+  if (catalogVaccine.cardGroup !== "influenza") {
+    await a.patch(`/vaccines/${vaccine!.vaccineId}`, { version: catalogVaccine.version, cardGroup: "influenza" });
+  }
   const current = await a.get<{ items: { itemId: string }[] } | { itemId: string }[]>(
     `/sale-prices/current?unitId=${unitId}`,
   );
