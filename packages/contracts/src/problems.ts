@@ -333,6 +333,31 @@ export const PROBLEM_CODES = [
   },
   /** (0.14.0, ADR-0016) Pacotes de vacinação: catálogo e termo. */
   { code: 'package.name_duplicate', status: 409, message: 'Já existe um pacote com este nome.', field: 'name' },
+  /** (0.14.1) Venda e aplicação do pacote. */
+  {
+    code: 'package.inactive',
+    status: 422,
+    message: 'Este pacote está desativado e não entra em venda nova.',
+    field: 'items',
+  },
+  {
+    code: 'package.vaccine_without_price',
+    status: 422,
+    message:
+      'Uma vacina do pacote está sem preço avulso nesta unidade. Cadastre o preço dela: a devolução do pacote depende dele.',
+    field: 'items',
+  },
+  {
+    code: 'package.term_missing',
+    status: 422,
+    message: 'Ainda não há termo do pacote publicado. Peça ao administrador para publicá-lo antes de vender.',
+    field: 'items',
+  },
+  {
+    code: 'application.package_not_paid',
+    status: 422,
+    message: 'A dose do pacote só é aplicada com o pacote pago.',
+  },
   /** (0.13.0, ADR-0018) Agendamentos. */
   {
     code: 'appointment.schedule_not_configured',

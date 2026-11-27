@@ -57,6 +57,9 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
   const userIds = new Set<string>();
   const vaccineIds = new Set<string>();
   const serviceIds = new Set<string>();
+  const packageIds = new Set<string>();
+  const packageVersionIds = new Set<string>();
+  const packageTermIds = new Set<string>();
   const acquirerIds = new Set<string>();
   const companyIds = new Set<string>();
   const contractIds = new Set<string>();
@@ -69,6 +72,9 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
       if (i.beneficiaryPersonId) personIds.add(i.beneficiaryPersonId);
       if (i.vaccineId) vaccineIds.add(i.vaccineId);
       if (i.serviceId) serviceIds.add(i.serviceId);
+      if (i.packageId) packageIds.add(i.packageId);
+      if (i.packageVersionId) packageVersionIds.add(i.packageVersionId);
+      if (i.packageTermId) packageTermIds.add(i.packageTermId);
     }
     for (const p of s.payments) {
       userIds.add(p.receivedBy);
@@ -78,6 +84,21 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
     for (const r of s.refunds) for (const u of [r.createdBy, r.executedBy, r.reroutedBy]) if (u) userIds.add(u);
     for (const r of s.requests) for (const u of [r.requestedBy, r.decidedBy]) if (u) userIds.add(u);
   }
+  // M09: o nome do pacote, o número da versão da composição e a versão do termo gravados no item.
+  const [packages, packageVersions, packageTerms] = await Promise.all([
+    packageIds.size
+      ? tx.vaccinePackage.findMany({ where: { id: { in: [...packageIds] } }, select: { id: true, name: true } })
+      : [],
+    packageVersionIds.size
+      ? tx.vaccinePackageVersion.findMany({
+          where: { id: { in: [...packageVersionIds] } },
+          select: { id: true, number: true },
+        })
+      : [],
+    packageTermIds.size
+      ? tx.packageTerm.findMany({ where: { id: { in: [...packageTermIds] } }, select: { id: true, version: true } })
+      : [],
+  ]);
   const [people, users, vaccines, services, acquirers, units, companies, contracts] = await Promise.all([
     tx.patient.findMany({
       where: { id: { in: [...personIds] } },
@@ -101,7 +122,9 @@ async function namesFor(tx: TenantTransactionClient, sales: readonly SaleRow[]) 
   return {
     person: new Map(people.map((p) => [p.id, displayNameOf(p)])),
     user: new Map(users.map((u) => [u.id, u.name])),
-    item: new Map([...vaccines, ...services].map((x) => [x.id, x.name])),
+    item: new Map([...vaccines, ...services, ...packages].map((x) => [x.id, x.name])),
+    packageVersion: new Map(packageVersions.map((v) => [v.id, v.number])),
+    packageTerm: new Map(packageTerms.map((t) => [t.id, t.version])),
     acquirer: new Map(acquirers.map((a) => [a.id, a.name])),
     unit: new Map(units.map((u) => [u.id, u.name])),
     company: new Map(companies.map((c) => [c.id, c])),
@@ -225,7 +248,7 @@ function toRequest(
 ): SaleRequest {
   const items = (r.items as unknown as RequestItemJson[]).map((i) => {
     const item = sale.items.find((x) => x.id === i.itemId);
-    const itemId = item?.vaccineId ?? item?.serviceId ?? '';
+    const itemId = item?.vaccineId ?? item?.serviceId ?? item?.packageId ?? '';
     return {
       itemId: i.itemId,
       itemName: names.item.get(itemId) ?? '',
@@ -314,7 +337,7 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
         ? { kind: sale.saleDiscountKind as 'percent' | 'amount', value: m2(sale.saleDiscountValue) }
         : null,
     items: sale.items.map((i) => {
-      const itemId = (i.vaccineId ?? i.serviceId)!;
+      const itemId = (i.vaccineId ?? i.serviceId ?? i.packageId)!;
       return {
         id: i.id,
         itemKind: i.itemKind as SaleItemKind,
@@ -333,6 +356,15 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
             : null,
         discountAmount: m2(i.discountAmount),
         total: m2(i.total),
+        ...(i.packageVersionId && i.packageTermId
+          ? {
+              package: {
+                versionId: i.packageVersionId,
+                versionNumber: names.packageVersion.get(i.packageVersionId) ?? 1,
+                termVersion: names.packageTerm.get(i.packageTermId) ?? 1,
+              },
+            }
+          : {}),
       };
     }),
     payments: sale.payments.map((p) => toPayment(p, names, bank)),

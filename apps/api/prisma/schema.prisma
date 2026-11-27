@@ -1295,10 +1295,11 @@ model SaleService {
 model SalePrice {
   tenantId  String   @map("tenant_id") @db.Uuid
   id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  /// vaccine | service
+  /// vaccine | service | package
   itemKind  String   @map("item_kind")
   vaccineId String?  @map("vaccine_id") @db.Uuid
   serviceId String?  @map("service_id") @db.Uuid
+  packageId String?  @map("package_id") @db.Uuid
   unitId    String?  @map("unit_id") @db.Uuid
   price     Decimal  @db.Decimal(14, 2)
   validFrom DateTime @map("valid_from") @db.Timestamptz(6)
@@ -1307,6 +1308,7 @@ model SalePrice {
 
   @@unique([tenantId, id])
   @@index([tenantId, itemKind, vaccineId, serviceId, unitId, validFrom(sort: Desc)])
+  @@index([tenantId, packageId, unitId, validFrom(sort: Desc)])
   @@map("sale_prices")
 }
 
@@ -1386,10 +1388,14 @@ model SaleItem {
   id                  String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   saleId              String   @map("sale_id") @db.Uuid
   position            Int
-  /// vaccine | service
+  /// vaccine | service | package
   itemKind            String   @map("item_kind")
   vaccineId           String?  @map("vaccine_id") @db.Uuid
   serviceId           String?  @map("service_id") @db.Uuid
+  /// M09 (ADR-0016): o pacote, a versão da composição e a do termo, gravados no rascunho.
+  packageId           String?  @map("package_id") @db.Uuid
+  packageVersionId    String?  @map("package_version_id") @db.Uuid
+  packageTermId       String?  @map("package_term_id") @db.Uuid
   beneficiaryPersonId String?  @map("beneficiary_person_id") @db.Uuid
   quantity            Int
   cancelledQuantity   Int      @default(0) @map("cancelled_quantity")
@@ -1432,12 +1438,16 @@ model DoseEntitlement {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
   cancelledBy         String?   @map("cancelled_by") @db.Uuid
+  /// M09 (ADR-0016): dose de pacote — a posição da vacina na composição (a dose é `doseIndex` dessa vacina), o preço
+  /// avulso da vacina na unidade na confirmação e a parte do total do item. Nulos nas doses avulsas.
+  packageItemPosition Int?      @map("package_item_position")
+  listPrice           Decimal?  @map("list_price") @db.Decimal(14, 2)
+  allocatedAmount     Decimal?  @map("allocated_amount") @db.Decimal(14, 2)
 
   sale Sale     @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   item SaleItem @relation(fields: [tenantId, saleItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, id])
-  @@unique([tenantId, saleItemId, doseIndex])
   @@index([tenantId, beneficiaryPersonId, status])
   @@index([tenantId, soldUnitId, status])
   @@map("dose_entitlements")

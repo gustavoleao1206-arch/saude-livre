@@ -128,7 +128,7 @@ O sistema precisa:
 | `package_terms` *(nova)* | O termo do pacote (P9): versão, texto, rascunho ou publicado, quem publicou | Como os termos do M02: publicado é imutável; vender exige um publicado |
 | `sale_prices` *(muda)* | Ganha `package_id` e o tipo `package` | O preço do pacote segue a regra das vacinas: da rede e da unidade, com vigência, nunca retroativo |
 | `sale_items` *(muda)* | Ganha o tipo `package`, `package_id`, `package_version_id` e `package_term_id` (a versão do termo aceita) | No pacote: beneficiário obrigatório, quantidade 1 e sem `intent` (as doses nascem "agendar") |
-| `dose_entitlements` *(muda)* | Ganha `list_price` (preço avulso da vacina na unidade, na confirmação) e `allocated_amount` (a parte do total do item) | Preenchidos na confirmação de **todos** os itens de vacina e de pacote. O banco confere que os rateios de um item somam o total dele |
+| `dose_entitlements` *(muda)* | Ganha `list_price` (preço avulso da vacina na unidade, na confirmação), `allocated_amount` (a parte do total do item) e `package_item_position` (a posição da vacina na composição) | Preenchidos na confirmação dos itens de **pacote** (C-19a: as doses avulsas continuam com a regra do N12). O banco confere que os rateios de um item somam o total dele. No pacote, o número da dose é por vacina |
 | `sale_requests` *(muda)* | Novo tipo `package_swap` (troca de vacina de uma dose pendente, P6) | Aprovado por outra pessoa, como os outros pedidos |
 
 ### 3.2 Venda (M05)
@@ -264,7 +264,8 @@ devolução agora                  = máx(0, devolução acumulada permitida −
 | Passo | Quem | O quê |
 |---|---|---|
 | C-18 | Claude | ✅ 27/11/2026: contratos 0.14.0, migração `20261127100000_m09_pacotes_catalogo`, permissão `packages.manage`, catálogo, versões e termo do pacote, `packageAllocationCents()` e `packageRefundCents()`, testes |
-| C-19 | Claude | Preços do pacote e o tipo de item `package` (saíram da C-18 para entrarem juntos), venda do pacote (rateio e direitos), regra de pagamento na aplicação, troca, cancelamento com `packageRefundCents()`, alertas, isolamento |
+| C-19a | Claude | ✅ 27/11/2026 (contratos 0.14.1, migração `20261127200000_m09_venda_do_pacote`): preço do pacote, item `package` na venda a pessoa (versão e termo gravados no rascunho), direitos de dose com o preço avulso e o rateio (o banco confere a soma), regra de pagamento na aplicação (P2) |
+| C-19b | Claude | Troca de vacina (`package_swap`), cancelamento com `packageRefundCents()`, avisos da venda (faixa etária e dose já tomada), alertas e o isolamento das rotas novas |
 | T-0027 | Codex | Telas (3.9), sobre as fachadas |
 | C-20 | Claude | E2E de ponta a ponta e o roteiro "Testar a Etapa 6 sozinho" |
 

@@ -19,7 +19,7 @@ import {
 import { PercentSchema, PercentValueSchema } from './finance.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
 import { AddressInputSchema, AddressSchema, IsoDateSchema } from './patients.js';
-import { SaleItemKindSchema } from './sales.js';
+import { ContractItemKindSchema } from './sales.js';
 
 /*
  * Empresas clientes e contratos (M05, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
@@ -199,7 +199,7 @@ export const isContractInForce = (
 
 export const CompanyContractPriceSchema = z
   .object({
-    itemKind: SaleItemKindSchema,
+    itemKind: ContractItemKindSchema,
     itemId: UuidSchema,
     itemName: z.string(),
     price: MoneyValueSchema,
@@ -270,7 +270,7 @@ export type CompanyContractListQueryParsed = z.output<typeof CompanyContractList
 
 export const CompanyContractPriceInputSchema = z
   .object({
-    itemKind: SaleItemKindSchema,
+    itemKind: ContractItemKindSchema,
     itemId: z.uuid({ error: 'Selecione o item' }),
     price: MoneySchema.refine((v) => Number(v) > 0, 'O preço precisa ser maior que zero'),
   })

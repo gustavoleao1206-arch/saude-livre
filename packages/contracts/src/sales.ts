@@ -40,10 +40,20 @@ import { IsoDateSchema } from './patients.js';
  * só por id nos filtros; texto livre por `POST …/search`.
  */
 
-export const SALE_ITEM_KINDS = ['vaccine', 'service'] as const;
+/** (0.14.1, M09) O pacote de vacinação é um item da venda a pessoa (ADR-0016). */
+export const SALE_ITEM_KINDS = ['vaccine', 'service', 'package'] as const;
 export const SaleItemKindSchema = z.enum(SALE_ITEM_KINDS, { error: 'Selecione o tipo do item' });
 export type SaleItemKind = z.infer<typeof SaleItemKindSchema>;
-export const SALE_ITEM_KIND_LABELS: Record<SaleItemKind, string> = { vaccine: 'Vacina', service: 'Serviço' };
+export const SALE_ITEM_KIND_LABELS: Record<SaleItemKind, string> = {
+  vaccine: 'Vacina',
+  service: 'Serviço',
+  package: 'Pacote de vacinação',
+};
+
+/** Itens do contrato da empresa (4b): vacina e serviço. O pacote é só da venda a pessoa (P2, pago na venda). */
+export const CONTRACT_ITEM_KINDS = ['vaccine', 'service'] as const;
+export const ContractItemKindSchema = z.enum(CONTRACT_ITEM_KINDS, { error: 'Selecione o tipo do item' });
+export type ContractItemKind = z.infer<typeof ContractItemKindSchema>;
 
 // ---------------------------------------------------------------- serviços vendáveis (2.1.1)
 
@@ -274,6 +284,10 @@ export const SaleItemRequestSchema = z
   .superRefine((v, ctx) => {
     if (v.itemKind === 'vaccine') {
       if (!v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'Selecione quando aplicar' });
+    } else if (v.itemKind === 'package') {
+      // As doses do pacote nascem "agendar" (ADR-0016); o pacote é vendido um por item.
+      if (v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'O pacote não tem quando aplicar' });
+      if (v.quantity !== 1) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'Um pacote por item' });
     } else {
       if (v.beneficiaryPersonId) {
         ctx.addIssue({ code: 'custom', path: ['beneficiaryPersonId'], message: 'Serviço não tem beneficiário' });
@@ -312,12 +326,17 @@ export function saleDraftIssues(
   if (customerKind === 'person') {
     if (!draft.payerPersonId) issues.push({ path: ['payerPersonId'], message: 'Selecione o pagador' });
     draft.items.forEach((item, i) => {
-      if (item.itemKind === 'vaccine' && !item.beneficiaryPersonId) {
+      if (item.itemKind !== 'service' && !item.beneficiaryPersonId) {
         issues.push({ path: ['items', i, 'beneficiaryPersonId'], message: 'Selecione quem vai receber a vacina' });
       }
     });
-  } else if (draft.payerPersonId) {
-    issues.push({ path: ['payerPersonId'], message: 'A venda à empresa não tem pagador' });
+  } else {
+    if (draft.payerPersonId) issues.push({ path: ['payerPersonId'], message: 'A venda à empresa não tem pagador' });
+    draft.items.forEach((item, i) => {
+      if (item.itemKind === 'package') {
+        issues.push({ path: ['items', i, 'itemKind'], message: 'O pacote é vendido só à pessoa' });
+      }
+    });
   }
   return issues;
 }
@@ -380,6 +399,12 @@ export const SaleItemSchema = z
     discountAmount: MoneyValueSchema,
     /** Total do item ainda vigente (sem as doses canceladas). */
     total: MoneyValueSchema,
+    /**
+     * (0.14.1) Pacote: a versão da composição e a do termo gravadas no item (ADR-0016). Ausente nos outros itens.
+     */
+    package: z
+      .object({ versionId: UuidSchema, versionNumber: z.number().int().min(1), termVersion: z.number().int().min(1) })
+      .optional(),
   })
   .meta({ id: 'SaleItem' });
 export type SaleItem = z.infer<typeof SaleItemSchema>;
@@ -921,6 +946,20 @@ export const DoseEntitlementSchema = z
     applicationUnitId: UuidSchema.nullable(),
     createdAt: IsoDateTimeSchema,
     cancelledAt: IsoDateTimeSchema.nullable(),
+    /**
+     * (0.14.1) Dose de pacote: o pacote, a posição da vacina na composição, a dose dela ("dose 2 de 3"), o preço
+     * avulso da data da venda e a parte do total do pacote (ADR-0016). Ausente nas doses avulsas.
+     */
+    package: z
+      .object({
+        packageId: UuidSchema,
+        packageName: z.string(),
+        position: z.number().int().min(1),
+        vaccineDoses: z.number().int().min(1),
+        listPrice: MoneyValueSchema,
+        allocatedAmount: MoneyValueSchema,
+      })
+      .optional(),
   })
   .meta({ id: 'DoseEntitlement' });
 export type DoseEntitlement = z.infer<typeof DoseEntitlementSchema>;

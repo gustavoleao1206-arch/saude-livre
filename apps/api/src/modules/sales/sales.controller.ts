@@ -88,6 +88,10 @@ const SALE_PROBLEMS = [
   'contract.inactive',
   'contract.item_not_covered',
   'company.inactive',
+  // M09 (ADR-0016): o pacote ativo, com termo publicado e o preço avulso de cada vacina.
+  'package.inactive',
+  'package.term_missing',
+  'package.vaccine_without_price',
 ] as const;
 
 /**

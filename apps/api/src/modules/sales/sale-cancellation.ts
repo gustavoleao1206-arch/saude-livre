@@ -28,6 +28,10 @@ export async function cancellationOf(
   const lines = items.map((req, i) => {
     const item = sale.items.find((x) => x.id === req.itemId);
     if (!item) throw fieldError(`${path}.${String(i)}.itemId`, 'Selecione um item desta venda');
+    // M09: o cancelamento de doses de pacote, com a devolução do P4, chega na C-19b.
+    if (item.itemKind === 'package') {
+      throw fieldError(`${path}.${String(i)}.itemId`, 'O cancelamento de doses de pacote ainda não está disponível');
+    }
     const remaining = item.quantity - item.cancelledQuantity;
     const doses = pending.filter((d) => d.saleItemId === item.id).slice(0, req.quantity);
     const cancellable = item.itemKind === 'vaccine' ? doses.length : remaining;

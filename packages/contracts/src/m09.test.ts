@@ -6,6 +6,8 @@ import {
   packageRefundCents,
   PackageTermDraftRequestSchema,
   type PackageRefundDoseState,
+  SaleCreateRequestSchema,
+  SaleItemRequestSchema,
   VaccinePackageCreateRequestSchema,
   VaccinePackageUpdateRequestSchema,
   VaccinePackageVersionCreateRequestSchema,
@@ -150,5 +152,28 @@ describe('M09: devolução do pacote (P4 e P7)', () => {
 
   it('recusa valores negativos', () => {
     expect(() => packageRefundCents({ itemTotalCents: -1n, doses: [], alreadyRefundedCents: 0n })).toThrow(RangeError);
+  });
+});
+
+describe('M09: o pacote como item da venda (0.14.1)', () => {
+  const item = { itemKind: 'package', itemId: A, beneficiaryPersonId: B, quantity: 1 } as const;
+
+  it('um pacote por item, sem "quando aplicar"', () => {
+    expect(SaleItemRequestSchema.safeParse(item).success).toBe(true);
+    expect(SaleItemRequestSchema.safeParse({ ...item, quantity: 2 }).success).toBe(false);
+    expect(SaleItemRequestSchema.safeParse({ ...item, intent: 'scheduled' }).success).toBe(false);
+  });
+
+  it('na venda a pessoa, o pacote pede o beneficiário; na venda à empresa, não entra', () => {
+    const pessoa = { unitId: A, payerPersonId: B, items: [{ ...item, beneficiaryPersonId: null }] };
+    const semBeneficiario = SaleCreateRequestSchema.safeParse(pessoa);
+    expect(semBeneficiario.error?.issues.map((i) => i.path.join('.'))).toEqual(['items.0.beneficiaryPersonId']);
+    const empresa = SaleCreateRequestSchema.safeParse({
+      unitId: A,
+      customerKind: 'company',
+      contractId: B,
+      items: [item],
+    });
+    expect(empresa.error?.issues.map((i) => i.message)).toEqual(['O pacote é vendido só à pessoa']);
   });
 });

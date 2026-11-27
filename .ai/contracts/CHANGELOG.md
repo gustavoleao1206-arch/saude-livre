@@ -1,5 +1,21 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.14.1 — 2026-11-27 (M09 Pacotes, C-19a: o pacote no preço, na venda e na aplicação, ADR-0016)
+
+### Acrescentado
+- `SALE_ITEM_KINDS` ganha `package` (rótulo "Pacote de vacinação"): preço da rede e da unidade (`POST /sale-prices`, a lista vigente e o histórico) e item da venda a pessoa.
+- `SaleItemRequest` do pacote: quantidade 1, sem `intent`, com o beneficiário (venda a pessoa). Na venda à empresa, o pacote é recusado (`saleDraftIssues`).
+- `SaleItem.package` (opcional): a versão da composição e a do termo gravadas no item.
+- `DoseEntitlement.package` (opcional): o pacote, a posição da vacina na composição, quantas doses ela tem, o preço avulso da data da venda e a parte do total do item. No pacote, `doseIndex` é a dose daquela vacina.
+- Problemas `package.inactive`, `package.term_missing`, `package.vaccine_without_price` e `application.package_not_paid` (todos 422).
+- `CONTRACT_ITEM_KINDS` e `ContractItemKindSchema`: os preços do contrato da empresa continuam só com vacina e serviço.
+
+### Mudado
+- `CompanyContractPrice` e `CompanyContractPriceInput` usam `ContractItemKindSchema` (mesmos valores de antes).
+
+### Fica para a C-19b
+- A troca de vacina (`package_swap`), o cancelamento com `packageRefundCents()`, os avisos da venda (faixa etária e dose já tomada) e os alertas. Até lá, o pacote fica fora do cancelamento por item e da troca sem devolução (`validation_failed`).
+
 ## 0.14.0 — 2026-11-27 (M09 Pacotes, C-18: catálogo, composição versionada e termo do pacote, ADR-0016)
 
 Decisões P1–P7 aprovadas pelo proprietário em 22/11/2026; retomada pedida em 27/11/2026. `.ai/architecture/M09-pacotes.md`, seção 3.

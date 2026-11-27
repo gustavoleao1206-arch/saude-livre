@@ -4288,6 +4288,10 @@ export interface components {
         | 'crm.not_in_list'
         | 'crm.channel_not_allowed'
         | 'package.name_duplicate'
+        | 'package.inactive'
+        | 'package.vaccine_without_price'
+        | 'package.term_missing'
+        | 'application.package_not_paid'
         | 'appointment.schedule_not_configured'
         | 'appointment.slot_unavailable'
         | 'appointment.slot_full'
@@ -9637,7 +9641,7 @@ export interface components {
     };
     SaleCurrentPrice: {
       /** @enum {string} */
-      itemKind: 'vaccine' | 'service';
+      itemKind: 'vaccine' | 'service' | 'package';
       /** Format: uuid */
       itemId: string;
       itemName: string;
@@ -9656,7 +9660,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
-      itemKind: 'vaccine' | 'service';
+      itemKind: 'vaccine' | 'service' | 'package';
       /** Format: uuid */
       itemId: string;
       /** Format: uuid */
@@ -9675,7 +9679,7 @@ export interface components {
     };
     SalePriceCreateRequest: {
       /** @enum {string} */
-      itemKind: 'vaccine' | 'service';
+      itemKind: 'vaccine' | 'service' | 'package';
       /** Format: uuid */
       itemId: string;
       /** Format: uuid */
@@ -9761,7 +9765,7 @@ export interface components {
       payerPersonId: string | null;
       items: {
         /** @enum {string} */
-        itemKind: 'vaccine' | 'service';
+        itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
         /**
@@ -9928,7 +9932,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
-      itemKind: 'vaccine' | 'service';
+      itemKind: 'vaccine' | 'service' | 'package';
       /** Format: uuid */
       itemId: string;
       itemName: string;
@@ -9945,6 +9949,12 @@ export interface components {
       discount: components['schemas']['DiscountValue'] | null;
       discountAmount: string;
       total: string;
+      package?: {
+        /** Format: uuid */
+        versionId: string;
+        versionNumber: number;
+        termVersion: number;
+      };
     };
     SalePayment: {
       /** Format: uuid */
@@ -10133,7 +10143,7 @@ export interface components {
       payerPersonId: string | null;
       items: {
         /** @enum {string} */
-        itemKind: 'vaccine' | 'service';
+        itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
         /**
@@ -10278,7 +10288,7 @@ export interface components {
       }[];
       add: {
         /** @enum {string} */
-        itemKind: 'vaccine' | 'service';
+        itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
         /**
@@ -10429,6 +10439,15 @@ export interface components {
       createdAt: string;
       /** Format: date-time */
       cancelledAt: string | null;
+      package?: {
+        /** Format: uuid */
+        packageId: string;
+        packageName: string;
+        position: number;
+        vaccineDoses: number;
+        listPrice: string;
+        allocatedAmount: string;
+      };
     };
     EntitlementBeneficiaryRequest: {
       /** Format: uuid */
@@ -20971,6 +20990,16 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
+      /** @description Problem (application/problem+json): `application.package_not_paid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   createApplication: {
@@ -21040,7 +21069,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required` */
+      /** @description Problem (application/problem+json): `application.package_not_paid`, `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -27670,7 +27699,7 @@ export interface operations {
       query: {
         cursor?: string;
         limit?: number;
-        itemKind: 'vaccine' | 'service';
+        itemKind: 'vaccine' | 'service' | 'package';
         itemId: string;
         unitId?: string;
       };
@@ -28035,7 +28064,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -28302,7 +28331,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -28393,7 +28422,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -28484,7 +28513,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -28575,7 +28604,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -28757,7 +28786,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.exchange_requires_refund` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`, `sale.exchange_requires_refund` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -28848,7 +28877,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.refund_plan_mismatch` */
+      /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`, `sale.refund_plan_mismatch` */
       422: {
         headers: {
           [name: string]: unknown;

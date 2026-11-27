@@ -16469,6 +16469,21 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `application.package_not_paid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "summary": "O que a tela precisa para aplicar um direito de dose na unidade: lotes FEFO, triagem e doses anteriores",
@@ -16583,7 +16598,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required`",
+            "description": "Problem (application/problem+json): `application.package_not_paid`, `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -27846,7 +27861,8 @@
               "type": "string",
               "enum": [
                 "vaccine",
-                "service"
+                "service",
+                "package"
               ]
             }
           },
@@ -28516,7 +28532,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -28972,7 +28988,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29124,7 +29140,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29276,7 +29292,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29428,7 +29444,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29732,7 +29748,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.exchange_requires_refund`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`, `sale.exchange_requires_refund`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29884,7 +29900,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `sale.refund_plan_mismatch`",
+            "description": "Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price`, `sale.refund_plan_mismatch`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -35336,6 +35352,10 @@
               "crm.not_in_list",
               "crm.channel_not_allowed",
               "package.name_duplicate",
+              "package.inactive",
+              "package.vaccine_without_price",
+              "package.term_missing",
+              "application.package_not_paid",
               "appointment.schedule_not_configured",
               "appointment.slot_unavailable",
               "appointment.slot_full",
@@ -52609,7 +52629,8 @@
             "type": "string",
             "enum": [
               "vaccine",
-              "service"
+              "service",
+              "package"
             ]
           },
           "itemId": {
@@ -52683,7 +52704,8 @@
             "type": "string",
             "enum": [
               "vaccine",
-              "service"
+              "service",
+              "package"
             ]
           },
           "itemId": {
@@ -52755,7 +52777,8 @@
             "type": "string",
             "enum": [
               "vaccine",
-              "service"
+              "service",
+              "package"
             ]
           },
           "itemId": {
@@ -53032,7 +53055,8 @@
                   "type": "string",
                   "enum": [
                     "vaccine",
-                    "service"
+                    "service",
+                    "package"
                   ]
                 },
                 "itemId": {
@@ -53633,7 +53657,8 @@
             "type": "string",
             "enum": [
               "vaccine",
-              "service"
+              "service",
+              "package"
             ]
           },
           "itemId": {
@@ -53700,6 +53725,32 @@
           "total": {
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "package": {
+            "type": "object",
+            "properties": {
+              "versionId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "versionNumber": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "termVersion": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "versionId",
+              "versionNumber",
+              "termVersion"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -54491,7 +54542,8 @@
                   "type": "string",
                   "enum": [
                     "vaccine",
-                    "service"
+                    "service",
+                    "package"
                   ]
                 },
                 "itemId": {
@@ -54893,7 +54945,8 @@
                   "type": "string",
                   "enum": [
                     "vaccine",
-                    "service"
+                    "service",
+                    "package"
                   ]
                 },
                 "itemId": {
@@ -55425,6 +55478,46 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "package": {
+            "type": "object",
+            "properties": {
+              "packageId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "packageName": {
+                "type": "string"
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "vaccineDoses": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "listPrice": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "allocatedAmount": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "packageId",
+              "packageName",
+              "position",
+              "vaccineDoses",
+              "listPrice",
+              "allocatedAmount"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

@@ -52,6 +52,9 @@ type EntitlementRow = {
   vaccineId: string;
   soldUnitId: string;
   saleId: string;
+  /** M09 (P2): a dose de pacote só é aplicada com a venda paga. */
+  itemKind: string;
+  paymentStatus: string;
 };
 
 type ApplicationRow = {
@@ -524,13 +527,21 @@ export class ApplicationsService {
   ): Promise<EntitlementRow> {
     const rows = lock
       ? await tx.$queryRaw<EntitlementRow[]>`
-          SELECT id, status, beneficiary_person_id AS "beneficiaryPersonId", vaccine_id AS "vaccineId",
-                 sold_unit_id AS "soldUnitId", sale_id AS "saleId"
-            FROM dose_entitlements WHERE id = ${id}::uuid FOR UPDATE`
+          SELECT e.id, e.status, e.beneficiary_person_id AS "beneficiaryPersonId", e.vaccine_id AS "vaccineId",
+                 e.sold_unit_id AS "soldUnitId", e.sale_id AS "saleId", i.item_kind AS "itemKind",
+                 s.payment_status AS "paymentStatus"
+            FROM dose_entitlements e
+            JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
+            JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
+           WHERE e.id = ${id}::uuid FOR UPDATE OF e`
       : await tx.$queryRaw<EntitlementRow[]>`
-          SELECT id, status, beneficiary_person_id AS "beneficiaryPersonId", vaccine_id AS "vaccineId",
-                 sold_unit_id AS "soldUnitId", sale_id AS "saleId"
-            FROM dose_entitlements WHERE id = ${id}::uuid`;
+          SELECT e.id, e.status, e.beneficiary_person_id AS "beneficiaryPersonId", e.vaccine_id AS "vaccineId",
+                 e.sold_unit_id AS "soldUnitId", e.sale_id AS "saleId", i.item_kind AS "itemKind",
+                 s.payment_status AS "paymentStatus"
+            FROM dose_entitlements e
+            JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
+            JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
+           WHERE e.id = ${id}::uuid`;
     const row = rows[0];
     if (
       !row ||
@@ -539,6 +550,10 @@ export class ApplicationsService {
       !['pending', 'scheduled', 'reserved'].includes(row.status)
     ) {
       throw new ProblemException('application.entitlement_unavailable');
+    }
+    // P2 (ADR-0016): a dose de pacote só é aplicada com o pacote pago (ou pago e devolvido em parte).
+    if (row.itemKind === 'package' && !['paid', 'partially_refunded'].includes(row.paymentStatus)) {
+      throw new ProblemException('application.package_not_paid');
     }
     return row;
   }

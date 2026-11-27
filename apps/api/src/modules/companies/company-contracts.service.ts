@@ -11,7 +11,7 @@ import {
   type CompanyContractUpdateRequestSchema,
   isContractInForce,
   type ProblemCode,
-  type SaleItemKind,
+  type ContractItemKind,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -115,7 +115,7 @@ const todayIn = (timezone: string, now: Date): string =>
     .slice(0, 10);
 
 interface PriceKey {
-  readonly itemKind: SaleItemKind;
+  readonly itemKind: ContractItemKind;
   readonly itemId: string;
 }
 const priceKey = (p: PriceKey): string => `${p.itemKind}:${p.itemId}`;
@@ -238,7 +238,7 @@ export class CompanyContractsService {
         .map((p) => {
           const itemId = (p.vaccineId ?? p.serviceId) as string;
           return {
-            itemKind: p.itemKind as SaleItemKind,
+            itemKind: p.itemKind as ContractItemKind,
             itemId,
             itemName: itemName.get(itemId) ?? '',
             price: m2(p.price),
@@ -340,7 +340,7 @@ export class CompanyContractsService {
       select: { itemKind: true, vaccineId: true, serviceId: true, price: true },
     });
     return rows.map((r) => ({
-      itemKind: r.itemKind as SaleItemKind,
+      itemKind: r.itemKind as ContractItemKind,
       itemId: (r.vaccineId ?? r.serviceId) as string,
       price: m2(r.price),
     }));

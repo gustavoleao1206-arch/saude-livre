@@ -17,6 +17,7 @@ import {
   saleDraftIssues,
   type SaleExchangeRequestSchema,
   type SaleItemIntent,
+  type SaleItemKind,
   type SaleItemRequest,
   type SaleListQuerySchema,
   type SalePage,
@@ -58,6 +59,13 @@ import {
 } from './sale-views.js';
 import { unitToday } from '../cash/cash.service.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
+import {
+  type PackageRef,
+  packageDoses,
+  packageEntitlementRows,
+  packagesStillCurrent,
+  resolvePackages,
+} from './sale-packages.js';
 
 export type SaleCreateInput = z.output<typeof SaleCreateRequestSchema>;
 export type SaleUpdateInput = z.output<typeof SaleUpdateRequestSchema>;
@@ -337,9 +345,11 @@ export class SalesService {
         where: { id: { in: items.filter((i) => i.itemKind === 'service').map((i) => i.itemId) } },
       }),
     ]);
+    // M09 (ADR-0016): pacote ativo, termo publicado e preço avulso de cada vacina; a venda à empresa não tem pacote.
+    const packageRefs = prices ? await resolvePackages(tx, items, prices) : items.map(() => null);
     const active = new Set([...vaccines, ...services].filter((x) => x.status === 'active').map((x) => x.id));
     const listPrices = items.map((item, i) => {
-      if (!active.has(item.itemId))
+      if (item.itemKind !== 'package' && !active.has(item.itemId))
         throw fieldError(`items.${String(i)}.itemId`, 'Selecione uma vacina ou um serviço ativo');
       if (contractPrices) {
         const price = contractPrices.get(priceKey(item.itemKind, item.itemId));
@@ -366,7 +376,7 @@ export class SalesService {
       })),
       saleDiscount,
     );
-    return { listPrices, totals };
+    return { listPrices, totals, packageRefs };
   }
 
   private async writeItems(
@@ -377,6 +387,7 @@ export class SalesService {
     listPrices: readonly bigint[],
     totals: ReturnType<typeof priceSale>,
     firstPosition = 1,
+    packageRefs: readonly (PackageRef | null)[] = [],
   ): Promise<void> {
     for (const [i, item] of items.entries()) {
       const line = totals.lines[i]!;
@@ -388,6 +399,9 @@ export class SalesService {
           itemKind: item.itemKind,
           vaccineId: item.itemKind === 'vaccine' ? item.itemId : null,
           serviceId: item.itemKind === 'service' ? item.itemId : null,
+          packageId: item.itemKind === 'package' ? item.itemId : null,
+          packageVersionId: packageRefs[i]?.versionId ?? null,
+          packageTermId: packageRefs[i]?.termId ?? null,
           beneficiaryPersonId: item.beneficiaryPersonId,
           quantity: item.quantity,
           intent: item.intent,
@@ -408,7 +422,7 @@ export class SalesService {
       const contract =
         input.customerKind === 'company' ? await this.contractFor(tx, input.contractId!, input.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
-      const { listPrices, totals } = await this.priceItems(
+      const { listPrices, totals, packageRefs } = await this.priceItems(
         tx,
         input.unitId,
         input.items,
@@ -437,7 +451,7 @@ export class SalesService {
           updatedBy: auth.user.id,
         },
       });
-      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals);
+      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals, 1, packageRefs);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -476,7 +490,7 @@ export class SalesService {
       const contract =
         sale.customerKind === 'company' ? await this.contractFor(tx, sale.contractId!, sale.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
-      const { listPrices, totals } = await this.priceItems(
+      const { listPrices, totals, packageRefs } = await this.priceItems(
         tx,
         sale.unitId,
         input.items,
@@ -484,7 +498,7 @@ export class SalesService {
         contract?.prices ?? null,
       );
       await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
-      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals);
+      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals, 1, packageRefs);
       await tx.sale.update({
         where: { id: sale.id },
         data: {
@@ -545,7 +559,14 @@ export class SalesService {
       },
     });
     const rows: Prisma.DoseEntitlementCreateManyInput[] = [];
+    const packagePrices = sale.items.some((i) => i.itemKind === 'package')
+      ? await currentPrices(tx, sale.unitId, this.clock.now())
+      : null;
     for (const item of sale.items) {
+      if (item.itemKind === 'package') {
+        rows.push(...(await packageEntitlementRows(tx, sale, item, packagePrices!)));
+        continue;
+      }
       if (item.itemKind !== 'vaccine') continue;
       for (let dose = 1; dose <= item.quantity; dose += 1) {
         rows.push({
@@ -598,8 +619,8 @@ export class SalesService {
    */
   private async assertStillCurrent(tx: TenantTransactionClient, sale: SaleRow): Promise<void> {
     const items = sale.items.map((i) => ({
-      itemKind: i.itemKind as 'vaccine' | 'service',
-      itemId: (i.vaccineId ?? i.serviceId)!,
+      itemKind: i.itemKind as SaleItemKind,
+      itemId: (i.vaccineId ?? i.serviceId ?? i.packageId)!,
       beneficiaryPersonId: i.beneficiaryPersonId,
       quantity: i.quantity,
       intent: (i.intent as SaleItemIntent | null) ?? null,
@@ -618,13 +639,19 @@ export class SalesService {
     } else {
       const prices = await currentPrices(tx, sale.unitId, this.clock.now());
       changed = sale.items.filter((i) => {
-        const current = prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!));
+        const current = prices.get(priceKey(i.itemKind as SaleItemKind, (i.vaccineId ?? i.serviceId ?? i.packageId)!));
         return !current || current.price !== m2(i.listPrice);
       });
     }
     if (changed.length) {
       throw new ProblemException('sale.price_changed', {
         detail: `${String(changed.length)} item(ns) com preço diferente do rascunho.`,
+      });
+    }
+    // M09: o pacote mudou de composição ou de termo (ou foi desativado) desde o rascunho: grave o rascunho de novo.
+    if (!(await packagesStillCurrent(tx, sale.items))) {
+      throw new ProblemException('sale.price_changed', {
+        detail: 'O pacote mudou de composição ou de termo desde o rascunho (ou foi desativado).',
       });
     }
   }
@@ -817,6 +844,12 @@ export class SalesService {
       assertVersion(sale, input.version);
       if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
       const { lines, total: cancelled } = await cancellationOf(tx, sale, input.cancel, 'cancel');
+      // M09: o pacote não entra na troca (C-19a): uma venda nova vende o pacote.
+      input.add.forEach((item, i) => {
+        if (item.itemKind === 'package') {
+          throw fieldError(`add.${String(i)}.itemKind`, 'O pacote não entra na troca; faça uma venda nova');
+        }
+      });
       await this.assertPeople(tx, sale.payerPersonId, input.add, false);
       const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.add, null);
       const courtesy = totals.gross > 0n && totals.total === 0n;
@@ -1087,6 +1120,7 @@ export class SalesService {
     ]);
     const vaccine = new Map(vaccines.map((v) => [v.id, v.name]));
     const person = new Map(people.map((p) => [p.id, displayNameOf(p)]));
+    const packageOf = await packageDoses(tx, rows);
     return rows.map((r) => ({
       id: r.id,
       saleId: r.saleId,
@@ -1104,6 +1138,7 @@ export class SalesService {
       applicationUnitId: r.applicationUnitId,
       createdAt: r.createdAt.toISOString(),
       cancelledAt: r.cancelledAt?.toISOString() ?? null,
+      ...(packageOf.has(r.id) ? { package: packageOf.get(r.id)! } : {}),
     }));
   }
 

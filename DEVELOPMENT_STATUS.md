@@ -244,7 +244,8 @@ _Atualizado em 27/11/2026 pelo Claude._
       - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
       - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
       - C-18 feita em 27/11 (contratos 0.14.0): catálogo da rede com a composição versionada (só inclusão, conferida no banco), termo do pacote (rascunho e publicação), permissão `packages.manage` (Administrador) e `packages.read` para a Recepção e o Caixa; testes `test/packages/packages.e2e.test.ts` (4 casos), as 10 rotas na matriz de isolamento e as 4 tabelas na de RLS;
-      - próximo: C-19 (preços e venda do pacote, aplicação, troca e cancelamento) e T-0027 (telas); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
+      - C-19a feita em 27/11 (contratos 0.14.1): o pacote na tabela de preços e na venda a pessoa (versão e termo gravados), doses com o preço avulso e o rateio conferido no banco, e a 1ª dose só com o pacote pago; testes `test/packages/package-sale.e2e.test.ts` (2 casos);
+      - próximo: C-19b (troca, cancelamento com devolução, avisos e alertas) e T-0027 (telas); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);

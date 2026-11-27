@@ -60,7 +60,12 @@ export class ApplicationsController {
     summary: 'O que a tela precisa para aplicar um direito de dose na unidade: lotes FEFO, triagem e doses anteriores',
   })
   @ResponseSchema(ApplicationOptionsSchema, { description: 'Opções da aplicação' })
-  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'application.entitlement_unavailable')
+  @ApiProblems(
+    ...ADMIN_READ_PROBLEMS,
+    'validation_failed',
+    'application.entitlement_unavailable',
+    'application.package_not_paid',
+  )
   options(
     @Query({ schema: ApplicationOptionsQuerySchema }) query: ApplicationOptionsInput,
     @CurrentAuth() auth: RequestAuth,
@@ -80,6 +85,7 @@ export class ApplicationsController {
     ...ADMIN_WRITE_PROBLEMS,
     'conflict.idempotency',
     'application.entitlement_unavailable',
+    'application.package_not_paid',
     'application.lot_unavailable',
     'application.screening_outdated',
     'application.screening_blocked',
