@@ -43,6 +43,7 @@ import { StockModule } from './modules/stock/stock.module.js';
 import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { FiscalModule } from './modules/fiscal/fiscal.module.js';
 import { CrmModule } from './modules/crm/crm.module.js';
+import { PackagesModule } from './modules/packages/packages.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
@@ -84,6 +85,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     ApplicationsModule,
     FiscalModule,
     CrmModule,
+    PackagesModule,
     MessagingModule,
     AppointmentsModule,
     FinanceModule,

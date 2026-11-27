@@ -351,6 +351,7 @@ describe('administração: papéis e permissões (sl_test)', () => {
     });
     expect([...(await getRole(roles.cashier)).permissions].sort()).toEqual([
       'dashboard.view',
+      'packages.read',
       'patients.read',
       'sales.cash.operate',
       'sales.read',
@@ -368,6 +369,7 @@ describe('administração: papéis e permissões (sl_test)', () => {
     expect(denied[2]).toMatchObject({ entityType: 'role', entityId: roles.cashier });
     expect(denied[2]!.changes).toMatchObject({ rule: 'role_exceeds_operator' });
     expect([...(denied[2]!.changes as { permissions: string[] }).permissions].sort()).toEqual([
+      'packages.read',
       'patients.read',
       'sales.cash.operate',
       'sales.read',

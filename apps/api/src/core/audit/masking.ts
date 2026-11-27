@@ -115,6 +115,25 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.document_retried': [],
   'fiscal.document_cancelled': [],
   // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
+  // M09 Pacotes (0.14.0): catálogo da rede, sem dado pessoal.
+  'package.created': [
+    'name',
+    'ageFromMonths',
+    'ageToMonths',
+    ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
+  ],
+  'package.updated': ['name', 'description', 'ageFromMonths', 'ageToMonths'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'package.deactivated': [],
+  'package.reactivated': [],
+  'package.version_created': [
+    'number',
+    ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
+  ],
+  'package_term.drafted': ['version'],
+  'package_term.published': ['version'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.

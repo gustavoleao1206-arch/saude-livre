@@ -20,6 +20,10 @@ export interface ApplicationFixture {
   fiscalDocumentId: string;
   /** (M11, ADR-0017) Contato do CRM com a pessoa da rede de teste. */
   crmContactId: string;
+  /** (M09, ADR-0016) Pacote com a versão 1 (um item) e o termo do pacote em rascunho. */
+  packageId: string;
+  packageVersionId: string;
+  packageTermId: string;
   /** (M07a, ADR-0018) Exceção da grade, agendamento ativo, doses (uma reservada; outra livre para o controle). */
   scheduleExceptionId: string;
   appointmentId: string;
@@ -195,6 +199,25 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
         createdBy: f.userId,
       },
     });
+    // M09 (ADR-0016): pacote com a versão 1 e um item (na mesma transação, como a guarda exige) e o termo do pacote.
+    const pkg = await tx.vaccinePackage.create({
+      data: {
+        tenantId,
+        name: 'Pacote da matriz',
+        nameKey: 'pacote da matriz',
+        createdBy: f.userId,
+        updatedBy: f.userId,
+      },
+    });
+    const pkgVersion = await tx.vaccinePackageVersion.create({
+      data: { tenantId, packageId: pkg.id, number: 1, createdBy: f.userId },
+    });
+    await tx.vaccinePackageItem.create({
+      data: { tenantId, versionId: pkgVersion.id, position: 1, vaccineId: f.vaccineId, doses: 2, intervalDays: 30 },
+    });
+    const pkgTerm = await tx.packageTerm.create({
+      data: { tenantId, version: 1, body: 'Termo do pacote da matriz de RLS (teste).', createdBy: f.userId },
+    });
     // M07a (ADR-0018 e ADR-0019): grade, agendamento ativo com uma dose reservada no lote do M08 (mais uma dose de
     // saldo inicial, para o controle da aplicação continuar com dose livre), contato, mensagem enviada e oposição.
     await postStock(tx, {
@@ -304,6 +327,9 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       externalDoseId: external.id,
       fiscalDocumentId: fiscal.id,
       crmContactId: crm.id,
+      packageId: pkg.id,
+      packageVersionId: pkgVersion.id,
+      packageTermId: pkgTerm.id,
     };
   });
 }

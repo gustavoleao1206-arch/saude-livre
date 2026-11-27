@@ -331,6 +331,8 @@ export const PROBLEM_CODES = [
     message: 'Este canal não está autorizado para esta pessoa.',
     field: 'channel',
   },
+  /** (0.14.0, ADR-0016) Pacotes de vacinação: catálogo e termo. */
+  { code: 'package.name_duplicate', status: 409, message: 'Já existe um pacote com este nome.', field: 'name' },
   /** (0.13.0, ADR-0018) Agendamentos. */
   {
     code: 'appointment.schedule_not_configured',

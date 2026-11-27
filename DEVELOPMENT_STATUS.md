@@ -226,7 +226,7 @@ _Atualizado em 27/11/2026 pelo Claude._
         - testes: contratos 188, API 1.077 (2 pulados), web 1.864, E2E com mocks 215 de 215 e de ponta a ponta 56 de 56 (no `sl_test`, numa worktree temporária);
         - **telas na T-0028, aprovada em 24/11** (`.ai/reports/T-0028-review.md`, três rodadas): agenda do dia e da semana, novo agendamento, detalhe com chegada e venda, pendências, grade, cartões do painel e a fila de aplicação com a dose agendada ou reservada (aberta pelo link "Aplicar");
         - testes depois da T-0028: contratos 188, API 1.077 (2 pulados), web 1.911, E2E com mocks 225 (10 novos) e de ponta a ponta 60 de 60 (4 novos, no `sl_test`);
-        - **próxima dose para a Recepção (27/11)**: `GET /appointments/next-doses` (contratos 0.13.2, `appointments.manage`, leitura auditada, sem o histórico do cartão); o aviso "antes do intervalo" e a leitura usam o mesmo cálculo; tela na T-0031, aprovada (`.ai/reports/T-0031-review.md`);
+        - **próxima dose para a Recepção (27/11)**: `GET /appointments/next-doses` (contratos 0.13.2, `appointments.manage`, leitura auditada, sem o histórico do cartão); o aviso "antes do intervalo" e a leitura usam o mesmo cálculo; tela na T-0031, aprovada (`.ai/reports/T-0031-review.md`); testes com o M09 (C-18) já no `develop`: contratos 206, API 1.099 (2 pulados), web 1.927; antes da integração, E2E com mocks 225 de 225 e de ponta a ponta 60 de 60;
         - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador) e o RT antes do M07b;
     - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
       - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
@@ -243,7 +243,8 @@ _Atualizado em 27/11/2026 pelo Claude._
       - Fase A e decisões P1–P7 aprovadas em 22/11, como recomendadas;
       - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
       - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
-      - próximo: C-18 (contratos 0.14.0, catálogo e termos; a 0.13.0 foi do M07a) e C-19 (venda, aplicação, troca e cancelamento); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
+      - C-18 feita em 27/11 (contratos 0.14.0): catálogo da rede com a composição versionada (só inclusão, conferida no banco), termo do pacote (rascunho e publicação), permissão `packages.manage` (Administrador) e `packages.read` para a Recepção e o Caixa; testes `test/packages/packages.e2e.test.ts` (4 casos), as 10 rotas na matriz de isolamento e as 4 tabelas na de RLS;
+      - próximo: C-19 (preços e venda do pacote, aplicação, troca e cancelamento) e T-0027 (telas); P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes;
     - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
       - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
       - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);

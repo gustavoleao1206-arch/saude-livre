@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AUDIT_ACTIONS,
+  PERMISSION_CATALOG,
+  packageAllocationCents,
+  packageRefundCents,
+  PackageTermDraftRequestSchema,
+  type PackageRefundDoseState,
+  VaccinePackageCreateRequestSchema,
+  VaccinePackageUpdateRequestSchema,
+  VaccinePackageVersionCreateRequestSchema,
+} from './index.js';
+
+const A = '0190f5d6-0000-7000-8000-00000000000a';
+const B = '0190f5d6-0000-7000-8000-00000000000b';
+
+describe('M09: catálogo de pacotes', () => {
+  const base = { name: 'Pacote 1º ano', items: [{ vaccineId: A, doses: 3, intervalDays: 60 }] };
+
+  it('aceita a composição e preenche os opcionais', () => {
+    const v = VaccinePackageCreateRequestSchema.parse(base);
+    expect(v).toEqual({
+      name: 'Pacote 1º ano',
+      description: null,
+      ageFromMonths: null,
+      ageToMonths: null,
+      items: [{ vaccineId: A, doses: 3, intervalDays: 60 }],
+    });
+  });
+
+  it('recusa composição vazia, vacina repetida e doses fora do limite', () => {
+    expect(VaccinePackageCreateRequestSchema.safeParse({ ...base, items: [] }).success).toBe(false);
+    const repetida = { ...base, items: [base.items[0], { vaccineId: A, doses: 1 }] };
+    expect(VaccinePackageCreateRequestSchema.safeParse(repetida).success).toBe(false);
+    for (const doses of [0, 11, 1.5]) {
+      expect(VaccinePackageCreateRequestSchema.safeParse({ ...base, items: [{ vaccineId: A, doses }] }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('o intervalo só vale para mais de uma dose', () => {
+    const r = VaccinePackageCreateRequestSchema.safeParse({
+      ...base,
+      items: [{ vaccineId: B, doses: 1, intervalDays: 30 }],
+    });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(['items', 0, 'intervalDays']);
+  });
+
+  it('a idade final não fica abaixo da inicial', () => {
+    const r = VaccinePackageCreateRequestSchema.safeParse({ ...base, ageFromMonths: 12, ageToMonths: 6 });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(['ageToMonths']);
+    expect(
+      VaccinePackageUpdateRequestSchema.safeParse({ name: 'X1', version: 1, ageFromMonths: 0, ageToMonths: 0 }).success,
+    ).toBe(true);
+  });
+
+  it('a composição nova pede a versão do cadastro', () => {
+    expect(VaccinePackageVersionCreateRequestSchema.safeParse({ items: base.items }).success).toBe(false);
+    expect(VaccinePackageVersionCreateRequestSchema.safeParse({ version: 2, items: base.items }).success).toBe(true);
+  });
+
+  it('o termo tem ao menos 20 caracteres', () => {
+    expect(PackageTermDraftRequestSchema.safeParse({ body: 'curto' }).success).toBe(false);
+    expect(PackageTermDraftRequestSchema.safeParse({ body: 'Termo de adesão ao pacote de vacinação.' }).success).toBe(
+      true,
+    );
+  });
+
+  it('gerir pacotes é só de rede e sensível; as ações de auditoria existem', () => {
+    const manage = PERMISSION_CATALOG.find((p) => p.code === 'packages.manage');
+    expect(manage).toMatchObject({ module: 'packages', sensitive: true, networkOnly: true });
+    expect(AUDIT_ACTIONS).toEqual(
+      expect.arrayContaining(['package.created', 'package.version_created', 'package_term.published']),
+    );
+  });
+});
+
+describe('M09: rateio do pacote', () => {
+  it('fecha no centavo, na proporção do preço avulso', () => {
+    // Avulso 150 + 150 + 89,90 = 389,90; pacote por 333,33.
+    const parts = packageAllocationCents(33_333n, [15_000n, 15_000n, 8_990n]);
+    expect(parts.reduce((a, b) => a + b, 0n)).toBe(33_333n);
+    expect(parts).toEqual([12_824n, 12_824n, 7_685n]);
+  });
+
+  it('com desconto que zera o item, todas as partes ficam em zero', () => {
+    expect(packageAllocationCents(0n, [100n, 200n])).toEqual([0n, 0n]);
+  });
+
+  it('recusa dose sem preço avulso e pacote sem doses', () => {
+    expect(() => packageAllocationCents(100n, [100n, 0n])).toThrow(RangeError);
+    expect(() => packageAllocationCents(100n, [])).toThrow(RangeError);
+  });
+});
+
+describe('M09: devolução do pacote (P4 e P7)', () => {
+  const dose = (listPriceCents: bigint, state: PackageRefundDoseState) => ({ listPriceCents, state });
+  // Pacote de 3 doses de R$ 150,00 avulsas, vendido por R$ 360,00.
+  const T = 36_000n;
+
+  it.each([
+    {
+      caso: 'nada aplicado, cancela tudo: devolve tudo',
+      doses: [dose(15_000n, 'cancelled'), dose(15_000n, 'cancelled'), dose(15_000n, 'cancelled')],
+      ja: 0n,
+      devolve: 36_000n,
+    },
+    {
+      caso: 'uma aplicada, cancela o resto: a aplicada pelo avulso',
+      doses: [dose(15_000n, 'applied'), dose(15_000n, 'cancelled'), dose(15_000n, 'cancelled')],
+      ja: 0n,
+      devolve: 21_000n,
+    },
+    {
+      caso: 'cancela uma e mantém duas: as que ficam passam a valer pelo avulso',
+      doses: [dose(15_000n, 'kept'), dose(15_000n, 'kept'), dose(15_000n, 'cancelled')],
+      ja: 0n,
+      devolve: 6_000n,
+    },
+    {
+      caso: 'segunda vez: desconta o que já foi devolvido',
+      doses: [dose(15_000n, 'cancelled'), dose(15_000n, 'cancelled'), dose(15_000n, 'cancelled')],
+      ja: 6_000n,
+      devolve: 30_000n,
+    },
+    {
+      caso: 'duas aplicadas: devolve só a diferença',
+      doses: [dose(15_000n, 'applied'), dose(15_000n, 'applied'), dose(15_000n, 'cancelled')],
+      ja: 0n,
+      devolve: 6_000n,
+    },
+    {
+      caso: 'avulso das aplicadas acima do pago: não devolve nem cobra',
+      doses: [dose(20_000n, 'applied'), dose(20_000n, 'applied'), dose(20_000n, 'cancelled')],
+      ja: 0n,
+      devolve: 0n,
+    },
+    {
+      caso: 'já devolvido acima do permitido: zero',
+      doses: [dose(15_000n, 'applied'), dose(15_000n, 'kept'), dose(15_000n, 'cancelled')],
+      ja: 6_000n,
+      devolve: 0n,
+    },
+  ])('$caso', ({ doses, ja, devolve }) => {
+    expect(packageRefundCents({ itemTotalCents: T, doses, alreadyRefundedCents: ja })).toBe(devolve);
+  });
+
+  it('recusa valores negativos', () => {
+    expect(() => packageRefundCents({ itemTotalCents: -1n, doses: [], alreadyRefundedCents: 0n })).toThrow(RangeError);
+  });
+});

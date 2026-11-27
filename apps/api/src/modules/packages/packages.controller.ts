@@ -1,0 +1,212 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  type PackageTerm,
+  PackageTermDraftRequestSchema,
+  type PackageTermList,
+  PackageTermListSchema,
+  PackageTermSchema,
+  UuidSchema,
+  VaccinePackageCreateRequestSchema,
+  type VaccinePackageDetail,
+  VaccinePackageDetailSchema,
+  VaccinePackageListQuerySchema,
+  type VaccinePackagePage,
+  VaccinePackagePageSchema,
+  type VaccinePackageStatusRequest,
+  VaccinePackageStatusRequestSchema,
+  VaccinePackageUpdateRequestSchema,
+  VaccinePackageVersionCreateRequestSchema,
+} from '@sl/contracts';
+import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
+import { RequireCsrfOnRead } from '../../core/auth/csrf.guard.js';
+import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
+import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
+import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
+import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
+import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
+import {
+  type PackageTermDraftInput,
+  PackagesService,
+  type VaccinePackageCreateInput,
+  type VaccinePackageListQueryParsed,
+  type VaccinePackageUpdateInput,
+  type VaccinePackageVersionCreateInput,
+} from './packages.service.js';
+
+const NETWORK = { scope: 'network' } as const;
+
+/**
+ * Catálogo de pacotes de vacinação da rede (M09, ADR-0016). Ler: `packages.read`; gerir: `packages.manage`
+ * (rede, MFA). A composição é versionada: a venda (C-19) guarda a versão vendida.
+ */
+@ApiTags('pacotes')
+@ApiUnitHeader()
+@Controller({ path: 'vaccine-packages', version: '1' })
+@RequirePermission('packages.read')
+export class VaccinePackagesController {
+  constructor(
+    private readonly packages: PackagesService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'listVaccinePackages', summary: 'Lista os pacotes, com a composição atual' })
+  @ResponseSchema(VaccinePackagePageSchema, { description: 'Página de pacotes, em ordem de nome' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  list(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: VaccinePackageListQuerySchema }) query: VaccinePackageListQueryParsed,
+  ): Promise<VaccinePackagePage> {
+    return this.packages.list(auth, query);
+  }
+
+  @Post()
+  @RequirePermission('packages.manage', NETWORK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({ operationId: 'createVaccinePackage', summary: 'Cadastra um pacote com a primeira composição' })
+  @ResponseSchema(VaccinePackageDetailSchema, { status: HttpStatus.CREATED, description: 'Pacote cadastrado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'package.name_duplicate', 'conflict.idempotency')
+  create(
+    @Body({ schema: VaccinePackageCreateRequestSchema }) body: VaccinePackageCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccinePackageDetail> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.packages.create(auth, meta.client, body),
+      { idOf: (p) => p.id, reload: (id) => this.packages.get(id) },
+    );
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getVaccinePackage', summary: 'Detalhe do pacote, com todas as versões da composição' })
+  @ResponseSchema(VaccinePackageDetailSchema, { description: 'Pacote' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  get(@Param('id', { schema: UuidSchema }) id: string): Promise<VaccinePackageDetail> {
+    return this.packages.get(id);
+  }
+
+  @Patch(':id')
+  @RequirePermission('packages.manage', NETWORK)
+  @ApiOperation({ operationId: 'updateVaccinePackage', summary: 'Altera nome, descrição e faixa etária' })
+  @ResponseSchema(VaccinePackageDetailSchema, { description: 'Pacote alterado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict', 'package.name_duplicate')
+  update(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: VaccinePackageUpdateRequestSchema }) body: VaccinePackageUpdateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccinePackageDetail> {
+    return this.packages.update(auth, meta.client, id, body);
+  }
+
+  @Post(':id/versions')
+  @RequirePermission('packages.manage', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'createVaccinePackageVersion',
+    summary: 'Grava uma composição nova (a próxima versão); as vendas feitas continuam com a delas',
+  })
+  @ResponseSchema(VaccinePackageDetailSchema, { description: 'Pacote com a versão nova' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict')
+  createVersion(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: VaccinePackageVersionCreateRequestSchema }) body: VaccinePackageVersionCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccinePackageDetail> {
+    return this.packages.createVersion(auth, meta.client, id, body);
+  }
+
+  @Post(':id/deactivate')
+  @RequirePermission('packages.manage', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ operationId: 'deactivateVaccinePackage', summary: 'Desativa o pacote (não entra em venda nova)' })
+  @ResponseSchema(VaccinePackageDetailSchema, { description: 'Pacote desativado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict')
+  deactivate(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: VaccinePackageStatusRequestSchema }) body: VaccinePackageStatusRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccinePackageDetail> {
+    return this.packages.setStatus(auth, meta.client, id, body.version, 'inactive');
+  }
+
+  @Post(':id/reactivate')
+  @RequirePermission('packages.manage', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ operationId: 'reactivateVaccinePackage', summary: 'Reativa o pacote' })
+  @ResponseSchema(VaccinePackageDetailSchema, { description: 'Pacote reativado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict')
+  reactivate(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: VaccinePackageStatusRequestSchema }) body: VaccinePackageStatusRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccinePackageDetail> {
+    return this.packages.setStatus(auth, meta.client, id, body.version, 'active');
+  }
+}
+
+/**
+ * Termo do pacote (P9): versões publicadas pela rede, como os termos do M02. A venda (C-19) grava a versão
+ * aceita. O texto passa pelo jurídico antes da publicação.
+ */
+@ApiTags('pacotes')
+@ApiUnitHeader()
+@RequireCsrfOnRead()
+@Controller({ path: 'package-terms', version: '1' })
+export class PackageTermsController {
+  constructor(private readonly packages: PackagesService) {}
+
+  @Get()
+  @RequirePermission('packages.read')
+  @ApiOperation({
+    operationId: 'listPackageTerms',
+    summary: 'Termos do pacote publicados (rascunhos só para quem gere o catálogo)',
+  })
+  @ResponseSchema(PackageTermListSchema, { description: 'Versão decrescente' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'auth.csrf_failed')
+  list(@CurrentAuth() auth: RequestAuth): Promise<PackageTermList> {
+    return this.packages.listTerms(auth);
+  }
+
+  @Post()
+  @RequirePermission('packages.manage', NETWORK)
+  @ApiOperation({ operationId: 'draftPackageTerm', summary: 'Cria o rascunho da próxima versão do termo' })
+  @ResponseSchema(PackageTermSchema, { status: HttpStatus.CREATED, description: 'Rascunho' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS)
+  draft(
+    @Body({ schema: PackageTermDraftRequestSchema }) body: PackageTermDraftInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<PackageTerm> {
+    return this.packages.draftTerm(auth, meta.client, body);
+  }
+
+  @Post(':id/publish')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('packages.manage', NETWORK)
+  @ApiOperation({ operationId: 'publishPackageTerm', summary: 'Publica o rascunho do termo do pacote' })
+  @ResponseSchema(PackageTermSchema, { description: 'Termo publicado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  publish(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<PackageTerm> {
+    return this.packages.publishTerm(auth, meta.client, id);
+  }
+}

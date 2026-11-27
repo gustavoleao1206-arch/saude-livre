@@ -52,6 +52,7 @@ export type NameCursorList =
   | 'finance_transfers'
   | 'finance_movements'
   | 'fiscal_documents'
+  | 'vaccine_packages'
   | 'crm_contact_list'
   | 'crm_contacts';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */

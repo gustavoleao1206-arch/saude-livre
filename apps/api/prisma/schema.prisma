@@ -2173,6 +2173,78 @@ model ExternalDose {
   @@map("external_doses")
 }
 
+/// Pacote de vacinação do catálogo da rede (M09, ADR-0016). Cadastro com versão, sem exclusão.
+model VaccinePackage {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name          String
+  nameKey       String   @map("name_key")
+  description   String?
+  ageFromMonths Int?     @map("age_from_months")
+  ageToMonths   Int?     @map("age_to_months")
+  /// active | inactive
+  status        String   @default("active")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String   @map("created_by") @db.Uuid
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, nameKey])
+  @@map("vaccine_packages")
+}
+
+/// Versão da composição do pacote. Só inclusão; a venda guarda a versão vendida.
+model VaccinePackageVersion {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  packageId String   @map("package_id") @db.Uuid
+  number    Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, packageId, number])
+  @@unique([tenantId, id, packageId])
+  @@map("vaccine_package_versions")
+}
+
+/// Vacina e doses de uma versão da composição. Só inclusão, junto com a versão.
+model VaccinePackageItem {
+  tenantId     String @map("tenant_id") @db.Uuid
+  id           String @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  versionId    String @map("version_id") @db.Uuid
+  position     Int
+  vaccineId    String @map("vaccine_id") @db.Uuid
+  doses        Int
+  intervalDays Int?   @map("interval_days")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, versionId, position])
+  @@unique([tenantId, versionId, vaccineId])
+  @@index([tenantId, vaccineId])
+  @@map("vaccine_package_items")
+}
+
+/// Termo do pacote (P9): rascunho → publicado; o texto nunca muda.
+model PackageTerm {
+  tenantId    String    @map("tenant_id") @db.Uuid
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  version     Int
+  /// draft | published
+  status      String    @default("draft")
+  body        String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String    @map("created_by") @db.Uuid
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  publishedBy String?   @map("published_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, version])
+  @@map("package_terms")
+}
+
 /// Contato da recepção com a pessoa da lista do CRM (M11 modo A, ADR-0017). Só inclusão, sem texto livre.
 model CrmContact {
   tenantId          String   @map("tenant_id") @db.Uuid
@@ -2265,7 +2337,6 @@ model FiscalDocument {
   @@index([tenantId, unitId, createdAt(sort: Desc)])
   @@map("fiscal_documents")
 }
-
 
 // =====================================================================
 // M07a — Agendamentos (contratos 0.13.0, ADR-0018 e ADR-0019). FKs para unidades, pessoas, usuários, vacinas,

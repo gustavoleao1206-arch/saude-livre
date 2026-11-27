@@ -189,6 +189,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'fiscal_documents',
       // M11 (ADR-0017): o contato do CRM é só de inclusão.
       'crm_contacts',
+      // M09 (ADR-0016): versões e itens do pacote são só de inclusão; o termo só muda a publicação (por coluna).
+      'vaccine_package_versions',
+      'vaccine_package_items',
+      'package_terms',
       // M07a (ADR-0018 e ADR-0019): nenhuma tabela da agenda deixa mudar o tenant (privilégio por coluna ou só
       // inclusão); a grade troca os horários e as exceções por exclusão e inclusão.
       'unit_schedule_settings',
@@ -217,6 +221,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'client_companies',
       'company_contracts',
       'sale_services',
+      // M09 (ADR-0016): o pacote se desativa.
+      'vaccine_packages',
       'cash_sessions',
       'finance_accounts',
       'finance_unit_settings',
@@ -359,6 +365,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         fiscal_settings: 1,
         fiscal_documents: 1,
         crm_contacts: 1,
+        vaccine_packages: 1,
+        vaccine_package_versions: 1,
+        vaccine_package_items: 1,
+        package_terms: 1,
         unit_schedule_settings: 1,
         unit_opening_hours: 1,
         unit_schedule_exceptions: 1,
@@ -917,6 +927,34 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.patientId,
         t.userId,
       ],
+      vaccine_packages: (t) => [
+        `INSERT INTO vaccine_packages (tenant_id, name, name_key, created_by, updated_by)
+         VALUES ($1::uuid, 'Pacote de controle', 'pacote de controle', $2::uuid, $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      // A versão 2 é a seguinte da versão 1 do fixture (o gatilho confere a sequência).
+      vaccine_package_versions: (t) => [
+        `INSERT INTO vaccine_package_versions (tenant_id, package_id, number, created_by)
+         VALUES ($1::uuid, $2::uuid, 2, $3::uuid)`,
+        t.tenantId,
+        t.packageId,
+        t.userId,
+      ],
+      // O item entra só junto com uma versão da mesma transação: o controle cria a versão antes (abaixo).
+      vaccine_package_items: (t) => [
+        `INSERT INTO vaccine_package_items (tenant_id, version_id, position, vaccine_id, doses)
+         VALUES ($1::uuid, $2::uuid, 1, $3::uuid, 1)`,
+        t.tenantId,
+        t.packageVersionId,
+        t.vaccineId,
+      ],
+      package_terms: (t) => [
+        `INSERT INTO package_terms (tenant_id, version, body, created_by)
+         VALUES ($1::uuid, 2, 'Termo de controle da matriz de RLS.', $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
       unit_schedule_settings: (t) => [
         `INSERT INTO unit_schedule_settings (tenant_id, unit_id, slot_minutes, capacity_per_slot, updated_by)
          VALUES ($1::uuid, $2::uuid, 15, 1, $3::uuid)`,
@@ -1039,6 +1077,17 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 onHand: -1,
                 recordedBy: b.userId,
               });
+            }
+            // M09: o item do pacote entra só junto com uma versão nova da mesma transação (a 2, seguinte à do fixture).
+            if (table === 'vaccine_package_items') {
+              const [version] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO vaccine_package_versions (tenant_id, package_id, number, created_by)
+                 VALUES ($1::uuid, $2::uuid, 2, $3::uuid) RETURNING id`,
+                b.tenantId,
+                b.packageId,
+                b.userId,
+              );
+              params[1] = version!.id;
             }
             // A configuração fiscal é uma por CNPJ: o controle usa um CNPJ novo (desfeito com o resto).
             if (table === 'fiscal_settings') {

@@ -20,6 +20,7 @@ import { chave, cpfValido, type Familia } from '../support/patients.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
 import type { AgendaSemeada } from '../support/appointments.js';
+import type { PacotesSemeados } from '../support/packages.js';
 import {
   administradoresAtivos,
   cadastrarEEntrar,
@@ -78,6 +79,8 @@ export interface Lado {
   readonly comercial: Comercial;
   /** (M07a) Grade, exceção e um agendamento da rede. */
   readonly agenda: AgendaSemeada;
+  /** (M09, C-18) Pacote com uma versão e o termo do pacote publicado. */
+  readonly pacotes: PacotesSemeados;
 }
 
 export type PersonaChave =
@@ -255,6 +258,8 @@ const FISCAL_ESCREVER = permissao('fiscal.write');
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
 const CRM_LER = permissao('crm.read');
 const CRM_CONTATAR = permissao('crm.contact');
+const PACOTES_LER = permissao('packages.read');
+const PACOTES_GERIR = permissao('packages.manage', 'network');
 // M07a (ADR-0018)
 const AG_LER = permissao('appointments.read');
 const AG_GERIR = permissao('appointments.manage');
@@ -415,6 +420,7 @@ async function cursorAlheio(
     finance_transfers: '/finance/transfers',
     finance_movements: `/finance/accounts/${atk.comercial.cofreId}/movements`,
     fiscal_documents: `/fiscal/documents?unitId=${atk.unitId}`,
+    vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
   }[lista];
@@ -3723,6 +3729,169 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       );
       await cursorAlheio(m, v, 'cursor emitido em outro tenant (contatos do CRM)', atk, vic, 'crm_contacts', rnd());
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- M09 — pacotes (ADR-0016, C-18)
+  'GET /vaccine-packages': {
+    acesso: PACOTES_LER,
+    inocua: () => ({ caminho: '/vaccine-packages', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /vaccine-packages',
+        await atk.admin.get('/vaccine-packages'),
+        atk,
+        vic,
+        'vaccine_packages',
+      );
+      const res = await atk.admin.get(`/vaccine-packages?q=${encodeURIComponent(vic.pacotes.pacoteNome)}`);
+      if (v.status('busca pelo nome do pacote de outro tenant', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        for (const id of [vic.pacotes.pacoteId, vic.pacotes.versaoId, vic.pacotes.vacinaId]) {
+          if (texto.includes(id)) v.falha('busca pelo nome do pacote de outro tenant', `traz o id ${id} da outra rede`);
+        }
+      }
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (pacotes)',
+        atk,
+        vic,
+        'vaccine_packages',
+        vic.pacotes.pacoteId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-packages': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: '/vaccine-packages', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      // A vacina de outra rede é recusada como inexistente.
+      const alheia = await atk.admin.post(
+        '/vaccine-packages',
+        { name: 'Pacote invasor', items: [{ vaccineId: vic.pacotes.vacinaId, doses: 1 }] },
+        chave(),
+      );
+      v.problema('pacote com a vacina de outro tenant', alheia, 'validation_failed', 'items.0.vaccineId');
+      // O nome é único POR tenant: o de outra rede não aparece como duplicado (não revela a existência).
+      const res = await atk.admin.post(
+        '/vaccine-packages',
+        { name: vic.pacotes.pacoteNome, items: [{ vaccineId: atk.pacotes.vacinaId, doses: 1 }] },
+        chave(),
+      );
+      v.status('pacote com o nome de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /vaccine-packages/{id}': {
+    acesso: PACOTES_LER,
+    inocua: () => ({ caminho: `/vaccine-packages/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /vaccine-packages/{id}',
+        atk.admin,
+        'get',
+        (id) => `/vaccine-packages/${id}`,
+        vic.pacotes.pacoteId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /vaccine-packages/{id}': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: `/vaccine-packages/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /vaccine-packages/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/vaccine-packages/${id}`,
+        vic.pacotes.pacoteId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-packages/{id}/versions': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({
+      caminho: `/vaccine-packages/${rnd()}/versions`,
+      corpo: { version: 1, items: [{ vaccineId: rnd(), doses: 1 }] },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-packages/{id}/versions',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-packages/${id}/versions`,
+        vic.pacotes.pacoteId,
+        { version: 1, items: [{ vaccineId: atk.pacotes.vacinaId, doses: 1 }] },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-packages/{id}/deactivate': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: `/vaccine-packages/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-packages/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-packages/${id}/deactivate`,
+        vic.pacotes.pacoteId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-packages/{id}/reactivate': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: `/vaccine-packages/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-packages/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-packages/${id}/reactivate`,
+        vic.pacotes.pacoteId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /package-terms': {
+    acesso: PACOTES_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/package-terms', status: [200] }),
+    tenant: async (m, v, atk, vic) =>
+      soDoProprio(m, v, 'GET /package-terms', await atk.admin.get('/package-terms'), atk, vic, 'package_terms'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /package-terms': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: '/package-terms', corpo: {}, status: [400] }),
+    tenant: na(
+      'o corpo não referencia registro algum (só o texto): o rascunho nasce na rede da sessão, com a próxima versão ' +
+        'contada só entre os termos dela (RLS)',
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /package-terms/{id}/publish': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: `/package-terms/${rnd()}/publish`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /package-terms/:id/publish',
+        atk.admin,
+        'post',
+        (id) => `/package-terms/${id}/publish`,
+        vic.pacotes.termoId,
+      ),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- M07a — agenda (ADR-0018) e WhatsApp (ADR-0019)

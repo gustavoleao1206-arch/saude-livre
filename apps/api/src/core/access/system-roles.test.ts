@@ -102,9 +102,13 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'crm.contact',
         // M07a (0.13.0, AG6): agenda, remarca, cancela, chegada, falta e contato; a grade, não.
         'appointments.manage',
+        // M09 (0.14.0, ADR-0016): consulta os pacotes para vender; gerir o catálogo é do Administrador.
+        'packages.read',
       ]),
     );
-    expect(byKey.cashier).toEqual(sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY]));
+    expect(byKey.cashier).toEqual(
+      sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY, 'packages.read']),
+    );
     expect(byKey.vaccinator).toEqual(
       sorted([
         'applications.read',

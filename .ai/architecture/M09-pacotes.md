@@ -196,7 +196,7 @@ devolução agora                  = máx(0, devolução acumulada permitida −
 | Rota | Permissão |
 |---|---|
 | `GET /vaccine-packages` (busca, situação, cursor), `GET /vaccine-packages/:id` (com a versão atual e as anteriores) | `packages.read` |
-| `POST /vaccine-packages`, `PATCH /vaccine-packages/:id` (nome, descrição, faixa, situação), `POST /vaccine-packages/:id/versions` (composição nova) | `packages.manage` (rede) |
+| `POST /vaccine-packages`, `PATCH /vaccine-packages/:id` (nome, descrição, faixa), `POST /vaccine-packages/:id/deactivate` e `/reactivate` (situação, como os serviços vendáveis), `POST /vaccine-packages/:id/versions` (composição nova) | `packages.manage` (rede) |
 | `GET /package-terms`, `POST /package-terms` (rascunho), `POST /package-terms/:id/publish` | leitura: `packages.read`; escrita: `packages.manage` |
 | `POST /sale-prices` com `itemKind: package` (já existe) | `sales.prices.manage` |
 | `POST /sales/:id/requests` com `kind: package_swap` (já existe para os outros tipos) | `sales.write`; aprovação com `sales.approve` |
@@ -263,8 +263,8 @@ devolução agora                  = máx(0, devolução acumulada permitida −
 
 | Passo | Quem | O quê |
 |---|---|---|
-| C-18 | Claude | Contratos 0.14.0 (o M07a usou a 0.13.0 em 23/11), migração, permissões, catálogo, versões e termos do pacote, preços, testes |
-| C-19 | Claude | Venda do pacote (rateio e direitos), regra de pagamento na aplicação, troca, cancelamento com `packageRefund()`, alertas, isolamento |
+| C-18 | Claude | ✅ 27/11/2026: contratos 0.14.0, migração `20261127100000_m09_pacotes_catalogo`, permissão `packages.manage`, catálogo, versões e termo do pacote, `packageAllocationCents()` e `packageRefundCents()`, testes |
+| C-19 | Claude | Preços do pacote e o tipo de item `package` (saíram da C-18 para entrarem juntos), venda do pacote (rateio e direitos), regra de pagamento na aplicação, troca, cancelamento com `packageRefundCents()`, alertas, isolamento |
 | T-0027 | Codex | Telas (3.9), sobre as fachadas |
 | C-20 | Claude | E2E de ponta a ponta e o roteiro "Testar a Etapa 6 sozinho" |
 
