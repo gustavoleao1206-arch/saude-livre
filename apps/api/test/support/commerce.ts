@@ -27,6 +27,8 @@ export interface Comercial {
   readonly pagamentoId: string;
   /** Sangria de R$ 10 a receber no cofre. */
   readonly sangriaId: string;
+  /** (0.16.0) Pedido de estorno da sangria, retirado pelo próprio operador (não trava a sessão). */
+  readonly estornoCaixaId: string;
   /** Pedido de cancelamento (1 dose) pendente, com devolução em dinheiro no plano. */
   readonly pedidoId: string;
   /** Devolução pendente (gravada direto no banco: a aprovação exigiria outra pessoa). */
@@ -222,6 +224,17 @@ export async function semearComercial(
     nav.post(`/cash/sessions/${sessao.id}/withdrawals`, { amount: '10.00', note: 'Para o cofre' }, naUnidade()),
     'sangria',
   );
+  const estorno = await created<{ reversalRequests: { id: string }[] }>(
+    nav.post(
+      `/cash/sessions/${sessao.id}/reversal-requests`,
+      { target: 'withdrawal', targetId: sangria.withdrawals[0]!.id, reason: `Estorno sintético ${rotulo}` },
+      naUnidade(),
+    ),
+    'pedido de estorno',
+  );
+  const estornoCaixaId = estorno.reversalRequests[0]!.id;
+  const retirado = await nav.post(`/cash/reversal-requests/${estornoCaixaId}/withdraw`, {}, naUnidade());
+  if (retirado.status !== 200) throw new Error(`retirada do estorno: ${retirado.status} ${JSON.stringify(retirado.body)}`);
   const pedido = await created<{ id: string }>(
     nav.post(
       `/sales/${rascunho.id}/requests`,
@@ -252,6 +265,7 @@ export async function semearComercial(
     direitoId: direitos.items[0]!.id,
     pagamentoId: paga.payments[0]!.id,
     sangriaId: sangria.withdrawals[0]!.id,
+    estornoCaixaId,
     pedidoId: pedido.id,
     devolucaoId: '',
     empresaId: empresa.id,
@@ -299,6 +313,7 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.direitoId,
   c.pagamentoId,
   c.sangriaId,
+  c.estornoCaixaId,
   c.pedidoId,
   c.devolucaoId,
   c.empresaId,

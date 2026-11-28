@@ -393,6 +393,64 @@ const CASES: readonly Case[] = [
     path: `cash/transfers/${ID}/receive`,
     idem: true,
   },
+  // --- 0.16.0 (decisões 35 e 36): receita extra, pedido de estorno e retirada do suprimento
+  {
+    name: "cash.income",
+    call: (a) =>
+      a.cash.income(ID, { amount: "40.00", categoryId: ID2, description: "Aluguel da sala", documentNumber: "R-1" }),
+    method: "POST",
+    path: `cash/sessions/${ID}/incomes`,
+    idem: true,
+    status: 201,
+    body: { amount: "40.00", categoryId: ID2, description: "Aluguel da sala", documentNumber: "R-1" },
+  },
+  {
+    name: "cash.requestReversal",
+    call: (a) => a.cash.requestReversal(ID, { target: "expense", targetId: ID2, reason: "Lançada em dobro" }),
+    method: "POST",
+    path: `cash/sessions/${ID}/reversal-requests`,
+    idem: true,
+    status: 201,
+    body: { target: "expense", targetId: ID2, reason: "Lançada em dobro" },
+  },
+  {
+    name: "cash.withdrawReversal",
+    call: (a) => a.cash.withdrawReversal(ID),
+    method: "POST",
+    path: `cash/reversal-requests/${ID}/withdraw`,
+    idem: true,
+  },
+  {
+    name: "cash.cancelSupply",
+    call: (a) => a.cash.cancelSupply(ID),
+    method: "POST",
+    path: `cash/transfers/${ID}/cancel`,
+    idem: true,
+  },
+  {
+    name: "cash.reversals",
+    call: (a) => a.cash.reversals({ unitId, status: "pending" }),
+    method: "GET",
+    path: "cash/reversal-requests",
+    query: { unitId, status: "pending" },
+  },
+  { name: "cash.reversal", call: (a) => a.cash.reversal(ID), method: "GET", path: `cash/reversal-requests/${ID}` },
+  {
+    name: "cash.approveReversal",
+    call: (a) => a.cash.approveReversal(ID, {}),
+    method: "POST",
+    path: `cash/reversal-requests/${ID}/approve`,
+    idem: true,
+    body: { note: null },
+  },
+  {
+    name: "cash.rejectReversal",
+    call: (a) => a.cash.rejectReversal(ID, { note: "Despesa conferida" }),
+    method: "POST",
+    path: `cash/reversal-requests/${ID}/reject`,
+    idem: true,
+    body: { note: "Despesa conferida" },
+  },
 
   // --- configuração do financeiro
   {

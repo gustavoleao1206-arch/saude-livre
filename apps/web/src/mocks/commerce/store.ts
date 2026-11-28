@@ -382,6 +382,7 @@ export function settings(db: CommerceStore, s: C.SessionContext, unitId: string)
       receivingAccount: null,
       cashTolerance: C.DEFAULT_CASH_TOLERANCE,
       cashExpenseLimit: C.DEFAULT_CASH_EXPENSE_LIMIT,
+      cashIncomeLimit: C.DEFAULT_CASH_INCOME_LIMIT,
       version: 1,
     }
   );

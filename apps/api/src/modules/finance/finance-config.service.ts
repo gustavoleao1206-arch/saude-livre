@@ -9,6 +9,7 @@ import {
   type CardFeeRuleCreateRequestSchema,
   type CardMode,
   DEFAULT_CASH_EXPENSE_LIMIT,
+  DEFAULT_CASH_INCOME_LIMIT,
   DEFAULT_CASH_TOLERANCE,
   type FinanceAccount,
   type FinanceAccountCreateRequestSchema,
@@ -635,6 +636,7 @@ export class FinanceConfigService {
       receivingAccount: account,
       cashTolerance: row ? row.cashTolerance.toFixed(2) : DEFAULT_CASH_TOLERANCE,
       cashExpenseLimit: row ? row.cashExpenseLimit.toFixed(2) : DEFAULT_CASH_EXPENSE_LIMIT,
+      cashIncomeLimit: row ? row.cashIncomeLimit.toFixed(2) : DEFAULT_CASH_INCOME_LIMIT,
       version: row?.version ?? 1,
     };
   }
@@ -663,6 +665,10 @@ export class FinanceConfigService {
         if (moneyToCents(input.cashExpenseLimit) > EXPENSE_LIMIT_CAP_CENTS) {
           throw fieldError('cashExpenseLimit', 'Acima de R$ 1.000,00, só o Administrador da rede altera o limite');
         }
+        // 0.16.0: o limite da receita extra segue o mesmo teto do limite da despesa.
+        if (input.cashIncomeLimit !== undefined && moneyToCents(input.cashIncomeLimit) > EXPENSE_LIMIT_CAP_CENTS) {
+          throw fieldError('cashIncomeLimit', 'Acima de R$ 1.000,00, só o Administrador da rede altera o limite');
+        }
       }
       if (input.receivingAccountId) {
         const account = await tx.financeAccount.findUnique({
@@ -685,6 +691,7 @@ export class FinanceConfigService {
         receivingAccountId: input.receivingAccountId,
         cashTolerance: input.cashTolerance,
         cashExpenseLimit: input.cashExpenseLimit,
+        cashIncomeLimit: input.cashIncomeLimit ?? before.cashIncomeLimit,
         updatedBy: auth.user.id,
       };
       const exists = await tx.financeUnitSettings.count({ where: { unitId } });
@@ -700,11 +707,13 @@ export class FinanceConfigService {
           receivingAccountId: before.receivingAccount?.id ?? null,
           cashTolerance: before.cashTolerance,
           cashExpenseLimit: before.cashExpenseLimit,
+          cashIncomeLimit: before.cashIncomeLimit,
         },
         {
           receivingAccountId: after.receivingAccount?.id ?? null,
           cashTolerance: after.cashTolerance,
           cashExpenseLimit: after.cashExpenseLimit,
+          cashIncomeLimit: after.cashIncomeLimit,
         },
       );
       if (changes) {

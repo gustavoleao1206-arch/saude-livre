@@ -257,7 +257,8 @@ _Atualizado em 27/11/2026 pelo Claude._
     - **Revisão do financeiro, "Alterar e Excluir" e painel gerencial** (27/11, pedido do proprietário; `.ai/architecture/M06-revisao-financeiro.md`):
       - o caixa, as despesas e as receitas já cobrem a maior parte do pedido; as lacunas G1–G15 estão na seção 2 (estorno no caixa aberto, receita extra no caixa, receita recebida e despesa já paga em um passo, despesa fixa mensal, estorno de transferência, padrão "Alterar" e "Excluir", painel gerencial);
       - decisões 34 a 41 aprovadas como recomendadas em 27/11;
-      - plano: C-22 e T-0033 (caixa e despesas, contratos 0.16.0), C-23 e T-0034 ("Alterar" e "Excluir", 0.17.0), C-24 e T-0035 (painel gerencial, 0.18.0); nenhum código ainda;
+      - plano: C-22 e T-0033 (caixa e despesas, contratos 0.16.0), C-23 e T-0034 ("Alterar" e "Excluir", 0.17.0), C-24 e T-0035 (painel gerencial, 0.18.0);
+      - **C-22a feita em 28/11** (branch `feature/claude-financeiro-gerencial`, sem merge no `develop`): receita extra em dinheiro no caixa e pedido de estorno (despesa, receita extra, sangria a receber) decidido por outra pessoa, suprimento retirado pelo operador; contratos 0.16.0, migração `20261128000000_m06_caixa_receita_e_estorno`; testes no banco próprio `sl_fin_test`: contratos 210, API 1.117 (2 pulados), web 2.028; E2E ainda não rodados (vão com a T-0033). A seguir, a C-22b (receita recebida, despesa já paga e despesa fixa);
   - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 

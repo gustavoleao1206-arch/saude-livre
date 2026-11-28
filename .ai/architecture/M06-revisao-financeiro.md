@@ -70,6 +70,8 @@ Continuam a numeração do M05/M06 (decisões 1 a 33). **Todas aprovadas como re
 
 ## 4. Frente 1 — Caixa, receitas e despesas (contratos 0.16.0)
 
+> **C-22a feita em 28/11/2026** (4.1 e 4.2): migração `20261128000000_m06_caixa_receita_e_estorno`, contratos 0.16.0, API e testes (`test/commerce/cash-corrections.e2e.test.ts`); as telas vêm na T-0033. A C-22b (4.3 a 4.5) segue nos contratos 0.16.1.
+
 ### 4.1 Receita extra no caixa (G2, decisão 36)
 
 - `POST /cash/sessions/:id/incomes` — `sales.cash.operate`, só o dono, sessão **aberta e no dia** (como o pagamento); `Idempotency-Key`.
@@ -88,8 +90,8 @@ Continuam a numeração do M05/M06 (decisões 1 a 33). **Todas aprovadas como re
   - despesa ou receita extra: movimento `reversal` do original, no caixa da sessão; o lançamento fica marcado "estornado";
   - sangria a receber: o dinheiro volta do trânsito para o caixa (estorno dos dois movimentos) e a transferência fica "estornada".
 - **Submissão do fechamento** com pedido pendente: recusada (`cash.request_pending`), para a conferência não ver um saldo que ainda vai mudar.
-- **Suprimento ainda não confirmado:** o operador **retira o pedido** sozinho (`POST /cash/transfers/:id/withdraw`), porque nenhum dinheiro saiu do cofre.
-- **Depois do fechamento:** o Financeiro corrige por "Receita recebida" ou "Despesa já paga" no cofre (4.3 e 4.4), categoria do sistema nova **"Ajuste de caixa"**, citando a sessão. A sessão fechada não muda.
+- **Suprimento ainda não confirmado:** o operador **retira o pedido** sozinho (`POST /cash/transfers/:id/cancel`), porque nenhum dinheiro saiu do cofre.
+- **Depois do fechamento:** o erro já entrou na diferença da contagem cega (o dinheiro contado não bate com o esperado) e fica no relatório da sessão e no das diferenças por operador. A sessão fechada não muda e não há lançamento novo.
 - Auditoria `cash.reversal_requested|reversal_approved|reversal_rejected|reversal_withdrawn|supply_withdrawn`.
 
 ### 4.3 Receita recebida no Financeiro (G3, decisão 36)
@@ -121,7 +123,7 @@ Continuam a numeração do M05/M06 (decisões 1 a 33). **Todas aprovadas como re
 - **Contratos 0.16.0:** `cash.ts` (receita extra, pedido de estorno, retirada do suprimento), `finance.ts` (tipo `cash_income`, origem `recurring`, marca `paid_to_review`, alerta novo, receita recebida, despesa já paga, modelo recorrente).
 - **Migração** `2026112…_m06_caixa_receitas_despesas`: `cash_incomes`, `cash_reversal_requests`, `finance_recurring_payables`; o CHECK de tipos e sinais da `finance_post`; a conferência do razão com os tipos novos; RLS e FKs compostas como as demais.
 - **Tabelas novas nas duas listas:** `apps/api/test/support/db.ts` e `scripts/lib/tenant-data.sh`.
-- **Seed:** categorias do sistema "Receitas diversas" e "Ajuste de caixa"; nenhuma permissão nova nesta frente.
+- **Seed:** a categoria do sistema "Receitas extras" (`other_income`); nenhuma permissão nova nesta frente.
 - **Testes obrigatórios:** isolamento das rotas novas; concorrência (estorno × fechamento, estorno × recebimento da sangria no cofre, geração dupla do mês); controle duplo (quem pede não aprova; quem lança a despesa já paga não confere; quem cria o modelo não aprova); a conferência do razão sem divergência depois de cada teste.
 
 ## 5. Frente 2 — "Alterar" e "Excluir" em todas as telas (decisão 34)

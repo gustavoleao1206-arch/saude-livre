@@ -323,6 +323,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'cash.supply': ['transferId', 'amount'],
   'cash.supply_confirmed': ['transferId', 'amount', 'receivedAmount'],
   'cash.expense': ['expenseId', 'amount', 'categoryId'],
+  'cash.income': ['incomeId', 'amount', 'categoryId'],
+  'cash.reversal_requested': ['requestId', 'target', 'targetId', 'amount', 'reason'],
+  'cash.reversal_approved': ['requestId', 'target', 'targetId', 'amount', 'note'],
+  'cash.reversal_rejected': ['requestId', 'target', 'targetId', 'amount', 'note'],
+  'cash.reversal_withdrawn': ['requestId', 'target', 'targetId'],
+  'cash.supply_cancelled': ['transferId', 'amount'],
   'cash.session_submitted': ['counted', 'closeKind', 'difference'],
   'cash.session_confirmed': ['counted', 'expected', 'difference', 'note'],
   'cash.session_recount': ['note'],
@@ -337,7 +343,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.opening_requested': ['accountId', 'amount'],
   'finance.opening_approved': ['accountId', 'amount'],
   'finance.opening_rejected': ['accountId', 'amount', 'reason'],
-  'finance.unit_settings_updated': ['receivingAccountId', 'cashTolerance', 'cashExpenseLimit'].flatMap((f) => [
+  'finance.unit_settings_updated': ['receivingAccountId', 'cashTolerance', 'cashExpenseLimit', 'cashIncomeLimit'].flatMap((f) => [
     `before.${f}`,
     `after.${f}`,
   ]),

@@ -269,6 +269,8 @@ const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
 const CAIXA_CONFERIR = permissao(['sales.approve', 'finance.read']);
 const SANGRIA_RECEBER = permissao(['sales.approve', 'finance.write']);
+// 0.16.0 (decisão 35): o pedido de estorno é visto por quem confere ou por quem pediu.
+const ESTORNO_CAIXA_LER = permissao(['sales.approve', 'sales.cash.operate']);
 // Etapa 4b
 const EMPRESAS_LER = permissao('companies.read');
 const EMPRESAS_GERIR = permissao('companies.manage', 'network');
@@ -410,6 +412,7 @@ async function cursorAlheio(
     finance_openings: '/finance/openings',
     cash_sessions: `/cash/sessions?unitId=${atk.unitId}`,
     cash_transfers: `/cash/transfers?unitId=${atk.unitId}`,
+    cash_reversal_requests: `/cash/reversal-requests?unitId=${atk.unitId}`,
     sales: `/sales?unitId=${atk.unitId}`,
     sale_requests: `/sale-requests?unitId=${atk.unitId}`,
     sale_refunds: `/sale-refunds?unitId=${atk.unitId}`,
@@ -5369,6 +5372,123 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       (id) => `/cash/transfers/${id}/receive`,
       (vic) => vic.comercial.sangriaId,
       () => ({ receivedAmount: '10.00' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- 0.16.0 (decisões 35 e 36): caixa
+  'POST /cash/sessions/{id}/incomes': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/incomes`,
+      corpo: { amount: '1.00', categoryId: rnd(), description: ISOLAMENTO, documentNumber: '1' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/incomes',
+      'post',
+      (id) => `/cash/sessions/${id}/incomes`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ amount: '1.00', categoryId: rnd(), description: ISOLAMENTO, documentNumber: '1' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/reversal-requests': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/reversal-requests`,
+      corpo: { target: 'expense', targetId: rnd(), reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/reversal-requests',
+      'post',
+      (id) => `/cash/sessions/${id}/reversal-requests`,
+      (vic) => vic.comercial.sessaoId,
+      (atk) => ({ target: 'withdrawal', targetId: atk.comercial.sangriaId, reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/transfers/{id}/cancel': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({ caminho: `/cash/transfers/${rnd()}/cancel`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /cash/transfers/{id}/cancel',
+      'post',
+      (id) => `/cash/transfers/${id}/cancel`,
+      (vic) => vic.comercial.sangriaId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/reversal-requests': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({ caminho: `/cash/reversal-requests?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /cash/reversal-requests', (u) => `/cash/reversal-requests?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/reversal-requests/{id}': {
+    acesso: ESTORNO_CAIXA_LER,
+    inocua: () => ({ caminho: `/cash/reversal-requests/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /cash/reversal-requests/{id}',
+      'get',
+      (id) => `/cash/reversal-requests/${id}`,
+      (vic) => vic.comercial.estornoCaixaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/reversal-requests/{id}/approve': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/reversal-requests/${rnd()}/approve`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/reversal-requests/{id}/approve',
+      'post',
+      (id) => `/cash/reversal-requests/${id}/approve`,
+      (vic) => vic.comercial.estornoCaixaId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/reversal-requests/{id}/reject': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/reversal-requests/${rnd()}/reject`,
+      corpo: { note: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/reversal-requests/{id}/reject',
+      'post',
+      (id) => `/cash/reversal-requests/${id}/reject`,
+      (vic) => vic.comercial.estornoCaixaId,
+      () => ({ note: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/reversal-requests/{id}/withdraw': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/reversal-requests/${rnd()}/withdraw`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/reversal-requests/{id}/withdraw',
+      'post',
+      (id) => `/cash/reversal-requests/${id}/withdraw`,
+      (vic) => vic.comercial.estornoCaixaId,
+      () => ({}),
     ),
     contencao: na(SEM_ALVO),
   },

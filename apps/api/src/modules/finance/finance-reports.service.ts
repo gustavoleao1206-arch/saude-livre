@@ -90,6 +90,8 @@ export class FinanceReportsService {
            -- revisão da 4b (N11): sem o saldo inicial (não é entrada de caixa) e sem as transferências entre contas;
            -- do trânsito, só a diferença de chegada (perda ou sobra real da sangria e do depósito)
            AND m.kind NOT IN ('transfer_in', 'transfer_out', 'opening')
+           -- 0.16.0: o estorno de uma sangria (volta do trânsito ao caixa) também é movimento entre contas
+           AND NOT (m.kind = 'reversal' AND m.transfer_id IS NOT NULL)
            AND (a.kind <> 'transit' OR m.kind = 'cash_difference')
            AND (m.unit_id = ANY(${units}::uuid[]) OR (${withoutUnit} AND m.unit_id IS NULL))
          GROUP BY m.business_date`;

@@ -53,6 +53,10 @@ export interface TenantFixture {
   registerAccountId: string;
   safeAccountId: string;
   expenseCategoryId: string;
+  /** (0.16.0) Categoria de receita, a despesa do caixa e a receita extra (com o pedido de estorno da despesa). */
+  incomeCategoryId: string;
+  cashExpenseId: string;
+  cashIncomeId: string;
   acquirerId: string;
   saleServiceId: string;
   cashSessionId: string;
@@ -684,6 +688,34 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       },
     });
     await post('cash_expense', expense.id, user.id);
+    // 0.16.0: receita extra do caixa e o pedido de estorno da despesa, pendente.
+    const incomeCategory = await tx.financeCategory.create({
+      data: { tenantId, direction: 'income', name: 'Receitas sintéticas', nameKey: 'receitas sinteticas' },
+    });
+    const income = await tx.cashIncome.create({
+      data: {
+        tenantId,
+        sessionId: cashSession.id,
+        unitId: unit.id,
+        amount: '7.00',
+        categoryId: incomeCategory.id,
+        description: 'Receita sintética',
+        documentNumber: '1',
+        recordedBy: user.id,
+      },
+    });
+    await post('cash_income', income.id, user.id);
+    await tx.cashReversalRequest.create({
+      data: {
+        tenantId,
+        sessionId: cashSession.id,
+        unitId: unit.id,
+        target: 'expense',
+        expenseId: expense.id,
+        reason: 'Estorno sintético',
+        requestedBy: user.id,
+      },
+    });
     const withdrawal = await tx.financeTransfer.create({
       data: {
         tenantId,
@@ -810,6 +842,9 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       registerAccountId: register.id,
       safeAccountId: safe.id,
       expenseCategoryId: expenseCategory.id,
+      incomeCategoryId: incomeCategory.id,
+      cashExpenseId: expense.id,
+      cashIncomeId: income.id,
       acquirerId: acquirer.id,
       saleServiceId: saleService.id,
       cashSessionId: cashSession.id,

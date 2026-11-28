@@ -316,6 +316,7 @@ export async function seedFinanceSystemCategories(
       INSERT INTO finance_categories (tenant_id, direction, name, name_key, system_key)
       VALUES (${tenantId}::uuid, ${category.direction}, ${category.name}, ${normalizeCatalogName(category.name)},
               ${category.key})
-      ON CONFLICT (tenant_id, system_key) WHERE system_key IS NOT NULL DO NOTHING`;
+      -- 0.16.0: também sem erro se a rede já criou uma categoria com o mesmo nome (a dela serve à receita extra).
+      ON CONFLICT DO NOTHING`;
   }
 }
