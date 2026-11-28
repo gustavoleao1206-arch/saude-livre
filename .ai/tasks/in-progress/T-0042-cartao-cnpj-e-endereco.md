@@ -25,3 +25,4 @@ Os caminhos `allowed` de `.ai/scope/T-0042.json`.
 
 ## Histórico
 - 2026-11-28 — criada (pending), com `refreshLegalEntityFromReceita` na fachada `features/admin/data.ts`.
+- 2026-11-28 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0042` a partir da `feature/claude-m12-relatorios` (ab128c5).
