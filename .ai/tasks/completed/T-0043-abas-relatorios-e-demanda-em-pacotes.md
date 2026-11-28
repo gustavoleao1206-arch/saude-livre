@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0043.json`.
 ## Histórico
 - 2026-11-28 — criada (pending).
 - 2026-11-28 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0043` a partir da `feature/claude-m12-relatorios` (fc8f53d).
+- 2026-11-28 — **aprovada** na rodada 1 (`.ai/reports/T-0043-review.md`): Codex `0abaa3d`, E2E do Claude `7586050`, merge `0486440`.
