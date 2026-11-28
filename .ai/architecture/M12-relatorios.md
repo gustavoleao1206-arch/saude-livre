@@ -220,7 +220,7 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 | C-30a | Claude | Contratos: catálogo, consulta, envelope, colunas, CSV, `reports.export`, auditoria e problema novos; ADR-0021 | 0.20.0 |
 | C-30b | Claude | Módulo `reports` na API: REL-01 a REL-08, exportação CSV e impressão, auditoria, limite, isolamento, RLS | 0.20.1 |
 | C-30c | Claude | Teste de desempenho com volume (`test/perf/reports.perf.test.ts`, `SL_PERF=1`) e os índices que a medição pedir | — |
-| T-0040 | Codex | Telas `/relatorios` e `/relatorios/[codigo]`, a versão para impressão e o item de menu | — |
+| T-0040 | Codex | Telas `/relatorios` e `/relatorios/[codigo]`, a versão para impressão e o item de menu. **Aprovada em 28/11** (`.ai/reports/T-0040-review.md`); a revisão acrescentou `GET /reports/options` (0.20.2) | — |
 | C-31 | Claude | REL-10 a REL-16 e a exportação do fluxo de caixa; consultas compartilhadas com o painel | 0.20.x |
 | C-32 | Claude | REL-20 a REL-23, depois do RT | 0.21.0 |
 | T-0041 | Codex | Ajustes de tela que as entregas 2 e 3 pedirem (a tela é guiada pelo catálogo) | — |

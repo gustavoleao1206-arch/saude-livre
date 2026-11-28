@@ -131,9 +131,16 @@ test("a auditoria guarda as duas exportações, e as URLs só levam filtros", as
   );
   expect(audit.items.filter((e) => e.entityId === "applied-doses").length).toBeGreaterThanOrEqual(2);
 
-  for (const raw of urls.filter((u) => /\/relatorios|\/api\/v1\/reports/.test(u))) {
-    const url = new URL(raw);
-    for (const key of url.searchParams.keys()) expect(FILTER_KEYS.has(key), `${key} em ${url.pathname}`).toBe(true);
+  // As rotas do M12 (a tela e a API); o `_rsc` é o parâmetro interno do Next nas pré-cargas, sem dado.
+  const reportUrls = urls
+    .map((u) => new URL(u))
+    .filter((u) => /^\/(relatorios|api\/v1\/reports)(\/|$)/.test(u.pathname));
+  expect(reportUrls.length).toBeGreaterThan(0);
+  for (const url of reportUrls) {
+    const raw = url.toString();
+    for (const key of url.searchParams.keys()) {
+      if (key !== "_rsc") expect(FILTER_KEYS.has(key), `${key} em ${url.pathname}`).toBe(true);
+    }
     // Nenhum CPF (11 dígitos seguidos) em URL, fora os ids (o fim de um UUID pode ter 12 dígitos).
     expect(raw.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "")).not.toMatch(/\d{11}/);
   }
