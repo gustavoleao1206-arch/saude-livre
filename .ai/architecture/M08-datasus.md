@@ -293,7 +293,10 @@ Não há custo, porque o certificado já existe.
     - entrar no Simplifier com uma conta, o que exige a autorização dele e a senha digitada por ele;
     - ler as tabelas depois do credenciamento, pelo Portal de Serviços;
     - pedir a tabela à Sua Tecnologia, que já envia.
-- **F1.3, o CNES da unidade:** a fazer, depois do endereço da unidade do M12 (0.21.x) entrar no `develop`. Nenhum número é gravado no `sl_real` sem a confirmação do Luis.
+- **F1.3, o CNES da unidade (contratos 0.22.1, sobre o M12 do `develop` f7bbef7):**
+  - **O que já existia desde o M01:** o campo `cnes` da unidade, com 7 dígitos, com ou sem pontuação, na API e na tela de unidades.
+  - **O que entrou agora:** o CNES não se repete entre as unidades **ativas** da rede, com o erro `organization.unit_cnes_duplicate` (409, no campo `cnes`). A unidade desativada libera o número, e reativá-la com o número em uso é recusado.
+  - **No banco real:** nenhum número foi gravado no `sl_real`. O 2941090 entra na Ponta Verde só depois de o Luis confirmar que o CNES passou para a CCA. A Serraria fica vazia até ter CNES.
 
 ## 9. Fontes
 

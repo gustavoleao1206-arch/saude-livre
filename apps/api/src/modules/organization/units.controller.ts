@@ -49,6 +49,7 @@ export class UnitsController {
   @ApiProblems(
     ...ADMIN_WRITE_PROBLEMS,
     'organization.unit_code_duplicate',
+    'organization.unit_cnes_duplicate',
     'organization.legal_entity_inactive',
     'conflict.idempotency',
   )
@@ -82,6 +83,7 @@ export class UnitsController {
     ...ADMIN_WRITE_PROBLEMS,
     'resource.not_found',
     'organization.unit_code_duplicate',
+    'organization.unit_cnes_duplicate',
     'organization.legal_entity_inactive',
   )
   update(
@@ -116,7 +118,12 @@ export class UnitsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'reactivateUnit', summary: 'Reativa uma unidade (o CNPJ precisa estar ativo)' })
   @ResponseSchema(UnitSchema, { description: 'Unidade reativada' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'organization.legal_entity_inactive')
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'organization.legal_entity_inactive',
+    'organization.unit_cnes_duplicate',
+  )
   reactivate(
     @Param('id', { schema: UuidSchema }) id: string,
     @CurrentAuth() auth: RequestAuth,

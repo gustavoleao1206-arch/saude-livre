@@ -165,6 +165,12 @@ export const PROBLEM_CODES = [
     field: 'code',
   },
   {
+    code: 'organization.unit_cnes_duplicate',
+    status: 409,
+    message: 'Este CNES já está em outra unidade ativa da rede. Confira o número.',
+    field: 'cnes',
+  },
+  {
     code: 'organization.legal_entity_inactive',
     status: 409,
     message: 'A pessoa jurídica (CNPJ) está desativada. Reative-a antes de continuar.',

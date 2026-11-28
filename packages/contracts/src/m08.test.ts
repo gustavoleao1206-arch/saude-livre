@@ -47,6 +47,10 @@ describe('M08 (0.8.0): registro de aplicações (ADR-0013)', () => {
     expect(ProfessionalRegistrySchema.safeParse({ council: 'COREN', number: '12345', uf: 'XX' }).success).toBe(false);
   });
 
+  it('CNES repetido entre as unidades ativas (0.22.1): 409 no campo cnes', () => {
+    expect(problemCodeInfo('organization.unit_cnes_duplicate')).toMatchObject({ status: 409, field: 'cnes' });
+  });
+
   it('CNS do vacinador (0.22.0): ausente mantém, vazio ou nulo remove, inválido recusa; a saída só traz a dica', () => {
     const base = { council: 'COREN', number: '123456', uf: 'AL' } as const;
     const registry = (cns?: unknown) =>

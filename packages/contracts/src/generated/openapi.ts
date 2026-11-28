@@ -4840,6 +4840,7 @@ export interface components {
         | 'access.network_only_permission'
         | 'organization.cnpj_duplicate'
         | 'organization.unit_code_duplicate'
+        | 'organization.unit_cnes_duplicate'
         | 'organization.legal_entity_inactive'
         | 'identity.email_duplicate'
         | 'role.name_duplicate'
@@ -13978,7 +13979,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.legal_entity_inactive`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.unit_cnes_duplicate`, `organization.legal_entity_inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -14122,7 +14123,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.legal_entity_inactive` */
+      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.unit_cnes_duplicate`, `organization.legal_entity_inactive` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -14262,7 +14263,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `organization.legal_entity_inactive` */
+      /** @description Problem (application/problem+json): `organization.legal_entity_inactive`, `organization.unit_cnes_duplicate` */
       409: {
         headers: {
           [name: string]: unknown;

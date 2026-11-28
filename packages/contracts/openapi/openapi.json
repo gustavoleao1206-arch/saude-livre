@@ -2339,7 +2339,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.legal_entity_inactive`, `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.unit_cnes_duplicate`, `organization.legal_entity_inactive`, `conflict.idempotency`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2569,7 +2569,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.legal_entity_inactive`",
+            "description": "Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.unit_cnes_duplicate`, `organization.legal_entity_inactive`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2791,7 +2791,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `organization.legal_entity_inactive`",
+            "description": "Problem (application/problem+json): `organization.legal_entity_inactive`, `organization.unit_cnes_duplicate`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -40238,6 +40238,7 @@
               "access.network_only_permission",
               "organization.cnpj_duplicate",
               "organization.unit_code_duplicate",
+              "organization.unit_cnes_duplicate",
               "organization.legal_entity_inactive",
               "identity.email_duplicate",
               "role.name_duplicate",

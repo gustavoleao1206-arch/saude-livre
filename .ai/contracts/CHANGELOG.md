@@ -1,5 +1,13 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
+
+O CNES identifica o estabelecimento no Registro de Imunobiológico Administrado. O campo `cnes` da unidade já existia desde o M01 (7 dígitos, com ou sem pontuação); agora não se repete na rede.
+
+### Acrescentado
+- Problema `organization.unit_cnes_duplicate` (409, campo `cnes`) em `POST /units`, `PATCH /units/:id` e `POST /units/:id/reactivate`: o CNES já está em outra unidade ativa da rede.
+- Banco: índice único parcial `units_tenant_id_cnes_active_key` (`tenant_id`, `cnes`) só nas unidades ativas com CNES. A unidade desativada libera o número; reativá-la com o número em uso é recusado.
+
 ## 0.22.0 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNS do vacinador)
 
 Pedido do proprietário de 28/11/2026 ("quero que inclua o DataSUS"; `.ai/architecture/M08-datasus.md`, decisão Q1). O Registro de Imunobiológico Administrado identifica o profissional pelo CNS, lotado no CNES da unidade. A versão pula a 0.21.x, que é da frente do M12 (endereço da unidade e cartão CNPJ).
