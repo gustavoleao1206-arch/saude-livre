@@ -285,6 +285,40 @@ export class FinanceReportsService {
           });
         }
       }
+      // 0.16.1 (decisão 37): a despesa lançada já paga espera a conferência posterior; a fixa, a aprovação do modelo.
+      const paidUpfront = await tx.financeTitle.findMany({
+        where: {
+          unitId: { in: units },
+          flags: { has: 'paid_upfront' },
+          postReviewedAt: null,
+          status: { not: 'cancelled' },
+        },
+        select: { id: true, unitId: true, description: true, createdAt: true },
+        take: 100,
+      });
+      for (const t of paidUpfront) {
+        out.push({
+          kind: 'paid_upfront_to_review',
+          unitId: t.unitId,
+          refId: t.id,
+          createdAt: t.createdAt.toISOString(),
+          message: `${t.description}: despesa já paga, esperando a conferência`,
+        });
+      }
+      const recurring = await tx.financeRecurringPayable.findMany({
+        where: { unitId: { in: units }, status: 'pending_approval' },
+        select: { id: true, unitId: true, description: true, createdAt: true },
+        take: 100,
+      });
+      for (const r of recurring) {
+        out.push({
+          kind: 'recurring_to_approve',
+          unitId: r.unitId,
+          refId: r.id,
+          createdAt: r.createdAt.toISOString(),
+          message: `${r.description}: despesa fixa esperando a aprovação`,
+        });
+      }
       const transfers = await tx.financeTransfer.findMany({
         where: {
           unitId: { in: units },

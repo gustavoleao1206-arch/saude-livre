@@ -388,6 +388,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'categoryId',
     'counterpartyKind',
     'titleIds',
+    // 0.16.1: receita recebida ou despesa já paga
+    'mode',
   ],
   'finance.title_updated': ['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
     `before.${f}`,
@@ -397,6 +399,18 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.title_approved': ['amount'],
   'finance.title_cancelled': ['amount', 'reason'],
   'finance.title_written_off': ['amount', 'reason'],
+  'finance.title_post_reviewed': ['amount'],
+  'finance.recurring_created': ['unitId', 'amount', 'categoryId', 'counterpartyKind', 'firstDueOn', 'lastDueOn'],
+  'finance.recurring_updated': ['amount', 'categoryId', 'firstDueOn', 'lastDueOn', 'expectedAccountId'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'finance.recurring_submitted': ['amount'],
+  'finance.recurring_approved': ['amount'],
+  'finance.recurring_rejected': ['reason'],
+  'finance.recurring_ended': ['reason'],
+  'finance.recurring_cancelled': ['reason'],
+  'finance.recurring_generated': ['recurringId', 'titleIds', 'dueOn'],
   'finance.title_charges_authorized': ['amount', 'reason'],
   // Baixas e transferências (parte 4): contas, valores e ids.
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],

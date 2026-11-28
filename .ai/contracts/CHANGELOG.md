@@ -1,5 +1,16 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.16.1 — 2026-11-28 (M06, revisão de 27/11, C-22b: receita recebida, despesa já paga e despesa fixa; decisões 36 e 37)
+
+### Acrescentado
+- Receita recebida e despesa já paga num passo só: `POST /finance/titles/received` e `POST /finance/titles/paid` (`FinanceTitleSettledCreateRequest`, `finance.write`) lançam o título manual (uma parcela) e a baixa na conta informada (banco ou cofre do CNPJ e da unidade), na data do dinheiro (até hoje), numa transação só. A receita recebida não aceita as categorias de venda. A despesa já paga nasce aprovada pela dispensa (`approval_waived`), com a marca nova `paid_upfront`.
+- Conferência posterior da despesa já paga: `POST /finance/titles/:id/post-review` (`finance.approve`, outra pessoa que não lançou; uma vez). `FinanceTitle.postReviewed`.
+- Despesa fixa mensal (`finance-recurring.ts`): `GET/POST /finance/recurring-payables`, `GET/PATCH /finance/recurring-payables/:id` e `POST …/:id/submit|approve|reject|end|cancel`; `FinanceRecurringPayable`, `FINANCE_RECURRING_STATUSES`, `FINANCE_RECURRING_LEAD_DAYS` (30). O modelo aprovado por outra pessoa (que não criou nem alterou por último) gera o título a pagar de cada mês 30 dias antes do vencimento, na aprovação e no job diário, já aprovado (`approval_waived`), com a origem `manual` e `FinanceTitle.recurringPayableId`; um título por modelo e vencimento. Alterar o ativo o devolve para "a aprovar".
+- Alertas `paid_upfront_to_review` e `recurring_to_approve`; auditoria `finance.title_post_reviewed` e `finance.recurring_*`; tipo de entidade `finance_recurring_payable`.
+
+### Mudado
+- O título a pagar pode nascer "aprovado" quando já vem com a dispensa da aprovação (sem `approved_at`): a despesa já paga e o título da despesa fixa.
+
 ## 0.16.0 — 2026-11-28 (M06, revisão de 27/11, C-22a: receita extra e estorno no caixa; decisões 35 e 36)
 
 A 0.15.x fica com a NFS-e (M13), em outra sessão.

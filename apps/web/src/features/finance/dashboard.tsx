@@ -29,6 +29,8 @@ export const alertLabels: Record<C.FinanceAlertKind, string> = {
   counter_pix_unconfirmed: "PIX ou transferência não confirmado",
   acquirer_debit_open: "Débito do adquirente pendente",
   ledger_divergence: "Divergência do razão",
+  paid_upfront_to_review: "Despesas já pagas a conferir",
+  recurring_to_approve: "Despesas fixas a aprovar",
 };
 export function FinanceDashboardPage() {
   return (

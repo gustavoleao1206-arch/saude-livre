@@ -43,6 +43,7 @@ export type NameCursorList =
   | 'cash_sessions'
   | 'cash_transfers'
   | 'cash_reversal_requests'
+  | 'finance_recurring_payables'
   | 'sales'
   | 'sale_requests'
   | 'sale_refunds'

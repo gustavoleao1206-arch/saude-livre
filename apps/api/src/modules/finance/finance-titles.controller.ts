@@ -20,6 +20,7 @@ import {
   type FinanceTitlePaymentKey,
   FinanceTitlePaymentKeySchema,
   FinanceTitleSchema,
+  FinanceTitleSettledCreateRequestSchema,
   FinanceTitleUpdateRequestSchema,
   type FinanceVersionRequest,
   FinanceVersionRequestSchema,
@@ -34,6 +35,7 @@ import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serializat
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import {
   type FinanceTitleCreateInput,
+  type FinanceTitleSettledCreateInput,
   FinanceTitlesService,
   type FinanceTitleUpdateInput,
 } from './finance-titles.service.js';
@@ -105,6 +107,107 @@ export class FinanceTitlesController {
       },
       () => this.titles.create(auth, meta.client, body),
       { idOf: (list) => list.items[0]!.id, reload: (id) => this.titles.getGroup(auth, id) },
+    );
+  }
+
+  @Post('received')
+  @RequirePermission('finance.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createReceivedFinanceTitle',
+    summary: 'Receita recebida: lança o título a receber e a baixa num passo só (decisão 36)',
+  })
+  @ResponseSchema(FinanceTitleSchema, { status: HttpStatus.CREATED, description: 'Título lançado e baixado' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'finance.invalid_transition',
+    'finance.settlement_exceeds_open',
+    'finance.insufficient_balance',
+    'conflict.idempotency',
+  )
+  received(
+    @Body({ schema: FinanceTitleSettledCreateRequestSchema }) body: FinanceTitleSettledCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.settled(auth, meta, body, 'receivable');
+  }
+
+  @Post('paid')
+  @RequirePermission('finance.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createPaidFinanceTitle',
+    summary: 'Despesa já paga: lança o título a pagar e a baixa num passo só, com conferência posterior (decisão 37)',
+  })
+  @ResponseSchema(FinanceTitleSchema, { status: HttpStatus.CREATED, description: 'Título lançado e baixado' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'finance.invalid_transition',
+    'finance.settlement_exceeds_open',
+    'finance.insufficient_balance',
+    'conflict.idempotency',
+  )
+  paid(
+    @Body({ schema: FinanceTitleSettledCreateRequestSchema }) body: FinanceTitleSettledCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.settled(auth, meta, body, 'payable');
+  }
+
+  private settled(
+    auth: RequestAuth,
+    meta: RequestMeta,
+    body: FinanceTitleSettledCreateInput,
+    direction: 'receivable' | 'payable',
+  ): Promise<FinanceTitle> {
+    // A contraparte em texto pode ser uma pessoa: a idempotência guarda só o id criado.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.createSettled(auth, meta.client, direction, body),
+      { idOf: (x) => x.id, reload: (id) => this.titles.get(auth, id) },
+    );
+  }
+
+  @Post(':id/post-review')
+  @ApiIdempotencyKey({ required: true })
+  @RequirePermission('finance.approve', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'postReviewFinanceTitle',
+    summary: 'Confere, por outra pessoa, a despesa lançada já paga (decisão 37)',
+  })
+  @ResponseSchema(FinanceTitleSchema, { description: 'Despesa conferida' })
+  @ApiProblems(...TITLE_PROBLEMS, 'finance.self_approval')
+  postReview(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceVersionRequestSchema }) body: FinanceVersionRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTitle> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.titles.postReview(auth, meta.client, id, body.version),
+      { idOf: (x) => x.id, reload: (x) => this.titles.get(auth, x) },
     );
   }
 

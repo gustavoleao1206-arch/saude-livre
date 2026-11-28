@@ -164,8 +164,21 @@ export class FinanceSettlementsService {
     client: ClientInfo,
     input: SettlementBatchCreateInput,
   ): Promise<SettlementBatch> {
+    return this.db.run((tx) => this.recordBatch(tx, auth, client, input));
+  }
+
+  /**
+   * A baixa dentro de uma transação já aberta (0.16.1): a receita recebida e a despesa já paga lançam o título e
+   * a baixa juntos (`FinanceTitlesService.createSettled`), com as mesmas regras e travas da baixa comum.
+   */
+  async recordBatch(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: SettlementBatchCreateInput,
+  ): Promise<SettlementBatch> {
     const readable = new Set(this.readable(auth));
-    return this.db.run(async (tx) => {
+    {
       const account = await tx.financeAccount.findUnique({ where: { id: input.accountId } });
       // Revisão da 4b (S4/N8): a conta da unidade com `finance.write` nela; a bancária sem unidade, só de rede.
       // Sem permissão, a mesma resposta da conta inexistente.
@@ -435,7 +448,7 @@ export class FinanceSettlementsService {
         tx,
       );
       return this.batchView(tx, batch.id);
-    });
+    }
   }
 
   /**

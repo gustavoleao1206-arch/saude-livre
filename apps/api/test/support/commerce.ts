@@ -40,6 +40,8 @@ export interface Comercial {
   readonly contratoId: string;
   /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
   readonly tituloId: string;
+  /** (0.16.1) Despesa fixa mensal em rascunho (contraparte em texto, categoria de despesa). */
+  readonly despesaFixaId: string;
   /** (Etapa 4b, parte 4) Baixa de um título manual a receber na conta bancária, a linha e uma transferência. */
   readonly baixaId: string;
   readonly linhaBaixaId: string;
@@ -273,6 +275,23 @@ export async function semearComercial(
     empresaCnpj,
     contratoId: contrato.id,
     tituloId: titulos.items[0]!.id,
+    despesaFixaId: (
+      await created<{ id: string }>(
+        nav.post(
+          '/finance/recurring-payables',
+          {
+            unitId,
+            counterparty: { kind: 'other', name: `Imobiliária ${rotulo}` },
+            categoryId: categoria.id,
+            description: `Aluguel da unidade ${rotulo}`,
+            amount: '1000.00',
+            firstDueOn: '2026-12-10',
+          },
+          chave(),
+        ),
+        'despesa fixa',
+      )
+    ).id,
     baixaId: baixa.id,
     linhaBaixaId: baixa.lines[0]!.id,
     transferenciaId: transferencia.id,
@@ -319,6 +338,7 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.empresaId,
   c.contratoId,
   c.tituloId,
+  c.despesaFixaId,
   c.baixaId,
   c.linhaBaixaId,
   c.transferenciaId,

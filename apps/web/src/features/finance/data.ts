@@ -91,6 +91,32 @@ export interface FinanceData {
   writeOffTitle(id: string, input: C.FinanceTitleWriteOffRequest): Promise<C.FinanceTitle>;
   /** `POST /finance/titles/:id/charges-authorization` (decisão 29): autoriza a baixa a passar do teto. */
   authorizeTitleCharges(id: string, input: C.FinanceTitleChargesAuthorizationRequest): Promise<C.FinanceTitle>;
+  /** (0.16.1, decisão 36) `POST /finance/titles/received` → 201: receita recebida (título e baixa num passo só). */
+  createReceivedTitle(input: C.FinanceTitleSettledCreateRequest): Promise<C.FinanceTitle>;
+  /** (0.16.1, decisão 37) `POST /finance/titles/paid` → 201: despesa já paga, com a conferência posterior. */
+  createPaidTitle(input: C.FinanceTitleSettledCreateRequest): Promise<C.FinanceTitle>;
+  /** (0.16.1) `POST /finance/titles/:id/post-review` (`finance.approve`; outra pessoa: `finance.self_approval`). */
+  postReviewTitle(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceTitle>;
+
+  // --- Despesa fixa mensal (0.16.1, decisão 37) ---
+  /** `GET /finance/recurring-payables` (cursor). */
+  recurringPayables(query: C.FinanceRecurringListQuery): Promise<C.FinanceRecurringPayablePage>;
+  /** `GET /finance/recurring-payables/:id`. */
+  recurringPayable(id: string): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables` → 201 (rascunho). */
+  createRecurringPayable(input: C.FinanceRecurringCreateRequest): Promise<C.FinanceRecurringPayable>;
+  /** `PATCH /finance/recurring-payables/:id` (o ativo volta para "a aprovar"). */
+  updateRecurringPayable(id: string, input: C.FinanceRecurringUpdateRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/submit`. */
+  submitRecurringPayable(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/approve` (`finance.approve`; gera os títulos dos próximos 30 dias). */
+  approveRecurringPayable(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/reject` (motivo; volta a rascunho). */
+  rejectRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/end` ("Excluir" do ativo: não gera mais). */
+  endRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/cancel` ("Excluir" do rascunho ou do modelo a aprovar). */
+  cancelRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
 
   // --- Baixas (4b) ---
   /** `POST /finance/settlement-batches` → 201 (simples ou agrupada; ajuste só na do adquirente). */
@@ -342,6 +368,98 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
         await browserApi.POST("/api/v1/finance/titles/{id}/charges-authorization", {
           params: once(id),
           body: parseInput(C.FinanceTitleChargesAuthorizationRequestSchema, input),
+        }),
+      ),
+    createReceivedTitle: async (input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/received", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTitleSettledCreateRequestSchema, input),
+        }),
+      ),
+    createPaidTitle: async (input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/paid", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTitleSettledCreateRequestSchema, input),
+        }),
+      ),
+    postReviewTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/post-review", {
+          params: once(id),
+          body: parseInput(C.FinanceVersionRequestSchema, input),
+        }),
+      ),
+    recurringPayables: async (query) =>
+      parseData(
+        C.FinanceRecurringPayablePageSchema,
+        await browserApi.GET("/api/v1/finance/recurring-payables", {
+          params: { query: queryOf(C.FinanceRecurringListQuerySchema, query), header },
+        }),
+      ),
+    recurringPayable: async (id) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.GET("/api/v1/finance/recurring-payables/{id}", { params: byId(id) }),
+      ),
+    createRecurringPayable: async (input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceRecurringCreateRequestSchema, input),
+        }),
+      ),
+    updateRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.PATCH("/api/v1/finance/recurring-payables/{id}", {
+          params: byId(id),
+          body: parseInput(C.FinanceRecurringUpdateRequestSchema, input),
+        }),
+      ),
+    submitRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/submit", {
+          params: once(id),
+          body: parseInput(C.FinanceVersionRequestSchema, input),
+        }),
+      ),
+    approveRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/approve", {
+          params: once(id),
+          body: parseInput(C.FinanceVersionRequestSchema, input),
+        }),
+      ),
+    rejectRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/reject", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
+        }),
+      ),
+    endRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/end", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
+        }),
+      ),
+    cancelRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/cancel", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
         }),
       ),
     revealPaymentKey: async (id) =>

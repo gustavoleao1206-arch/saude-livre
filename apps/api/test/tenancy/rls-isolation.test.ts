@@ -164,6 +164,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'cash_expenses',
       'cash_incomes',
       'cash_reversal_requests',
+      'finance_recurring_payables',
       'finance_balances',
       'finance_movements',
       'sales',
@@ -341,6 +342,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         cash_expenses: 1,
         cash_incomes: 1,
         cash_reversal_requests: 1,
+        finance_recurring_payables: 1,
         // banco, caixa, cofre e a conta de trânsito criada pela sangria
         finance_accounts: 4,
         // caixa, cofre, trânsito e o banco (da baixa)
@@ -780,6 +782,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.cashSessionId,
         t.unitId,
         t.incomeCategoryId,
+        t.userId,
+      ],
+      finance_recurring_payables: (t) => [
+        `INSERT INTO finance_recurring_payables (tenant_id, unit_id, legal_entity_id, counterparty_kind, counterparty_name,
+           category_id, description, amount, first_due_on, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'other', 'Intrusa', $4::uuid, 'Despesa intrusa', 1, DATE '2026-12-10', $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.expenseCategoryId,
         t.userId,
       ],
       cash_reversal_requests: (t) => [

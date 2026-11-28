@@ -1946,6 +1946,10 @@ model FinanceTitle {
   approvedBy                 String?   @map("approved_by") @db.Uuid
   /// Revisão da 4b (decisão 12): quem mudou o valor na conferência não aprova.
   amountChangedBy            String?   @map("amount_changed_by") @db.Uuid
+  /// 0.16.1 (decisão 37): título gerado pela despesa fixa e a conferência posterior da despesa já paga.
+  recurringId                String?   @map("recurring_id") @db.Uuid
+  postReviewedAt             DateTime? @map("post_reviewed_at") @db.Timestamptz(6)
+  postReviewedBy             String?   @map("post_reviewed_by") @db.Uuid
   /// Decisão 31: abatimento do saldo que sobrou (sem dinheiro).
   writtenOffAmount           Decimal   @default(0) @map("written_off_amount") @db.Decimal(14, 2)
   writtenOffAt               DateTime? @map("written_off_at") @db.Timestamptz(6)
@@ -1967,6 +1971,48 @@ model FinanceTitle {
   @@index([tenantId, paymentId])
   @@index([tenantId, saleId])
   @@map("finance_titles")
+}
+
+/// Despesa fixa mensal (decisão 37, M06-revisao-financeiro 4.5): o modelo aprovado gera o título de cada mês.
+model FinanceRecurringPayable {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId            String    @map("unit_id") @db.Uuid
+  legalEntityId     String    @map("legal_entity_id") @db.Uuid
+  /// supplier | company | other
+  counterpartyKind  String    @map("counterparty_kind")
+  supplierId        String?   @map("supplier_id") @db.Uuid
+  companyId         String?   @map("company_id") @db.Uuid
+  counterpartyName  String    @map("counterparty_name")
+  categoryId        String    @map("category_id") @db.Uuid
+  description       String
+  documentNumber    String?   @map("document_number")
+  amount            Decimal   @db.Decimal(14, 2)
+  firstDueOn        DateTime  @map("first_due_on") @db.Date
+  lastDueOn         DateTime? @map("last_due_on") @db.Date
+  expectedAccountId String?   @map("expected_account_id") @db.Uuid
+  /// draft | pending_approval | active | ended | cancelled
+  status            String    @default("draft")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String    @map("created_by") @db.Uuid
+  updatedAt         DateTime? @map("updated_at") @db.Timestamptz(6)
+  updatedBy         String?   @map("updated_by") @db.Uuid
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy        String?   @map("approved_by") @db.Uuid
+  rejectedAt        DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectedBy        String?   @map("rejected_by") @db.Uuid
+  rejectReason      String?   @map("reject_reason")
+  endedAt           DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy           String?   @map("ended_by") @db.Uuid
+  endReason         String?   @map("end_reason")
+  cancelledAt       DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy       String?   @map("cancelled_by") @db.Uuid
+  cancelReason      String?   @map("cancel_reason")
+  version           Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status])
+  @@map("finance_recurring_payables")
 }
 
 // ---------------------------------------------------------------- M05, Etapa 4b: empresas e contratos

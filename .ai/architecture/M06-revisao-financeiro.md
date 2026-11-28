@@ -70,7 +70,14 @@ Continuam a numeração do M05/M06 (decisões 1 a 33). **Todas aprovadas como re
 
 ## 4. Frente 1 — Caixa, receitas e despesas (contratos 0.16.0)
 
-> **C-22a feita em 28/11/2026** (4.1 e 4.2): migração `20261128000000_m06_caixa_receita_e_estorno`, contratos 0.16.0, API e testes (`test/commerce/cash-corrections.e2e.test.ts`); as telas vêm na T-0033. A C-22b (4.3 a 4.5) segue nos contratos 0.16.1.
+> **C-22a feita em 28/11/2026** (4.1 e 4.2): migração `20261128000000_m06_caixa_receita_e_estorno`, contratos 0.16.0, API e testes (`test/commerce/cash-corrections.e2e.test.ts`).
+>
+> **C-22b feita em 28/11/2026** (4.3 a 4.5): migração `20261128010000_m06_receita_recebida_despesa_paga_e_fixa`, contratos 0.16.1, API e testes (`test/commerce/finance-settled-recurring.e2e.test.ts`). Ajustes de implementação:
+> - o título gerado pela despesa fixa tem a origem `manual` com o id do modelo (`recurring_id`), em vez de uma origem nova: as regras do título manual (edição, cancelamento, baixa) valem sem mudança;
+> - a conferência posterior é uma coluna (`post_reviewed_at/by`), porque as marcas do título só crescem;
+> - o título a pagar com a dispensa nasce "aprovado" (sem `approved_at`), como o banco exige para a baixa.
+>
+> As telas da frente 1 vêm na T-0033.
 
 ### 4.1 Receita extra no caixa (G2, decisão 36)
 

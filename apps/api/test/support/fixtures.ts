@@ -716,6 +716,21 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         requestedBy: user.id,
       },
     });
+    // 0.16.1: a despesa fixa mensal em rascunho.
+    await tx.financeRecurringPayable.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        counterpartyKind: 'other',
+        counterpartyName: 'Imobiliária sintética',
+        categoryId: expenseCategory.id,
+        description: 'Aluguel sintético',
+        amount: '1000.00',
+        firstDueOn: new Date('2026-12-10T00:00:00Z'),
+        createdBy: user.id,
+      },
+    });
     const withdrawal = await tx.financeTransfer.create({
       data: {
         tenantId,

@@ -87,6 +87,9 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
+    // 0.16.1 (decisão 37): a despesa já paga e a despesa fixa — a regra no mock vem na T-0033.
+    postReviewed: null,
+    recurringPayableId: null,
     amountChangedBy: null,
     ...t.meta,
     settlements: db.batches
@@ -157,6 +160,9 @@ export function newTitle(
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
+    // 0.16.1 (decisão 37): a despesa já paga e a despesa fixa — a regra no mock vem na T-0033.
+    postReviewed: null,
+    recurringPayableId: null,
     amountChangedBy: null,
     settlements: [],
     lateCharges: null,
@@ -224,6 +230,18 @@ export type TitleOperations = Pick<
   | "revealPaymentKey"
   | "writeOffTitle"
   | "authorizeTitleCharges"
+  | "createReceivedTitle"
+  | "createPaidTitle"
+  | "postReviewTitle"
+  | "recurringPayables"
+  | "recurringPayable"
+  | "createRecurringPayable"
+  | "updateRecurringPayable"
+  | "submitRecurringPayable"
+  | "approveRecurringPayable"
+  | "rejectRecurringPayable"
+  | "endRecurringPayable"
+  | "cancelRecurringPayable"
 >;
 export function createTitleOperations(s: C.SessionContext): TitleOperations {
   const db = () => getCommerceStore(s);
@@ -541,6 +559,46 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       if (!pixKey) fail("finance.invalid_transition", undefined, "Esta devolução não tem chave PIX.");
       db().audit.push({ action: "finance.payment_key_viewed", refId: key, actor: stamp(s) });
       return clone({ titleId: key, pixKey, holderName: v.counterparty.name });
+    },
+    // ------------------------------------------------------------ 0.16.1 (decisões 36 e 37)
+    // A regra destas operações no mock (receita recebida, despesa já paga, conferência posterior e despesa fixa)
+    // vem na T-0033, espelhando a API: `.ai/architecture/M06-revisao-financeiro.md`, 4.3 a 4.5.
+    async createReceivedTitle() {
+      return fail("resource.not_found");
+    },
+    async createPaidTitle() {
+      return fail("resource.not_found");
+    },
+    async postReviewTitle() {
+      return fail("resource.not_found");
+    },
+    async recurringPayables(input) {
+      await authorize(s, "finance.read");
+      return page([] as C.FinanceRecurringPayable[], parse(C.FinanceRecurringListQuerySchema, input));
+    },
+    async recurringPayable() {
+      return fail("resource.not_found");
+    },
+    async createRecurringPayable() {
+      return fail("resource.not_found");
+    },
+    async updateRecurringPayable() {
+      return fail("resource.not_found");
+    },
+    async submitRecurringPayable() {
+      return fail("resource.not_found");
+    },
+    async approveRecurringPayable() {
+      return fail("resource.not_found");
+    },
+    async rejectRecurringPayable() {
+      return fail("resource.not_found");
+    },
+    async endRecurringPayable() {
+      return fail("resource.not_found");
+    },
+    async cancelRecurringPayable() {
+      return fail("resource.not_found");
     },
   };
 }

@@ -97,7 +97,9 @@ export type CashFlow = z.infer<typeof CashFlowSchema>;
  * - `deposit_in_transit`: depósito ou sangria há mais de 2 dias em trânsito;
  * - `counter_pix_unconfirmed`: PIX ou transferência do balcão sem baixa há mais de 3 dias (N2);
  * - `acquirer_debit_open`: débito do adquirente em aberto há mais de 30 dias (o estorno que não veio; S12);
- * - `ledger_divergence`: a conferência do razão encontrou diferença (só para a rede).
+ * - `ledger_divergence`: a conferência do razão encontrou diferença (só para a rede);
+ * - `paid_upfront_to_review` (0.16.1): despesa lançada já paga, sem a conferência posterior de outra pessoa;
+ * - `recurring_to_approve` (0.16.1): despesa fixa mensal esperando a aprovação.
  */
 export const FINANCE_ALERT_KINDS = [
   'title_to_review',
@@ -109,6 +111,8 @@ export const FINANCE_ALERT_KINDS = [
   'counter_pix_unconfirmed',
   'acquirer_debit_open',
   'ledger_divergence',
+  'paid_upfront_to_review',
+  'recurring_to_approve',
 ] as const;
 export const FinanceAlertKindSchema = z.enum(FINANCE_ALERT_KINDS);
 export type FinanceAlertKind = z.infer<typeof FinanceAlertKindSchema>;

@@ -49,7 +49,7 @@ sl_wipe_tenant_data() {
       "temperature_readings",
       "sale_services", "sale_prices", "sale_discount_limits", "sales", "sale_items", "dose_entitlements",
       "sale_requests", "sale_payments", "sale_refunds", "cash_sessions", "cash_expenses", "cash_incomes",
-      "cash_reversal_requests", "finance_accounts",
+      "cash_reversal_requests", "finance_recurring_payables", "finance_accounts",
       "finance_balances", "finance_movements", "finance_transfers", "finance_openings", "finance_unit_settings",
       "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles",
       "client_companies", "company_contracts", "company_contract_prices", "finance_settlement_batches",
