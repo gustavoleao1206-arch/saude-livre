@@ -323,8 +323,10 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await confirm(page.getByRole("dialog"), "Enviar contagem");
   await expect(page.getByText("Contagem enviada: aguardando conferência.")).toBeVisible();
   await useProfile(context, "gerente");
-  await nav(page, "Preços e serviços");
-  await nav(page, "Aprovações");
+  // Como na entrega do suprimento acima: navegar pelo menu logo depois de trocar o perfil corre com as leituras
+  // ainda no ar (useProfile limpa os cookies, a API responde 401 e a tela volta ao login). Abre a página direto.
+  await page.goto("/vendas/aprovacoes");
+  await settled(page);
   const transfer = page.locator("article").filter({ hasText: "Sangria final para conferência" });
   await transfer.getByRole("button", { name: "Confirmar recebimento no cofre" }).click();
   await page.getByLabel("Valor recebido no cofre", { exact: true }).fill("10,00");
