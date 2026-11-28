@@ -44,7 +44,17 @@ async function newSale(page: Page, discount = "0,00", quantity = "2") {
   await expect(page.getByText("Rascunho salvo. Confira os valores antes de confirmar a venda.")).toBeVisible();
   await page.getByRole("button", { name: "Confirmar venda", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar operação");
+  // Espera as leituras do detalhe (venda, doses e caixa): trocar o perfil (useProfile limpa os cookies) com uma delas
+  // no ar faz a API responder 401, e a tela volta para o login.
+  const read = (path: RegExp) =>
+    page.waitForResponse((r) => r.request().method() === "GET" && path.test(new URL(r.url()).pathname));
+  const loaded = Promise.all([
+    read(/^\/api\/v1\/sales\/[0-9a-f-]{36}$/),
+    read(/^\/api\/v1\/dose-entitlements$/),
+    read(/^\/api\/v1\/cash\/sessions\/current$/),
+  ]);
   await page.getByRole("link", { name: "Abrir detalhes da venda" }).click();
+  await loaded;
   await settled(page);
 }
 for (const theme of ["light", "dark"] as const)

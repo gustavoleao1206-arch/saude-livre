@@ -87,6 +87,15 @@ for (const theme of ["light", "dark"] as const)
       await page.getByRole("tab", { name: "Meus pacotes", exact: true }).click();
       await settled(page);
       await expect(page.getByRole("region", { name: "Meus pacotes" })).toBeVisible();
+      // As abas que quebram de linha ficam dentro da lista, sem cobrir o conteúdo da aba (target-size na CI).
+      await expect
+        .poll(() =>
+          page.getByRole("tablist", { name: "Ficha do paciente" }).evaluate((list) => {
+            const bottom = list.getBoundingClientRect().bottom + 0.5;
+            return [...list.querySelectorAll('[role="tab"]')].every((t) => t.getBoundingClientRect().bottom <= bottom);
+          }),
+        )
+        .toBe(true);
       await fits(page);
       await axe(page);
     });

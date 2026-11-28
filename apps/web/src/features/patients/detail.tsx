@@ -384,7 +384,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
           if (value === "card") setCardOpened(true);
         }}
       >
-        <TabsList aria-label="Ficha do paciente" className="h-auto min-h-11 flex-wrap">
+        <TabsList aria-label="Ficha do paciente" className="min-h-11 flex-wrap group-data-horizontal/tabs:h-auto">
           <TabsTrigger value="registration" className="min-h-11 px-4">
             Cadastro
           </TabsTrigger>
