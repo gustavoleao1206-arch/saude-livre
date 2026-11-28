@@ -43,12 +43,21 @@ export function createAdminStore() {
     },
   ]);
   const units = C.UnitSchema.array().parse(
-    session.units.map((unit) => ({
+    session.units.map((unit, index) => ({
       ...unit,
       status: "active",
       cnes: null,
-      // (0.21.0) O endereço da unidade, ainda em branco na massa.
-      address: { postalCode: null, street: null, number: null, complement: null, district: null },
+      // Endereço fictício em uma unidade; as demais exercitam o estado vazio.
+      address:
+        index === 0
+          ? {
+              postalCode: "57073470",
+              street: "Rua de Exemplo",
+              number: "42",
+              complement: "Sala 1",
+              district: "Bairro Demo",
+            }
+          : { postalCode: null, street: null, number: null, complement: null, district: null },
       createdAt: timestamp,
       updatedAt: timestamp,
     })),

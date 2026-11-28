@@ -40,6 +40,8 @@ const ROUTES = [
   route("PATCH", "legal-entities/:id", 200, (api, id, _query, body) => api.updateLegalEntity(id, body)),
   route("POST", "legal-entities/:id/deactivate", 200, (api, id) => api.setLegalEntityStatus(id, "inactive")),
   route("POST", "legal-entities/:id/reactivate", 200, (api, id) => api.setLegalEntityStatus(id, "active")),
+  // (ADR-0022) O cartão CNPJ pela Receita, com o provedor simulado do mock.
+  route("POST", "legal-entities/:id/receita-refresh", 200, (api, id) => api.refreshLegalEntityFromReceita(id)),
   route("GET", "units", 200, (api, _id, query) => api.listUnits(query)),
   route("POST", "units", 201, (api, _id, _query, body) => api.createUnit(body)),
   route("GET", "units/:id", 200, (api, id) => api.getUnit(id)),
