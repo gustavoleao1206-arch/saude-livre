@@ -283,7 +283,16 @@ Não há custo, porque o certificado já existe.
     - a aplicação guarda a cópia do texto cifrado (`vaccinator_cns_ciphertext`), conferida pela guarda do banco;
     - a auditoria só registra se o CNS mudou.
   - **Fica para depois:** o campo na tela entra com o Codex, junto com o painel (F3).
-- **F1.2, os códigos do SI-PNI no catálogo:** a fazer. Depende de uma fonte oficial.
+- **F1.2, os códigos do SI-PNI no catálogo:** a fazer. Falta uma fonte oficial que dê para ler.
+  - **Onde estão as tabelas:** o modelo computacional do RIA-R 2.0, no guia da RNDS (`rnds-guia.saude.gov.br/docs/ria-rotina/mc-ria-r/`), aponta seis tabelas no projeto oficial "Rede Nacional de Dados em Saúde" do Simplifier: imunobiológico, fabricante, dose, via, local de aplicação e estratégia.
+  - **Situação em 28/11:** as páginas abrem "não existe ou privada" sem login.
+  - **O que não serve:**
+    - o endereço canônico (`saude.gov.br/fhir/r4/CodeSystem/BRImunobiologico`) só redireciona para o portal;
+    - no registro público de pacotes FHIR há só um pacote comunitário (UFG), que não é fonte oficial.
+  - **Caminhos possíveis, a decidir com o Luis:**
+    - entrar no Simplifier com uma conta, o que exige a autorização dele e a senha digitada por ele;
+    - ler as tabelas depois do credenciamento, pelo Portal de Serviços;
+    - pedir a tabela à Sua Tecnologia, que já envia.
 - **F1.3, o CNES da unidade:** a fazer, depois do endereço da unidade do M12 (0.21.x) entrar no `develop`. Nenhum número é gravado no `sl_real` sem a confirmação do Luis.
 
 ## 9. Fontes
