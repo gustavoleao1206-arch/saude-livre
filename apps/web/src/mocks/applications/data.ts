@@ -117,6 +117,11 @@ export function createApplicationsData(
         screeningVersion: v.screeningVersion,
         alerts: [...(risks.length ? ["screening_risk"] : []), ...(outside ? ["lot_outside_fefo"] : [])],
         reversed: null,
+        // (0.19.1) Campos novos do contrato: sem descarte e a origem pela dose (pacote ou avulsa).
+        productDiscarded: false,
+        origin: entitlement.package
+          ? { kind: "package", packageName: entitlement.package.packageName }
+          : { kind: "single", packageName: null },
       });
       // Mutações só após todas as guardas, como a transação da API.
       db.applications.unshift(application);
@@ -138,7 +143,9 @@ export function createApplicationsData(
       if (a.reversed) return fail("application.already_reversed");
       if (a.applied.userId === session.user.id) return fail("application.self_reversal");
       a.reversed = { at: db.now, userId: session.user.id, name: session.user.name, reason: v.reason };
-      db.lots.find((l) => l.lotId === a.lot.id)!.availableDoses += 1;
+      // (0.19.1) Produto descartado: a dose não volta ao lote (a perda fica no estoque da API).
+      a.productDiscarded = v.lossReason !== undefined;
+      if (!a.productDiscarded) db.lots.find((l) => l.lotId === a.lot.id)!.availableDoses += 1;
       const entitlement = db.entitlements.find((e) => e.id === a.entitlementId)!;
       entitlement.status = "pending";
       entitlement.applicationUnitId = null;

@@ -3575,6 +3575,46 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (C-26): as pessoas vacinadas com um lote.
+  'GET /applications/by-lot': {
+    acesso: APLIC_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/applications/by-lot?lotId=${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /applications/by-lot',
+        atk.admin,
+        'get',
+        (id) => `/applications/by-lot?lotId=${id}`,
+        vic.suprimentos.loteId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // M09 (C-26): "Meus pacotes" da pessoa na unidade.
+  'GET /patients/{id}/packages': {
+    acesso: permissao(['sales.read', 'applications.write']),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}/packages?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /patients/:id/packages',
+        atk.admin,
+        'get',
+        (id) => `/patients/${id}/packages?unitId=${atk.unitId}`,
+        vic.familia.filhoId,
+      );
+      // A unidade de outra rede é recusada como uma unidade sem acesso.
+      await comoInexistente(
+        v,
+        'GET /patients/:id/packages com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/patients/${atk.familia.filhoId}/packages?unitId=${unitId}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   // M13 — Fiscal (ADR-0015)
   'GET /fiscal/settings': {
     acesso: FISCAL_CONFIG,

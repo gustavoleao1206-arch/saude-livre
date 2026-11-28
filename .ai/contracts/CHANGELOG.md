@@ -1,5 +1,19 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.1 — 2026-11-28 (M09 Pacotes, C-26: "Meus pacotes", estorno com descarte, pessoas por lote e a origem da dose)
+
+Pedido do proprietário de 28/11/2026 (seções 3, 4 e 5; teste 10). `.ai/architecture/M09-pacotes.md`, 6.6.
+
+### Acrescentado
+- `GET /patients/:id/packages?unitId=` (`sales.read` ou `applications.write` na unidade; leitura auditada `package.statement_viewed`) → `PatientPackageList`:
+  - os pacotes da pessoa vendidos na unidade e os que valem nela (Q1, mesmo CNPJ), do mais recente ao mais antigo;
+  - no topo de cada um: nome, compra (data e quem confirmou), pagador, contratadas, aplicadas, disponíveis e canceladas, próximo retorno (o agendamento mais próximo ou a menor previsão), o prazo e os valores (total, pago e a receber);
+  - uma linha por dose (`PatientPackageDose`): vacina, "2ª de 2", situação, previsão, agendamento em aberto e, aplicada, data, unidade, lote e profissional.
+- `ApplicationReversalRequest.lossReason` (opcional, `StockLossReason`): produto descartado sem aplicação. A pessoa recupera a dose e o lote registra a perda física (devolução +1 e perda −1 na mesma transação), no lugar de a dose voltar ao estoque.
+- `VaccineApplication.productDiscarded` e `VaccineApplication.origin` (`ApplicationOrigin`: `package` com o nome do pacote, ou `single`), também no histórico (`GET /patients/:id/applications`).
+- `GET /applications/by-lot?lotId=` (`applications.read`; leitura auditada `application.lot_patients_viewed`) → `ApplicationLotPatientList`: as pessoas vacinadas com o lote nas unidades de quem lê, com as estornadas e a origem.
+- Ações de auditoria `package.statement_viewed` e `application.lot_patients_viewed` (só contagens).
+
 ## 0.19.0 — 2026-11-28 (M09 Pacotes, C-25: condições do modelo, prazo de uso e uso entre unidades)
 
 Pedido do proprietário de 28/11/2026 (módulo completo) e decisões Q1 e Q2 (`.ai/architecture/M09-pacotes.md`, 6.3). As versões 0.15.x são do M13 e as 0.16–0.18, do financeiro, em outras branches.

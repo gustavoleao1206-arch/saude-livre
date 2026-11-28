@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { VaccineCardGroupSchema, VaccineRouteSchema } from './catalog.js';
+import { StockLossReasonSchema } from './stock.js';
 import {
   cleanText,
   IsoDateTimeSchema,
@@ -202,11 +203,28 @@ export type ApplicationCreateRequest = z.input<typeof ApplicationCreateRequestSc
 
 /** `POST /applications/:id/reversal` (`applications.reverse`): por outra pessoa, com motivo. */
 export const ApplicationReversalRequestSchema = z
-  .object({ reason: reasonText })
+  .object({
+    reason: reasonText,
+    /**
+     * (0.19.1, M09 C-26) Produto descartado sem aplicação (lançamento feito por engano): a pessoa recupera a dose
+     * contratada e o lote registra a perda física com este motivo, no lugar de a dose voltar ao estoque.
+     */
+    lossReason: StockLossReasonSchema.optional(),
+  })
   .meta({ id: 'ApplicationReversalRequest' });
 export type ApplicationReversalRequest = z.input<typeof ApplicationReversalRequestSchema>;
 
 // ---------------------------------------------------------------- leitura
+
+export const APPLICATION_ORIGIN_KINDS = ['package', 'single'] as const;
+export const APPLICATION_ORIGIN_LABELS: Record<(typeof APPLICATION_ORIGIN_KINDS)[number], string> = {
+  package: 'Pacote',
+  single: 'Avulsa',
+};
+export const ApplicationOriginSchema = z
+  .object({ kind: z.enum(APPLICATION_ORIGIN_KINDS), packageName: z.string().nullable() })
+  .meta({ id: 'ApplicationOrigin' });
+export type ApplicationOrigin = z.infer<typeof ApplicationOriginSchema>;
 
 export const VaccineApplicationSchema = z
   .object({
@@ -229,6 +247,10 @@ export const VaccineApplicationSchema = z
     /** Respostas de risco confirmadas e lote fora do FEFO (sem o texto do motivo). */
     alerts: z.array(z.enum(['screening_risk', 'lot_outside_fefo'])),
     reversed: ReasonStampSchema.nullable(),
+    /** (0.19.1) Estorno com o produto descartado: a perda física ficou registrada no lote. */
+    productDiscarded: z.boolean(),
+    /** (0.19.1, M09) Origem da dose: pacote (com o nome) ou venda avulsa. */
+    origin: ApplicationOriginSchema,
   })
   .meta({ id: 'VaccineApplication' });
 export type VaccineApplication = z.infer<typeof VaccineApplicationSchema>;
@@ -239,3 +261,41 @@ export type VaccineApplication = z.infer<typeof VaccineApplicationSchema>;
  */
 export const VaccineApplicationListSchema = listOf(VaccineApplicationSchema).meta({ id: 'VaccineApplicationList' });
 export type VaccineApplicationList = z.infer<typeof VaccineApplicationListSchema>;
+
+// ---------------------------------------------------------------- (0.19.1, M09 C-26) pacientes por lote
+
+/**
+ * `GET /applications/by-lot?lotId=` (`applications.read`): as pessoas vacinadas com o lote, nas unidades em que quem lê
+ * tem `applications.read`, da mais recente à mais antiga, com as estornadas. Leitura auditada
+ * (`application.lot_patients_viewed`).
+ */
+export const ApplicationLotQuerySchema = z.object({ lotId: z.uuid({ error: 'Selecione o lote' }) });
+export type ApplicationLotQuery = z.input<typeof ApplicationLotQuerySchema>;
+
+export const ApplicationLotPatientSchema = z
+  .object({
+    applicationId: UuidSchema,
+    patient: z.object({ personId: UuidSchema, name: z.string() }),
+    unit: z.object({ id: UuidSchema, name: z.string() }),
+    vaccineName: z.string(),
+    dose: ApplicationDoseSchema,
+    appliedAt: IsoDateTimeSchema,
+    reversed: z.boolean(),
+    origin: ApplicationOriginSchema,
+  })
+  .meta({ id: 'ApplicationLotPatient' });
+export type ApplicationLotPatient = z.infer<typeof ApplicationLotPatientSchema>;
+
+export const ApplicationLotPatientListSchema = z
+  .object({
+    lot: z.object({
+      id: UuidSchema,
+      number: z.string(),
+      expiresOn: z.iso.date(),
+      productName: z.string(),
+      manufacturer: z.string(),
+    }),
+    items: z.array(ApplicationLotPatientSchema),
+  })
+  .meta({ id: 'ApplicationLotPatientList' });
+export type ApplicationLotPatientList = z.infer<typeof ApplicationLotPatientListSchema>;

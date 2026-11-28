@@ -377,7 +377,7 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
 | Passo | Quem | O quê |
 |---|---|---|
 | C-25 | Claude | **Condições do modelo:** prazo de uso e unidades autorizadas gravados na versão, para valerem as condições da data da venda. Também: duplicar o modelo, o resumo comercial e o prazo de cada dose na confirmação. **Regras:** a dose vencida não é aplicada nem agendada; outra unidade do mesmo CNPJ, se autorizada, aplica e agenda. **Alertas:** pacote vencido com dose a devolver. **Feita em 28/11** (contratos 0.19.0; ver 6.5) |
-| C-26 | Claude | **Ficha e aplicação:** a leitura "Meus pacotes" (resumo, linhas das doses com o agendamento e a aplicação: data, unidade, lote e profissional). Também: o estorno com "produto descartado" (estorno + perda), os pacientes por lote (auditado) e a origem da aplicação no histórico |
+| C-26 | Claude | **Ficha e aplicação:** a leitura "Meus pacotes" (resumo, linhas das doses com o agendamento e a aplicação: data, unidade, lote e profissional). Também: o estorno com "produto descartado" (estorno + perda), os pacientes por lote (auditado) e a origem da aplicação no histórico. **Feita em 28/11** (contratos 0.19.1; ver 6.6) |
 | C-27 | Claude | **Relatórios e envio:** os relatórios (vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar) e a demanda para as compras (doses a entregar por vacina, agendadas e estoque por unidade). Também o envio oficial simulado (situação, identificador, erro e reprocessar, sem duplicar) |
 | T-0036 | Codex | Telas: modelo (condições, duplicar, resumo), "Meus pacotes" e o extrato, "Coberto pelo pacote", estorno com descarte, pacientes por lote, relatórios e a situação do envio |
 | C-28 | Claude | Os 10 testes de aceite automatizados, com o resultado registrado, e o roteiro de acesso |
@@ -390,3 +390,19 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
 - **Entre unidades (Q1):** a dose de pacote vale na unidade da venda e nas autorizadas pela versão vendida, se forem do mesmo CNPJ da venda (SSA e FOR, de outro CNPJ, ficam de fora até a Etapa 7). A conferência fica em `doseUseAt()` (aplicação e agendamento) e na guarda do banco da dose do agendamento (migração `20261128200100`). A aplicação já gravava a unidade e o lote de quem aplica; a venda continua da unidade de origem.
 - **Mesmo saldo:** `GET /dose-entitlements?unitId&personId` traz também as doses de pacote da pessoa que valem na unidade.
 - **Modelo:** `POST /vaccine-packages/:id/duplicate` e `GET /vaccine-packages/:id/pricing?unitId` (resumo comercial pela versão atual).
+
+### 6.6 C-26: como ficou
+
+- **"Meus pacotes"** (`GET /patients/:id/packages?unitId=`): para quem vende ou aplica na unidade, com leitura auditada (só contagens).
+  - Mostra os pacotes vendidos na unidade e os que valem nela (Q1).
+  - **Topo:** contratadas, aplicadas, disponíveis (a aplicar, inclusive as agendadas) e canceladas; próximo retorno (o agendamento mais próximo; sem ele, a menor previsão); prazo de uso.
+  - **Valores:** pago e a receber, como a parte do item no pago líquido e no saldo da venda, pelo rateio dos totais dos itens. As parcelas do cartão são recebíveis da credenciadora e ficam no financeiro.
+  - **Linhas:** uma por dose, com o agendamento em aberto e, depois da aplicação, data, unidade, lote e profissional.
+  - A Recepção vê a unidade, o lote e o profissional da dose aplicada mesmo sem `applications.read`, como o pedido descreve; o histórico clínico completo continua em `applications.read`.
+- **Estorno com o produto descartado** (teste 10):
+  - `lossReason` no estorno: a dose volta a "a aplicar" para a pessoa, e no lote ficam a devolução (+1) e a perda (−1), na mesma transação.
+  - A aplicação aponta a perda (`reversal_loss_movement_id`), conferida pela guarda do banco: uma dose, do mesmo lote e unidade, registrada por quem estorna.
+  - O estorno continua exigindo outra pessoa e `applications.reverse`. A perda não entra no limite diário de perdas da unidade, que vale para a perda lançada no estoque.
+- **Pessoas por lote** (`GET /applications/by-lot?lotId=`): nas unidades em que quem lê tem `applications.read`, com as estornadas e a origem; leitura auditada.
+- **Origem:** `VaccineApplication.origin` diz se a dose veio de pacote (com o nome) ou de venda avulsa, no histórico e no comprovante da aplicação.
+

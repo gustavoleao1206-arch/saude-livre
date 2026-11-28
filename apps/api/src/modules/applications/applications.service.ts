@@ -4,6 +4,7 @@ import type {
   ApplicationCreateRequestSchema,
   ApplicationDose,
   ApplicationLotOption,
+  ApplicationLotPatientList,
   ApplicationOptions,
   ApplicationOptionsQuerySchema,
   ApplicationReversalRequestSchema,
@@ -92,6 +93,10 @@ type ApplicationRow = {
   reversed_by: string | null;
   reverser_name: string | null;
   reversal_reason: Uint8Array | null;
+  /** M09 (C-26): o estorno com o produto descartado aponta a perda. */
+  reversal_loss_movement_id: string | null;
+  /** M09: o pacote da dose (nulo = venda avulsa). */
+  package_name: string | null;
 };
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
@@ -392,6 +397,20 @@ export class ApplicationsService {
         reversesId: row.stock_movement_id,
         recordedBy: auth.user.id,
       });
+      // M09 (C-26): produto descartado sem aplicação — a dose devolvida sai do lote como perda física, na mesma
+      // transação (sem passar pelo disponível). É parte da correção feita por outra pessoa; não entra no limite
+      // diário de perdas da unidade, que vale para a perda lançada no estoque.
+      const reversalLossMovementId = input.lossReason
+        ? await postStock(tx, {
+            unitId: row.unit_id,
+            lotId: row.lot_id,
+            kind: 'loss',
+            onHand: -1,
+            reason: input.lossReason,
+            note: 'Estorno da aplicação: produto descartado',
+            recordedBy: auth.user.id,
+          })
+        : null;
       await tx.vaccineApplication.update({
         where: { id: row.id },
         data: {
@@ -403,6 +422,7 @@ export class ApplicationsService {
             input.reason,
           ),
           reversalMovementId,
+          reversalLossMovementId,
         },
       });
       await tx.doseEntitlement.update({
@@ -419,11 +439,92 @@ export class ApplicationsService {
           entityType: 'vaccine_application',
           entityId: row.id,
           entityLabel: view.vaccine.name,
-          changes: {},
+          changes: input.lossReason
+            ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
+            : { productDiscarded: false },
         },
         tx,
       );
       return view;
+    });
+  }
+
+  // ================================================================ pacientes por lote (M09, C-26)
+
+  /**
+   * As pessoas vacinadas com o lote nas unidades em que quem lê tem `applications.read`, da mais recente à mais antiga,
+   * com as estornadas e a origem. Leitura auditada (o lote, sem a lista de pessoas).
+   */
+  async byLot(auth: RequestAuth, client: ClientInfo, lotId: string): Promise<ApplicationLotPatientList> {
+    return this.db.run(async (tx) => {
+      const lot = await tx.stockLot.findUnique({
+        where: { id: lotId },
+        select: {
+          id: true,
+          lotNumber: true,
+          expiresOn: true,
+          product: { select: { tradeName: true, manufacturer: true } },
+        },
+      });
+      if (!lot) throw new ProblemException('resource.not_found');
+      const units = auth.units.filter((u) => hasAt(auth.grants, u.id, 'applications.read')).map((u) => u.id);
+      const rows = await tx.$queryRaw<
+        {
+          id: string;
+          person_id: string;
+          person_name: string;
+          unit_id: string;
+          unit_name: string;
+          vaccine_name: string;
+          dose: string;
+          applied_at: Date;
+          reversed: boolean;
+          package_name: string | null;
+        }[]
+      >`
+        SELECT a.id, a.patient_person_id AS person_id, coalesce(pt.social_name, pt.full_name) AS person_name,
+               a.unit_id, u.name AS unit_name, v.name AS vaccine_name, a.dose, a.applied_at,
+               (a.reversed_at IS NOT NULL) AS reversed, vp.name AS package_name
+          FROM vaccine_applications a
+          JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+          JOIN patients pt ON pt.tenant_id = a.tenant_id AND pt.id = a.patient_person_id
+          JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
+          JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
+          JOIN sale_items si ON si.tenant_id = e.tenant_id AND si.id = e.sale_item_id
+          LEFT JOIN vaccine_packages vp ON vp.tenant_id = si.tenant_id AND vp.id = si.package_id
+         WHERE a.lot_id = ${lot.id}::uuid AND a.unit_id = ANY (${units}::uuid[])
+         ORDER BY a.applied_at DESC, a.id DESC
+         LIMIT 2000`;
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'application.lot_patients_viewed',
+          entityType: 'stock_lot',
+          entityId: lot.id,
+          entityLabel: lot.lotNumber,
+          changes: { results: rows.length },
+        },
+        tx,
+      );
+      return {
+        lot: {
+          id: lot.id,
+          number: lot.lotNumber,
+          expiresOn: isoDate(lot.expiresOn),
+          productName: lot.product.tradeName,
+          manufacturer: lot.product.manufacturer,
+        },
+        items: rows.map((r) => ({
+          applicationId: r.id,
+          patient: { personId: r.person_id, name: r.person_name },
+          unit: { id: r.unit_id, name: r.unit_name },
+          vaccineName: r.vaccine_name,
+          dose: r.dose as ApplicationDose,
+          appliedAt: r.applied_at.toISOString(),
+          reversed: r.reversed,
+          origin: { kind: r.package_name === null ? 'single' : 'package', packageName: r.package_name },
+        })),
+      };
     });
   }
 
@@ -635,7 +736,7 @@ export class ApplicationsService {
              a.site, a.applied_at, a.applied_by, ua.name AS applier_name, a.vaccinator_council,
              a.vaccinator_number, a.vaccinator_uf, a.entitlement_id, s.number AS sale_number,
              a.screening_version, a.alerts, a.reversed_at, a.reversed_by, ur.name AS reverser_name,
-             a.reversal_reason
+             a.reversal_reason, a.reversal_loss_movement_id, vp.name AS package_name
         FROM vaccine_applications a
         JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
         JOIN patients pt ON pt.tenant_id = a.tenant_id AND pt.id = a.patient_person_id
@@ -647,6 +748,8 @@ export class ApplicationsService {
         LEFT JOIN users ur ON ur.tenant_id = a.tenant_id AND ur.id = a.reversed_by
         JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
         JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
+        JOIN sale_items si ON si.tenant_id = e.tenant_id AND si.id = e.sale_item_id
+        LEFT JOIN vaccine_packages vp ON vp.tenant_id = si.tenant_id AND vp.id = si.package_id
        WHERE a.id = ${id}::uuid`;
     if (!r) throw new ProblemException('resource.not_found');
     const owner = { tenantId, patientId: r.patient_person_id };
@@ -684,6 +787,8 @@ export class ApplicationsService {
               reason: this.pii.openNote(owner, 'application_note', r.reversal_reason),
             }
           : null,
+      productDiscarded: r.reversal_loss_movement_id !== null,
+      origin: { kind: r.package_name === null ? 'single' : 'package', packageName: r.package_name },
     };
   }
 }

@@ -21,6 +21,9 @@ import {
   type VaccinePackagePricing,
   VaccinePackagePricingQuerySchema,
   VaccinePackagePricingSchema,
+  type PatientPackageList,
+  PatientPackageListSchema,
+  PatientPackagesQuerySchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -39,6 +42,7 @@ import {
   type VaccinePackageVersionCreateInput,
   type VaccinePackageDuplicateInput,
 } from './packages.service.js';
+import { PackageStatementService } from './package-statement.service.js';
 
 const NETWORK = { scope: 'network' } as const;
 
@@ -259,5 +263,35 @@ export class PackageTermsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<PackageTerm> {
     return this.packages.publishTerm(auth, meta.client, id);
+  }
+}
+
+/**
+ * M09, C-26 (pedido de 28/11/2026): a aba "Meus pacotes" da ficha da pessoa, para quem vende ou aplica na unidade. Os
+ * pacotes vendidos na unidade e os que valem nela (Q1, mesmo CNPJ), com uma linha por dose. Leitura auditada.
+ */
+@ApiTags('pacotes')
+@ApiUnitHeader()
+@Controller({ path: 'patients', version: '1' })
+export class PatientPackagesController {
+  constructor(private readonly statement: PackageStatementService) {}
+
+  @Get(':id/packages')
+  @RequirePermission(['sales.read', 'applications.write'])
+  @RequireCsrfOnRead()
+  @ApiOperation({
+    operationId: 'listPatientPackages',
+    summary:
+      '"Meus pacotes": contratadas, aplicadas, disponíveis, próximo retorno, pago e a receber (leitura auditada)',
+  })
+  @ResponseSchema(PatientPackageListSchema, { description: 'Pacotes da pessoa que a unidade atende' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'auth.csrf_failed', 'validation_failed', 'resource.not_found')
+  list(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Query({ schema: PatientPackagesQuerySchema }) query: { unitId: string },
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<PatientPackageList> {
+    return this.statement.list(auth, meta.client, id, query.unitId);
   }
 }

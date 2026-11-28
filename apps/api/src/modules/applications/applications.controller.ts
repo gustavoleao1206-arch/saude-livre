@@ -2,6 +2,9 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ApplicationCreateRequestSchema,
+  type ApplicationLotPatientList,
+  ApplicationLotPatientListSchema,
+  ApplicationLotQuerySchema,
   type ApplicationOptions,
   ApplicationOptionsQuerySchema,
   ApplicationOptionsSchema,
@@ -132,6 +135,24 @@ export class ApplicationsController {
     return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
       this.applications.reverse(auth, meta.client, id, body),
     );
+  }
+
+  /** M09, C-26: as pessoas vacinadas com um lote (recolhimento, desvio de qualidade), nas unidades de quem lê. */
+  @Get('applications/by-lot')
+  @RequirePermission('applications.read')
+  @RequireCsrfOnRead()
+  @ApiOperation({
+    operationId: 'listLotApplications',
+    summary: 'Pessoas vacinadas com o lote, nas unidades de quem lê (leitura auditada)',
+  })
+  @ResponseSchema(ApplicationLotPatientListSchema, { description: 'Aplicações do lote, da mais recente à mais antiga' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'auth.csrf_failed', 'validation_failed', 'resource.not_found')
+  byLot(
+    @Query({ schema: ApplicationLotQuerySchema }) query: { lotId: string },
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<ApplicationLotPatientList> {
+    return this.applications.byLot(auth, meta.client, query.lotId);
   }
 
   @Get('patients/:id/applications')

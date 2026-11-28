@@ -95,7 +95,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'user.professional_registry_updated': ['council', 'uf', 'removed'],
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
   'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
-  'application.reversed': [],
+  // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
+  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId'],
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
@@ -139,6 +140,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   ],
   'package_term.drafted': ['version'],
   'package_term.published': ['version'],
+  // M09 (C-26): leituras da ficha e do lote, só contagens.
+  'package.statement_viewed': ['packages', 'doses'],
+  'application.lot_patients_viewed': ['results'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.

@@ -203,6 +203,9 @@ export const AUDIT_ACTIONS = [
   'package.version_created',
   'package_term.drafted',
   'package_term.published',
+  // M09 (0.19.1, C-26): as leituras da ficha ("Meus pacotes") e das pessoas de um lote.
+  'package.statement_viewed',
+  'application.lot_patients_viewed',
   // M07a (0.13.0, ADR-0018 e ADR-0019).
   'appointment.schedule_updated',
   'appointment.schedule_exception_created',
@@ -474,6 +477,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'package.version_created': 'Nova composição do pacote de vacinação',
   'package_term.drafted': 'Rascunho do termo do pacote criado',
   'package_term.published': 'Termo do pacote publicado',
+  'package.statement_viewed': 'Pacotes da pessoa abertos',
+  'application.lot_patients_viewed': 'Pessoas vacinadas com um lote consultadas',
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
   'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',
   'appointment.schedule_exception_removed': 'Exceção na grade de agendamento removida',

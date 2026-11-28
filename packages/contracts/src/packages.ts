@@ -14,8 +14,10 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
+import { ApplicationDoseSchema } from './applications.js';
 import { PercentValueSchema } from './finance.js';
 import { allocateLargestRemainder, MoneyValueSchema } from './money.js';
+import { DoseEntitlementStatusSchema } from './sales.js';
 
 /*
  * M09 Pacotes de vacinação — C-18 (0.14.0; `.ai/architecture/M09-pacotes.md`, seção 3; ADR-0016).
@@ -380,3 +382,85 @@ export const packageDueDates = (soldAt: string, doses: readonly PackageDoseTimin
   };
   return doses.map((d) => new Date(due(d)).toISOString());
 };
+
+// ---------------------------------------------------------------- (0.19.1, C-26) "Meus pacotes"
+
+/**
+ * `GET /patients/:id/packages?unitId=` (`sales.read` ou `applications.write` na unidade): os pacotes da pessoa que a
+ * unidade atende, os vendidos nela e os que valem nela (Q1, mesmo CNPJ). Leitura auditada (`package.statement_viewed`).
+ */
+export const PatientPackagesQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type PatientPackagesQuery = z.input<typeof PatientPackagesQuerySchema>;
+
+const UnitRefSchema = z.object({ id: UuidSchema, name: z.string() });
+
+/** Uma linha por dose contratada: a situação, a previsão, o agendamento em aberto e, aplicada, onde, lote e quem. */
+export const PatientPackageDoseSchema = z
+  .object({
+    entitlementId: UuidSchema,
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    /** Posição da vacina na composição; `doseIndex` de `vaccineDoses` ("2ª de 2"). */
+    position: z.number().int().min(1),
+    doseIndex: z.number().int().min(1),
+    vaccineDoses: z.number().int().min(1),
+    status: DoseEntitlementStatusSchema,
+    /** Data prevista (`packageDueDates`). */
+    dueAt: IsoDateTimeSchema,
+    /** Prazo vencido com a dose a aplicar (Q2): o valor volta pelo cancelamento. */
+    expired: z.boolean(),
+    scheduled: z.object({ appointmentId: UuidSchema, startsAt: IsoDateTimeSchema, unit: UnitRefSchema }).nullable(),
+    application: z
+      .object({
+        applicationId: UuidSchema,
+        appliedAt: IsoDateTimeSchema,
+        dose: ApplicationDoseSchema,
+        unit: UnitRefSchema,
+        lot: z.object({ id: UuidSchema, number: z.string() }),
+        professional: z.object({ userId: UuidSchema, name: z.string() }),
+      })
+      .nullable(),
+    cancelledAt: IsoDateTimeSchema.nullable(),
+  })
+  .meta({ id: 'PatientPackageDose' });
+export type PatientPackageDose = z.infer<typeof PatientPackageDoseSchema>;
+
+export const PatientPackageSchema = z
+  .object({
+    saleId: UuidSchema,
+    saleNumber: z.number().int().min(1),
+    saleItemId: UuidSchema,
+    /** Unidade da venda (a venda fica nela, Q1). */
+    soldUnit: UnitRefSchema,
+    /** Data da compra (confirmação) e quem confirmou a venda. */
+    sold: PersonStampSchema,
+    payer: z.object({ personId: UuidSchema, name: z.string() }).nullable(),
+    packageId: UuidSchema,
+    packageName: z.string(),
+    versionNumber: z.number().int().min(1),
+    usableUntil: z.iso.date().nullable(),
+    /** Contratadas = aplicadas + disponíveis + canceladas. Disponível = a aplicar (inclui as agendadas). */
+    contracted: z.number().int().min(0),
+    applied: z.number().int().min(0),
+    available: z.number().int().min(0),
+    cancelled: z.number().int().min(0),
+    /** Próximo retorno: o agendamento mais próximo; sem agendamento, a menor data prevista das disponíveis. */
+    nextReturn: z
+      .object({ kind: z.enum(['scheduled', 'due']), at: IsoDateTimeSchema, unit: UnitRefSchema.nullable() })
+      .nullable(),
+    /**
+     * Valores do item do pacote: o total, o pago (a parte do pago líquido da venda, pelo rateio dos totais dos itens)
+     * e o que falta receber da pessoa. As parcelas do cartão são do financeiro (recebíveis da credenciadora).
+     */
+    total: MoneyValueSchema,
+    paid: MoneyValueSchema,
+    toReceive: MoneyValueSchema,
+    doses: z.array(PatientPackageDoseSchema),
+  })
+  .meta({ id: 'PatientPackage' });
+export type PatientPackage = z.infer<typeof PatientPackageSchema>;
+
+export const PatientPackageListSchema = z
+  .object({ personId: UuidSchema, unitId: UuidSchema, items: z.array(PatientPackageSchema) })
+  .meta({ id: 'PatientPackageList' });
+export type PatientPackageList = z.infer<typeof PatientPackageListSchema>;
