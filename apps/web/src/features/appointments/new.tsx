@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -28,15 +29,27 @@ import {
 export function NewAppointmentPage() {
   return (
     <AppointmentPage title="Novo agendamento" permission="appointments.manage">
-      <NewAppointment />
+      <Suspense fallback={<p>Carregando agendamento…</p>}>
+        <NewAppointment />
+      </Suspense>
     </AppointmentPage>
   );
 }
 function NewAppointment() {
   const { api, unitId, session } = useAppointments();
+  const search = useSearchParams();
+  const linkedId = search.get("patientId");
   const schedule = useLoad(useCallback(() => api.schedule(unitId), [api, unitId]));
   const patients = useMemo(() => createPatientsData(session), [session]);
   const [patient, setPatient] = useState<C.PatientListItem>();
+  const linked = useLoad(
+    useCallback(
+      async () => (linkedId && C.UuidSchema.safeParse(linkedId).success ? patients.get(linkedId) : null),
+      [patients, linkedId],
+    ),
+  );
+  const [dismissLinked, setDismissLinked] = useState(false);
+  const selectedPatient = patient ?? (dismissLinked ? undefined : linked.data);
   const [query, setQuery] = useState("");
   const term = useDebounced(query);
   const results = useLoad(
@@ -48,22 +61,24 @@ function NewAppointment() {
   return (
     <>
       <Back />
+      <Loading loading={linked.loading} error={linked.error} reload={linked.reload} />
       <Loading loading={schedule.loading} error={schedule.error} reload={schedule.reload} />
       {schedule.data &&
         (schedule.data.configured ? (
           <>
             <section className="surface space-y-4 p-4">
               <h2 className="font-semibold">1. Pessoa</h2>
-              {patient ? (
+              {selectedPatient ? (
                 <div className="flex flex-wrap items-center gap-3">
                   <p>
-                    {patient.displayName}
-                    {patient.isMinor ? " · menor" : ""}
+                    {selectedPatient.displayName}
+                    {selectedPatient.isMinor ? " · menor" : ""}
                   </p>
                   <Button
                     variant="outline"
                     onClick={() => {
                       setPatient(undefined);
+                      setDismissLinked(true);
                       setQuery("");
                     }}
                   >
@@ -106,7 +121,9 @@ function NewAppointment() {
                 </>
               )}
             </section>
-            {patient && <AppointmentForm key={patient.id} patient={patient} schedule={schedule.data} />}
+            {selectedPatient && (
+              <AppointmentForm key={selectedPatient.id} patient={selectedPatient} schedule={schedule.data} />
+            )}
           </>
         ) : (
           <NoSchedule />
@@ -117,6 +134,8 @@ function NewAppointment() {
 type SelectedDose = { key: string; name: string; vaccineId: string; input: C.AppointmentItemInput; price?: string };
 function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; schedule: C.UnitSchedule }) {
   const { api, session, unitId } = useAppointments();
+  const search = useSearchParams();
+  const linkedDose = search.get("entitlementId");
   const sales = useMemo(() => createSalesData(session), [session]);
   const entitlements = useLoad(
     useCallback(async () => {
@@ -134,7 +153,13 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
   const nextDoses = useLoad(
     useCallback(() => api.nextDoses({ unitId, patientId: patient.id }), [api, unitId, patient.id]),
   );
-  const [items, setItems] = useState<SelectedDose[]>([]);
+  const [selection, setItems] = useState<SelectedDose[] | null>(null);
+  const linked = entitlements.data?.find((d) => d.id === linkedDose && !d.package?.expired);
+  const items =
+    selection ??
+    (linked
+      ? [{ key: linked.id, name: linked.vaccineName, vaccineId: linked.vaccineId, input: { entitlementId: linked.id } }]
+      : []);
   const vaccineIds = items
     .map((i) => i.vaccineId)
     .sort()
@@ -194,10 +219,12 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
         <ul className="space-y-2">
           {entitlements.data?.map((d) => (
             <li key={d.id}>
+              {d.package && <p>Coberto pelo pacote · {d.package.packageName}</p>}
+              {d.package?.expired && <p role="alert">{C.problemCodeInfo("package.expired").message}</p>}
               <Button
                 type="button"
                 variant="outline"
-                disabled={items.length >= 10 || items.some((i) => i.input.entitlementId === d.id)}
+                disabled={d.package?.expired || items.length >= 10 || items.some((i) => i.input.entitlementId === d.id)}
                 onClick={() =>
                   add({ key: d.id, name: d.vaccineName, vaccineId: d.vaccineId, input: { entitlementId: d.id } })
                 }
@@ -260,7 +287,8 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
                   message={
                     action.fields[`items.${index}`] ??
                     action.fields[`items.${index}.entitlementId`] ??
-                    action.fields[`items.${index}.vaccineId`]
+                    action.fields[`items.${index}.vaccineId`] ??
+                    action.fields.entitlementId
                   }
                 />
               </li>
@@ -324,6 +352,7 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
         </p>
         <div className="flex flex-wrap gap-2">
           <Back />
+
           <Button type="submit" loading={action.busy} disabled={!items.length || !choice.startsAt}>
             Confirmar agendamento
           </Button>

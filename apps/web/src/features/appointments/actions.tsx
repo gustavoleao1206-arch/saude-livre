@@ -158,6 +158,19 @@ function ActionDialog({
         )}
         {kind === "reschedule" && (
           <>
+            <fieldset className="min-w-0 space-y-2">
+              <legend>Doses do agendamento</legend>
+              {a.items
+                .filter((i) => i.status === "open")
+                .map((i, index) => (
+                  <div key={i.id}>
+                    <p>{i.vaccine.name}</p>
+                    <FieldError
+                      message={action.fields[`items.${index}.entitlementId`] ?? action.fields.entitlementId}
+                    />
+                  </div>
+                ))}
+            </fieldset>
             <Loading loading={schedule.loading} error={schedule.error} reload={schedule.reload} />
             {schedule.data && (
               <SlotPicker

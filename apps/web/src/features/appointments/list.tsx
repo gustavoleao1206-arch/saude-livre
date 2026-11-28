@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useState } from "react";
+import { AppointmentPackageCoverage } from "./package-coverage";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,10 @@ export function AppointmentSummary({ appointment: a }: { appointment: C.Appointm
         {a.overbookReason && <Tag>Encaixe · {C.APPOINTMENT_OVERBOOK_REASON_LABELS[a.overbookReason]}</Tag>}
       </div>
       <AppointmentDoses items={a.items} />
+      <AppointmentPackageCoverage
+        personId={a.patient.id}
+        entitlementIds={a.items.flatMap((i) => (i.entitlementId ? [i.entitlementId] : []))}
+      />
       {a.confirmation && <p className="text-sm">Confirmado por {confirmationLabels[a.confirmation.via]}</p>}
       {a.status === "arrived" &&
         can("applications.write") &&

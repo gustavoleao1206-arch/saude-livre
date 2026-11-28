@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ProblemError, problemFieldErrors, problemMessage } from "@/lib/api/problem";
+import { ProblemError, problemFromCode, problemFieldErrors, problemMessage } from "@/lib/api/problem";
+import { usePackages } from "@/features/packages/shared";
 import { ApplicationRecord } from "./record";
 import { date, dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useApplications, useLoad } from "./shared";
 const steps = ["Pessoa e vacina", "Triagem", "Lote", "Dose, via e local", "Confirmar"];
@@ -14,18 +15,25 @@ export function suggestedDose(previous: C.ApplicationOptions["previousDoses"]): 
 }
 export function ApplicationFlow({ entitlement, onClose }: { entitlement: C.DoseEntitlement; onClose: () => void }) {
   const { api, patients, session } = useApplications();
+  const packages = usePackages();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const result = useLoad(
     useCallback(async () => {
+      if (entitlement.package?.expired) throw new ProblemError(problemFromCode("package.expired"));
       const options = await api.options({ unitId: session.activeUnitId!, entitlementId: entitlement.id });
       const guardians = options.patient.isMinor
         ? (await patients.get(options.patient.personId)).guardians.filter(
             (g) => !g.endedAt && g.guardian.status === "active",
           )
         : [];
-      return { options, guardians };
-    }, [api, patients, session.activeUnitId, entitlement.id]),
+      let soldUnitName = session.units.find((u) => u.id === entitlement.soldUnitId)?.name;
+      if (entitlement.package && entitlement.soldUnitId !== session.activeUnitId && !soldUnitName) {
+        const statement = await packages.statement(options.patient.personId, session.activeUnitId!);
+        soldUnitName = statement.items.find((p) => p.saleItemId === entitlement.saleItemId)?.soldUnit.name;
+      }
+      return { options, guardians, soldUnitName };
+    }, [api, patients, packages, session, entitlement]),
   );
   return (
     <Modal
@@ -35,6 +43,14 @@ export function ApplicationFlow({ entitlement, onClose }: { entitlement: C.DoseE
         if (!busy) onClose();
       }}
     >
+      {entitlement.package && (
+        <p className="rounded border p-3 font-medium">Coberto pelo pacote · {entitlement.package.packageName}</p>
+      )}
+      {entitlement.package && entitlement.soldUnitId !== session.activeUnitId && !result.error && result.data && (
+        <p role="status">
+          Dose vendida em {result.data.soldUnitName ?? "outra unidade"}: o lote baixado é o desta unidade.
+        </p>
+      )}
       {notice && (
         <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning">
           {notice}

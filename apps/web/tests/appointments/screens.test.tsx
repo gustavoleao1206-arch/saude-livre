@@ -20,6 +20,7 @@ import { AppointmentSchedulePage } from "@/features/appointments/schedule";
 import { installBrowserMocks } from "../browser-mocks";
 const state = vi.hoisted(() => ({
   db: undefined as AppointmentsStore | undefined,
+  query: "",
   list: vi.fn(),
   create: vi.fn(),
   record: vi.fn(),
@@ -29,7 +30,10 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   error: undefined as unknown,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(state.query),
+  useRouter: () => ({ push: state.push, refresh: vi.fn() }),
+}));
 vi.mock("@/features/appointments/data", async () => {
   const { createAppointmentsMock } = await import("@/mocks/appointments/data");
   return {
@@ -44,8 +48,11 @@ vi.mock("@/features/appointments/data", async () => {
         },
         create: (v: C.AppointmentCreateRequest) => {
           state.create(v);
+          if (state.error) return Promise.reject(state.error);
           return api.create(v);
         },
+        reschedule: (id: string, v: C.AppointmentRescheduleRequest) =>
+          state.error ? Promise.reject(state.error) : api.reschedule(id, v),
         checkIn: (id: string, v: C.AppointmentVersionRequest) => {
           if (state.error) return Promise.reject(state.error);
           return api.checkIn(id, v);
@@ -77,7 +84,11 @@ vi.mock("@/features/patients/data", () => ({
       ),
       truncated: false,
     }),
-    get: async () => ({
+    get: async (id: string) => ({
+      id,
+      displayName: state.db!.patients.find((p) => p.id === id)?.name,
+      isMinor: false,
+
       guardians: [
         {
           id: appointmentMockId(40),
@@ -92,8 +103,8 @@ vi.mock("@/features/patients/data", () => ({
 }));
 vi.mock("@/features/sales/data", () => ({
   createSalesData: () => ({
-    entitlements: async () => ({
-      items: state.db!.entitlements.filter((e) => e.status === "pending"),
+    entitlements: async (q: C.DoseEntitlementListQuery) => ({
+      items: state.db!.entitlements.filter((e) => !q.status || e.status === q.status),
       nextCursor: null,
     }),
     currentPrices: async () => ({
@@ -131,6 +142,7 @@ beforeEach(() => {
   db = makeAppointmentsStore(session);
   state.db = db;
   state.error = undefined;
+  state.query = "";
   state.nextDoses.mockReset();
   vi.clearAllMocks();
 });
@@ -471,4 +483,73 @@ describe("Telas da agenda", () => {
     expect(screen.getByText(/Você não tem acesso a esta área/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Salvar grade" })).not.toBeInTheDocument();
   });
+});
+
+it("mostra Coberto pelo pacote na agenda e recebe a dose pelo link", async () => {
+  db.entitlements[0]!.package = {
+    packageId: appointmentMockId(600),
+    packageName: "Pacote da infância",
+    position: 1,
+    vaccineDoses: 2,
+    listPrice: "100.00",
+    allocatedAmount: "80.00",
+    dueAt: new Date().toISOString(),
+    usableUntil: null,
+    expired: false,
+  };
+  const dose = db.entitlements[0]!;
+  state.query = `patientId=${db.patients[0]!.id}&entitlementId=${dose.id}`;
+  const view = mount(<NewAppointmentPage />);
+  await screen.findByText("Escolha até 10 doses (1/10).");
+  expect(screen.getByText("Coberto pelo pacote · Pacote da infância")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Adicionar Vacina de demonstração · Dose/ })).toBeDisabled();
+  view.unmount();
+  await seed();
+  mount(<AgendaPage />);
+  expect(await screen.findByText("Vacina de demonstração: Coberto pelo pacote · Pacote da infância")).toBeVisible();
+});
+it("dose vencida não pode ser escolhida ao agendar", async () => {
+  db.entitlements[0]!.package = {
+    packageId: appointmentMockId(600),
+    packageName: "Pacote vencido",
+    position: 1,
+    vaccineDoses: 2,
+    listPrice: "100.00",
+    allocatedAmount: "80.00",
+    dueAt: new Date().toISOString(),
+    usableUntil: "2026-10-01",
+    expired: true,
+  };
+  mount(<NewAppointmentPage />);
+  await choosePatient(userEvent.setup());
+  expect(await screen.findByText(C.problemCodeInfo("package.expired").message)).toBeVisible();
+  expect(screen.getByRole("button", { name: /Adicionar Vacina de demonstração · Dose/ })).toBeDisabled();
+});
+
+it("package.expired aparece junto da dose ao agendar e ao remarcar", async () => {
+  const { ProblemError, problemFromCode } = await import("@/lib/api/problem");
+  const view = mount(<NewAppointmentPage />);
+  const user = userEvent.setup();
+  await choosePatient(user);
+  await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+  await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+  state.error = new ProblemError(problemFromCode("package.expired"));
+  await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+  await waitFor(() =>
+    expect(screen.getAllByText(C.problemCodeInfo("package.expired").message).some((el) => el.closest("li"))).toBe(true),
+  );
+  view.unmount();
+  state.error = undefined;
+  const a = await seed();
+  mount(<AppointmentDetailPage id={a.id} />);
+  await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+  const dialog = screen.getByRole("dialog");
+  await user.click(await within(dialog).findByRole("button", { name: /12:00/ }));
+  state.error = new ProblemError(problemFromCode("package.expired"));
+  await user.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+  expect(
+    await within(screen.getByRole("group", { name: "Doses do agendamento" })).findByText(
+      C.problemCodeInfo("package.expired").message,
+    ),
+  ).toBeVisible();
 });

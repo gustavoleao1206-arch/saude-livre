@@ -79,11 +79,11 @@ it("novo pacote permite ordenar, mostra intervalo só com várias doses e salva"
 it("detalhe cria versão, preserva histórico, desativa e reativa", async () => {
   const { pack } = await setupPackage();
   mount(<PackageDetailPage id={pack.id} />);
-  await screen.findByRole("button", { name: "Nova composição" });
-  await userEvent.click(screen.getByRole("button", { name: "Nova composição" }));
+  await screen.findByRole("button", { name: "Nova versão (composição e condições)" });
+  await userEvent.click(screen.getByRole("button", { name: "Nova versão (composição e condições)" }));
   await screen.findByLabelText("Número de doses da vacina 1");
   change("Número de doses da vacina 1", "2");
-  await userEvent.click(screen.getByRole("button", { name: "Salvar nova composição" }));
+  await userEvent.click(screen.getByRole("button", { name: "Salvar nova versão" }));
   await screen.findByRole("heading", { name: "Versão 2" });
   expect(screen.getByRole("heading", { name: "Versão 1" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Desativar" }));
@@ -264,7 +264,7 @@ it("leitor não vê ações administrativas do detalhe", async () => {
   const { pack } = await setupPackage();
   mount(<PackageDetailPage id={pack.id} />, reception());
   await screen.findByRole("heading", { name: pack.name });
-  for (const name of ["Editar dados", "Nova composição", "Desativar"])
+  for (const name of ["Editar dados", "Nova versão (composição e condições)", "Desativar"])
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
 });
 it("avisos de termo ausente e vacina sem preço aparecem junto ao pacote", async () => {

@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { StatusBadge } from "@/components/ds/status-badge";
-import type { DoseEntitlement, DoseEntitlementPage } from "@sl/contracts";
+import { problemCodeInfo, type DoseEntitlement, type DoseEntitlementPage } from "@sl/contracts";
 import { PageHeader } from "@/components/ds/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -155,6 +155,12 @@ function QueueItems({
                     {item.beneficiary?.name ?? "Beneficiário não informado"}
                   </h3>
                   <StatusBadge status={group.badge} />
+                  {item.package && (
+                    <p className="rounded border px-2 py-1 text-sm font-medium">
+                      Coberto pelo pacote · {item.package.packageName}
+                    </p>
+                  )}
+                  {item.package?.expired && <p role="status">{problemCodeInfo("package.expired").message}</p>}
                   <p className="break-words text-sm">{item.vaccineName}</p>
                   <p className="text-sm text-muted-foreground">
                     Venda nº {item.saleNumber} · {dateTime(item.createdAt, timezone)}
@@ -162,7 +168,7 @@ function QueueItems({
                   {!item.beneficiary && <p className="text-sm">Vincule a pessoa na venda antes de aplicar.</p>}
                 </div>
                 <Button
-                  disabled={!item.beneficiary}
+                  disabled={!item.beneficiary || item.package?.expired}
                   onClick={() => onSelect(item)}
                   aria-label={`Aplicar ${item.vaccineName} em ${item.beneficiary?.name ?? "pessoa não informada"}`}
                 >

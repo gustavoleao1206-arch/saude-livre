@@ -8,11 +8,13 @@ import { createPatientsMock } from "@/mocks/patients/data";
 import { patientId, patientMockControls } from "@/mocks/patients/store";
 import { PatientApplications } from "@/features/applications/history";
 import { ProfessionalRegistry } from "@/features/applications/professional-registry";
-import { suggestedDose } from "@/features/applications/flow";
+import { ApplicationFlow, suggestedDose } from "@/features/applications/flow";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession } from "@/mocks/session";
 import { applicationsStore as db, resetApplicationsStore, applicationId } from "@/mocks/applications/store";
-import { createApplicationsData } from "@/mocks/applications/data";
+import { ApplicationRecord } from "@/features/applications/record";
+import { LotPatients } from "@/features/applications/lot-patients";
+import { createApplicationsData, processOfficialRecords } from "@/mocks/applications/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
 import { visibleNavigation } from "@/config/navigation";
@@ -374,6 +376,8 @@ describe("Fila e aplicação M08", () => {
   it.each([
     ["application.lot_unavailable", "Lote"],
     ["application.entitlement_unavailable", undefined],
+    ["package.expired", undefined],
+    ["package.unit_not_allowed", undefined],
     ["application.screening_blocked", undefined],
     ["application.registry_required", undefined],
   ] as const)("mostra detail da API: %s", async (code, label) => {
@@ -541,4 +545,131 @@ describe("Cartão e registro profissional", () => {
     expect(await screen.findByText("Registro profissional removido.")).toBeVisible();
     expect(db.registries[applicationId(300)]).toBeNull();
   });
+});
+
+describe("M09: origem, descarte e envio simulado", () => {
+  it("cria o envio pendente e simula falha, reprocessamento e confirmação sem duplicar aplicação", async () => {
+    db.lots[0]!.lotNumber = "RNDSFALHA-EXEMPLO";
+    const a = await applied();
+    expect(a.officialRecord?.status).toBe("pending");
+    processOfficialRecords();
+    expect(db.applications[0]!.officialRecord?.status).toBe("error");
+    mount(<ApplicationRecord application={db.applications[0]!} timezone="America/Maceio" />);
+    expect(screen.getByText("Avulsa")).toBeVisible();
+    expect(screen.getByText(/simulated.failure/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Reprocessar" }));
+    expect(screen.getByText("O envio volta para a fila. A aplicação não muda.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar reprocessamento" }));
+    await screen.findByText("Aguardando envio");
+    expect(screen.queryByRole("button", { name: "Reprocessar" })).not.toBeInTheDocument();
+    expect(db.applications).toHaveLength(1);
+    processOfficialRecords();
+    expect(C.officialRecordLabel(db.applications[0]!.officialRecord!)).toBe("Envio simulado (sem valor oficial)");
+    expect(db.applications[0]!.officialRecord?.attempts).toBe(2);
+    await expect(createApplicationsData(getMockSession()).retryOfficialRecord(a.id)).rejects.toMatchObject({
+      code: "application.official_record_not_retryable",
+    });
+  });
+  it("registro simulado nunca exibe Envio confirmado e mostra identificador, pacote e cancelamento", async () => {
+    const a = await applied();
+    processOfficialRecords();
+    const stored = db.applications[0]!;
+    stored.origin = { kind: "package", packageName: "Pacote sintético" };
+    const s = getMockSession();
+    s.user.id = applicationId(301);
+    await createApplicationsData(s).reverse(a.id, { reason: "Descarte de teste", lossReason: "broken" });
+    processOfficialRecords();
+    mount(<ApplicationRecord application={stored} timezone="America/Maceio" />);
+    expect(screen.getByText("Pacote: Pacote sintético")).toBeVisible();
+    expect(screen.getByText("Produto descartado")).toBeVisible();
+    expect(screen.getByText("Envio simulado (sem valor oficial)")).toBeVisible();
+    expect(screen.getByText(/Identificador: SIM-RNDS/)).toBeVisible();
+    expect(screen.getByText(/Cancelamento: Envio simulado/)).toBeVisible();
+    expect(screen.queryByText("Envio confirmado")).not.toBeInTheDocument();
+  });
+  it("sem applications.write não oferece reprocessar; aplicação antiga não tem envio", async () => {
+    await applied();
+    processOfficialRecords(db, "error");
+    const s = { ...getMockSession(), permissions: ["applications.read"] as C.PermissionCode[], networkPermissions: [] };
+    const view = mount(<ApplicationRecord application={db.applications[0]!} timezone="America/Maceio" />, s);
+    expect(screen.queryByRole("button", { name: "Reprocessar" })).not.toBeInTheDocument();
+    view.unmount();
+    mount(
+      <ApplicationRecord application={{ ...db.applications[0]!, officialRecord: null }} timezone="America/Maceio" />,
+    );
+    expect(screen.getByText("Sem envio oficial")).toBeVisible();
+  });
+  it("exige motivo da perda com descarte e recupera a dose sem devolver ao lote", async () => {
+    const a = await applied();
+    const s = getMockSession();
+    s.user.id = applicationId(302);
+    mount(<PatientApplications patient={await cardPatient(a)} />, s);
+    await userEvent.click(await screen.findByRole("button", { name: /^Estornar/ }));
+    await userEvent.type(screen.getByLabelText("Motivo do estorno"), "Produto descartado no teste");
+    await userEvent.click(screen.getByLabelText("O produto foi descartado (não volta ao estoque)"));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar estorno" }));
+    expect(await screen.findByText("Selecione o motivo da perda.")).toBeVisible();
+    await userEvent.selectOptions(screen.getByLabelText("Motivo da perda"), "broken");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar estorno" }));
+    await screen.findByText("Produto descartado");
+    expect(db.lots[0]!.availableDoses).toBe(4);
+    expect(db.entitlements[0]!.status).toBe("pending");
+    expect(db.applications[0]!.officialRecord?.status).toBe("skipped");
+  });
+  it("pessoas do lote inclui origem, estornada, link e consulta auditada", async () => {
+    const a = await applied();
+    const s = getMockSession();
+    s.user.id = applicationId(303);
+    await createApplicationsData(s).reverse(a.id, { reason: "Correção de teste" });
+    mount(<LotPatients lotId={a.lot.id} />);
+    expect(await screen.findByRole("link", { name: a.patient.name })).toHaveAttribute(
+      "href",
+      `/pacientes/${a.patient.personId}`,
+    );
+    expect(screen.getByText("Esta consulta fica na auditoria.")).toBeVisible();
+    expect(screen.getByText("Estornada")).toBeVisible();
+    expect(screen.getByText("Avulsa")).toBeVisible();
+    expect(db.lotReads).toEqual([a.lot.id]);
+  });
+  it("fila exibe Coberto pelo pacote e bloqueia dose vencida", async () => {
+    db.entitlements[0]!.package = {
+      packageId: applicationId(600),
+      packageName: "Pacote Exemplo",
+      position: 1,
+      vaccineDoses: 1,
+      listPrice: "100.00",
+      allocatedAmount: "80.00",
+      dueAt: db.now,
+      usableUntil: "2026-10-01",
+      expired: true,
+    };
+    mount(<ApplicationsPage />);
+    expect(await screen.findByText("Coberto pelo pacote · Pacote Exemplo")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Aplicar.*Ana Exemplo/ })).toBeDisabled();
+  });
+});
+
+it("dose de outra unidade autorizada avisa onde o lote será baixado e recusa outro CNPJ", async () => {
+  const { reset, admin } = await import("../commerce/fixtures");
+  const { packageSale } = await import("../packages/fixtures");
+  const { getCommerceStore } = await import("@/mocks/commerce/store");
+  reset();
+  const f = await packageSale();
+  const s = admin();
+  const target = s.units.find((u) => u.id !== f.sale.unitId && u.legalEntityId === f.sale.legalEntityId)!;
+  const other = s.units.find((u) => u.legalEntityId !== f.sale.legalEntityId)!;
+  getCommerceStore(s).packages.find((p) => p.id === f.pack.id)!.versions[0]!.units = [target, other];
+  const dose = f.doses[0]!;
+  db.entitlements[0] = dose;
+  db.patients[0]!.personId = dose.beneficiary!.personId;
+  db.vaccines[0]!.id = dose.vaccineId;
+  const view = mount(<ApplicationFlow entitlement={dose} onClose={() => {}} />, { ...s, activeUnitId: target.id });
+  expect(
+    await screen.findByText(`Dose vendida em ${f.sale.unitName}: o lote baixado é o desta unidade.`),
+  ).toBeVisible();
+  expect(screen.getByText(`Coberto pelo pacote · ${f.pack.name}`)).toBeVisible();
+  view.unmount();
+  mount(<ApplicationFlow entitlement={dose} onClose={() => {}} />, { ...s, activeUnitId: other.id });
+  expect(await screen.findByText(C.problemCodeInfo("package.unit_not_allowed").message)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
 });

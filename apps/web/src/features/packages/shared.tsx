@@ -42,6 +42,16 @@ export function PackagesPage({
             <Link className="underline" href="/pacotes/termo">
               Termo do pacote
             </Link>
+            {session.permissions.some((p) => p === "sales.read" || p === "reports.read") && (
+              <Link className="underline" href="/pacotes/relatorios">
+                Relatórios
+              </Link>
+            )}
+            {session.permissions.some((p) => p === "stock.read" || p === "sales.read" || p === "reports.read") && (
+              <Link className="underline" href="/pacotes/demanda">
+                Demanda para compras
+              </Link>
+            )}
           </nav>
           {children}
         </div>
@@ -62,6 +72,8 @@ export function ageRange(p: Pick<C.VaccinePackage, "ageFromMonths" | "ageToMonth
 export function Composition({ version }: { version: C.VaccinePackageVersion }) {
   return (
     <div className="space-y-2">
+      <p>Prazo de uso: {version.usageMonths === null ? "sem prazo" : `${version.usageMonths} meses`}</p>
+      <p>Unidades autorizadas: unidade da venda{version.units.map((u) => ` · ${u.name}`).join("")}</p>
       <ol className="list-inside list-decimal space-y-2">
         {version.items.map((i) => (
           <li key={i.position}>

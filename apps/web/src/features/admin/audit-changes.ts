@@ -21,6 +21,16 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  attempts: "Tentativas",
+  errorCode: "Código do erro",
+  environment: "Ambiente",
+  packages: "Pacotes",
+  lossMovementId: "Movimento da perda",
+  lossReason: "Motivo da perda",
+  productDiscarded: "Produto descartado",
+  duplicatedFromId: "Pacote de origem da cópia",
+  unitIds: "Unidades autorizadas",
+  usageMonths: "Prazo de uso (meses)",
   list: "Lista",
   consentRevoked: "Autorização retirada",
   package: "Pacote",
@@ -70,7 +80,7 @@ const KEY_LABELS: Record<string, string> = {
 
   cardGroup: "Linha no cartão de vacinas",
   alsoCovers: "Também conta para",
-  kind: "Tipo de busca",
+  kind: "Tipo",
   action: "Ação",
   screeningVersion: "Versão da triagem",
   entitlementId: "Direito de dose",
