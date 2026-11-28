@@ -184,6 +184,12 @@ export function cardFromBrasilApi(payload: unknown): CnpjCard {
   };
 }
 
+/**
+ * O nome de cliente enviado à BrasilAPI. O Cloudflare dela recusa (403) o `fetch` do Node sem `user-agent`
+ * (conferido em 28/11/2026). O nome é genérico: não identifica a clínica, a rede nem quem consulta.
+ */
+export const BRASILAPI_USER_AGENT = 'cnpj-lookup/1.0';
+
 /** `GET {BRASILAPI_URL}/{cnpj}`, sem chave. Só o CNPJ sai da API. */
 export class BrasilApiCnpjLookupProvider implements CnpjLookupProvider {
   readonly source = 'brasilapi' as const;
@@ -196,7 +202,7 @@ export class BrasilApiCnpjLookupProvider implements CnpjLookupProvider {
     let res: Response;
     try {
       res = await this.fetchFn(`${BRASILAPI_URL}/${cnpj}`, {
-        headers: { accept: 'application/json' },
+        headers: { accept: 'application/json', 'user-agent': BRASILAPI_USER_AGENT },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {

@@ -31,6 +31,7 @@ A rede tem duas unidades no mesmo CNPJ, em endereços diferentes.
 
 - **Só a API consulta.** O navegador nunca fala com o provedor. Vai só o CNPJ, que é dado público de pessoa jurídica.
 - **Tempo máximo de 5 s.** Fora do ar, limite de uso (429), erro ou tempo esgotado: `legal_entity.receita_unavailable` (503), e o cadastro não muda.
+- **User-Agent genérico (`cnpj-lookup/1.0`).** O Cloudflare da BrasilAPI recusa (403) o `fetch` do Node sem ele (conferido em 28/11/2026, na primeira consulta real). O nome não identifica a clínica, a rede nem quem consulta.
 - **CNPJ inexistente na Receita** (404 do provedor): `legal_entity.receita_not_found` (422).
 - **CNPJ alfanumérico** (formato novo da Receita): a BrasilAPI ainda não o consulta, e a resposta é indisponível.
 - **A resposta do provedor é validada.** Fora do formato esperado, conta como indisponível.

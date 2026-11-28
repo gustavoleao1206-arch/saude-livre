@@ -90,6 +90,8 @@ describe('consulta do cartão CNPJ (ADR-0022)', () => {
     const provider = new BrasilApiCnpjLookupProvider(fetchFn);
     expect((await provider.lookup('11222333000181')).uf).toBe('AL');
     expect(fetchFn.mock.calls[0]![0]).toBe('https://brasilapi.com.br/api/cnpj/v1/11222333000181');
+    // Sem `user-agent`, o Cloudflare da BrasilAPI recusa o `fetch` do Node (403). O nome é genérico.
+    expect(fetchFn.mock.calls[0]![1]?.headers).toEqual({ accept: 'application/json', 'user-agent': 'cnpj-lookup/1.0' });
 
     fetchFn.mockResolvedValueOnce(response(404));
     await expect(provider.lookup('11222333000181')).rejects.toBeInstanceOf(CnpjNotFoundError);
