@@ -236,7 +236,8 @@ export async function semearComercial(
   );
   const estornoCaixaId = estorno.reversalRequests[0]!.id;
   const retirado = await nav.post(`/cash/reversal-requests/${estornoCaixaId}/withdraw`, {}, naUnidade());
-  if (retirado.status !== 200) throw new Error(`retirada do estorno: ${retirado.status} ${JSON.stringify(retirado.body)}`);
+  if (retirado.status !== 200)
+    throw new Error(`retirada do estorno: ${retirado.status} ${JSON.stringify(retirado.body)}`);
   const pedido = await created<{ id: string }>(
     nav.post(
       `/sales/${rascunho.id}/requests`,

@@ -701,7 +701,8 @@ const CASES: readonly Case[] = [
   // --- 0.16.1 (decisões 36 e 37): lançamento já baixado, conferência posterior e despesa fixa
   {
     name: "finance.createReceivedTitle",
-    call: (a) => a.finance.createReceivedTitle({
+    call: (a) =>
+      a.finance.createReceivedTitle({
         unitId,
         counterparty: { kind: "other", name: "Concessionária Fictícia" },
         categoryId: ID,
@@ -727,7 +728,8 @@ const CASES: readonly Case[] = [
   },
   {
     name: "finance.createPaidTitle",
-    call: (a) => a.finance.createPaidTitle({
+    call: (a) =>
+      a.finance.createPaidTitle({
         unitId,
         counterparty: { kind: "other", name: "Concessionária Fictícia" },
         categoryId: ID,
@@ -774,7 +776,8 @@ const CASES: readonly Case[] = [
   },
   {
     name: "finance.createRecurringPayable",
-    call: (a) => a.finance.createRecurringPayable({
+    call: (a) =>
+      a.finance.createRecurringPayable({
         unitId,
         counterparty: { kind: "other", name: "Imobiliária Fictícia" },
         categoryId: ID,

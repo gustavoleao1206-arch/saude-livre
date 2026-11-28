@@ -657,7 +657,10 @@ export class CashController {
   @RequirePermission('sales.approve')
   @HttpCode(HttpStatus.OK)
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'rejectCashReversal', summary: 'Recusa, por outra pessoa e com motivo, o estorno pedido' })
+  @ApiOperation({
+    operationId: 'rejectCashReversal',
+    summary: 'Recusa, por outra pessoa e com motivo, o estorno pedido',
+  })
   @ResponseSchema(CashReversalRequestSchema, { description: 'Pedido recusado' })
   @ApiProblems(
     ...ADMIN_WRITE_PROBLEMS,
@@ -686,7 +689,10 @@ export class CashController {
   @RequirePermission(OPERATE)
   @HttpCode(HttpStatus.OK)
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'withdrawCashReversal', summary: 'O operador retira o próprio pedido de estorno pendente' })
+  @ApiOperation({
+    operationId: 'withdrawCashReversal',
+    summary: 'O operador retira o próprio pedido de estorno pendente',
+  })
   @ResponseSchema(CashSessionMineSchema, { description: 'Sessão' })
   @ApiProblems(
     ...ADMIN_WRITE_PROBLEMS,

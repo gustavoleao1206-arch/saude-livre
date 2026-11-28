@@ -155,7 +155,9 @@ describe('M06: receita extra e estorno no caixa (sl_test)', () => {
       version: mine.version,
     });
     expect(CashSessionMineSchema.parse(submitted.body).status).toBe('submitted');
-    const report = CashSessionReportSchema.parse((await manager.get(`/cash/sessions/${session.id}/report`, headers())).body);
+    const report = CashSessionReportSchema.parse(
+      (await manager.get(`/cash/sessions/${session.id}/report`, headers())).body,
+    );
     expect(report.incomes).toHaveLength(1);
     expect(report.session.closingExpected).toBe('40.00');
     expect(await divergences()).toEqual([]);
@@ -208,9 +210,16 @@ describe('M06: receita extra e estorno no caixa (sl_test)', () => {
 
     const approved = await post(manager, `/cash/reversal-requests/${request.id}/approve`, { note: 'Conferido' });
     expectStatus(approved, 200);
-    expect(CashReversalRequestSchema.parse(approved.body)).toMatchObject({ status: 'approved', decisionNote: 'Conferido' });
+    expect(CashReversalRequestSchema.parse(approved.body)).toMatchObject({
+      status: 'approved',
+      decisionNote: 'Conferido',
+    });
     expect(await balance(registerId)).toBe('100.00');
-    expectProblem(await post(manager, `/cash/reversal-requests/${request.id}/approve`, {}), 409, 'finance.invalid_transition');
+    expectProblem(
+      await post(manager, `/cash/reversal-requests/${request.id}/approve`, {}),
+      409,
+      'finance.invalid_transition',
+    );
     const current = (await reception.get(`/cash/sessions/current?unitId=${MCZ()}`, headers())).body as {
       session: unknown;
     };
@@ -328,7 +337,10 @@ describe('M06: receita extra e estorno no caixa (sl_test)', () => {
     );
     expect(await balance(safeId)).toBe('500.00');
     // Sem suprimento pendente, o caixa fecha.
-    const submitted = await post(reception, `/cash/sessions/${session.id}/submit`, { countedAmount: '0.00', version: 1 });
+    const submitted = await post(reception, `/cash/sessions/${session.id}/submit`, {
+      countedAmount: '0.00',
+      version: 1,
+    });
     expect(CashSessionMineSchema.parse(submitted.body).status).toBe('closed');
     expect(await divergences()).toEqual([]);
   });

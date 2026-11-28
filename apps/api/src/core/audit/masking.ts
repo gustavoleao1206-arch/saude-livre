@@ -359,10 +359,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.opening_requested': ['accountId', 'amount'],
   'finance.opening_approved': ['accountId', 'amount'],
   'finance.opening_rejected': ['accountId', 'amount', 'reason'],
-  'finance.unit_settings_updated': ['receivingAccountId', 'cashTolerance', 'cashExpenseLimit', 'cashIncomeLimit'].flatMap((f) => [
-    `before.${f}`,
-    `after.${f}`,
-  ]),
+  'finance.unit_settings_updated': [
+    'receivingAccountId',
+    'cashTolerance',
+    'cashExpenseLimit',
+    'cashIncomeLimit',
+  ].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'finance.acquirer_created': ['name', 'settlementAccountId'],
   'finance.acquirer_updated': ['name', 'settlementAccountId'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'finance.acquirer_deactivated': [],

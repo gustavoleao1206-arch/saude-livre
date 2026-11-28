@@ -208,7 +208,11 @@ export class CashService {
     }));
   }
 
-  private async toExpenses(tx: TenantTransactionClient, sessionId: string, reversed?: Set<string>): Promise<CashExpense[]> {
+  private async toExpenses(
+    tx: TenantTransactionClient,
+    sessionId: string,
+    reversed?: Set<string>,
+  ): Promise<CashExpense[]> {
     const rows = await tx.cashExpense.findMany({ where: { sessionId }, orderBy: { recordedAt: 'asc' } });
     return this.toEntries(
       tx,
@@ -219,7 +223,11 @@ export class CashService {
     );
   }
 
-  private async toIncomes(tx: TenantTransactionClient, sessionId: string, reversed?: Set<string>): Promise<CashIncome[]> {
+  private async toIncomes(
+    tx: TenantTransactionClient,
+    sessionId: string,
+    reversed?: Set<string>,
+  ): Promise<CashIncome[]> {
     const rows = await tx.cashIncome.findMany({ where: { sessionId }, orderBy: { recordedAt: 'asc' } });
     return this.toEntries(
       tx,
@@ -232,8 +240,7 @@ export class CashService {
 
   /** Pedidos de estorno com o lançamento (valor e descrição) e quem pediu e decidiu. */
   private async toReversals(tx: TenantTransactionClient, rows: ReversalRow[]): Promise<CashReversalRequest[]> {
-    const ids = (pick: (r: ReversalRow) => string | null) =>
-      rows.map(pick).filter((id): id is string => !!id);
+    const ids = (pick: (r: ReversalRow) => string | null) => rows.map(pick).filter((id): id is string => !!id);
     const [expenses, incomes, transfers, names] = await Promise.all([
       tx.cashExpense.findMany({
         where: { id: { in: ids((r) => r.expenseId) } },
