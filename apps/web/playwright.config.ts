@@ -26,6 +26,8 @@ const COMMERCE_REAL_SPEC = /commerce-real\.spec\.ts$/;
 const FINANCE_REAL_SPEC = /finance-real\.spec\.ts$/;
 const APPLICATIONS_REAL_SPEC = /applications-real\.spec\.ts$/;
 const APPOINTMENTS_REAL_SPEC = /appointments-real\.spec\.ts$/;
+// M12 (T-0040): os relatórios, com a conta do administrador e a massa dos specs anteriores.
+const REPORTS_REAL_SPEC = /reports-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -88,6 +90,12 @@ export default defineConfig({
           dependencies: ["fullstack-applications"],
           use: { ...devices["Desktop Chrome"] },
         },
+        {
+          name: "fullstack-reports",
+          testMatch: REPORTS_REAL_SPEC,
+          dependencies: ["fullstack-appointments"],
+          use: { ...devices["Desktop Chrome"] },
+        },
       ]
     : [
         {
@@ -101,6 +109,7 @@ export default defineConfig({
             FINANCE_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,
+            REPORTS_REAL_SPEC,
           ],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
