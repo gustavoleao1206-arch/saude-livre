@@ -216,5 +216,11 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
         return r;
       });
     },
+    // T-0036: o Codex implementa com as regras da API (por ora, "não implementado").
+    duplicate: () => fail("resource.not_found"),
+    pricing: () => fail("resource.not_found"),
+    statement: () => fail("resource.not_found"),
+    report: () => fail("resource.not_found"),
+    demand: () => fail("resource.not_found"),
   };
 }

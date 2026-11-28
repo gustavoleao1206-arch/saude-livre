@@ -1,0 +1,40 @@
+{
+  "$comment": "T-0036 (telas do M09 completo, pedido de 28/11/2026: condições do modelo, duplicar e resumo comercial; aba \"Meus pacotes\" e o extrato; \"Coberto pelo pacote\"; o estorno com o produto descartado; as pessoas por lote; os relatórios e a demanda para as compras; o envio oficial à RNDS). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude. mocks/commerce/** e as telas do caixa, do financeiro e do fiscal estão com outras sessões: fora do escopo.",
+  "allowed": [
+    "apps/web/src/app/(app)/pacotes/**",
+    "apps/web/src/app/(app)/aplicacoes/**",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/features/applications/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/src/features/stock/lot-actions.tsx",
+    "apps/web/src/features/stock/overview.tsx",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/mocks/packages/**",
+    "apps/web/src/mocks/applications/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/packages/**",
+    "apps/web/tests/applications/**",
+    "apps/web/tests/appointments/**",
+    "apps/web/tests/patients/**",
+    "apps/web/tests/stock/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

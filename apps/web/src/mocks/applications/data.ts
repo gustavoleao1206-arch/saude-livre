@@ -249,6 +249,9 @@ export function createApplicationsData(
       db.registries[userId] = v.registry;
       return C.ProfessionalRegistryViewSchema.parse(v);
     },
+    // T-0036: o Codex implementa com as regras da API (por ora, "não implementado").
+    byLot: async () => fail("resource.not_found"),
+    retryOfficialRecord: async () => fail("resource.not_found"),
   };
 }
 /** Adaptador da operação já existente na fachada de vendas; compartilha o consumo do mock M08. */
