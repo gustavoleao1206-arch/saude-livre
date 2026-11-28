@@ -1,5 +1,5 @@
 {
-  "$comment": "T-0036 (telas do M09 completo, pedido de 28/11/2026: condições do modelo, duplicar e resumo comercial; aba \"Meus pacotes\" e o extrato; \"Coberto pelo pacote\"; o estorno com o produto descartado; as pessoas por lote; os relatórios e a demanda para as compras; o envio oficial à RNDS). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude. mocks/commerce/** e as telas do caixa, do financeiro e do fiscal estão com outras sessões: fora do escopo.",
+  "$comment": "T-0036 (telas do M09 completo, pedido de 28/11/2026: condições do modelo, duplicar e resumo comercial; aba \"Meus pacotes\" e o extrato; \"Coberto pelo pacote\"; o estorno com o produto descartado; as pessoas por lote; os relatórios e a demanda para as compras; o envio oficial à RNDS). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude. mocks/commerce/** e as telas do caixa, do financeiro e do fiscal estão com outras sessões: fora do escopo. Rodada 2: + mocks/appointments/** (o pacote no item do agendamento, 0.19.4).",
   "allowed": [
     "apps/web/src/app/(app)/pacotes/**",
     "apps/web/src/app/(app)/aplicacoes/**",
@@ -14,6 +14,7 @@
     "apps/web/src/config/navigation.ts",
     "apps/web/src/mocks/packages/**",
     "apps/web/src/mocks/applications/**",
+    "apps/web/src/mocks/appointments/**",
     "apps/web/src/mocks/session.ts",
     "apps/web/src/mocks/mocks.test.ts",
     "apps/web/tests/packages/**",
