@@ -2,6 +2,8 @@
 
 > **Etapa 4a HOMOLOGADA pelo proprietário em 14/11/2026** ("Homologado"). A 4b começa pela C-14.
 
+> **Revisão de 27/11/2026** (pedido do proprietário): lacunas do caixa, das receitas e das despesas, o padrão "Alterar" e "Excluir" e o painel gerencial em `.ai/architecture/M06-revisao-financeiro.md`, com as **decisões 34 a 41** (aprovadas como recomendadas). A decisão 37 ajusta a 12 em dois casos: despesa fixa mensal e despesa já paga.
+
 > **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 14/11/2026**, com as 19 decisões da seção 5 exatamente como recomendadas. A etapa é dividida em 4a e 4b (decisão 18). Execução a partir da C-12 (seção 6).
 >
 > **C-12 concluída em 14/11/2026** (ADR-0011 aceito; contratos 0.5.0; migração `20261114100000_m05_m06_vendas_caixa_base`). Ajustes de implementação em relação a esta proposta:
