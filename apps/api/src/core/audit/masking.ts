@@ -167,6 +167,20 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
   'appointment.service_messages_opted_out': ['origin', 'channel'],
   'appointment.next_doses_viewed': ['results'],
+  // M12 (ADR-0021): os filtros e o tamanho da exportação, nunca o conteúdo (os relatórios só têm agregados).
+  'report.exported': [
+    'format',
+    'unitIds',
+    'from',
+    'to',
+    'groupBy',
+    'compare',
+    'vaccineId',
+    'packageId',
+    'lossReason',
+    'rows',
+    'truncated',
+  ],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
