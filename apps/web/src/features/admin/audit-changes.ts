@@ -21,6 +21,16 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  cashIncomeLimit: "Limite de receita extra no caixa",
+  mode: "Modo do lançamento",
+  postReviewedAt: "Conferência posterior em",
+  recurringId: "Modelo da despesa fixa",
+  expectedAccountId: "Conta prevista",
+  lastDueOn: "Último vencimento",
+  firstDueOn: "Primeiro vencimento",
+  decisionNote: "Nota da decisão",
+  targetId: "Lançamento",
+  target: "Tipo do lançamento",
   attempts: "Tentativas",
   errorCode: "Código do erro",
   environment: "Ambiente",

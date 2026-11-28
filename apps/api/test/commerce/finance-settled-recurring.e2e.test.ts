@@ -1,4 +1,4 @@
-import { FinanceRecurringPayableSchema, FinanceTitleSchema } from '@sl/contracts';
+import { FinanceRecurringPayableSchema, FinanceTitlePageSchema, FinanceTitleSchema } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { FinanceRecurringService } from '../../src/modules/finance/finance-recurring.service.js';
@@ -133,6 +133,15 @@ describe('M06: receita recebida, despesa já paga e despesa fixa (sl_test)', () 
     expect((await alerts(finance)).filter((a) => a.kind === 'paid_upfront_to_review').map((a) => a.refId)).toEqual([
       title.id,
     ]);
+    // (0.19.5) A lista traz a conferência posterior e filtra as pendentes, sem ler o detalhe de cada título.
+    const pending = async () => {
+      const page = await finance.get('/finance/titles?postReviewPending=true');
+      expectStatus(page, 200);
+      return FinanceTitlePageSchema.parse(page.body).items;
+    };
+    expect((await pending()).map((t) => [t.id, t.postReviewed, t.recurringPayableId])).toEqual([
+      [title.id, null, null],
+    ]);
 
     // Conferência posterior: outra pessoa com `finance.approve`, uma vez.
     expectProblem(
@@ -150,6 +159,7 @@ describe('M06: receita recebida, despesa já paga e despesa fixa (sl_test)', () 
       'finance.invalid_transition',
     );
     expect((await alerts(finance)).some((a) => a.kind === 'paid_upfront_to_review')).toBe(false);
+    expect(await pending()).toEqual([]);
     // A conferência de um título que não é despesa já paga é recusada.
     const receivedId = FinanceTitleSchema.parse(received.body).id;
     expectProblem(
@@ -205,6 +215,12 @@ describe('M06: receita recebida, despesa já paga e despesa fixa (sl_test)', () 
     expect(titles[0]).toMatchObject({ status: 'approved', origin: 'manual', direction: 'payable', createdBy: null });
     expect(titles[0]!.flags).toEqual(['approval_waived']);
     expect(titles[0]!.dueOn!.toISOString().slice(0, 10)).toBe(firstDueOn);
+    // (0.19.5) A lista filtra pelo modelo e traz o id dele em cada título.
+    const byModel = await finance.get(`/finance/titles?recurringPayableId=${model.id}`);
+    expectStatus(byModel, 200);
+    expect(FinanceTitlePageSchema.parse(byModel.body).items.map((t) => [t.id, t.recurringPayableId])).toEqual([
+      [titles[0]!.id, model.id],
+    ]);
 
     // O job de novo não duplica; o título se baixa sem outra aprovação.
     const job = t.app.get(FinanceRecurringService);

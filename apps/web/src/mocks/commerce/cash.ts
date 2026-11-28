@@ -36,6 +36,25 @@ function expenses(db: CommerceStore, session: StoredSession): C.CashExpense[] {
     ),
   }));
 }
+function incomes(db: CommerceStore, r: StoredSession) {
+  return db.incomes
+    .filter((i) => i.sessionId === r.id)
+    .map((i) => ({
+      ...i,
+      duplicateDocument: db.incomes.some(
+        (o) =>
+          o.id !== i.id &&
+          o.unitId === r.unitId &&
+          o.documentNumber.trim().toUpperCase() === i.documentNumber.trim().toUpperCase(),
+      ),
+    }));
+}
+function saleCategory(db: CommerceStore, category: C.FinanceCategory): boolean {
+  return (
+    C.SALE_INCOME_CATEGORY_KEYS.some((k) => k === category.systemKey) ||
+    !!(category.parentId && saleCategory(db, find(db.categories, category.parentId)))
+  );
+}
 export function mine(db: CommerceStore, s: C.SessionContext, r: StoredSession): C.CashSessionMine {
   return parse(C.CashSessionMineSchema, {
     ...r,
@@ -43,9 +62,8 @@ export function mine(db: CommerceStore, s: C.SessionContext, r: StoredSession): 
     dayOver: r.businessDate !== day(s, r.unitId),
     withdrawals: db.transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_withdrawal"),
     supplies: db.transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_supply"),
-    // 0.16.0: receita extra e pedidos de estorno — a regra no mock vem na T-0033.
-    incomes: [],
-    reversalRequests: [],
+    incomes: incomes(db, r),
+    reversalRequests: db.reversals.filter((q) => q.sessionId === r.id),
   });
 }
 function view(r: StoredSession): C.CashSession {
@@ -76,6 +94,7 @@ export function createCashMock(s: C.SessionContext): CashData {
     if (r.operator.userId === s.user.id) fail("cash.self_confirmation");
   };
   const noPendingSupply = (r: StoredSession) => {
+    if (db().reversals.some((q) => q.sessionId === r.id && q.status === "pending")) fail("cash.reversal_pending");
     if (db().transfers.some((t) => t.sessionId === r.id && t.kind === "cash_supply" && t.status === "pending_receipt"))
       fail("cash.supply_pending");
   };
@@ -113,6 +132,47 @@ export function createCashMock(s: C.SessionContext): CashData {
       return mine(db(), s, r);
     });
   }
+  const audit = (action: string, refId: string) => db().audit.push({ action, refId, actor: stamp(s) });
+  const targetOf = (r: StoredSession, target: C.CashReversalTarget, targetId: string) => {
+    if (target === "withdrawal") {
+      const t = find(
+        db().transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_withdrawal"),
+        targetId,
+      );
+      if (t.status !== "pending_receipt") fail("finance.invalid_transition");
+      return t;
+    }
+    const t = find(target === "expense" ? r.expenses : db().incomes.filter((i) => i.sessionId === r.id), targetId);
+    if (t.reversed) fail("finance.invalid_transition");
+    return t;
+  };
+  const decide = async (key: string, input: C.CashReversalDecisionRequest, approve: boolean) => {
+    await authorize(s, "sales.approve");
+    const v = parse(C.CashReversalDecisionRequestSchema, input);
+    return atomic(db(), () => {
+      const q = find(db().reversals, key),
+        r = get(q.sessionId);
+      other(r);
+      if (r.status !== "open") fail("cash.session_not_open");
+      if (q.status !== "pending") fail("finance.invalid_transition");
+      if (!approve && !v.note) fail("validation_failed", "note", "Informe o motivo da recusa.");
+      const t = targetOf(r, q.target, q.targetId);
+      q.status = approve ? "approved" : "rejected";
+      q.decided = stamp(s);
+      q.decisionNote = v.note;
+      if (approve) {
+        post(db(), "cash_reversal", q.id);
+        if ("reversed" in t) t.reversed = true;
+        else {
+          t.status = "cancelled";
+          t.cancelled = stamp(s);
+        }
+      }
+      r.version++;
+      audit(approve ? "cash.reversal_approved" : "cash.reversal_rejected", q.id);
+      return parse(C.CashReversalRequestSchema, q);
+    });
+  };
   return {
     async options(input) {
       await authorize(s, s.permissions.includes("sales.cash.operate") ? "sales.cash.operate" : "sales.write");
@@ -134,12 +194,7 @@ export function createCashMock(s: C.SessionContext): CashData {
           .map((c) => ({ id: c.id, name: c.name, parentName: c.parentName })),
         cashExpenseLimit: settings(db(), s, q.unitId).cashExpenseLimit,
         incomeCategories: db()
-          .categories.filter(
-            (c) =>
-              c.direction === "income" &&
-              c.status === "active" &&
-              !C.SALE_INCOME_CATEGORY_KEYS.some((k) => k === c.systemKey),
-          )
+          .categories.filter((c) => c.direction === "income" && c.status === "active" && !saleCategory(db(), c))
           .map((c) => ({ id: c.id, name: c.name, parentName: c.parentName })),
         cashIncomeLimit: settings(db(), s, q.unitId).cashIncomeLimit,
         pixReceivingConfigured: !!settings(db(), s, q.unitId).receivingAccount,
@@ -221,7 +276,7 @@ export function createCashMock(s: C.SessionContext): CashData {
             `O limite por lançamento desta unidade é R$ ${limit.replace(".", ",")}.`,
           );
         const cap = cents(limit) * 3n;
-        if (sum(r.expenses.map((e) => e.amount)) + cents(v.amount) > cap)
+        if (sum(r.expenses.filter((e) => !e.reversed).map((e) => e.amount)) + cents(v.amount) > cap)
           fail(
             "cash.expense_over_limit",
             undefined,
@@ -257,7 +312,11 @@ export function createCashMock(s: C.SessionContext): CashData {
         r.submittedAt = now();
         r.status = "submitted";
         r.version++;
-        if ((diff < 0n ? -diff : diff) <= cents(settings(db(), s, r.unitId).cashTolerance) && !r.expenses.length)
+        if (
+          (diff < 0n ? -diff : diff) <= cents(settings(db(), s, r.unitId).cashTolerance) &&
+          !r.expenses.length &&
+          !incomes(db(), r).length
+        )
           close(r, "auto", null);
         return mine(db(), s, r);
       });
@@ -312,8 +371,8 @@ export function createCashMock(s: C.SessionContext): CashData {
         ),
         withdrawals: db().transfers.filter((t) => t.sessionId === key && t.kind === "cash_withdrawal"),
         supplies: db().transfers.filter((t) => t.sessionId === key && t.kind === "cash_supply"),
-        incomes: [],
-        reversalRequests: [],
+        incomes: incomes(db(), r),
+        reversalRequests: db().reversals.filter((q) => q.sessionId === r.id),
         expenses: expenses(db(), r),
         corrections: payments.filter((p) => p.corrected).length,
       });
@@ -388,6 +447,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         other(r);
         version(r, v);
         if (!["open", "recount"].includes(r.status)) fail("cash.session_not_open");
+        noPendingSupply(r);
         if (r.businessDate >= day(s, r.unitId)) {
           const activity = [
             r.openedAt,
@@ -399,6 +459,7 @@ export function createCashMock(s: C.SessionContext): CashData {
               .transfers.filter((t) => t.sessionId === r.id)
               .map((t) => t.created.at),
             ...r.expenses.map((e) => e.created.at),
+            ...incomes(db(), r).map((e) => e.created.at),
             ...db()
               .sales.flatMap((sale) => sale.refunds)
               .filter((f) => db().refundSessions[f.id] === r.id && f.executed)
@@ -432,6 +493,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         if (t.created.userId === s.user.id || find(db().sessions, t.sessionId).operator.userId === s.user.id)
           fail("cash.self_confirmation");
         if (t.status !== "pending_receipt") fail("finance.invalid_transition");
+        if (db().reversals.some((q) => q.targetId === t.id && q.status === "pending")) fail("cash.reversal_pending");
         if (t.kind === "cash_supply") {
           if (cents(v.receivedAmount) !== 0n && cents(v.receivedAmount) !== cents(t.amount))
             fail("validation_failed", "receivedAmount", "Entregue o valor pedido ou recuse com R$ 0,00");
@@ -456,35 +518,108 @@ export function createCashMock(s: C.SessionContext): CashData {
         return clone(t);
       });
     },
-    // ------------------------------------------------------------ 0.16.0 (decisões 35 e 36)
-    // A regra destas operações no mock (receita extra, pedido de estorno e retirada do suprimento) vem na
-    // T-0033, espelhando a API: `.ai/architecture/M06-revisao-financeiro.md`, 4.1 e 4.2.
-    async income() {
-      return fail("resource.not_found");
+    async income(key, input) {
+      await authorize(s, "sales.cash.operate");
+      const v = parse(C.CashIncomeCreateRequestSchema, input);
+      return atomic(db(), () => {
+        const r = owner(key),
+          c = db().categories.find((c) => c.id === v.categoryId);
+        if (!c || c.status !== "active" || c.direction !== "income" || saleCategory(db(), c))
+          fail("validation_failed", "categoryId", "Escolha uma categoria ativa de receita extra, sem venda.");
+        if (cents(v.amount) > cents(settings(db(), s, r.unitId).cashIncomeLimit)) fail("cash.income_over_limit");
+        const i = {
+          ...v,
+          id: id(),
+          amount: money(cents(v.amount)),
+          sessionId: r.id,
+          unitId: r.unitId,
+          categoryName: c.name,
+          duplicateDocument: false,
+          reversed: false,
+          created: stamp(s),
+        };
+        db().incomes.push(i);
+        post(db(), "income", i.id);
+        r.version++;
+        audit("cash.income", i.id);
+        return mine(db(), s, r);
+      });
     },
-    async requestReversal() {
-      return fail("resource.not_found");
+    async requestReversal(key, input) {
+      await authorize(s, "sales.cash.operate");
+      const v = parse(C.CashReversalRequestCreateSchema, input);
+      return atomic(db(), () => {
+        const r = owner(key, true),
+          t = targetOf(r, v.target, v.targetId);
+        if (db().reversals.some((q) => q.targetId === t.id && q.status === "pending")) fail("cash.reversal_pending");
+        const q = parse(C.CashReversalRequestSchema, {
+          ...v,
+          id: id(),
+          sessionId: r.id,
+          unitId: r.unitId,
+          operator: r.operator,
+          amount: t.amount,
+          targetDescription: "description" in t ? t.description : (t.note ?? "Sangria"),
+          status: "pending",
+          requested: stamp(s),
+          decided: null,
+          decisionNote: null,
+        });
+        db().reversals.push(q);
+        r.version++;
+        audit("cash.reversal_requested", q.id);
+        return mine(db(), s, r);
+      });
     },
-    async withdrawReversal() {
-      return fail("resource.not_found");
+    async withdrawReversal(key) {
+      await authorize(s, "sales.cash.operate");
+      return atomic(db(), () => {
+        const q = find(db().reversals, key),
+          r = owner(q.sessionId, true);
+        if (q.requested.userId !== s.user.id) fail("cash.session_not_owner");
+        if (q.status !== "pending") fail("finance.invalid_transition");
+        q.status = "withdrawn";
+        q.decided = stamp(s);
+        r.version++;
+        audit("cash.reversal_withdrawn", q.id);
+        return mine(db(), s, r);
+      });
     },
-    async cancelSupply() {
-      return fail("resource.not_found");
+    async cancelSupply(key) {
+      await authorize(s, "sales.cash.operate");
+      return atomic(db(), () => {
+        const t = find(db().transfers, key),
+          r = owner(t.sessionId, true);
+        if (t.kind !== "cash_supply" || t.status !== "pending_receipt") fail("finance.invalid_transition");
+        t.status = "cancelled";
+        t.cancelled = stamp(s);
+        r.version++;
+        audit("cash.supply_cancelled", t.id);
+        return mine(db(), s, r);
+      });
     },
     async reversals(input) {
       await authorize(s, "sales.approve");
       const q = parse(C.CashReversalListQuerySchema, input);
       unit(s, q.unitId, "sales.approve");
-      return page([] as C.CashReversalRequest[], q);
+      return page(
+        db()
+          .reversals.filter(
+            (r) => r.unitId === q.unitId && r.operator.userId !== s.user.id && (!q.status || r.status === q.status),
+          )
+          .slice()
+          .reverse(),
+        q,
+      );
     },
-    async reversal() {
-      return fail("resource.not_found");
+    async reversal(key) {
+      const q = find(db().reversals, key);
+      const permission = q.operator.userId === s.user.id ? "sales.cash.operate" : "sales.approve";
+      await authorize(s, permission);
+      unit(s, q.unitId, permission, false);
+      return clone(q);
     },
-    async approveReversal() {
-      return fail("resource.not_found");
-    },
-    async rejectReversal() {
-      return fail("resource.not_found");
-    },
+    approveReversal: (key, input) => decide(key, input, true),
+    rejectReversal: (key, input) => decide(key, input, false),
   };
 }

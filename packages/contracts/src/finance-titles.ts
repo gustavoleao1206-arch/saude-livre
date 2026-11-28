@@ -154,6 +154,13 @@ const titleCore = {
   overdue: z.boolean(),
   /** A pagar que ainda precisa da aprovação de outra pessoa antes da baixa (decisão 12). */
   approvalRequired: z.boolean(),
+  /**
+   * (0.16.1, decisão 37) Despesa já paga: quem a conferiu depois (outra pessoa com `finance.approve`). Na lista
+   * desde a 0.19.5, para o selo e o filtro `postReviewPending` sem ler o detalhe de cada título.
+   */
+  postReviewed: PersonStampSchema.nullable(),
+  /** (0.16.1, decisão 37) Título gerado pela despesa fixa mensal (o modelo). Na lista desde a 0.19.5. */
+  recurringPayableId: UuidSchema.nullable(),
   version: z.number().int().min(1),
   createdAt: IsoDateTimeSchema,
 };
@@ -236,10 +243,6 @@ export const FinanceTitleSchema = z
     amountChangedBy: z.object({ userId: UuidSchema, name: z.string() }).nullable(),
     /** (0.6.1) Fatura de empresa (`sale_invoice`): multa e juros do contrato, sugeridos na baixa. */
     lateCharges: FinanceLateChargesSchema.nullable(),
-    /** (0.16.1, decisão 37) Despesa já paga: quem a conferiu depois (outra pessoa com `finance.approve`). */
-    postReviewed: PersonStampSchema.nullable(),
-    /** (0.16.1, decisão 37) Título gerado pela despesa fixa mensal (o modelo). */
-    recurringPayableId: UuidSchema.nullable(),
     /** (0.6.2, decisão 31) Abatimento do saldo que sobrou, sem dinheiro: o valor, quem, quando e o motivo. */
     writtenOff: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
     /**
@@ -336,6 +339,10 @@ export const FinanceTitleListQuerySchema = CursorQuerySchema.extend({
   supplierId: z.uuid().optional(),
   acquirerId: z.uuid().optional(),
   saleId: z.uuid().optional(),
+  /** (0.19.5) Despesa já paga (`paid_upfront`) ainda sem a conferência posterior, fora as canceladas. */
+  postReviewPending: booleanQuery().optional(),
+  /** (0.19.5) Títulos gerados por uma despesa fixa mensal. */
+  recurringPayableId: z.uuid().optional(),
 }).superRefine((q, ctx) => {
   if (q.dueFrom && q.dueTo && q.dueFrom > q.dueTo) {
     ctx.addIssue({ code: 'custom', path: ['dueTo'], message: 'O fim deve ser igual ou posterior ao início' });

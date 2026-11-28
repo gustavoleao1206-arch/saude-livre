@@ -372,6 +372,10 @@ export class FinanceTitlesService {
       if (query.supplierId) filters.push({ supplierId: query.supplierId });
       if (query.acquirerId) filters.push({ acquirerId: query.acquirerId });
       if (query.saleId) filters.push({ saleId: query.saleId });
+      if (query.postReviewPending === 'true') {
+        filters.push({ flags: { has: 'paid_upfront' }, postReviewedAt: null, status: { not: 'cancelled' } });
+      }
+      if (query.recurringPayableId) filters.push({ recurringId: query.recurringPayableId });
       if (after) {
         filters.push(
           after.name === NO_DUE

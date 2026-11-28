@@ -1,4 +1,5 @@
 "use client";
+import { SessionMovements, PENDING_REVERSAL_NOTICE } from "./movements";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
@@ -38,7 +39,7 @@ function MySession() {
   );
   const [openingAnother, setOpeningAnother] = useState(false);
   const [returned, setReturned] = useState<C.CashSessionMine | null>(null),
-    [action, setAction] = useState<"withdraw" | "supply" | "expense" | "submit" | null>(null),
+    [action, setAction] = useState<"withdraw" | "supply" | "expense" | "income" | "submit" | null>(null),
     [result, setResult] = useState("");
   const r = openingAnother ? null : (returned ?? state.data?.current.session);
   const done = (r: C.CashSessionMine, message: string) => {
@@ -127,6 +128,9 @@ function MySession() {
                     <Button variant="outline" onClick={() => setAction("supply")}>
                       Suprimento
                     </Button>
+                    <Button variant="outline" onClick={() => setAction("income")}>
+                      Receita extra
+                    </Button>
                     <Button variant="outline" onClick={() => setAction("expense")}>
                       Despesa do caixa
                     </Button>
@@ -139,29 +143,17 @@ function MySession() {
                 <Notice>
                   Contagem cega: faça a sangria final e informe somente o dinheiro contado que ficou no caixa.
                 </Notice>
-                <Button onClick={() => setAction("submit")}>
+                <p>A sessão com despesa ou receita extra vai para a conferência.</p>
+                {r.reversalRequests.some((q) => q.status === "pending") && <Notice>{PENDING_REVERSAL_NOTICE}</Notice>}
+                <Button
+                  disabled={r.reversalRequests.some((q) => q.status === "pending")}
+                  onClick={() => setAction("submit")}
+                >
                   {r.status === "recount" ? "Enviar recontagem" : "Fechar caixa"}
                 </Button>
               </>
             )}
-            {r.supplies.length > 0 && (
-              <div className="space-y-3">
-                <h3 className="font-medium">Pedidos de suprimento</h3>
-                {r.supplies.map((t) => (
-                  <article key={t.id} className="rounded-lg border p-3">
-                    <p>
-                      {formatMoney(t.amount)} ·{" "}
-                      {t.status === "pending_receipt"
-                        ? "Aguardando entrega"
-                        : t.receivedAmount === "0.00"
-                          ? "Recusado"
-                          : "Entregue"}
-                    </p>
-                    <p>{t.note}</p>
-                  </article>
-                ))}
-              </div>
-            )}
+            <SessionMovements session={r} onDone={done} />
             {r.withdrawals.filter((t) => t.status === "pending_receipt").length > 0 && (
               <p>Há sangria a receber no cofre. Outra pessoa deve confirmar o recebimento.</p>
             )}
@@ -174,6 +166,7 @@ function MySession() {
               withdraw: "Sangria para o cofre",
               supply: "Suprimento do cofre",
               expense: "Despesa do caixa",
+              income: "Receita extra",
               submit: r.status === "recount" ? "Recontar caixa" : "Fechar caixa",
             }[action]
           }
@@ -198,6 +191,47 @@ function MySession() {
               <p>Dia da sessão: {dateLabel(r.businessDate)}</p>
               <Field name="countedAmount" label="Dinheiro contado após a sangria final" type="money" />
             </CommerceForm>
+          ) : action === "income" ? (
+            state.data.options.incomeCategories.length ? (
+              <CommerceForm
+                schema={z
+                  .object({
+                    amount: brazilianMoneySchema().refine(
+                      (v) => C.moneyToCents(v) <= C.moneyToCents(state.data!.options.cashIncomeLimit),
+                      `O limite é ${formatMoney(state.data.options.cashIncomeLimit)}.`,
+                    ),
+                    categoryId: z.string(),
+                    description: z.string(),
+                    documentNumber: z.string(),
+                  })
+                  .transform(contractInput(C.CashIncomeCreateRequestSchema))}
+                defaults={{ amount: "", categoryId: "", description: "", documentNumber: "" }}
+                label="Confirmar receita extra"
+                onSave={async (v) =>
+                  done(await cash.income(r.id, v), "Receita extra registrada. O fechamento exigirá conferência.")
+                }
+              >
+                <Notice>
+                  Limite por lançamento: {formatMoney(state.data.options.cashIncomeLimit)}. Toda sessão com receita
+                  extra exige conferência.
+                </Notice>
+                <Field name="amount" label="Valor da receita extra" type="money" />
+                <Field
+                  name="categoryId"
+                  label="Categoria"
+                  options={Object.fromEntries(
+                    state.data.options.incomeCategories.map((c) => [
+                      c.id,
+                      c.parentName ? `${c.parentName} · ${c.name}` : c.name,
+                    ]),
+                  )}
+                />
+                <Field name="description" label="Descrição da receita extra" />
+                <Field name="documentNumber" label="Número do comprovante" />
+              </CommerceForm>
+            ) : (
+              <Notice>Nenhuma categoria de receita extra cadastrada. Peça ao Financeiro.</Notice>
+            )
           ) : action === "expense" ? (
             <CommerceForm
               schema={z

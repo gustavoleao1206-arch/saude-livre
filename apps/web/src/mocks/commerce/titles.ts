@@ -2,10 +2,12 @@ import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
 import { getStockState } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore } from "@/mocks/supplies/store";
+import { recordSettlement } from "./settlements";
 import { installmentPreview } from "@/features/finance/calculations";
 import {
   atomic,
   authorize,
+  balance,
   cents,
   clone,
   day,
@@ -87,7 +89,6 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
-    // 0.16.1 (decisão 37): a despesa já paga e a despesa fixa — a regra no mock vem na T-0033.
     postReviewed: null,
     recurringPayableId: null,
     amountChangedBy: null,
@@ -160,7 +161,6 @@ export function newTitle(
     cancelled: null,
     writtenOff: null,
     chargesAuthorization: null,
-    // 0.16.1 (decisão 37): a despesa já paga e a despesa fixa — a regra no mock vem na T-0033.
     postReviewed: null,
     recurringPayableId: null,
     amountChangedBy: null,
@@ -217,6 +217,83 @@ export function categoryFor(db: CommerceStore, key: string, direction: C.Finance
     );
   return { id: c.id, name: c.name };
 }
+export function extraIncomeCategory(db: CommerceStore, key: string): boolean {
+  const c = db.categories.find((c) => c.id === key);
+  return (
+    !!c &&
+    c.direction === "income" &&
+    !C.SALE_INCOME_CATEGORY_KEYS.some((k) => k === c.systemKey) &&
+    (!c.parentId || extraIncomeCategory(db, c.parentId))
+  );
+}
+function counterpartyFor(
+  db: CommerceStore,
+  s: C.SessionContext,
+  input: C.FinanceManualCounterparty,
+): C.FinanceCounterparty {
+  if (input.kind === "other") return { kind: "other", id: null, name: input.name };
+  const r =
+    input.kind === "company"
+      ? find(db.companies, input.companyId)
+      : find(getSuppliesStore(s).suppliers, input.supplierId);
+  if (r.status !== "active") fail("validation_failed", `counterparty.${input.kind}Id`, "Selecione um cadastro ativo.");
+  return { kind: input.kind, id: r.id, name: r.corporateName };
+}
+/** Month arithmetic always anchored to the first due day, including February and day 31. */
+function recurringDate(first: string, offset: number) {
+  const [y, m, d] = first.split("-").map(Number);
+  const start = new Date(Date.UTC(y!, m! - 1 + offset, 1));
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+  start.setUTCDate(Math.min(d!, end));
+  return start.toISOString().slice(0, 10);
+}
+function nextRecurringDue(db: CommerceStore, s: C.SessionContext, r: C.FinanceRecurringPayable) {
+  if (r.status === "ended" || r.status === "cancelled") return null;
+  const today = day(s, r.unitId);
+  const [year, month] = today.split("-").map(Number);
+  const [firstYear, firstMonth] = r.firstDueOn.split("-").map(Number);
+  let offset = Math.max(0, (year! - firstYear!) * 12 + month! - firstMonth!);
+  let due = recurringDate(r.firstDueOn, offset);
+  while (due < today || db.titles.some((t) => t.meta?.recurringPayableId === r.id && t.dueOn === due)) {
+    due = recurringDate(r.firstDueOn, ++offset);
+  }
+  return r.lastDueOn && due > r.lastDueOn ? null : due;
+}
+export function generateRecurring(db: CommerceStore, s: C.SessionContext, r: C.FinanceRecurringPayable) {
+  if (r.status !== "active") return;
+  const today = day(s, r.unitId);
+  const until = new Date(Date.parse(`${today}T00:00:00Z`) + C.FINANCE_RECURRING_LEAD_DAYS * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const [y, m] = today.split("-").map(Number),
+    [fy, fm] = r.firstDueOn.split("-").map(Number);
+  let offset = Math.max(0, (y! - fy!) * 12 + m! - fm!);
+  let due = recurringDate(r.firstDueOn, offset);
+  if (due < today) due = recurringDate(r.firstDueOn, ++offset);
+  while (due <= until && (!r.lastDueOn || due <= r.lastDueOn)) {
+    if (!db.titles.some((t) => t.meta?.recurringPayableId === r.id && t.dueOn === due)) {
+      const t = newTitle(db, s, {
+        unitId: r.unitId,
+        direction: "payable",
+        origin: "manual",
+        counterparty: r.counterparty,
+        category: r.category,
+        description: `${r.description} · ${due.slice(5, 7)}/${due.slice(0, 4)}`,
+        documentNumber: r.documentNumber,
+        amount: r.amount,
+        dueOn: due,
+        expectedAccount: r.expectedAccount,
+        status: "approved",
+        flags: ["approval_waived"],
+        recurringPayableId: r.id,
+      });
+      db.audit.push({ action: "finance.recurring_generated", refId: t.id, actor: stamp(s) });
+    }
+    due = recurringDate(r.firstDueOn, ++offset);
+  }
+  r.generatedCount = db.titles.filter((t) => t.meta?.recurringPayableId === r.id).length;
+  r.nextDueOn = nextRecurringDue(db, s, r);
+}
 export type TitleOperations = Pick<
   FinanceData,
   | "titles"
@@ -263,6 +340,110 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
     )
       fail("validation_failed", "expectedAccountId", "Selecione uma conta ativa do mesmo CNPJ e da mesma unidade.");
     return { id: a.id, name: a.name };
+  };
+  const audit = (action: string, refId: string) => db().audit.push({ action, refId, actor: stamp(s) });
+  const getRecurring = (key: string, permission: C.PermissionCode) => {
+    const r = find(db().recurring, key);
+    unit(s, r.unitId, permission, false);
+    return r;
+  };
+  const createSettled = async (input: C.FinanceTitleSettledCreateRequest, direction: C.FinanceTitleDirection) => {
+    await authorize(s, "finance.write");
+    const v = parse(C.FinanceTitleSettledCreateRequestSchema, input);
+    return atomic(db(), () => {
+      const u = unit(s, v.unitId, "finance.write"),
+        category = categoryFor(db(), v.categoryId, direction);
+      if (direction === "receivable" && !extraIncomeCategory(db(), v.categoryId))
+        fail("validation_failed", "categoryId", "Escolha uma categoria de receita extra, sem venda.");
+      const a = db().accounts.find((a) => a.id === v.accountId);
+      if (
+        !a ||
+        a.status !== "active" ||
+        !["bank", "safe"].includes(a.kind) ||
+        a.legalEntityId !== u.legalEntityId ||
+        (a.unitId && a.unitId !== u.id)
+      )
+        fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo do mesmo CNPJ e unidade.");
+      if (v.settledOn > day(s, u.id)) fail("validation_failed", "settledOn", "A data não pode ser futura.");
+      if (direction === "payable" && balance(db(), a.id) < cents(v.amount)) fail("finance.insufficient_balance");
+      const t = newTitle(db(), s, {
+        ...v,
+        amount: money(cents(v.amount)),
+        direction,
+        origin: "manual",
+        category,
+        counterparty: counterpartyFor(db(), s, v.counterparty),
+        dueOn: v.settledOn,
+        expectedAccount: { id: a.id, name: a.name },
+        status: direction === "payable" ? "approved" : "open",
+        flags: direction === "payable" ? ["approval_waived", "paid_upfront"] : [],
+      });
+      recordSettlement(s, {
+        accountId: a.id,
+        settledOn: v.settledOn,
+        reference: v.documentNumber,
+        lines: [{ titleId: t.id, principal: v.amount }],
+      });
+      audit("finance.title_created", t.id);
+      return titleView(db(), s, t);
+    });
+  };
+  const recurringAction = async (
+    key: string,
+    input: C.FinanceVersionRequest | C.FinanceRecurringReasonRequest,
+    action: "submit" | "approve" | "reject" | "end" | "cancel",
+  ) => {
+    const permission = action === "approve" || action === "reject" ? "finance.approve" : "finance.write";
+    await authorize(s, permission, permission === "finance.approve");
+    const v =
+      action === "submit" || action === "approve"
+        ? parse(C.FinanceVersionRequestSchema, input)
+        : parse(C.FinanceRecurringReasonRequestSchema, input);
+    return atomic(db(), () => {
+      const r = getRecurring(key, permission);
+      version(r, v);
+      const allowed = {
+        submit: ["draft"],
+        approve: ["pending_approval"],
+        reject: ["pending_approval"],
+        end: ["active"],
+        cancel: ["draft", "pending_approval"],
+      };
+      if (!allowed[action].includes(r.status)) fail("finance.invalid_transition");
+      if (permission === "finance.approve" && (r.created.userId === s.user.id || r.updated?.userId === s.user.id))
+        fail("finance.self_approval");
+      const reason = "reason" in v ? String(v.reason) : "";
+      if (action === "submit") r.status = "pending_approval";
+      if (action === "approve") {
+        r.status = "active";
+        r.approved = stamp(s);
+        generateRecurring(db(), s, r);
+      }
+      if (action === "reject") {
+        r.status = "draft";
+        r.rejected = { ...stamp(s), reason };
+      }
+      if (action === "end") {
+        r.status = "ended";
+        r.ended = { ...stamp(s), reason };
+        r.nextDueOn = null;
+      }
+      if (action === "cancel") {
+        r.status = "cancelled";
+        r.cancelled = { ...stamp(s), reason };
+        r.nextDueOn = null;
+      }
+      r.version++;
+      const actions = {
+        submit: "submitted",
+        approve: "approved",
+        reject: "rejected",
+        end: "ended",
+        cancel: "cancelled",
+      };
+      audit(`finance.recurring_${actions[action]}`, r.id);
+      return parse(C.FinanceRecurringPayableSchema, r);
+    });
   };
   const action = async (
     key: string,
@@ -381,6 +562,12 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
             (!q.status || t.status === q.status) &&
             (q.openOnly !== "true" || C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status)) &&
             (q.overdue !== "true" || t.overdue) &&
+            (q.postReviewPending !== "true" ||
+              (t.direction === "payable" &&
+                t.flags.includes("paid_upfront") &&
+                !t.postReviewed &&
+                t.status !== "cancelled")) &&
+            (!q.recurringPayableId || t.recurringPayableId === q.recurringPayableId) &&
             (!q.origin || t.origin === q.origin) &&
             (!q.unitId || t.unitId === q.unitId) &&
             (!q.dueFrom || (t.dueOn !== null && t.dueOn >= q.dueFrom)) &&
@@ -560,45 +747,109 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       db().audit.push({ action: "finance.payment_key_viewed", refId: key, actor: stamp(s) });
       return clone({ titleId: key, pixKey, holderName: v.counterparty.name });
     },
-    // ------------------------------------------------------------ 0.16.1 (decisões 36 e 37)
-    // A regra destas operações no mock (receita recebida, despesa já paga, conferência posterior e despesa fixa)
-    // vem na T-0033, espelhando a API: `.ai/architecture/M06-revisao-financeiro.md`, 4.3 a 4.5.
-    async createReceivedTitle() {
-      return fail("resource.not_found");
-    },
-    async createPaidTitle() {
-      return fail("resource.not_found");
-    },
-    async postReviewTitle() {
-      return fail("resource.not_found");
+    createReceivedTitle: (input) => createSettled(input, "receivable"),
+    createPaidTitle: (input) => createSettled(input, "payable"),
+    async postReviewTitle(key, input) {
+      await authorize(s, "finance.approve", true);
+      const v = parse(C.FinanceVersionRequestSchema, input);
+      return atomic(db(), () => {
+        const t = get(key, "finance.approve"),
+          m = metadata(t);
+        version(m, v);
+        if (!m.flags.includes("paid_upfront") || m.postReviewed) fail("finance.invalid_transition");
+        if (m.created?.userId === s.user.id) fail("finance.self_approval");
+        m.postReviewed = stamp(s);
+        m.version++;
+        audit("finance.title_post_reviewed", t.id);
+        return titleView(db(), s, t);
+      });
     },
     async recurringPayables(input) {
       await authorize(s, "finance.read");
-      return page([] as C.FinanceRecurringPayable[], parse(C.FinanceRecurringListQuerySchema, input));
+      const q = parse(C.FinanceRecurringListQuerySchema, input);
+      if (q.unitId) unit(s, q.unitId, "finance.read");
+      return atomic(db(), () => {
+        const rows = db().recurring.filter(
+          (r) =>
+            (s.networkPermissions.includes("finance.read") || r.unitId === s.activeUnitId) &&
+            (!q.unitId || r.unitId === q.unitId),
+        );
+        rows.forEach((r) => generateRecurring(db(), s, r));
+        return page(
+          rows.filter((r) => !q.status || r.status === q.status),
+          q,
+        );
+      });
     },
-    async recurringPayable() {
-      return fail("resource.not_found");
+    async recurringPayable(key) {
+      await authorize(s, "finance.read");
+      return atomic(db(), () => {
+        const r = getRecurring(key, "finance.read");
+        generateRecurring(db(), s, r);
+        return parse(C.FinanceRecurringPayableSchema, r);
+      });
     },
-    async createRecurringPayable() {
-      return fail("resource.not_found");
+    async createRecurringPayable(input) {
+      await authorize(s, "finance.write");
+      const v = parse(C.FinanceRecurringCreateRequestSchema, input);
+      return atomic(db(), () => {
+        const u = unit(s, v.unitId, "finance.write");
+        const r = parse(C.FinanceRecurringPayableSchema, {
+          ...v,
+          amount: money(cents(v.amount)),
+          id: id(),
+          unitName: u.name,
+          counterparty: counterpartyFor(db(), s, v.counterparty),
+          category: categoryFor(db(), v.categoryId, "payable"),
+          expectedAccount: account(v.expectedAccountId, u.id),
+          status: "draft",
+          nextDueOn: v.firstDueOn,
+          generatedCount: 0,
+          created: stamp(s),
+          updated: null,
+          approved: null,
+          rejected: null,
+          ended: null,
+          cancelled: null,
+          version: 1,
+        });
+        r.nextDueOn = nextRecurringDue(db(), s, r);
+        db().recurring.push(r);
+        audit("finance.recurring_created", r.id);
+        return r;
+      });
     },
-    async updateRecurringPayable() {
-      return fail("resource.not_found");
+    async updateRecurringPayable(key, input) {
+      await authorize(s, "finance.write");
+      const v = parse(C.FinanceRecurringUpdateRequestSchema, input);
+      return atomic(db(), () => {
+        const r = getRecurring(key, "finance.write");
+        version(r, v);
+        if (!["draft", "pending_approval", "active"].includes(r.status)) fail("finance.invalid_transition");
+        const first = v.firstDueOn ?? r.firstDueOn,
+          last = v.lastDueOn === undefined ? r.lastDueOn : v.lastDueOn;
+        if (last && last < first)
+          fail("validation_failed", "lastDueOn", "O último vencimento é igual ou posterior ao primeiro.");
+        if (v.categoryId) r.category = categoryFor(db(), v.categoryId, "payable");
+        if (v.counterparty) r.counterparty = counterpartyFor(db(), s, v.counterparty);
+        if (v.expectedAccountId !== undefined) r.expectedAccount = account(v.expectedAccountId, r.unitId);
+        if (v.description !== undefined) r.description = v.description;
+        if (v.documentNumber !== undefined) r.documentNumber = v.documentNumber;
+        if (v.amount !== undefined) r.amount = money(cents(v.amount));
+        r.firstDueOn = first;
+        r.lastDueOn = last;
+        if (r.status === "active") r.status = "pending_approval";
+        r.nextDueOn = nextRecurringDue(db(), s, r);
+        r.updated = stamp(s);
+        r.version++;
+        audit("finance.recurring_updated", r.id);
+        return parse(C.FinanceRecurringPayableSchema, r);
+      });
     },
-    async submitRecurringPayable() {
-      return fail("resource.not_found");
-    },
-    async approveRecurringPayable() {
-      return fail("resource.not_found");
-    },
-    async rejectRecurringPayable() {
-      return fail("resource.not_found");
-    },
-    async endRecurringPayable() {
-      return fail("resource.not_found");
-    },
-    async cancelRecurringPayable() {
-      return fail("resource.not_found");
-    },
+    submitRecurringPayable: (k, v) => recurringAction(k, v, "submit"),
+    approveRecurringPayable: (k, v) => recurringAction(k, v, "approve"),
+    rejectRecurringPayable: (k, v) => recurringAction(k, v, "reject"),
+    endRecurringPayable: (k, v) => recurringAction(k, v, "end"),
+    cancelRecurringPayable: (k, v) => recurringAction(k, v, "cancel"),
   };
 }

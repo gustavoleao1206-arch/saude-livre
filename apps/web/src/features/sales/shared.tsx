@@ -55,6 +55,7 @@ export function CommercePage({
           ["/financeiro", "Fluxo de caixa"],
           ["/financeiro/receber", "A receber"],
           ["/financeiro/pagar", "A pagar"],
+          ["/financeiro/despesas-fixas", "Despesas fixas"],
           ["/financeiro/contas", "Contas e extratos"],
           ["/financeiro/transferencias", "Transferências"],
           ["/financeiro/configuracoes", "Configurações"],
@@ -146,8 +147,9 @@ export function useCommerce() {
     [session],
   );
 }
-export function Stamp({ value }: { value: C.PersonStamp }) {
-  const { timezone } = useCommerce();
+export function Stamp({ value, unitId }: { value: C.PersonStamp; unitId?: string }) {
+  const { timezone: activeTimezone, session } = useCommerce();
+  const timezone = session.units.find((u) => u.id === unitId)?.timezone ?? activeTimezone;
   return (
     <span>
       {value.name} · {dateTime(value.at, timezone)}

@@ -1,4 +1,7 @@
 "use client";
+import { ResponsiveFinanceTable as Table } from "@/features/finance/shared";
+import { CashReversals, ReversalSummary } from "./reversals";
+import { PENDING_REVERSAL_NOTICE } from "./movements";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
@@ -11,7 +14,6 @@ import {
   useCursor,
   ListState,
   Section,
-  Table,
   Modal,
   Field,
   useLoad,
@@ -22,6 +24,7 @@ import {
   dateLabel,
   Stamp,
   brazilianMoneySchema,
+  allPages,
 } from "@/features/sales/shared";
 export function CashReview() {
   const { cash, unitId, session, can } = useCommerce();
@@ -42,6 +45,14 @@ export function CashReview() {
   return (
     <>
       <Result focusKey={result}>{result}</Result>
+      {can("sales.approve") && (
+        <CashReversals
+          onChange={() => {
+            sessions.reload();
+            transfers.reload();
+          }}
+        />
+      )}
       <Section title="Caixas da unidade">
         <Table caption="Sessões para conferência" labels={["Caixa", "Operador", "Dia", "Situação", "Relatório"]}>
           {sessions.items.map((r) => (
@@ -205,10 +216,15 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
   const state = useLoad(
     useCallback(async () => {
       const current = await cash.session(id);
-      if (["open", "recount"].includes(current.status)) return { session: current, report: null };
+      if (["open", "recount"].includes(current.status)) {
+        const pending = can("sales.approve")
+          ? await allPages((cursor) => cash.reversals({ unitId: current.unitId, status: "pending", cursor }))
+          : [];
+        return { session: current, report: null, pending: pending.some((q) => q.sessionId === id) };
+      }
       const report = await cash.report(id);
-      return { session: report.session, report };
-    }, [cash, id]),
+      return { session: report.session, report, pending: false };
+    }, [cash, id, can]),
   );
   const [action, setAction] = useState<"reviewOpening" | "confirm" | "recount" | "forceClose" | null>(null);
   const [recountBlocked, setRecountBlocked] = useState<string | null>(null);
@@ -274,17 +290,35 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
               {[...state.data.report.withdrawals, ...state.data.report.supplies].map((t) => (
                 <p key={t.id}>
                   {C.CASH_TRANSFER_KIND_LABELS[t.kind]} · {formatMoney(t.amount)} ·{" "}
-                  {t.kind === "cash_supply"
-                    ? t.status === "pending_receipt"
-                      ? "Aguardando entrega"
-                      : t.receivedAmount === "0.00"
-                        ? "Recusado"
-                        : "Entregue"
-                    : t.status === "done"
-                      ? "Recebida"
-                      : "A receber"}{" "}
+                  {t.status === "cancelled"
+                    ? "Cancelada"
+                    : t.kind === "cash_supply"
+                      ? t.status === "pending_receipt"
+                        ? "Aguardando entrega"
+                        : t.receivedAmount === "0.00"
+                          ? "Recusado"
+                          : "Entregue"
+                      : t.status === "done"
+                        ? "Recebida"
+                        : "A receber"}{" "}
                   · {t.note} · <Stamp value={t.created} />
                 </p>
+              ))}
+              <h3 className="font-medium">Receitas extras</h3>
+              {state.data.report.incomes.map((e) => (
+                <div key={e.id} className="space-y-2 rounded-lg border p-3">
+                  <p>
+                    {e.categoryName} · {e.description} · comprovante {e.documentNumber} · {formatMoney(e.amount)} ·{" "}
+                    <Stamp value={e.created} />
+                  </p>
+                  {e.reversed && <strong>Estornado</strong>}
+                  {e.duplicateDocument && <Notice>Outro lançamento usa este comprovante</Notice>}
+                </div>
+              ))}
+              {!state.data.report.incomes.length && <p>Nenhuma receita extra.</p>}
+              <h3 className="font-medium">Pedidos de estorno</h3>
+              {state.data.report.reversalRequests.map((q) => (
+                <ReversalSummary key={q.id} request={q} />
               ))}
               <h3 className="font-medium">Despesas</h3>
               {state.data.report.expenses.length ? (
@@ -292,6 +326,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
                   <p key={e.id}>
                     {e.categoryName} · {e.description} · comprovante {e.documentNumber} · {formatMoney(e.amount)} ·{" "}
                     <Stamp value={e.created} />
+                    {e.reversed && <strong className="block">Estornado</strong>}
                     {e.duplicateDocument && <strong className="block">Comprovante repetido na unidade</strong>}
                   </p>
                 ))
@@ -305,6 +340,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
               fechamento forçado exige sessão de outro dia ou sem movimento há 2 horas, com verificação ao confirmar.
             </Notice>
           )}
+          {state.data.pending && <Notice>{PENDING_REVERSAL_NOTICE}</Notice>}
           {recountBlocked && <Notice>{recountBlocked}</Notice>}
           {r.confirmationNote && <p>Justificativa: {r.confirmationNote}</p>}
           {can("sales.approve") && r.operator.userId !== session.user.id && r.status !== "closed" && (
@@ -326,7 +362,7 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
                         </>
                       )}
                       {(r.status === "open" || r.status === "recount") && (
-                        <Button variant="outline" onClick={() => setAction("forceClose")}>
+                        <Button variant="outline" disabled={state.data.pending} onClick={() => setAction("forceClose")}>
                           Fechar à força
                         </Button>
                       )}
@@ -362,6 +398,11 @@ function SessionReport({ id, onDone }: { id: string; onDone: (message: string) =
                     }
                   }}
                 >
+                  {action === "forceClose" && (
+                    <Notice>
+                      O fechamento forçado também é recusado se houver pedido de estorno aguardando decisão.
+                    </Notice>
+                  )}
                   {counts && <Field name="countedAmount" label="Dinheiro recontado" type="money" />}
                   <Field name="note" label="Justificativa da conferência" type="textarea" />
                   <Notice>

@@ -146,6 +146,9 @@ export interface CommerceStore {
   batches: C.SettlementBatch[];
   financeTransfers: C.FinanceTransfer[];
   paymentKeys: Record<string, string>;
+  incomes: (C.CashIncome & { sessionId: string; unitId: string })[];
+  reversals: C.CashReversalRequest[];
+  recurring: C.FinanceRecurringPayable[];
   audit: { action: string; refId: string; actor: C.PersonStamp }[];
   accounts: C.FinanceAccount[];
   movements: Movement[];
@@ -233,6 +236,8 @@ export function post(
     | "opening"
     | "payment"
     | "refund"
+    | "income"
+    | "cash_reversal"
     | "expense"
     | "dispatch"
     | "receive"
@@ -338,6 +343,23 @@ export function post(
     const r = db.sales.flatMap((s) => s.refunds).find((r) => r.id === refId) ?? fail("resource.not_found");
     const session = find(db.sessions, db.refundSessions[r.id]!);
     append(db, session.register.id, "sale_refund", -cents(r.amount), refId);
+    return;
+  }
+  if (kind === "income") {
+    const income = find(db.incomes, refId);
+    const session = find(db.sessions, income.sessionId);
+    append(db, session.register.id, "cash_income", cents(income.amount), refId);
+    return;
+  }
+  if (kind === "cash_reversal") {
+    const request = find(db.reversals, refId);
+    if (request.status !== "approved") fail("finance.invalid_transition");
+    const originals = db.movements.filter((m) => m.refId === request.targetId && m.kind !== "reversal");
+    if (!originals.length) fail("finance.invalid_transition");
+    for (const m of originals) {
+      const value = m.amount.startsWith("-") ? cents(m.amount.slice(1)) : -cents(m.amount);
+      append(db, m.accountId, "reversal", value, refId, m.id);
+    }
     return;
   }
   if (kind === "expense") {
