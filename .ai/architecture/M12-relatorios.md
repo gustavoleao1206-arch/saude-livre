@@ -2,7 +2,7 @@
 
 > **Situação:** análise feita em 28/11/2026, a pedido do proprietário: "Em paralelo construa o módulo de relatórios". O pedido aprova o módulo.
 >
-> **Decisões RL1 a RL4 pendentes** (seção 10). Nenhum código será escrito antes delas.
+> **Decisões RL1 a RL4 aprovadas pelo proprietário em 28/11/2026, todas como recomendadas** (seção 10). Nenhum código foi escrito antes delas. O próximo passo é a Fase B (C-30).
 >
 > **Coordenação:**
 > - o **painel gerencial** do Dashboard (gráficos, indicadores, comparação e detalhamento) é da sessão do financeiro: frente 3 de `M06-revisao-financeiro.md`, decisões 38 a 40, passo C-24 (contratos 0.18.0) e T-0035;
@@ -137,7 +137,7 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
   - o saldo dos bancos só aparece para a rede (S11).
 
   Quem tem só a permissão do módulo continua vendo os relatórios da tela do módulo (Vendas › Relatórios, Pacotes › Relatórios), como hoje.
-- **Exportar** (decisão RL3): a proposta é um código novo, `reports.export`, **sensível (MFA)**, para Administrador, Financeiro e Gerente (só as unidades dele). O Auditor vê e não exporta. Pela regra do papel, sem `ROLE_RULE_ROLLOUTS` (código novo).
+- **Exportar** (decisão RL3): um código novo, `reports.export`, **sensível (MFA)**, para Administrador, Financeiro e Gerente (só as unidades dele). O Auditor vê e não exporta. Pela regra do papel, sem `ROLE_RULE_ROLLOUTS` (código novo).
 - Recepção, Caixa e Aplicador não veem o catálogo. Continuam com as telas do próprio trabalho.
 
 ## 9. LGPD
@@ -149,9 +149,11 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 - **Limite de uso:** até 30 exportações por hora por pessoa, para conter a raspagem.
 - **Empresas clientes:** o nome da empresa é dado de pessoa jurídica e aparece. Os funcionários vacinados, não (decisão 10 da Etapa 4, com o jurídico).
 
-## 10. Decisões do proprietário (RL1 a RL4) — pendentes
+## 10. Decisões do proprietário (28/11/2026)
 
-| # | Pergunta | Recomendação |
+**Todas aprovadas como recomendadas.**
+
+| # | Pergunta | Decisão |
 |---|---|---|
 | RL1 | **Ordem** das entregas | **1)** operacionais (REL-01 a 08) com a exportação e a tela `/relatorios`; **2)** gerenciais (REL-10 a 16); **3)** regulatórios (REL-20 a 23), depois que o RT confirmar os modelos |
 | RL2 | **Formatos** da exportação | **CSV que abre no Excel e PDF pela impressão**, sem biblioteca nova. O `.xlsx` só se fizer falta depois |
@@ -191,7 +193,7 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 - **Medição:** teste de desempenho com a massa acima, fora da suíte padrão (`SL_PERF=1`), como os da busca de pacientes e do CRM.
 - **Plano B:** se a meta não fechar, um **retrato diário** (fatos por dia, unidade e vacina) preenchido pelo job noturno. Não é feito agora.
 
-## 13. Plano de execução (depende da RL1)
+## 13. Plano de execução (pela RL1)
 
 | Passo | Quem | Entrega | Contratos |
 |---|---|---|---|
