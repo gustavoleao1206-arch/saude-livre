@@ -225,16 +225,27 @@ function Dashboard() {
             <li key={`${a.kind}:${a.refId}:${i}`} className="rounded-xl border p-4">
               <p className="font-medium">{alertLabels[a.kind]}</p>
               <p className="mt-1 text-sm">{a.message}</p>
-              {a.refId && (
+              {(a.refId || ["paid_upfront_to_review", "recurring_to_approve"].includes(a.kind)) && (
                 <Link
                   className="mt-2 inline-block underline"
                   href={
-                    a.kind === "deposit_in_transit"
-                      ? `/financeiro/transferencias#transfer-${a.refId}`
-                      : `/financeiro/titulos/${a.refId}`
+                    a.kind === "paid_upfront_to_review"
+                      ? "/financeiro/pagar?conferencia=pendente"
+                      : a.kind === "recurring_to_approve"
+                        ? "/financeiro/despesas-fixas?status=pending_approval"
+                        : a.kind === "deposit_in_transit"
+                          ? `/financeiro/transferencias#transfer-${a.refId}`
+                          : `/financeiro/titulos/${a.refId}`
                   }
                 >
-                  Consultar {a.kind === "deposit_in_transit" ? "transferência" : "título"}
+                  Consultar{" "}
+                  {a.kind === "paid_upfront_to_review"
+                    ? "conferências pendentes"
+                    : a.kind === "recurring_to_approve"
+                      ? "despesas fixas a aprovar"
+                      : a.kind === "deposit_in_transit"
+                        ? "transferência"
+                        : "título"}
                 </Link>
               )}
             </li>

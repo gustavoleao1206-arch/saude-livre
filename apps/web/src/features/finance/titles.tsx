@@ -1,5 +1,5 @@
 "use client";
-import { Filter } from "@/features/finance/shared";
+import { Filter, ResponsiveFinanceTable } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState, useMemo } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -25,6 +25,7 @@ import {
   allPages,
   optionsFor,
   dateLabel,
+  dateTime,
   Stamp,
   brazilianMoneySchema,
   moneyInput,
@@ -34,10 +35,18 @@ import {
 import { installmentPreview } from "./calculations";
 import { SignedMoney, unitToday, withConflict } from "./shared";
 import { SettlementForm, BatchResult, TitleSettlements } from "./settlements";
-export function TitlesPage({ direction }: { direction: C.FinanceTitleDirection }) {
+export function TitlesPage({
+  direction,
+  pendingReview = false,
+  recurringId,
+}: {
+  direction: C.FinanceTitleDirection;
+  pendingReview?: boolean;
+  recurringId?: string;
+}) {
   return (
     <CommercePage title={C.FINANCE_TITLE_DIRECTION_LABELS[direction]} finance permission="finance.read">
-      <Titles direction={direction} />
+      <Titles direction={direction} pendingReview={pendingReview} recurringId={recurringId} />
     </CommercePage>
   );
 }
@@ -63,20 +72,37 @@ export function useFinanceOptions() {
   );
 }
 export type FinanceOptions = NonNullable<ReturnType<typeof useFinanceOptions>["data"]>;
-function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
+function Titles({
+  direction,
+  pendingReview,
+  recurringId,
+}: {
+  direction: C.FinanceTitleDirection;
+  pendingReview: boolean;
+  recurringId?: string;
+}) {
   const { finance, session, canAt } = useCommerce();
   const options = useFinanceOptions();
-  const [query, setQuery] = useState<C.FinanceTitleListQuery>({ openOnly: "true" }),
+  const [query, setQuery] = useState<C.FinanceTitleListQuery>(pendingReview || recurringId ? {} : { openOnly: "true" }),
+    [reviewPending, setReviewPending] = useState(pendingReview),
     [partyKind, setPartyKind] = useState(""),
     [party, setParty] = useState(""),
     [selected, setSelected] = useState<string[]>([]),
-    [action, setAction] = useState<"new" | "settle" | null>(null),
+    [action, setAction] = useState<"new" | "settle" | "received" | null>(null),
     [batch, setBatch] = useState<C.SettlementBatch | null>(null),
     [result, setResult] = useState("");
   const list = useCursor(
     useCallback(
-      (cursor) => finance.titles({ ...query, direction, cursor, ...(party ? { [partyKind + "Id"]: party } : {}) }),
-      [finance, query, direction, party, partyKind],
+      (cursor) =>
+        finance.titles({
+          ...query,
+          direction,
+          ...(party ? { [partyKind + "Id"]: party } : {}),
+          postReviewPending: reviewPending ? "true" : undefined,
+          recurringPayableId: recurringId,
+          cursor,
+        }),
+      [finance, query, direction, party, partyKind, reviewPending, recurringId],
     ),
   );
   const change = (key: keyof C.FinanceTitleListQuery, value: string | boolean) => {
@@ -93,6 +119,9 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
           {canAt(session.activeUnitId, "finance.write") && (
             <>
               <Button onClick={() => setAction("new")}>Lançamento manual</Button>
+              <Button variant="outline" onClick={() => setAction("received")}>
+                {direction === "receivable" ? "Receita recebida" : "Despesa já paga"}
+              </Button>
               <Button variant="outline" disabled={!selection.length} onClick={() => setAction("settle")}>
                 Baixar selecionados ({selection.length})
               </Button>
@@ -161,7 +190,29 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
             }
           />
         </div>
+        {recurringId && (
+          <Link
+            className="inline-flex min-h-6 items-center underline"
+            href={`/financeiro/despesas-fixas/${recurringId}`}
+          >
+            Consultar modelo da despesa fixa
+          </Link>
+        )}
         <div className="flex flex-wrap gap-5">
+          {direction === "payable" && (
+            <label className="flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={reviewPending}
+                onChange={(e) => {
+                  setReviewPending(e.target.checked);
+                  setSelected([]);
+                  if (e.target.checked) setQuery((q) => ({ ...q, openOnly: undefined }));
+                }}
+              />
+              Conferência pendente
+            </label>
+          )}
           <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={!!query.openOnly} onChange={(e) => change("openOnly", e.target.checked)} />
             Só em aberto
@@ -171,7 +222,7 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
             Vencidos no dia da unidade
           </label>
         </div>
-        <Table
+        <ResponsiveFinanceTable
           caption="Títulos financeiros"
           labels={[
             "Selecionar",
@@ -224,15 +275,38 @@ function Titles({ direction }: { direction: C.FinanceTitleDirection }) {
               <td>
                 {C.FINANCE_TITLE_STATUS_LABELS[t.status]}
                 <Flags flags={t.flags} />
+                <TitleFrontOne title={t} />
               </td>
             </tr>
           ))}
-        </Table>
+        </ResponsiveFinanceTable>
         <ListState list={list} />
       </Section>
       {action && options.data && (
-        <Modal title={action === "new" ? "Lançamento manual" : "Baixar títulos"} onClose={() => setAction(null)}>
-          {action === "new" ? (
+        <Modal
+          title={
+            action === "new"
+              ? "Lançamento manual"
+              : action === "received"
+                ? direction === "receivable"
+                  ? "Receita recebida"
+                  : "Despesa já paga"
+                : "Baixar títulos"
+          }
+          onClose={() => setAction(null)}
+        >
+          {action === "received" ? (
+            <SettledTitleForm
+              direction={direction}
+              options={options.data}
+              onDone={() => {
+                setAction(null);
+                setQuery({});
+                list.reload();
+                setResult("Título e baixa registrados.");
+              }}
+            />
+          ) : action === "new" ? (
             <TitleForm
               direction={direction}
               options={options.data}
@@ -313,6 +387,7 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
         </p>
       )}
       <Flags flags={t.flags} />
+      <TitleFrontOne title={t} />
       <dl className="space-y-2">
         {(
           [
@@ -355,7 +430,17 @@ function TitleDetail({ id }: { id: string }) {
   const state = useLoad(useCallback(() => finance.title(id), [finance, id]));
   const options = useFinanceOptions();
   const [action, setAction] = useState<
-      "edit" | "review" | "approve" | "cancel" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | null
+      | "postReview"
+      | "edit"
+      | "review"
+      | "approve"
+      | "cancel"
+      | "notReceived"
+      | "settle"
+      | "key"
+      | "writeOff"
+      | "charges"
+      | null
     >(null),
     [result, setResult] = useState(""),
     [batch, setBatch] = useState<C.SettlementBatch | null>(null);
@@ -400,6 +485,12 @@ function TitleDetail({ id }: { id: string }) {
                 <Notice>Você alterou o valor deste título. Outra pessoa deve aprovar.</Notice>
               )}
             <div className="flex flex-wrap gap-2">
+              {canAt(t.unitId, "finance.approve") &&
+                t.flags.includes("paid_upfront") &&
+                !t.postReviewed &&
+                t.created?.userId !== session.user.id && (
+                  <Button onClick={() => setAction("postReview")}>Conferir</Button>
+                )}
               {canAt(t.unitId, "finance.write") && (
                 <>
                   {["manual", "stock_receipt", "legacy"].includes(t.origin) &&
@@ -464,6 +555,7 @@ function TitleDetail({ id }: { id: string }) {
             <Modal
               title={
                 {
+                  postReview: "Conferir despesa já paga",
                   edit: "Editar título",
                   review: "Conferir título",
                   approve: "Aprovar pagamento",
@@ -565,13 +657,15 @@ function TitleDetail({ id }: { id: string }) {
                       currentVersion = updated.version;
                     }
                     const op =
-                      action === "review"
-                        ? finance.reviewTitle(id, { version: currentVersion })
-                        : action === "approve"
-                          ? finance.approveTitle(id, v)
-                          : action === "cancel"
-                            ? finance.cancelTitle(id, C.FinanceTitleCancelRequestSchema.parse(v))
-                            : finance.markTitleNotReceived(id, C.FinanceTitleNotReceivedRequestSchema.parse(v));
+                      action === "postReview"
+                        ? finance.postReviewTitle(id, { version: currentVersion })
+                        : action === "review"
+                          ? finance.reviewTitle(id, { version: currentVersion })
+                          : action === "approve"
+                            ? finance.approveTitle(id, v)
+                            : action === "cancel"
+                              ? finance.cancelTitle(id, C.FinanceTitleCancelRequestSchema.parse(v))
+                              : finance.markTitleNotReceived(id, C.FinanceTitleNotReceivedRequestSchema.parse(v));
                     await withConflict(op, reload);
                     done();
                   }}
@@ -778,7 +872,7 @@ function TitleForm({
     </CommerceForm>
   );
 }
-function CounterpartyFields({ options }: { options: FinanceOptions }) {
+export function CounterpartyFields({ options }: { options: FinanceOptions }) {
   const { control } = useFormContext();
   const kind = useWatch({ control, name: "counterparty.kind" });
   return (
@@ -804,15 +898,23 @@ function CounterpartyFields({ options }: { options: FinanceOptions }) {
     </>
   );
 }
-function ExpectedAccount({ options }: { options: FinanceOptions }) {
+export function ExpectedAccount({
+  options,
+  name = "expectedAccountId",
+  label = "Conta prevista (opcional)",
+}: {
+  options: FinanceOptions;
+  name?: string;
+  label?: string;
+}) {
   const { control } = useFormContext();
   const id = useWatch({ control, name: "unitId" });
   const { session } = useCommerce();
   const entity = session.units.find((u) => u.id === id)?.legalEntityId;
   return (
     <Field
-      name="expectedAccountId"
-      label="Conta prevista (opcional)"
+      name={name}
+      label={label}
       options={optionsFor(
         options.accounts.filter(
           (a) =>
@@ -850,5 +952,127 @@ function InstallmentsPreview() {
         </tr>
       ))}
     </Table>
+  );
+}
+
+export function TitleFrontOne({ title: t }: { title: C.FinanceTitleListItem }) {
+  const { session, timezone: activeTimezone } = useCommerce();
+  const timezone = session.units.find((u) => u.id === t.unitId)?.timezone ?? activeTimezone;
+  return (
+    <div className="space-y-2 text-sm">
+      {t.flags.includes("paid_upfront") &&
+        (t.postReviewed ? (
+          <p>
+            Conferido por {t.postReviewed.name} em {dateTime(t.postReviewed.at, timezone)}
+          </p>
+        ) : (
+          <p className="font-medium">Conferência posterior pendente</p>
+        ))}
+      {t.recurringPayableId && (
+        <Link
+          className="inline-flex min-h-6 items-center underline"
+          href={`/financeiro/despesas-fixas/${t.recurringPayableId}`}
+        >
+          Despesa fixa
+        </Link>
+      )}
+    </div>
+  );
+}
+export function incomeCategoriesWithoutSales(categories: C.FinanceCategory[]) {
+  const blocked = new Set(
+    categories.filter((c) => C.SALE_INCOME_CATEGORY_KEYS.some((k) => k === c.systemKey)).map((c) => c.id),
+  );
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const c of categories)
+      if (c.parentId && blocked.has(c.parentId) && !blocked.has(c.id)) {
+        blocked.add(c.id);
+        changed = true;
+      }
+  }
+  return categories.filter((c) => c.status === "active" && c.direction === "income" && !blocked.has(c.id));
+}
+function SettledTitleForm({
+  direction,
+  options,
+  onDone,
+}: {
+  direction: C.FinanceTitleDirection;
+  options: FinanceOptions;
+  onDone: () => void;
+}) {
+  const { finance, session, unitId, canAt } = useCommerce();
+  const received = direction === "receivable";
+  return (
+    <CommerceForm
+      schema={z
+        .object({
+          unitId: z.string(),
+          counterparty: C.FinanceManualCounterpartySchema,
+          categoryId: z.string(),
+          documentNumber: z.string(),
+          description: z.string(),
+          amount: brazilianMoneySchema(),
+          accountId: z.string(),
+          settledOn: z.string(),
+        })
+        .transform(contractInput(C.FinanceTitleSettledCreateRequestSchema))
+        .refine(
+          (v) => v.settledOn <= unitToday(session.units.find((u) => u.id === v.unitId)?.timezone ?? "America/Maceio"),
+          { path: ["settledOn"], message: "A data não pode ser futura." },
+        )}
+      defaults={{
+        unitId,
+        counterparty: { kind: "other", name: "" },
+        categoryId: "",
+        documentNumber: "",
+        description: "",
+        amount: "",
+        accountId: "",
+        settledOn: unitToday(session.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio"),
+      }}
+      label={received ? "Registrar receita recebida" : "Registrar despesa já paga"}
+      onSave={async (v) => {
+        await finance[received ? "createReceivedTitle" : "createPaidTitle"](v);
+        onDone();
+      }}
+    >
+      <Notice>
+        {received
+          ? "Lança o título e a baixa juntos, para o dinheiro que já entrou."
+          : "Para débito automático ou boleto já pago. Outra pessoa confere depois."}
+      </Notice>
+      <Field
+        name="unitId"
+        label="Unidade do título"
+        options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.write")))}
+      />
+      <CounterpartyFields options={options} />
+      <Field
+        name="categoryId"
+        label="Categoria"
+        options={optionsFor(
+          received
+            ? incomeCategoriesWithoutSales(options.categories)
+            : options.categories.filter((c) => c.direction === "expense" && c.status === "active"),
+        )}
+      />
+      <Field name="documentNumber" label="Documento" />
+      <Field name="description" label="Descrição" />
+      <Field name="amount" label="Valor" type="money" />
+      <ExpectedAccount
+        options={options}
+        name="accountId"
+        label={received ? "Conta que recebeu" : "Conta de onde saiu"}
+      />
+      <Field
+        name="settledOn"
+        label={received ? "Data do recebimento" : "Data do pagamento"}
+        type="date"
+        help="Até hoje, no dia da unidade escolhida."
+      />
+    </CommerceForm>
   );
 }

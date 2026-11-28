@@ -41,3 +41,11 @@ commerceMockControls.memberships[userId] = [
 Fachadas, contratos e adaptador HTTP não foram editados. O relatório T-0014 lista os dados ainda ausentes no contrato: baixas do detalhe do título, regra copiada de cartão e taxas contratuais para sugerir mora. O Financeiro não tem acesso a `sales.services`; opções de itens para gerir contratos precisam de um endpoint permitido a `companies.manage`. A leitura de catálogo também deve respeitar esse perfil, sem ampliar acesso a vendas ou dado de saúde.
 
 Mantidos os comportamentos 4a: alçada efetiva calculada na confirmação; reedição conserva descontos salvos como valores consolidados por item; recibos limitam identificação de terceiros; dias úteis excluem também 24/12 e 31/12. Relatórios de caixa respeitam a contagem cega. Os mocks não são autorização de produção.
+
+## Frente 1 do financeiro — T-0033
+
+- O caixa tem receitas extras com limite/categoria/comprovante, estornos decididos por outra pessoa e retirada de suprimento pendente. Pedidos pendentes impedem submissão, fechamento forçado e recebimento da sangria. `post` acrescenta a receita ou os movimentos inversos; os lançamentos originais ficam no histórico.
+- Receita recebida e despesa já paga criam título e baixa na mesma transação. `recordSettlement` é o caminho síncrono compartilhado com a baixa existente, incluindo razão, extrato e rollback. A despesa já paga não pode deixar nem a conta bancária negativa e exige conferência posterior de outra pessoa.
+- Modelos mensais ficam em `recurring`: rascunho, a aprovar, ativo, encerrado ou cancelado. Alterar o ativo exige nova aprovação e preserva os títulos. A geração usa o dia original, ajusta meses curtos, respeita início/fim e não repete modelo/vencimento. O mock simula o job na aprovação e nas consultas de modelos ativos, com o relógio `commerceMockControls.now`; não existe temporizador em segundo plano.
+- Os alertas `paid_upfront_to_review` e `recurring_to_approve` são acrescentados em `finance.ts`, após as verificações e os alertas existentes de `reports.ts`.
+- `front-one.test.ts` cobre as regras e invariantes; `front-one-screens.test.tsx` troca as fachadas no próprio arquivo e cobre os fluxos de interface. Fachadas, contratos e adaptador E2E continuam sob responsabilidade do Claude.

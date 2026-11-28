@@ -440,5 +440,34 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     ...createTitleOperations(s),
     ...createSettlementOperations(s),
     ...createReportOperations(s),
+    async alerts(input) {
+      const result = await createReportOperations(s).alerts(input);
+      const q = parse(C.FinanceAlertQuerySchema, input);
+      const visible = (unitId: string) =>
+        (!q.unitId || unitId === q.unitId) &&
+        (s.networkPermissions.includes("finance.approve") ||
+          (s.permissions.includes("finance.approve") && unitId === s.activeUnitId));
+      for (const t of db().titles.filter(
+        (t) => visible(t.unitId) && t.meta?.flags.includes("paid_upfront") && !t.meta.postReviewed,
+      )) {
+        result.items.push({
+          kind: "paid_upfront_to_review",
+          message: "Despesa já paga aguardando conferência posterior.",
+          unitId: t.unitId,
+          refId: t.id,
+          createdAt: t.meta!.createdAt,
+        });
+      }
+      for (const r of db().recurring.filter((r) => visible(r.unitId) && r.status === "pending_approval")) {
+        result.items.push({
+          kind: "recurring_to_approve",
+          message: "Despesa fixa aguardando aprovação.",
+          unitId: r.unitId,
+          refId: r.id,
+          createdAt: r.created.at,
+        });
+      }
+      return parse(C.FinanceAlertListSchema, result);
+    },
   };
 }
