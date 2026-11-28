@@ -26,3 +26,5 @@ Os caminhos `allowed` de `.ai/scope/T-0036.json`.
 ## Histórico
 - 2026-11-28 — criada (pending), com as fachadas `features/packages/data.ts` e `features/applications/data.ts` estendidas (fead317).
 - 2026-11-28 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0036` a partir da `feature/claude-m09-pacotes`.
+- 2026-11-28 — rodada 1 entregue (`f65edfe`, na branch); revisão: o selo da agenda por item do agendamento (0.19.4, `ca18883`), o mock da agenda e a sala de vacina sem a leitura auditada → rodada 2 (`T-0036-r2`).
+- 2026-11-28 — rodada 2 entregue; **aprovada** (`.ai/reports/T-0036-review.md`): commit `fe291f4`, merge `31a268d`; as rotas da API fictícia e o E2E `e2e/packages-complete.spec.ts` do Claude no commit seguinte.
