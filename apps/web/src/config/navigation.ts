@@ -175,7 +175,7 @@ export const navigation: NavigationGroup[] = [
         href: "/relatorios",
         icon: ChartNoAxesCombined,
         permission: "reports.read",
-        status: "soon",
+        status: "available",
       },
       {
         id: "fiscal",

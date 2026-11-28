@@ -51,6 +51,7 @@ import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
 import { createFakeAppointmentsApi } from "./fake-appointments-api";
 import { createFakeCommerceApi } from "./fake-commerce-api";
+import { createFakeReportsApi } from "./fake-reports-api";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
 
@@ -171,6 +172,8 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   const patients = createFakePatientsApi();
   const supplies = createFakeSuppliesApi();
   const commerce = createFakeCommerceApi(supplies.tenantOf);
+  // Relatórios (M12, T-0040): as rotas de e2e/support/fake-reports-api.ts, com o mock src/mocks/reports por mundo.
+  const reports = createFakeReportsApi(supplies.tenantOf);
   const appointments = createFakeAppointmentsApi(supplies.tenantOf);
 
   function nextStep(account: Account, verified: boolean): AuthStatus {
@@ -420,6 +423,23 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         unitHeader: header(req, UNIT_HEADER),
         idempotencyKey: header(req, "idempotency-key"),
       });
+      if (result) return send(res, result.status, result.body);
+    }
+    if (reports.matches(path)) {
+      const { token, session } = requireStep(req, "authenticated");
+      const result = await reports.handle(worldOf(token), context(session), {
+        method,
+        path,
+        search,
+        unitHeader: header(req, UNIT_HEADER),
+      });
+      if (result?.contentType) {
+        res.statusCode = result.status;
+        res.setHeader("cache-control", "no-store");
+        res.setHeader("content-type", result.contentType);
+        for (const [name, value] of Object.entries(result.headers ?? {})) res.setHeader(name, value);
+        return void res.end(String(result.body));
+      }
       if (result) return send(res, result.status, result.body);
     }
     if (appointments.matches(path)) {
