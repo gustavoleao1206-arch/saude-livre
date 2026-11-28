@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.20.0 — 2026-11-28 (M12 Relatórios, C-30a: catálogo, envelope, exportação e permissão)
+
+Pedido do proprietário de 28/11/2026 ("Em paralelo construa o módulo de relatórios"); decisões RL1 a RL4 e ADR-0021 (`.ai/architecture/M12-relatorios.md`, seção 16). Só agregados: nenhuma coluna traz nome, CPF, nascimento ou contato de paciente (RL4). As rotas entram na C-30b.
+
+### Acrescentado
+- `reports.ts`:
+  - `REPORT_CATALOG` com os oito operacionais da 1ª entrega (RL1): `applied-doses`, `stock-movement`, `expiry`, `losses`, `appointments`, `cash-sessions`, `packages` e `package-demand`. Cada um traz o trecho da URL (`slug`), a categoria, o período (`range` ou `none`), uma ou várias unidades, os agrupamentos (o padrão primeiro), os filtros, a comparação e as medidas;
+  - `reportColumns(code, groupBy, compare)`: as colunas de cada combinação. Com comparação, cada medida comparável ganha `<chave>Previous` e `<chave>Variation` (%);
+  - `reportQuerySchema(code)` e `reportExportQuerySchema(code)` (`format`: `csv` ou `print`). Recusam o período fora de ordem ou acima de `REPORT_MAX_DAYS` (366), o período no relatório sem período, a 2ª unidade no relatório de uma unidade, o agrupamento ou o filtro que o relatório não aceita e a comparação com agrupamento de tempo;
+  - `ReportTable`: o envelope comum, com a consulta resolvida, as unidades, as colunas tipadas, as linhas `{ key, values }`, os totais, as notas e `truncated` (acima de `REPORT_MAX_ROWS`). O esquema confere cada linha e os totais contra as colunas;
+  - `ReportCatalog` (`GET /reports/catalog`): por relatório, as unidades em que a pessoa vê e em que exporta;
+  - `reportComparedPeriod`, `reportVariation`, `reportPeriodDays`;
+  - `reportToCsv` (BOM UTF-8, `;`, CRLF, vírgula decimal, datas brasileiras, proteção contra fórmula, cabeçalho com os filtros) e `reportFileName` (sem dado pessoal).
+- Permissão `reports.export` (módulo `reports`, **sensível**, de unidade): exportar em CSV ou imprimir (RL3). O vínculo aos papéis do sistema vem na C-30b.
+- Ação de auditoria `report.exported` e o tipo de entidade `report` (o id é o código do relatório).
+- Problema `report.export_limit_reached` (429): o limite de `REPORT_EXPORTS_PER_HOUR` (30) exportações por pessoa em uma hora.
+
 ## 0.19.4 — 2026-11-28 (M09: o pacote no item do agendamento)
 
 Pedido na revisão da T-0036: a agenda mostrava "Coberto pelo pacote" com uma leitura das doses por atendimento, e quem só lê a agenda (`appointments.read`) não via o selo.

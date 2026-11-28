@@ -2,7 +2,11 @@
 
 > **Situação:** análise feita em 28/11/2026, a pedido do proprietário: "Em paralelo construa o módulo de relatórios". O pedido aprova o módulo.
 >
-> **Decisões RL1 a RL4 aprovadas pelo proprietário em 28/11/2026, todas como recomendadas** (seção 10). Nenhum código foi escrito antes delas. O próximo passo é a Fase B (C-30).
+> **Decisões RL1 a RL4 aprovadas pelo proprietário em 28/11/2026, todas como recomendadas** (seção 10). Nenhum código foi escrito antes delas.
+>
+> **Fase B feita em 28/11/2026** (seção 16, ADR-0021). A C-30 se divide em **C-30a** (contratos 0.20.0) e **C-30b** (API), cada uma com um ponto de parada.
+>
+> **C-30a feita em 28/11/2026:** `packages/contracts/src/reports.ts`, a permissão `reports.export`, a ação `report.exported`, o problema `report.export_limit_reached`, o OpenAPI e os testes (`m12.test.ts`, 31 casos). O vínculo de `reports.export` ao Financeiro e ao Gerente vem na C-30b, com as rotas. Até lá, só o Administrador a recebe, pela regra "tudo".
 >
 > **Coordenação:**
 > - o **painel gerencial** do Dashboard (gráficos, indicadores, comparação e detalhamento) é da sessão do financeiro: frente 3 de `M06-revisao-financeiro.md`, decisões 38 a 40, passo C-24 (contratos 0.18.0) e T-0035;
@@ -197,7 +201,8 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 
 | Passo | Quem | Entrega | Contratos |
 |---|---|---|---|
-| C-30 | Claude | Módulo `reports`, catálogo, exportação CSV e impressão, `reports.export`, auditoria, REL-01 a REL-08, isolamento, desempenho, ADR-0021 | 0.20.0 |
+| C-30a | Claude | Contratos: catálogo, consulta, envelope, colunas, CSV, `reports.export`, auditoria e problema novos; ADR-0021 | 0.20.0 |
+| C-30b | Claude | Módulo `reports` na API: REL-01 a REL-08, exportação CSV e impressão, auditoria, limite, isolamento, RLS, desempenho | 0.20.x |
 | T-0040 | Codex | Telas `/relatorios` e `/relatorios/[codigo]`, a versão para impressão e o item de menu | — |
 | C-31 | Claude | REL-10 a REL-16 e a exportação do fluxo de caixa; consultas compartilhadas com o painel | 0.20.x |
 | C-32 | Claude | REL-20 a REL-23, depois do RT | 0.21.0 |
@@ -221,3 +226,125 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 
 - **Responsável técnico:** os modelos do boletim mensal, do mapa de temperatura e do movimento de imunobiológicos que a vigilância local pede.
 - **Jurídico:** a lista nominal dos funcionários vacinados para a empresa cliente (decisão 10 da Etapa 4). Continua fora até lá.
+
+## 16. Fase B — Arquitetura (28/11/2026, depois das decisões RL1 a RL4; ADR-0021)
+
+A sessão principal aceitou a fronteira com o painel (seção 2) em 28/11. Esta seção detalha a **1ª entrega** (REL-01 a REL-08). As entregas 2 e 3 acrescentam relatórios ao mesmo catálogo, sem tela nova.
+
+### 16.1 Peças
+
+| Peça | Onde | Conteúdo |
+|---|---|---|
+| Contratos 0.20.0 | `packages/contracts/src/reports.ts` | catálogo, consulta, envelope de tabela, colunas por relatório (`reportColumns`), formato do CSV, problema e auditoria novos |
+| API | `apps/api/src/modules/reports` (módulo novo) | controlador; serviço (catálogo, escopo de unidades, auditoria, limite); uma definição por relatório (`definitions/`); consultas compartilháveis com o painel (`queries/`); o escritor do CSV (`csv.ts`) |
+| Permissão | `permissions.ts`, `system-roles.ts`, seed | `reports.export` (sensível) para Administrador, Financeiro e Gerente |
+| Banco | nenhuma tabela nova | índices só se a medição pedir |
+| Web (Codex, T-0040) | `apps/web/src/features/reports`, `/relatorios`, `/relatorios/[codigo]` | catálogo, filtros, tabela, exportar e imprimir |
+
+### 16.2 Rotas
+
+| Rota | Permissão | Resposta |
+|---|---|---|
+| `GET /reports/catalog` | `reports.read` em alguma unidade | os relatórios que a pessoa vê, com as unidades em que vê e em que exporta |
+| `GET /reports/:code?unitIds&from&to&groupBy&compare&vaccineId&packageId&lossReason` | `reports.read` em todas as unidades pedidas | `ReportTable` |
+| `GET /reports/:code/export?format=csv\|print&…` | `reports.export` em todas as unidades pedidas | `csv`: o arquivo; `print`: o `ReportTable` para a página de impressão. Os dois são auditados e entram no limite |
+
+- **Código desconhecido:** `resource.not_found` (404).
+- **Filtro ou agrupamento que o relatório não aceita:** `validation_failed`.
+- **Unidade fora do alcance:** `access.unit_not_allowed` (403).
+- **Limite de 30 exportações por hora:** `report.export_limit_reached` (429), contado pelo mecanismo de limites de uso da API.
+
+### 16.3 Escopo das unidades
+
+- **Unidades legíveis:** as do vínculo com `reports.read` (`unitsWith(auth.grants, auth.units, 'reports.read')`, o mesmo auxiliar da demanda dos pacotes).
+- **Sem `unitIds`:** todas as legíveis. **Com `unitIds`:** cada uma precisa ser legível. Na exportação, cada uma precisa ter `reports.export`.
+- **Relatório de uma unidade só** (REL-07, que reaproveita o serviço dos pacotes): exige exatamente uma unidade.
+- O **tenant** vem da sessão e a RLS vale em todas as consultas. A API conecta com `sl_app`.
+
+### 16.4 Período, fuso e agrupamento
+
+- **Período:** `from` e `to` obrigatórios nos relatórios com período; até 366 dias. O REL-03 (validade) é uma foto de hoje e recusa o período.
+- **Fuso:** as datas são locais de cada unidade (`units.timezone`). Com várias unidades, cada linha cai no dia local da sua unidade.
+- **Agrupamentos de tempo:**
+  - dia;
+  - semana: começa na segunda-feira; a coluna é a data do início;
+  - mês: `aaaa-mm`.
+- **Comparação** (`previous_period` ou `previous_year`): só nos relatórios que a aceitam e só com agrupamento que não é de tempo (vacina, unidade, motivo), porque os períodos não se alinham dia a dia. Para cada medida comparável entram duas colunas: o valor do período comparado e a variação (%). A variação é nula quando o comparado é zero.
+
+### 16.5 O envelope de tabela (`ReportTable`)
+
+- `code`, `title`, `generatedAt`, a consulta resolvida (unidades, período, agrupamento, comparação, filtros) e o nome das unidades.
+- `columns`: chave, rótulo e tipo. Os tipos são:
+  - `text`;
+  - `integer` e `signed_integer`;
+  - `money` e `signed_money` (texto com duas casas, como no resto dos contratos);
+  - `percent` (número com uma casa);
+  - `date` (`aaaa-mm-dd`), `month` (`aaaa-mm`) e `datetime`.
+- `rows`: `{ key, values }`. A chave é estável (para a tela e para casar a comparação). Os valores seguem o tipo da coluna e podem ser nulos (sem comparado, ou escondidos pela regra S1).
+- `totals`: o mesmo formato, ou nulo. O percentual do total é recalculado, nunca somado.
+- `notes`: avisos do relatório. Por exemplo: "Lotes sem custo entram a zero.".
+- `truncated`: se passou de `REPORT_MAX_ROWS` (20 mil) linhas.
+- **O esquema confere cada linha contra as colunas:** chaves iguais e valor do tipo certo. As colunas de cada relatório saem de uma função só dos contratos (`reportColumns`). A API, os testes e a tela usam a mesma.
+
+### 16.6 Os relatórios da 1ª entrega
+
+| Código | Agrupamentos (padrão primeiro) | Filtros | Medidas | Compara |
+|---|---|---|---|---|
+| `applied-doses` (REL-01) | vacina, vacina e dose, aplicador, unidade, origem, dia, semana, mês | vacina | aplicadas (sem as estornadas); estornadas (aplicadas no período e estornadas depois) | aplicadas |
+| `stock-movement` (REL-02) | vacina, lote (com unidade, lote e validade) | vacina | saldo inicial, recebido, aplicado (consumo menos estorno de aplicação), perdas, transferências (com sinal), outros ajustes (com sinal), saldo final, custo do saldo final. Confere: inicial + recebido − aplicado − perdas + transferências + ajustes = final | não |
+| `expiry` (REL-03) | lote, vacina | vacina | lote: dias para vencer (com sinal), doses em mãos, custo; vacina: vencidas, até 30, 31–60 e 61–90 dias, custo em risco | não |
+| `losses` (REL-04) | motivo, vacina, lote, unidade, mês | vacina, motivo | doses e custo das perdas aprovadas; doses pedidas no período e ainda pendentes | doses e custo aprovados |
+| `appointments` (REL-05) | dia, semana, mês, unidade | — | agendados (sem os remarcados), atendidos, faltas, cancelados, remarcados, em aberto, taxa de falta = faltas ÷ (atendidos + faltas) | agendados, atendidos, faltas |
+| `cash-sessions` (REL-06) | sessão (unidade, dia, operador, situação), operador | — | fundo contado, recebido em dinheiro, recebido nas outras formas, devolvido em dinheiro, sangrias, suprimentos, despesas, receitas extras, contado no fechamento; **esperado e diferença só para `sales.approve` ou `finance.read`** (S1), nulos para os outros | não |
+| `packages` (REL-07) | pacote, vacina | pacote, vacina | o `PackageReport` de hoje, achatado; pessoas a chamar nas notas | não |
+| `package-demand` (REL-08) | vacina | vacina | a entregar (pacote, avulsa), agendadas, disponível (soma das unidades), falta para o agendado | não |
+
+- **Origem da dose** (REL-01):
+  - `package`: o item da venda é um pacote;
+  - `company`: a venda é para uma empresa;
+  - `single`: o resto.
+- **Custo** (REL-02 a REL-04): o custo médio por dose do lote, ponderado pelos recebimentos dele (`stock_receipt_items.unit_cost_per_dose`). O lote sem custo entra a zero, com aviso nas notas. É a mesma função que o painel usa para o custo das aplicadas (seção 2).
+- **REL-07 e REL-08** chamam o `PackageReportsService` de hoje e só traduzem para o envelope. Nenhum SQL repetido.
+
+### 16.7 Exportação
+
+- **CSV:**
+  - BOM UTF-8, separador `;`, fim de linha CRLF;
+  - um bloco de cabeçalho (título, unidades, período, agrupamento, gerado em) e uma linha em branco antes da tabela;
+  - dinheiro e percentual com vírgula decimal e sem separador de milhar; datas `dd/mm/aaaa`; mês `mm/aaaa`;
+  - texto entre aspas quando tem `;`, aspas ou quebra de linha;
+  - apóstrofo antes de `=`, `+`, `-`, `@`, tabulação e retorno de carro no início do texto. Números não passam por isso;
+  - o nome do arquivo sai de `reportFileName(code, from, to)`, sem dado pessoal;
+  - `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment` e `Cache-Control: no-store`.
+- **Impressão:** a página `/relatorios/[codigo]/imprimir` pede `format=print`, recebe o envelope e chama a impressão do navegador. O rodapé diz quem gerou e quando.
+- **Auditoria:** `report.exported`, com o tipo de entidade `report` e o código no id lógico. Nos metadados vão o formato, as unidades, o período, o agrupamento e o número de linhas.
+
+### 16.8 Desempenho
+
+- Uma transação **somente leitura** por relatório, com `SET LOCAL statement_timeout = '15s'`.
+- Os índices que existem cobrem o REL-01 (`vaccine_applications_unit_idx`), o REL-05 (`appointments (tenant, unit, starts_at)`) e o razão do estoque. Os outros são conferidos com o `EXPLAIN` na C-30.
+- O teste `test/perf/reports.perf.test.ts` (com `SL_PERF=1`) mede o p95 com a massa da seção 12.
+
+### 16.9 Testes obrigatórios (C-30)
+
+- **Contratos:**
+  - o envelope recusa a linha que não bate com as colunas;
+  - `reportColumns` para cada relatório e agrupamento, com e sem comparação;
+  - a consulta recusa o agrupamento, o filtro ou a comparação que o relatório não aceita;
+  - o escritor do CSV (formato, aspas, fórmula, BOM).
+- **API:**
+  - os números de cada relatório contra uma massa conhecida;
+  - a identidade do movimento do estoque;
+  - a comparação;
+  - o fuso de duas unidades;
+  - a regra S1 no REL-06;
+  - REL-07 e REL-08 iguais às rotas dos pacotes.
+- **Acesso:**
+  - o Gerente só nas unidades dele;
+  - a Recepção, o Caixa e o Aplicador recebem 403;
+  - o Auditor vê e não exporta;
+  - a exportação sem MFA não passa (permissão sensível);
+  - o limite de 30 por hora.
+- **Auditoria:** uma linha por exportação, sem conteúdo.
+- **Isolamento:** as três rotas na matriz `test/isolation/routes.ts`; a RLS com dados de duas redes.
+- **LGPD:** nenhuma coluna de nenhum relatório traz nome, CPF ou nascimento de paciente (varredura do envelope).

@@ -4751,6 +4751,7 @@ export interface components {
         | 'patient.inactive'
         | 'patient.invalid_duplicate_target'
         | 'patient.usage_limit_reached'
+        | 'report.export_limit_reached'
         | 'application.entitlement_unavailable'
         | 'application.lot_unavailable'
         | 'application.screening_outdated'
@@ -4988,6 +4989,7 @@ export interface components {
         | 'finance.approve'
         | 'finance.settings.manage'
         | 'reports.read'
+        | 'reports.export'
         | 'fiscal.read'
         | 'admin.units.manage'
         | 'admin.users.manage'
@@ -5041,6 +5043,7 @@ export interface components {
         | 'finance.approve'
         | 'finance.settings.manage'
         | 'reports.read'
+        | 'reports.export'
         | 'fiscal.read'
         | 'admin.units.manage'
         | 'admin.users.manage'
@@ -5481,6 +5484,7 @@ export interface components {
         | 'finance.approve'
         | 'finance.settings.manage'
         | 'reports.read'
+        | 'reports.export'
         | 'fiscal.read'
         | 'admin.units.manage'
         | 'admin.users.manage'
@@ -5545,6 +5549,7 @@ export interface components {
         | 'finance.approve'
         | 'finance.settings.manage'
         | 'reports.read'
+        | 'reports.export'
         | 'fiscal.read'
         | 'admin.units.manage'
         | 'admin.users.manage'
@@ -5602,6 +5607,7 @@ export interface components {
         | 'finance.approve'
         | 'finance.settings.manage'
         | 'reports.read'
+        | 'reports.export'
         | 'fiscal.read'
         | 'admin.units.manage'
         | 'admin.users.manage'
@@ -5661,6 +5667,7 @@ export interface components {
         | 'finance.approve'
         | 'finance.settings.manage'
         | 'reports.read'
+        | 'reports.export'
         | 'fiscal.read'
         | 'admin.units.manage'
         | 'admin.users.manage'
@@ -5937,7 +5944,8 @@ export interface components {
         | 'appointment.reply_received'
         | 'appointment.reservations_released'
         | 'appointment.service_messages_opted_out'
-        | 'appointment.next_doses_viewed';
+        | 'appointment.next_doses_viewed'
+        | 'report.exported';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -6000,6 +6008,7 @@ export interface components {
         | 'package_term'
         | 'appointment'
         | 'schedule_exception'
+        | 'report'
         | null;
       entityId: string | null;
       entityLabel: string | null;
@@ -15517,7 +15526,8 @@ export interface operations {
           | 'appointment.reply_received'
           | 'appointment.reservations_released'
           | 'appointment.service_messages_opted_out'
-          | 'appointment.next_doses_viewed';
+          | 'appointment.next_doses_viewed'
+          | 'report.exported';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -15571,7 +15581,8 @@ export interface operations {
           | 'vaccine_package'
           | 'package_term'
           | 'appointment'
-          | 'schedule_exception';
+          | 'schedule_exception'
+          | 'report';
         entityId?: string;
         from?: string;
         to?: string;

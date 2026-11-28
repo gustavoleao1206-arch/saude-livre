@@ -240,6 +240,12 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Você atingiu o limite de consultas a cadastros. Tente de novo mais tarde ou fale com o administrador.',
   },
+  /** (0.20.0, M12) Exportações de relatório por pessoa em uma hora (`REPORT_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
+  {
+    code: 'report.export_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de exportações de relatórios desta hora. Tente de novo mais tarde.',
+  },
   // ------------------------------------------------------------------ aplicações (0.8.0, ADR-0013)
   {
     code: 'application.entitlement_unavailable',

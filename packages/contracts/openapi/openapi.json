@@ -5215,7 +5215,8 @@
                 "appointment.reply_received",
                 "appointment.reservations_released",
                 "appointment.service_messages_opted_out",
-                "appointment.next_doses_viewed"
+                "appointment.next_doses_viewed",
+                "report.exported"
               ]
             }
           },
@@ -5308,7 +5309,8 @@
                 "vaccine_package",
                 "package_term",
                 "appointment",
-                "schedule_exception"
+                "schedule_exception",
+                "report"
               ]
             }
           },
@@ -39346,6 +39348,7 @@
               "patient.inactive",
               "patient.invalid_duplicate_target",
               "patient.usage_limit_reached",
+              "report.export_limit_reached",
               "application.entitlement_unavailable",
               "application.lot_unavailable",
               "application.screening_outdated",
@@ -39808,6 +39811,7 @@
                 "finance.approve",
                 "finance.settings.manage",
                 "reports.read",
+                "reports.export",
                 "fiscal.read",
                 "admin.units.manage",
                 "admin.users.manage",
@@ -39867,6 +39871,7 @@
                 "finance.approve",
                 "finance.settings.manage",
                 "reports.read",
+                "reports.export",
                 "fiscal.read",
                 "admin.units.manage",
                 "admin.users.manage",
@@ -40995,6 +41000,7 @@
                 "finance.approve",
                 "finance.settings.manage",
                 "reports.read",
+                "reports.export",
                 "fiscal.read",
                 "admin.units.manage",
                 "admin.users.manage",
@@ -41107,6 +41113,7 @@
                 "finance.approve",
                 "finance.settings.manage",
                 "reports.read",
+                "reports.export",
                 "fiscal.read",
                 "admin.units.manage",
                 "admin.users.manage",
@@ -41189,6 +41196,7 @@
                 "finance.approve",
                 "finance.settings.manage",
                 "reports.read",
+                "reports.export",
                 "fiscal.read",
                 "admin.units.manage",
                 "admin.users.manage",
@@ -41266,6 +41274,7 @@
               "finance.approve",
               "finance.settings.manage",
               "reports.read",
+              "reports.export",
               "fiscal.read",
               "admin.units.manage",
               "admin.users.manage",
@@ -41671,7 +41680,8 @@
               "appointment.reply_received",
               "appointment.reservations_released",
               "appointment.service_messages_opted_out",
-              "appointment.next_doses_viewed"
+              "appointment.next_doses_viewed",
+              "report.exported"
             ]
           },
           "outcome": {
@@ -41764,7 +41774,8 @@
               "vaccine_package",
               "package_term",
               "appointment",
-              "schedule_exception"
+              "schedule_exception",
+              "report"
             ]
           },
           "entityId": {
