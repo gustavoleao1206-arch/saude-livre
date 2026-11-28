@@ -55,7 +55,7 @@ sl_wipe_tenant_data() {
       "client_companies", "company_contracts", "company_contract_prices", "finance_settlement_batches",
       "finance_settlements",
       "professional_registries", "screening_questionnaires", "screening_questions", "vaccine_applications",
-      "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "crm_contacts",
+      "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "fiscal_certificates", "crm_contacts",
       "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "rnds_outbox",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",

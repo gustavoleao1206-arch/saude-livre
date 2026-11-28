@@ -190,6 +190,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'external_doses',
       // M13 (ADR-0015): a nota só muda as colunas da situação (privilégio por coluna).
       'fiscal_documents',
+      // M13 (ADR-0020): o certificado só muda as colunas do encerramento (privilégio por coluna).
+      'fiscal_certificates',
       // M11 (ADR-0017): o contato do CRM é só de inclusão.
       'crm_contacts',
       // M09 (ADR-0016): versões e itens do pacote são só de inclusão; o termo só muda a publicação (por coluna).
@@ -373,6 +375,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         external_doses: 1,
         fiscal_settings: 1,
         fiscal_documents: 1,
+        fiscal_certificates: 1,
         crm_contacts: 1,
         vaccine_packages: 1,
         vaccine_package_versions: 1,
@@ -940,6 +943,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ],
       fiscal_settings: (t) => [
         `INSERT INTO fiscal_settings (tenant_id, legal_entity_id, updated_by) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_certificates: (t) => [
+        `INSERT INTO fiscal_certificates (tenant_id, legal_entity_id, cnpj, subject_name, issuer_name, serial_number,
+           fingerprint_sha256, not_before, not_after, pfx_sealed, password_sealed, uploaded_by)
+         VALUES ($1::uuid, $2::uuid, '11222333000181', 'Controle', 'AC de controle', '02', repeat('b', 64),
+           now() - interval '1 day', now() + interval '1 year', decode(repeat('00', 40), 'hex'),
+           decode(repeat('00', 40), 'hex'), $3::uuid)`,
         t.tenantId,
         t.legalEntityId,
         t.userId,

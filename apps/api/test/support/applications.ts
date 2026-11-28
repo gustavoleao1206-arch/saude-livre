@@ -150,6 +150,27 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
     await tx.fiscalSettings.create({
       data: { tenantId, legalEntityId: f.legalEntityId, issRate: '2.00', updatedBy: f.userId },
     });
+    // ADR-0020: um certificado A1 já substituído (cifrados fictícios); o lugar do ativo fica livre para o controle.
+    const certificado = await tx.fiscalCertificate.create({
+      data: {
+        tenantId,
+        legalEntityId: f.legalEntityId,
+        cnpj: '11222333000181',
+        subjectName: 'Certificado da matriz de RLS',
+        issuerName: 'AC de teste',
+        serialNumber: '01',
+        fingerprintSha256: 'a'.repeat(64),
+        notBefore: new Date('2026-01-01T00:00:00Z'),
+        notAfter: new Date('2027-01-01T00:00:00Z'),
+        pfxSealed: Buffer.alloc(40),
+        passwordSealed: Buffer.alloc(40),
+        uploadedBy: f.userId,
+      },
+    });
+    await tx.fiscalCertificate.update({
+      where: { id: certificado.id },
+      data: { status: 'replaced', endedAt: new Date('2026-02-01T00:00:00Z'), endedBy: f.userId },
+    });
     const fiscal = await tx.fiscalDocument.create({
       data: {
         tenantId,

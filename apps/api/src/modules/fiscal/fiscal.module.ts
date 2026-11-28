@@ -8,16 +8,18 @@ import {
   type FiscalProvider,
   SimulatedFiscalProvider,
 } from './fiscal-provider.js';
+import { FiscalCertificatesService } from './fiscal-certificates.service.js';
 import { FiscalQueueService } from './fiscal-queue.service.js';
 import { FiscalController } from './fiscal.controller.js';
 import { FiscalService } from './fiscal.service.js';
 
-/** M13 — Fiscal (ADR-0015): NFS-e na venda paga, com o emissor simulado fora de produção. */
+/** M13 — Fiscal (ADR-0015 e ADR-0020): NFS-e na venda paga e o certificado A1 de cada CNPJ. */
 @Module({
   imports: [MaintenanceModule],
   controllers: [FiscalController],
   providers: [
     FiscalService,
+    FiscalCertificatesService,
     FiscalQueueService,
     {
       // ADR-0015: o emissor nacional entra com o certificado (F3); até lá, simulado fora de produção ou desligado.

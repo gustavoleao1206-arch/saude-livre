@@ -115,6 +115,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.document_rejected': ['code'],
   'fiscal.document_retried': [],
   'fiscal.document_cancelled': [],
+  // ADR-0020: só metadados do certificado; nunca o arquivo nem a senha.
+  'fiscal.certificate_uploaded': ['cnpj', 'serialNumber', 'fingerprint', 'notAfter', 'replacedCertificateId'],
+  'fiscal.certificate_removed': ['cnpj', 'fingerprint'],
   // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
   // M09 Pacotes (0.14.0): catálogo da rede, sem dado pessoal.
   'package.created': [

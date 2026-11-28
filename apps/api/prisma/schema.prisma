@@ -2416,6 +2416,33 @@ model FiscalSettings {
   @@map("fiscal_settings")
 }
 
+/// Certificado A1 por CNPJ (M13, ADR-0020): arquivo e senha cifrados; um ativo por CNPJ; nunca excluído.
+model FiscalCertificate {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId     String    @map("legal_entity_id") @db.Uuid
+  /// active | replaced | removed
+  status            String    @default("active")
+  cnpj              String    @db.Char(14)
+  subjectName       String    @map("subject_name")
+  issuerName        String    @map("issuer_name")
+  serialNumber      String    @map("serial_number")
+  fingerprintSha256 String    @map("fingerprint_sha256") @db.Char(64)
+  notBefore         DateTime  @map("not_before") @db.Timestamptz(6)
+  notAfter          DateTime  @map("not_after") @db.Timestamptz(6)
+  /// AES-256-GCM (subchave sl:fiscal-cert:v1); só a API decifra.
+  pfxSealed         Bytes     @map("pfx_sealed")
+  passwordSealed    Bytes     @map("password_sealed")
+  uploadedAt        DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  uploadedBy        String    @map("uploaded_by") @db.Uuid
+  endedAt           DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy           String?   @map("ended_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, legalEntityId, uploadedAt(sort: Desc)], map: "fiscal_certificates_legal_entity_idx")
+  @@map("fiscal_certificates")
+}
+
 /// NFS-e (M13, ADR-0015): nasce na fila quando a venda fica paga; valores imutáveis.
 model FiscalDocument {
   tenantId            String    @map("tenant_id") @db.Uuid

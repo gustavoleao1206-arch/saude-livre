@@ -318,6 +318,31 @@ export const PROBLEM_CODES = [
     status: 503,
     message: 'O emissor de notas está indisponível agora. Tente de novo mais tarde.',
   },
+  /** (0.15.0, ADR-0020) Certificado A1. */
+  {
+    code: 'fiscal.certificate_invalid',
+    status: 422,
+    message: 'Não foi possível abrir o certificado: confira o arquivo .pfx e a senha.',
+    field: 'password',
+  },
+  {
+    code: 'fiscal.certificate_expired',
+    status: 422,
+    message: 'Este certificado está fora da validade.',
+    field: 'pfxBase64',
+  },
+  {
+    code: 'fiscal.certificate_without_cnpj',
+    status: 422,
+    message: 'Este certificado não traz o CNPJ do padrão ICP-Brasil (e-CNPJ A1).',
+    field: 'pfxBase64',
+  },
+  {
+    code: 'fiscal.certificate_cnpj_mismatch',
+    status: 422,
+    message: 'O CNPJ do certificado não é desta empresa nem de uma filial dela.',
+    field: 'pfxBase64',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',

@@ -66,8 +66,13 @@ export const FiscalSettingsSchema = z
     issRate: PercentValueSchema,
     cbsRate: PercentValueSchema,
     ibsRate: PercentValueSchema,
-    /** O certificado A1 espera a decisão F3: hoje é sempre `false`. */
+    /** Há certificado A1 ativo para o CNPJ (0.15.0, ADR-0020). */
     certificateConfigured: z.boolean(),
+    /**
+     * Fim da validade do certificado ativo (nulo sem certificado). A API sempre envia; opcional no contrato para não
+     * quebrar clientes e mocks anteriores à 0.15.0.
+     */
+    certificateExpiresAt: IsoDateTimeSchema.nullable().optional(),
     version: z.number().int().min(0),
     updated: PersonStampSchema.nullable(),
   })
@@ -103,6 +108,75 @@ export const FiscalSettingsUpdateRequestSchema = z
   })
   .meta({ id: 'FiscalSettingsUpdateRequest' });
 export type FiscalSettingsUpdateRequest = z.input<typeof FiscalSettingsUpdateRequestSchema>;
+
+/*
+ * Certificado A1 do CNPJ (0.15.0, ADR-0020; decisão F3). O administrador da rede envia o arquivo `.pfx` e a senha;
+ * o sistema guarda os dois cifrados e nunca os devolve. Um certificado ativo por CNPJ: enviar outro encerra o
+ * anterior. Rotas em `/fiscal/settings/:legalEntityId/certificate`, com `fiscal.settings.manage` (rede).
+ */
+export const FISCAL_CERTIFICATE_STATUSES = ['active', 'replaced', 'removed'] as const;
+export const FiscalCertificateStatusSchema = z.enum(FISCAL_CERTIFICATE_STATUSES);
+export type FiscalCertificateStatus = z.infer<typeof FiscalCertificateStatusSchema>;
+export const FISCAL_CERTIFICATE_STATUS_LABELS: Record<FiscalCertificateStatus, string> = {
+  active: 'Em uso',
+  replaced: 'Substituído',
+  removed: 'Removido',
+};
+/** Faltando este número de dias ou menos para vencer, a tela avisa. */
+export const FISCAL_CERTIFICATE_EXPIRING_DAYS = 30;
+/** Tamanho máximo do `.pfx` (um A1 tem poucos KB). */
+export const FISCAL_CERTIFICATE_MAX_BYTES = 64 * 1024;
+
+/** Metadados do certificado: nunca o arquivo nem a senha. */
+export const FiscalCertificateSchema = z
+  .object({
+    id: UuidSchema,
+    legalEntityId: UuidSchema,
+    status: FiscalCertificateStatusSchema,
+    /** CNPJ gravado no certificado (extensão ICP-Brasil), 14 dígitos. */
+    cnpj: z.string(),
+    /** Titular (CN) e emissora do certificado. */
+    subjectName: z.string(),
+    issuerName: z.string(),
+    serialNumber: z.string(),
+    /** SHA-256 do certificado, em hexadecimal. */
+    fingerprint: z.string(),
+    notBefore: IsoDateTimeSchema,
+    notAfter: IsoDateTimeSchema,
+    /** Dias inteiros até o vencimento, a partir de agora (negativo: vencido). */
+    expiresInDays: z.number().int(),
+    uploaded: PersonStampSchema,
+    ended: PersonStampSchema.nullable(),
+  })
+  .meta({ id: 'FiscalCertificate' });
+export type FiscalCertificate = z.infer<typeof FiscalCertificateSchema>;
+
+/** `GET /fiscal/settings/:legalEntityId/certificate`: o certificado em uso (nulo sem certificado). */
+export const FiscalCertificateStateSchema = z
+  .object({ certificate: FiscalCertificateSchema.nullable() })
+  .meta({ id: 'FiscalCertificateState' });
+export type FiscalCertificateState = z.infer<typeof FiscalCertificateStateSchema>;
+
+/**
+ * `POST /fiscal/settings/:legalEntityId/certificate` (`Idempotency-Key`): o `.pfx` em Base64 e a senha. A senha não é
+ * aparada (espaços contam). Recusas: `fiscal.certificate_invalid`, `fiscal.certificate_expired`,
+ * `fiscal.certificate_without_cnpj` e `fiscal.certificate_cnpj_mismatch`.
+ */
+export const FiscalCertificateUploadRequestSchema = z
+  .object({
+    pfxBase64: z
+      .string({ error: 'Selecione o arquivo do certificado' })
+      .trim()
+      .min(1, 'Selecione o arquivo do certificado')
+      .max(Math.ceil(FISCAL_CERTIFICATE_MAX_BYTES / 3) * 4, 'O arquivo passa de 64 KB: não parece um certificado A1')
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Arquivo inválido'),
+    password: z
+      .string({ error: 'Informe a senha do certificado' })
+      .min(1, 'Informe a senha do certificado')
+      .max(128, 'Senha muito longa'),
+  })
+  .meta({ id: 'FiscalCertificateUploadRequest' });
+export type FiscalCertificateUploadRequest = z.input<typeof FiscalCertificateUploadRequestSchema>;
 
 export const FISCAL_DOCUMENT_STATUSES = ['queued', 'processing', 'authorized', 'rejected', 'cancelled'] as const;
 export const FiscalDocumentStatusSchema = z.enum(FISCAL_DOCUMENT_STATUSES, { error: 'Selecione a situação' });

@@ -2200,6 +2200,25 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/settings/{legalEntityId}/certificate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Certificado A1 em uso no CNPJ (só os metadados) */
+    get: operations['getFiscalCertificate'];
+    put?: never;
+    /** Envia o certificado A1 (.pfx e senha), guardado cifrado; encerra o anterior */
+    post: operations['uploadFiscalCertificate'];
+    /** Remove o certificado A1 em uso (fica no histórico) */
+    delete: operations['removeFiscalCertificate'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/documents': {
     parameters: {
       query?: never;
@@ -4746,6 +4765,10 @@ export interface components {
         | 'fiscal.document_exists'
         | 'fiscal.invalid_status'
         | 'fiscal.provider_unavailable'
+        | 'fiscal.certificate_invalid'
+        | 'fiscal.certificate_expired'
+        | 'fiscal.certificate_without_cnpj'
+        | 'fiscal.certificate_cnpj_mismatch'
         | 'crm.not_in_list'
         | 'crm.channel_not_allowed'
         | 'package.name_duplicate'
@@ -5885,6 +5908,8 @@ export interface components {
         | 'fiscal.document_rejected'
         | 'fiscal.document_retried'
         | 'fiscal.document_cancelled'
+        | 'fiscal.certificate_uploaded'
+        | 'fiscal.certificate_removed'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
         | 'package.created'
@@ -5970,6 +5995,7 @@ export interface components {
         | 'external_dose'
         | 'fiscal_settings'
         | 'fiscal_document'
+        | 'fiscal_certificate'
         | 'vaccine_package'
         | 'package_term'
         | 'appointment'
@@ -8449,6 +8475,8 @@ export interface components {
       cbsRate: string;
       ibsRate: string;
       certificateConfigured: boolean;
+      /** Format: date-time */
+      certificateExpiresAt?: string | null;
       version: number;
       updated: {
         /** Format: date-time */
@@ -8489,6 +8517,45 @@ export interface components {
        * @example 2.49
        */
       ibsRate: string;
+    };
+    FiscalCertificateState: {
+      certificate: components['schemas']['FiscalCertificate'] | null;
+    };
+    FiscalCertificate: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      legalEntityId: string;
+      /** @enum {string} */
+      status: 'active' | 'replaced' | 'removed';
+      cnpj: string;
+      subjectName: string;
+      issuerName: string;
+      serialNumber: string;
+      fingerprint: string;
+      /** Format: date-time */
+      notBefore: string;
+      /** Format: date-time */
+      notAfter: string;
+      expiresInDays: number;
+      uploaded: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      ended: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+    };
+    FiscalCertificateUploadRequest: {
+      pfxBase64: string;
+      password: string;
     };
     FiscalDocumentPage: {
       items: components['schemas']['FiscalDocument'][];
@@ -15421,6 +15488,8 @@ export interface operations {
           | 'fiscal.document_rejected'
           | 'fiscal.document_retried'
           | 'fiscal.document_cancelled'
+          | 'fiscal.certificate_uploaded'
+          | 'fiscal.certificate_removed'
           | 'crm.contact_list_viewed'
           | 'crm.contact_registered'
           | 'package.created'
@@ -15498,6 +15567,7 @@ export interface operations {
           | 'external_dose'
           | 'fiscal_settings'
           | 'fiscal_document'
+          | 'fiscal_certificate'
           | 'vaccine_package'
           | 'package_term'
           | 'appointment'
@@ -22827,6 +22897,217 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.version_conflict` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalCertificate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Certificado em uso, ou nulo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCertificateState'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  uploadFiscalCertificate: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalCertificateUploadRequest'];
+      };
+    };
+    responses: {
+      /** @description Certificado em uso */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCertificateState'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.certificate_invalid`, `fiscal.certificate_expired`, `fiscal.certificate_without_cnpj`, `fiscal.certificate_cnpj_mismatch` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  removeFiscalCertificate: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sem certificado em uso */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCertificateState'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };

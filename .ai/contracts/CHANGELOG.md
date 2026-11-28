@@ -93,6 +93,23 @@ A 0.15.x fica com a NFS-e (M13), em outra sessão.
 ### Mudado
 - O realizado do fluxo de caixa deixa de fora o estorno da sangria (movimento entre contas, como a própria sangria).
 
+## 0.15.0 — 2026-11-28 (M13: certificado A1 do CNPJ, ADR-0020)
+
+Decisão F3 (22/11) e pedido do proprietário de 27/11 ("integração com o NFSe"): o certificado A1 de cada CNPJ, guardado cifrado, para o emissor nacional.
+
+### Acrescentado
+- `GET`, `POST` e `DELETE /fiscal/settings/:legalEntityId/certificate` (`fiscal.settings.manage`, rede):
+  - `FiscalCertificateState` traz os metadados do certificado em uso, nunca o arquivo nem a senha;
+  - `FiscalCertificateUploadRequest` recebe o `.pfx` em Base64 (até 64 KB) e a senha, com `Idempotency-Key`. Enviar outro certificado encerra o anterior;
+  - `DELETE` remove o certificado em uso.
+- `FiscalCertificate`: status `active`, `replaced` ou `removed`, CNPJ do certificado, titular, emissora, série, SHA-256, validade, `expiresInDays`, quem enviou e quem encerrou.
+- Constantes `FISCAL_CERTIFICATE_STATUSES`, `FISCAL_CERTIFICATE_STATUS_LABELS`, `FISCAL_CERTIFICATE_EXPIRING_DAYS` (30) e `FISCAL_CERTIFICATE_MAX_BYTES`.
+- Problemas `fiscal.certificate_invalid`, `fiscal.certificate_expired`, `fiscal.certificate_without_cnpj` e `fiscal.certificate_cnpj_mismatch`.
+- `FiscalSettings.certificateExpiresAt` (opcional no contrato; a API sempre envia).
+
+### Alterado
+- `FiscalSettings.certificateConfigured` passa a refletir o certificado ativo. Antes era sempre `false`.
+
 ## 0.14.3 — 2026-11-27 (M09: as vacinas da troca para quem vende)
 
 Achado na revisão da T-0027: o diálogo de troca de vacina lia o catálogo do estoque (`stock.read`), que a Recepção e o Caixa não têm.

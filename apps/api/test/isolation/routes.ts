@@ -3720,6 +3720,51 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M13 — certificado A1 (ADR-0020): o CNPJ de outra rede é inexistente, qualquer que seja o arquivo.
+  'GET /fiscal/settings/{legalEntityId}/certificate': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/certificate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'certificado do CNPJ de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/settings/${id}/certificate`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/settings/{legalEntityId}/certificate': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/certificate`, corpo: {}, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'envio de certificado para o CNPJ de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/settings/${id}/certificate`,
+        vic.legalEntityId,
+        { pfxBase64: 'QUJDRA==', password: 'x' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /fiscal/settings/{legalEntityId}/certificate': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/certificate`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'remoção do certificado do CNPJ de outro tenant',
+        atk.admin,
+        'delete',
+        (id) => `/fiscal/settings/${id}/certificate`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /fiscal/documents': {
     acesso: FISCAL_LER,
     inocua: () => ({ caminho: `/fiscal/documents?unitId=${rnd()}`, status: [400] }),
