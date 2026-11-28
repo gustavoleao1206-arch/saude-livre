@@ -38,10 +38,13 @@ echo "==> API real em :$API_PORT (log: $WORK/api.log)"
 pnpm --filter @sl/api build >/dev/null
 # Com CI=1 o web roda o build de produção (cookies __Host-): a API precisa estar em produção também.
 API_NODE_ENV="$([ -n "${CI:-}" ] && echo production || echo development)"
+# (ADR-0022) Nenhum teste chama a Receita de verdade: em produção (CI=1) a consulta do CNPJ fica desligada; em
+# desenvolvimento, simulada.
+CNPJ_PROVIDER="${CNPJ_LOOKUP_PROVIDER:-$([ -n "${CI:-}" ] && echo disabled || echo simulated)}"
 # TRUST_PROXY=loopback (a configuração de produção com web e API no mesmo host): a API, só em
 # 127.0.0.1, confia apenas no salto do web, que repassa um único IP confiável (o teste faz o papel
 # do proxy de borda; ver e2e/support/env.ts, TRUSTED_PROXY_HOPS).
-(cd apps/api && NODE_ENV="$API_NODE_ENV" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
+(cd apps/api && NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
   exec node dist/main.js >"$WORK/api.log" 2>&1) &
 API_PID=$!
 for _ in $(seq 1 60); do
