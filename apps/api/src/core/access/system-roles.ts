@@ -183,8 +183,18 @@ export function systemRolePermissions(
 
 const SENSITIVE = new Set<string>(SENSITIVE_PERMISSION_CODES);
 
-/** `Role.requiresMfa`: verdadeiro se o papel tiver qualquer permissão sensível. */
-export const requiresMfa = (codes: readonly string[]): boolean => codes.some((code) => SENSITIVE.has(code));
+/**
+ * Exigência de MFA por papel sensível: ligada por padrão. `MFA_SENSITIVE_ROLES=off` a desliga
+ * (homologação na VPS compartilhada, só com dados fictícios: decisão do proprietário em 28/11/2026).
+ * O "MFA para todos" da rede (`Tenant.mfaRequiredForAll`) continua valendo. Qualquer outro valor
+ * mantém a exigência. Lida a cada chamada, para os testes poderem alternar.
+ */
+export const mfaBySensitiveRoleEnabled = (): boolean =>
+  (process.env.MFA_SENSITIVE_ROLES ?? '').trim().toLowerCase() !== 'off';
+
+/** `Role.requiresMfa`: verdadeiro se o papel tiver qualquer permissão sensível (e a exigência estiver ligada). */
+export const requiresMfa = (codes: readonly string[]): boolean =>
+  mfaBySensitiveRoleEnabled() && codes.some((code) => SENSITIVE.has(code));
 
 export interface SystemRoleSyncOptions {
   /**
