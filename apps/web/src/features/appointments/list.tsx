@@ -22,6 +22,7 @@ export function AppointmentDoses({ items }: { items: C.AppointmentItem[] }) {
       {items.map((i) => (
         <li key={i.id} className="flex flex-wrap items-center gap-2 text-sm">
           <span>{i.vaccine.name}</span>
+          <AppointmentPackageCoverage item={i} />
           {i.toSell && <Tag>A vender</Tag>}
           <span>{{ open: "Em aberto", applied: "Aplicada", released: "Liberada" }[i.status]}</span>
           {i.releasedReason && (
@@ -70,10 +71,6 @@ export function AppointmentSummary({ appointment: a }: { appointment: C.Appointm
         {a.overbookReason && <Tag>Encaixe · {C.APPOINTMENT_OVERBOOK_REASON_LABELS[a.overbookReason]}</Tag>}
       </div>
       <AppointmentDoses items={a.items} />
-      <AppointmentPackageCoverage
-        personId={a.patient.id}
-        entitlementIds={a.items.flatMap((i) => (i.entitlementId ? [i.entitlementId] : []))}
-      />
       {a.confirmation && <p className="text-sm">Confirmado por {confirmationLabels[a.confirmation.via]}</p>}
       {a.status === "arrived" &&
         can("applications.write") &&

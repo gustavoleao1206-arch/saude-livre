@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
+import { AppointmentPackageCoverage } from "./package-coverage";
 import { Button } from "@/components/ui/button";
 import { SlotPicker, type SlotChoice } from "./slot-picker";
 import {
@@ -165,6 +166,7 @@ function ActionDialog({
                 .map((i, index) => (
                   <div key={i.id}>
                     <p>{i.vaccine.name}</p>
+                    <AppointmentPackageCoverage item={i} />
                     <FieldError
                       message={action.fields[`items.${index}.entitlementId`] ?? action.fields.entitlementId}
                     />

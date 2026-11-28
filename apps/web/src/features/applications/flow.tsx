@@ -4,7 +4,6 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ProblemError, problemFromCode, problemFieldErrors, problemMessage } from "@/lib/api/problem";
-import { usePackages } from "@/features/packages/shared";
 import { ApplicationRecord } from "./record";
 import { date, dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useApplications, useLoad } from "./shared";
 const steps = ["Pessoa e vacina", "Triagem", "Lote", "Dose, via e local", "Confirmar"];
@@ -15,7 +14,6 @@ export function suggestedDose(previous: C.ApplicationOptions["previousDoses"]): 
 }
 export function ApplicationFlow({ entitlement, onClose }: { entitlement: C.DoseEntitlement; onClose: () => void }) {
   const { api, patients, session } = useApplications();
-  const packages = usePackages();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const result = useLoad(
@@ -27,13 +25,9 @@ export function ApplicationFlow({ entitlement, onClose }: { entitlement: C.DoseE
             (g) => !g.endedAt && g.guardian.status === "active",
           )
         : [];
-      let soldUnitName = session.units.find((u) => u.id === entitlement.soldUnitId)?.name;
-      if (entitlement.package && entitlement.soldUnitId !== session.activeUnitId && !soldUnitName) {
-        const statement = await packages.statement(options.patient.personId, session.activeUnitId!);
-        soldUnitName = statement.items.find((p) => p.saleItemId === entitlement.saleItemId)?.soldUnit.name;
-      }
+      const soldUnitName = session.units.find((u) => u.id === entitlement.soldUnitId)?.name;
       return { options, guardians, soldUnitName };
-    }, [api, patients, packages, session, entitlement]),
+    }, [api, patients, session, entitlement]),
   );
   return (
     <Modal

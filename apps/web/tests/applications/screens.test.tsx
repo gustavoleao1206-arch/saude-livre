@@ -23,6 +23,7 @@ const calls = vi.hoisted(() => ({
   apply: vi.fn(),
   options: vi.fn(),
   record: vi.fn(),
+  statement: vi.fn(),
   entitlements: vi.fn(),
   nextError: undefined as C.ProblemCode | undefined,
 }));
@@ -35,8 +36,7 @@ vi.mock("@/features/applications/data", async () => {
       return {
         ...api,
         options: async (query: C.ApplicationOptionsQuery) => {
-          calls.options(query);
-          return api.options(query);
+          return calls.options(query) ?? api.options(query);
         },
         record: async (id: string) => {
           calls.record(id);
@@ -55,6 +55,9 @@ vi.mock("@/features/applications/data", async () => {
     },
   };
 });
+vi.mock("@/features/packages/data", () => ({
+  createPackagesData: () => ({ statement: calls.statement }),
+}));
 vi.mock("@/features/sales/data", async () => ({
   createSalesData: () => ({
     entitlements: async (query: C.DoseEntitlementListQuery) => {
@@ -668,7 +671,22 @@ it("dose de outra unidade autorizada avisa onde o lote será baixado e recusa ou
     await screen.findByText(`Dose vendida em ${f.sale.unitName}: o lote baixado é o desta unidade.`),
   ).toBeVisible();
   expect(screen.getByText(`Coberto pelo pacote · ${f.pack.name}`)).toBeVisible();
+  expect(calls.statement).not.toHaveBeenCalled();
   view.unmount();
+  const options = await createApplicationsData({ ...s, activeUnitId: target.id }).options({
+    unitId: target.id,
+    entitlementId: dose.id,
+  });
+  calls.options.mockResolvedValueOnce(options);
+  const restricted = mount(<ApplicationFlow entitlement={dose} onClose={() => {}} />, {
+    ...s,
+    activeUnitId: target.id,
+    units: [target],
+  });
+  expect(await screen.findByText("Dose vendida em outra unidade: o lote baixado é o desta unidade.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "1. Pessoa e vacina" })).toBeVisible();
+  expect(calls.statement).not.toHaveBeenCalled();
+  restricted.unmount();
   mount(<ApplicationFlow entitlement={dose} onClose={() => {}} />, { ...s, activeUnitId: other.id });
   expect(await screen.findByText(C.problemCodeInfo("package.unit_not_allowed").message)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();

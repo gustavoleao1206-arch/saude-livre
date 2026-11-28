@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   getVaccine: vi.fn(),
   nextDoses: vi.fn<(q: C.AppointmentNextDosesQuery) => Promise<C.AppointmentNextDoses>>(),
   sale: vi.fn(),
+  entitlements: vi.fn(),
   push: vi.fn(),
   error: undefined as unknown,
 }));
@@ -103,10 +104,13 @@ vi.mock("@/features/patients/data", () => ({
 }));
 vi.mock("@/features/sales/data", () => ({
   createSalesData: () => ({
-    entitlements: async (q: C.DoseEntitlementListQuery) => ({
-      items: state.db!.entitlements.filter((e) => !q.status || e.status === q.status),
-      nextCursor: null,
-    }),
+    entitlements: async (q: C.DoseEntitlementListQuery) => {
+      state.entitlements(q);
+      return {
+        items: state.db!.entitlements.filter((e) => !q.status || e.status === q.status),
+        nextCursor: null,
+      };
+    },
     currentPrices: async () => ({
       items: state.db!.vaccines.map((v) => ({ itemKind: "vaccine", itemId: v.id, itemName: v.name, price: "150.00" })),
       discountLimitPercent: "0.00",
@@ -485,7 +489,7 @@ describe("Telas da agenda", () => {
   });
 });
 
-it("mostra Coberto pelo pacote na agenda e recebe a dose pelo link", async () => {
+it("recebe a dose de pacote pelo link ao criar agendamento", async () => {
   db.entitlements[0]!.package = {
     packageId: appointmentMockId(600),
     packageName: "Pacote da infância",
@@ -504,9 +508,6 @@ it("mostra Coberto pelo pacote na agenda e recebe a dose pelo link", async () =>
   expect(screen.getByText("Coberto pelo pacote · Pacote da infância")).toBeVisible();
   expect(screen.getByRole("button", { name: /Adicionar Vacina de demonstração · Dose/ })).toBeDisabled();
   view.unmount();
-  await seed();
-  mount(<AgendaPage />);
-  expect(await screen.findByText("Vacina de demonstração: Coberto pelo pacote · Pacote da infância")).toBeVisible();
 });
 it("dose vencida não pode ser escolhida ao agendar", async () => {
   db.entitlements[0]!.package = {
@@ -552,4 +553,39 @@ it("package.expired aparece junto da dose ao agendar e ao remarcar", async () =>
       C.problemCodeInfo("package.expired").message,
     ),
   ).toBeVisible();
+});
+
+const coverage = { packageId: appointmentMockId(600), packageName: "Pacote da infância" };
+it.each([
+  ["admin", true],
+  ["admin", false],
+  ["appointments.read", true],
+  ["appointments.read", false],
+] as const)("agenda e detalhe usam só o item: perfil %s, pacote %s", async (profile, covered) => {
+  const appointment = await seed();
+  db.appointments[0]!.items[0]!.package = covered ? coverage : null;
+  const reader =
+    profile === "admin" ? session : { ...session, permissions: ["appointments.read" as const], networkPermissions: [] };
+  const view = mount(<AgendaPage />, reader);
+  await screen.findByRole("link", { name: "11:00 · Ana Exemplo" });
+  expect(screen.queryByText(`Coberto pelo pacote · ${coverage.packageName}`) !== null).toBe(covered);
+  expect(state.entitlements).not.toHaveBeenCalled();
+  view.unmount();
+  mount(<AppointmentDetailPage id={appointment.id} />, reader);
+  await screen.findByRole("link", { name: "11:00 · Ana Exemplo" });
+  expect(screen.queryByText(`Coberto pelo pacote · ${coverage.packageName}`) !== null).toBe(covered);
+  expect(state.entitlements).not.toHaveBeenCalled();
+});
+it("mantém o selo do item ao remarcar e registrar chegada sem consultar doses", async () => {
+  const appointment = await seed();
+  db.appointments[0]!.items[0]!.package = coverage;
+  const user = userEvent.setup();
+  mount(<AppointmentDetailPage id={appointment.id} />);
+  await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+  expect(within(screen.getByRole("dialog")).getByText(`Coberto pelo pacote · ${coverage.packageName}`)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Voltar" }));
+  await user.click(screen.getByRole("button", { name: "Registrar chegada" }));
+  expect(await screen.findByText("Chegou")).toBeVisible();
+  expect(screen.getByText(`Coberto pelo pacote · ${coverage.packageName}`)).toBeVisible();
+  expect(state.entitlements).not.toHaveBeenCalled();
 });

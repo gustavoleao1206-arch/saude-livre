@@ -146,3 +146,43 @@ Nenhuma dependência adicional solicitada.
 - Leituras de extrato e lote contêm dados pessoais/de saúde e continuam auditadas pela API. Relatórios mostram só agregados; não há CPF nos componentes novos, nomes em URL, logs de pessoas ou armazenamento local.
 - A consulta complementar de cobertura pode gerar uma chamada paginada por atendimento exibido na agenda. Uma origem incorporada ao contrato de agendamento eliminaria essas chamadas e resolveria a limitação de permissão acima.
 - Acessibilidade visual, foco em navegador e layout impresso ainda exigem a validação impedida pelo sandbox.
+
+## Rodada 2
+
+Correções da revisão concluídas sobre o contrato 0.19.4, sem commit. As seções anteriores preservam o histórico da rodada 1: a limitação do selo para `appointments.read` (seção 8), a solicitação de contrato correspondente (item 2 da seção 9) e o risco de consultas por atendimento (seção 10) estão resolvidos nesta rodada.
+
+### Alterações
+
+- `AppointmentPackageCoverage` renderiza exclusivamente `AppointmentItem.package`: “Coberto pelo pacote · {packageName}”, ou nada quando nulo. Foram removidos hooks, paginação, consulta `sales.entitlements` e dependência de permissões comerciais.
+- O selo fica junto da respectiva vacina na lista e no detalhe, permanece após registrar chegada e aparece também nas doses do diálogo de remarcação.
+- O mock de agendamentos lê a dose correspondente em `getCommerceStore(session).entitlements` ao montar o item e copia somente `packageId` e `packageName`. Dose avulsa ou vacina a vender recebe `package: null`. Nenhum arquivo de `mocks/commerce` foi editado; a leitura não altera seu estado.
+- `ApplicationFlow` não usa mais `packages.statement`. O aviso obtém o nome em `session.units` ou exibe “Dose vendida em outra unidade: o lote baixado é o desta unidade.”
+
+### Arquivos desta rodada
+
+- `apps/web/src/features/appointments/package-coverage.tsx`
+- `apps/web/src/features/appointments/list.tsx`
+- `apps/web/src/features/appointments/actions.tsx`
+- `apps/web/src/features/applications/flow.tsx`
+- `apps/web/src/mocks/appointments/data.ts`
+- `apps/web/tests/appointments/screens.test.tsx`
+- `apps/web/tests/appointments/mock.test.ts`
+- `apps/web/tests/applications/screens.test.tsx`
+- `.ai/handoffs/T-0036-codex.md`
+
+### Testes e verificações
+
+Oito casos adicionados e testes existentes ajustados. Cobertura: lista/detalhe com e sem pacote para administrador e perfil exclusivamente `appointments.read`; ausência de consultas de doses; selo na remarcação e após chegada; mock com pacote, avulsa e vacina a vender, preservando o estado de comércio em criação/lista/detalhe/remarcação/chegada; sala de vacina com nome conhecido ou ausente na sessão, sem leitura auditada do extrato. O teste de recusa de outra pessoa jurídica foi mantido.
+
+| Comando | Resultado final |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Aprovado, saída 0 |
+| `pnpm --filter @sl/web typecheck` | Aprovado: Next typegen e TypeScript, saída 0 |
+| `pnpm --filter @sl/web test` | 104 arquivos e 2.062 testes aprovados, saída 0 |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"` | Aprovado, saída 0 |
+| `node scripts/scope-guard.mjs --base HEAD --branch feature/codex-T-0036-telas-pacotes-completo` | Aprovado: 9 arquivos no escopo |
+| `git diff --check` | Aprovado, saída 0 |
+
+A primeira execução de typecheck identificou `null` em uma fixture de `DoseEntitlement.package`, cujo contrato usa ausência (`undefined`); a fixture foi corrigida e as quatro verificações foram repetidas com sucesso. `AppointmentItem.package` continua usando `null`, conforme seu contrato.
+
+E2E e conferência visual não executados nesta rodada, conforme atribuição expressa ao Claude. Sem novas dependências, mudanças de contrato, alterações fora do escopo ou solicitações adicionais.
