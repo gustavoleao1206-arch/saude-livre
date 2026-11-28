@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0040.json`.
 ## Histórico
 - 2026-11-28 — criada (pending), com a fachada `features/reports/data.ts` e o teste da camada de dados (`tests/api/reports-data-layer.test.ts`).
 - 2026-11-28 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0040` a partir da `feature/claude-m12-relatorios` (9090a2d).
+- 2026-11-28 — rodada 1 entregue (`a10e6ec`, na branch); revisão: as opções dos filtros (0.20.2, `239c7af`), a rota com sessão (`d8e189a`), a API fictícia e o E2E com mocks (`3eccc00`), e os filtros parciais na URL → rodada 2 (`T-0040-r2`).
