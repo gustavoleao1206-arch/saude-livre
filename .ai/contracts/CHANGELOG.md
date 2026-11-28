@@ -1,5 +1,12 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.4 — 2026-11-28 (M09: o pacote no item do agendamento)
+
+Pedido na revisão da T-0036: a agenda mostrava "Coberto pelo pacote" com uma leitura das doses por atendimento, e quem só lê a agenda (`appointments.read`) não via o selo.
+
+### Acrescentado
+- `AppointmentItem.package` (`{ packageId, packageName }` ou nulo): a dose vem de um pacote. Está na agenda e no detalhe do agendamento, sem outra leitura; é nulo na dose avulsa e na vacina a vender na chegada.
+
 ## 0.19.3 — 2026-11-28 (M09 Pacotes, C-27b: envio oficial à RNDS com transmissor simulado)
 
 Pedido do proprietário de 28/11/2026 (seção 4; teste 9) e decisão Q4. Fila `rnds_outbox` da ADR-0013.

@@ -293,6 +293,14 @@ describe('Pacotes: os 10 testes de aceite do pedido de 28/11/2026 (sl_test)', ()
       await grade();
       const ag = agendaDe(t.clock, await tz());
       const visita = await agendar(ag.horario(3, '10:00'), [doseA.id, doseB.id]);
+      // As duas doses vêm "Cobertas pelo pacote" no próprio agendamento (0.19.4), sem outra leitura.
+      const detalhe = (await recepcao.get(`/appointments/${visita.id}`, na())).body as {
+        items: { entitlementId: string; package: { packageId: string; packageName: string } | null }[];
+      };
+      expect(detalhe.items.map((i) => [i.entitlementId, i.package])).toEqual([
+        [doseA.id, { packageId: pacote, packageName: 'Pacote 1º ano' }],
+        [doseB.id, { packageId: pacote, packageName: 'Pacote 1º ano' }],
+      ]);
       await aplicar(doseB.id);
 
       // B consta como aplicada; A permanece disponível, ainda agendada nessa visita.
