@@ -1,5 +1,18 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.3 — 2026-11-28 (M09 Pacotes, C-27b: envio oficial à RNDS com transmissor simulado)
+
+Pedido do proprietário de 28/11/2026 (seção 4; teste 9) e decisão Q4. Fila `rnds_outbox` da ADR-0013.
+
+### Acrescentado
+- `VaccineApplication.officialRecord` (`ApplicationOfficialRecord`, nulo nas aplicações anteriores à fila):
+  - a situação do envio do registro: `pending`, `processing`, `confirmed`, `error` ou `skipped`;
+  - o ambiente, o identificador devolvido, as tentativas, o último erro (código e mensagem) e a data da confirmação;
+  - `cancellation`: o mesmo para o cancelamento, depois de um estorno.
+- `officialRecordLabel()`: o rótulo da tela. "Envio confirmado" só com a confirmação de um ambiente real; o simulado diz "Envio simulado (sem valor oficial)".
+- `POST /applications/:id/official-record/retry` (`applications.write` na unidade da aplicação, `Idempotency-Key`): o envio com erro volta à fila na mesma linha, sem nova aplicação nem novo envio. Problema novo `application.official_record_not_retryable` (409).
+- Ações de auditoria `application.official_record_confirmed` e `application.official_record_failed` (sem ator) e `application.official_record_retried`.
+
 ## 0.19.2 — 2026-11-28 (M09 Pacotes, C-27a: relatórios e a demanda para as compras)
 
 Pedido do proprietário de 28/11/2026 (seção 5). Só contagens e valores, sem nomes de pessoas.

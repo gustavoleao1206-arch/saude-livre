@@ -93,6 +93,8 @@ export const TENANT_TABLES = [
   'vaccine_package_versions',
   'vaccine_package_items',
   'package_terms',
+  // M09 C-27b (ADR-0013): o envio oficial à RNDS
+  'rnds_outbox',
   // M07a (ADR-0018 e ADR-0019)
   'unit_schedule_settings',
   'unit_opening_hours',

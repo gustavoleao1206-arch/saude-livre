@@ -226,6 +226,55 @@ export const ApplicationOriginSchema = z
   .meta({ id: 'ApplicationOrigin' });
 export type ApplicationOrigin = z.infer<typeof ApplicationOriginSchema>;
 
+// ---------------------------------------------------------------- (0.19.3, M09 C-27b) envio oficial à RNDS
+
+export const OFFICIAL_RECORD_STATUSES = ['pending', 'processing', 'confirmed', 'error', 'skipped'] as const;
+export const OfficialRecordStatusSchema = z.enum(OFFICIAL_RECORD_STATUSES);
+export type OfficialRecordStatus = z.infer<typeof OfficialRecordStatusSchema>;
+export const OFFICIAL_RECORD_STATUS_LABELS: Record<OfficialRecordStatus, string> = {
+  pending: 'Aguardando envio',
+  processing: 'Enviando',
+  confirmed: 'Envio confirmado',
+  error: 'Erro no envio',
+  skipped: 'Não enviada (estornada antes do envio)',
+};
+export const OFFICIAL_RECORD_ENVIRONMENTS = ['simulated', 'homologation', 'production'] as const;
+export const OfficialRecordEnvironmentSchema = z.enum(OFFICIAL_RECORD_ENVIRONMENTS);
+export type OfficialRecordEnvironment = z.infer<typeof OfficialRecordEnvironmentSchema>;
+
+const OfficialSendSchema = z.object({
+  status: OfficialRecordStatusSchema,
+  /** Ambiente do transmissor que respondeu; `simulated` não tem valor oficial. */
+  environment: OfficialRecordEnvironmentSchema.nullable(),
+  /** Identificador devolvido pelo transmissor (só com `confirmed`). */
+  externalId: z.string().nullable(),
+  attempts: z.number().int().min(0),
+  /** O último erro devolvido (código e mensagem do transmissor), mesmo depois de reprocessar. */
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+  confirmedAt: IsoDateTimeSchema.nullable(),
+  updatedAt: IsoDateTimeSchema,
+});
+
+/**
+ * Situação do registro da aplicação na RNDS (ADR-0013, fila `rnds_outbox`): o envio do registro e, depois de um
+ * estorno, o do cancelamento. Nulo nas aplicações anteriores à fila.
+ */
+export const ApplicationOfficialRecordSchema = OfficialSendSchema.extend({
+  cancellation: OfficialSendSchema.nullable(),
+}).meta({ id: 'ApplicationOfficialRecord' });
+export type ApplicationOfficialRecord = z.infer<typeof ApplicationOfficialRecordSchema>;
+
+/**
+ * Rótulo da situação para a tela. "Envio confirmado" só aparece com a confirmação de um ambiente real; a do transmissor
+ * simulado diz que é simulação, sem valor oficial.
+ */
+export const officialRecordLabel = (r: Pick<ApplicationOfficialRecord, 'status' | 'environment'>): string =>
+  r.status === 'confirmed' && r.environment === 'simulated'
+    ? 'Envio simulado (sem valor oficial)'
+    : r.status === 'confirmed' && r.environment === 'homologation'
+      ? 'Confirmado em homologação (sem valor oficial)'
+      : OFFICIAL_RECORD_STATUS_LABELS[r.status];
+
 export const VaccineApplicationSchema = z
   .object({
     id: UuidSchema,
@@ -251,6 +300,8 @@ export const VaccineApplicationSchema = z
     productDiscarded: z.boolean(),
     /** (0.19.1, M09) Origem da dose: pacote (com o nome) ou venda avulsa. */
     origin: ApplicationOriginSchema,
+    /** (0.19.3, M09 C-27b) O envio oficial à RNDS (`POST /applications/:id/official-record/retry` reprocessa o erro). */
+    officialRecord: ApplicationOfficialRecordSchema.nullable(),
   })
   .meta({ id: 'VaccineApplication' });
 export type VaccineApplication = z.infer<typeof VaccineApplicationSchema>;

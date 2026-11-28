@@ -193,6 +193,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'vaccine_package_versions',
       'vaccine_package_items',
       'package_terms',
+      // M09 C-27b: o envio à RNDS só muda as colunas da fila (privilégio por coluna).
+      'rnds_outbox',
       // M07a (ADR-0018 e ADR-0019): nenhuma tabela da agenda deixa mudar o tenant (privilégio por coluna ou só
       // inclusão); a grade troca os horários e as exceções por exclusão e inclusão.
       'unit_schedule_settings',
@@ -369,6 +371,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         vaccine_package_versions: 1,
         vaccine_package_items: 1,
         package_terms: 1,
+        rnds_outbox: 1,
         unit_schedule_settings: 1,
         unit_opening_hours: 1,
         unit_schedule_exceptions: 1,
@@ -955,6 +958,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.userId,
       ],
+      // A aplicação é a do fixture (ataque); no controle, uma aplicação nova da mesma transação (uma por aplicação).
+      rnds_outbox: (t) => [
+        `INSERT INTO rnds_outbox (tenant_id, application_id, unit_id, kind) VALUES ($1::uuid, $2::uuid, $3::uuid, 'register')`,
+        t.tenantId,
+        t.applicationId,
+        t.unitId,
+      ],
       unit_schedule_settings: (t) => [
         `INSERT INTO unit_schedule_settings (tenant_id, unit_id, slot_minutes, capacity_per_slot, updated_by)
          VALUES ($1::uuid, $2::uuid, 15, 1, $3::uuid)`,
@@ -1077,6 +1087,19 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 onHand: -1,
                 recordedBy: b.userId,
               });
+            }
+            // M09 C-27b: o envio é de uma aplicação nova (a do fixture já tem o seu).
+            if (table === 'rnds_outbox') {
+              const [appSql, ...appParams] = inserts.vaccine_applications(b);
+              appParams[8] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'consume',
+                onHand: -1,
+                recordedBy: b.userId,
+              });
+              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${appSql} RETURNING id`, ...appParams);
+              params[1] = created!.id;
             }
             // M09: o item do pacote entra só junto com uma versão nova da mesma transação (a 2, seguinte à do fixture).
             if (table === 'vaccine_package_items') {

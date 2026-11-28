@@ -12,6 +12,7 @@ import {
   type ScreeningQuestionnaire,
   ScreeningQuestionnaireSchema,
   UuidSchema,
+  type VaccineApplication,
   type VaccineApplicationList,
   VaccineApplicationListSchema,
   VaccineApplicationSchema,
@@ -134,6 +135,33 @@ export class ApplicationsController {
   ) {
     return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
       this.applications.reverse(auth, meta.client, id, body),
+    );
+  }
+
+  /** M09, C-27b: reprocessa o envio oficial com erro (na mesma linha da fila; nada é duplicado). */
+  @Post('applications/:id/official-record/retry')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('applications.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'retryApplicationOfficialRecord',
+    summary: 'Reprocessa o envio à RNDS que voltou com erro, sem nova aplicação nem novo envio',
+  })
+  @ResponseSchema(VaccineApplicationSchema, { description: 'Aplicação com o envio de volta na fila' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'conflict.idempotency',
+    'resource.not_found',
+    'application.official_record_not_retryable',
+  )
+  retryOfficialRecord(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccineApplication> {
+    return this.idempotency.run(
+      { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body: {}, ...ACT },
+      () => this.applications.retryOfficialRecord(auth, meta.client, id),
     );
   }
 

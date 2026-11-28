@@ -5,6 +5,8 @@ import type {
   ApplicationDose,
   ApplicationLotOption,
   ApplicationLotPatientList,
+  OfficialRecordEnvironment,
+  OfficialRecordStatus,
   ApplicationOptions,
   ApplicationOptionsQuerySchema,
   ApplicationReversalRequestSchema,
@@ -322,6 +324,10 @@ export class ApplicationsService {
         },
         select: { id: true },
       });
+      // M09 C-27b (ADR-0013): o registro oficial nasce na fila, na mesma transação (um por aplicação).
+      await tx.rndsOutbox.create({
+        data: { tenantId, applicationId: application.id, unitId: unit.id, kind: 'register' },
+      });
       await tx.applicationScreeningAnswer.createMany({
         data: screening.questions.map((q) => ({
           tenantId,
@@ -429,6 +435,19 @@ export class ApplicationsService {
         where: { id: row.entitlement_id },
         data: { status: 'pending', applicationUnitId: null },
       });
+      // M09 C-27b: estornada antes do envio, nada sai; já enviada (ou em envio), o cancelamento entra na fila.
+      const [register] = await tx.$queryRaw<{ id: string; status: string }[]>`
+        SELECT id, status FROM rnds_outbox WHERE application_id = ${row.id}::uuid AND kind = 'register' FOR UPDATE`;
+      if (register && ['pending', 'error'].includes(register.status)) {
+        await tx.rndsOutbox.update({
+          where: { id: register.id },
+          data: { status: 'skipped', updatedAt: this.clock.now() },
+        });
+      } else if (register) {
+        await tx.rndsOutbox.create({
+          data: { tenantId, applicationId: row.id, unitId: row.unit_id, kind: 'cancel' },
+        });
+      }
       const view = await this.view(tx, tenantId, row.id);
       await this.audit.record(
         {
@@ -789,6 +808,70 @@ export class ApplicationsService {
           : null,
       productDiscarded: r.reversal_loss_movement_id !== null,
       origin: { kind: r.package_name === null ? 'single' : 'package', packageName: r.package_name },
+      officialRecord: await this.officialRecord(tx, r.id),
     };
+  }
+
+  /** M09 C-27b: o envio do registro à RNDS e, depois do estorno, o do cancelamento. */
+  private async officialRecord(
+    tx: TenantTransactionClient,
+    applicationId: string,
+  ): Promise<VaccineApplication['officialRecord']> {
+    const rows = await tx.rndsOutbox.findMany({ where: { applicationId } });
+    const send = (o: (typeof rows)[number]) => ({
+      status: o.status as OfficialRecordStatus,
+      environment: o.environment as OfficialRecordEnvironment | null,
+      externalId: o.externalId,
+      attempts: o.attempts,
+      error: o.lastErrorCode ? { code: o.lastErrorCode, message: o.lastErrorMessage ?? '' } : null,
+      confirmedAt: o.confirmedAt?.toISOString() ?? null,
+      updatedAt: o.updatedAt.toISOString(),
+    });
+    const register = rows.find((o) => o.kind === 'register');
+    if (!register) return null;
+    const cancel = rows.find((o) => o.kind === 'cancel');
+    return { ...send(register), cancellation: cancel ? send(cancel) : null };
+  }
+
+  // ================================================================ reprocessar o envio oficial (M09 C-27b)
+
+  /**
+   * Reprocessa o envio com erro (o registro ou o cancelamento): volta à fila na mesma linha, sem nova aplicação nem
+   * novo envio. Quem aplica na unidade da aplicação; auditado.
+   */
+  async retryOfficialRecord(auth: RequestAuth, client: ClientInfo, id: string): Promise<VaccineApplication> {
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const app = await tx.vaccineApplication.findUnique({ where: { id }, select: { id: true, unitId: true } });
+      if (!app || !hasAt(auth.grants, app.unitId, 'applications.write')) {
+        throw new ProblemException('resource.not_found');
+      }
+      const failed = await tx.$queryRaw<{ id: string; kind: string; attempts: number }[]>`
+        SELECT id, kind, attempts FROM rnds_outbox
+         WHERE application_id = ${app.id}::uuid AND status = 'error'
+         ORDER BY kind DESC FOR UPDATE`;
+      const target = failed[0];
+      if (!target) throw new ProblemException('application.official_record_not_retryable');
+      const now = this.clock.now();
+      await tx.rndsOutbox.update({
+        where: { id: target.id },
+        data: { status: 'pending', nextAttemptAt: now, updatedAt: now },
+      });
+      const view = await this.view(tx, tenantId, app.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: app.unitId,
+          unitName: view.unit.name,
+          action: 'application.official_record_retried',
+          entityType: 'vaccine_application',
+          entityId: app.id,
+          entityLabel: view.vaccine.name,
+          changes: { kind: target.kind, attempts: target.attempts },
+        },
+        tx,
+      );
+      return view;
+    });
   }
 }

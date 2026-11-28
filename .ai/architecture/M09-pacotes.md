@@ -378,7 +378,7 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
 |---|---|---|
 | C-25 | Claude | **Condições do modelo:** prazo de uso e unidades autorizadas gravados na versão, para valerem as condições da data da venda. Também: duplicar o modelo, o resumo comercial e o prazo de cada dose na confirmação. **Regras:** a dose vencida não é aplicada nem agendada; outra unidade do mesmo CNPJ, se autorizada, aplica e agenda. **Alertas:** pacote vencido com dose a devolver. **Feita em 28/11** (contratos 0.19.0; ver 6.5) |
 | C-26 | Claude | **Ficha e aplicação:** a leitura "Meus pacotes" (resumo, linhas das doses com o agendamento e a aplicação: data, unidade, lote e profissional). Também: o estorno com "produto descartado" (estorno + perda), os pacientes por lote (auditado) e a origem da aplicação no histórico. **Feita em 28/11** (contratos 0.19.1; ver 6.6) |
-| C-27 | Claude | **Relatórios e envio:** os relatórios (vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar) e a demanda para as compras (doses a entregar por vacina, agendadas e estoque por unidade). Também o envio oficial simulado (situação, identificador, erro e reprocessar, sem duplicar) |
+| C-27 | Claude | **Relatórios e envio:** os relatórios (vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar) e a demanda para as compras (doses a entregar por vacina, agendadas e estoque por unidade). Também o envio oficial simulado (situação, identificador, erro e reprocessar, sem duplicar). **Feita em 28/11** (C-27a 0.19.2 e C-27b 0.19.3; ver 6.7 e 6.8) |
 | T-0036 | Codex | Telas: modelo (condições, duplicar, resumo), "Meus pacotes" e o extrato, "Coberto pelo pacote", estorno com descarte, pacientes por lote, relatórios e a situação do envio |
 | C-28 | Claude | Os 10 testes de aceite automatizados, com o resultado registrado, e o roteiro de acesso |
 
@@ -415,4 +415,17 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
   - agendadas: doses em aberto de agendamentos ativos no período, inclusive as "a vender na chegada";
   - estoque disponível por unidade: em mãos, menos reservado e bloqueado, nos lotes não vencidos;
   - o que falta para o agendado: agendadas menos o disponível e o já reservado.
+
+### 6.8 C-27b: envio oficial à RNDS (simulado)
+
+- **Fila `rnds_outbox`** (ADR-0013, seção 5): lê as aplicações e os estornos sem mudar a tabela da aplicação.
+  - Cada aplicação nasce com o seu envio `register`, na mesma transação. O reprocessamento reusa a linha, então não há envio nem aplicação em duplicidade.
+  - O estorno de uma aplicação já enviada (ou em envio) cria o `cancel`, que só sai depois do registro confirmado. Estornada antes do envio, a linha vira `skipped` e nada sai.
+- **Situações:** a guarda do banco confere as mudanças (aguardando → enviando → confirmado ou erro; erro → aguardando, ao reprocessar). `confirmed` só existe com o identificador e o ambiente.
+- **Na tela:** "Envio confirmado" só com a confirmação de um ambiente real (`officialRecordLabel`). O simulado aparece como "Envio simulado (sem valor oficial)".
+- **Transmissor** (`RNDS_PROVIDER`): `simulated` fora de produção (recusado em produção); `disabled` em produção, quando a fila guarda os envios sem processar.
+  - O simulado confirma com `SIM-RNDS-…`.
+  - Para testar o erro, ele recusa a 1ª tentativa de um lote que começa com `RNDSFALHA`.
+- **Fila:** a cada 30 s, como a de notas fiscais. Um erro passageiro tenta de novo em 1, 5, 15 e 60 minutos; um erro definitivo espera o reprocessar.
+- **Falta para o envio real:** o credenciamento do estabelecimento na RNDS (CNES), o certificado digital e o transmissor FHIR do Registro de Imunobiológico Administrado. Também os dados que o registro exige e o cadastro ainda não pede (ver o M02: CNS, raça/cor, município de residência, se a RNDS os exigir). Nada disso entra no repositório.
 

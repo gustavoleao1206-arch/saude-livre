@@ -143,6 +143,10 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M09 (C-26): leituras da ficha e do lote, só contagens.
   'package.statement_viewed': ['packages', 'doses'],
   'application.lot_patients_viewed': ['results'],
+  // M09 (C-27b): o envio à RNDS, sem dado da pessoa (o tipo, o ambiente, o código do erro e as tentativas).
+  'application.official_record_confirmed': ['kind', 'environment', 'attempts'],
+  'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
+  'application.official_record_retried': ['kind', 'attempts'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.

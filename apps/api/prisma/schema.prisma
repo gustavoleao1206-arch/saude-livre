@@ -2600,3 +2600,31 @@ model ServiceMessageOptOut {
   @@unique([tenantId, id])
   @@map("service_message_opt_outs")
 }
+
+/// M09 C-27b (ADR-0013): envio oficial à RNDS — uma linha por aplicação (`register`) e por estorno (`cancel`); o
+/// reprocessamento reusa a linha; transmissor simulado até o credenciamento. Nunca excluída.
+model RndsOutbox {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  applicationId       String    @map("application_id") @db.Uuid
+  unitId              String    @map("unit_id") @db.Uuid
+  /// register | cancel
+  kind                String
+  /// pending | processing | confirmed | error | skipped
+  status              String    @default("pending")
+  /// simulated | homologation | production
+  environment         String?
+  externalId          String?   @map("external_id")
+  attempts            Int       @default(0)
+  lastErrorCode       String?   @map("last_error_code")
+  lastErrorMessage    String?   @map("last_error_message")
+  nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz(6)
+  confirmedAt         DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationId, kind], map: "rnds_outbox_application_kind_key")
+  @@map("rnds_outbox")
+}

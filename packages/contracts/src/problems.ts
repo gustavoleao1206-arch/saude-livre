@@ -374,6 +374,11 @@ export const PROBLEM_CODES = [
       'Este pacote não pode ser usado nesta unidade. Ele vale na unidade da venda e nas autorizadas do mesmo CNPJ.',
   },
   {
+    code: 'application.official_record_not_retryable',
+    status: 409,
+    message: 'Só o envio com erro é reprocessado. Os outros seguem na fila ou já foram concluídos.',
+  },
+  {
     code: 'application.package_not_paid',
     status: 422,
     message: 'A dose do pacote só é aplicada com o pacote pago.',

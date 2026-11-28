@@ -122,6 +122,8 @@ export function createApplicationsData(
         origin: entitlement.package
           ? { kind: "package", packageName: entitlement.package.packageName }
           : { kind: "single", packageName: null },
+        // (0.19.3) Sem a fila do envio oficial no mock: as telas do envio chegam com a T-0036.
+        officialRecord: null,
       });
       // Mutações só após todas as guardas, como a transação da API.
       db.applications.unshift(application);

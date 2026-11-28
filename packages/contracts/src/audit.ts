@@ -206,6 +206,10 @@ export const AUDIT_ACTIONS = [
   // M09 (0.19.1, C-26): as leituras da ficha ("Meus pacotes") e das pessoas de um lote.
   'package.statement_viewed',
   'application.lot_patients_viewed',
+  // M09 (0.19.3, C-27b): o envio oficial à RNDS (confirmado e com erro, sem ator; reprocessado, por quem pediu).
+  'application.official_record_confirmed',
+  'application.official_record_failed',
+  'application.official_record_retried',
   // M07a (0.13.0, ADR-0018 e ADR-0019).
   'appointment.schedule_updated',
   'appointment.schedule_exception_created',
@@ -479,6 +483,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'package_term.published': 'Termo do pacote publicado',
   'package.statement_viewed': 'Pacotes da pessoa abertos',
   'application.lot_patients_viewed': 'Pessoas vacinadas com um lote consultadas',
+  'application.official_record_confirmed': 'Envio oficial da aplicação confirmado',
+  'application.official_record_failed': 'Envio oficial da aplicação com erro',
+  'application.official_record_retried': 'Envio oficial da aplicação reprocessado',
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
   'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',
   'appointment.schedule_exception_removed': 'Exceção na grade de agendamento removida',

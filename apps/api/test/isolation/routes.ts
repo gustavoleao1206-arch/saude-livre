@@ -3560,6 +3560,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (C-27b): reprocessar o envio oficial com erro.
+  'POST /applications/{id}/official-record/retry': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/applications/${rnd()}/official-record/retry`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'reprocessar o envio de aplicação inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/applications/${id}/official-record/retry`,
+        rnd(),
+        {},
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /patients/{id}/applications': {
     acesso: APLIC_LER,
     csrfNaLeitura: true,

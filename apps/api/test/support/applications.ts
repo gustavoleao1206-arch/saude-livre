@@ -123,6 +123,10 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
     await tx.applicationScreeningAnswer.create({
       data: { tenantId, applicationId: application.id, questionId: question.id, answer: 'no' },
     });
+    // M09 C-27b: o envio oficial nasce com a aplicação, na fila.
+    await tx.rndsOutbox.create({
+      data: { tenantId, applicationId: application.id, unitId: f.unitId, kind: 'register' },
+    });
     await tx.doseEntitlement.update({
       where: { id: entitlement.id },
       data: { status: 'applied', applicationUnitId: f.unitId },

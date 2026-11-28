@@ -2064,6 +2064,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/applications/{id}/official-record/retry': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reprocessa o envio à RNDS que voltou com erro, sem nova aplicação nem novo envio */
+    post: operations['retryApplicationOfficialRecord'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/applications/by-lot': {
     parameters: {
       query?: never;
@@ -4430,6 +4447,7 @@ export interface components {
         | 'package.swap_other_line'
         | 'package.expired'
         | 'package.unit_not_allowed'
+        | 'application.official_record_not_retryable'
         | 'application.package_not_paid'
         | 'appointment.schedule_not_configured'
         | 'appointment.slot_unavailable'
@@ -5553,6 +5571,9 @@ export interface components {
         | 'package_term.published'
         | 'package.statement_viewed'
         | 'application.lot_patients_viewed'
+        | 'application.official_record_confirmed'
+        | 'application.official_record_failed'
+        | 'application.official_record_retried'
         | 'appointment.schedule_updated'
         | 'appointment.schedule_exception_created'
         | 'appointment.schedule_exception_removed'
@@ -7819,11 +7840,44 @@ export interface components {
       } | null;
       productDiscarded: boolean;
       origin: components['schemas']['ApplicationOrigin'];
+      officialRecord: components['schemas']['ApplicationOfficialRecord'] | null;
     };
     ApplicationOrigin: {
       /** @enum {string} */
       kind: 'package' | 'single';
       packageName: string | null;
+    };
+    ApplicationOfficialRecord: {
+      /** @enum {string} */
+      status: 'pending' | 'processing' | 'confirmed' | 'error' | 'skipped';
+      /** @enum {string|null} */
+      environment: 'simulated' | 'homologation' | 'production' | null;
+      externalId: string | null;
+      attempts: number;
+      error: {
+        code: string;
+        message: string;
+      } | null;
+      /** Format: date-time */
+      confirmedAt: string | null;
+      /** Format: date-time */
+      updatedAt: string;
+      cancellation: {
+        /** @enum {string} */
+        status: 'pending' | 'processing' | 'confirmed' | 'error' | 'skipped';
+        /** @enum {string|null} */
+        environment: 'simulated' | 'homologation' | 'production' | null;
+        externalId: string | null;
+        attempts: number;
+        error: {
+          code: string;
+          message: string;
+        } | null;
+        /** Format: date-time */
+        confirmedAt: string | null;
+        /** Format: date-time */
+        updatedAt: string;
+      } | null;
     };
     ApplicationReversalRequest: {
       reason: string;
@@ -14766,6 +14820,9 @@ export interface operations {
           | 'package_term.published'
           | 'package.statement_viewed'
           | 'application.lot_patients_viewed'
+          | 'application.official_record_confirmed'
+          | 'application.official_record_failed'
+          | 'application.official_record_retried'
           | 'appointment.schedule_updated'
           | 'appointment.schedule_exception_created'
           | 'appointment.schedule_exception_removed'
@@ -21620,6 +21677,83 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `conflict.idempotency`, `application.already_reversed` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  retryApplicationOfficialRecord: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Aplicação com o envio de volta na fila */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccineApplication'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `application.official_record_not_retryable` */
       409: {
         headers: {
           [name: string]: unknown;
