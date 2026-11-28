@@ -9,6 +9,7 @@ import {
   ReportCodeSchema,
   reportComparedPeriod,
   type ReportExportFormat,
+  type ReportOptions,
   type ReportQueryInput,
   type ReportQueryParsed,
   type ReportTable,
@@ -80,6 +81,25 @@ export class ReportsService {
         exportUnitIds: read.filter((id) => exportable.has(id)),
       })),
     };
+  }
+
+  /** `GET /reports/options`: as vacinas e os pacotes ativos da rede (só id e nome) para os filtros. */
+  async options(): Promise<ReportOptions> {
+    return this.db.run(async (tx) => {
+      const [vaccines, packages] = await Promise.all([
+        tx.vaccine.findMany({
+          where: { status: 'active' },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+        tx.vaccinePackage.findMany({
+          where: { status: 'active' },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+      ]);
+      return { vaccines, packages };
+    });
   }
 
   /** `GET /reports/:code`. */

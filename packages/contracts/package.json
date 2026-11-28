@@ -1,6 +1,6 @@
 {
   "name": "@sl/contracts",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "private": true,
   "type": "module",
   "description": "Contratos da API (Zod + tipos + OpenAPI) — responsabilidade do Claude; o Codex apenas lê",

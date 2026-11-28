@@ -2547,6 +2547,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/reports/options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Vacinas e pacotes ativos da rede (id e nome) para os filtros dos relatórios */
+    get: operations['getReportOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/reports/{code}': {
     parameters: {
       query?: never;
@@ -9269,6 +9286,18 @@ export interface components {
         | 'package-demand';
       unitIds: string[];
       exportUnitIds: string[];
+    };
+    ReportOptions: {
+      vaccines: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      packages: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
     };
     ReportTable: {
       /** @enum {string} */
@@ -24924,6 +24953,49 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ReportCatalog'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getReportOptions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Opções dos filtros */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReportOptions'];
         };
       };
       /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */

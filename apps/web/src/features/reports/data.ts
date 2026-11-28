@@ -26,6 +26,8 @@ export interface ReportCsvFile {
 export interface ReportsData {
   /** `GET /reports/catalog` (`reports.read`): os relatórios que a pessoa vê, com as unidades de leitura e de exportação. */
   catalog(): Promise<C.ReportCatalog>;
+  /** `GET /reports/options` (`reports.read`): vacinas e pacotes ativos (id e nome) para os filtros. */
+  options(): Promise<C.ReportOptions>;
   /** `GET /reports/:code` (`reports.read` nas unidades pedidas): o relatório em tabela. */
   table(code: C.ReportCode, query: C.ReportQuery): Promise<C.ReportTable>;
   /** `GET /reports/:code/print` (`reports.export`): o relatório para a página de impressão. Auditado e limitado. */
@@ -70,6 +72,8 @@ export function createReportsData(session: C.SessionContext): ReportsData {
   return {
     catalog: async () =>
       parseData(C.ReportCatalogSchema, await browserApi.GET("/api/v1/reports/catalog", { params: { header } })),
+    options: async () =>
+      parseData(C.ReportOptionsSchema, await browserApi.GET("/api/v1/reports/options", { params: { header } })),
     table: async (code, query) =>
       parseData(
         C.ReportTableSchema,
