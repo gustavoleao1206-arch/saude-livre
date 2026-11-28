@@ -87,6 +87,19 @@ export function createAdminData(session: C.SessionContext) {
       );
     },
 
+    /**
+     * (0.21.0, ADR-0022) Atualiza o cartão CNPJ pela Receita (BrasilAPI em produção, simulada fora dela). Sem corpo; a
+     * resposta é o CNPJ com `receita`. Fora do ar: `legal_entity.receita_unavailable`; CNPJ que a Receita não tem:
+     * `legal_entity.receita_not_found`. O cadastro (razão social e nome fantasia) não muda.
+     */
+    refreshLegalEntityFromReceita: async (id: string): Promise<C.LegalEntity> =>
+      parseData(
+        C.LegalEntitySchema,
+        await browserApi.POST("/api/v1/legal-entities/{id}/receita-refresh", {
+          params: { path: pathId(id), header: unit },
+        }),
+      ),
+
     // --- Unidades ---
     listUnits: async (input: C.UnitListQuery = {}): Promise<C.UnitPage> =>
       parseData(
