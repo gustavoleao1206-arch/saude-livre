@@ -311,3 +311,73 @@ O uso com clientes reais espera:
 4. Telas (Codex): catálogo, venda do pacote, acompanhamento na venda e no paciente, troca e cancelamento.
 5. E2E de ponta a ponta e roteiro "Testar a Etapa 6 sozinho".
 6. Homologação.
+
+## 6. Pedido de 28/11/2026: o módulo completo (análise do que já existe)
+
+O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, à agenda, ao prontuário, ao estoque por lote, às vendas, ao financeiro e às unidades: 6 blocos e 10 testes de aceite. O pedido chegou pela sessão do financeiro e está em `side-session-notes/…/pedido-pacotes-2026-11-28.md`. Ele pede para examinar o código antes de mudar.
+
+### 6.1 O que já existe (M05, M07a, M08, C-18, C-19 e T-0027)
+
+| Pedido | Situação hoje |
+|---|---|
+| Criar, editar e inativar o modelo; vacinas e doses | ✅ Catálogo da rede com versões (C-18) |
+| Composição, preço e termo gravados na venda; mudanças só para as vendas novas | ✅ Versão e termo no item; preço avulso e rateio em cada dose (C-19a) |
+| Quem recebe ≠ quem paga; um responsável paga os pacotes de dois filhos, cada um com o seu saldo | ✅ Pagador na venda, beneficiário por item, direitos de dose por pessoa |
+| Unidade, data, atendente, desconto e forma de pagamento | ✅ Venda do M05. Parcelado só no cartão (P2) |
+| Saldo de doses por vacina; a aplicação consome a dose e movimenta o lote | ✅ M08 (ADR-0013) |
+| Vender e aplicar na mesma visita | ✅ Depois do pagamento (P2) |
+| Agendar várias doses na mesma visita, aplicar só algumas; a falta e a remarcação mantêm a dose | ✅ M07a |
+| Reserva de estoque separada da baixa | ✅ M07a (ADR-0018) |
+| Uma confirmação, três efeitos (prontuário, consumo e baixa), protegida de clique duplo e de duas telas | ✅ M08: transação, trava da dose e `Idempotency-Key` |
+| Itens disponíveis na sala de vacinação; validade, saldo e unidade do lote | ✅ M08 |
+| Cancelar os itens disponíveis com motivo e devolução; o aplicado fica | ✅ C-19b (P4) |
+| Corrigir com permissão e auditoria | ✅ Estorno da aplicação por outra pessoa (M08) |
+| Doses do pacote no paciente, com a previsão | ✅ Parcial (T-0027): faltam o resumo do topo e os dados da aplicação |
+| Pacientes com retorno previsto e sem agendamento | ✅ Parcial: CRM "Doses compradas" e as pendências do M07a |
+| Histórico vacinal único | ✅ Cartão de vacinas (ADR-0014); falta mostrar a origem (avulsa ou pacote) |
+
+### 6.2 O que falta (sem decisão do proprietário)
+
+- **Modelo:**
+  - duplicar;
+  - o resumo comercial: soma do avulso, preço do pacote e desconto em reais e em %.
+- **"Meus pacotes" na ficha:**
+  - o topo: pacote, compra, doses contratadas, aplicadas e disponíveis, próximo retorno, pago e saldo;
+  - uma linha por dose, com a data agendada e, depois da aplicação, a data, a unidade, o lote e o profissional;
+  - as ações (agendar, reagendar, registrar a aplicação e o extrato).
+- **"Coberto pelo pacote"** no fechamento do atendimento e na venda na chegada.
+- **Descarte (teste 10):** o estorno da aplicação hoje devolve a dose ao lote. Falta a opção "produto descartado", que estorna e registra a perda física.
+- **Busca por lote:** localizar os pacientes atendidos com um lote (leitura de dado de saúde: permissão e auditoria).
+- **Relatórios:**
+  - pacotes vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar;
+  - para as compras: doses a entregar por vacina, agendadas no período e estoque por unidade.
+- **Origem e comprovante:** a origem no histórico vacinal; o comprovante da aplicação com o próximo retorno.
+- **Testes:** os 10 testes de aceite automatizados, com o resultado registrado.
+
+### 6.3 O que depende de decisão do proprietário (Q1 a Q4, 28/11)
+
+| # | Tema | Hoje | Por que pede decisão |
+|---|---|---|---|
+| Q1 | Uso entre unidades | Só na unidade da venda (decisão 5 do M05/M06, adiada para a Etapa 7) | Entre CNPJs diferentes, uma unidade gasta o estoque da venda da outra: falta o acerto entre eles (M10) |
+| Q2 | Prazo de utilização | Sem prazo (P3) | Prazo com perda do valor pago é cláusula de risco (CDC art. 51, IV) |
+| Q3 | Parcelas com vencimento na venda a pessoa | Parcelado só no cartão (P2) | Crediário próprio é cobrança da clínica, e a regra "1ª dose só pago" muda |
+| Q4 | Envio oficial à RNDS | Não existe | Depende de credenciamento e certificado externos |
+
+**Respostas do proprietário em 28/11/2026, todas como recomendadas:**
+
+| # | Decisão |
+|---|---|
+| Q1 | **Uso entre unidades do mesmo CNPJ:** o pacote marca as unidades autorizadas. O saldo é da pessoa, a venda fica com a unidade de origem e o lote baixa na unidade que aplicou. Entre CNPJs diferentes, só depois do acerto da Etapa 7 (M10) |
+| Q2 | **Prazo configurável, sem perda:** cada pacote pode ter um prazo de uso (vazio = sem prazo, como no P3). Vencido o prazo, a dose não é mais aplicada e o valor dela volta pela regra de cancelamento (P4), sem multa nem perda. O jurídico confere |
+| Q3 | **Parcelado só no cartão** (P2 mantido): o financeiro mostra as parcelas a receber da adquirente. A 1ª dose sai com o pacote pago no cartão |
+| Q4 | **RNDS com envio simulado:** cada aplicação ganha a situação do envio, o identificador, o erro e o reprocessar, com um transmissor simulado (como a NFS-e). O envio real entra depois do credenciamento e do certificado |
+
+### 6.4 Plano de execução (números C-25 e T-0036 em diante; contratos 0.19.x)
+
+| Passo | Quem | O quê |
+|---|---|---|
+| C-25 | Claude | **Condições do modelo:** prazo de uso e unidades autorizadas gravados na versão, para valerem as condições da data da venda. Também: duplicar o modelo, o resumo comercial e o prazo de cada dose na confirmação. **Regras:** a dose vencida não é aplicada nem agendada; outra unidade do mesmo CNPJ, se autorizada, aplica e agenda. **Alertas:** pacote vencido com dose a devolver |
+| C-26 | Claude | **Ficha e aplicação:** a leitura "Meus pacotes" (resumo, linhas das doses com o agendamento e a aplicação: data, unidade, lote e profissional). Também: o estorno com "produto descartado" (estorno + perda), os pacientes por lote (auditado) e a origem da aplicação no histórico |
+| C-27 | Claude | **Relatórios e envio:** os relatórios (vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar) e a demanda para as compras (doses a entregar por vacina, agendadas e estoque por unidade). Também o envio oficial simulado (situação, identificador, erro e reprocessar, sem duplicar) |
+| T-0036 | Codex | Telas: modelo (condições, duplicar, resumo), "Meus pacotes" e o extrato, "Coberto pelo pacote", estorno com descarte, pacientes por lote, relatórios e a situação do envio |
+| C-28 | Claude | Os 10 testes de aceite automatizados, com o resultado registrado, e o roteiro de acesso |
