@@ -299,6 +299,8 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
         releasedReason: null,
         reservationState: null,
         reservation: null,
+        // (0.19.4) A dose de pacote vem com o pacote; o mock da agenda preenche na T-0036.
+        package: null,
       };
     });
     const a: C.AppointmentDetail = {

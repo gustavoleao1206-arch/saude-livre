@@ -50820,6 +50820,25 @@
               "expiresOn"
             ],
             "additionalProperties": false
+          },
+          "package": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "packageId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "packageName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "packageId",
+              "packageName"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -50831,7 +50850,8 @@
           "status",
           "releasedReason",
           "reservationState",
-          "reservation"
+          "reservation",
+          "package"
         ],
         "additionalProperties": false
       },

@@ -78,6 +78,28 @@ export async function appointmentViews(
       })
     ).map((l) => [l.id, l]),
   );
+  // M09 (0.19.4): o pacote de cada dose vendida, em duas leituras para a agenda inteira.
+  const packageDoses = await tx.doseEntitlement.findMany({
+    where: {
+      id: { in: rows.flatMap((r) => r.items.flatMap((i) => (i.entitlementId ? [i.entitlementId] : []))) },
+      packageItemPosition: { not: null },
+    },
+    select: { id: true, item: { select: { packageId: true } } },
+  });
+  const packageNames = new Map(
+    (
+      await tx.vaccinePackage.findMany({
+        where: { id: { in: [...new Set(packageDoses.map((d) => d.item.packageId!))] } },
+        select: { id: true, name: true },
+      })
+    ).map((p) => [p.id, p.name]),
+  );
+  const packageOf = new Map(
+    packageDoses.map((d) => [
+      d.id,
+      { packageId: d.item.packageId!, packageName: packageNames.get(d.item.packageId!) ?? '' },
+    ]),
+  );
   const successors = new Map(
     (
       await tx.appointment.findMany({
@@ -132,6 +154,7 @@ export async function appointmentViews(
           reservation: lot
             ? { lotId: lot.id, lotNumber: lot.lotNumber, expiresOn: lot.expiresOn.toISOString().slice(0, 10) }
             : null,
+          package: (i.entitlementId ? packageOf.get(i.entitlementId) : undefined) ?? null,
         };
       }),
       confirmation:

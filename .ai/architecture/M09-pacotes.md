@@ -380,7 +380,7 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
 | C-26 | Claude | **Ficha e aplicação:** a leitura "Meus pacotes" (resumo, linhas das doses com o agendamento e a aplicação: data, unidade, lote e profissional). Também: o estorno com "produto descartado" (estorno + perda), os pacientes por lote (auditado) e a origem da aplicação no histórico. **Feita em 28/11** (contratos 0.19.1; ver 6.6) |
 | C-27 | Claude | **Relatórios e envio:** os relatórios (vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar) e a demanda para as compras (doses a entregar por vacina, agendadas e estoque por unidade). Também o envio oficial simulado (situação, identificador, erro e reprocessar, sem duplicar). **Feita em 28/11** (C-27a 0.19.2 e C-27b 0.19.3; ver 6.7 e 6.8) |
 | T-0036 | Codex | Telas: modelo (condições, duplicar, resumo), "Meus pacotes" e o extrato, "Coberto pelo pacote", estorno com descarte, pacientes por lote, relatórios e a situação do envio |
-| C-28 | Claude | Os 10 testes de aceite automatizados, com o resultado registrado, e o roteiro de acesso |
+| C-28 | Claude | Os 10 testes de aceite automatizados, com o resultado registrado, e o roteiro de acesso. **Feita em 28/11**: 10 de 10 (`.ai/reports/M09-aceite-2026-11-28.md`; ver 6.9) |
 
 ### 6.5 C-25: como ficou
 
@@ -428,4 +428,28 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
   - Para testar o erro, ele recusa a 1ª tentativa de um lote que começa com `RNDSFALHA`.
 - **Fila:** a cada 30 s, como a de notas fiscais. Um erro passageiro tenta de novo em 1, 5, 15 e 60 minutos; um erro definitivo espera o reprocessar.
 - **Falta para o envio real:** o credenciamento do estabelecimento na RNDS (CNES), o certificado digital e o transmissor FHIR do Registro de Imunobiológico Administrado. Também os dados que o registro exige e o cadastro ainda não pede (ver o M02: CNS, raça/cor, município de residência, se a RNDS os exigir). Nada disso entra no repositório.
+
+### 6.9 Onde acessar e o que depende de configuração externa
+
+**Onde acessar (no sistema, depois da integração no `develop`):**
+- **Modelos:** menu **Pacotes** → `/pacotes` (lista, novo, detalhe com as versões, as condições, duplicar e o resumo comercial); termo em `/pacotes/termo`; relatórios em `/pacotes/relatorios` e demanda para as compras em `/pacotes/demanda`.
+- **Venda:** `/vendas/nova` → item "Pacote de vacinação"; o termo para assinatura sai do detalhe da venda.
+- **Ficha da pessoa:** `/pacientes/[id]` → aba **Meus pacotes** (o resumo e uma linha por dose, as ações e o extrato).
+- **Agenda e sala de vacina:** `/agendamentos` e `/aplicacoes`, com o selo "Coberto pelo pacote"; estorno com o produto descartado e a situação do envio oficial na aplicação.
+- **Estoque:** nas ações do lote, "Pessoas vacinadas com este lote".
+- **API:** as rotas em `packages/contracts/openapi/openapi.json` (0.19.0 a 0.19.3; ver 6.5 a 6.8).
+
+**O que depende de configuração externa (nada disso vai para o repositório):**
+- **RNDS (envio oficial):** está pronto com o transmissor simulado e desligado em produção (`RNDS_PROVIDER`). O envio real pede:
+  - o credenciamento do estabelecimento na RNDS, com o CNES das unidades;
+  - o certificado digital;
+  - o transmissor FHIR do Registro de Imunobiológico Administrado;
+  - os dados que o registro exigir e o cadastro ainda não pede (CNS e outros, ver o M02).
+- **Lembretes do retorno (WhatsApp):** simulados fora de produção e desligados em produção até a contratação do WhatsApp oficial (ADR-0019).
+- **Parcelas do cartão:** os recebíveis nascem com a regra de taxa da credenciadora, que é cadastrada no financeiro. A baixa é manual, pelo extrato: não há integração automática com a credenciadora.
+- **Nota fiscal da venda do pacote:** pelo M13 (NFS-e nacional, com o certificado A1), em andamento em outra frente.
+- **Fora da integração técnica:**
+  - o jurídico aprova o texto do termo do pacote (e o do histórico vacinal) antes do uso com clientes;
+  - a lista de pacotes do sistema anterior (P8) e o contador (P10) seguem pendentes;
+  - o uso entre CNPJs espera a Etapa 7.
 

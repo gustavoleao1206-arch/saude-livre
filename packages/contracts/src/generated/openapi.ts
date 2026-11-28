@@ -8950,6 +8950,11 @@ export interface components {
         /** Format: date */
         expiresOn: string;
       } | null;
+      package: {
+        /** Format: uuid */
+        packageId: string;
+        packageName: string;
+      } | null;
     };
     AppointmentAvailability: {
       /** Format: uuid */
