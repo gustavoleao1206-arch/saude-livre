@@ -1,6 +1,6 @@
 // M09 (T-0036): E2E com mocks das telas novas dos pacotes, pela API fictícia (e2e/support/fake-commerce-api.ts), com os
-// mocks da T-0036 por trás do HTTP: o detalhe com o resumo comercial e o duplicar, os relatórios, a demanda para as
-// compras e a aba "Meus pacotes" da ficha. Acessibilidade (axe) e sem rolagem horizontal em 375, 768 e 1440 px, nos
+// mocks da T-0036 por trás do HTTP: o detalhe com o resumo comercial e o duplicar, as abas Relatórios e Demanda para
+// compras (T-0043) e a aba "Meus pacotes" da ficha. Acessibilidade (axe) e sem rolagem horizontal em 375, 768 e 1440 px, nos
 // temas claro e escuro.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -64,17 +64,32 @@ for (const theme of ["light", "dark"] as const)
       await fits(page);
       await axe(page);
 
-      // Relatórios e demanda para as compras.
-      for (const [url, title] of [
-        ["/pacotes/relatorios", "Relatórios de pacotes"],
-        ["/pacotes/demanda", "Demanda para compras"],
-      ] as const) {
-        await page.goto(url);
-        await settled(page);
-        await expect(page.locator("main").getByRole("heading", { level: 1, name: title })).toBeVisible();
-        await fits(page);
-        await axe(page);
-      }
+      // (T-0043) Os relatórios e a demanda para as compras são abas de Pacotes, com a exportação do M12 para quem tem
+      // `reports.export`; os endereços de Gestão › Relatórios levam para as abas.
+      const tab = (name: string) => page.getByRole("navigation", { name: "Pacotes" }).getByRole("link", { name });
+      await page.goto("/pacotes/demanda");
+      await settled(page);
+      await expect(page.locator("main").getByRole("heading", { level: 1, name: "Pacotes" })).toBeVisible();
+      await expect(tab("Demanda para compras")).toHaveAttribute("aria-current", "page");
+      await expect(page.getByRole("button", { name: "Baixar CSV (Excel)" })).toBeVisible();
+      await fits(page);
+      await axe(page);
+      await page.goto("/pacotes/relatorios");
+      await expect(page).toHaveURL(/\/pacotes\/relatorios$/);
+      await settled(page);
+      await expect(tab("Relatórios")).toHaveAttribute("aria-current", "page");
+      await expect(page.getByRole("table", { name: "Relatório por pacote" })).toBeAttached();
+      await expect(page.getByRole("table", { name: "Relatório por vacina" })).toBeAttached();
+      await expect(page.getByRole("link", { name: /Imprimir ou salvar em PDF/ })).toHaveAttribute(
+        "href",
+        /^\/relatorios\/pacotes\/imprimir\?.*groupBy=package/,
+      );
+      await fits(page);
+      await axe(page);
+      await page.goto("/relatorios/pacotes");
+      await expect(page).toHaveURL(/\/pacotes\/relatorios$/);
+      await page.goto("/relatorios/demanda-para-compras");
+      await expect(page).toHaveURL(/\/pacotes\/demanda$/);
 
       // A aba "Meus pacotes" da ficha de uma pessoa do mock.
       await page.goto("/pacientes");

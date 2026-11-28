@@ -122,6 +122,19 @@ describe('NODE_ENV × APP_ORIGIN (S9: sem NODE_ENV a API não pode cair em desen
   });
 });
 
+describe('CNPJ_LOOKUP_PROVIDER (ADR-0022)', () => {
+  const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+  it('padrão: simulada fora de produção e a BrasilAPI em produção', () => {
+    expect(loadEnv(base()).CNPJ_LOOKUP_PROVIDER).toBe('simulated');
+    expect(loadEnv(base(https)).CNPJ_LOOKUP_PROVIDER).toBe('brasilapi');
+    expect(loadEnv(base({ ...https, CNPJ_LOOKUP_PROVIDER: 'disabled' })).CNPJ_LOOKUP_PROVIDER).toBe('disabled');
+  });
+  it('a simulada não sobe em produção, e valor desconhecido é recusado', () => {
+    expect(() => loadEnv(base({ ...https, CNPJ_LOOKUP_PROVIDER: 'simulated' }))).toThrow(/CNPJ_LOOKUP_PROVIDER/);
+    expect(() => loadEnv(base({ CNPJ_LOOKUP_PROVIDER: 'serpro' }))).toThrow(/CNPJ_LOOKUP_PROVIDER/);
+  });
+});
+
 describe('CPF_LOOKUP_PROVIDER (ADR-0012)', () => {
   const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
   it('padrão: simulada fora de produção e desligada em produção', () => {

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CommercialSummary } from "./pricing";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,12 +20,39 @@ import {
   Field,
 } from "@/features/sales/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
-import { PackagesPage, usePackages, Composition, ageRange } from "./shared";
+import {
+  PackagesPage,
+  usePackages,
+  Composition,
+  ageRange,
+  canReadPackageDemand,
+  canReadPackageReports,
+} from "./shared";
 import { PackageEditor } from "./editor";
 export function PackageListPage() {
+  const { session } = useCommerce();
+  const router = useRouter();
+  const destination = session.permissions.includes("packages.read")
+    ? null
+    : canReadPackageReports(session.permissions)
+      ? "/pacotes/relatorios"
+      : canReadPackageDemand(session.permissions)
+        ? "/pacotes/demanda"
+        : null;
+  useEffect(() => {
+    if (destination) router.replace(destination);
+  }, [destination, router]);
   return (
-    <PackagesPage title="Pacotes">
-      <PackageList />
+    <PackagesPage
+      title="Pacotes"
+      reports={destination === "/pacotes/relatorios"}
+      demand={destination === "/pacotes/demanda"}
+    >
+      {destination ? (
+        <p role="status">Abrindo {destination === "/pacotes/relatorios" ? "Relatórios" : "Demanda para compras"}…</p>
+      ) : (
+        <PackageList />
+      )}
     </PackagesPage>
   );
 }

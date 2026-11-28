@@ -331,6 +331,14 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar relatórios',
   },
+  // M12 (0.20.0, ADR-0021, RL3): exportar em CSV ou imprimir; sensível (MFA), auditado e limitado por hora.
+  {
+    code: 'reports.export',
+    module: 'reports',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Exportar relatórios (CSV e impressão)',
+  },
   {
     code: 'fiscal.read',
     module: 'fiscal',

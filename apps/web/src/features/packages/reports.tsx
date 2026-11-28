@@ -3,30 +3,29 @@ import { useCallback, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ds/page-header";
 import { useCommerce, useLoad, LoadState, formatMoney, Filter } from "@/features/sales/shared";
-import { usePackages } from "./shared";
+import { PackagesPage, usePackages } from "./shared";
 import { PackageTable } from "./statement";
-export function PackageReportsPage({ demand = false }: { demand?: boolean }) {
-  const { session, can, unitId } = useCommerce();
-  const allowed = can("sales.read") || can("reports.read") || (demand && can("stock.read"));
+import { PackageReportExport, usePackageReportExport } from "./report-export";
+export function PackageReportsPage() {
   return (
-    <div className="min-w-0 space-y-6 break-words">
-      <PageHeader
-        title={demand ? "Demanda para compras" : "Relatórios de pacotes"}
-        description="Planejamento por unidade, sem dados pessoais"
-      />
-      {allowed ? (
-        <Reports key={`${session.user.id}:${unitId}:${session.permissions.join()}`} demand={demand} />
-      ) : (
-        <p>Você não tem acesso a esta área.</p>
-      )}
-    </div>
+    <PackagesPage title="Pacotes" reports>
+      <Reports demand={false} />
+    </PackagesPage>
+  );
+}
+export function PackageDemandPage() {
+  return (
+    <PackagesPage title="Pacotes" demand>
+      <Reports demand />
+    </PackagesPage>
   );
 }
 function Reports({ demand }: { demand: boolean }) {
   const api = usePackages();
   const { session, unitId } = useCommerce();
+  const code = demand ? "package-demand" : "packages";
+  const { exportApi, item } = usePackageReportExport(code);
   const today = C.localDateTimeOf(
     new Date(),
     session.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
@@ -39,6 +38,7 @@ function Reports({ demand }: { demand: boolean }) {
     to: demand ? C.addDays(today, 29) : monthEnd,
     unitId,
     packageId: "",
+    groupBy: "package",
     vaccineId: "",
   });
   const [query, setQuery] = useState(filters);
@@ -51,7 +51,7 @@ function Reports({ demand }: { demand: boolean }) {
         : { report: await api.report({ ...common, unitId: query.unitId, packageId: query.packageId || undefined }) };
     }, [api, query, demand]),
   );
-  // Keep the unfiltered choices while applying narrower report filters; no catalog permission is required.
+  // Mantém as opções ao restringir os filtros, sem exigir acesso ao catálogo de pacotes.
   const choices = useLoad(
     useCallback(
       async () =>
@@ -71,14 +71,8 @@ function Reports({ demand }: { demand: boolean }) {
   );
   return (
     <>
-      <nav className="flex flex-wrap gap-4" aria-label="Pacotes">
-        <Link className="underline" href="/pacotes/relatorios">
-          Relatórios
-        </Link>
-        <Link className="underline" href="/pacotes/demanda">
-          Demanda para compras
-        </Link>
-      </nav>
+      <h2 className="text-lg font-semibold">{demand ? "Demanda para compras" : "Relatórios"}</h2>
+      <p className="text-sm text-muted-foreground">Planejamento por unidade, sem dados pessoais</p>
       <form
         method="post"
         className="grid min-w-0 gap-4 sm:grid-cols-2"
@@ -149,6 +143,14 @@ function Reports({ demand }: { demand: boolean }) {
             ),
           }}
         />
+        {!demand && item && (
+          <Filter
+            label="Agrupar o arquivo por"
+            value={filters.groupBy}
+            onChange={(v) => set("groupBy", v)}
+            options={{ package: "Pacote", vaccine: "Vacina" }}
+          />
+        )}
         {error && (
           <p id="period-error" role="alert" className="text-danger">
             {error}
@@ -157,6 +159,22 @@ function Reports({ demand }: { demand: boolean }) {
         <Button type="submit">Aplicar filtros</Button>
       </form>
       <LoadState state={state} />
+      {state.data && item && (
+        <PackageReportExport
+          key={JSON.stringify(query)}
+          api={exportApi}
+          item={item}
+          code={code}
+          query={{
+            unitIds: query.unitId || item.unitIds.join(","),
+            from: query.from,
+            to: query.to,
+            vaccineId: query.vaccineId || undefined,
+            ...(!demand ? { packageId: query.packageId || undefined } : {}),
+            groupBy: demand || query.groupBy === "vaccine" ? "vaccine" : "package",
+          }}
+        />
+      )}
       {state.data?.report && <ReportContent report={state.data.report} />}
       {state.data?.demand && <DemandContent demand={state.data.demand} />}
     </>

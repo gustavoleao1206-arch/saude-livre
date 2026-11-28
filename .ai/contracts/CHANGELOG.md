@@ -16,6 +16,66 @@ Pedido do proprietário de 28/11/2026 ("quero que inclua o DataSUS"; `.ai/archit
 - `vaccine_applications.vaccinator_cns_ciphertext`: a cópia do texto cifrado do registro em vigor na aplicação, conferida pela guarda do banco e imutável. Opcional: aplicar sem CNS continua permitido; a fila da RNDS é que vai esperar por ele.
 - Auditoria `user.professional_registry_updated`: ganha `cnsChanged` (sim ou não), nunca o número.
 
+## 0.21.0 — 2026-11-28 (ADR-0022: o cartão CNPJ pela Receita, o endereço da unidade e o relatório cadastral)
+
+Pedido do proprietário de 28/11/2026: os dados do cartão CNPJ por consulta automática na Receita, com a BrasilAPI (gratuita), e o endereço de cada unidade.
+
+### Acrescentado
+- **O cartão CNPJ:**
+  - `LegalEntity.receita` (`LegalEntityReceita`, nulo antes da primeira consulta): o endereço (`Address`), o CNAE principal e os secundários (`Cnae`), a situação e a data dela na Receita, a abertura, a natureza jurídica, o porte, a razão social e o nome fantasia na Receita, a data da consulta e a fonte (`CnpjLookupSource`: `simulated` ou `brasilapi`, com `CNPJ_LOOKUP_SOURCE_LABELS`);
+  - **não traz** o quadro de sócios (QSA), o telefone nem o e-mail;
+  - `POST /legal-entities/:id/receita-refresh` (`admin.units.manage`, de rede) → `LegalEntity`;
+  - os problemas `legal_entity.receita_unavailable` (503) e `legal_entity.receita_not_found` (422);
+  - a ação de auditoria `legal_entity.receita_refreshed`;
+  - `formatCnae` (`8630506` → `8630-5/06`).
+- **O endereço da unidade:**
+  - `Unit.address` (`UnitAddress`: CEP, logradouro, número, complemento, bairro; a cidade e a UF já existiam);
+  - `CreateUnitRequest` e `UpdateUnitRequest` aceitam `postalCode`, `street`, `number`, `complement` e `district`. Vazio vira nulo; o CEP com hífen vira dígitos.
+- **O relatório `registry`** ("Cadastro das empresas e unidades", gerencial, sem período):
+  - por CNPJ (o agrupamento novo `legal_entity`, com as colunas `cnpj` e `corporateName`), os dados do cartão e o número de unidades;
+  - por unidade, o código, o CNPJ, o endereço, o CNES e a situação no sistema.
+  - As colunas de texto e de data não somam no total.
+
+## 0.20.2 — 2026-11-28 (M12 Relatórios, revisão da T-0040: as opções dos filtros)
+
+Pedido na revisão da T-0040. O Financeiro lê relatórios, mas não tem `packages.read`: a lista de pacotes do filtro dava erro de permissão. Um papel só com `reports.read` também não leria as vacinas.
+
+### Acrescentado
+- `GET /reports/options` (`reports.read` em alguma unidade) → `ReportOptions` (`{ vaccines: [{ id, name }], packages: [{ id, name }] }`): as vacinas e os pacotes ativos da rede, só id e nome, para os filtros dos relatórios.
+
+## 0.20.1 — 2026-11-28 (M12 Relatórios, C-30b: as rotas)
+
+### Acrescentado
+- As rotas dos relatórios, todas com a mesma consulta (`ReportQuerySchema`):
+  - `GET /reports/catalog` (`reports.read`) → `ReportCatalog`;
+  - `GET /reports/:code` (`reports.read`) → `ReportTable`;
+  - `GET /reports/:code/print` (`reports.export`, CSRF também na leitura) → `ReportTable` para a página de impressão;
+  - `GET /reports/:code/export` (`reports.export`, CSRF na leitura) → o CSV (`text/csv; charset=utf-8`, `Content-Disposition: attachment` com `reportFileName`, `no-store`).
+- A impressão e o CSV gravam `report.exported` e contam no limite por hora (`report.export_limit_reached`, 429, com `retryAfterSeconds`).
+- Respostas de erro: unidade fora do alcance `access.unit_not_allowed` (403); código desconhecido `resource.not_found` (404); regra do relatório `validation_failed`.
+- `applyReportQueryRules(code, consulta)`: as regras do relatório sobre a consulta que o esquema genérico já validou. A API valida em dois passos.
+- `ReportQueryInput`: o tipo da consulta depois do esquema genérico.
+
+### Mudado (ainda sem consumidor)
+- O formato saiu da consulta: `ReportExportQuerySchema` e `reportExportQuerySchema` foram retirados. A impressão e o CSV são rotas próprias, porque o CSV não passa pelo serializador de JSON. `REPORT_EXPORT_FORMATS` fica para a auditoria.
+
+## 0.20.0 — 2026-11-28 (M12 Relatórios, C-30a: catálogo, envelope, exportação e permissão)
+
+Pedido do proprietário de 28/11/2026 ("Em paralelo construa o módulo de relatórios"); decisões RL1 a RL4 e ADR-0021 (`.ai/architecture/M12-relatorios.md`, seção 16). Só agregados: nenhuma coluna traz nome, CPF, nascimento ou contato de paciente (RL4). As rotas entram na C-30b.
+
+### Acrescentado
+- `reports.ts`:
+  - `REPORT_CATALOG` com os oito operacionais da 1ª entrega (RL1): `applied-doses`, `stock-movement`, `expiry`, `losses`, `appointments`, `cash-sessions`, `packages` e `package-demand`. Cada um traz o trecho da URL (`slug`), a categoria, o período (`range` ou `none`), uma ou várias unidades, os agrupamentos (o padrão primeiro), os filtros, a comparação e as medidas;
+  - `reportColumns(code, groupBy, compare)`: as colunas de cada combinação. Com comparação, cada medida comparável ganha `<chave>Previous` e `<chave>Variation` (%);
+  - `reportQuerySchema(code)` e `reportExportQuerySchema(code)` (`format`: `csv` ou `print`). Recusam o período fora de ordem ou acima de `REPORT_MAX_DAYS` (366), o período no relatório sem período, a 2ª unidade no relatório de uma unidade, o agrupamento ou o filtro que o relatório não aceita e a comparação com agrupamento de tempo;
+  - `ReportTable`: o envelope comum, com a consulta resolvida, as unidades, as colunas tipadas, as linhas `{ key, values }`, os totais, as notas e `truncated` (acima de `REPORT_MAX_ROWS`). O esquema confere cada linha e os totais contra as colunas;
+  - `ReportCatalog` (`GET /reports/catalog`): por relatório, as unidades em que a pessoa vê e em que exporta;
+  - `reportComparedPeriod`, `reportVariation`, `reportPeriodDays`;
+  - `reportToCsv` (BOM UTF-8, `;`, CRLF, vírgula decimal, datas brasileiras, proteção contra fórmula, cabeçalho com os filtros) e `reportFileName` (sem dado pessoal).
+- Permissão `reports.export` (módulo `reports`, **sensível**, de unidade): exportar em CSV ou imprimir (RL3). O vínculo aos papéis do sistema vem na C-30b.
+- Ação de auditoria `report.exported` e o tipo de entidade `report` (o id é o código do relatório).
+- Problema `report.export_limit_reached` (429): o limite de `REPORT_EXPORTS_PER_HOUR` (30) exportações por pessoa em uma hora.
+
 ## 0.19.5 — 2026-11-28 (M06, frente 1: a conferência posterior e a despesa fixa na lista de títulos)
 
 Pedido na revisão da T-0033: a tela de títulos lia o detalhe de cada título da página para mostrar o selo da conferência posterior e o vínculo com a despesa fixa e, com esses filtros, lia todas as páginas. A versão segue a maior do `develop` (0.19.4); o número 0.16.x desta frente ficou abaixo depois da integração.

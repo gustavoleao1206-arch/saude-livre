@@ -78,16 +78,36 @@ model Tenant {
 
 /// Pessoa jurídica (CNPJ numérico ou alfanumérico, IN RFB nº 2.229/2024).
 model LegalEntity {
-  tenantId      String   @map("tenant_id") @db.Uuid
-  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId                   String    @map("tenant_id") @db.Uuid
+  id                         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// 14 caracteres normalizados: 12 em [0-9A-Z] + 2 dígitos verificadores.
-  cnpj          String   @db.Char(14)
-  corporateName String   @map("corporate_name")
-  tradeName     String?  @map("trade_name")
+  cnpj                       String    @db.Char(14)
+  corporateName              String    @map("corporate_name")
+  tradeName                  String?   @map("trade_name")
   /// active | inactive
-  status        String   @default("active")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status                     String    @default("active")
+  /// Cartão CNPJ (ADR-0022): a última consulta na Receita. Sem sócios (QSA), telefone nem e-mail (LGPD).
+  receitaStreet              String?   @map("receita_street")
+  receitaNumber              String?   @map("receita_number")
+  receitaComplement          String?   @map("receita_complement")
+  receitaDistrict            String?   @map("receita_district")
+  receitaPostalCode          String?   @map("receita_postal_code")
+  receitaCity                String?   @map("receita_city")
+  receitaUf                  String?   @map("receita_uf")
+  receitaMainCnaeCode        String?   @map("receita_main_cnae_code")
+  receitaMainCnaeDescription String?   @map("receita_main_cnae_description")
+  receitaSecondaryCnaes      Json      @default("[]") @map("receita_secondary_cnaes")
+  receitaStatus              String?   @map("receita_status")
+  receitaStatusDate          DateTime? @map("receita_status_date") @db.Date
+  receitaOpenedOn            DateTime? @map("receita_opened_on") @db.Date
+  receitaLegalNature         String?   @map("receita_legal_nature")
+  receitaSize                String?   @map("receita_size")
+  receitaCorporateName       String?   @map("receita_corporate_name")
+  receitaTradeName           String?   @map("receita_trade_name")
+  receitaCheckedAt           DateTime? @map("receita_checked_at") @db.Timestamptz(6)
+  receitaSource              String?   @map("receita_source")
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   units  Unit[]
@@ -111,6 +131,12 @@ model Unit {
   /// Fuso IANA da unidade (BR_TIMEZONES em @sl/contracts).
   timezone      String
   cnes          String?  @db.Char(7)
+  /// Endereço da unidade (ADR-0022), preenchido à mão; a cidade e a UF ficam acima.
+  street        String?  @map("street")
+  number        String?  @map("number")
+  complement    String?  @map("complement")
+  district      String?  @map("district")
+  postalCode    String?  @map("postal_code")
   /// active | inactive
   status        String   @default("active")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
