@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0041.json`.
 ## Histórico
 - 2026-11-28 — criada (pending).
 - 2026-11-28 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0041` a partir da `feature/claude-m12-relatorios` (a4025b4).
+- 2026-11-28 — **aprovada** na rodada 1 (`.ai/reports/T-0041-review.md`): Codex `9bb1881`, testes do Claude `fd93935`, merge `cf5d677`.
