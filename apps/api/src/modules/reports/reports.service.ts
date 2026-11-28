@@ -29,6 +29,7 @@ import { unitsWith } from '../purchases/purchase-rules.js';
 import { appliedDosesReport, appointmentsReport, cashSessionsReport } from './definitions/activity-reports.js';
 import type { ReportRunner } from './definitions/definition.js';
 import { packageDemandReport, packagesReport } from './definitions/package-reports.js';
+import { registryReport } from './definitions/registry-report.js';
 import { expiryReport, lossesReport, stockMovementReport } from './definitions/stock-reports.js';
 import { scopeUnits } from './report-scope.js';
 import { buildReportTable } from './report-table.js';
@@ -67,6 +68,7 @@ export class ReportsService {
       'cash-sessions': cashSessionsReport,
       packages: packagesReport(packageReports),
       'package-demand': packageDemandReport(packageReports),
+      registry: registryReport,
     };
   }
 

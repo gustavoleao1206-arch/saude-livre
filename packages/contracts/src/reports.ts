@@ -46,6 +46,8 @@ export const REPORT_CODES = [
   'cash-sessions',
   'packages',
   'package-demand',
+  // (0.21.0, ADR-0022) Gerencial: o cadastro das empresas (cartão CNPJ) e das unidades.
+  'registry',
 ] as const;
 export const ReportCodeSchema = z.enum(REPORT_CODES, { error: 'Relatório desconhecido' });
 export type ReportCode = z.infer<typeof ReportCodeSchema>;
@@ -64,6 +66,7 @@ export const REPORT_GROUPS = [
   'session',
   'operator',
   'package',
+  'legal_entity',
 ] as const;
 export const ReportGroupSchema = z.enum(REPORT_GROUPS, { error: 'Selecione o agrupamento' });
 export type ReportGroup = z.infer<typeof ReportGroupSchema>;
@@ -81,6 +84,7 @@ export const REPORT_GROUP_LABELS: Record<ReportGroup, string> = {
   session: 'Por sessão',
   operator: 'Por operador',
   package: 'Por pacote',
+  legal_entity: 'Por CNPJ',
 };
 /** Agrupamentos de tempo: não aceitam comparação (os períodos não se alinham dia a dia). */
 export const REPORT_TIME_GROUPS: readonly ReportGroup[] = ['day', 'week', 'month'];
@@ -186,6 +190,7 @@ export const REPORT_GROUP_COLUMNS: Record<ReportGroup, readonly ReportColumnDefi
   ],
   operator: [col('operator', 'Operador')],
   package: [col('package', 'Pacote')],
+  legal_entity: [col('cnpj', 'CNPJ'), col('corporateName', 'Razão social')],
 };
 
 const m = (
@@ -201,6 +206,8 @@ const PACKAGE_DOSES = [
   m('scheduled', 'Doses agendadas'),
   m('expired', 'Doses vencidas'),
 ];
+
+const REGISTRY_ADDRESS = m('address', 'Endereço', 'text');
 
 export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
   'applied-doses': {
@@ -379,6 +386,41 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
       m('available', 'Disponível hoje', 'signed_integer'),
       m('missingForScheduled', 'Falta para o agendado'),
     ],
+  },
+  registry: {
+    code: 'registry',
+    slug: 'cadastro-das-empresas',
+    category: 'management',
+    title: 'Cadastro das empresas e unidades',
+    description:
+      'Os dados do cartão CNPJ (endereço, atividades, situação na Receita, abertura, natureza e porte) e o endereço de cada unidade.',
+    period: 'none',
+    units: 'multi',
+    groups: ['legal_entity', 'unit'],
+    filters: [],
+    compare: false,
+    measures: [
+      m('tradeName', 'Nome fantasia', 'text'),
+      REGISTRY_ADDRESS,
+      m('mainCnae', 'Atividade principal (CNAE)', 'text'),
+      m('secondaryCnaes', 'Atividades secundárias', 'text'),
+      m('receitaStatus', 'Situação na Receita', 'text'),
+      m('receitaStatusDate', 'Data da situação', 'date'),
+      m('openedOn', 'Abertura', 'date'),
+      m('legalNature', 'Natureza jurídica', 'text'),
+      m('size', 'Porte', 'text'),
+      m('checkedAt', 'Consultado na Receita em', 'datetime'),
+      m('units', 'Unidades'),
+    ],
+    measuresByGroup: {
+      unit: [
+        m('code', 'Código', 'text'),
+        m('cnpj', 'CNPJ', 'text'),
+        REGISTRY_ADDRESS,
+        m('cnes', 'CNES', 'text'),
+        m('status', 'Situação no sistema', 'text'),
+      ],
+    },
   },
 };
 

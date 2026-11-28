@@ -23,6 +23,8 @@ export interface RawRow {
   readonly key: string;
   readonly dims: Readonly<Record<string, ReportCell>>;
   readonly measures: Readonly<Record<string, MeasureValue>>;
+  /** Medidas que não são números (texto, data, mês, data e hora), já no formato da célula; não somam no total. */
+  readonly text?: Readonly<Record<string, string | null>>;
 }
 
 export interface RawResult {
@@ -46,6 +48,9 @@ export interface BuildReportInput {
 }
 
 const isMoney = (type: ReportColumnType) => type === 'money' || type === 'signed_money';
+/** Os tipos que somam no total (o percentual é recalculado à parte). */
+const NUMERIC: ReadonlySet<ReportColumnType> = new Set(['integer', 'signed_integer', 'money', 'signed_money']);
+const isNumeric = (type: ReportColumnType) => NUMERIC.has(type) || type === 'percent';
 
 /** Célula do envelope a partir do valor bruto (centavos viram o texto com duas casas). */
 export const toCell = (type: ReportColumnType, value: MeasureValue): ReportCell => {
@@ -80,6 +85,7 @@ interface Merged {
   readonly dims: Readonly<Record<string, ReportCell>>;
   current: Readonly<Record<string, MeasureValue>> | null;
   previous: Readonly<Record<string, MeasureValue>> | null;
+  text: Readonly<Record<string, string | null>>;
 }
 
 /**
@@ -95,11 +101,18 @@ export function buildReportTable(input: BuildReportInput): ReportTable {
 
   const merged = new Map<string, Merged>();
   for (const row of input.current.rows)
-    merged.set(row.key, { key: row.key, dims: row.dims, current: row.measures, previous: null });
+    merged.set(row.key, { key: row.key, dims: row.dims, current: row.measures, previous: null, text: row.text ?? {} });
   for (const row of input.previous?.rows ?? []) {
     const found = merged.get(row.key);
     if (found) found.previous = row.measures;
-    else merged.set(row.key, { key: row.key, dims: row.dims, current: null, previous: row.measures });
+    else
+      merged.set(row.key, {
+        key: row.key,
+        dims: row.dims,
+        current: null,
+        previous: row.measures,
+        text: row.text ?? {},
+      });
   }
   const all = [...merged.values()].sort((x, y) => {
     for (const column of dimColumns) {
@@ -118,6 +131,10 @@ export function buildReportTable(input: BuildReportInput): ReportTable {
     const values: Record<string, ReportCell> = {};
     for (const column of dimColumns) values[column.key] = row.dims[column.key] ?? null;
     for (const measure of measures) {
+      if (!isNumeric(measure.type)) {
+        values[measure.key] = row.text[measure.key] ?? null;
+        continue;
+      }
       const current = valueOf(row, 'current', measure.key, measure.type);
       values[measure.key] = toCell(measure.type, current);
       if (comparing && measure.comparable) {
@@ -135,7 +152,7 @@ export function buildReportTable(input: BuildReportInput): ReportTable {
     const sums: Record<string, MeasureValue> = {};
     for (const column of dimColumns) totals[column.key] = null;
     for (const measure of measures) {
-      const summable = measure.type !== 'percent' && !(input.noTotal ?? []).includes(measure.key);
+      const summable = NUMERIC.has(measure.type) && !(input.noTotal ?? []).includes(measure.key);
       const sum = (side: 'current' | 'previous') =>
         all.reduce<MeasureValue>(
           (acc, row) => add(acc, valueOf(row, side, measure.key, measure.type)),
@@ -153,7 +170,9 @@ export function buildReportTable(input: BuildReportInput): ReportTable {
       totals[measure.key] =
         measure.type === 'percent'
           ? (input.percentTotal?.(measure.key, sums) ?? null)
-          : toCell(measure.type, sums[measure.key] ?? null);
+          : NUMERIC.has(measure.type)
+            ? toCell(measure.type, sums[measure.key] ?? null)
+            : null;
     }
   }
 

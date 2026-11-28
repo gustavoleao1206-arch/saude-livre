@@ -958,6 +958,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0022: a consulta do cartão CNPJ na Receita (simulada nos testes).
+  'POST /legal-entities/{id}/receita-refresh': {
+    acesso: UNIDADES_REDE,
+    inocua: () => ({ caminho: `/legal-entities/${rnd()}/receita-refresh`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /legal-entities/:id/receita-refresh',
+        atk.admin,
+        'post',
+        (id) => `/legal-entities/${id}/receita-refresh`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /legal-entities/{id}/reactivate': {
     acesso: UNIDADES_REDE,
     inocua: () => ({ caminho: `/legal-entities/${rnd()}/reactivate`, status: [404] }),

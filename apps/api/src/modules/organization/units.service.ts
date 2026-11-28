@@ -31,6 +31,11 @@ const SELECT = {
   uf: true,
   timezone: true,
   cnes: true,
+  street: true,
+  number: true,
+  complement: true,
+  district: true,
+  postalCode: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -52,19 +57,47 @@ const toUnit = (row: Row): Unit => ({
   uf: row.uf as Uf,
   timezone: row.timezone as BrTimezone,
   cnes: row.cnes,
+  address: {
+    postalCode: row.postalCode,
+    street: row.street,
+    number: row.number,
+    complement: row.complement,
+    district: row.district,
+  },
   status: row.status as ActiveStatus,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
 
 /** Campos da unidade na auditoria (`code` sozinho é tratado como código de verificação). */
-const auditFields = (u: Pick<Row, 'name' | 'code' | 'city' | 'uf' | 'timezone' | 'cnes'>) => ({
+const auditFields = (
+  u: Pick<
+    Row,
+    | 'name'
+    | 'code'
+    | 'city'
+    | 'uf'
+    | 'timezone'
+    | 'cnes'
+    | 'street'
+    | 'number'
+    | 'complement'
+    | 'district'
+    | 'postalCode'
+  >,
+) => ({
   name: u.name,
   unitCode: u.code,
   city: u.city,
   uf: u.uf,
   timezone: u.timezone,
   cnes: u.cnes,
+  // (ADR-0022) O endereço da unidade (dado da empresa, não de pessoa).
+  street: u.street,
+  number: u.number,
+  complement: u.complement,
+  district: u.district,
+  postalCode: u.postalCode,
 });
 
 /**
@@ -154,6 +187,11 @@ export class UnitsService {
           uf: current.uf,
           timezone: current.timezone,
           cnes: current.cnes,
+          street: current.street,
+          number: current.number,
+          complement: current.complement,
+          district: current.district,
+          postalCode: current.postalCode,
         },
         input,
       );

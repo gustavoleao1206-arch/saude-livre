@@ -1,5 +1,25 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.21.0 — 2026-11-28 (ADR-0022: o cartão CNPJ pela Receita, o endereço da unidade e o relatório cadastral)
+
+Pedido do proprietário de 28/11/2026: os dados do cartão CNPJ por consulta automática na Receita, com a BrasilAPI (gratuita), e o endereço de cada unidade.
+
+### Acrescentado
+- **O cartão CNPJ:**
+  - `LegalEntity.receita` (`LegalEntityReceita`, nulo antes da primeira consulta): o endereço (`Address`), o CNAE principal e os secundários (`Cnae`), a situação e a data dela na Receita, a abertura, a natureza jurídica, o porte, a razão social e o nome fantasia na Receita, a data da consulta e a fonte (`CnpjLookupSource`: `simulated` ou `brasilapi`, com `CNPJ_LOOKUP_SOURCE_LABELS`);
+  - **não traz** o quadro de sócios (QSA), o telefone nem o e-mail;
+  - `POST /legal-entities/:id/receita-refresh` (`admin.units.manage`, de rede) → `LegalEntity`;
+  - os problemas `legal_entity.receita_unavailable` (503) e `legal_entity.receita_not_found` (422);
+  - a ação de auditoria `legal_entity.receita_refreshed`;
+  - `formatCnae` (`8630506` → `8630-5/06`).
+- **O endereço da unidade:**
+  - `Unit.address` (`UnitAddress`: CEP, logradouro, número, complemento, bairro; a cidade e a UF já existiam);
+  - `CreateUnitRequest` e `UpdateUnitRequest` aceitam `postalCode`, `street`, `number`, `complement` e `district`. Vazio vira nulo; o CEP com hífen vira dígitos.
+- **O relatório `registry`** ("Cadastro das empresas e unidades", gerencial, sem período):
+  - por CNPJ (o agrupamento novo `legal_entity`, com as colunas `cnpj` e `corporateName`), os dados do cartão e o número de unidades;
+  - por unidade, o código, o CNPJ, o endereço, o CNES e a situação no sistema.
+  - As colunas de texto e de data não somam no total.
+
 ## 0.20.2 — 2026-11-28 (M12 Relatórios, revisão da T-0040: as opções dos filtros)
 
 Pedido na revisão da T-0040. O Financeiro lê relatórios, mas não tem `packages.read`: a lista de pacotes do filtro dava erro de permissão. Um papel só com `reports.read` também não leria as vacinas.

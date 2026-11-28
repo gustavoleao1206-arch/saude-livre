@@ -151,6 +151,12 @@ const EnvSchema = z
      */
     CPF_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
     /**
+     * (ADR-0022) Consulta do cartão CNPJ na Receita. `simulated`: dados fictícios, sem chamada externa (padrão fora de
+     * produção, recusado em produção); `brasilapi`: dados abertos da Receita pela BrasilAPI, gratuita (padrão em
+     * produção, escolha do proprietário em 28/11/2026); `disabled`: a consulta responde indisponível.
+     */
+    CNPJ_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated', 'brasilapi']).optional(),
+    /**
      * (ADR-0015) Emissor de NFS-e. `simulated`: autoriza com chave fictícia, sem valor fiscal (padrão fora de
      * produção, recusado em produção); `disabled`: a fila não é processada (padrão em produção até o emissor
      * nacional, decisão F3).
@@ -189,6 +195,10 @@ const EnvSchema = z
     message: 'A consulta de CPF simulada não vale em produção (use disabled até o contrato com o Serpro)',
     path: ['CPF_LOOKUP_PROVIDER'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.CNPJ_LOOKUP_PROVIDER === 'simulated'), {
+    message: 'A consulta de CNPJ simulada não vale em produção (use brasilapi ou disabled)',
+    path: ['CNPJ_LOOKUP_PROVIDER'],
+  })
   .refine((env) => !(env.NODE_ENV === 'production' && env.FISCAL_PROVIDER === 'simulated'), {
     message: 'O emissor de notas simulado não vale em produção (use disabled até o emissor nacional)',
     path: ['FISCAL_PROVIDER'],
@@ -215,16 +225,28 @@ const EnvSchema = z
     },
   )
   .superRefine(checkEnvironment)
-  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, FISCAL_PROVIDER, RNDS_PROVIDER, WHATSAPP_PROVIDER, ...env }) => ({
-    ...env,
-    NODE_ENV: NODE_ENV ?? ('development' as const),
-    CPF_LOOKUP_PROVIDER:
-      CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
-    FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
-    RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
-    WHATSAPP_PROVIDER:
-      WHATSAPP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
-  }));
+  .transform(
+    ({
+      NODE_ENV,
+      CPF_LOOKUP_PROVIDER,
+      CNPJ_LOOKUP_PROVIDER,
+      FISCAL_PROVIDER,
+      RNDS_PROVIDER,
+      WHATSAPP_PROVIDER,
+      ...env
+    }) => ({
+      ...env,
+      NODE_ENV: NODE_ENV ?? ('development' as const),
+      CPF_LOOKUP_PROVIDER:
+        CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+      CNPJ_LOOKUP_PROVIDER:
+        CNPJ_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('brasilapi' as const) : ('simulated' as const)),
+      FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+      RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+      WHATSAPP_PROVIDER:
+        WHATSAPP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+    }),
+  );
 
 export type Env = z.output<typeof EnvSchema>;
 

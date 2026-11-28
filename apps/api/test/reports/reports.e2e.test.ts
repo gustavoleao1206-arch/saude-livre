@@ -120,7 +120,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     const res = await gerente.get('/reports/catalog', na());
     expectStatus(res, 200);
     const catalogo = ReportCatalogSchema.parse(res.body);
-    expect(catalogo.items).toHaveLength(8);
+    expect(catalogo.items).toHaveLength(9);
     for (const item of catalogo.items) {
       expect([...item.unitIds].sort()).toEqual([...net.manager.unitIds].sort());
       expect([...item.exportUnitIds].sort()).toEqual([...net.manager.unitIds].sort());

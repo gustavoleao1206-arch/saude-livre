@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   type ActiveStatus,
+  type CnpjLookupSource,
   type CreateLegalEntityRequestSchema,
   type LegalEntity,
   type LegalEntityListQueryParsed,
@@ -20,6 +21,14 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import {
+  CNPJ_LOOKUP_PROVIDER,
+  type CnpjCard,
+  type CnpjLookupProvider,
+  CnpjLookupUnavailableError,
+  CnpjNotFoundError,
+} from './cnpj-lookup.provider.js';
+import { ClockService } from '../../core/clock/clock.service.js';
 
 const SELECT = {
   id: true,
@@ -30,11 +39,84 @@ const SELECT = {
   createdAt: true,
   updatedAt: true,
   _count: { select: { units: true } },
+  receitaStreet: true,
+  receitaNumber: true,
+  receitaComplement: true,
+  receitaDistrict: true,
+  receitaPostalCode: true,
+  receitaCity: true,
+  receitaUf: true,
+  receitaMainCnaeCode: true,
+  receitaMainCnaeDescription: true,
+  receitaSecondaryCnaes: true,
+  receitaStatus: true,
+  receitaStatusDate: true,
+  receitaOpenedOn: true,
+  receitaLegalNature: true,
+  receitaSize: true,
+  receitaCorporateName: true,
+  receitaTradeName: true,
+  receitaCheckedAt: true,
+  receitaSource: true,
 } as const satisfies Prisma.LegalEntitySelect;
 
 type Row = Prisma.LegalEntityGetPayload<{ select: typeof SELECT }>;
 export type CreateLegalEntityInput = z.output<typeof CreateLegalEntityRequestSchema>;
 export type UpdateLegalEntityInput = z.output<typeof UpdateLegalEntityRequestSchema>;
+
+const isoDay = (value: Date | null): string | null => (value ? value.toISOString().slice(0, 10) : null);
+
+/** O cartão CNPJ da última consulta (ADR-0022), ou nulo antes da primeira. */
+const toReceita = (row: Row): LegalEntity['receita'] =>
+  row.receitaCheckedAt && row.receitaSource
+    ? {
+        address: {
+          postalCode: row.receitaPostalCode,
+          street: row.receitaStreet,
+          number: row.receitaNumber,
+          complement: row.receitaComplement,
+          district: row.receitaDistrict,
+          city: row.receitaCity,
+          uf: (row.receitaUf as NonNullable<LegalEntity['receita']>['address']['uf']) ?? null,
+        },
+        mainCnae: row.receitaMainCnaeCode
+          ? { code: row.receitaMainCnaeCode, description: row.receitaMainCnaeDescription ?? '' }
+          : null,
+        secondaryCnaes: (row.receitaSecondaryCnaes as { code: string; description: string }[] | null) ?? [],
+        status: row.receitaStatus,
+        statusDate: isoDay(row.receitaStatusDate),
+        openedOn: isoDay(row.receitaOpenedOn),
+        legalNature: row.receitaLegalNature,
+        size: row.receitaSize,
+        corporateName: row.receitaCorporateName,
+        tradeName: row.receitaTradeName,
+        checkedAt: row.receitaCheckedAt.toISOString(),
+        source: row.receitaSource as CnpjLookupSource,
+      }
+    : null;
+
+/** As colunas do cartão a partir da resposta do provedor. */
+const receitaColumns = (card: CnpjCard, source: CnpjLookupSource, at: Date) => ({
+  receitaStreet: card.street,
+  receitaNumber: card.number,
+  receitaComplement: card.complement,
+  receitaDistrict: card.district,
+  receitaPostalCode: card.postalCode,
+  receitaCity: card.city,
+  receitaUf: card.uf,
+  receitaMainCnaeCode: card.mainCnae?.code ?? null,
+  receitaMainCnaeDescription: card.mainCnae?.description ?? null,
+  receitaSecondaryCnaes: card.secondaryCnaes.map((c) => ({ code: c.code, description: c.description })),
+  receitaStatus: card.status,
+  receitaStatusDate: card.statusDate ? new Date(`${card.statusDate}T00:00:00Z`) : null,
+  receitaOpenedOn: card.openedOn ? new Date(`${card.openedOn}T00:00:00Z`) : null,
+  receitaLegalNature: card.legalNature,
+  receitaSize: card.size,
+  receitaCorporateName: card.corporateName,
+  receitaTradeName: card.tradeName,
+  receitaCheckedAt: at,
+  receitaSource: source,
+});
 
 const toLegalEntity = (row: Row): LegalEntity => ({
   id: row.id,
@@ -43,6 +125,7 @@ const toLegalEntity = (row: Row): LegalEntity => ({
   tradeName: row.tradeName,
   status: row.status as ActiveStatus,
   unitCount: row._count.units,
+  receita: toReceita(row),
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -60,7 +143,49 @@ export class LegalEntitiesService {
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
+    @Inject(CNPJ_LOOKUP_PROVIDER) private readonly cnpjLookup: CnpjLookupProvider,
   ) {}
+
+  /**
+   * `POST /legal-entities/:id/receita-refresh` (ADR-0022): consulta o cartão CNPJ na Receita FORA da transação e grava
+   * os campos do cartão numa transação, com a trava da linha. A razão social e o nome fantasia do cadastro não mudam.
+   */
+  async refreshFromReceita(auth: RequestAuth, client: ClientInfo, id: string): Promise<LegalEntity> {
+    const current = await this.get(id);
+    const source = this.cnpjLookup.source;
+    if (!source) throw new ProblemException('legal_entity.receita_unavailable');
+    let card: CnpjCard;
+    try {
+      card = await this.cnpjLookup.lookup(current.cnpj);
+    } catch (error) {
+      if (error instanceof CnpjNotFoundError) throw new ProblemException('legal_entity.receita_not_found');
+      if (error instanceof CnpjLookupUnavailableError) throw new ProblemException('legal_entity.receita_unavailable');
+      throw error;
+    }
+    return this.db.run(async (tx) => {
+      const before = await this.lock(tx, id);
+      const data = receitaColumns(card, source, this.clock.now());
+      const comparable = (value: unknown) =>
+        value instanceof Date ? value.toISOString() : JSON.stringify(value ?? null);
+      const changed = (Object.keys(data) as (keyof typeof data)[]).filter(
+        (key) => key !== 'receitaCheckedAt' && comparable(data[key]) !== comparable(before[key]),
+      );
+      const row = await tx.legalEntity.update({ where: { id }, data, select: SELECT });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'legal_entity.receita_refreshed',
+          entityType: 'legal_entity',
+          entityId: id,
+          entityLabel: row.corporateName,
+          changes: { source, receitaStatus: card.status, changed },
+        },
+        tx,
+      );
+      return toLegalEntity(row);
+    });
+  }
 
   async list(auth: RequestAuth, query: LegalEntityListQueryParsed): Promise<LegalEntityPage> {
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };

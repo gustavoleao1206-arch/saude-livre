@@ -11,6 +11,8 @@ export const MASK = '[oculto]';
  * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
  * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
  */
+/** (ADR-0022) O endereço da unidade. */
+const UNIT_ADDRESS_FIELDS = ['street', 'number', 'complement', 'district', 'postalCode'];
 const PRODUCT_FIELDS = [
   'manufacturer',
   'tradeName',
@@ -74,9 +76,23 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'legal_entity.updated': ['before.corporateName', 'before.tradeName', 'after.corporateName', 'after.tradeName'],
   'legal_entity.deactivated': [],
   'legal_entity.reactivated': [],
-  'unit.created': ['origin', 'legalEntityId', 'name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'],
+  'unit.created': [
+    'origin',
+    'legalEntityId',
+    'name',
+    'unitCode',
+    'city',
+    'uf',
+    'timezone',
+    'cnes',
+    // ADR-0022: o endereço da unidade (dado da empresa).
+    ...UNIT_ADDRESS_FIELDS,
+  ],
   'unit.updated': [
-    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes', ...UNIT_ADDRESS_FIELDS].flatMap((f) => [
+      `before.${f}`,
+      `after.${f}`,
+    ]),
   ],
   'unit.deactivated': [],
   'unit.reactivated': [],
@@ -167,6 +183,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
   'appointment.service_messages_opted_out': ['origin', 'channel'],
   'appointment.next_doses_viewed': ['results'],
+  // ADR-0022: a consulta do cartão CNPJ (dado de pessoa jurídica): a fonte, a situação e os nomes dos campos que mudaram.
+  'legal_entity.receita_refreshed': ['source', 'receitaStatus', 'changed'],
   // M12 (ADR-0021): os filtros e o tamanho da exportação, nunca o conteúdo (os relatórios só têm agregados).
   'report.exported': [
     'format',

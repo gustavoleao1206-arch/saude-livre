@@ -18,6 +18,11 @@ import {
   reportComparedPeriod,
   reportCsvText,
   applyReportQueryRules,
+  CNPJ_LOOKUP_SOURCE_LABELS,
+  CreateUnitRequestSchema,
+  formatCnae,
+  LegalEntityReceitaSchema,
+  UpdateUnitRequestSchema,
   ReportQuerySchema,
   reportFileName,
   reportMeasures,
@@ -46,18 +51,26 @@ describe('M12: catálogo', () => {
     expect(reportCodeBySlug('nao-existe')).toBeNull();
   });
 
-  it('a 1ª entrega (RL1) é dos oito operacionais', () => {
-    expect(REPORT_CODES).toHaveLength(8);
-    expect(REPORT_CODES.every((code) => REPORT_CATALOG[code].category === 'operational')).toBe(true);
+  it('a 1ª entrega (RL1) é dos oito operacionais; o cadastral (0.21.0) é gerencial', () => {
+    const operational = REPORT_CODES.filter((code) => REPORT_CATALOG[code].category === 'operational');
+    expect(operational).toHaveLength(8);
+    expect(REPORT_CATALOG.registry).toMatchObject({
+      category: 'management',
+      period: 'none',
+      groups: ['legal_entity', 'unit'],
+    });
   });
 
   it('nenhuma coluna de nenhum relatório traz dado pessoal de paciente (RL4)', () => {
-    const forbidden =
-      /patient|paciente|cpf|cns|birth|nasc|phone|telefone|email|e-mail|address|endere|guardian|respons|sexo|\bsex\b/i;
+    const person =
+      /patient|paciente|cpf|cns|birth|nasc|phone|telefone|email|e-mail|guardian|respons|sexo|\bsex\b|socio|sócio|qsa/i;
+    // O endereço só no cadastral, que é de pessoa jurídica e de unidade (ADR-0022).
+    const address = /address|endere/i;
     for (const code of REPORT_CODES) {
       for (const group of REPORT_CATALOG[code].groups) {
         for (const column of reportColumns(code, group, REPORT_CATALOG[code].compare ? 'previous_period' : 'none')) {
-          expect(`${column.key} ${column.label}`).not.toMatch(forbidden);
+          expect(`${column.key} ${column.label}`).not.toMatch(person);
+          if (code !== 'registry') expect(`${column.key} ${column.label}`).not.toMatch(address);
         }
       }
     }
@@ -401,5 +414,88 @@ describe('M12: permissão, auditoria e problema', () => {
 
   it('o limite de exportações responde 429', () => {
     expect(PROBLEM_CODES.find((p) => p.code === 'report.export_limit_reached')?.status).toBe(429);
+  });
+});
+
+describe('0.21.0: cartão CNPJ, endereço da unidade e o relatório cadastral', () => {
+  it('o cadastral por CNPJ e por unidade tem as colunas do cartão, sem sócios', () => {
+    expect(reportColumns('registry', 'legal_entity').map((c) => c.key)).toEqual([
+      'cnpj',
+      'corporateName',
+      'tradeName',
+      'address',
+      'mainCnae',
+      'secondaryCnaes',
+      'receitaStatus',
+      'receitaStatusDate',
+      'openedOn',
+      'legalNature',
+      'size',
+      'checkedAt',
+      'units',
+    ]);
+    expect(reportColumns('registry', 'unit').map((c) => c.key)).toEqual([
+      'unit',
+      'code',
+      'cnpj',
+      'address',
+      'cnes',
+      'status',
+    ]);
+    expect(reportQuerySchema('registry').safeParse({ from: '2026-11-01' }).success).toBe(false);
+  });
+
+  it('formata o CNAE como no cartão', () => {
+    expect(formatCnae('8630506')).toBe('8630-5/06');
+  });
+
+  it('o endereço da unidade: CEP com hífen vira dígitos, vazio vira nulo, e a alteração aceita só um campo', () => {
+    const base = {
+      legalEntityId: U1,
+      name: 'Unidade Teste',
+      code: 'tst-01',
+      city: 'Maceió',
+      uf: 'AL',
+      timezone: 'America/Maceio',
+    };
+    expect(
+      CreateUnitRequestSchema.parse({ ...base, postalCode: '57073-470', street: 'R Exemplo', complement: '' }),
+    ).toMatchObject({ postalCode: '57073470', street: 'R Exemplo', complement: null, number: null, district: null });
+    expect(CreateUnitRequestSchema.safeParse({ ...base, postalCode: '5707' }).success).toBe(false);
+    expect(UpdateUnitRequestSchema.parse({ district: 'Ponta Verde' })).toEqual({ district: 'Ponta Verde' });
+  });
+
+  it('o CNPJ traz o cartão da última consulta (ou nulo), com a fonte', () => {
+    const receita = {
+      address: {
+        postalCode: '57073470',
+        street: 'R Exemplo',
+        number: '10',
+        complement: null,
+        district: 'Centro',
+        city: 'Maceió',
+        uf: 'AL',
+      },
+      mainCnae: { code: '8630506', description: 'Serviços de vacinação e imunização humana' },
+      secondaryCnaes: [],
+      status: 'ATIVA',
+      statusDate: '2020-01-02',
+      openedOn: '2020-01-02',
+      legalNature: 'Sociedade Empresária Limitada',
+      size: 'MICRO EMPRESA',
+      corporateName: 'EMPRESA EXEMPLO LTDA',
+      tradeName: null,
+      checkedAt: '2026-11-28T12:00:00.000Z',
+      source: 'simulated',
+    };
+    expect(LegalEntityReceitaSchema.safeParse(receita).success).toBe(true);
+    expect(LegalEntityReceitaSchema.safeParse({ ...receita, source: 'serpro' }).success).toBe(false);
+    expect(CNPJ_LOOKUP_SOURCE_LABELS.simulated).toContain('simulada');
+  });
+
+  it('a consulta tem auditoria e problemas próprios', () => {
+    expect(AUDIT_ACTIONS).toContain('legal_entity.receita_refreshed');
+    expect(PROBLEM_CODES.find((p) => p.code === 'legal_entity.receita_unavailable')?.status).toBe(503);
+    expect(PROBLEM_CODES.find((p) => p.code === 'legal_entity.receita_not_found')?.status).toBe(422);
   });
 });

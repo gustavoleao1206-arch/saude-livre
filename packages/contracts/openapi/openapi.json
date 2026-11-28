@@ -1883,6 +1883,140 @@
         ]
       }
     },
+    "/api/v1/legal-entities/{id}/receita-refresh": {
+      "post": {
+        "description": "Consulta o CNPJ na Receita (ADR-0022: BrasilAPI em produção, simulado fora dela) e grava o endereço, as atividades (CNAE), a situação, a abertura, a natureza jurídica e o porte. Não guarda sócios, telefone nem e-mail.",
+        "operationId": "refreshLegalEntityFromReceita",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CNPJ com o cartão atualizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `legal_entity.receita_not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (application/problem+json): `legal_entity.receita_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Atualiza o cartão CNPJ pela Receita",
+        "tags": [
+          "administração: CNPJs"
+        ]
+      }
+    },
     "/api/v1/legal-entities/{id}/reactivate": {
       "post": {
         "operationId": "reactivateLegalEntity",
@@ -5007,6 +5141,7 @@
                 "legal_entity.updated",
                 "legal_entity.deactivated",
                 "legal_entity.reactivated",
+                "legal_entity.receita_refreshed",
                 "unit.created",
                 "unit.updated",
                 "unit.deactivated",
@@ -20957,7 +21092,8 @@
                 "reason",
                 "session",
                 "operator",
-                "package"
+                "package",
+                "legal_entity"
               ]
             }
           },
@@ -21162,7 +21298,8 @@
                 "reason",
                 "session",
                 "operator",
-                "package"
+                "package",
+                "legal_entity"
               ]
             }
           },
@@ -21382,7 +21519,8 @@
                 "reason",
                 "session",
                 "operator",
-                "package"
+                "package",
+                "legal_entity"
               ]
             }
           },
@@ -40116,6 +40254,8 @@
               "patient.inactive",
               "patient.invalid_duplicate_target",
               "patient.usage_limit_reached",
+              "legal_entity.receita_unavailable",
+              "legal_entity.receita_not_found",
               "report.export_limit_reached",
               "application.entitlement_unavailable",
               "application.lot_unavailable",
@@ -40965,6 +41105,14 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "receita": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LegalEntityReceita"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -40983,8 +41131,180 @@
           "tradeName",
           "status",
           "unitCount",
+          "receita",
           "createdAt",
           "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "LegalEntityReceita": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "mainCnae": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Cnae"
+              }
+            ]
+          },
+          "secondaryCnaes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Cnae"
+            }
+          },
+          "status": {
+            "nullable": true,
+            "type": "string"
+          },
+          "statusDate": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "openedOn": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "legalNature": {
+            "nullable": true,
+            "type": "string"
+          },
+          "size": {
+            "nullable": true,
+            "type": "string"
+          },
+          "corporateName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "tradeName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "simulated",
+              "brasilapi"
+            ]
+          }
+        },
+        "required": [
+          "address",
+          "mainCnae",
+          "secondaryCnaes",
+          "status",
+          "statusDate",
+          "openedOn",
+          "legalNature",
+          "size",
+          "corporateName",
+          "tradeName",
+          "checkedAt",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "Address": {
+        "type": "object",
+        "properties": {
+          "postalCode": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{8}$"
+          },
+          "street": {
+            "nullable": true,
+            "type": "string"
+          },
+          "number": {
+            "nullable": true,
+            "type": "string"
+          },
+          "complement": {
+            "nullable": true,
+            "type": "string"
+          },
+          "district": {
+            "nullable": true,
+            "type": "string"
+          },
+          "city": {
+            "nullable": true,
+            "type": "string"
+          },
+          "uf": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          }
+        },
+        "required": [
+          "postalCode",
+          "street",
+          "number",
+          "complement",
+          "district",
+          "city",
+          "uf"
+        ],
+        "additionalProperties": false
+      },
+      "Cnae": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{7}$"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "description"
         ],
         "additionalProperties": false
       },
@@ -41135,6 +41455,9 @@
             "type": "string",
             "pattern": "^\\d{7}$"
           },
+          "address": {
+            "$ref": "#/components/schemas/UnitAddress"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -41163,9 +41486,44 @@
           "uf",
           "timezone",
           "cnes",
+          "address",
           "status",
           "createdAt",
           "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "UnitAddress": {
+        "type": "object",
+        "properties": {
+          "postalCode": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{8}$"
+          },
+          "street": {
+            "nullable": true,
+            "type": "string"
+          },
+          "number": {
+            "nullable": true,
+            "type": "string"
+          },
+          "complement": {
+            "nullable": true,
+            "type": "string"
+          },
+          "district": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "postalCode",
+          "street",
+          "number",
+          "complement",
+          "district"
         ],
         "additionalProperties": false
       },
@@ -41251,6 +41609,38 @@
             "pattern": "^[\\d.\\s-]+$",
             "description": "CNES (7 dígitos), com ou sem pontuação",
             "example": "1234567"
+          },
+          "postalCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 12,
+            "pattern": "^[\\d.\\s-]+$",
+            "description": "CEP (8 dígitos), com ou sem hífen",
+            "example": "57000-000"
+          },
+          "street": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "number": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "complement": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "district": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
           }
         },
         "required": [
@@ -41339,6 +41729,38 @@
             "pattern": "^[\\d.\\s-]+$",
             "description": "CNES (7 dígitos), com ou sem pontuação",
             "example": "1234567"
+          },
+          "postalCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 12,
+            "pattern": "^[\\d.\\s-]+$",
+            "description": "CEP (8 dígitos), com ou sem hífen",
+            "example": "57000-000"
+          },
+          "street": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "number": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "complement": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "district": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
           }
         }
       },
@@ -42240,6 +42662,7 @@
               "legal_entity.updated",
               "legal_entity.deactivated",
               "legal_entity.reactivated",
+              "legal_entity.receita_refreshed",
               "unit.created",
               "unit.updated",
               "unit.deactivated",
@@ -43693,79 +44116,6 @@
         "required": [
           "number",
           "whatsapp"
-        ],
-        "additionalProperties": false
-      },
-      "Address": {
-        "type": "object",
-        "properties": {
-          "postalCode": {
-            "nullable": true,
-            "type": "string",
-            "pattern": "^\\d{8}$"
-          },
-          "street": {
-            "nullable": true,
-            "type": "string"
-          },
-          "number": {
-            "nullable": true,
-            "type": "string"
-          },
-          "complement": {
-            "nullable": true,
-            "type": "string"
-          },
-          "district": {
-            "nullable": true,
-            "type": "string"
-          },
-          "city": {
-            "nullable": true,
-            "type": "string"
-          },
-          "uf": {
-            "nullable": true,
-            "type": "string",
-            "enum": [
-              "AC",
-              "AL",
-              "AP",
-              "AM",
-              "BA",
-              "CE",
-              "DF",
-              "ES",
-              "GO",
-              "MA",
-              "MT",
-              "MS",
-              "MG",
-              "PA",
-              "PB",
-              "PR",
-              "PE",
-              "PI",
-              "RJ",
-              "RN",
-              "RS",
-              "RO",
-              "RR",
-              "SC",
-              "SP",
-              "SE",
-              "TO"
-            ]
-          }
-        },
-        "required": [
-          "postalCode",
-          "street",
-          "number",
-          "complement",
-          "district",
-          "city",
-          "uf"
         ],
         "additionalProperties": false
       },
@@ -54040,7 +54390,8 @@
               "appointments",
               "cash-sessions",
               "packages",
-              "package-demand"
+              "package-demand",
+              "registry"
             ]
           },
           "unitIds": {
@@ -54132,7 +54483,8 @@
               "appointments",
               "cash-sessions",
               "packages",
-              "package-demand"
+              "package-demand",
+              "registry"
             ]
           },
           "title": {
@@ -54181,7 +54533,8 @@
                   "reason",
                   "session",
                   "operator",
-                  "package"
+                  "package",
+                  "legal_entity"
                 ]
               },
               "compare": {

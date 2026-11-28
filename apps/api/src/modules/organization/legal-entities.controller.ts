@@ -100,6 +100,30 @@ export class LegalEntitiesController {
     return this.legalEntities.setStatus(auth, meta.client, id, 'inactive');
   }
 
+  @Post(':id/receita-refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'refreshLegalEntityFromReceita',
+    summary: 'Atualiza o cartão CNPJ pela Receita',
+    description:
+      'Consulta o CNPJ na Receita (ADR-0022: BrasilAPI em produção, simulado fora dela) e grava o endereço, as ' +
+      'atividades (CNAE), a situação, a abertura, a natureza jurídica e o porte. Não guarda sócios, telefone nem e-mail.',
+  })
+  @ResponseSchema(LegalEntitySchema, { description: 'CNPJ com o cartão atualizado' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'legal_entity.receita_unavailable',
+    'legal_entity.receita_not_found',
+  )
+  refreshFromReceita(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<LegalEntity> {
+    return this.legalEntities.refreshFromReceita(auth, meta.client, id);
+  }
+
   @Post(':id/reactivate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'reactivateLegalEntity', summary: 'Reativa um CNPJ' })

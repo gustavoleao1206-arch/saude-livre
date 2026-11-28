@@ -207,6 +207,7 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
           id: crypto.randomUUID(),
           status: "active",
           unitCount: 0,
+          receita: null,
           createdAt: now(),
           updatedAt: now(),
         });
@@ -263,8 +264,11 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         const entity = find(db.entities, data.legalEntityId);
         if (entity.status !== "active") fail("organization.legal_entity_inactive");
         if (db.units.some((u) => u.code === data.code)) fail("organization.unit_code_duplicate");
+        const { postalCode, street, number, complement, district, ...rest } = data;
         const unit = C.UnitSchema.parse({
-          ...data,
+          ...rest,
+          // (0.21.0) Os campos do endereço chegam planos e saem em `address`, como na API.
+          address: { postalCode, street, number, complement, district },
           id: crypto.randomUUID(),
           legalEntityName: entity.corporateName,
           status: "active",
@@ -282,7 +286,11 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         const data = parse(C.UpdateUnitRequestSchema, input);
         if (find(db.entities, unit.legalEntityId).status !== "active") fail("organization.legal_entity_inactive");
         if (db.units.some((u) => u.id !== id && u.code === data.code)) fail("organization.unit_code_duplicate");
-        Object.assign(unit, data, { updatedAt: now() });
+        const { postalCode, street, number, complement, district, ...rest } = data;
+        const address = Object.fromEntries(
+          Object.entries({ postalCode, street, number, complement, district }).filter(([, v]) => v !== undefined),
+        );
+        Object.assign(unit, rest, { address: { ...unit.address, ...address }, updatedAt: now() });
         audit("unit.updated", "unit", id, unit.name);
         return C.UnitSchema.parse(unit);
       }),

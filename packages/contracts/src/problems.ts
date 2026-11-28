@@ -240,6 +240,17 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Você atingiu o limite de consultas a cadastros. Tente de novo mais tarde ou fale com o administrador.',
   },
+  // ------------------------------------------------------------------ cartão CNPJ (0.21.0, ADR-0022)
+  {
+    code: 'legal_entity.receita_unavailable',
+    status: 503,
+    message: 'A consulta à Receita está indisponível agora. O cadastro não mudou; tente de novo em instantes.',
+  },
+  {
+    code: 'legal_entity.receita_not_found',
+    status: 422,
+    message: 'A Receita não encontrou este CNPJ.',
+  },
   /** (0.20.0, M12) Exportações de relatório por pessoa em uma hora (`REPORT_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
   {
     code: 'report.export_limit_reached',

@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = [
   'legal_entity.updated',
   'legal_entity.deactivated',
   'legal_entity.reactivated',
+  // (0.21.0, ADR-0022) Consulta do cartão CNPJ na Receita: a fonte, a situação e os campos que mudaram.
+  'legal_entity.receita_refreshed',
   'unit.created',
   'unit.updated',
   'unit.deactivated',
@@ -333,6 +335,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'legal_entity.created': 'CNPJ cadastrado',
   'legal_entity.updated': 'CNPJ alterado',
   'legal_entity.deactivated': 'CNPJ desativado',
+  'legal_entity.receita_refreshed': 'Cartão CNPJ atualizado pela Receita',
   'legal_entity.reactivated': 'CNPJ reativado',
   'unit.created': 'Unidade cadastrada',
   'unit.updated': 'Unidade alterada',

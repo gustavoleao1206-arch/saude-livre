@@ -324,6 +324,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/legal-entities/{id}/receita-refresh': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Atualiza o cartão CNPJ pela Receita
+     * @description Consulta o CNPJ na Receita (ADR-0022: BrasilAPI em produção, simulado fora dela) e grava o endereço, as atividades (CNAE), a situação, a abertura, a natureza jurídica e o porte. Não guarda sócios, telefone nem e-mail.
+     */
+    post: operations['refreshLegalEntityFromReceita'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/legal-entities/{id}/reactivate': {
     parameters: {
       query?: never;
@@ -4836,6 +4856,8 @@ export interface components {
         | 'patient.inactive'
         | 'patient.invalid_duplicate_target'
         | 'patient.usage_limit_reached'
+        | 'legal_entity.receita_unavailable'
+        | 'legal_entity.receita_not_found'
         | 'report.export_limit_reached'
         | 'application.entitlement_unavailable'
         | 'application.lot_unavailable'
@@ -5227,10 +5249,71 @@ export interface components {
       /** @enum {string} */
       status: 'active' | 'inactive';
       unitCount: number;
+      receita: components['schemas']['LegalEntityReceita'] | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
       updatedAt: string;
+    };
+    LegalEntityReceita: {
+      address: components['schemas']['Address'];
+      mainCnae: components['schemas']['Cnae'] | null;
+      secondaryCnaes: components['schemas']['Cnae'][];
+      status: string | null;
+      /** Format: date */
+      statusDate: string | null;
+      /** Format: date */
+      openedOn: string | null;
+      legalNature: string | null;
+      size: string | null;
+      corporateName: string | null;
+      tradeName: string | null;
+      /** Format: date-time */
+      checkedAt: string;
+      /** @enum {string} */
+      source: 'simulated' | 'brasilapi';
+    };
+    Address: {
+      postalCode: string | null;
+      street: string | null;
+      number: string | null;
+      complement: string | null;
+      district: string | null;
+      city: string | null;
+      /** @enum {string|null} */
+      uf:
+        | 'AC'
+        | 'AL'
+        | 'AP'
+        | 'AM'
+        | 'BA'
+        | 'CE'
+        | 'DF'
+        | 'ES'
+        | 'GO'
+        | 'MA'
+        | 'MT'
+        | 'MS'
+        | 'MG'
+        | 'PA'
+        | 'PB'
+        | 'PR'
+        | 'PE'
+        | 'PI'
+        | 'RJ'
+        | 'RN'
+        | 'RS'
+        | 'RO'
+        | 'RR'
+        | 'SC'
+        | 'SP'
+        | 'SE'
+        | 'TO'
+        | null;
+    };
+    Cnae: {
+      code: string;
+      description: string;
     };
     CreateLegalEntityRequest: {
       /**
@@ -5306,12 +5389,20 @@ export interface components {
         | 'America/Eirunepe'
         | 'America/Rio_Branco';
       cnes: string | null;
+      address: components['schemas']['UnitAddress'];
       /** @enum {string} */
       status: 'active' | 'inactive';
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
       updatedAt: string;
+    };
+    UnitAddress: {
+      postalCode: string | null;
+      street: string | null;
+      number: string | null;
+      complement: string | null;
+      district: string | null;
     };
     CreateUnitRequest: {
       /** Format: uuid */
@@ -5371,6 +5462,15 @@ export interface components {
        * @example 1234567
        */
       cnes?: string | null;
+      /**
+       * @description CEP (8 dígitos), com ou sem hífen
+       * @example 57000-000
+       */
+      postalCode?: string | null;
+      street?: string | null;
+      number?: string | null;
+      complement?: string | null;
+      district?: string | null;
     };
     UpdateUnitRequest: {
       name?: string;
@@ -5428,6 +5528,15 @@ export interface components {
        * @example 1234567
        */
       cnes?: string | null;
+      /**
+       * @description CEP (8 dígitos), com ou sem hífen
+       * @example 57000-000
+       */
+      postalCode?: string | null;
+      street?: string | null;
+      number?: string | null;
+      complement?: string | null;
+      district?: string | null;
     };
     UserPage: {
       items: components['schemas']['User'][];
@@ -5821,6 +5930,7 @@ export interface components {
         | 'legal_entity.updated'
         | 'legal_entity.deactivated'
         | 'legal_entity.reactivated'
+        | 'legal_entity.receita_refreshed'
         | 'unit.created'
         | 'unit.updated'
         | 'unit.deactivated'
@@ -6398,44 +6508,6 @@ export interface components {
     Phone: {
       number: string;
       whatsapp: boolean;
-    };
-    Address: {
-      postalCode: string | null;
-      street: string | null;
-      number: string | null;
-      complement: string | null;
-      district: string | null;
-      city: string | null;
-      /** @enum {string|null} */
-      uf:
-        | 'AC'
-        | 'AL'
-        | 'AP'
-        | 'AM'
-        | 'BA'
-        | 'CE'
-        | 'DF'
-        | 'ES'
-        | 'GO'
-        | 'MA'
-        | 'MT'
-        | 'MS'
-        | 'MG'
-        | 'PA'
-        | 'PB'
-        | 'PR'
-        | 'PE'
-        | 'PI'
-        | 'RJ'
-        | 'RN'
-        | 'RS'
-        | 'RO'
-        | 'RR'
-        | 'SC'
-        | 'SP'
-        | 'SE'
-        | 'TO'
-        | null;
     };
     PatientInactivation: {
       /** @enum {string} */
@@ -9283,7 +9355,8 @@ export interface components {
         | 'appointments'
         | 'cash-sessions'
         | 'packages'
-        | 'package-demand';
+        | 'package-demand'
+        | 'registry';
       unitIds: string[];
       exportUnitIds: string[];
     };
@@ -9309,7 +9382,8 @@ export interface components {
         | 'appointments'
         | 'cash-sessions'
         | 'packages'
-        | 'package-demand';
+        | 'package-demand'
+        | 'registry';
       title: string;
       /** Format: date-time */
       generatedAt: string;
@@ -9333,7 +9407,8 @@ export interface components {
           | 'reason'
           | 'session'
           | 'operator'
-          | 'package';
+          | 'package'
+          | 'legal_entity';
         /** @enum {string} */
         compare: 'none' | 'previous_period' | 'previous_year';
         /** Format: date */
@@ -13621,6 +13696,91 @@ export interface operations {
       };
     };
   };
+  refreshLegalEntityFromReceita: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description CNPJ com o cartão atualizado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LegalEntity'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `legal_entity.receita_not_found` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `legal_entity.receita_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   reactivateLegalEntity: {
     parameters: {
       query?: never;
@@ -15516,6 +15676,7 @@ export interface operations {
           | 'legal_entity.updated'
           | 'legal_entity.deactivated'
           | 'legal_entity.reactivated'
+          | 'legal_entity.receita_refreshed'
           | 'unit.created'
           | 'unit.updated'
           | 'unit.deactivated'
@@ -25040,7 +25201,8 @@ export interface operations {
           | 'reason'
           | 'session'
           | 'operator'
-          | 'package';
+          | 'package'
+          | 'legal_entity';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
@@ -25129,7 +25291,8 @@ export interface operations {
           | 'reason'
           | 'session'
           | 'operator'
-          | 'package';
+          | 'package'
+          | 'legal_entity';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
@@ -25228,7 +25391,8 @@ export interface operations {
           | 'reason'
           | 'session'
           | 'operator'
-          | 'package';
+          | 'package'
+          | 'legal_entity';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;

@@ -111,7 +111,7 @@ beforeEach(() => {
   window.print = vi.fn();
 });
 
-it("catálogo agrupado e links dos oito relatórios com selo de exportação", async () => {
+it("catálogo agrupado e links de todos os relatórios com selo de exportação", async () => {
   mount(<ReportsCatalogPage />);
   expect(screen.getByRole("status")).toHaveTextContent("Carregando");
   await screen.findByRole("heading", { name: "Operacionais" });
@@ -120,7 +120,9 @@ it("catálogo agrupado e links dos oito relatórios com selo de exportação", a
       "href",
       `/relatorios/${C.REPORT_CATALOG[code].slug}`,
     );
-  expect(screen.getAllByText("Exporta CSV e impressão")).toHaveLength(8);
+  // (0.21.0) Os operacionais e o cadastral (gerencial).
+  await screen.findByRole("heading", { name: "Gerenciais" });
+  expect(screen.getAllByText("Exporta CSV e impressão")).toHaveLength(C.REPORT_CODES.length);
 });
 it("catálogo vazio e recuperação de erro", async () => {
   let denied = true;
