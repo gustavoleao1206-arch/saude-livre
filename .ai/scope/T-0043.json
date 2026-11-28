@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0043 (correção do proprietário de 28/11/2026, com print: \"estes dois botoes tem que está dentro da aba PACOTES\"). Os relatórios dos pacotes e a Demanda viram abas da tela Pacotes; o catálogo de Gestão › Relatórios só leva até elas. Sem API, contratos nem permissões novas. As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/pacotes/**",
+    "apps/web/src/app/(app)/relatorios/[codigo]/page.tsx",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/features/reports/catalog.tsx",
+    "apps/web/tests/packages/**",
+    "apps/web/tests/reports/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/app/(app)/relatorios/[codigo]/imprimir/**",
+    "apps/web/src/mocks/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
