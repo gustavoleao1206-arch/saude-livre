@@ -52,13 +52,26 @@ const mount = (session = getMockSession()) =>
     </SessionProvider>,
   );
 const input = (label: string) => screen.getByLabelText(label, { exact: true });
+/**
+ * A linha da tabela com o texto. O nome também aparece fora da tabela (a opção do filtro de CNPJ, por exemplo), e a
+ * tabela carrega depois; por isso espera a linha, e não só o texto.
+ */
+const rowWith = (text: string) =>
+  waitFor(() => {
+    const row = screen
+      .getAllByText(text)
+      .map((element) => element.closest("tr"))
+      .find((element) => element !== null);
+    if (!row) throw new Error(`A linha com "${text}" ainda não apareceu.`);
+    return row;
+  });
 async function editEntity(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("tab", { name: "Pessoas jurídicas (CNPJ)" }));
-  const row = (await screen.findByText(db.entities[0]!.corporateName)).closest("tr")!;
+  const row = await rowWith(db.entities[0]!.corporateName);
   await user.click(within(row).getByRole("button", { name: "Editar" }));
 }
 async function editUnit(user: ReturnType<typeof userEvent.setup>, index = 0) {
-  const row = (await screen.findByText(db.units[index]!.name)).closest("tr")!;
+  const row = await rowWith(db.units[index]!.name);
   await user.click(within(row).getByRole("button", { name: "Editar" }));
 }
 async function newUnit(user: ReturnType<typeof userEvent.setup>) {
