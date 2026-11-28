@@ -14,6 +14,7 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   caixa: ["packages.read", "dashboard.view", "patients.read", "sales.read", "sales.write", "sales.cash.operate"],
   financeiro: [
     "reports.read",
+    "reports.export",
     "companies.read",
     "companies.manage",
     "finance.read",
@@ -28,6 +29,7 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "suppliers.manage",
   ],
   gerente: [
+    "reports.export",
     "crm.contact",
     "appointments.manage",
     "appointments.settings",

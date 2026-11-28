@@ -45,7 +45,7 @@ function AppSidebar() {
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className="print:hidden">
       <SidebarHeader className="px-4 py-4">
         <BrandLogo compact={compact} />
       </SidebarHeader>
@@ -176,12 +176,12 @@ export function AppShell({
   return (
     <SessionProvider session={session}>
       <SidebarProvider defaultOpen={defaultOpen}>
-        <a href="#conteudo" className="sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
+        <a href="#conteudo" className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
           Pular para o conteúdo
         </a>
         <AppSidebar />
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
+          <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
             <SidebarTrigger className="size-10 shrink-0" />
             <div className="mr-1 hidden h-6 border-l sm:block" />
             <UnitSelector />
@@ -195,7 +195,7 @@ export function AppShell({
           <main id="conteudo" tabIndex={-1} className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8">
             {children}
           </main>
-          <footer className="px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
+          <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
             SAÚDE LIVRE CRM · Dados fictícios para demonstração
           </footer>
         </div>
