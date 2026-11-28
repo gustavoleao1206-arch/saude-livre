@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.2 — 2026-11-28 (M09 Pacotes, C-27a: relatórios e a demanda para as compras)
+
+Pedido do proprietário de 28/11/2026 (seção 5). Só contagens e valores, sem nomes de pessoas.
+
+### Acrescentado
+- `GET /package-reports/summary?unitId&from&to[&packageId][&vaccineId]` (`sales.read` ou `reports.read` na unidade) → `PackageReport`:
+  - pacotes vendidos no período com o total, o recebido e o que falta receber;
+  - doses aplicadas no período e, hoje, as pendentes, agendadas e vencidas;
+  - pessoas a chamar: dose a aplicar, sem agendamento, com a previsão até o fim do período. Só a contagem; os nomes estão na lista "doses compradas" do CRM, que confere o consentimento;
+  - os mesmos números por pacote e por vacina. Até `PACKAGE_REPORT_MAX_DAYS` (366) dias.
+- `GET /package-reports/demand?from&to[&unitId][&vaccineId]` (`stock.read`, `sales.read` ou `reports.read`) → `PackageDemand`: por vacina, as doses a entregar (pacote e avulsa, sem as de pacote vencidas), as agendadas no período, o estoque disponível de cada unidade e o que falta para o agendado.
+
 ## 0.19.1 — 2026-11-28 (M09 Pacotes, C-26: "Meus pacotes", estorno com descarte, pessoas por lote e a origem da dose)
 
 Pedido do proprietário de 28/11/2026 (seções 3, 4 e 5; teste 10). `.ai/architecture/M09-pacotes.md`, 6.6.

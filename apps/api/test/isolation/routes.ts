@@ -3575,6 +3575,54 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (C-27): o resumo dos pacotes da unidade e a demanda para as compras.
+  'GET /package-reports/summary': {
+    acesso: permissao(['sales.read', 'reports.read']),
+    inocua: () => ({
+      caminho: `/package-reports/summary?unitId=${rnd()}&from=2026-11-01&to=2026-11-30`,
+      status: [400],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'GET /package-reports/summary com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/package-reports/summary?unitId=${unitId}&from=2026-11-01&to=2026-11-30`),
+        vic.unitId,
+      );
+      // O filtro pelo pacote de outra rede não traz nada dela.
+      const res = await atk.admin.get(
+        `/package-reports/summary?unitId=${atk.unitId}&from=2026-11-01&to=2026-11-30&packageId=${vic.pacotes.pacoteId}`,
+      );
+      if (v.status('GET /package-reports/summary com o pacote de outro tenant', res, 200)) {
+        v.verdade(
+          'GET /package-reports/summary com o pacote de outro tenant',
+          !JSON.stringify(res.body).includes(vic.pacotes.pacoteNome),
+          'o nome do pacote da outra rede aparece',
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /package-reports/demand': {
+    acesso: permissao(['stock.read', 'sales.read', 'reports.read']),
+    inocua: () => ({ caminho: '/package-reports/demand?from=2026-11-01&to=2026-11-30', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'GET /package-reports/demand com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/package-reports/demand?from=2026-11-01&to=2026-11-30&unitId=${unitId}`),
+        vic.unitId,
+      );
+      const res = await atk.admin.get('/package-reports/demand?from=2026-11-01&to=2026-11-30');
+      if (v.status('GET /package-reports/demand', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        for (const id of [vic.suprimentos.vacinaId, vic.pacotes.vacinaId, vic.unitId]) {
+          v.verdade('GET /package-reports/demand', !texto.includes(id), `traz o id ${id} da outra rede`);
+        }
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
   // M09 (C-26): as pessoas vacinadas com um lote.
   'GET /applications/by-lot': {
     acesso: APLIC_LER,

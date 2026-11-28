@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
-  allocateLargestRemainder,
   type ApplicationDose,
   centsToMoney,
   type DoseEntitlementStatus,
-  moneyToCents,
   type PatientPackage,
   type PatientPackageDose,
   type PatientPackageList,
@@ -23,6 +21,7 @@ import { packageDoses } from '../sales/sale-packages.js';
 import { personAliases } from '../sales/sales.service.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { userNames } from '../stock/stock-views.js';
+import { packageItemAmounts } from './package-amounts.js';
 
 const OPEN = ['pending', 'scheduled', 'reserved'];
 const ACTIVE_APPOINTMENT = ['scheduled', 'confirmed', 'arrived'];
@@ -102,21 +101,16 @@ export class PackageStatementService {
             confirmedAt: true,
             confirmedBy: true,
             payerPersonId: true,
-            paidTotal: true,
-            refundedTotal: true,
-            refundPendingTotal: true,
-            total: true,
           },
         },
       },
     });
-    const saleIds = [...new Set(items.map((i) => i.saleId))];
-    const [doses, saleLines, versions] = await Promise.all([
+    const [doses, amounts, versions] = await Promise.all([
       tx.doseEntitlement.findMany({
         where: { saleItemId: { in: itemIds } },
         orderBy: [{ packageItemPosition: 'asc' }, { doseIndex: 'asc' }],
       }),
-      tx.saleItem.findMany({ where: { saleId: { in: saleIds } }, select: { id: true, saleId: true, total: true } }),
+      packageItemAmounts(tx, itemIds),
       tx.vaccinePackageVersion.findMany({
         where: { id: { in: items.map((i) => i.packageVersionId!) } },
         select: { id: true, number: true },
@@ -221,16 +215,7 @@ export class PackageStatementService {
         .filter((l) => l.scheduled)
         .sort((a, b) => a.scheduled!.startsAt.localeCompare(b.scheduled!.startsAt))[0];
       const nextDue = usable.filter((l) => !l.expired).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-      // Pago e a receber: a parte do item no pago líquido e no saldo da venda, pelo rateio dos totais dos itens.
-      const siblings = saleLines.filter((l) => l.saleId === item.saleId).sort((a, b) => a.id.localeCompare(b.id));
-      const weights = siblings.map((l) => moneyToCents(m2(l.total)));
-      const at = siblings.findIndex((l) => l.id === item.id);
-      const netPaid =
-        moneyToCents(m2(sale.paidTotal)) -
-        moneyToCents(m2(sale.refundedTotal)) -
-        moneyToCents(m2(sale.refundPendingTotal));
-      const open = moneyToCents(m2(sale.total)) - netPaid;
-      const share = (cents: bigint) => allocateLargestRemainder(cents > 0n ? cents : 0n, weights)[at] ?? 0n;
+      const value = amounts.get(item.id)!;
       return {
         saleId: item.saleId,
         saleNumber: sale.number ?? 0,
@@ -258,8 +243,8 @@ export class PackageStatementService {
             ? { kind: 'due', at: nextDue.dueAt, unit: null }
             : null,
         total: m2(item.total),
-        paid: centsToMoney(share(netPaid)),
-        toReceive: centsToMoney(share(open)),
+        paid: centsToMoney(value.paid),
+        toReceive: centsToMoney(value.toReceive),
         doses: lines,
       };
     });

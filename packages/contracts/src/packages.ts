@@ -464,3 +464,100 @@ export const PatientPackageListSchema = z
   .object({ personId: UuidSchema, unitId: UuidSchema, items: z.array(PatientPackageSchema) })
   .meta({ id: 'PatientPackageList' });
 export type PatientPackageList = z.infer<typeof PatientPackageListSchema>;
+
+// ---------------------------------------------------------------- (0.19.2, C-27) relatórios e demanda para as compras
+
+/** Período máximo dos relatórios dos pacotes (dias). */
+export const PACKAGE_REPORT_MAX_DAYS = 366;
+
+/**
+ * `GET /package-reports/summary` (`sales.read` ou `reports.read` na unidade): o resumo dos pacotes da unidade no período
+ * (datas no fuso dela), com os filtros de pacote e de vacina. Só contagens e valores, sem nomes: as pessoas a chamar
+ * estão na lista "doses compradas" do CRM, que confere o consentimento.
+ */
+export const PackageReportQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  from: z.iso.date({ error: 'Informe o início do período' }),
+  to: z.iso.date({ error: 'Informe o fim do período' }),
+  packageId: z.uuid({ error: 'Selecione o pacote' }).optional(),
+  vaccineId: z.uuid({ error: 'Selecione a vacina' }).optional(),
+});
+export type PackageReportQuery = z.input<typeof PackageReportQuerySchema>;
+
+const DoseCountsSchema = z.object({
+  /** Aplicadas no período, na unidade (sem as estornadas). */
+  applied: z.number().int().min(0),
+  /** Hoje: a aplicar sem agendamento, agendadas (inclui as reservadas) e vencidas (Q2), das vendidas na unidade. */
+  pending: z.number().int().min(0),
+  scheduled: z.number().int().min(0),
+  expired: z.number().int().min(0),
+});
+
+export const PackageReportSchema = z
+  .object({
+    unitId: UuidSchema,
+    from: z.iso.date(),
+    to: z.iso.date(),
+    packageId: UuidSchema.nullable(),
+    vaccineId: UuidSchema.nullable(),
+    /** Pacotes vendidos (confirmados) na unidade no período, com o total, o recebido e o que falta receber. */
+    sold: z.object({
+      packages: z.number().int().min(0),
+      total: MoneyValueSchema,
+      received: MoneyValueSchema,
+      toReceive: MoneyValueSchema,
+    }),
+    doses: DoseCountsSchema,
+    /** Pessoas a chamar: dose a aplicar, sem agendamento e com a previsão até o fim do período. */
+    toCall: z.object({ people: z.number().int().min(0), doses: z.number().int().min(0) }),
+    byPackage: z.array(
+      z.object({
+        packageId: UuidSchema,
+        packageName: z.string(),
+        sold: z.number().int().min(0),
+        total: MoneyValueSchema,
+        received: MoneyValueSchema,
+        toReceive: MoneyValueSchema,
+        doses: DoseCountsSchema,
+      }),
+    ),
+    byVaccine: z.array(z.object({ vaccineId: UuidSchema, vaccineName: z.string(), doses: DoseCountsSchema })),
+  })
+  .meta({ id: 'PackageReport' });
+export type PackageReport = z.infer<typeof PackageReportSchema>;
+
+/**
+ * `GET /package-reports/demand` (`stock.read`, `sales.read` ou `reports.read`): para orientar as compras, por vacina, nas
+ * unidades de quem lê (ou na escolhida): as doses que a clínica ainda precisa entregar (pacote e avulsa), as agendadas
+ * no período e o estoque disponível de cada unidade.
+ */
+export const PackageDemandQuerySchema = z.object({
+  from: z.iso.date({ error: 'Informe o início do período' }),
+  to: z.iso.date({ error: 'Informe o fim do período' }),
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+  vaccineId: z.uuid({ error: 'Selecione a vacina' }).optional(),
+});
+export type PackageDemandQuery = z.input<typeof PackageDemandQuerySchema>;
+
+export const PackageDemandSchema = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    unitIds: z.array(UuidSchema),
+    items: z.array(
+      z.object({
+        vaccineId: UuidSchema,
+        vaccineName: z.string(),
+        /** Doses vendidas ainda a aplicar (sem as de pacote vencidas): de pacote e avulsas. */
+        toDeliver: z.object({ packages: z.number().int().min(0), single: z.number().int().min(0) }),
+        /** Doses em agendamentos ativos no período (vendidas ou a vender na chegada). */
+        scheduled: z.number().int().min(0),
+        /** Disponível hoje por unidade: em mãos, menos reservado e bloqueado, nos lotes não vencidos. */
+        stock: z.array(z.object({ unitId: UuidSchema, unitName: z.string(), available: z.number().int() })),
+        /** O que falta para o agendado do período: agendadas menos o disponível (nunca negativo). */
+        missingForScheduled: z.number().int().min(0),
+      }),
+    ),
+  })
+  .meta({ id: 'PackageDemand' });
+export type PackageDemand = z.infer<typeof PackageDemandSchema>;

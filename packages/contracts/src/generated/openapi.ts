@@ -2460,6 +2460,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/package-reports/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resumo dos pacotes da unidade no período: vendidos, recebido e a receber, doses e pessoas a chamar */
+    get: operations['getPackageReport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/package-reports/demand': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Demanda para as compras: doses a entregar, agendadas no período e o estoque por unidade, por vacina */
+    get: operations['getPackageDemand'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/webhooks/whatsapp': {
     parameters: {
       query?: never;
@@ -8616,6 +8650,84 @@ export interface components {
       } | null;
       /** Format: date-time */
       cancelledAt: string | null;
+    };
+    PackageReport: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** Format: uuid */
+      packageId: string | null;
+      /** Format: uuid */
+      vaccineId: string | null;
+      sold: {
+        packages: number;
+        total: string;
+        received: string;
+        toReceive: string;
+      };
+      doses: {
+        applied: number;
+        pending: number;
+        scheduled: number;
+        expired: number;
+      };
+      toCall: {
+        people: number;
+        doses: number;
+      };
+      byPackage: {
+        /** Format: uuid */
+        packageId: string;
+        packageName: string;
+        sold: number;
+        total: string;
+        received: string;
+        toReceive: string;
+        doses: {
+          applied: number;
+          pending: number;
+          scheduled: number;
+          expired: number;
+        };
+      }[];
+      byVaccine: {
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        doses: {
+          applied: number;
+          pending: number;
+          scheduled: number;
+          expired: number;
+        };
+      }[];
+    };
+    PackageDemand: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      unitIds: string[];
+      items: {
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        toDeliver: {
+          packages: number;
+          single: number;
+        };
+        scheduled: number;
+        stock: {
+          /** Format: uuid */
+          unitId: string;
+          unitName: string;
+          available: number;
+        }[];
+        missingForScheduled: number;
+      }[];
     };
     UnitSchedule: {
       /** Format: uuid */
@@ -23458,6 +23570,123 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getPackageReport: {
+    parameters: {
+      query: {
+        unitId: string;
+        from: string;
+        to: string;
+        packageId?: string;
+        vaccineId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Resumo dos pacotes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageReport'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getPackageDemand: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        unitId?: string;
+        vaccineId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Demanda por vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageDemand'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

@@ -406,3 +406,13 @@ O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, �
 - **Pessoas por lote** (`GET /applications/by-lot?lotId=`): nas unidades em que quem lê tem `applications.read`, com as estornadas e a origem; leitura auditada.
 - **Origem:** `VaccineApplication.origin` diz se a dose veio de pacote (com o nome) ou de venda avulsa, no histórico e no comprovante da aplicação.
 
+### 6.7 C-27a: relatórios e demanda
+
+- **Resumo da unidade** (`GET /package-reports/summary`): o período é o dia da unidade. "Vendidos" são as vendas confirmadas no período; "aplicadas" são as aplicações do período na unidade, sem as estornadas. Pendentes, agendadas e vencidas são o retrato de hoje das doses vendidas na unidade. Os valores usam o mesmo rateio da aba "Meus pacotes".
+- **Pessoas a chamar:** só a contagem (pessoas e doses). A lista com nomes é a "doses compradas" do CRM, com o consentimento conferido (C12). Assim o relatório não vira uma lista de contato sem controle.
+- **Demanda para as compras** (`GET /package-reports/demand`): por vacina, nas unidades de quem lê:
+  - a entregar: doses vendidas a aplicar, de pacote e avulsas, sem as de pacote vencidas;
+  - agendadas: doses em aberto de agendamentos ativos no período, inclusive as "a vender na chegada";
+  - estoque disponível por unidade: em mãos, menos reservado e bloqueado, nos lotes não vencidos;
+  - o que falta para o agendado: agendadas menos o disponível e o já reservado.
+

@@ -24,6 +24,14 @@ import {
   type PatientPackageList,
   PatientPackageListSchema,
   PatientPackagesQuerySchema,
+  type PackageDemand,
+  type PackageDemandQuery,
+  PackageDemandQuerySchema,
+  PackageDemandSchema,
+  type PackageReport,
+  type PackageReportQuery,
+  PackageReportQuerySchema,
+  PackageReportSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -42,6 +50,7 @@ import {
   type VaccinePackageVersionCreateInput,
   type VaccinePackageDuplicateInput,
 } from './packages.service.js';
+import { PackageReportsService } from './package-reports.service.js';
 import { PackageStatementService } from './package-statement.service.js';
 
 const NETWORK = { scope: 'network' } as const;
@@ -293,5 +302,46 @@ export class PatientPackagesController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<PatientPackageList> {
     return this.statement.list(auth, meta.client, id, query.unitId);
+  }
+}
+
+/**
+ * M09, C-27 (pedido de 28/11/2026, seção 5): o resumo dos pacotes da unidade e a demanda para as compras. Só contagens e
+ * valores, sem nomes de pessoas (as pessoas a chamar estão na lista "doses compradas" do CRM).
+ */
+@ApiTags('pacotes')
+@ApiUnitHeader()
+@Controller({ path: 'package-reports', version: '1' })
+export class PackageReportsController {
+  constructor(private readonly reports: PackageReportsService) {}
+
+  @Get('summary')
+  @RequirePermission(['sales.read', 'reports.read'])
+  @ApiOperation({
+    operationId: 'getPackageReport',
+    summary: 'Resumo dos pacotes da unidade no período: vendidos, recebido e a receber, doses e pessoas a chamar',
+  })
+  @ResponseSchema(PackageReportSchema, { description: 'Resumo dos pacotes' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  summary(
+    @Query({ schema: PackageReportQuerySchema }) query: PackageReportQuery,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<PackageReport> {
+    return this.reports.summary(auth, query);
+  }
+
+  @Get('demand')
+  @RequirePermission(['stock.read', 'sales.read', 'reports.read'])
+  @ApiOperation({
+    operationId: 'getPackageDemand',
+    summary: 'Demanda para as compras: doses a entregar, agendadas no período e o estoque por unidade, por vacina',
+  })
+  @ResponseSchema(PackageDemandSchema, { description: 'Demanda por vacina' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  demand(
+    @Query({ schema: PackageDemandQuerySchema }) query: PackageDemandQuery,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<PackageDemand> {
+    return this.reports.demand(auth, query);
   }
 }
