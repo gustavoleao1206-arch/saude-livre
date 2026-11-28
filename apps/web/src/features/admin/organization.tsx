@@ -18,6 +18,8 @@ import {
   useCursor,
   useLoad,
 } from "./components/shared";
+import { ReceitaCard } from "./components/receita-card";
+import { unitAddressLine } from "./components/organization-address";
 const situation = [
   { value: "active", label: "Ativo" },
   { value: "inactive", label: "Desativado" },
@@ -124,6 +126,10 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
           ) : (
             <EntityForm
               entity={editing === "new" ? undefined : (editing as C.LegalEntity)}
+              onRefreshed={() => {
+                setRevision((v) => v + 1);
+                options.refresh();
+              }}
               onDone={() => {
                 setEditing(undefined);
                 setRevision((v) => v + 1);
@@ -190,6 +196,9 @@ function OrganizationResults({
                     <p className="text-xs text-muted-foreground">
                       {"city" in row.original ? `${row.original.city} / ${row.original.uf}` : row.original.tradeName}
                     </p>
+                    {"address" in row.original && (
+                      <p className="text-xs text-muted-foreground">{unitAddressLine(row.original)}</p>
+                    )}
                   </div>
                 ),
               },
@@ -263,8 +272,22 @@ function OrganizationResults({
     </>
   );
 }
-function EntityForm({ entity, onDone }: { entity?: C.LegalEntity; onDone: () => void }) {
+function EntityForm({
+  entity,
+  onDone,
+  onRefreshed,
+}: {
+  entity?: C.LegalEntity;
+  onDone: () => void;
+  onRefreshed: () => void;
+}) {
   const api = useAdmin();
+  const [updated, setUpdated] = useState<C.LegalEntity>();
+  const current = updated ?? entity;
+  const receitaHint = (field: "corporateName" | "tradeName") =>
+    current?.receita && current.receita[field] !== current[field]
+      ? `Na Receita: ${current.receita[field] ?? "Não informado"}`
+      : undefined;
   const fields = [
     {
       name: "cnpj" as const,
@@ -283,11 +306,18 @@ function EntityForm({ entity, onDone }: { entity?: C.LegalEntity; onDone: () => 
         schema={C.UpdateLegalEntityRequestSchema}
         defaults={{ corporateName: entity.corporateName, tradeName: entity.tradeName ?? "" }}
         fields={[
-          { name: "corporateName", label: "Razão social" },
-          { name: "tradeName", label: "Nome fantasia (opcional)" },
+          { name: "corporateName", label: "Razão social", help: receitaHint("corporateName") },
+          { name: "tradeName", label: "Nome fantasia (opcional)", help: receitaHint("tradeName") },
         ]}
         submit={(value) => api.updateLegalEntity(entity.id, value)}
         onSuccess={onDone}
+      />
+      <ReceitaCard
+        entity={current!}
+        onUpdated={(value) => {
+          setUpdated(value);
+          onRefreshed();
+        }}
       />
     </>
   ) : (
@@ -306,6 +336,11 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
   const fields = [
     { name: "name" as const, label: "Nome da unidade" },
     { name: "code" as const, label: "Código" },
+    { name: "postalCode" as const, label: "CEP (opcional)", format: C.formatCep },
+    { name: "street" as const, label: "Logradouro (opcional)" },
+    { name: "number" as const, label: "Número (opcional)" },
+    { name: "complement" as const, label: "Complemento (opcional)" },
+    { name: "district" as const, label: "Bairro (opcional)" },
     { name: "city" as const, label: "Cidade" },
     { name: "uf" as const, label: "UF", options: C.UF_CODES.map((value) => ({ value, label: value })) },
     {
@@ -318,13 +353,36 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
   return unit ? (
     <>
       <p className="rounded-lg bg-muted p-3 text-sm">CNPJ: {unit.legalEntityName} · não editável</p>
+      <p className="text-sm">{unitAddressLine(unit)}</p>
       <ContractForm
         schema={C.UpdateUnitRequestSchema}
-        defaults={unit}
+        defaults={{ ...unit, ...unit.address, postalCode: C.formatCep(unit.address.postalCode ?? "") }}
         fields={fields}
         submit={(value) => api.updateUnit(unit.id, value)}
         onSuccess={onDone}
-      />
+      >
+        {(form) => {
+          const address = entities.find((e) => e.id === unit.legalEntityId)?.receita?.address;
+          return (
+            address && (
+              <CopyEntityAddress
+                onCopy={() => {
+                  for (const key of unitAddressFields) {
+                    form.setValue(key, key === "postalCode" ? C.formatCep(address[key] ?? "") : (address[key] ?? ""), {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                  }
+                  if (!form.getValues("city")?.trim() && address.city)
+                    form.setValue("city", address.city, { shouldDirty: true, shouldValidate: true });
+                  if (!form.getValues("uf") && address.uf)
+                    form.setValue("uf", address.uf, { shouldDirty: true, shouldValidate: true });
+                }}
+              />
+            )
+          );
+        }}
+      </ContractForm>
     </>
   ) : (
     <ContractForm
@@ -337,6 +395,11 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
         timezone: "America/Maceio",
         legalEntityId: "",
         cnes: "",
+        postalCode: "",
+        street: "",
+        number: "",
+        complement: "",
+        district: "",
       }}
       fields={[
         {
@@ -351,6 +414,52 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
       ]}
       submit={api.createUnit}
       onSuccess={onDone}
-    />
+    >
+      {(form) => {
+        const address = entities.find((e) => e.id === form.watch("legalEntityId"))?.receita?.address;
+        return (
+          address && (
+            <CopyEntityAddress
+              onCopy={() => {
+                for (const key of unitAddressFields) {
+                  form.setValue(key, key === "postalCode" ? C.formatCep(address[key] ?? "") : (address[key] ?? ""), {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                }
+                if (!form.getValues("city").trim() && address.city)
+                  form.setValue("city", address.city, { shouldDirty: true, shouldValidate: true });
+                if (!form.getValues("uf") && address.uf)
+                  form.setValue("uf", address.uf, { shouldDirty: true, shouldValidate: true });
+              }}
+            />
+          )
+        );
+      }}
+    </ContractForm>
+  );
+}
+
+const unitAddressFields = ["postalCode", "street", "number", "complement", "district"] as const;
+
+function CopyEntityAddress({ onCopy }: { onCopy: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="space-y-2">
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          onCopy();
+          setCopied(true);
+        }}
+      >
+        Usar o endereço do CNPJ
+      </Button>
+      <p className="text-sm text-muted-foreground">
+        Confira o endereço antes de salvar. Cada unidade pode ter um endereço diferente.
+      </p>
+      <p role="status">{copied ? "Endereço preenchido. Confira e ajuste os campos, se necessário." : ""}</p>
+    </div>
   );
 }
