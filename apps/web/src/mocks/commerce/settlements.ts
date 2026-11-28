@@ -50,160 +50,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
   return {
     async createSettlement(input) {
       await authorize(s, "finance.write");
-      const v = parse(C.SettlementBatchCreateRequestSchema, input);
-      return atomic(db(), () => {
-        const account = db().accounts.find((a) => a.id === v.accountId);
-        if (
-          !account ||
-          (!network("finance.write") &&
-            (!account.unitId || account.unitId !== s.activeUnitId || !s.permissions.includes("finance.write")))
-        )
-          fail("validation_failed", "accountId", "Selecione uma conta bancária ou um cofre ativo");
-        if (account.status !== "active") fail("validation_failed", "accountId");
-        if (!["bank", "safe"].includes(account.kind))
-          fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo.");
-        const titles = v.lines.map((l) => find(db().titles, l.titleId)),
-          views = titles.map((t) => titleView(db(), s, t));
-        const issue = groupingIssue(views);
-        if (issue) fail("validation_failed", "lines", issue);
-        const direction = titles.find((t) => t.origin !== "acquirer_debit")!.direction;
-        const lines = v.lines.map((l, i) => {
-          const t = titles[i]!,
-            r = views[i]!,
-            path = `lines.${i}`;
-          if (!network("finance.write") && (t.unitId !== s.activeUnitId || !s.permissions.includes("finance.write")))
-            fail("validation_failed", `${path}.titleId`);
-          if (!["open", "approved", "partially_settled"].includes(t.status))
-            fail("finance.invalid_transition", `${path}.titleId`, "O título precisa estar conferido e em aberto.");
-          if (r.approvalRequired) fail("finance.title_not_approved", `${path}.titleId`);
-          if (cents(l.principal) > cents(r.openAmount))
-            fail(
-              "finance.settlement_exceeds_open",
-              `${path}.principal`,
-              `Falta baixar R$ ${r.openAmount.replace(".", ",")}.`,
-            );
-          if (account.legalEntityId !== r.legalEntityId) fail("validation_failed", "accountId");
-          if (account.unitId && account.unitId !== t.unitId)
-            fail("validation_failed", "accountId", "O cofre só baixa títulos da própria unidade.");
-          if (t.direction === "payable" && cents(l.withheld) > 0n)
-            fail("validation_failed", `${path}.withheld`, "Retenção só na conta a receber.");
-          if (t.origin === "acquirer_debit" && [l.interest, l.fine, l.discount, l.withheld].some((x) => cents(x) > 0n))
-            fail("validation_failed", `${path}.principal`, "O débito do adquirente entra só com o principal.");
-          const amount = C.settlementLineCents(l, t.origin === "acquirer_debit");
-          if (t.origin !== "acquirer_debit" && amount <= 0n)
-            fail("validation_failed", `${path}.discount`, "Desconto e retenções não podem passar do valor da linha");
-          if (
-            ["refund", "sale_credit"].includes(t.origin) &&
-            [l.interest, l.fine, l.discount].some((v) => cents(v) > 0n)
-          )
-            fail(
-              "validation_failed",
-              `${path}.discount`,
-              "A devolução e o crédito saem pelo valor, sem juros, multa nem desconto",
-            );
-          if (t.origin === "refund") {
-            const refund = db()
-              .sales.flatMap((sale) => sale.refunds)
-              .find((f) => f.id === t.refundId);
-            if (
-              refund &&
-              db().titles.some(
-                (pt) =>
-                  pt.paymentId === refund.paymentId &&
-                  ["counter_pix", "counter_transfer"].includes(pt.origin) &&
-                  pt.status !== "settled",
-              )
-            )
-              fail(
-                "finance.invalid_transition",
-                `${path}.titleId`,
-                "O PIX ou a transferência de origem ainda não foi confirmado pela baixa",
-              );
-          }
-          if (t.origin !== "acquirer_debit") {
-            const previous = db()
-              .batches.flatMap((b) => b.lines)
-              .filter((previous) => previous.titleId === t.id && !previous.reversed);
-            const { used, free } = C.settlementTitleChargesCents(t.direction, [...previous, l]);
-            const auth = r.chargesAuthorization;
-            if (used > free && (!auth || used > cents(auth.amount) || auth.userId === s.user.id))
-              fail(
-                "finance.charges_not_authorized",
-                `${path}.${t.direction === "payable" && cents(l.interest) + cents(l.fine) > 0n ? "interest" : "discount"}`,
-                auth?.userId === s.user.id
-                  ? "Quem autorizou não registra esta baixa"
-                  : "Passa do que foi autorizado para este título",
-              );
-          }
-          return parse(C.SettlementSchema, {
-            ...l,
-            id: id(),
-            titleDescription: r.description,
-            direction: t.direction,
-            amount: money(amount),
-            reversed: null,
-            principal: money(cents(l.principal)),
-            interest: money(cents(l.interest)),
-            fine: money(cents(l.fine)),
-            discount: money(cents(l.discount)),
-            withheld: money(cents(l.withheld)),
-          });
-        });
-        let adjustment: C.SettlementBatch["adjustment"] = null;
-        if (v.adjustment) {
-          if (
-            direction !== "receivable" ||
-            !views.every((t) => t.counterparty.kind === "acquirer" && t.counterparty.id === views[0]!.counterparty.id)
-          )
-            fail("validation_failed", "adjustment", "O ajuste é só da baixa do adquirente.");
-          const amount = cents(v.adjustment.amount);
-          if ((amount > 100n || amount < -100n) && !v.adjustment.note)
-            fail("validation_failed", "adjustment.note", "Justifique o ajuste acima de R$ 1,00.");
-          adjustment = {
-            amount: money(amount),
-            category: categoryFor(
-              db(),
-              v.adjustment.categoryId,
-              amount < 0n ? "payable" : "receivable",
-              "adjustment.categoryId",
-            ),
-            note: v.adjustment.note,
-          };
-        }
-        const total = lines.reduce((n, l) => n + cents(l.amount), 0n) + cents(adjustment?.amount ?? "0");
-        if (total <= 0n) fail("validation_failed", "lines", "O total da baixa precisa ser maior que zero.");
-        if (v.settledOn > day(s, titles[0]!.unitId))
-          fail("validation_failed", "settledOn", "A data da baixa não pode ser no futuro.");
-        const b = parse(C.SettlementBatchSchema, {
-          id: id(),
-          direction,
-          account: { id: account.id, name: account.name },
-          settledOn: v.settledOn,
-          amount: money(total),
-          adjustment,
-          reference: v.reference,
-          lines,
-          recorded: stamp(s),
-        });
-        db().batches.push(b);
-        post(db(), "settlement", b.id, s);
-        titles.forEach((t) => {
-          refreshTitle(db(), t);
-          if (t.origin === "refund" && t.status === "settled") {
-            const refund = db()
-              .sales.flatMap((r) => r.refunds)
-              .find((f) => f.id === t.refundId);
-            if (refund) {
-              refund.status = "done";
-              refund.executed = stamp(s);
-              refund.pixKeyMasked = null;
-              delete db().paymentKeys[refund.id];
-            }
-            if (t.meta) t.meta.paymentKeyMasked = null;
-          }
-        });
-        return b;
-      });
+      return recordSettlement(s, input);
     },
     async settlement(key) {
       await authorize(s, "finance.read");
@@ -394,4 +241,161 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
       };
     },
   };
+}
+
+/** Synchronous settlement path shared by the atomic title + settlement operation. */
+export function recordSettlement(s: C.SessionContext, input: C.SettlementBatchCreateRequest) {
+  const db = () => getCommerceStore(s);
+  const network = (p: C.PermissionCode) => s.networkPermissions.includes(p);
+  const v = parse(C.SettlementBatchCreateRequestSchema, input);
+  return atomic(db(), () => {
+    const account = db().accounts.find((a) => a.id === v.accountId);
+    if (
+      !account ||
+      (!network("finance.write") &&
+        (!account.unitId || account.unitId !== s.activeUnitId || !s.permissions.includes("finance.write")))
+    )
+      fail("validation_failed", "accountId", "Selecione uma conta bancária ou um cofre ativo");
+    if (account.status !== "active") fail("validation_failed", "accountId");
+    if (!["bank", "safe"].includes(account.kind))
+      fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo.");
+    const titles = v.lines.map((l) => find(db().titles, l.titleId)),
+      views = titles.map((t) => titleView(db(), s, t));
+    const issue = groupingIssue(views);
+    if (issue) fail("validation_failed", "lines", issue);
+    const direction = titles.find((t) => t.origin !== "acquirer_debit")!.direction;
+    const lines = v.lines.map((l, i) => {
+      const t = titles[i]!,
+        r = views[i]!,
+        path = `lines.${i}`;
+      if (!network("finance.write") && (t.unitId !== s.activeUnitId || !s.permissions.includes("finance.write")))
+        fail("validation_failed", `${path}.titleId`);
+      if (!["open", "approved", "partially_settled"].includes(t.status))
+        fail("finance.invalid_transition", `${path}.titleId`, "O título precisa estar conferido e em aberto.");
+      if (r.approvalRequired) fail("finance.title_not_approved", `${path}.titleId`);
+      if (cents(l.principal) > cents(r.openAmount))
+        fail(
+          "finance.settlement_exceeds_open",
+          `${path}.principal`,
+          `Falta baixar R$ ${r.openAmount.replace(".", ",")}.`,
+        );
+      if (account.legalEntityId !== r.legalEntityId) fail("validation_failed", "accountId");
+      if (account.unitId && account.unitId !== t.unitId)
+        fail("validation_failed", "accountId", "O cofre só baixa títulos da própria unidade.");
+      if (t.direction === "payable" && cents(l.withheld) > 0n)
+        fail("validation_failed", `${path}.withheld`, "Retenção só na conta a receber.");
+      if (t.origin === "acquirer_debit" && [l.interest, l.fine, l.discount, l.withheld].some((x) => cents(x) > 0n))
+        fail("validation_failed", `${path}.principal`, "O débito do adquirente entra só com o principal.");
+      const amount = C.settlementLineCents(l, t.origin === "acquirer_debit");
+      if (t.origin !== "acquirer_debit" && amount <= 0n)
+        fail("validation_failed", `${path}.discount`, "Desconto e retenções não podem passar do valor da linha");
+      if (["refund", "sale_credit"].includes(t.origin) && [l.interest, l.fine, l.discount].some((v) => cents(v) > 0n))
+        fail(
+          "validation_failed",
+          `${path}.discount`,
+          "A devolução e o crédito saem pelo valor, sem juros, multa nem desconto",
+        );
+      if (t.origin === "refund") {
+        const refund = db()
+          .sales.flatMap((sale) => sale.refunds)
+          .find((f) => f.id === t.refundId);
+        if (
+          refund &&
+          db().titles.some(
+            (pt) =>
+              pt.paymentId === refund.paymentId &&
+              ["counter_pix", "counter_transfer"].includes(pt.origin) &&
+              pt.status !== "settled",
+          )
+        )
+          fail(
+            "finance.invalid_transition",
+            `${path}.titleId`,
+            "O PIX ou a transferência de origem ainda não foi confirmado pela baixa",
+          );
+      }
+      if (t.origin !== "acquirer_debit") {
+        const previous = db()
+          .batches.flatMap((b) => b.lines)
+          .filter((previous) => previous.titleId === t.id && !previous.reversed);
+        const { used, free } = C.settlementTitleChargesCents(t.direction, [...previous, l]);
+        const auth = r.chargesAuthorization;
+        if (used > free && (!auth || used > cents(auth.amount) || auth.userId === s.user.id))
+          fail(
+            "finance.charges_not_authorized",
+            `${path}.${t.direction === "payable" && cents(l.interest) + cents(l.fine) > 0n ? "interest" : "discount"}`,
+            auth?.userId === s.user.id
+              ? "Quem autorizou não registra esta baixa"
+              : "Passa do que foi autorizado para este título",
+          );
+      }
+      return parse(C.SettlementSchema, {
+        ...l,
+        id: id(),
+        titleDescription: r.description,
+        direction: t.direction,
+        amount: money(amount),
+        reversed: null,
+        principal: money(cents(l.principal)),
+        interest: money(cents(l.interest)),
+        fine: money(cents(l.fine)),
+        discount: money(cents(l.discount)),
+        withheld: money(cents(l.withheld)),
+      });
+    });
+    let adjustment: C.SettlementBatch["adjustment"] = null;
+    if (v.adjustment) {
+      if (
+        direction !== "receivable" ||
+        !views.every((t) => t.counterparty.kind === "acquirer" && t.counterparty.id === views[0]!.counterparty.id)
+      )
+        fail("validation_failed", "adjustment", "O ajuste é só da baixa do adquirente.");
+      const amount = cents(v.adjustment.amount);
+      if ((amount > 100n || amount < -100n) && !v.adjustment.note)
+        fail("validation_failed", "adjustment.note", "Justifique o ajuste acima de R$ 1,00.");
+      adjustment = {
+        amount: money(amount),
+        category: categoryFor(
+          db(),
+          v.adjustment.categoryId,
+          amount < 0n ? "payable" : "receivable",
+          "adjustment.categoryId",
+        ),
+        note: v.adjustment.note,
+      };
+    }
+    const total = lines.reduce((n, l) => n + cents(l.amount), 0n) + cents(adjustment?.amount ?? "0");
+    if (total <= 0n) fail("validation_failed", "lines", "O total da baixa precisa ser maior que zero.");
+    if (v.settledOn > day(s, titles[0]!.unitId))
+      fail("validation_failed", "settledOn", "A data da baixa não pode ser no futuro.");
+    const b = parse(C.SettlementBatchSchema, {
+      id: id(),
+      direction,
+      account: { id: account.id, name: account.name },
+      settledOn: v.settledOn,
+      amount: money(total),
+      adjustment,
+      reference: v.reference,
+      lines,
+      recorded: stamp(s),
+    });
+    db().batches.push(b);
+    post(db(), "settlement", b.id, s);
+    titles.forEach((t) => {
+      refreshTitle(db(), t);
+      if (t.origin === "refund" && t.status === "settled") {
+        const refund = db()
+          .sales.flatMap((r) => r.refunds)
+          .find((f) => f.id === t.refundId);
+        if (refund) {
+          refund.status = "done";
+          refund.executed = stamp(s);
+          refund.pixKeyMasked = null;
+          delete db().paymentKeys[refund.id];
+        }
+        if (t.meta) t.meta.paymentKeyMasked = null;
+      }
+    });
+    return b;
+  });
 }

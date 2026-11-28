@@ -1,0 +1,37 @@
+{
+  "$comment": "T-0033 (telas da frente 1 do financeiro, decisões 35 a 37 de 27/11/2026: receita extra e pedido de estorno no caixa, retirada do suprimento, a decisão do estorno na conferência, receita recebida, despesa já paga com a conferência posterior e a despesa fixa mensal). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. As telas e os mocks de pacotes e do fiscal estão fora.",
+  "allowed": [
+    "apps/web/src/app/(app)/vendas/caixa/**",
+    "apps/web/src/app/(app)/vendas/aprovacoes/**",
+    "apps/web/src/app/(app)/financeiro/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/sales/approvals.tsx",
+    "apps/web/src/features/sales/shared.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/mocks/commerce/cash.ts",
+    "apps/web/src/mocks/commerce/titles.ts",
+    "apps/web/src/mocks/commerce/finance.ts",
+    "apps/web/src/mocks/commerce/settlements.ts",
+    "apps/web/src/mocks/commerce/store.ts",
+    "apps/web/src/mocks/commerce/seed.ts",
+    "apps/web/src/mocks/commerce/README.md",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/commerce/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/mocks/packages/**",
+    "apps/web/src/mocks/commerce/packages.ts",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
