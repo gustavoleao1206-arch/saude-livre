@@ -88,8 +88,13 @@ function comChave(c: Inocua, opcoes: SendOptions = {}): SendOptions {
   if (!c.idempotente) return opcoes;
   return { ...opcoes, headers: { 'Idempotency-Key': randomUUID(), ...opcoes.headers } };
 }
-function concluir(v: Verificador): void {
-  expect(v.verificacoes, 'a varredura não conferiu nada').toBeGreaterThan(OPERACOES.length);
+/**
+ * `minimo`: quantas verificações a varredura precisa fazer, no mínimo. Nas varreduras de todas as rotas, mais que o
+ * número de operações; na contenção, que só vale para parte das rotas, ao menos uma por rota com contenção (com a
+ * soma das três frentes de 28/11, as rotas passaram as verificações de contenção sem nenhuma falha real).
+ */
+function concluir(v: Verificador, minimo = OPERACOES.length + 1): void {
+  expect(v.verificacoes, 'a varredura não conferiu nada').toBeGreaterThanOrEqual(minimo);
   expect(v.falhas).toEqual([]);
 }
 const metodoDe = (op: string): Metodo => op.split(' ')[0]!.toLowerCase() as Metodo;
@@ -628,13 +633,16 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
 
   it('(e) contenção do M01 3.6: alcance do gerente, concessão, próprios vínculos e último administrador', async () => {
     const v = new Verificador();
+    let comContencao = 0;
     for (const op of OPERACOES) {
       const rota = rotaDe(v, op);
       if (!rota || ehNa(rota.contencao)) continue;
+      comContencao += 1;
       v.prefixo = `${op} — `;
       await rota.contencao(m, v);
     }
-    concluir(v);
+    expect(comContencao, 'nenhuma rota com contenção').toBeGreaterThan(0);
+    concluir(v, comContencao);
   }, 180_000);
 
   // ================================================================ contrato × comportamento
