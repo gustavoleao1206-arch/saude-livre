@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 27/11/2026 pelo Claude._
+_Atualizado em 28/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -67,6 +67,7 @@ _Atualizado em 27/11/2026 pelo Claude._
 
 ## Bloqueios e pendências
 
+- **Importação dos pacientes do SuaERPWeb (28/11/2026, ADR-0023):** o comando `patients:import` está pronto e testado só com dados sintéticos. Ele faz a simulação com contagens, a carga pelo serviço de pacientes, a idempotência por `patient_legacy_refs` e a lista de revisão 0600, sem dados pessoais. A carga real é uma vez, na produção, pelo roteiro `infra/production/importar-pacientes.md`. **Antes dela:** os itens "Antes de dados reais" do `infra/production/README.md`, principalmente chaves novas fora do backup. E o proprietário decide, pelo `--dry-run`, sobre os adultos sem CPF válido, que ficam de fora.
 - Os eventos de push do GitHub às vezes chegam atrasados ou não chegam. O `pnpm push` espera até 60 s, dispara a CI manualmente se preciso e, se a execução manual for cancelada pela do push (mesmo grupo de concorrência), passa a acompanhar a mais nova do mesmo commit.
 - Decisões de negócio listadas em `ROADMAP.md`.
 - Ambiente de homologação/produção ainda não definido (local, provedor e topologia do proxy, que define o `TRUST_PROXY`). Necessário antes de qualquer uso com dados reais.
