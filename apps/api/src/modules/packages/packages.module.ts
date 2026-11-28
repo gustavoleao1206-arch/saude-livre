@@ -13,6 +13,6 @@ import { PackagesService } from './packages.service.js';
 @Module({
   controllers: [VaccinePackagesController, PackageTermsController, PatientPackagesController, PackageReportsController],
   providers: [PackagesService, PackageStatementService, PackageReportsService],
-  exports: [PackagesService],
+  exports: [PackagesService, PackageReportsService],
 })
 export class PackagesModule {}

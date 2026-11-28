@@ -8,6 +8,12 @@
 >
 > **C-30a feita em 28/11/2026:** `packages/contracts/src/reports.ts`, a permissão `reports.export`, a ação `report.exported`, o problema `report.export_limit_reached`, o OpenAPI e os testes (`m12.test.ts`, 31 casos). O vínculo de `reports.export` ao Financeiro e ao Gerente vem na C-30b, com as rotas. Até lá, só o Administrador a recebe, pela regra "tudo".
 >
+> **C-30b feita em 28/11/2026:** o módulo `apps/api/src/modules/reports`, contratos 0.20.1, a migração `20261128235000_m12_limite_de_exportacao` (só o domínio do contador de uso; nenhuma tabela nova, então as listas de limpeza não mudam), `reports.export` para o Financeiro e o Gerente, os testes (`test/reports/reports.e2e.test.ts` e `report-table.test.ts`) e as quatro rotas na matriz de isolamento. Diferenças em relação à seção 16:
+> - a impressão e o CSV viraram **duas rotas** (`/print` e `/export`), porque o CSV não passa pelo serializador de JSON. O `format` saiu da consulta;
+> - as consultas montadas em partes usam `core/tenancy/sql.ts`, que reexporta só o `Prisma.sql`, sem o `raw`. O lint proíbe importar o cliente do Prisma nos módulos (ADR-0004);
+> - **REL-06:** a sessão em uso mostra só o fundo contado. A sessão à espera da conferência já mostra os valores, mas o esperado e a diferença só aparecem depois de confirmada (é quando o banco os grava);
+> - **o teste de desempenho com volume (16.8) ficou para a C-30c.** A massa precisa da cadeia venda → direito → aplicação e do razão do estoque.
+>
 > **Coordenação:**
 > - o **painel gerencial** do Dashboard (gráficos, indicadores, comparação e detalhamento) é da sessão do financeiro: frente 3 de `M06-revisao-financeiro.md`, decisões 38 a 40, passo C-24 (contratos 0.18.0) e T-0035;
 > - este módulo faz os **relatórios em tabela, a exportação e os relatórios regulatórios**. Ele não cria um segundo painel (seção 2);
@@ -173,7 +179,7 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 - **API** (`apps/api/src/modules/reports`, módulo novo):
   - `GET /reports/catalog`: os relatórios que a pessoa pode ver;
   - `GET /reports/:code`: o relatório em JSON;
-  - `GET /reports/:code/export?format=csv|print`: o arquivo, com a auditoria;
+  - `GET /reports/:code/print` e `GET /reports/:code/export`: a impressão e o CSV, com a auditoria;
   - cada relatório é uma definição com a regra de permissão e a consulta. Os que já existem (vendas, pacotes, demanda, fluxo de caixa) entram como **adaptadores** dos serviços de hoje, sem SQL repetido;
   - as consultas compartilhadas com o painel ficam em `modules/reports/queries`, como funções puras (transação, unidades, período, agrupamento → linhas tipadas).
 - **Banco:** nenhuma tabela nova na 1ª entrega. Índices novos se a medição pedir. A permissão `reports.export` entra pelo seed.
@@ -202,7 +208,8 @@ A RDC 197/2017 pede o registro das aplicações no sistema do Ministério da Sa�
 | Passo | Quem | Entrega | Contratos |
 |---|---|---|---|
 | C-30a | Claude | Contratos: catálogo, consulta, envelope, colunas, CSV, `reports.export`, auditoria e problema novos; ADR-0021 | 0.20.0 |
-| C-30b | Claude | Módulo `reports` na API: REL-01 a REL-08, exportação CSV e impressão, auditoria, limite, isolamento, RLS, desempenho | 0.20.x |
+| C-30b | Claude | Módulo `reports` na API: REL-01 a REL-08, exportação CSV e impressão, auditoria, limite, isolamento, RLS | 0.20.1 |
+| C-30c | Claude | Teste de desempenho com volume (`test/perf/reports.perf.test.ts`, `SL_PERF=1`) e os índices que a medição pedir | — |
 | T-0040 | Codex | Telas `/relatorios` e `/relatorios/[codigo]`, a versão para impressão e o item de menu | — |
 | C-31 | Claude | REL-10 a REL-16 e a exportação do fluxo de caixa; consultas compartilhadas com o painel | 0.20.x |
 | C-32 | Claude | REL-20 a REL-23, depois do RT | 0.21.0 |
@@ -247,7 +254,8 @@ A sessão principal aceitou a fronteira com o painel (seção 2) em 28/11. Esta 
 |---|---|---|
 | `GET /reports/catalog` | `reports.read` em alguma unidade | os relatórios que a pessoa vê, com as unidades em que vê e em que exporta |
 | `GET /reports/:code?unitIds&from&to&groupBy&compare&vaccineId&packageId&lossReason` | `reports.read` em todas as unidades pedidas | `ReportTable` |
-| `GET /reports/:code/export?format=csv\|print&…` | `reports.export` em todas as unidades pedidas | `csv`: o arquivo; `print`: o `ReportTable` para a página de impressão. Os dois são auditados e entram no limite |
+| `GET /reports/:code/print?…` | `reports.export` em todas as unidades pedidas; CSRF também na leitura | o `ReportTable` para a página de impressão; auditado e no limite |
+| `GET /reports/:code/export?…` | idem | o arquivo CSV; auditado e no limite |
 
 - **Código desconhecido:** `resource.not_found` (404).
 - **Filtro ou agrupamento que o relatório não aceita:** `validation_failed`.

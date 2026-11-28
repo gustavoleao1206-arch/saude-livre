@@ -2530,6 +2530,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/reports/catalog': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatórios que a pessoa vê, com as unidades de leitura e de exportação */
+    get: operations['getReportCatalog'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/{code}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatório em tabela (só agregados), com os filtros do catálogo */
+    get: operations['getReport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/{code}/print': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatório para a página de impressão (salvar em PDF pelo navegador); auditado e limitado por hora */
+    get: operations['getReportForPrint'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/reports/{code}/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatório em CSV para o Excel (BOM UTF-8, ;, vírgula decimal); auditado e limitado por hora */
+    get: operations['exportReportCsv'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/webhooks/whatsapp': {
     parameters: {
       query?: never;
@@ -9184,6 +9252,98 @@ export interface components {
         }[];
         missingForScheduled: number;
       }[];
+    };
+    ReportCatalog: {
+      items: components['schemas']['ReportCatalogItem'][];
+    };
+    ReportCatalogItem: {
+      /** @enum {string} */
+      code:
+        | 'applied-doses'
+        | 'stock-movement'
+        | 'expiry'
+        | 'losses'
+        | 'appointments'
+        | 'cash-sessions'
+        | 'packages'
+        | 'package-demand';
+      unitIds: string[];
+      exportUnitIds: string[];
+    };
+    ReportTable: {
+      /** @enum {string} */
+      code:
+        | 'applied-doses'
+        | 'stock-movement'
+        | 'expiry'
+        | 'losses'
+        | 'appointments'
+        | 'cash-sessions'
+        | 'packages'
+        | 'package-demand';
+      title: string;
+      /** Format: date-time */
+      generatedAt: string;
+      query: {
+        unitIds: string[];
+        /** Format: date */
+        from: string | null;
+        /** Format: date */
+        to: string | null;
+        /** @enum {string} */
+        groupBy:
+          | 'vaccine'
+          | 'vaccine_dose'
+          | 'vaccinator'
+          | 'unit'
+          | 'origin'
+          | 'day'
+          | 'week'
+          | 'month'
+          | 'lot'
+          | 'reason'
+          | 'session'
+          | 'operator'
+          | 'package';
+        /** @enum {string} */
+        compare: 'none' | 'previous_period' | 'previous_year';
+        /** Format: date */
+        comparedFrom: string | null;
+        /** Format: date */
+        comparedTo: string | null;
+        /** Format: uuid */
+        vaccineId: string | null;
+        /** Format: uuid */
+        packageId: string | null;
+        /** @enum {string|null} */
+        lossReason:
+          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other' | null;
+      };
+      units: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      columns: components['schemas']['ReportColumn'][];
+      rows: components['schemas']['ReportRow'][];
+      totals: {
+        [key: string]: string | number | null;
+      } | null;
+      notes: string[];
+      truncated: boolean;
+    };
+    ReportColumn: {
+      key: string;
+      label: string;
+      /** @enum {string} */
+      type:
+        'text' | 'integer' | 'signed_integer' | 'money' | 'signed_money' | 'percent' | 'date' | 'month' | 'datetime';
+    };
+    ReportRow: {
+      key: string;
+      values: {
+        [key: string]: string | number | null;
+      };
     };
     UnitSchedule: {
       /** Format: uuid */
@@ -24732,6 +24892,331 @@ export interface operations {
         content: {
           'application/problem+json': components['schemas']['Problem'];
           'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getReportCatalog: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Catálogo de relatórios */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReportCatalog'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getReport: {
+    parameters: {
+      query?: {
+        /** @description Até 200 ids de unidade separados por vírgula. Sem o campo: todas as unidades em que a pessoa lê relatórios. */
+        unitIds?: string;
+        from?: string;
+        to?: string;
+        groupBy?:
+          | 'vaccine'
+          | 'vaccine_dose'
+          | 'vaccinator'
+          | 'unit'
+          | 'origin'
+          | 'day'
+          | 'week'
+          | 'month'
+          | 'lot'
+          | 'reason'
+          | 'session'
+          | 'operator'
+          | 'package';
+        compare?: 'none' | 'previous_period' | 'previous_year';
+        vaccineId?: string;
+        packageId?: string;
+        lossReason?:
+          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Relatório */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReportTable'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getReportForPrint: {
+    parameters: {
+      query?: {
+        /** @description Até 200 ids de unidade separados por vírgula. Sem o campo: todas as unidades em que a pessoa lê relatórios. */
+        unitIds?: string;
+        from?: string;
+        to?: string;
+        groupBy?:
+          | 'vaccine'
+          | 'vaccine_dose'
+          | 'vaccinator'
+          | 'unit'
+          | 'origin'
+          | 'day'
+          | 'week'
+          | 'month'
+          | 'lot'
+          | 'reason'
+          | 'session'
+          | 'operator'
+          | 'package';
+        compare?: 'none' | 'previous_period' | 'previous_year';
+        vaccineId?: string;
+        packageId?: string;
+        lossReason?:
+          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Relatório */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReportTable'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `report.export_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  exportReportCsv: {
+    parameters: {
+      query?: {
+        /** @description Até 200 ids de unidade separados por vírgula. Sem o campo: todas as unidades em que a pessoa lê relatórios. */
+        unitIds?: string;
+        from?: string;
+        to?: string;
+        groupBy?:
+          | 'vaccine'
+          | 'vaccine_dose'
+          | 'vaccinator'
+          | 'unit'
+          | 'origin'
+          | 'day'
+          | 'week'
+          | 'month'
+          | 'lot'
+          | 'reason'
+          | 'session'
+          | 'operator'
+          | 'package';
+        compare?: 'none' | 'previous_period' | 'previous_year';
+        vaccineId?: string;
+        packageId?: string;
+        lossReason?:
+          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Arquivo CSV (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `report.export_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
         };
       };
     };

@@ -65,6 +65,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         // M07a (0.13.0, AG6): agendar e cuidar da grade da unidade.
         'appointments.manage',
         'appointments.settings',
+        // M12 (0.20.0, RL3): exportar os relatórios das próprias unidades.
+        'reports.export',
       ]),
     );
     expect(byKey.finance).toEqual(
@@ -75,6 +77,7 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'finance.approve',
         'finance.settings.manage',
         'reports.read',
+        'reports.export',
         'stock.read',
         'purchases.read',
         'purchases.approve',
@@ -158,6 +161,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
   it('M05: aprovar vendas fica com o Gerente; preços e a aprovação do financeiro, só na rede', () => {
     const holders = (code: string) => SYSTEM_ROLES.filter((r) => byKey[r.key]?.includes(code)).map((r) => r.key);
     expect(holders('sales.approve')).toEqual(['network_admin', 'unit_manager']);
+    // M12 (RL3): exportar relatórios; o Auditor só vê.
+    expect(holders('reports.export')).toEqual(['network_admin', 'unit_manager', 'finance']);
+    expect(holders('reports.read')).toEqual(['network_admin', 'unit_manager', 'finance', 'auditor']);
     expect(holders('sales.prices.manage')).toEqual(['network_admin']);
     expect(holders('finance.approve')).toEqual(['network_admin', 'finance']);
     expect(holders('finance.write')).toEqual(['network_admin', 'finance']);

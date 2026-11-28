@@ -17,7 +17,8 @@ import {
   reportColumns,
   reportComparedPeriod,
   reportCsvText,
-  reportExportQuerySchema,
+  applyReportQueryRules,
+  ReportQuerySchema,
   reportFileName,
   reportMeasures,
   reportPeriodDays,
@@ -218,13 +219,30 @@ describe('M12: consulta', () => {
     ]);
   });
 
-  it('a exportação pede o formato', () => {
-    const period = { from: '2026-11-01', to: '2026-11-30' };
-    expect(reportExportQuerySchema('losses').safeParse(period).success).toBe(false);
-    const q = reportExportQuerySchema('losses').parse({ ...period, format: 'csv', lossReason: 'broken' });
-    expect(q.format).toBe('csv');
-    expect(q.lossReason).toBe('broken');
-    expect(reportExportQuerySchema('losses').safeParse({ ...period, format: 'xlsx' }).success).toBe(false);
+  it('as regras valem também sobre a consulta já validada pelo esquema genérico (API em dois passos)', () => {
+    const generic = ReportQuerySchema.parse({ unitIds: U1.toUpperCase(), from: '2026-11-01', to: '2026-11-30' });
+    expect(generic.unitIds).toEqual([U1]);
+    const ok = applyReportQueryRules('losses', { ...generic, lossReason: 'broken' });
+    expect(ok).toEqual({
+      success: true,
+      data: {
+        unitIds: [U1],
+        from: '2026-11-01',
+        to: '2026-11-30',
+        groupBy: 'reason',
+        compare: 'none',
+        vaccineId: null,
+        packageId: null,
+        lossReason: 'broken',
+      },
+    });
+    expect(applyReportQueryRules('expiry', generic)).toEqual({
+      success: false,
+      issues: [
+        { path: ['from'], message: 'Este relatório mostra a situação de agora, sem período' },
+        { path: ['to'], message: 'Este relatório mostra a situação de agora, sem período' },
+      ],
+    });
   });
 });
 

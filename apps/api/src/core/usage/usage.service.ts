@@ -14,7 +14,7 @@ import type { TenantTransactionClient } from '../tenancy/tenant-transaction.js';
  * - Quem chama decide o que fazer ao bater o limite (recusar com `patient.usage_limit_reached`,
  *   auditar fora da transação que será desfeita).
  */
-export type UsageBucket = 'patient_search' | 'identifier_miss' | 'identifier_reveal' | 'cpf_lookup';
+export type UsageBucket = 'patient_search' | 'identifier_miss' | 'identifier_reveal' | 'cpf_lookup' | 'report_export';
 export type DistinctUsageBucket = 'patient_view';
 
 export interface UsageLimit {

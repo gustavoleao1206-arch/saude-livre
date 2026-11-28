@@ -96,6 +96,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       e.module === 'crm' ||
       // M07a (ADR-0018, AG6): agenda inteira da unidade, inclusive a grade (`appointments.settings`).
       e.module === 'appointments' ||
+      // M12 (ADR-0021, RL3): exporta os relatórios das próprias unidades (sensível, MFA; o papel já exige).
+      e.code === 'reports.export' ||
       e.code === 'admin.users.manage',
   },
   {
@@ -113,6 +115,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       // M13 (ADR-0015): notas fiscais e a configuração de cada CNPJ.
       e.module === 'fiscal' ||
       e.code === 'reports.read' ||
+      // M12 (ADR-0021, RL3): exporta os relatórios da rede.
+      e.code === 'reports.export' ||
       FINANCE_SUPPLY_CODES.has(e.code),
   },
   {

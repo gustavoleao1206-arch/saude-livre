@@ -498,11 +498,15 @@ export interface ReportQueryParsed {
   lossReason: z.infer<typeof StockLossReasonSchema> | null;
 }
 
-type ReportQueryRaw = z.output<typeof ReportQueryBaseSchema>;
+/** A consulta depois do esquema genérico (`ReportQuerySchema`), antes das regras do relatório. */
+export type ReportQueryInput = z.output<typeof ReportQueryBaseSchema>;
 
-const checkReportQuery = (code: ReportCode, q: ReportQueryRaw, ctx: z.RefinementCtx): void => {
+const checkReportQuery = (
+  code: ReportCode,
+  q: ReportQueryInput,
+  issue: (path: string, message: string) => void,
+): void => {
   const definition = REPORT_CATALOG[code];
-  const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   if (definition.period === 'range') {
     if (!q.from) issue('from', 'Informe o início do período');
     if (!q.to) issue('to', 'Informe o fim do período');
@@ -530,7 +534,7 @@ const checkReportQuery = (code: ReportCode, q: ReportQueryRaw, ctx: z.Refinement
   }
 };
 
-const toParsed = (code: ReportCode, q: ReportQueryRaw): ReportQueryParsed => ({
+const toParsed = (code: ReportCode, q: ReportQueryInput): ReportQueryParsed => ({
   unitIds: q.unitIds ?? null,
   from: q.from ?? null,
   to: q.to ?? null,
@@ -542,31 +546,39 @@ const toParsed = (code: ReportCode, q: ReportQueryRaw): ReportQueryParsed => ({
 });
 
 /**
- * `GET /reports/:code?unitIds&from&to&groupBy&compare&vaccineId&packageId&lossReason` (`reports.read` em todas as
- * unidades pedidas). O esquema genérico (`ReportQuerySchema`) descreve a rota no OpenAPI; `reportQuerySchema(code)`
- * valida as regras do relatório (período, unidades, agrupamento, comparação e filtros) e aplica os padrões.
+ * A mesma consulta nas três rotas do relatório (0.20.1):
+ * - `GET /reports/:code` (`reports.read` em todas as unidades pedidas) → `ReportTable`;
+ * - `GET /reports/:code/export` (`reports.export` em todas; sensível, MFA) → o CSV (`text/csv`, `attachment`,
+ *   `no-store`);
+ * - `GET /reports/:code/print` (idem) → o `ReportTable` para a página de impressão.
+ *
+ * A exportação e a impressão são auditadas (`report.exported`) e contam no limite de `REPORT_EXPORTS_PER_HOUR`.
+ * O esquema genérico (`ReportQuerySchema`) valida e descreve a rota; `reportQuerySchema(code)` (ou
+ * `applyReportQueryRules`, sobre a consulta já validada) aplica as regras do relatório (período, unidades,
+ * agrupamento, comparação e filtros) e os padrões.
  */
 export const ReportQuerySchema = ReportQueryBaseSchema;
 export type ReportQuery = z.input<typeof ReportQueryBaseSchema>;
 export const reportQuerySchema = (code: ReportCode) =>
-  ReportQueryBaseSchema.superRefine((q, ctx) => checkReportQuery(code, q, ctx)).transform((q) => toParsed(code, q));
+  ReportQueryBaseSchema.superRefine((q, ctx) =>
+    checkReportQuery(code, q, (path, message) => ctx.addIssue({ code: 'custom', path: [path], message })),
+  ).transform((q) => toParsed(code, q));
 
+export type ReportQueryRulesResult =
+  | { readonly success: true; readonly data: ReportQueryParsed }
+  | { readonly success: false; readonly issues: readonly { path: string[]; message: string }[] };
+
+/** As regras do relatório sobre a consulta que o esquema genérico já validou (como a API faz, em dois passos). */
+export const applyReportQueryRules = (code: ReportCode, q: ReportQueryInput): ReportQueryRulesResult => {
+  const issues: { path: string[]; message: string }[] = [];
+  checkReportQuery(code, q, (path, message) => issues.push({ path: [path], message }));
+  return issues.length > 0 ? { success: false, issues } : { success: true, data: toParsed(code, q) };
+};
+
+/** Formatos da exportação (gravados na auditoria). */
 export const REPORT_EXPORT_FORMATS = ['csv', 'print'] as const;
-export const ReportExportFormatSchema = z.enum(REPORT_EXPORT_FORMATS, { error: 'Selecione o formato' });
+export const ReportExportFormatSchema = z.enum(REPORT_EXPORT_FORMATS);
 export type ReportExportFormat = z.infer<typeof ReportExportFormatSchema>;
-
-/**
- * `GET /reports/:code/export?format=csv|print&…` (`reports.export` em todas as unidades pedidas; sensível, MFA).
- * `csv`: o arquivo (`text/csv`, `attachment`, `no-store`); `print`: o `ReportTable` para a página de impressão. Os
- * dois são auditados (`report.exported`) e contam no limite de `REPORT_EXPORTS_PER_HOUR`.
- */
-export const ReportExportQuerySchema = ReportQueryBaseSchema.extend({ format: ReportExportFormatSchema });
-export type ReportExportQuery = z.input<typeof ReportExportQuerySchema>;
-export const reportExportQuerySchema = (code: ReportCode) =>
-  ReportExportQuerySchema.superRefine((q, ctx) => checkReportQuery(code, q, ctx)).transform((q) => ({
-    ...toParsed(code, q),
-    format: q.format,
-  }));
 
 // ---------------------------------------------------------------- envelope
 

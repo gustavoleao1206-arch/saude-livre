@@ -1,5 +1,21 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.20.1 — 2026-11-28 (M12 Relatórios, C-30b: as rotas)
+
+### Acrescentado
+- As rotas dos relatórios, todas com a mesma consulta (`ReportQuerySchema`):
+  - `GET /reports/catalog` (`reports.read`) → `ReportCatalog`;
+  - `GET /reports/:code` (`reports.read`) → `ReportTable`;
+  - `GET /reports/:code/print` (`reports.export`, CSRF também na leitura) → `ReportTable` para a página de impressão;
+  - `GET /reports/:code/export` (`reports.export`, CSRF na leitura) → o CSV (`text/csv; charset=utf-8`, `Content-Disposition: attachment` com `reportFileName`, `no-store`).
+- A impressão e o CSV gravam `report.exported` e contam no limite por hora (`report.export_limit_reached`, 429, com `retryAfterSeconds`).
+- Respostas de erro: unidade fora do alcance `access.unit_not_allowed` (403); código desconhecido `resource.not_found` (404); regra do relatório `validation_failed`.
+- `applyReportQueryRules(code, consulta)`: as regras do relatório sobre a consulta que o esquema genérico já validou. A API valida em dois passos.
+- `ReportQueryInput`: o tipo da consulta depois do esquema genérico.
+
+### Mudado (ainda sem consumidor)
+- O formato saiu da consulta: `ReportExportQuerySchema` e `reportExportQuerySchema` foram retirados. A impressão e o CSV são rotas próprias, porque o CSV não passa pelo serializador de JSON. `REPORT_EXPORT_FORMATS` fica para a auditoria.
+
 ## 0.20.0 — 2026-11-28 (M12 Relatórios, C-30a: catálogo, envelope, exportação e permissão)
 
 Pedido do proprietário de 28/11/2026 ("Em paralelo construa o módulo de relatórios"); decisões RL1 a RL4 e ADR-0021 (`.ai/architecture/M12-relatorios.md`, seção 16). Só agregados: nenhuma coluna traz nome, CPF, nascimento ou contato de paciente (RL4). As rotas entram na C-30b.

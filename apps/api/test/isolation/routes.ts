@@ -306,6 +306,12 @@ async function semRastro(
 }
 
 /** Mesma resposta para o id real do outro tenant e para um id inexistente (filtros e referências). */
+/** (M12) Período dos relatórios nas provas: de 300 dias atrás até amanhã (o relógio dos testes começa agora). */
+function periodoDosRelatorios(): string {
+  const dia = (deslocamento: number) => new Date(Date.now() + deslocamento * 86_400_000).toISOString().slice(0, 10);
+  return `from=${dia(-300)}&to=${dia(1)}`;
+}
+
 async function comoInexistente(
   v: Verificador,
   contexto: string,
@@ -3647,6 +3653,71 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         }
       }
     },
+    contencao: na(SEM_ALVO),
+  },
+  // M12 (C-30b, ADR-0021): o catálogo, o relatório em tabela, a impressão e o CSV. A unidade de outra rede responde como
+  // uma unidade que não existe, e o relatório de todas as unidades não traz nada da outra rede.
+  'GET /reports/catalog': {
+    acesso: permissao(['reports.read']),
+    inocua: () => ({ caminho: '/reports/catalog', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/reports/catalog');
+      if (v.status('GET /reports/catalog', res, 200)) {
+        v.verdade(
+          'GET /reports/catalog',
+          !JSON.stringify(res.body).includes(vic.unitId),
+          'traz a unidade da outra rede',
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /reports/{code}': {
+    acesso: permissao(['reports.read']),
+    inocua: () => ({ caminho: `/reports/applied-doses?${periodoDosRelatorios()}`, status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'GET /reports/{code} com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/reports/stock-movement?unitIds=${unitId}&${periodoDosRelatorios()}`),
+        vic.unitId,
+      );
+      // Todas as unidades de quem lê: nenhum lote, vacina ou unidade da outra rede (o lote dela tem movimento).
+      const res = await atk.admin.get(`/reports/stock-movement?groupBy=lot&${periodoDosRelatorios()}`);
+      if (v.status('GET /reports/{code} de todas as unidades', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        for (const id of [vic.suprimentos.loteId, vic.unitId]) {
+          v.verdade('GET /reports/{code} de todas as unidades', !texto.includes(id), `traz o id ${id} da outra rede`);
+        }
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /reports/{code}/print': {
+    acesso: permissao(['reports.export']),
+    csrfNaLeitura: true,
+    // Sem o período a consulta é recusada antes de contar no limite de exportações.
+    inocua: () => ({ caminho: '/reports/applied-doses/print', status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      comoInexistente(
+        v,
+        'GET /reports/{code}/print com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/reports/applied-doses/print?unitIds=${unitId}&${periodoDosRelatorios()}`),
+        vic.unitId,
+      ).then(() => undefined),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /reports/{code}/export': {
+    acesso: permissao(['reports.export']),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/reports/applied-doses/export', status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      comoInexistente(
+        v,
+        'GET /reports/{code}/export com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/reports/applied-doses/export?unitIds=${unitId}&${periodoDosRelatorios()}`),
+        vic.unitId,
+      ).then(() => undefined),
     contencao: na(SEM_ALVO),
   },
   // M09 (C-26): as pessoas vacinadas com um lote.
