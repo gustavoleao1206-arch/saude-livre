@@ -1,44 +1,28 @@
 "use client";
 import { useCallback, useState } from "react";
-import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/ds/page-header";
-import { useCommerce, useLoad, LoadState, formatMoney, Filter } from "@/features/sales/shared";
-import { usePackages } from "./shared";
+import { useCommerce, useLoad, LoadState, Filter } from "@/features/sales/shared";
+import { PackagesPage, usePackages } from "./shared";
 import { PackageTable } from "./statement";
-export function PackageReportsPage({ demand = false }: { demand?: boolean }) {
-  const { session, can, unitId } = useCommerce();
-  const allowed = can("sales.read") || can("reports.read") || (demand && can("stock.read"));
+export function PackageDemandPage() {
   return (
-    <div className="min-w-0 space-y-6 break-words">
-      <PageHeader
-        title={demand ? "Demanda para compras" : "Relatórios de pacotes"}
-        description="Planejamento por unidade, sem dados pessoais"
-      />
-      {allowed ? (
-        <Reports key={`${session.user.id}:${unitId}:${session.permissions.join()}`} demand={demand} />
-      ) : (
-        <p>Você não tem acesso a esta área.</p>
-      )}
-    </div>
+    <PackagesPage title="Pacotes" demand>
+      <Demand />
+    </PackagesPage>
   );
 }
-function Reports({ demand }: { demand: boolean }) {
+function Demand() {
   const api = usePackages();
   const { session, unitId } = useCommerce();
   const today = C.localDateTimeOf(
     new Date(),
     session.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
   ).date;
-  const monthEnd = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0))
-    .toISOString()
-    .slice(0, 10);
   const [filters, setFilters] = useState({
-    from: demand ? today : today.slice(0, 7) + "-01",
-    to: demand ? C.addDays(today, 29) : monthEnd,
+    from: today,
+    to: C.addDays(today, 29),
     unitId,
-    packageId: "",
     vaccineId: "",
   });
   const [query, setQuery] = useState(filters);
@@ -46,39 +30,26 @@ function Reports({ demand }: { demand: boolean }) {
   const state = useLoad(
     useCallback(async () => {
       const common = { from: query.from, to: query.to, vaccineId: query.vaccineId || undefined };
-      return demand
-        ? { demand: await api.demand({ ...common, unitId: query.unitId || undefined }) }
-        : { report: await api.report({ ...common, unitId: query.unitId, packageId: query.packageId || undefined }) };
-    }, [api, query, demand]),
+      return api.demand({ ...common, unitId: query.unitId || undefined });
+    }, [api, query]),
   );
-  // Keep the unfiltered choices while applying narrower report filters; no catalog permission is required.
+  // Mantém as opções de vacina ao filtrar a demanda, sem exigir acesso ao catálogo.
   const choices = useLoad(
     useCallback(
-      async () =>
-        demand
-          ? { demand: await api.demand({ from: query.from, to: query.to, unitId: query.unitId || undefined }) }
-          : { report: await api.report({ from: query.from, to: query.to, unitId: query.unitId }) },
-      [api, query.from, query.to, query.unitId, demand],
+      () => api.demand({ from: query.from, to: query.to, unitId: query.unitId || undefined }),
+      [api, query.from, query.to, query.unitId],
     ),
   );
   const set = (key: keyof typeof filters, value: string) => setFilters((old) => ({ ...old, [key]: value }));
   const units = session.units.filter(
     (u) =>
       u.id === unitId ||
-      session.networkPermissions.some((p) =>
-        ["sales.read", "reports.read", ...(demand ? ["stock.read"] : [])].includes(p),
-      ),
+      session.networkPermissions.some((p) => ["sales.read", "reports.read", "stock.read"].includes(p)),
   );
   return (
     <>
-      <nav className="flex flex-wrap gap-4" aria-label="Pacotes">
-        <Link className="underline" href="/pacotes/relatorios">
-          Relatórios
-        </Link>
-        <Link className="underline" href="/pacotes/demanda">
-          Demanda para compras
-        </Link>
-      </nav>
+      <h2 className="text-lg font-semibold">Demanda para compras</h2>
+      <p className="text-sm text-muted-foreground">Planejamento por unidade, sem dados pessoais</p>
       <form
         method="post"
         className="grid min-w-0 gap-4 sm:grid-cols-2"
@@ -120,33 +91,17 @@ function Reports({ demand }: { demand: boolean }) {
           value={filters.unitId}
           onChange={(v) => set("unitId", v)}
           options={{
-            ...(demand ? { "": "Todas as minhas" } : {}),
+            "": "Todas as minhas",
             ...Object.fromEntries(units.map((u) => [u.id, u.name])),
           }}
         />
-        {!demand && (
-          <Filter
-            label="Pacote"
-            value={filters.packageId}
-            onChange={(v) => set("packageId", v)}
-            options={{
-              "": "Todos os pacotes",
-              ...Object.fromEntries(choices.data?.report?.byPackage.map((p) => [p.packageId, p.packageName]) ?? []),
-            }}
-          />
-        )}
         <Filter
           label="Vacina"
           value={filters.vaccineId}
           onChange={(v) => set("vaccineId", v)}
           options={{
             "": "Todas as vacinas",
-            ...Object.fromEntries(
-              (choices.data?.report?.byVaccine ?? choices.data?.demand?.items ?? []).map((v) => [
-                v.vaccineId,
-                v.vaccineName,
-              ]),
-            ),
+            ...Object.fromEntries((choices.data?.items ?? []).map((v) => [v.vaccineId, v.vaccineName])),
           }}
         />
         {error && (
@@ -157,58 +112,8 @@ function Reports({ demand }: { demand: boolean }) {
         <Button type="submit">Aplicar filtros</Button>
       </form>
       <LoadState state={state} />
-      {state.data?.report && <ReportContent report={state.data.report} />}
-      {state.data?.demand && <DemandContent demand={state.data.demand} />}
+      {state.data && <DemandContent demand={state.data} />}
     </>
-  );
-}
-const doseLabels = ["Aplicadas no período", "Pendentes hoje", "Agendadas hoje", "Vencidas hoje"];
-const doseCells = (d: C.PackageReport["doses"]) => [d.applied, d.pending, d.scheduled, d.expired];
-export function ReportContent({ report: r }: { report: C.PackageReport }) {
-  const metrics = [
-    ["Pacotes vendidos", r.sold.packages],
-    ["Total vendido", formatMoney(r.sold.total)],
-    ["Recebido", formatMoney(r.sold.received)],
-    ["A receber", formatMoney(r.sold.toReceive)],
-    ...doseLabels.map((l, i) => [l, doseCells(r.doses)[i]]),
-    ["Pessoas a chamar", r.toCall.people],
-    ["Doses a chamar", r.toCall.doses],
-  ];
-  return (
-    <div className="space-y-5">
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {metrics.map(([l, v]) => (
-          <div key={l} className="min-w-0 rounded-lg border bg-card p-4">
-            <dt className="text-sm text-muted-foreground">{l}</dt>
-            <dd className="break-words text-2xl font-semibold">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      <Link className="underline" href="/crm">
-        Ver na lista de contatos do CRM
-      </Link>
-      <PackageTable
-        caption="Relatório por pacote"
-        labels={["Pacote", "Vendidos", "Total", "Recebido", "A receber", ...doseLabels]}
-        rows={r.byPackage.map((p) => ({
-          key: p.packageId,
-          cells: [
-            p.packageName,
-            p.sold,
-            formatMoney(p.total),
-            formatMoney(p.received),
-            formatMoney(p.toReceive),
-            ...doseCells(p.doses),
-          ],
-        }))}
-      />
-      <PackageTable
-        caption="Relatório por vacina"
-        labels={["Vacina", ...doseLabels]}
-        rows={r.byVaccine.map((v) => ({ key: v.vaccineId, cells: [v.vaccineName, ...doseCells(v.doses)] }))}
-      />
-      {!r.byPackage.length && !r.byVaccine.length && <p>Nenhum resultado para os filtros.</p>}
-    </div>
   );
 }
 export function DemandContent({ demand: d }: { demand: C.PackageDemand }) {
