@@ -380,8 +380,8 @@ A sessão principal aceitou a fronteira com o painel (seção 2) em 28/11. Esta 
 | Passo | Quem | Entrega | Contratos |
 |---|---|---|---|
 | T-0041 | Codex | O menu: "Pacotes · Relatórios" vai para `/relatorios/pacotes`; a Demanda vira uma aba de Pacotes. **Aprovada em 28/11** | — |
-| C-31 | Claude | Consulta do CNPJ (ADR-0022): provedor `simulated`/`brasilapi`/`disabled`; campos do cartão em `legal_entities`; endereço em `units`; `POST /legal-entities/:id/receita-refresh`; o relatório `registry` | 0.21.0 |
-| T-0042 | Codex | Telas: o cartão no cadastro do CNPJ, com "Atualizar pela Receita"; o endereço no cadastro da unidade | — |
+| C-31 | Claude | Consulta do CNPJ (ADR-0022): provedor `simulated`/`brasilapi`/`disabled`; campos do cartão em `legal_entities`; endereço em `units`; `POST /legal-entities/:id/receita-refresh`; o relatório `registry`. **Feita em 28/11** (`f00f307`) | 0.21.0 |
+| T-0042 | Codex | Telas: o cartão no cadastro do CNPJ, com "Atualizar pela Receita"; o endereço no cadastro da unidade. **Aprovada em 28/11** (`.ai/reports/T-0042-review.md`) | — |
 
 **O relatório `registry`** ("Cadastro das empresas e unidades", gerencial, sem período):
 - **por CNPJ:** CNPJ, razão social, nome fantasia, endereço, CNAE principal e secundários, situação e data na Receita, abertura, natureza jurídica, porte, a data da consulta e o número de unidades;
