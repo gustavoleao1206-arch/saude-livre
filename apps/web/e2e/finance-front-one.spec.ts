@@ -9,6 +9,9 @@ import { useProfile } from "./support/env";
 const cid = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 test.use({ reducedMotion: "reduce" });
 
+// Antes de trocar o perfil, a página sai da tela: a leitura que sobra da tela anterior volta 401 depois que os cookies
+// trocam e leva a tela ao login, abortando a navegação seguinte. Depois da troca, cada passo abre a página pelo endereço.
+
 async function settled(page: Page) {
   await expect(page.getByText(/Carregando/)).toHaveCount(0);
 }
@@ -53,6 +56,7 @@ async function openWithIncome(page: Page, description: string) {
 }
 
 test("caixa: receita extra, pedido de estorno e a decisão por outra pessoa", async ({ page, context }) => {
+  await page.goto("about:blank");
   await useProfile(context, "caixa");
   const card = await openWithIncome(page, "Aluguel de sala sintético");
   await card.getByRole("button", { name: "Pedir estorno", exact: true }).click();
@@ -63,6 +67,8 @@ test("caixa: receita extra, pedido de estorno e a decisão por outra pessoa", as
   await expect(card.getByRole("button", { name: "Retirar pedido", exact: true })).toBeVisible();
   await axe(page);
 
+  await page.goto("about:blank");
+
   await useProfile(context, "gerente");
   await page.goto("/vendas/aprovacoes");
   await settled(page);
@@ -71,6 +77,8 @@ test("caixa: receita extra, pedido de estorno e a decisão por outra pessoa", as
   await confirm(page.getByRole("dialog"), "Confirmar decisão");
   await expect(page.getByText("Decisão do estorno registrada.")).toBeVisible();
   await axe(page);
+
+  await page.goto("about:blank");
 
   await useProfile(context, "caixa");
   await page.goto("/vendas/caixa");
@@ -84,6 +92,7 @@ test("financeiro: despesa já paga com a conferência posterior e a despesa fixa
   page,
   context,
 }) => {
+  await page.goto("about:blank");
   await useProfile(context, "admin");
   await page.goto("/financeiro/pagar");
   await settled(page);
@@ -109,6 +118,8 @@ test("financeiro: despesa já paga com a conferência posterior e a despesa fixa
   await expect(page.getByRole("button", { name: "Conferir", exact: true })).toHaveCount(0);
   const titleUrl = page.url();
 
+  await page.goto("about:blank");
+
   await useProfile(context, "financeiro");
   await page.goto(titleUrl);
   await settled(page);
@@ -117,6 +128,7 @@ test("financeiro: despesa já paga com a conferência posterior e a despesa fixa
   await expect(page.getByText(/Conferido por/)).toBeVisible();
 
   // Despesa fixa: quem cria não aprova.
+  await page.goto("about:blank");
   await useProfile(context, "admin");
   await page.goto("/financeiro/despesas-fixas");
   await settled(page);
@@ -137,6 +149,8 @@ test("financeiro: despesa já paga com a conferência posterior e a despesa fixa
   await expect(page.getByRole("button", { name: "Aprovar", exact: true })).toHaveCount(0);
   const modelUrl = page.url();
 
+  await page.goto("about:blank");
+
   await useProfile(context, "financeiro");
   await page.goto(modelUrl);
   await settled(page);
@@ -153,6 +167,8 @@ for (const theme of ["light", "dark"] as const)
       await page.setViewportSize({ width, height: 1000 });
       await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
 
+      await page.goto("about:blank");
+
       await useProfile(context, "caixa");
       const card = await openWithIncome(page, `Receita ${theme} ${String(width)}`);
       await card.getByRole("button", { name: "Pedir estorno", exact: true }).click();
@@ -163,12 +179,16 @@ for (const theme of ["light", "dark"] as const)
       await fits(page);
       await axe(page);
 
+      await page.goto("about:blank");
+
       await useProfile(context, "gerente");
       await page.goto("/vendas/aprovacoes");
       await settled(page);
       await expect(page.getByRole("heading", { name: "Estornos do caixa" })).toBeVisible();
       await fits(page);
       await axe(page);
+
+      await page.goto("about:blank");
 
       await useProfile(context, "admin");
       for (const url of ["/financeiro/pagar", "/financeiro/receber", "/financeiro/despesas-fixas"]) {
