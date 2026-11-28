@@ -21,8 +21,12 @@ import {
 
 // ---------------------------------------------------------------- REL-02 movimento do estoque
 
-/** Tipos do razão que têm coluna própria; o resto (saldo inicial, ajustes, estornos, devolução) é "Outros ajustes". */
-const OWN_COLUMN_KINDS = ['entry', 'consume', 'application_reversal', 'loss', 'transfer_in', 'transfer_out'];
+/**
+ * Tipos do razão que têm coluna própria; o resto (saldo inicial, ajustes, estornos de movimento e de aplicação,
+ * devolução) é "Outros ajustes". O estorno de aplicação fica nos ajustes: a aplicação estornada pode ser de outro
+ * período, e "Aplicado" com ela poderia ficar negativo.
+ */
+const OWN_COLUMN_KINDS = ['entry', 'consume', 'loss', 'transfer_in', 'transfer_out'];
 
 const MOVEMENT_GROUPS: Partial<Record<ReportGroup, GroupSql>> = {
   vaccine: VACCINE_GROUP,
@@ -59,7 +63,7 @@ export const stockMovementReport: ReportRunner = {
              SELECT m.tenant_id, m.unit_id, m.lot_id,
                     coalesce(sum(m.on_hand_delta) FILTER (WHERE m.recorded_at < s.start_at), 0) AS opening,
                     coalesce(sum(m.on_hand_delta) FILTER (WHERE ${inPeriod} AND m.kind = 'entry'), 0) AS received,
-                    coalesce(-sum(m.on_hand_delta) FILTER (WHERE ${inPeriod} AND m.kind IN ('consume', 'application_reversal')), 0) AS applied,
+                    coalesce(-sum(m.on_hand_delta) FILTER (WHERE ${inPeriod} AND m.kind = 'consume'), 0) AS applied,
                     coalesce(-sum(m.on_hand_delta) FILTER (WHERE ${inPeriod} AND m.kind = 'loss'), 0) AS losses,
                     coalesce(sum(m.on_hand_delta) FILTER (WHERE ${inPeriod} AND m.kind IN ('transfer_in', 'transfer_out')), 0) AS transfers,
                     coalesce(sum(m.on_hand_delta) FILTER (WHERE ${inPeriod} AND m.kind <> ALL (${OWN_COLUMN_KINDS}::text[])), 0) AS adjustments,
@@ -98,7 +102,7 @@ export const stockMovementReport: ReportRunner = {
         },
       })),
       notes: [
-        'Outros ajustes: saldo inicial da implantação, ajustes de inventário, estornos de movimento e devoluções ao fornecedor.',
+        'Aplicado: as doses consumidas no período. Outros ajustes: saldo inicial da implantação, ajustes de inventário, estornos (de movimento e de aplicação) e devoluções ao fornecedor.',
         ...(rows.some((row) => row.no_cost) ? [NO_COST_NOTE] : []),
       ],
     };

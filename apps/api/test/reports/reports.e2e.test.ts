@@ -39,6 +39,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
   let sup: Suprimentos;
   let com: Comercial;
   let gerenteNome: string;
+  let aplicacaoId: string;
 
   const na = () => ({ headers: { ...chave().headers, 'X-Unit-Id': mcz } });
   const periodo = () => `from=${addDays(hoje, -30)}&to=${hoje}`;
@@ -101,6 +102,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
       chave(),
     );
     expectStatus(aplicada, 201);
+    aplicacaoId = (aplicada.body as { id: string }).id;
     expectStatus(
       await gerente.post('/stock/losses', { unitId: mcz, lotId: sup.loteId, doses: 1, reason: 'broken' }, na()),
       201,
@@ -373,5 +375,23 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     expect((await exportacoes()).length).toBe(antes + 30);
     // Ver continua liberado.
     expectStatus(await gerente.get(`/reports/expiry?unitIds=${mcz}`, na()), 200);
+  });
+  it('movimento do estoque: o estorno de uma aplicação de outro período vai para os ajustes, e o aplicado não fica negativo', async () => {
+    // O razão grava o instante do banco (o relógio falso não chega lá): o estorno datado de daqui a dois dias é gravado
+    // pelo dono, como o da API (o consumo da aplicação volta ao lote), para o período só daquele dia.
+    const depois = addDays(hoje, 2);
+    await inTenant(owner, net.tenantId, async (tx) => {
+      const aplicacao = await tx.vaccineApplication.findUniqueOrThrow({ where: { id: aplicacaoId } });
+      await tx.$executeRaw`
+        INSERT INTO stock_movements (tenant_id, unit_id, lot_id, kind, on_hand_delta, reserved_delta, blocked_delta,
+                                     reverses_id, recorded_by, recorded_at)
+        SELECT tenant_id, unit_id, lot_id, 'application_reversal', 1, 0, 0, id, recorded_by, now() + interval '2 days'
+          FROM stock_movements WHERE id = ${aplicacao.stockMovementId}::uuid`;
+    });
+    const res = await admin.get(`/reports/stock-movement?unitIds=${mcz}&groupBy=lot&from=${depois}&to=${depois}`, na());
+    expectStatus(res, 200);
+    const lote = ReportTableSchema.parse(res.body).rows.find((row) => row.key === `${mcz}:${sup.loteId}`)!.values;
+    expect(lote).toMatchObject({ applied: 0, adjustments: 1 });
+    expect(lote.closing).toBe((lote.opening as number) + 1);
   });
 });

@@ -14,6 +14,16 @@
 > - **REL-06:** a sessão em uso mostra só o fundo contado. A sessão à espera da conferência já mostra os valores, mas o esperado e a diferença só aparecem depois de confirmada (é quando o banco os grava);
 > - **o teste de desempenho com volume (16.8) ficou para a C-30c.** A massa precisa da cadeia venda → direito → aplicação e do razão do estoque.
 >
+> **C-30c feita em 28/11/2026:** `apps/api/test/perf/reports.perf.test.ts` (só com `SL_PERF=1`).
+> - **A massa:** 300 mil aplicações (cada uma com o direito de dose, a entrada e o consumo no razão: 600 mil movimentos) e 100 mil agendamentos, em 400 dias e nas 4 unidades da rede de teste. É clonada por SQL a partir de uma aplicação e de um agendamento feitos pela API, e leva cerca de 50 s.
+> - **O p95 (5 rodadas, 366 dias), com 1 s de meta para uma unidade e 3 s para a rede:**
+>   - doses aplicadas: até 283 ms numa unidade e 810 ms na rede, inclusive com a comparação do ano anterior;
+>   - movimento do estoque: 72 ms e 309 ms;
+>   - agenda: 33 ms e 79 ms;
+>   - perdas, sessões de caixa e validade: abaixo de 25 ms (sobre pouca linha desses tipos).
+> - **Nenhum índice novo.** O plano B do retrato diário não é necessário com esse volume.
+> - **A medição achou um defeito, já corrigido:** no movimento do estoque, o estorno de uma aplicação de outro período deixava "Aplicado" negativo, e o relatório respondia 500. Agora "Aplicado" conta só os consumos, e o estorno de aplicação entra em "Outros ajustes". Há um teste de regressão no E2E, que falha com a regra antiga.
+>
 > **Coordenação:**
 > - o **painel gerencial** do Dashboard (gráficos, indicadores, comparação e detalhamento) é da sessão do financeiro: frente 3 de `M06-revisao-financeiro.md`, decisões 38 a 40, passo C-24 (contratos 0.18.0) e T-0035;
 > - este módulo faz os **relatórios em tabela, a exportação e os relatórios regulatórios**. Ele não cria um segundo painel (seção 2);
@@ -299,7 +309,7 @@ A sessão principal aceitou a fronteira com o painel (seção 2) em 28/11. Esta 
 | Código | Agrupamentos (padrão primeiro) | Filtros | Medidas | Compara |
 |---|---|---|---|---|
 | `applied-doses` (REL-01) | vacina, vacina e dose, aplicador, unidade, origem, dia, semana, mês | vacina | aplicadas (sem as estornadas); estornadas (aplicadas no período e estornadas depois) | aplicadas |
-| `stock-movement` (REL-02) | vacina, lote (com unidade, lote e validade) | vacina | saldo inicial, recebido, aplicado (consumo menos estorno de aplicação), perdas, transferências (com sinal), outros ajustes (com sinal), saldo final, custo do saldo final. Confere: inicial + recebido − aplicado − perdas + transferências + ajustes = final | não |
+| `stock-movement` (REL-02) | vacina, lote (com unidade, lote e validade) | vacina | saldo inicial, recebido, aplicado (as doses consumidas; o estorno de aplicação vai para os ajustes, porque pode ser de uma aplicação de outro período), perdas, transferências (com sinal), outros ajustes (com sinal), saldo final, custo do saldo final. Confere: inicial + recebido − aplicado − perdas + transferências + ajustes = final | não |
 | `expiry` (REL-03) | lote, vacina | vacina | lote: dias para vencer (com sinal), doses em mãos, custo; vacina: vencidas, até 30, 31–60 e 61–90 dias, custo em risco | não |
 | `losses` (REL-04) | motivo, vacina, lote, unidade, mês | vacina, motivo | doses e custo das perdas aprovadas; doses pedidas no período e ainda pendentes | doses e custo aprovados |
 | `appointments` (REL-05) | dia, semana, mês, unidade | — | agendados (sem os remarcados), atendidos, faltas, cancelados, remarcados, em aberto, taxa de falta = faltas ÷ (atendidos + faltas) | agendados, atendidos, faltas |
