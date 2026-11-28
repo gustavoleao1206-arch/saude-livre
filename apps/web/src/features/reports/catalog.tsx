@@ -48,12 +48,18 @@ function Catalog({ session }: { session: C.SessionContext }) {
               <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {items.map((item) => {
                   const definition = C.REPORT_CATALOG[item.code];
+                  const packageHref =
+                    item.code === "packages"
+                      ? "/pacotes/relatorios"
+                      : item.code === "package-demand"
+                        ? "/pacotes/demanda"
+                        : undefined;
                   return (
                     <article key={item.code} className="surface flex min-w-0 flex-col gap-3 p-5">
                       <FileSpreadsheet className="size-6 text-primary" aria-hidden="true" />
                       <h3 className="text-lg font-semibold">
                         <Link
-                          href={`/relatorios/${definition.slug}`}
+                          href={packageHref ?? `/relatorios/${definition.slug}`}
                           className="inline-flex min-h-6 items-center gap-2 rounded underline-offset-4 hover:underline"
                         >
                           {definition.title}
@@ -61,6 +67,7 @@ function Catalog({ session }: { session: C.SessionContext }) {
                         </Link>
                       </h3>
                       <p className="flex-1 text-sm leading-relaxed text-muted-foreground">{definition.description}</p>
+                      {packageHref && <p className="text-sm text-muted-foreground">Abre na tela Pacotes</p>}
                       {item.exportUnitIds.length > 0 && (
                         <span className="self-start rounded border bg-secondary px-2 py-1 text-xs text-secondary-foreground">
                           Exporta CSV e impressão
