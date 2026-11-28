@@ -67,6 +67,14 @@ describe("camada de dados dos relatórios", () => {
     expect(req.headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
   });
 
+  it("opções dos filtros: GET próprio, sem precisar das leituras de estoque e de pacotes", async () => {
+    fetchMock.mockResolvedValueOnce(json({ vaccines: [{ id: OTHER, name: "Gripe" }], packages: [] }));
+    const options = await data().options();
+    expect(options.vaccines[0]!.name).toBe("Gripe");
+    expect(new URL(last().url).pathname).toBe("/api/v1/reports/options");
+    expect(last().headers.get("x-unit-id")).toBe(unitId);
+  });
+
   it("tabela: os filtros vão na URL, com as unidades separadas por vírgula e sem os vazios", async () => {
     fetchMock.mockResolvedValueOnce(json(table));
     const result = await data().table("applied-doses", {

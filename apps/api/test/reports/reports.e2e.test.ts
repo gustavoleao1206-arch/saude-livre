@@ -6,6 +6,7 @@ import {
   PackageDemandSchema,
   PackageReportSchema,
   ReportCatalogSchema,
+  ReportOptionsSchema,
   type ReportTable,
   ReportTableSchema,
 } from '@sl/contracts';
@@ -127,6 +128,10 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     const doAdmin = ReportCatalogSchema.parse((await admin.get('/reports/catalog')).body);
     expect(doAdmin.items[0]!.unitIds).toHaveLength(net.units.length);
     expectProblem(await recepcao.get('/reports/catalog'), 403, 'access.forbidden');
+    // As opções dos filtros: só id e nome das vacinas e dos pacotes ativos, para quem lê relatórios.
+    const opcoes = ReportOptionsSchema.parse((await gerente.get('/reports/options', na())).body);
+    expect(opcoes.vaccines.map((vacina) => vacina.id)).toContain(sup.vacinaId);
+    expectProblem(await recepcao.get('/reports/options'), 403, 'access.forbidden');
     expectProblem(await recepcao.get(`/reports/applied-doses?${periodo()}`), 403, 'access.forbidden');
   });
 

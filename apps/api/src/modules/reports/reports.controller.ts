@@ -3,6 +3,8 @@ import { ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagg
 import {
   type ReportCatalog,
   ReportCatalogSchema,
+  type ReportOptions,
+  ReportOptionsSchema,
   reportFileName,
   type ReportQueryInput,
   ReportQuerySchema,
@@ -48,6 +50,18 @@ export class ReportsController {
   @ApiProblems(...ADMIN_READ_PROBLEMS)
   catalog(@CurrentAuth() auth: RequestAuth): ReportCatalog {
     return this.reports.catalog(auth);
+  }
+
+  @Get('options')
+  @RequirePermission('reports.read')
+  @ApiOperation({
+    operationId: 'getReportOptions',
+    summary: 'Vacinas e pacotes ativos da rede (id e nome) para os filtros dos relatórios',
+  })
+  @ResponseSchema(ReportOptionsSchema, { description: 'Opções dos filtros' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS)
+  options(): Promise<ReportOptions> {
+    return this.reports.options();
   }
 
   @Get(':code')

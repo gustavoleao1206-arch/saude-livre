@@ -697,6 +697,19 @@ export type ReportCatalogItem = z.infer<typeof ReportCatalogItemSchema>;
 export const ReportCatalogSchema = listOf(ReportCatalogItemSchema).meta({ id: 'ReportCatalog' });
 export type ReportCatalog = z.infer<typeof ReportCatalogSchema>;
 
+/**
+ * `GET /reports/options` (`reports.read` em alguma unidade; 0.20.2): as vacinas e os pacotes ativos da rede para os
+ * filtros dos relatórios. Só id e nome: quem lê relatórios não precisa de `stock.read` nem de `packages.read` para
+ * escolher o filtro.
+ */
+export const ReportOptionsSchema = z
+  .object({
+    vaccines: z.array(z.object({ id: UuidSchema, name: z.string() })),
+    packages: z.array(z.object({ id: UuidSchema, name: z.string() })),
+  })
+  .meta({ id: 'ReportOptions' });
+export type ReportOptions = z.infer<typeof ReportOptionsSchema>;
+
 // ---------------------------------------------------------------- CSV (RL2)
 
 const brDate = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;

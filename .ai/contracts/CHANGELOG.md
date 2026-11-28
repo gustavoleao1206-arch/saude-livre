@@ -1,5 +1,12 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.20.2 — 2026-11-28 (M12 Relatórios, revisão da T-0040: as opções dos filtros)
+
+Pedido na revisão da T-0040. O Financeiro lê relatórios, mas não tem `packages.read`: a lista de pacotes do filtro dava erro de permissão. Um papel só com `reports.read` também não leria as vacinas.
+
+### Acrescentado
+- `GET /reports/options` (`reports.read` em alguma unidade) → `ReportOptions` (`{ vaccines: [{ id, name }], packages: [{ id, name }] }`): as vacinas e os pacotes ativos da rede, só id e nome, para os filtros dos relatórios.
+
 ## 0.20.1 — 2026-11-28 (M12 Relatórios, C-30b: as rotas)
 
 ### Acrescentado

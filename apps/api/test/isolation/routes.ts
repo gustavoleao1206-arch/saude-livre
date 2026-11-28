@@ -3672,6 +3672,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'GET /reports/options': {
+    acesso: permissao(['reports.read']),
+    inocua: () => ({ caminho: '/reports/options', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/reports/options');
+      if (v.status('GET /reports/options', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        for (const id of [vic.suprimentos.vacinaId, vic.pacotes.pacoteId]) {
+          v.verdade('GET /reports/options', !texto.includes(id), `traz o id ${id} da outra rede`);
+        }
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /reports/{code}': {
     acesso: permissao(['reports.read']),
     inocua: () => ({ caminho: `/reports/applied-doses?${periodoDosRelatorios()}`, status: [200] }),
