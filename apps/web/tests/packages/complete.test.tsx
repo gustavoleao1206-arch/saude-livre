@@ -7,7 +7,7 @@ import { SessionProvider } from "@/lib/session/session-provider";
 import { PackageDetailPage } from "@/features/packages/catalog";
 import { PatientPackages, PackageStatementContent } from "@/features/packages/statement";
 import { PackageStatementPrintPage } from "@/features/packages/print-statement";
-import { PackageReportsPage, ReportContent, DemandContent } from "@/features/packages/reports";
+import { PackageDemandPage, DemandContent } from "@/features/packages/reports";
 import { PatientDetailPage } from "@/features/patients/detail";
 import { createPackagesMock } from "@/mocks/packages/data";
 import { packageReadControls } from "@/mocks/packages/reads";
@@ -17,7 +17,7 @@ import { createAppointmentsMock, makeAppointmentsStore, resetAppointmentsMocks }
 import { installBrowserMocks } from "../browser-mocks";
 import { reset, admin, reception, payer, cid } from "../commerce/fixtures";
 import { setupPackage, packageSale } from "./fixtures";
-const calls = vi.hoisted(() => ({ push: vi.fn(), statement: vi.fn(), report: vi.fn(), demand: vi.fn() }));
+const calls = vi.hoisted(() => ({ push: vi.fn(), statement: vi.fn(), demand: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/pacotes", useRouter: () => ({ push: calls.push }) }));
 vi.mock("@/features/packages/data", async () => {
   const { createPackagesMock } = await import("@/mocks/packages/data");
@@ -29,10 +29,6 @@ vi.mock("@/features/packages/data", async () => {
         statement: (person: string, unit: string) => {
           calls.statement(person, unit);
           return api.statement(person, unit);
-        },
-        report: (q: C.PackageReportQuery) => {
-          calls.report(q);
-          return api.report(q);
         },
         demand: (q: C.PackageDemandQuery) => {
           calls.demand(q);
@@ -224,32 +220,8 @@ it("estado vazio e autorização do extrato", async () => {
     ),
   ).rejects.toMatchObject({ code: "access.forbidden" });
 });
-it("relatório usa período máximo, cartões e CRM sem nomes de pessoas", async () => {
-  await packageSale();
-  const api = createPackagesMock(admin());
-  const q = { unitId: admin().activeUnitId!, from: "2026-11-01", to: "2026-11-30" };
-  const r = await api.report(q);
-  expect(r.sold.packages).toBe(1);
-  expect(r.sold.total).toBe("240.00");
-  expect(r.doses.pending).toBe(3);
-  const view = mount(<ReportContent report={r} />);
-  expect(screen.getByRole("link", { name: "Ver na lista de contatos do CRM" })).toHaveAttribute("href", "/crm");
-  expect(screen.getAllByRole("table")).toHaveLength(2);
-  expect(document.body.textContent).not.toContain(payer().fullName);
-  view.unmount();
-  mount(<PackageReportsPage />);
-  change("De", "2020-01-01");
-  change("Até", "2026-11-30");
-  await userEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
-  expect(screen.getByRole("alert")).toHaveTextContent(String(C.PACKAGE_REPORT_MAX_DAYS));
-  await expect(api.report({ ...q, from: "2020-01-01" })).rejects.toMatchObject({ code: "validation_failed" });
-});
-it("relatório aceita reports.read isolado e demanda aceita stock.read", async () => {
-  const finance = { ...admin(), permissions: ["reports.read"] as C.PermissionCode[], networkPermissions: [] };
-  const view = mount(<PackageReportsPage />, finance);
-  await screen.findByText("Pacotes vendidos");
-  view.unmount();
-  mount(<PackageReportsPage demand />, { ...finance, permissions: ["stock.read"] });
+it.each(["stock.read", "sales.read", "reports.read"] as const)("demanda aceita %s isolado", async (permission) => {
+  mount(<PackageDemandPage />, { ...admin(), permissions: [permission], networkPermissions: [] });
   await screen.findByRole("table", { name: "Demanda para compras por vacina" });
   expect(screen.getByRole("option", { name: "Todas as minhas" })).toBeInTheDocument();
 });
@@ -325,22 +297,32 @@ it("extrato cruza aplicação e agenda e relatório diferencia aplicadas, agenda
   expect(d.items[0]!.toDeliver.packages).toBe(2);
   expect(d.items[0]!.scheduled).toBe(1);
 });
-it("filtros de pacote e vacina são enviados à fachada e recusa intervalo invertido", async () => {
+it("demanda envia filtros à fachada e recusa períodos invertidos ou acima do limite", async () => {
   const f = await packageSale();
-  mount(<PackageReportsPage />);
+  mount(<PackageDemandPage />);
   change("De", "2026-11-01");
   change("Até", "2026-11-30");
   await userEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
-  await screen.findByRole("option", { name: f.pack.name });
-  change("Pacote", f.pack.id);
+  await screen.findByRole("option", { name: f.vaccines[0]!.name });
   change("Vacina", f.doses[0]!.vaccineId);
   await userEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   await waitFor(() =>
-    expect(calls.report).toHaveBeenCalledWith(
-      expect.objectContaining({ packageId: f.pack.id, vaccineId: f.doses[0]!.vaccineId }),
+    expect(calls.demand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unitId: admin().activeUnitId,
+        from: "2026-11-01",
+        to: "2026-11-30",
+        vaccineId: f.doses[0]!.vaccineId,
+      }),
     ),
   );
+  const count = calls.demand.mock.calls.length;
   change("Até", "2026-10-01");
   await userEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
   expect(screen.getByText(`Informe um período de 1 a ${C.PACKAGE_REPORT_MAX_DAYS} dias.`)).toBeVisible();
+  change("De", "2020-01-01");
+  change("Até", "2026-11-30");
+  await userEvent.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(String(C.PACKAGE_REPORT_MAX_DAYS));
+  expect(calls.demand).toHaveBeenCalledTimes(count);
 });

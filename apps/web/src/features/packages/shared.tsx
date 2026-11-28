@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { PageHeader } from "@/components/ds/page-header";
@@ -10,19 +11,30 @@ export function usePackages() {
   const session = useSession();
   return useMemo(() => createPackagesData(session), [session]);
 }
+export function canReadPackageDemand(permissions: C.PermissionCode[]) {
+  return permissions.some((p) => p === "stock.read" || p === "sales.read" || p === "reports.read");
+}
 export function PackagesPage({
   title,
   manage = false,
+  demand = false,
   children,
 }: {
   title: string;
   manage?: boolean;
+  demand?: boolean;
   children: ReactNode;
 }) {
   const session = useSession();
-  const allowed = (manage ? session.networkPermissions : session.permissions).includes(
-    manage ? "packages.manage" : "packages.read",
-  );
+  const pathname = usePathname();
+  const canRead = session.permissions.includes("packages.read");
+  const canDemand = canReadPackageDemand(session.permissions);
+  const allowed = manage ? session.networkPermissions.includes("packages.manage") : demand ? canDemand : canRead;
+  const links = [
+    { href: "/pacotes", label: "Catálogo", visible: canRead },
+    { href: "/pacotes/termo", label: "Termo do pacote", visible: canRead },
+    { href: "/pacotes/demanda", label: "Demanda para compras", visible: canDemand },
+  ];
   return (
     <div className="min-w-0 space-y-6 break-words [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal">
       <PageHeader
@@ -35,24 +47,30 @@ export function PackagesPage({
           className="space-y-6"
           key={`${session.tenant.id}:${session.user.id}:${session.activeUnitId}:${session.permissions.join()}:${session.networkPermissions.join()}`}
         >
-          <nav aria-label="Pacotes" className="flex flex-wrap gap-4">
-            <Link className="underline" href="/pacotes">
-              Catálogo
-            </Link>
-            <Link className="underline" href="/pacotes/termo">
-              Termo do pacote
-            </Link>
-            {session.permissions.some((p) => p === "sales.read" || p === "reports.read") && (
-              <Link className="underline" href="/pacotes/relatorios">
-                Relatórios
-              </Link>
-            )}
-            {session.permissions.some((p) => p === "stock.read" || p === "sales.read" || p === "reports.read") && (
-              <Link className="underline" href="/pacotes/demanda">
-                Demanda para compras
-              </Link>
-            )}
+          <nav aria-label="Pacotes" className="flex flex-wrap gap-1 border-b">
+            {links
+              .filter((link) => link.visible)
+              .map(({ href, label }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={false}
+                  aria-current={pathname === href ? "page" : undefined}
+                  className="inline-flex min-h-11 items-center rounded-t-lg border-b-2 border-transparent px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:bg-muted aria-[current=page]:text-primary"
+                >
+                  {label}
+                </Link>
+              ))}
           </nav>
+          {session.permissions.includes("reports.read") && (
+            <Link
+              href="/relatorios/pacotes"
+              prefetch={false}
+              className="inline-flex min-h-6 items-center rounded text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Relatórios dos pacotes em Gestão › Relatórios
+            </Link>
+          )}
           {children}
         </div>
       ) : (

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CommercialSummary } from "./pricing";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,12 +20,18 @@ import {
   Field,
 } from "@/features/sales/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
-import { PackagesPage, usePackages, Composition, ageRange } from "./shared";
+import { PackagesPage, usePackages, Composition, ageRange, canReadPackageDemand } from "./shared";
 import { PackageEditor } from "./editor";
 export function PackageListPage() {
+  const { session } = useCommerce();
+  const router = useRouter();
+  const redirectToDemand = !session.permissions.includes("packages.read") && canReadPackageDemand(session.permissions);
+  useEffect(() => {
+    if (redirectToDemand) router.replace("/pacotes/demanda");
+  }, [redirectToDemand, router]);
   return (
-    <PackagesPage title="Pacotes">
-      <PackageList />
+    <PackagesPage title="Pacotes" demand={redirectToDemand}>
+      {redirectToDemand ? <p role="status">Abrindo Demanda para compras…</p> : <PackageList />}
     </PackagesPage>
   );
 }

@@ -1,4 +1,4 @@
-import { PackageReportsPage } from "@/features/packages/reports";
+import { PackageDemandPage } from "@/features/packages/reports";
 import { requireSession } from "@/lib/session/server";
 import { SessionSync } from "@/lib/session/session-provider";
 export const metadata = { title: "Demanda para compras" };
@@ -7,7 +7,7 @@ export default async function Page() {
   return (
     <>
       <SessionSync session={session} />
-      <PackageReportsPage demand />
+      <PackageDemandPage />
     </>
   );
 }

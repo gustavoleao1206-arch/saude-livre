@@ -64,17 +64,22 @@ for (const theme of ["light", "dark"] as const)
       await fits(page);
       await axe(page);
 
-      // Relatórios e demanda para as compras.
-      for (const [url, title] of [
-        ["/pacotes/relatorios", "Relatórios de pacotes"],
-        ["/pacotes/demanda", "Demanda para compras"],
-      ] as const) {
-        await page.goto(url);
-        await settled(page);
-        await expect(page.locator("main").getByRole("heading", { level: 1, name: title })).toBeVisible();
-        await fits(page);
-        await axe(page);
-      }
+      // (T-0041) A demanda para as compras é uma aba de Pacotes; os relatórios dos pacotes moram em Gestão › Relatórios
+      // e o endereço antigo leva para lá.
+      await page.goto("/pacotes/demanda");
+      await settled(page);
+      await expect(page.locator("main").getByRole("heading", { level: 1, name: "Pacotes" })).toBeVisible();
+      await expect(
+        page.getByRole("navigation", { name: "Pacotes" }).getByRole("link", { name: "Demanda para compras" }),
+      ).toHaveAttribute("aria-current", "page");
+      await fits(page);
+      await axe(page);
+      await page.goto("/pacotes/relatorios");
+      await expect(page).toHaveURL(/\/relatorios\/pacotes$/);
+      await settled(page);
+      await expect(page.getByRole("table")).toBeVisible();
+      await fits(page);
+      await axe(page);
 
       // A aba "Meus pacotes" da ficha de uma pessoa do mock.
       await page.goto("/pacientes");
