@@ -30,6 +30,8 @@ export const SESSION_ROUTE_SEGMENTS = [
   // M09 (ADR-0016, T-0027): catálogo de pacotes e termo do pacote.
   "pacotes",
   "papeis",
+  // M12 (ADR-0021, T-0040): o catálogo, o relatório e a impressão.
+  "relatorios",
   "unidades",
   "usuarios",
   "vendas",
