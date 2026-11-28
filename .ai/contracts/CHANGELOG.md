@@ -1,5 +1,16 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.5 — 2026-11-28 (M06, frente 1: a conferência posterior e a despesa fixa na lista de títulos)
+
+Pedido na revisão da T-0033: a tela de títulos lia o detalhe de cada título da página para mostrar o selo da conferência posterior e o vínculo com a despesa fixa e, com esses filtros, lia todas as páginas. A versão segue a maior do `develop` (0.19.4); o número 0.16.x desta frente ficou abaixo depois da integração.
+
+### Alterado
+- `FinanceTitleListItem` passa a trazer `postReviewed` (carimbo ou nulo) e `recurringPayableId` (id do modelo ou nulo), que eram só do detalhe. O detalhe (`FinanceTitle`) não muda.
+
+### Acrescentado
+- `GET /finance/titles?postReviewPending=true`: despesas já pagas (`paid_upfront`) ainda sem a conferência posterior, fora as canceladas.
+- `GET /finance/titles?recurringPayableId=`: os títulos gerados por uma despesa fixa mensal.
+
 ## 0.19.4 — 2026-11-28 (M09: o pacote no item do agendamento)
 
 Pedido na revisão da T-0036: a agenda mostrava "Coberto pelo pacote" com uma leitura das doses por atendimento, e quem só lê a agenda (`appointments.read`) não via o selo.

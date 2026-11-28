@@ -9935,6 +9935,15 @@ export interface components {
       )[];
       overdue: boolean;
       approvalRequired: boolean;
+      postReviewed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      recurringPayableId: string | null;
       version: number;
       /** Format: date-time */
       createdAt: string;
@@ -10057,6 +10066,15 @@ export interface components {
       )[];
       overdue: boolean;
       approvalRequired: boolean;
+      postReviewed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      recurringPayableId: string | null;
       version: number;
       /** Format: date-time */
       createdAt: string;
@@ -10097,15 +10115,6 @@ export interface components {
         name: string;
       } | null;
       lateCharges: components['schemas']['FinanceLateCharges'] | null;
-      postReviewed: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-      } | null;
-      /** Format: uuid */
-      recurringPayableId: string | null;
       writtenOff: {
         /** Format: date-time */
         at: string;
@@ -27603,6 +27612,8 @@ export interface operations {
         supplierId?: string;
         acquirerId?: string;
         saleId?: string;
+        postReviewPending?: 'true' | 'false';
+        recurringPayableId?: string;
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
