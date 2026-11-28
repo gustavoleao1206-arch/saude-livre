@@ -10,7 +10,10 @@ import {
   isNetworkOnlyPermission,
   PERMISSION_CATALOG,
   problemCodeInfo,
+  maskCns,
   ProfessionalRegistrySchema,
+  ProfessionalRegistryUpdateRequestSchema,
+  ProfessionalRegistryViewSchema,
 } from './index.js';
 
 const uuid = '0193a4c2-1111-7000-8000-000000000001';
@@ -42,6 +45,29 @@ describe('M08 (0.8.0): registro de aplicações (ADR-0013)', () => {
     });
     expect(ProfessionalRegistrySchema.safeParse({ council: 'COREN', number: '12', uf: 'AL' }).success).toBe(false);
     expect(ProfessionalRegistrySchema.safeParse({ council: 'COREN', number: '12345', uf: 'XX' }).success).toBe(false);
+  });
+
+  it('CNES repetido entre as unidades ativas (0.22.1): 409 no campo cnes', () => {
+    expect(problemCodeInfo('organization.unit_cnes_duplicate')).toMatchObject({ status: 409, field: 'cnes' });
+  });
+
+  it('CNS do vacinador (0.22.0): ausente mantém, vazio ou nulo remove, inválido recusa; a saída só traz a dica', () => {
+    const base = { council: 'COREN', number: '123456', uf: 'AL' } as const;
+    const registry = (cns?: unknown) =>
+      ProfessionalRegistryUpdateRequestSchema.parse({ registry: cns === undefined ? base : { ...base, cns } }).registry;
+    expect(registry()).not.toHaveProperty('cns');
+    expect(registry('987 6543 2109 8766')).toMatchObject({ cns: '987654321098766' });
+    expect(registry('')).toMatchObject({ cns: null });
+    expect(registry(null)).toMatchObject({ cns: null });
+    for (const cns of ['987654321098767', '12345', '3'.repeat(15)])
+      expect(ProfessionalRegistryUpdateRequestSchema.safeParse({ registry: { ...base, cns } }).success).toBe(false);
+    expect(ProfessionalRegistryUpdateRequestSchema.parse({ registry: null })).toEqual({ registry: null });
+
+    const view = { registry: { ...base, cnsHint: maskCns('987654321098766') } };
+    expect(ProfessionalRegistryViewSchema.parse(view).registry?.cnsHint).toBe('••• •••• •••• ••66');
+    expect(
+      ProfessionalRegistryViewSchema.safeParse({ registry: { ...base, cnsHint: '987654321098766' } }).success,
+    ).toBe(false);
   });
 
   it('rótulos para todas as doses e locais; permissões e problemas novos', () => {

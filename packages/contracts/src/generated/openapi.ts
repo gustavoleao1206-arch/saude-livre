@@ -4840,6 +4840,7 @@ export interface components {
         | 'access.network_only_permission'
         | 'organization.cnpj_duplicate'
         | 'organization.unit_code_duplicate'
+        | 'organization.unit_cnes_duplicate'
         | 'organization.legal_entity_inactive'
         | 'identity.email_duplicate'
         | 'role.name_duplicate'
@@ -5597,17 +5598,28 @@ export interface components {
       expiresAt: string;
     };
     ProfessionalRegistryView: {
-      registry: components['schemas']['ProfessionalRegistry'] | null;
+      registry: components['schemas']['ProfessionalRegistryDetail'] | null;
     };
-    ProfessionalRegistry: {
+    ProfessionalRegistryDetail: {
       council: components['schemas']['ProfessionalCouncil'];
       number: string;
       uf: string;
+      cnsHint: string | null;
     };
     /** @enum {string} */
     ProfessionalCouncil: 'COREN' | 'CRM' | 'CRF';
     ProfessionalRegistryUpdateRequest: {
-      registry: components['schemas']['ProfessionalRegistry'] | null;
+      registry: components['schemas']['ProfessionalRegistryInput'] | null;
+    };
+    ProfessionalRegistryInput: {
+      council: components['schemas']['ProfessionalCouncil'];
+      number: string;
+      uf: string;
+      /**
+       * @description Cartão Nacional de Saúde (15 dígitos), com ou sem espaços
+       * @example 987 6543 2109 8766
+       */
+      cns?: string | null;
     };
     UpdateUserRequest: {
       name?: string;
@@ -8359,6 +8371,11 @@ export interface components {
       productDiscarded: boolean;
       origin: components['schemas']['ApplicationOrigin'];
       officialRecord: components['schemas']['ApplicationOfficialRecord'] | null;
+    };
+    ProfessionalRegistry: {
+      council: components['schemas']['ProfessionalCouncil'];
+      number: string;
+      uf: string;
     };
     ApplicationOrigin: {
       /** @enum {string} */
@@ -13962,7 +13979,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.legal_entity_inactive`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.unit_cnes_duplicate`, `organization.legal_entity_inactive`, `conflict.idempotency` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -14106,7 +14123,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.legal_entity_inactive` */
+      /** @description Problem (application/problem+json): `organization.unit_code_duplicate`, `organization.unit_cnes_duplicate`, `organization.legal_entity_inactive` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -14246,7 +14263,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `organization.legal_entity_inactive` */
+      /** @description Problem (application/problem+json): `organization.legal_entity_inactive`, `organization.unit_cnes_duplicate` */
       409: {
         headers: {
           [name: string]: unknown;

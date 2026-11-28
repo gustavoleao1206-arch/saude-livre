@@ -2196,13 +2196,15 @@ model FinanceSettlement {
 
 /// Registro profissional do vacinador (COREN e afins).
 model ProfessionalRegistry {
-  tenantId  String   @map("tenant_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  council   String
-  number    String
-  uf        String
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  updatedBy String?  @map("updated_by") @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  council       String
+  number        String
+  uf            String
+  /// Envio à RNDS (0.22.0): CNS do vacinador, cifrado (dados associados professional:<tenant>:<usuário>:cns).
+  cnsCiphertext Bytes?   @map("cns_ciphertext")
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String?  @map("updated_by") @db.Uuid
 
   @@id([tenantId, userId])
   @@map("professional_registries")
@@ -2236,35 +2238,37 @@ model ScreeningQuestion {
 
 /// Aplicação de vacina: dado de saúde, imutável; o estorno preenche as colunas do estorno uma vez.
 model VaccineApplication {
-  tenantId               String    @map("tenant_id") @db.Uuid
-  id                     String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId                 String    @map("unit_id") @db.Uuid
-  patientPersonId        String    @map("patient_person_id") @db.Uuid
-  guardianPersonId       String?   @map("guardian_person_id") @db.Uuid
-  entitlementId          String    @map("entitlement_id") @db.Uuid
-  vaccineId              String    @map("vaccine_id") @db.Uuid
-  productId              String    @map("product_id") @db.Uuid
-  lotId                  String    @map("lot_id") @db.Uuid
-  dose                   String
-  route                  String
-  site                   String
-  appliedAt              DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
-  appliedBy              String    @map("applied_by") @db.Uuid
-  vaccinatorCouncil      String    @map("vaccinator_council")
-  vaccinatorNumber       String    @map("vaccinator_number")
-  vaccinatorUf           String    @map("vaccinator_uf")
-  screeningVersion       Int       @map("screening_version")
-  alerts                 String[]  @default([])
-  riskConfirmation       Bytes?    @map("risk_confirmation")
-  lotReason              Bytes?    @map("lot_reason")
-  stockMovementId        String    @map("stock_movement_id") @db.Uuid
-  reversedAt             DateTime? @map("reversed_at") @db.Timestamptz(6)
-  reversedBy             String?   @map("reversed_by") @db.Uuid
-  reversalReason         Bytes?    @map("reversal_reason")
-  reversalMovementId     String?   @map("reversal_movement_id") @db.Uuid
+  tenantId                String    @map("tenant_id") @db.Uuid
+  id                      String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId                  String    @map("unit_id") @db.Uuid
+  patientPersonId         String    @map("patient_person_id") @db.Uuid
+  guardianPersonId        String?   @map("guardian_person_id") @db.Uuid
+  entitlementId           String    @map("entitlement_id") @db.Uuid
+  vaccineId               String    @map("vaccine_id") @db.Uuid
+  productId               String    @map("product_id") @db.Uuid
+  lotId                   String    @map("lot_id") @db.Uuid
+  dose                    String
+  route                   String
+  site                    String
+  appliedAt               DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
+  appliedBy               String    @map("applied_by") @db.Uuid
+  vaccinatorCouncil       String    @map("vaccinator_council")
+  vaccinatorNumber        String    @map("vaccinator_number")
+  vaccinatorUf            String    @map("vaccinator_uf")
+  /// Envio à RNDS (0.22.0): cópia do CNS cifrado do registro em vigor na aplicação (a guarda confere).
+  vaccinatorCnsCiphertext Bytes?    @map("vaccinator_cns_ciphertext")
+  screeningVersion        Int       @map("screening_version")
+  alerts                  String[]  @default([])
+  riskConfirmation        Bytes?    @map("risk_confirmation")
+  lotReason               Bytes?    @map("lot_reason")
+  stockMovementId         String    @map("stock_movement_id") @db.Uuid
+  reversedAt              DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy              String?   @map("reversed_by") @db.Uuid
+  reversalReason          Bytes?    @map("reversal_reason")
+  reversalMovementId      String?   @map("reversal_movement_id") @db.Uuid
   /// M09 (C-26): perda física do produto descartado no estorno; nulo = a dose voltou ao estoque.
-  reversalLossMovementId String?   @map("reversal_loss_movement_id") @db.Uuid
-  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  reversalLossMovementId  String?   @map("reversal_loss_movement_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([tenantId, id])
   @@unique([tenantId, stockMovementId], map: "vaccine_applications_movement_key")

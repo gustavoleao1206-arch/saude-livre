@@ -38,6 +38,8 @@ import { ilike } from '../../core/db/search.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { PiiCipher } from '../../core/crypto/pii.js';
+import { maskCns } from '@sl/contracts';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { membershipKey, resolveMemberships } from './membership-grants.js';
@@ -72,6 +74,7 @@ export class UsersService {
     private readonly audit: AuditService,
     private readonly revocation: AccessRevocationService,
     private readonly cursors: CursorCodec,
+    private readonly pii: PiiCipher,
   ) {}
 
   async list(auth: RequestAuth, query: UserListQueryParsed): Promise<UserPage> {
@@ -459,7 +462,10 @@ export class UsersService {
     });
   }
 
-  /** Cadastra, troca ou remove (`null`) o registro profissional; a aplicação de vacina o exige (ADR-0013). */
+  /**
+   * Cadastra, troca ou remove (`null`) o registro profissional; a aplicação de vacina o exige (ADR-0013). O CNS do
+   * vacinador (0.22.0, envio à RNDS) vai cifrado: ausente mantém o atual, `null` remove. Nunca na auditoria.
+   */
   async setProfessionalRegistry(
     auth: RequestAuth,
     client: ClientInfo,
@@ -470,11 +476,28 @@ export class UsersService {
     const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
       const target = await this.lockManageable(tx, scope, id);
+      let cnsChanged = false;
       if (input.registry) {
-        const data = { ...input.registry, updatedAt: this.clock.now(), updatedBy: auth.user.id };
+        const { cns, ...registry } = input.registry;
+        const owner = { tenantId, userId: target.id };
+        const current = await tx.professionalRegistry.findUnique({ where: { tenantId_userId: owner } });
+        const currentCns = current?.cnsCiphertext ? this.pii.openProfessionalCns(owner, current.cnsCiphertext) : null;
+        const nextCns = cns === undefined ? currentCns : cns;
+        cnsChanged = nextCns !== currentCns;
+        const data = {
+          ...registry,
+          // Mesmo CNS: o texto cifrado fica como está (a aplicação compara a cópia byte a byte).
+          cnsCiphertext: cnsChanged
+            ? nextCns === null
+              ? null
+              : this.pii.sealProfessionalCns(owner, nextCns)
+            : (current?.cnsCiphertext ?? null),
+          updatedAt: this.clock.now(),
+          updatedBy: auth.user.id,
+        };
         await tx.professionalRegistry.upsert({
-          where: { tenantId_userId: { tenantId, userId: target.id } },
-          create: { tenantId, userId: target.id, ...data },
+          where: { tenantId_userId: owner },
+          create: { ...owner, ...data },
           update: data,
         });
       } else {
@@ -488,7 +511,7 @@ export class UsersService {
           entityId: target.id,
           entityLabel: target.name,
           changes: input.registry
-            ? { council: input.registry.council, uf: input.registry.uf, removed: false }
+            ? { council: input.registry.council, uf: input.registry.uf, cnsChanged, removed: false }
             : { removed: true },
         },
         tx,
@@ -499,7 +522,14 @@ export class UsersService {
 
   private async registryOf(tx: TenantTransactionClient, tenantId: string, userId: string) {
     const row = await tx.professionalRegistry.findUnique({ where: { tenantId_userId: { tenantId, userId } } });
-    return row ? { council: row.council as ProfessionalCouncil, number: row.number, uf: row.uf } : null;
+    if (!row) return null;
+    const cns = row.cnsCiphertext ? this.pii.openProfessionalCns({ tenantId, userId }, row.cnsCiphertext) : null;
+    return {
+      council: row.council as ProfessionalCouncil,
+      number: row.number,
+      uf: row.uf,
+      cnsHint: cns === null ? null : maskCns(cns),
+    };
   }
 
   private async lockManageable(

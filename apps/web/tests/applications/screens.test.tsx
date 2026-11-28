@@ -543,7 +543,7 @@ describe("Cartão e registro profissional", () => {
     await user.selectOptions(screen.getByLabelText("Conselho"), "CRM");
     await user.click(screen.getByRole("button", { name: "Salvar registro" }));
     expect(await screen.findByText("Registro profissional salvo.")).toBeVisible();
-    expect(db.registries[applicationId(300)]).toEqual({ council: "CRM", number: "987654", uf: "AL" });
+    expect(db.registries[applicationId(300)]).toEqual({ council: "CRM", number: "987654", uf: "AL", cnsHint: null });
     await user.click(screen.getByRole("button", { name: "Remover registro" }));
     expect(await screen.findByText("Registro profissional removido.")).toBeVisible();
     expect(db.registries[applicationId(300)]).toBeNull();

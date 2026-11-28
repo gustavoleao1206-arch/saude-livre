@@ -80,8 +80,13 @@ export function createApplicationsStore() {
     externalDoses: [] as C.ExternalDose[],
     recordReads: [] as string[],
     registries: {
-      [session.user.id]: C.ProfessionalRegistrySchema.parse({ council: "COREN", number: "123456", uf: "AL" }),
-    } as Record<string, C.ProfessionalRegistry | null>,
+      [session.user.id]: C.ProfessionalRegistryDetailSchema.parse({
+        council: "COREN",
+        number: "123456",
+        uf: "AL",
+        cnsHint: null,
+      }),
+    } as Record<string, C.ProfessionalRegistryDetail | null>,
     historyReads: [] as string[],
     lotReads: [] as string[],
     now: "2026-11-21T14:30:00Z",
