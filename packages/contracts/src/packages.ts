@@ -14,7 +14,10 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
-import { allocateLargestRemainder } from './money.js';
+import { ApplicationDoseSchema } from './applications.js';
+import { PercentValueSchema } from './finance.js';
+import { allocateLargestRemainder, MoneyValueSchema } from './money.js';
+import { DoseEntitlementStatusSchema } from './sales.js';
 
 /*
  * M09 Pacotes de vacinação — C-18 (0.14.0; `.ai/architecture/M09-pacotes.md`, seção 3; ADR-0016).
@@ -30,6 +33,10 @@ export const PACKAGE_AGE_MAX_MONTHS = 1_200;
 export const PACKAGE_INTERVAL_MAX_DAYS = 3_650;
 export const PACKAGE_TERM_BODY_MAX = 20_000;
 /** (0.14.2) Alertas da unidade (P3): dose com a previsão vencida há mais de 30 dias; pacote sem aplicação há 90. */
+/** (0.19.0, Q2) Prazo de uso do pacote, em meses (vazio = sem prazo, como no P3). */
+export const PACKAGE_USAGE_MAX_MONTHS = 120;
+/** (0.19.0, Q1) Unidades autorizadas além da unidade da venda (do mesmo CNPJ dela). */
+export const PACKAGE_UNITS_MAX = 50;
 export const PACKAGE_DOSE_OVERDUE_DAYS = 30;
 export const PACKAGE_STALLED_DAYS = 90;
 
@@ -56,6 +63,15 @@ export const VaccinePackageVersionSchema = z
     number: z.number().int().min(1),
     items: z.array(VaccinePackageItemSchema).min(1),
     totalDoses: z.number().int().min(1),
+    /**
+     * (0.19.0) Condições comerciais da versão, gravadas com a composição: valem as da data da venda.
+     * - `usageMonths`: prazo de uso a partir da confirmação (Q2); nulo = sem prazo. Vencido, a dose não é aplicada nem
+     *   agendada, e o valor dela volta pelo cancelamento (P4), sem perda.
+     * - `units`: unidades autorizadas a aplicar e agendar, além da unidade da venda (Q1). Só valem as do mesmo CNPJ da
+     *   unidade da venda; entre CNPJs, só depois do acerto da Etapa 7. Vazio = só a unidade da venda.
+     */
+    usageMonths: z.number().int().min(1).max(PACKAGE_USAGE_MAX_MONTHS).nullable(),
+    units: z.array(z.object({ id: UuidSchema, name: z.string() })),
     created: PersonStampSchema,
   })
   .meta({ id: 'VaccinePackageVersion' });
@@ -129,6 +145,22 @@ const ItemsSchema = z
   .max(PACKAGE_ITEMS_MAX, `No máximo ${PACKAGE_ITEMS_MAX} vacinas`)
   .refine((items) => hasNoDuplicates(items.map((i) => i.vaccineId)), 'Cada vacina entra uma vez só (use as doses)');
 
+/** (0.19.0) Condições comerciais da versão (Q1 e Q2). */
+const ConditionsFields = {
+  usageMonths: z
+    .number({ error: 'Informe o prazo em meses' })
+    .int('Informe o prazo em meses inteiros')
+    .min(1, 'O prazo é de ao menos 1 mês')
+    .max(PACKAGE_USAGE_MAX_MONTHS, `No máximo ${PACKAGE_USAGE_MAX_MONTHS} meses`)
+    .nullable()
+    .default(null),
+  unitIds: z
+    .array(z.uuid({ error: 'Selecione a unidade' }))
+    .max(PACKAGE_UNITS_MAX, `No máximo ${PACKAGE_UNITS_MAX} unidades`)
+    .refine(hasNoDuplicates, 'Unidade repetida')
+    .default([]),
+};
+
 const ageRangeOk = (v: { ageFromMonths: number | null; ageToMonths: number | null }) =>
   v.ageFromMonths === null || v.ageToMonths === null || v.ageFromMonths <= v.ageToMonths;
 const AGE_RANGE_ISSUE = { path: ['ageToMonths'], message: 'A idade final não pode ser menor que a inicial' };
@@ -140,7 +172,7 @@ const PackageFieldsSchema = z.object({
   ageToMonths: MonthsSchema.nullable().default(null),
 });
 
-export const VaccinePackageCreateRequestSchema = PackageFieldsSchema.extend({ items: ItemsSchema })
+export const VaccinePackageCreateRequestSchema = PackageFieldsSchema.extend({ items: ItemsSchema, ...ConditionsFields })
   .refine(ageRangeOk, AGE_RANGE_ISSUE)
   .meta({ id: 'VaccinePackageCreateRequest' });
 export type VaccinePackageCreateRequest = z.input<typeof VaccinePackageCreateRequestSchema>;
@@ -151,11 +183,65 @@ export const VaccinePackageUpdateRequestSchema = PackageFieldsSchema.extend({ ve
   .meta({ id: 'VaccinePackageUpdateRequest' });
 export type VaccinePackageUpdateRequest = z.input<typeof VaccinePackageUpdateRequestSchema>;
 
-/** Composição nova (a próxima versão). As vendas já feitas continuam com a versão delas. */
+/**
+ * Composição ou condições novas (a próxima versão). As vendas já feitas continuam com a versão delas (composição, prazo
+ * e unidades da data da venda).
+ */
 export const VaccinePackageVersionCreateRequestSchema = z
-  .object({ version: VersionSchema, items: ItemsSchema })
+  .object({ version: VersionSchema, items: ItemsSchema, ...ConditionsFields })
   .meta({ id: 'VaccinePackageVersionCreateRequest' });
 export type VaccinePackageVersionCreateRequest = z.input<typeof VaccinePackageVersionCreateRequestSchema>;
+
+/** (0.19.0) `POST /vaccine-packages/:id/duplicate` (`packages.manage`): pacote novo com a versão atual (composição e condições). */
+export const VaccinePackageDuplicateRequestSchema = z
+  .object({ name: cleanText(2, 120) })
+  .meta({ id: 'VaccinePackageDuplicateRequest' });
+export type VaccinePackageDuplicateRequest = z.input<typeof VaccinePackageDuplicateRequestSchema>;
+
+/**
+ * (0.19.0) `GET /vaccine-packages/:id/pricing?unitId` (`packages.read`): o resumo comercial na unidade, pela composição
+ * atual. Cada vacina com o preço avulso vigente × doses; a soma do avulso, o preço do pacote e o desconto em reais e em %.
+ * Sem algum preço avulso, a soma, o desconto e o percentual ficam nulos.
+ */
+export const VaccinePackagePricingQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type VaccinePackagePricingQuery = z.input<typeof VaccinePackagePricingQuerySchema>;
+export const VaccinePackagePricingSchema = z
+  .object({
+    packageId: UuidSchema,
+    unitId: UuidSchema,
+    versionNumber: z.number().int().min(1),
+    items: z.array(
+      z.object({
+        position: z.number().int().min(1),
+        vaccineId: UuidSchema,
+        vaccineName: z.string(),
+        doses: z.number().int().min(1),
+        unitPrice: MoneyValueSchema.nullable(),
+        subtotal: MoneyValueSchema.nullable(),
+      }),
+    ),
+    listTotal: MoneyValueSchema.nullable(),
+    packagePrice: MoneyValueSchema.nullable(),
+    discount: MoneyValueSchema.nullable(),
+    discountPercent: PercentValueSchema.nullable(),
+  })
+  .meta({ id: 'VaccinePackagePricing' });
+export type VaccinePackagePricing = z.infer<typeof VaccinePackagePricingSchema>;
+
+/**
+ * (0.19.0, Q2) Último dia de uso da dose: a data da confirmação (no fuso da unidade) mais o prazo em meses. No mês sem o
+ * dia, vale o último dia do mês (31/01 + 1 mês = 28 ou 29/02). Sem prazo, nulo.
+ */
+export const packageUsableUntil = (confirmedOn: string, usageMonths: number | null): string | null => {
+  if (usageMonths === null) return null;
+  const [y, m, d] = confirmedOn.split('-').map(Number) as [number, number, number];
+  const total = m - 1 + usageMonths;
+  const year = y + Math.floor(total / 12);
+  const month = total % 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(d, last);
+  return `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
 
 export const VaccinePackageStatusRequestSchema = z
   .object({ version: VersionSchema })
@@ -296,3 +382,182 @@ export const packageDueDates = (soldAt: string, doses: readonly PackageDoseTimin
   };
   return doses.map((d) => new Date(due(d)).toISOString());
 };
+
+// ---------------------------------------------------------------- (0.19.1, C-26) "Meus pacotes"
+
+/**
+ * `GET /patients/:id/packages?unitId=` (`sales.read` ou `applications.write` na unidade): os pacotes da pessoa que a
+ * unidade atende, os vendidos nela e os que valem nela (Q1, mesmo CNPJ). Leitura auditada (`package.statement_viewed`).
+ */
+export const PatientPackagesQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type PatientPackagesQuery = z.input<typeof PatientPackagesQuerySchema>;
+
+const UnitRefSchema = z.object({ id: UuidSchema, name: z.string() });
+
+/** Uma linha por dose contratada: a situação, a previsão, o agendamento em aberto e, aplicada, onde, lote e quem. */
+export const PatientPackageDoseSchema = z
+  .object({
+    entitlementId: UuidSchema,
+    vaccineId: UuidSchema,
+    vaccineName: z.string(),
+    /** Posição da vacina na composição; `doseIndex` de `vaccineDoses` ("2ª de 2"). */
+    position: z.number().int().min(1),
+    doseIndex: z.number().int().min(1),
+    vaccineDoses: z.number().int().min(1),
+    status: DoseEntitlementStatusSchema,
+    /** Data prevista (`packageDueDates`). */
+    dueAt: IsoDateTimeSchema,
+    /** Prazo vencido com a dose a aplicar (Q2): o valor volta pelo cancelamento. */
+    expired: z.boolean(),
+    scheduled: z.object({ appointmentId: UuidSchema, startsAt: IsoDateTimeSchema, unit: UnitRefSchema }).nullable(),
+    application: z
+      .object({
+        applicationId: UuidSchema,
+        appliedAt: IsoDateTimeSchema,
+        dose: ApplicationDoseSchema,
+        unit: UnitRefSchema,
+        lot: z.object({ id: UuidSchema, number: z.string() }),
+        professional: z.object({ userId: UuidSchema, name: z.string() }),
+      })
+      .nullable(),
+    cancelledAt: IsoDateTimeSchema.nullable(),
+  })
+  .meta({ id: 'PatientPackageDose' });
+export type PatientPackageDose = z.infer<typeof PatientPackageDoseSchema>;
+
+export const PatientPackageSchema = z
+  .object({
+    saleId: UuidSchema,
+    saleNumber: z.number().int().min(1),
+    saleItemId: UuidSchema,
+    /** Unidade da venda (a venda fica nela, Q1). */
+    soldUnit: UnitRefSchema,
+    /** Data da compra (confirmação) e quem confirmou a venda. */
+    sold: PersonStampSchema,
+    payer: z.object({ personId: UuidSchema, name: z.string() }).nullable(),
+    packageId: UuidSchema,
+    packageName: z.string(),
+    versionNumber: z.number().int().min(1),
+    usableUntil: z.iso.date().nullable(),
+    /** Contratadas = aplicadas + disponíveis + canceladas. Disponível = a aplicar (inclui as agendadas). */
+    contracted: z.number().int().min(0),
+    applied: z.number().int().min(0),
+    available: z.number().int().min(0),
+    cancelled: z.number().int().min(0),
+    /** Próximo retorno: o agendamento mais próximo; sem agendamento, a menor data prevista das disponíveis. */
+    nextReturn: z
+      .object({ kind: z.enum(['scheduled', 'due']), at: IsoDateTimeSchema, unit: UnitRefSchema.nullable() })
+      .nullable(),
+    /**
+     * Valores do item do pacote: o total, o pago (a parte do pago líquido da venda, pelo rateio dos totais dos itens)
+     * e o que falta receber da pessoa. As parcelas do cartão são do financeiro (recebíveis da credenciadora).
+     */
+    total: MoneyValueSchema,
+    paid: MoneyValueSchema,
+    toReceive: MoneyValueSchema,
+    doses: z.array(PatientPackageDoseSchema),
+  })
+  .meta({ id: 'PatientPackage' });
+export type PatientPackage = z.infer<typeof PatientPackageSchema>;
+
+export const PatientPackageListSchema = z
+  .object({ personId: UuidSchema, unitId: UuidSchema, items: z.array(PatientPackageSchema) })
+  .meta({ id: 'PatientPackageList' });
+export type PatientPackageList = z.infer<typeof PatientPackageListSchema>;
+
+// ---------------------------------------------------------------- (0.19.2, C-27) relatórios e demanda para as compras
+
+/** Período máximo dos relatórios dos pacotes (dias). */
+export const PACKAGE_REPORT_MAX_DAYS = 366;
+
+/**
+ * `GET /package-reports/summary` (`sales.read` ou `reports.read` na unidade): o resumo dos pacotes da unidade no período
+ * (datas no fuso dela), com os filtros de pacote e de vacina. Só contagens e valores, sem nomes: as pessoas a chamar
+ * estão na lista "doses compradas" do CRM, que confere o consentimento.
+ */
+export const PackageReportQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  from: z.iso.date({ error: 'Informe o início do período' }),
+  to: z.iso.date({ error: 'Informe o fim do período' }),
+  packageId: z.uuid({ error: 'Selecione o pacote' }).optional(),
+  vaccineId: z.uuid({ error: 'Selecione a vacina' }).optional(),
+});
+export type PackageReportQuery = z.input<typeof PackageReportQuerySchema>;
+
+const DoseCountsSchema = z.object({
+  /** Aplicadas no período, na unidade (sem as estornadas). */
+  applied: z.number().int().min(0),
+  /** Hoje: a aplicar sem agendamento, agendadas (inclui as reservadas) e vencidas (Q2), das vendidas na unidade. */
+  pending: z.number().int().min(0),
+  scheduled: z.number().int().min(0),
+  expired: z.number().int().min(0),
+});
+
+export const PackageReportSchema = z
+  .object({
+    unitId: UuidSchema,
+    from: z.iso.date(),
+    to: z.iso.date(),
+    packageId: UuidSchema.nullable(),
+    vaccineId: UuidSchema.nullable(),
+    /** Pacotes vendidos (confirmados) na unidade no período, com o total, o recebido e o que falta receber. */
+    sold: z.object({
+      packages: z.number().int().min(0),
+      total: MoneyValueSchema,
+      received: MoneyValueSchema,
+      toReceive: MoneyValueSchema,
+    }),
+    doses: DoseCountsSchema,
+    /** Pessoas a chamar: dose a aplicar, sem agendamento e com a previsão até o fim do período. */
+    toCall: z.object({ people: z.number().int().min(0), doses: z.number().int().min(0) }),
+    byPackage: z.array(
+      z.object({
+        packageId: UuidSchema,
+        packageName: z.string(),
+        sold: z.number().int().min(0),
+        total: MoneyValueSchema,
+        received: MoneyValueSchema,
+        toReceive: MoneyValueSchema,
+        doses: DoseCountsSchema,
+      }),
+    ),
+    byVaccine: z.array(z.object({ vaccineId: UuidSchema, vaccineName: z.string(), doses: DoseCountsSchema })),
+  })
+  .meta({ id: 'PackageReport' });
+export type PackageReport = z.infer<typeof PackageReportSchema>;
+
+/**
+ * `GET /package-reports/demand` (`stock.read`, `sales.read` ou `reports.read`): para orientar as compras, por vacina, nas
+ * unidades de quem lê (ou na escolhida): as doses que a clínica ainda precisa entregar (pacote e avulsa), as agendadas
+ * no período e o estoque disponível de cada unidade.
+ */
+export const PackageDemandQuerySchema = z.object({
+  from: z.iso.date({ error: 'Informe o início do período' }),
+  to: z.iso.date({ error: 'Informe o fim do período' }),
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+  vaccineId: z.uuid({ error: 'Selecione a vacina' }).optional(),
+});
+export type PackageDemandQuery = z.input<typeof PackageDemandQuerySchema>;
+
+export const PackageDemandSchema = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    unitIds: z.array(UuidSchema),
+    items: z.array(
+      z.object({
+        vaccineId: UuidSchema,
+        vaccineName: z.string(),
+        /** Doses vendidas ainda a aplicar (sem as de pacote vencidas): de pacote e avulsas. */
+        toDeliver: z.object({ packages: z.number().int().min(0), single: z.number().int().min(0) }),
+        /** Doses em agendamentos ativos no período (vendidas ou a vender na chegada). */
+        scheduled: z.number().int().min(0),
+        /** Disponível hoje por unidade: em mãos, menos reservado e bloqueado, nos lotes não vencidos. */
+        stock: z.array(z.object({ unitId: UuidSchema, unitName: z.string(), available: z.number().int() })),
+        /** O que falta para o agendado do período: agendadas menos o disponível (nunca negativo). */
+        missingForScheduled: z.number().int().min(0),
+      }),
+    ),
+  })
+  .meta({ id: 'PackageDemand' });
+export type PackageDemand = z.infer<typeof PackageDemandSchema>;

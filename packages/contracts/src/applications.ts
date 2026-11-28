@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { VaccineCardGroupSchema, VaccineRouteSchema } from './catalog.js';
+import { StockLossReasonSchema } from './stock.js';
 import {
   cleanText,
   IsoDateTimeSchema,
@@ -202,11 +203,77 @@ export type ApplicationCreateRequest = z.input<typeof ApplicationCreateRequestSc
 
 /** `POST /applications/:id/reversal` (`applications.reverse`): por outra pessoa, com motivo. */
 export const ApplicationReversalRequestSchema = z
-  .object({ reason: reasonText })
+  .object({
+    reason: reasonText,
+    /**
+     * (0.19.1, M09 C-26) Produto descartado sem aplicação (lançamento feito por engano): a pessoa recupera a dose
+     * contratada e o lote registra a perda física com este motivo, no lugar de a dose voltar ao estoque.
+     */
+    lossReason: StockLossReasonSchema.optional(),
+  })
   .meta({ id: 'ApplicationReversalRequest' });
 export type ApplicationReversalRequest = z.input<typeof ApplicationReversalRequestSchema>;
 
 // ---------------------------------------------------------------- leitura
+
+export const APPLICATION_ORIGIN_KINDS = ['package', 'single'] as const;
+export const APPLICATION_ORIGIN_LABELS: Record<(typeof APPLICATION_ORIGIN_KINDS)[number], string> = {
+  package: 'Pacote',
+  single: 'Avulsa',
+};
+export const ApplicationOriginSchema = z
+  .object({ kind: z.enum(APPLICATION_ORIGIN_KINDS), packageName: z.string().nullable() })
+  .meta({ id: 'ApplicationOrigin' });
+export type ApplicationOrigin = z.infer<typeof ApplicationOriginSchema>;
+
+// ---------------------------------------------------------------- (0.19.3, M09 C-27b) envio oficial à RNDS
+
+export const OFFICIAL_RECORD_STATUSES = ['pending', 'processing', 'confirmed', 'error', 'skipped'] as const;
+export const OfficialRecordStatusSchema = z.enum(OFFICIAL_RECORD_STATUSES);
+export type OfficialRecordStatus = z.infer<typeof OfficialRecordStatusSchema>;
+export const OFFICIAL_RECORD_STATUS_LABELS: Record<OfficialRecordStatus, string> = {
+  pending: 'Aguardando envio',
+  processing: 'Enviando',
+  confirmed: 'Envio confirmado',
+  error: 'Erro no envio',
+  skipped: 'Não enviada (estornada antes do envio)',
+};
+export const OFFICIAL_RECORD_ENVIRONMENTS = ['simulated', 'homologation', 'production'] as const;
+export const OfficialRecordEnvironmentSchema = z.enum(OFFICIAL_RECORD_ENVIRONMENTS);
+export type OfficialRecordEnvironment = z.infer<typeof OfficialRecordEnvironmentSchema>;
+
+const OfficialSendSchema = z.object({
+  status: OfficialRecordStatusSchema,
+  /** Ambiente do transmissor que respondeu; `simulated` não tem valor oficial. */
+  environment: OfficialRecordEnvironmentSchema.nullable(),
+  /** Identificador devolvido pelo transmissor (só com `confirmed`). */
+  externalId: z.string().nullable(),
+  attempts: z.number().int().min(0),
+  /** O último erro devolvido (código e mensagem do transmissor), mesmo depois de reprocessar. */
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+  confirmedAt: IsoDateTimeSchema.nullable(),
+  updatedAt: IsoDateTimeSchema,
+});
+
+/**
+ * Situação do registro da aplicação na RNDS (ADR-0013, fila `rnds_outbox`): o envio do registro e, depois de um
+ * estorno, o do cancelamento. Nulo nas aplicações anteriores à fila.
+ */
+export const ApplicationOfficialRecordSchema = OfficialSendSchema.extend({
+  cancellation: OfficialSendSchema.nullable(),
+}).meta({ id: 'ApplicationOfficialRecord' });
+export type ApplicationOfficialRecord = z.infer<typeof ApplicationOfficialRecordSchema>;
+
+/**
+ * Rótulo da situação para a tela. "Envio confirmado" só aparece com a confirmação de um ambiente real; a do transmissor
+ * simulado diz que é simulação, sem valor oficial.
+ */
+export const officialRecordLabel = (r: Pick<ApplicationOfficialRecord, 'status' | 'environment'>): string =>
+  r.status === 'confirmed' && r.environment === 'simulated'
+    ? 'Envio simulado (sem valor oficial)'
+    : r.status === 'confirmed' && r.environment === 'homologation'
+      ? 'Confirmado em homologação (sem valor oficial)'
+      : OFFICIAL_RECORD_STATUS_LABELS[r.status];
 
 export const VaccineApplicationSchema = z
   .object({
@@ -229,6 +296,12 @@ export const VaccineApplicationSchema = z
     /** Respostas de risco confirmadas e lote fora do FEFO (sem o texto do motivo). */
     alerts: z.array(z.enum(['screening_risk', 'lot_outside_fefo'])),
     reversed: ReasonStampSchema.nullable(),
+    /** (0.19.1) Estorno com o produto descartado: a perda física ficou registrada no lote. */
+    productDiscarded: z.boolean(),
+    /** (0.19.1, M09) Origem da dose: pacote (com o nome) ou venda avulsa. */
+    origin: ApplicationOriginSchema,
+    /** (0.19.3, M09 C-27b) O envio oficial à RNDS (`POST /applications/:id/official-record/retry` reprocessa o erro). */
+    officialRecord: ApplicationOfficialRecordSchema.nullable(),
   })
   .meta({ id: 'VaccineApplication' });
 export type VaccineApplication = z.infer<typeof VaccineApplicationSchema>;
@@ -239,3 +312,41 @@ export type VaccineApplication = z.infer<typeof VaccineApplicationSchema>;
  */
 export const VaccineApplicationListSchema = listOf(VaccineApplicationSchema).meta({ id: 'VaccineApplicationList' });
 export type VaccineApplicationList = z.infer<typeof VaccineApplicationListSchema>;
+
+// ---------------------------------------------------------------- (0.19.1, M09 C-26) pacientes por lote
+
+/**
+ * `GET /applications/by-lot?lotId=` (`applications.read`): as pessoas vacinadas com o lote, nas unidades em que quem lê
+ * tem `applications.read`, da mais recente à mais antiga, com as estornadas. Leitura auditada
+ * (`application.lot_patients_viewed`).
+ */
+export const ApplicationLotQuerySchema = z.object({ lotId: z.uuid({ error: 'Selecione o lote' }) });
+export type ApplicationLotQuery = z.input<typeof ApplicationLotQuerySchema>;
+
+export const ApplicationLotPatientSchema = z
+  .object({
+    applicationId: UuidSchema,
+    patient: z.object({ personId: UuidSchema, name: z.string() }),
+    unit: z.object({ id: UuidSchema, name: z.string() }),
+    vaccineName: z.string(),
+    dose: ApplicationDoseSchema,
+    appliedAt: IsoDateTimeSchema,
+    reversed: z.boolean(),
+    origin: ApplicationOriginSchema,
+  })
+  .meta({ id: 'ApplicationLotPatient' });
+export type ApplicationLotPatient = z.infer<typeof ApplicationLotPatientSchema>;
+
+export const ApplicationLotPatientListSchema = z
+  .object({
+    lot: z.object({
+      id: UuidSchema,
+      number: z.string(),
+      expiresOn: z.iso.date(),
+      productName: z.string(),
+      manufacturer: z.string(),
+    }),
+    items: z.array(ApplicationLotPatientSchema),
+  })
+  .meta({ id: 'ApplicationLotPatientList' });
+export type ApplicationLotPatientList = z.infer<typeof ApplicationLotPatientListSchema>;

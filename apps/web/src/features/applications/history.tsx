@@ -101,7 +101,7 @@ function History({ patient }: { patient: C.Patient }) {
                 const self = a.applied.userId === session.user.id;
                 return (
                   <li key={a.id} className="space-y-3 rounded-lg border p-4">
-                    <ApplicationRecord application={a} timezone={timezone} />
+                    <ApplicationRecord application={a} timezone={timezone} onReload={() => void open()} />
                     {!a.reversed && self && (
                       <p className="text-sm text-muted-foreground">
                         Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada.
@@ -172,6 +172,9 @@ function Reversal({
 }) {
   const { api } = useApplications();
   const [reason, setReason] = useState("");
+  const [discarded, setDiscarded] = useState(false);
+  const [lossReason, setLossReason] = useState<C.StockLossReason | "">("");
+  const [lossError, setLossError] = useState<string>();
   const [error, setError] = useState<unknown>();
   const [fieldError, setFieldError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -179,7 +182,7 @@ function Reversal({
   return (
     <Modal
       title="Estornar aplicação"
-      description={`${application.patient.name} · ${application.vaccine.name}. O registro permanece no histórico e a dose volta ao estoque e à fila.`}
+      description={`${application.patient.name} · ${application.vaccine.name}. O registro permanece no histórico e a pessoa recupera a dose. Sem descarte, a dose volta ao lote.`}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -191,7 +194,12 @@ function Reversal({
         onSubmit={async (e) => {
           e.preventDefault();
           if (latch.current) return;
-          const parsed = C.ApplicationReversalRequestSchema.safeParse({ reason });
+          setLossError(undefined);
+          if (discarded && !lossReason) {
+            setLossError("Selecione o motivo da perda.");
+            return;
+          }
+          const parsed = C.ApplicationReversalRequestSchema.safeParse({ reason, ...(discarded ? { lossReason } : {}) });
           if (!parsed.success) {
             setFieldError("Informe o motivo do estorno (de 3 a 300 caracteres).");
             setError("Revise o motivo do estorno.");
@@ -223,6 +231,33 @@ function Reversal({
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={discarded} disabled={busy} onChange={(e) => setDiscarded(e.target.checked)} />
+          O produto foi descartado (não volta ao estoque)
+        </label>
+        {discarded && (
+          <>
+            <p>A pessoa recupera a dose contratada. A perda fica registrada no lote.</p>
+            <Field id="loss-reason" label="Motivo da perda" error={lossError}>
+              <select
+                id="loss-reason"
+                className="h-11 w-full rounded-lg border bg-background px-3"
+                value={lossReason}
+                disabled={busy}
+                aria-invalid={!!lossError}
+                aria-describedby={lossError ? "loss-reason-error" : undefined}
+                onChange={(e) => setLossReason(e.target.value as C.StockLossReason)}
+              >
+                <option value="">Selecione</option>
+                {C.STOCK_LOSS_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {C.STOCK_LOSS_REASON_LABELS[r]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        )}
         <div className="flex flex-wrap gap-3">
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancelar

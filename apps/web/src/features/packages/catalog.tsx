@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CommercialSummary } from "./pricing";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,7 @@ import {
   Modal,
   Stamp,
   Result,
-  formatMoney,
+  Field,
 } from "@/features/sales/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { PackagesPage, usePackages, Composition, ageRange } from "./shared";
@@ -88,18 +90,12 @@ export function PackageDetailPage({ id }: { id: string }) {
 }
 function PackageDetail({ id }: { id: string }) {
   const api = usePackages();
-  const { sales, unitId, network, can } = useCommerce();
+  const { unitId, network } = useCommerce();
+  const router = useRouter();
   const state = useLoad(useCallback(() => api.get(id), [api, id]));
-  const prices = useLoad(
-    useCallback(
-      () => (can("sales.read") ? sales.currentPrices({ unitId }) : Promise.resolve(null)),
-      [sales, unitId, can],
-    ),
-  );
-  const [action, setAction] = useState<"edit" | "composition" | "status" | null>(null),
+  const [action, setAction] = useState<"edit" | "composition" | "status" | "duplicate" | null>(null),
     [result, setResult] = useState("");
-  const p = state.data,
-    price = prices.data?.items.find((i) => i.itemKind === "package" && i.itemId === id);
+  const p = state.data;
   const done = () => {
     setAction(null);
     state.reload();
@@ -121,7 +117,10 @@ function PackageDetail({ id }: { id: string }) {
               <div className="flex flex-wrap gap-2">
                 <Button onClick={() => setAction("edit")}>Editar dados</Button>
                 <Button variant="outline" onClick={() => setAction("composition")}>
-                  Nova composição
+                  Nova versão (composição e condições)
+                </Button>
+                <Button variant="outline" onClick={() => setAction("duplicate")}>
+                  Duplicar
                 </Button>
                 <Button variant="outline" onClick={() => setAction("status")}>
                   {p.status === "active" ? "Desativar" : "Reativar"}
@@ -129,21 +128,9 @@ function PackageDetail({ id }: { id: string }) {
               </div>
             )}
           </Section>
-          {can("sales.read") && (
-            <Section title="Preço na unidade ativa">
-              <LoadState state={prices} />
-              <p>
-                {price
-                  ? `${formatMoney(price.price)} · Tabela da ${price.source === "unit" ? "unidade" : "rede"}`
-                  : "Sem preço vigente"}
-              </p>
-              <Link className="underline" href="/vendas/precos">
-                Abrir tabela de preços
-              </Link>
-            </Section>
-          )}
+          <CommercialSummary key={p.version} id={id} unitId={unitId} />
           <Section title="Histórico de versões">
-            <p>As vendas antigas ficam com a versão delas.</p>
+            <p>Cada venda guarda a versão do dia: mudar aqui vale só para as vendas novas.</p>
             {p.versions.map((v) => (
               <article className="space-y-3 rounded-lg border p-4" key={v.id}>
                 <h3 className="font-semibold">Versão {v.number}</h3>
@@ -157,17 +144,31 @@ function PackageDetail({ id }: { id: string }) {
           {action && (
             <Modal
               title={
-                action === "edit"
-                  ? "Editar dados"
-                  : action === "composition"
-                    ? "Nova composição"
-                    : p.status === "active"
-                      ? "Desativar pacote"
-                      : "Reativar pacote"
+                action === "duplicate"
+                  ? "Duplicar pacote"
+                  : action === "edit"
+                    ? "Editar dados"
+                    : action === "composition"
+                      ? "Nova versão (composição e condições)"
+                      : p.status === "active"
+                        ? "Desativar pacote"
+                        : "Reativar pacote"
               }
               onClose={() => setAction(null)}
             >
-              {action === "status" ? (
+              {action === "duplicate" ? (
+                <SupplyForm
+                  schema={C.VaccinePackageDuplicateRequestSchema}
+                  defaults={{ name: "" }}
+                  label="Duplicar pacote"
+                  onSave={async (v) => {
+                    const created = await api.duplicate(id, v);
+                    router.push(`/pacotes/${created.id}`);
+                  }}
+                >
+                  <Field name="name" label="Nome do novo pacote" />
+                </SupplyForm>
+              ) : action === "status" ? (
                 <SupplyForm
                   schema={C.VaccinePackageStatusRequestSchema}
                   defaults={{ version: p.version }}

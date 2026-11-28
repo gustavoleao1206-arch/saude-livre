@@ -9,6 +9,7 @@ import {
   effectiveDiscountPercent,
   type EntitlementBeneficiaryRequestSchema,
   isContractInForce,
+  localDateTimeOf,
   moneyToCents,
   type Sale,
   type SaleCancelRequestSchema,
@@ -64,6 +65,7 @@ import { currentPrices, priceKey } from './sales-config.service.js';
 import {
   type PackageRef,
   packageDoses,
+  packageDosesUsableAt,
   packageEntitlementRows,
   packagesStillCurrent,
   resolvePackages,
@@ -546,7 +548,10 @@ export class SalesService {
     const [last] = await tx.$queryRaw<{ n: number | null }[]>`
       SELECT max(number) AS n FROM sales WHERE unit_id = ${sale.unitId}::uuid`;
     const number = (last?.n ?? 0) + 1;
-    const unit = await tx.unit.findUniqueOrThrow({ where: { id: sale.unitId }, select: { legalEntityId: true } });
+    const unit = await tx.unit.findUniqueOrThrow({
+      where: { id: sale.unitId },
+      select: { legalEntityId: true, timezone: true },
+    });
     await tx.sale.update({
       where: { id: sale.id },
       data: {
@@ -566,7 +571,8 @@ export class SalesService {
       : null;
     for (const item of sale.items) {
       if (item.itemKind === 'package') {
-        rows.push(...(await packageEntitlementRows(tx, sale, item, packagePrices!)));
+        const confirmedOn = localDateTimeOf(this.clock.now(), unit.timezone).date;
+        rows.push(...(await packageEntitlementRows(tx, sale, item, packagePrices!, confirmedOn)));
         continue;
       }
       if (item.itemKind !== 'vaccine') continue;
@@ -1096,11 +1102,16 @@ export class SalesService {
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('dose_entitlements', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
+      const aliases = query.personId ? await personAliases(tx, query.personId) : null;
+      // Com a pessoa (M09, Q1): também as doses de pacote vendidas em outra unidade que valem nesta (mesmo saldo).
+      const elsewhere = aliases && !query.saleId ? await packageDosesUsableAt(tx, query.unitId, aliases) : [];
       const rows = await tx.doseEntitlement.findMany({
         where: {
-          soldUnitId: query.unitId,
+          ...(elsewhere.length
+            ? { OR: [{ soldUnitId: query.unitId }, { id: { in: elsewhere } }] }
+            : { soldUnitId: query.unitId }),
           ...(query.saleId ? { saleId: query.saleId } : {}),
-          ...(query.personId ? { beneficiaryPersonId: { in: await personAliases(tx, query.personId) } } : {}),
+          ...(aliases ? { beneficiaryPersonId: { in: aliases } } : {}),
           ...(query.status ? { status: query.status } : {}),
           ...(after ? { id: { lt: after.id } } : {}),
         },
@@ -1128,7 +1139,7 @@ export class SalesService {
     ]);
     const vaccine = new Map(vaccines.map((v) => [v.id, v.name]));
     const person = new Map(people.map((p) => [p.id, displayNameOf(p)]));
-    const packageOf = await packageDoses(tx, rows);
+    const packageOf = await packageDoses(tx, rows, this.clock.now());
     return rows.map((r) => ({
       id: r.id,
       saleId: r.saleId,

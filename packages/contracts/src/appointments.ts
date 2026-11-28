@@ -516,6 +516,11 @@ export const AppointmentItemSchema = z
     /** Só na dose em aberto. */
     reservationState: AppointmentReservationStateSchema.nullable(),
     reservation: z.object({ lotId: UuidSchema, lotNumber: z.string(), expiresOn: z.iso.date() }).nullable(),
+    /**
+     * (0.19.4, M09) A dose é de um pacote: "Coberto pelo pacote" na agenda e no fechamento do atendimento (não se cobra
+     * de novo). Nulo na dose avulsa e na vacina a vender na chegada. Vem com a agenda, sem outra leitura.
+     */
+    package: z.object({ packageId: UuidSchema, packageName: z.string() }).nullable(),
   })
   .meta({ id: 'AppointmentItem' });
 export type AppointmentItem = z.infer<typeof AppointmentItemSchema>;

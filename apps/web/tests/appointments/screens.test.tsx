@@ -20,16 +20,21 @@ import { AppointmentSchedulePage } from "@/features/appointments/schedule";
 import { installBrowserMocks } from "../browser-mocks";
 const state = vi.hoisted(() => ({
   db: undefined as AppointmentsStore | undefined,
+  query: "",
   list: vi.fn(),
   create: vi.fn(),
   record: vi.fn(),
   getVaccine: vi.fn(),
   nextDoses: vi.fn<(q: C.AppointmentNextDosesQuery) => Promise<C.AppointmentNextDoses>>(),
   sale: vi.fn(),
+  entitlements: vi.fn(),
   push: vi.fn(),
   error: undefined as unknown,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(state.query),
+  useRouter: () => ({ push: state.push, refresh: vi.fn() }),
+}));
 vi.mock("@/features/appointments/data", async () => {
   const { createAppointmentsMock } = await import("@/mocks/appointments/data");
   return {
@@ -44,8 +49,11 @@ vi.mock("@/features/appointments/data", async () => {
         },
         create: (v: C.AppointmentCreateRequest) => {
           state.create(v);
+          if (state.error) return Promise.reject(state.error);
           return api.create(v);
         },
+        reschedule: (id: string, v: C.AppointmentRescheduleRequest) =>
+          state.error ? Promise.reject(state.error) : api.reschedule(id, v),
         checkIn: (id: string, v: C.AppointmentVersionRequest) => {
           if (state.error) return Promise.reject(state.error);
           return api.checkIn(id, v);
@@ -77,7 +85,11 @@ vi.mock("@/features/patients/data", () => ({
       ),
       truncated: false,
     }),
-    get: async () => ({
+    get: async (id: string) => ({
+      id,
+      displayName: state.db!.patients.find((p) => p.id === id)?.name,
+      isMinor: false,
+
       guardians: [
         {
           id: appointmentMockId(40),
@@ -92,10 +104,13 @@ vi.mock("@/features/patients/data", () => ({
 }));
 vi.mock("@/features/sales/data", () => ({
   createSalesData: () => ({
-    entitlements: async () => ({
-      items: state.db!.entitlements.filter((e) => e.status === "pending"),
-      nextCursor: null,
-    }),
+    entitlements: async (q: C.DoseEntitlementListQuery) => {
+      state.entitlements(q);
+      return {
+        items: state.db!.entitlements.filter((e) => !q.status || e.status === q.status),
+        nextCursor: null,
+      };
+    },
     currentPrices: async () => ({
       items: state.db!.vaccines.map((v) => ({ itemKind: "vaccine", itemId: v.id, itemName: v.name, price: "150.00" })),
       discountLimitPercent: "0.00",
@@ -131,6 +146,7 @@ beforeEach(() => {
   db = makeAppointmentsStore(session);
   state.db = db;
   state.error = undefined;
+  state.query = "";
   state.nextDoses.mockReset();
   vi.clearAllMocks();
 });
@@ -471,4 +487,105 @@ describe("Telas da agenda", () => {
     expect(screen.getByText(/Você não tem acesso a esta área/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Salvar grade" })).not.toBeInTheDocument();
   });
+});
+
+it("recebe a dose de pacote pelo link ao criar agendamento", async () => {
+  db.entitlements[0]!.package = {
+    packageId: appointmentMockId(600),
+    packageName: "Pacote da infância",
+    position: 1,
+    vaccineDoses: 2,
+    listPrice: "100.00",
+    allocatedAmount: "80.00",
+    dueAt: new Date().toISOString(),
+    usableUntil: null,
+    expired: false,
+  };
+  const dose = db.entitlements[0]!;
+  state.query = `patientId=${db.patients[0]!.id}&entitlementId=${dose.id}`;
+  const view = mount(<NewAppointmentPage />);
+  await screen.findByText("Escolha até 10 doses (1/10).");
+  expect(screen.getByText("Coberto pelo pacote · Pacote da infância")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Adicionar Vacina de demonstração · Dose/ })).toBeDisabled();
+  view.unmount();
+});
+it("dose vencida não pode ser escolhida ao agendar", async () => {
+  db.entitlements[0]!.package = {
+    packageId: appointmentMockId(600),
+    packageName: "Pacote vencido",
+    position: 1,
+    vaccineDoses: 2,
+    listPrice: "100.00",
+    allocatedAmount: "80.00",
+    dueAt: new Date().toISOString(),
+    usableUntil: "2026-10-01",
+    expired: true,
+  };
+  mount(<NewAppointmentPage />);
+  await choosePatient(userEvent.setup());
+  expect(await screen.findByText(C.problemCodeInfo("package.expired").message)).toBeVisible();
+  expect(screen.getByRole("button", { name: /Adicionar Vacina de demonstração · Dose/ })).toBeDisabled();
+});
+
+it("package.expired aparece junto da dose ao agendar e ao remarcar", async () => {
+  const { ProblemError, problemFromCode } = await import("@/lib/api/problem");
+  const view = mount(<NewAppointmentPage />);
+  const user = userEvent.setup();
+  await choosePatient(user);
+  await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+  await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+  state.error = new ProblemError(problemFromCode("package.expired"));
+  await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+  await waitFor(() =>
+    expect(screen.getAllByText(C.problemCodeInfo("package.expired").message).some((el) => el.closest("li"))).toBe(true),
+  );
+  view.unmount();
+  state.error = undefined;
+  const a = await seed();
+  mount(<AppointmentDetailPage id={a.id} />);
+  await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+  const dialog = screen.getByRole("dialog");
+  await user.click(await within(dialog).findByRole("button", { name: /12:00/ }));
+  state.error = new ProblemError(problemFromCode("package.expired"));
+  await user.click(within(dialog).getByRole("button", { name: "Confirmar" }));
+  expect(
+    await within(screen.getByRole("group", { name: "Doses do agendamento" })).findByText(
+      C.problemCodeInfo("package.expired").message,
+    ),
+  ).toBeVisible();
+});
+
+const coverage = { packageId: appointmentMockId(600), packageName: "Pacote da infância" };
+it.each([
+  ["admin", true],
+  ["admin", false],
+  ["appointments.read", true],
+  ["appointments.read", false],
+] as const)("agenda e detalhe usam só o item: perfil %s, pacote %s", async (profile, covered) => {
+  const appointment = await seed();
+  db.appointments[0]!.items[0]!.package = covered ? coverage : null;
+  const reader =
+    profile === "admin" ? session : { ...session, permissions: ["appointments.read" as const], networkPermissions: [] };
+  const view = mount(<AgendaPage />, reader);
+  await screen.findByRole("link", { name: "11:00 · Ana Exemplo" });
+  expect(screen.queryByText(`Coberto pelo pacote · ${coverage.packageName}`) !== null).toBe(covered);
+  expect(state.entitlements).not.toHaveBeenCalled();
+  view.unmount();
+  mount(<AppointmentDetailPage id={appointment.id} />, reader);
+  await screen.findByRole("link", { name: "11:00 · Ana Exemplo" });
+  expect(screen.queryByText(`Coberto pelo pacote · ${coverage.packageName}`) !== null).toBe(covered);
+  expect(state.entitlements).not.toHaveBeenCalled();
+});
+it("mantém o selo do item ao remarcar e registrar chegada sem consultar doses", async () => {
+  const appointment = await seed();
+  db.appointments[0]!.items[0]!.package = coverage;
+  const user = userEvent.setup();
+  mount(<AppointmentDetailPage id={appointment.id} />);
+  await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+  expect(within(screen.getByRole("dialog")).getByText(`Coberto pelo pacote · ${coverage.packageName}`)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Voltar" }));
+  await user.click(screen.getByRole("button", { name: "Registrar chegada" }));
+  expect(await screen.findByText("Chegou")).toBeVisible();
+  expect(screen.getByText(`Coberto pelo pacote · ${coverage.packageName}`)).toBeVisible();
+  expect(state.entitlements).not.toHaveBeenCalled();
 });

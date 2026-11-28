@@ -24,8 +24,21 @@ export interface ApplicationsData {
   options(query: C.ApplicationOptionsQuery): Promise<C.ApplicationOptions>;
   /** `POST /applications` (`applications.write`): aplica e consome a dose do lote numa transação. */
   apply(input: C.ApplicationCreateRequest): Promise<C.VaccineApplication>;
-  /** `POST /applications/:id/reversal` (`applications.reverse`): por outra pessoa, com motivo. */
+  /**
+   * `POST /applications/:id/reversal` (`applications.reverse`): por outra pessoa, com motivo. (0.19.1) Com
+   * `lossReason`, o produto foi descartado: a pessoa recupera a dose e o lote registra a perda.
+   */
   reverse(id: string, input: C.ApplicationReversalRequest): Promise<C.VaccineApplication>;
+  /**
+   * (0.19.1) `GET /applications/by-lot?lotId=` (`applications.read`; LEITURA AUDITADA): as pessoas vacinadas com o lote,
+   * nas unidades de quem lê, com as estornadas e a origem.
+   */
+  byLot(lotId: string): Promise<C.ApplicationLotPatientList>;
+  /**
+   * (0.19.3) `POST /applications/:id/official-record/retry` (`applications.write` na unidade da aplicação): o envio à
+   * RNDS com erro volta para a fila, na mesma linha (`application.official_record_not_retryable` fora do erro).
+   */
+  retryOfficialRecord(id: string): Promise<C.VaccineApplication>;
   /** `GET /patients/:id/applications` (`applications.read`): histórico da pessoa (leitura auditada). */
   history(patientId: string): Promise<C.VaccineApplicationList>;
   /**
@@ -82,6 +95,20 @@ export function createApplicationsData(session: C.SessionContext): ApplicationsD
         await browserApi.POST("/api/v1/applications/{id}/reversal", {
           params: { path: { id: uuid(id) }, header: creation() },
           body: parseInput(C.ApplicationReversalRequestSchema, input),
+        }),
+      ),
+    byLot: async (lotId) =>
+      parseData(
+        C.ApplicationLotPatientListSchema,
+        await browserApi.GET("/api/v1/applications/by-lot", {
+          params: { header: unit, query: parseInput(C.ApplicationLotQuerySchema, { lotId }) },
+        }),
+      ),
+    retryOfficialRecord: async (id) =>
+      parseData(
+        C.VaccineApplicationSchema,
+        await browserApi.POST("/api/v1/applications/{id}/official-record/retry", {
+          params: { path: { id: uuid(id) }, header: creation() },
         }),
       ),
     history: async (patientId) =>

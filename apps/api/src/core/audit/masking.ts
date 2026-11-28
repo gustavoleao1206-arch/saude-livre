@@ -95,7 +95,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'user.professional_registry_updated': ['council', 'uf', 'removed'],
   // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
   'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
-  'application.reversed': [],
+  // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
+  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId'],
   'application.history_viewed': ['results', 'externalDoses'],
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
@@ -120,6 +121,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'name',
     'ageFromMonths',
     'ageToMonths',
+    'usageMonths',
+    'unitIds',
+    'duplicatedFromId',
     ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
   ],
   'package.updated': ['name', 'description', 'ageFromMonths', 'ageToMonths'].flatMap((f) => [
@@ -130,10 +134,19 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'package.reactivated': [],
   'package.version_created': [
     'number',
+    'usageMonths',
+    'unitIds',
     ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
   ],
   'package_term.drafted': ['version'],
   'package_term.published': ['version'],
+  // M09 (C-26): leituras da ficha e do lote, só contagens.
+  'package.statement_viewed': ['packages', 'doses'],
+  'application.lot_patients_viewed': ['results'],
+  // M09 (C-27b): o envio à RNDS, sem dado da pessoa (o tipo, o ambiente, o código do erro e as tentativas).
+  'application.official_record_confirmed': ['kind', 'environment', 'attempts'],
+  'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
+  'application.official_record_retried': ['kind', 'attempts'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.

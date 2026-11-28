@@ -4,6 +4,9 @@ import type {
   ApplicationCreateRequestSchema,
   ApplicationDose,
   ApplicationLotOption,
+  ApplicationLotPatientList,
+  OfficialRecordEnvironment,
+  OfficialRecordStatus,
   ApplicationOptions,
   ApplicationOptionsQuerySchema,
   ApplicationReversalRequestSchema,
@@ -33,6 +36,7 @@ import {
   releaseReservation,
   reservationOfEntitlement,
 } from '../appointments/reservations.js';
+import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
 import { postStock } from '../stock/stock-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
@@ -91,6 +95,10 @@ type ApplicationRow = {
   reversed_by: string | null;
   reverser_name: string | null;
   reversal_reason: Uint8Array | null;
+  /** M09 (C-26): o estorno com o produto descartado aponta a perda. */
+  reversal_loss_movement_id: string | null;
+  /** M09: o pacote da dose (nulo = venda avulsa). */
+  package_name: string | null;
 };
 
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
@@ -174,7 +182,7 @@ export class ApplicationsService {
   async options(auth: RequestAuth, input: ApplicationOptionsInput): Promise<ApplicationOptions> {
     const unit = requireUnit(auth, input.unitId, 'applications.write', 'aplicar vacinas');
     return this.db.run(async (tx) => {
-      const entitlement = await this.entitlement(tx, input.entitlementId, unit.id, false);
+      const entitlement = await this.entitlement(tx, input.entitlementId, unit, false);
       const personId = entitlement.beneficiaryPersonId!;
       const patient = await tx.patient.findUniqueOrThrow({
         where: { id: personId },
@@ -220,7 +228,7 @@ export class ApplicationsService {
         where: { tenantId_userId: { tenantId, userId: auth.user.id } },
       });
       if (!registry) throw new ProblemException('application.registry_required');
-      const entitlement = await this.entitlement(tx, input.entitlementId, unit.id, true);
+      const entitlement = await this.entitlement(tx, input.entitlementId, unit, true);
       const personId = entitlement.beneficiaryPersonId!;
 
       // Triagem: a versão em vigor, uma resposta por pergunta.
@@ -316,6 +324,10 @@ export class ApplicationsService {
         },
         select: { id: true },
       });
+      // M09 C-27b (ADR-0013): o registro oficial nasce na fila, na mesma transação (um por aplicação).
+      await tx.rndsOutbox.create({
+        data: { tenantId, applicationId: application.id, unitId: unit.id, kind: 'register' },
+      });
       await tx.applicationScreeningAnswer.createMany({
         data: screening.questions.map((q) => ({
           tenantId,
@@ -391,6 +403,20 @@ export class ApplicationsService {
         reversesId: row.stock_movement_id,
         recordedBy: auth.user.id,
       });
+      // M09 (C-26): produto descartado sem aplicação — a dose devolvida sai do lote como perda física, na mesma
+      // transação (sem passar pelo disponível). É parte da correção feita por outra pessoa; não entra no limite
+      // diário de perdas da unidade, que vale para a perda lançada no estoque.
+      const reversalLossMovementId = input.lossReason
+        ? await postStock(tx, {
+            unitId: row.unit_id,
+            lotId: row.lot_id,
+            kind: 'loss',
+            onHand: -1,
+            reason: input.lossReason,
+            note: 'Estorno da aplicação: produto descartado',
+            recordedBy: auth.user.id,
+          })
+        : null;
       await tx.vaccineApplication.update({
         where: { id: row.id },
         data: {
@@ -402,12 +428,26 @@ export class ApplicationsService {
             input.reason,
           ),
           reversalMovementId,
+          reversalLossMovementId,
         },
       });
       await tx.doseEntitlement.update({
         where: { id: row.entitlement_id },
         data: { status: 'pending', applicationUnitId: null },
       });
+      // M09 C-27b: estornada antes do envio, nada sai; já enviada (ou em envio), o cancelamento entra na fila.
+      const [register] = await tx.$queryRaw<{ id: string; status: string }[]>`
+        SELECT id, status FROM rnds_outbox WHERE application_id = ${row.id}::uuid AND kind = 'register' FOR UPDATE`;
+      if (register && ['pending', 'error'].includes(register.status)) {
+        await tx.rndsOutbox.update({
+          where: { id: register.id },
+          data: { status: 'skipped', updatedAt: this.clock.now() },
+        });
+      } else if (register) {
+        await tx.rndsOutbox.create({
+          data: { tenantId, applicationId: row.id, unitId: row.unit_id, kind: 'cancel' },
+        });
+      }
       const view = await this.view(tx, tenantId, row.id);
       await this.audit.record(
         {
@@ -418,11 +458,92 @@ export class ApplicationsService {
           entityType: 'vaccine_application',
           entityId: row.id,
           entityLabel: view.vaccine.name,
-          changes: {},
+          changes: input.lossReason
+            ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
+            : { productDiscarded: false },
         },
         tx,
       );
       return view;
+    });
+  }
+
+  // ================================================================ pacientes por lote (M09, C-26)
+
+  /**
+   * As pessoas vacinadas com o lote nas unidades em que quem lê tem `applications.read`, da mais recente à mais antiga,
+   * com as estornadas e a origem. Leitura auditada (o lote, sem a lista de pessoas).
+   */
+  async byLot(auth: RequestAuth, client: ClientInfo, lotId: string): Promise<ApplicationLotPatientList> {
+    return this.db.run(async (tx) => {
+      const lot = await tx.stockLot.findUnique({
+        where: { id: lotId },
+        select: {
+          id: true,
+          lotNumber: true,
+          expiresOn: true,
+          product: { select: { tradeName: true, manufacturer: true } },
+        },
+      });
+      if (!lot) throw new ProblemException('resource.not_found');
+      const units = auth.units.filter((u) => hasAt(auth.grants, u.id, 'applications.read')).map((u) => u.id);
+      const rows = await tx.$queryRaw<
+        {
+          id: string;
+          person_id: string;
+          person_name: string;
+          unit_id: string;
+          unit_name: string;
+          vaccine_name: string;
+          dose: string;
+          applied_at: Date;
+          reversed: boolean;
+          package_name: string | null;
+        }[]
+      >`
+        SELECT a.id, a.patient_person_id AS person_id, coalesce(pt.social_name, pt.full_name) AS person_name,
+               a.unit_id, u.name AS unit_name, v.name AS vaccine_name, a.dose, a.applied_at,
+               (a.reversed_at IS NOT NULL) AS reversed, vp.name AS package_name
+          FROM vaccine_applications a
+          JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+          JOIN patients pt ON pt.tenant_id = a.tenant_id AND pt.id = a.patient_person_id
+          JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
+          JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
+          JOIN sale_items si ON si.tenant_id = e.tenant_id AND si.id = e.sale_item_id
+          LEFT JOIN vaccine_packages vp ON vp.tenant_id = si.tenant_id AND vp.id = si.package_id
+         WHERE a.lot_id = ${lot.id}::uuid AND a.unit_id = ANY (${units}::uuid[])
+         ORDER BY a.applied_at DESC, a.id DESC
+         LIMIT 2000`;
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'application.lot_patients_viewed',
+          entityType: 'stock_lot',
+          entityId: lot.id,
+          entityLabel: lot.lotNumber,
+          changes: { results: rows.length },
+        },
+        tx,
+      );
+      return {
+        lot: {
+          id: lot.id,
+          number: lot.lotNumber,
+          expiresOn: isoDate(lot.expiresOn),
+          productName: lot.product.tradeName,
+          manufacturer: lot.product.manufacturer,
+        },
+        items: rows.map((r) => ({
+          applicationId: r.id,
+          patient: { personId: r.person_id, name: r.person_name },
+          unit: { id: r.unit_id, name: r.unit_name },
+          vaccineName: r.vaccine_name,
+          dose: r.dose as ApplicationDose,
+          appliedAt: r.applied_at.toISOString(),
+          reversed: r.reversed,
+          origin: { kind: r.package_name === null ? 'single' : 'package', packageName: r.package_name },
+        })),
+      };
     });
   }
 
@@ -518,13 +639,18 @@ export class ApplicationsService {
 
   // ================================================================ apoio
 
-  /** Direito de dose da unidade (venda nesta unidade; outra unidade é a Etapa 7), pendente, agendado ou reservado. */
+  /**
+   * Direito de dose a aplicar na unidade, pendente, agendado ou reservado: vendido nesta unidade ou (M09, Q1) dose de
+   * pacote cuja versão autoriza esta unidade, do mesmo CNPJ da venda (entre CNPJs, só na Etapa 7). A dose de pacote
+   * com o prazo de uso vencido (Q2) não é aplicada.
+   */
   private async entitlement(
     tx: TenantTransactionClient,
     id: string,
-    unitId: string,
+    unit: { id: string; timezone: string },
     lock: boolean,
   ): Promise<EntitlementRow> {
+    const unitId = unit.id;
     const rows = lock
       ? await tx.$queryRaw<EntitlementRow[]>`
           SELECT e.id, e.status, e.beneficiary_person_id AS "beneficiaryPersonId", e.vaccine_id AS "vaccineId",
@@ -545,11 +671,18 @@ export class ApplicationsService {
     const row = rows[0];
     if (
       !row ||
-      row.soldUnitId !== unitId ||
+      (row.soldUnitId !== unitId && row.itemKind !== 'package') ||
       !row.beneficiaryPersonId ||
       !['pending', 'scheduled', 'reserved'].includes(row.status)
     ) {
       throw new ProblemException('application.entitlement_unavailable');
+    }
+    if (row.itemKind === 'package') {
+      const use = (await doseUseAt(tx, [row.id], unitId)).get(row.id)!;
+      if (!use.allowedHere) throw new ProblemException('package.unit_not_allowed');
+      if (pastUsableUntil(use.usableUntil, todayIn(unit.timezone, this.clock.now()))) {
+        throw new ProblemException('package.expired');
+      }
     }
     // P2 (ADR-0016): a dose de pacote só é aplicada com o pacote pago (ou pago e devolvido em parte).
     if (row.itemKind === 'package' && !['paid', 'partially_refunded'].includes(row.paymentStatus)) {
@@ -622,7 +755,7 @@ export class ApplicationsService {
              a.site, a.applied_at, a.applied_by, ua.name AS applier_name, a.vaccinator_council,
              a.vaccinator_number, a.vaccinator_uf, a.entitlement_id, s.number AS sale_number,
              a.screening_version, a.alerts, a.reversed_at, a.reversed_by, ur.name AS reverser_name,
-             a.reversal_reason
+             a.reversal_reason, a.reversal_loss_movement_id, vp.name AS package_name
         FROM vaccine_applications a
         JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
         JOIN patients pt ON pt.tenant_id = a.tenant_id AND pt.id = a.patient_person_id
@@ -634,6 +767,8 @@ export class ApplicationsService {
         LEFT JOIN users ur ON ur.tenant_id = a.tenant_id AND ur.id = a.reversed_by
         JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
         JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
+        JOIN sale_items si ON si.tenant_id = e.tenant_id AND si.id = e.sale_item_id
+        LEFT JOIN vaccine_packages vp ON vp.tenant_id = si.tenant_id AND vp.id = si.package_id
        WHERE a.id = ${id}::uuid`;
     if (!r) throw new ProblemException('resource.not_found');
     const owner = { tenantId, patientId: r.patient_person_id };
@@ -671,6 +806,72 @@ export class ApplicationsService {
               reason: this.pii.openNote(owner, 'application_note', r.reversal_reason),
             }
           : null,
+      productDiscarded: r.reversal_loss_movement_id !== null,
+      origin: { kind: r.package_name === null ? 'single' : 'package', packageName: r.package_name },
+      officialRecord: await this.officialRecord(tx, r.id),
     };
+  }
+
+  /** M09 C-27b: o envio do registro à RNDS e, depois do estorno, o do cancelamento. */
+  private async officialRecord(
+    tx: TenantTransactionClient,
+    applicationId: string,
+  ): Promise<VaccineApplication['officialRecord']> {
+    const rows = await tx.rndsOutbox.findMany({ where: { applicationId } });
+    const send = (o: (typeof rows)[number]) => ({
+      status: o.status as OfficialRecordStatus,
+      environment: o.environment as OfficialRecordEnvironment | null,
+      externalId: o.externalId,
+      attempts: o.attempts,
+      error: o.lastErrorCode ? { code: o.lastErrorCode, message: o.lastErrorMessage ?? '' } : null,
+      confirmedAt: o.confirmedAt?.toISOString() ?? null,
+      updatedAt: o.updatedAt.toISOString(),
+    });
+    const register = rows.find((o) => o.kind === 'register');
+    if (!register) return null;
+    const cancel = rows.find((o) => o.kind === 'cancel');
+    return { ...send(register), cancellation: cancel ? send(cancel) : null };
+  }
+
+  // ================================================================ reprocessar o envio oficial (M09 C-27b)
+
+  /**
+   * Reprocessa o envio com erro (o registro ou o cancelamento): volta à fila na mesma linha, sem nova aplicação nem
+   * novo envio. Quem aplica na unidade da aplicação; auditado.
+   */
+  async retryOfficialRecord(auth: RequestAuth, client: ClientInfo, id: string): Promise<VaccineApplication> {
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const app = await tx.vaccineApplication.findUnique({ where: { id }, select: { id: true, unitId: true } });
+      if (!app || !hasAt(auth.grants, app.unitId, 'applications.write')) {
+        throw new ProblemException('resource.not_found');
+      }
+      const failed = await tx.$queryRaw<{ id: string; kind: string; attempts: number }[]>`
+        SELECT id, kind, attempts FROM rnds_outbox
+         WHERE application_id = ${app.id}::uuid AND status = 'error'
+         ORDER BY kind DESC FOR UPDATE`;
+      const target = failed[0];
+      if (!target) throw new ProblemException('application.official_record_not_retryable');
+      const now = this.clock.now();
+      await tx.rndsOutbox.update({
+        where: { id: target.id },
+        data: { status: 'pending', nextAttemptAt: now, updatedAt: now },
+      });
+      const view = await this.view(tx, tenantId, app.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: app.unitId,
+          unitName: view.unit.name,
+          action: 'application.official_record_retried',
+          entityType: 'vaccine_application',
+          entityId: app.id,
+          entityLabel: view.vaccine.name,
+          changes: { kind: target.kind, attempts: target.attempts },
+        },
+        tx,
+      );
+      return view;
+    });
   }
 }

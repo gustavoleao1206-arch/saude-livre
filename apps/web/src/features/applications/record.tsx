@@ -1,13 +1,16 @@
 "use client";
 import { useSession } from "@/lib/session/session-provider";
 import * as C from "@sl/contracts";
+import { ApplicationOrigin, OfficialRecord } from "./official-record";
 import { date, dateTime } from "./shared";
 export function ApplicationRecord({
   application: a,
   timezone,
+  onReload,
 }: {
   application: C.VaccineApplication;
   timezone: string;
+  onReload?: () => void;
 }) {
   const session = useSession();
   const unitTimezone = session.units.find((unit) => unit.id === a.unit.id)?.timezone ?? timezone;
@@ -35,6 +38,11 @@ export function ApplicationRecord({
         </p>
         {a.guardian && <p>Responsável presente: {a.guardian.name}</p>}
       </div>
+      <p>
+        <ApplicationOrigin origin={a.origin} />
+      </p>
+      {a.productDiscarded && <p className="inline-block rounded border px-2 py-1 font-semibold">Produto descartado</p>}
+      <OfficialRecord key={`${a.id}:${a.officialRecord?.updatedAt}`} application={a} onReload={onReload} />
       {a.reversed && (
         <div className="rounded-lg border p-3">
           <p className="font-semibold">Aplicação estornada</p>

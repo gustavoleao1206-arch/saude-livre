@@ -1443,6 +1443,8 @@ model DoseEntitlement {
   packageItemPosition Int?      @map("package_item_position")
   listPrice           Decimal?  @map("list_price") @db.Decimal(14, 2)
   allocatedAmount     Decimal?  @map("allocated_amount") @db.Decimal(14, 2)
+  /// M09 (Q2): último dia de uso da dose de pacote (nulo = sem prazo).
+  usableUntil         DateTime? @map("usable_until") @db.Date
 
   sale Sale     @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   item SaleItem @relation(fields: [tenantId, saleItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -2109,37 +2111,40 @@ model ScreeningQuestion {
 
 /// Aplicação de vacina: dado de saúde, imutável; o estorno preenche as colunas do estorno uma vez.
 model VaccineApplication {
-  tenantId           String    @map("tenant_id") @db.Uuid
-  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId             String    @map("unit_id") @db.Uuid
-  patientPersonId    String    @map("patient_person_id") @db.Uuid
-  guardianPersonId   String?   @map("guardian_person_id") @db.Uuid
-  entitlementId      String    @map("entitlement_id") @db.Uuid
-  vaccineId          String    @map("vaccine_id") @db.Uuid
-  productId          String    @map("product_id") @db.Uuid
-  lotId              String    @map("lot_id") @db.Uuid
-  dose               String
-  route              String
-  site               String
-  appliedAt          DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
-  appliedBy          String    @map("applied_by") @db.Uuid
-  vaccinatorCouncil  String    @map("vaccinator_council")
-  vaccinatorNumber   String    @map("vaccinator_number")
-  vaccinatorUf       String    @map("vaccinator_uf")
-  screeningVersion   Int       @map("screening_version")
-  alerts             String[]  @default([])
-  riskConfirmation   Bytes?    @map("risk_confirmation")
-  lotReason          Bytes?    @map("lot_reason")
-  stockMovementId    String    @map("stock_movement_id") @db.Uuid
-  reversedAt         DateTime? @map("reversed_at") @db.Timestamptz(6)
-  reversedBy         String?   @map("reversed_by") @db.Uuid
-  reversalReason     Bytes?    @map("reversal_reason")
-  reversalMovementId String?   @map("reversal_movement_id") @db.Uuid
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenantId               String    @map("tenant_id") @db.Uuid
+  id                     String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId                 String    @map("unit_id") @db.Uuid
+  patientPersonId        String    @map("patient_person_id") @db.Uuid
+  guardianPersonId       String?   @map("guardian_person_id") @db.Uuid
+  entitlementId          String    @map("entitlement_id") @db.Uuid
+  vaccineId              String    @map("vaccine_id") @db.Uuid
+  productId              String    @map("product_id") @db.Uuid
+  lotId                  String    @map("lot_id") @db.Uuid
+  dose                   String
+  route                  String
+  site                   String
+  appliedAt              DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
+  appliedBy              String    @map("applied_by") @db.Uuid
+  vaccinatorCouncil      String    @map("vaccinator_council")
+  vaccinatorNumber       String    @map("vaccinator_number")
+  vaccinatorUf           String    @map("vaccinator_uf")
+  screeningVersion       Int       @map("screening_version")
+  alerts                 String[]  @default([])
+  riskConfirmation       Bytes?    @map("risk_confirmation")
+  lotReason              Bytes?    @map("lot_reason")
+  stockMovementId        String    @map("stock_movement_id") @db.Uuid
+  reversedAt             DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy             String?   @map("reversed_by") @db.Uuid
+  reversalReason         Bytes?    @map("reversal_reason")
+  reversalMovementId     String?   @map("reversal_movement_id") @db.Uuid
+  /// M09 (C-26): perda física do produto descartado no estorno; nulo = a dose voltou ao estoque.
+  reversalLossMovementId String?   @map("reversal_loss_movement_id") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([tenantId, id])
   @@unique([tenantId, stockMovementId], map: "vaccine_applications_movement_key")
   @@unique([tenantId, reversalMovementId], map: "vaccine_applications_reversal_movement_key")
+  @@unique([tenantId, reversalLossMovementId], map: "vaccine_applications_reversal_loss_key")
   @@index([tenantId, patientPersonId, appliedAt(sort: Desc)], map: "vaccine_applications_patient_idx")
   @@index([tenantId, unitId, appliedAt(sort: Desc)], map: "vaccine_applications_unit_idx")
   @@map("vaccine_applications")
@@ -2211,12 +2216,16 @@ model VaccinePackage {
 
 /// Versão da composição do pacote. Só inclusão; a venda guarda a versão vendida.
 model VaccinePackageVersion {
-  tenantId  String   @map("tenant_id") @db.Uuid
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  packageId String   @map("package_id") @db.Uuid
-  number    Int
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy String   @map("created_by") @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  packageId   String   @map("package_id") @db.Uuid
+  number      Int
+  /// Q2: prazo de uso em meses (nulo = sem prazo).
+  usageMonths Int?     @map("usage_months")
+  /// Q1: unidades autorizadas além da unidade da venda (só as do mesmo CNPJ dela).
+  unitIds     String[] @default([]) @map("unit_ids") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
 
   @@unique([tenantId, id])
   @@unique([tenantId, packageId, number])
@@ -2590,4 +2599,32 @@ model ServiceMessageOptOut {
 
   @@unique([tenantId, id])
   @@map("service_message_opt_outs")
+}
+
+/// M09 C-27b (ADR-0013): envio oficial à RNDS — uma linha por aplicação (`register`) e por estorno (`cancel`); o
+/// reprocessamento reusa a linha; transmissor simulado até o credenciamento. Nunca excluída.
+model RndsOutbox {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  applicationId       String    @map("application_id") @db.Uuid
+  unitId              String    @map("unit_id") @db.Uuid
+  /// register | cancel
+  kind                String
+  /// pending | processing | confirmed | error | skipped
+  status              String    @default("pending")
+  /// simulated | homologation | production
+  environment         String?
+  externalId          String?   @map("external_id")
+  attempts            Int       @default(0)
+  lastErrorCode       String?   @map("last_error_code")
+  lastErrorMessage    String?   @map("last_error_message")
+  nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz(6)
+  confirmedAt         DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationId, kind], map: "rnds_outbox_application_kind_key")
+  @@map("rnds_outbox")
 }

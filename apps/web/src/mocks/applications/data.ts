@@ -1,5 +1,7 @@
+import { packageAllowed, packageDeadline } from "@/mocks/packages/reads";
 import * as C from "@sl/contracts";
 import { getPatientStore } from "@/mocks/patients/store";
+import { getStockState } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { z } from "zod";
 import type { ApplicationsData } from "@/features/applications/data";
@@ -35,13 +37,17 @@ export function createApplicationsData(
   function openEntitlement(query: C.ApplicationOptionsQuery) {
     can("applications.write", query.unitId);
     const entitlement = db.entitlements.find((e) => e.id === query.entitlementId);
-    if (
-      !entitlement ||
-      !["pending", "scheduled", "reserved"].includes(entitlement.status) ||
-      entitlement.soldUnitId !== query.unitId ||
-      !entitlement.beneficiary
-    )
+    if (!entitlement || !["pending", "scheduled", "reserved"].includes(entitlement.status) || !entitlement.beneficiary)
       return fail("application.entitlement_unavailable");
+    if (entitlement.package) {
+      if (!packageAllowed(session, entitlement, query.unitId)) return fail("package.unit_not_allowed");
+      const until = packageDeadline(session, entitlement) ?? entitlement.package.usableUntil;
+      const today = C.localDateTimeOf(
+        new Date(db.now),
+        session.units.find((u) => u.id === entitlement.soldUnitId)?.timezone ?? "America/Maceio",
+      ).date;
+      if (entitlement.package.expired || (until && today > until)) return fail("package.expired");
+    } else if (entitlement.soldUnitId !== query.unitId) return fail("application.entitlement_unavailable");
     const patient = db.patients.find((p) => p.personId === entitlement.beneficiary!.personId);
     if (!patient) return fail("resource.not_found");
     return { entitlement, patient };
@@ -117,6 +123,12 @@ export function createApplicationsData(
         screeningVersion: v.screeningVersion,
         alerts: [...(risks.length ? ["screening_risk"] : []), ...(outside ? ["lot_outside_fefo"] : [])],
         reversed: null,
+        // (0.19.1) Campos novos do contrato: sem descarte e a origem pela dose (pacote ou avulsa).
+        productDiscarded: false,
+        origin: entitlement.package
+          ? { kind: "package", packageName: entitlement.package.packageName }
+          : { kind: "single", packageName: null },
+        officialRecord: pendingOfficialRecord(db.now),
       });
       // Mutações só após todas as guardas, como a transação da API.
       db.applications.unshift(application);
@@ -138,7 +150,15 @@ export function createApplicationsData(
       if (a.reversed) return fail("application.already_reversed");
       if (a.applied.userId === session.user.id) return fail("application.self_reversal");
       a.reversed = { at: db.now, userId: session.user.id, name: session.user.name, reason: v.reason };
-      db.lots.find((l) => l.lotId === a.lot.id)!.availableDoses += 1;
+      // (0.19.1) Produto descartado: a dose não volta ao lote (a perda fica no estoque da API).
+      a.productDiscarded = v.lossReason !== undefined;
+      if (a.officialRecord) {
+        if (["pending", "error"].includes(a.officialRecord.status) && !a.officialRecord.externalId)
+          a.officialRecord.status = "skipped";
+        else a.officialRecord.cancellation = pendingOfficialRecord(db.now);
+        a.officialRecord.updatedAt = db.now;
+      }
+      if (!a.productDiscarded) db.lots.find((l) => l.lotId === a.lot.id)!.availableDoses += 1;
       const entitlement = db.entitlements.find((e) => e.id === a.entitlementId)!;
       entitlement.status = "pending";
       entitlement.applicationUnitId = null;
@@ -240,6 +260,57 @@ export function createApplicationsData(
       db.registries[userId] = v.registry;
       return C.ProfessionalRegistryViewSchema.parse(v);
     },
+    async byLot(lotId) {
+      can("applications.read");
+      parse(C.UuidSchema, lotId);
+      const own = db.lots.find((l) => l.lotId === lotId);
+      const stock = own ? undefined : getStockState(session).lots.find((l) => l.id === lotId);
+      const lot =
+        own ??
+        (stock
+          ? {
+              lotId: stock.id,
+              lotNumber: stock.lotNumber,
+              expiresOn: stock.expiresOn,
+              tradeName: stock.product.tradeName,
+              manufacturer: stock.product.manufacturer,
+            }
+          : fail("resource.not_found"));
+      db.lotReads.push(lotId);
+      return C.ApplicationLotPatientListSchema.parse({
+        lot: {
+          id: lot.lotId,
+          number: lot.lotNumber,
+          expiresOn: lot.expiresOn,
+          productName: lot.tradeName,
+          manufacturer: lot.manufacturer,
+        },
+        items: db.applications
+          .filter(
+            (a) =>
+              a.lot.id === lotId &&
+              (session.networkPermissions.includes("applications.read") || a.unit.id === session.activeUnitId),
+          )
+          .map((a) => ({
+            applicationId: a.id,
+            patient: a.patient,
+            unit: a.unit,
+            vaccineName: a.vaccine.name,
+            dose: a.dose,
+            appliedAt: a.applied.at,
+            reversed: !!a.reversed,
+            origin: a.origin,
+          })),
+      });
+    },
+    async retryOfficialRecord(id) {
+      const a = db.applications.find((a) => a.id === id) ?? fail("resource.not_found");
+      can("applications.write", a.unit.id);
+      if (a.officialRecord?.status !== "error") return fail("application.official_record_not_retryable");
+      a.officialRecord.status = "pending";
+      a.officialRecord.updatedAt = db.now;
+      return C.VaccineApplicationSchema.parse(a);
+    },
   };
 }
 /** Adaptador da operação já existente na fachada de vendas; compartilha o consumo do mock M08. */
@@ -261,4 +332,47 @@ export async function entitlements(
     items,
     nextCursor: start + v.limit < rows.length ? items.at(-1)!.id : null,
   });
+}
+
+export function pendingOfficialRecord(at: string): C.ApplicationOfficialRecord {
+  return {
+    status: "pending",
+    environment: null,
+    externalId: null,
+    attempts: 0,
+    error: null,
+    confirmedAt: null,
+    updatedAt: at,
+    cancellation: null,
+  };
+}
+/** Deterministic simulated worker for component tests; never represents a real RNDS confirmation. */
+export function processOfficialRecords(db: ApplicationsStore = applicationsStore, outcome?: "confirmed" | "error") {
+  for (const a of db.applications) {
+    const r = a.officialRecord;
+    if (!r) continue;
+    const process = (send: Omit<C.ApplicationOfficialRecord, "cancellation">, kind: string) => {
+      if (send.status !== "pending") return;
+      send.attempts++;
+      send.environment = "simulated";
+      send.updatedAt = db.now;
+      if (
+        outcome === "error" ||
+        (!outcome && kind === "register" && a.lot.number.startsWith("RNDSFALHA") && send.attempts === 1)
+      ) {
+        send.status = "error";
+        send.error = {
+          code: "simulated.failure",
+          message: "Falha simulada no envio. Reprocesse para tentar novamente.",
+        };
+      } else {
+        send.status = "confirmed";
+        send.externalId = `SIM-RNDS-${kind}-${a.id}`;
+        send.confirmedAt = db.now;
+        send.error = null;
+      }
+    };
+    process(r, "register");
+    if (r.status === "confirmed" && r.cancellation) process(r.cancellation, "cancel");
+  }
 }

@@ -1025,6 +1025,10 @@ export const DoseEntitlementSchema = z
         allocatedAmount: MoneyValueSchema,
         /** (0.14.2) Previsão da dose (`packageDueDates`): a partir da venda ou da dose anterior mais o intervalo. */
         dueAt: IsoDateTimeSchema,
+        /** (0.19.0, Q2) Último dia de uso (`packageUsableUntil`); nulo = sem prazo. */
+        usableUntil: z.iso.date().nullable(),
+        /** Prazo vencido no fuso da unidade da venda: a dose não é aplicada nem agendada; o valor volta pelo cancelamento. */
+        expired: z.boolean(),
       })
       .optional(),
   })
@@ -1140,6 +1144,8 @@ export const SALES_ALERT_KINDS = [
   // (0.14.2, M09 P3) As doses do pacote não vencem; a unidade é avisada da dose atrasada e do pacote parado.
   'package_dose_overdue',
   'package_stalled',
+  // (0.19.0, Q2) Prazo vencido com dose a aplicar: o valor dela volta pelo cancelamento (P4), sem perda.
+  'package_expired',
 ] as const;
 export const SalesAlertKindSchema = z.enum(SALES_ALERT_KINDS);
 export type SalesAlertKind = z.infer<typeof SalesAlertKindSchema>;

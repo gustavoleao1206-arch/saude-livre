@@ -43,7 +43,7 @@ export function PackageDoses({
         </div>
       )}
       <p className="text-sm text-muted-foreground">
-        As doses não vencem. A previsão orienta o acompanhamento; confira o cartão de vacinas.
+        A previsão orienta o acompanhamento; confira o cartão de vacinas e o prazo de uso do pacote.
       </p>
       {groups.map((id) => (
         <section className="space-y-3" key={id}>

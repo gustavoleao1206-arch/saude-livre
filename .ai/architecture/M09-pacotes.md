@@ -311,3 +311,145 @@ O uso com clientes reais espera:
 4. Telas (Codex): catálogo, venda do pacote, acompanhamento na venda e no paciente, troca e cancelamento.
 5. E2E de ponta a ponta e roteiro "Testar a Etapa 6 sozinho".
 6. Homologação.
+
+## 6. Pedido de 28/11/2026: o módulo completo (análise do que já existe)
+
+O Luis pediu, em 28/11, o módulo de pacotes inteiro, integrado aos pacientes, à agenda, ao prontuário, ao estoque por lote, às vendas, ao financeiro e às unidades: 6 blocos e 10 testes de aceite. O pedido chegou pela sessão do financeiro e está em `side-session-notes/…/pedido-pacotes-2026-11-28.md`. Ele pede para examinar o código antes de mudar.
+
+### 6.1 O que já existe (M05, M07a, M08, C-18, C-19 e T-0027)
+
+| Pedido | Situação hoje |
+|---|---|
+| Criar, editar e inativar o modelo; vacinas e doses | ✅ Catálogo da rede com versões (C-18) |
+| Composição, preço e termo gravados na venda; mudanças só para as vendas novas | ✅ Versão e termo no item; preço avulso e rateio em cada dose (C-19a) |
+| Quem recebe ≠ quem paga; um responsável paga os pacotes de dois filhos, cada um com o seu saldo | ✅ Pagador na venda, beneficiário por item, direitos de dose por pessoa |
+| Unidade, data, atendente, desconto e forma de pagamento | ✅ Venda do M05. Parcelado só no cartão (P2) |
+| Saldo de doses por vacina; a aplicação consome a dose e movimenta o lote | ✅ M08 (ADR-0013) |
+| Vender e aplicar na mesma visita | ✅ Depois do pagamento (P2) |
+| Agendar várias doses na mesma visita, aplicar só algumas; a falta e a remarcação mantêm a dose | ✅ M07a |
+| Reserva de estoque separada da baixa | ✅ M07a (ADR-0018) |
+| Uma confirmação, três efeitos (prontuário, consumo e baixa), protegida de clique duplo e de duas telas | ✅ M08: transação, trava da dose e `Idempotency-Key` |
+| Itens disponíveis na sala de vacinação; validade, saldo e unidade do lote | ✅ M08 |
+| Cancelar os itens disponíveis com motivo e devolução; o aplicado fica | ✅ C-19b (P4) |
+| Corrigir com permissão e auditoria | ✅ Estorno da aplicação por outra pessoa (M08) |
+| Doses do pacote no paciente, com a previsão | ✅ Parcial (T-0027): faltam o resumo do topo e os dados da aplicação |
+| Pacientes com retorno previsto e sem agendamento | ✅ Parcial: CRM "Doses compradas" e as pendências do M07a |
+| Histórico vacinal único | ✅ Cartão de vacinas (ADR-0014); falta mostrar a origem (avulsa ou pacote) |
+
+### 6.2 O que falta (sem decisão do proprietário)
+
+- **Modelo:**
+  - duplicar;
+  - o resumo comercial: soma do avulso, preço do pacote e desconto em reais e em %.
+- **"Meus pacotes" na ficha:**
+  - o topo: pacote, compra, doses contratadas, aplicadas e disponíveis, próximo retorno, pago e saldo;
+  - uma linha por dose, com a data agendada e, depois da aplicação, a data, a unidade, o lote e o profissional;
+  - as ações (agendar, reagendar, registrar a aplicação e o extrato).
+- **"Coberto pelo pacote"** no fechamento do atendimento e na venda na chegada.
+- **Descarte (teste 10):** o estorno da aplicação hoje devolve a dose ao lote. Falta a opção "produto descartado", que estorna e registra a perda física.
+- **Busca por lote:** localizar os pacientes atendidos com um lote (leitura de dado de saúde: permissão e auditoria).
+- **Relatórios:**
+  - pacotes vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar;
+  - para as compras: doses a entregar por vacina, agendadas no período e estoque por unidade.
+- **Origem e comprovante:** a origem no histórico vacinal; o comprovante da aplicação com o próximo retorno.
+- **Testes:** os 10 testes de aceite automatizados, com o resultado registrado.
+
+### 6.3 O que depende de decisão do proprietário (Q1 a Q4, 28/11)
+
+| # | Tema | Hoje | Por que pede decisão |
+|---|---|---|---|
+| Q1 | Uso entre unidades | Só na unidade da venda (decisão 5 do M05/M06, adiada para a Etapa 7) | Entre CNPJs diferentes, uma unidade gasta o estoque da venda da outra: falta o acerto entre eles (M10) |
+| Q2 | Prazo de utilização | Sem prazo (P3) | Prazo com perda do valor pago é cláusula de risco (CDC art. 51, IV) |
+| Q3 | Parcelas com vencimento na venda a pessoa | Parcelado só no cartão (P2) | Crediário próprio é cobrança da clínica, e a regra "1ª dose só pago" muda |
+| Q4 | Envio oficial à RNDS | Não existe | Depende de credenciamento e certificado externos |
+
+**Respostas do proprietário em 28/11/2026, todas como recomendadas:**
+
+| # | Decisão |
+|---|---|
+| Q1 | **Uso entre unidades do mesmo CNPJ:** o pacote marca as unidades autorizadas. O saldo é da pessoa, a venda fica com a unidade de origem e o lote baixa na unidade que aplicou. Entre CNPJs diferentes, só depois do acerto da Etapa 7 (M10) |
+| Q2 | **Prazo configurável, sem perda:** cada pacote pode ter um prazo de uso (vazio = sem prazo, como no P3). Vencido o prazo, a dose não é mais aplicada e o valor dela volta pela regra de cancelamento (P4), sem multa nem perda. O jurídico confere |
+| Q3 | **Parcelado só no cartão** (P2 mantido): o financeiro mostra as parcelas a receber da adquirente. A 1ª dose sai com o pacote pago no cartão |
+| Q4 | **RNDS com envio simulado:** cada aplicação ganha a situação do envio, o identificador, o erro e o reprocessar, com um transmissor simulado (como a NFS-e). O envio real entra depois do credenciamento e do certificado |
+
+### 6.4 Plano de execução (números C-25 e T-0036 em diante; contratos 0.19.x)
+
+| Passo | Quem | O quê |
+|---|---|---|
+| C-25 | Claude | **Condições do modelo:** prazo de uso e unidades autorizadas gravados na versão, para valerem as condições da data da venda. Também: duplicar o modelo, o resumo comercial e o prazo de cada dose na confirmação. **Regras:** a dose vencida não é aplicada nem agendada; outra unidade do mesmo CNPJ, se autorizada, aplica e agenda. **Alertas:** pacote vencido com dose a devolver. **Feita em 28/11** (contratos 0.19.0; ver 6.5) |
+| C-26 | Claude | **Ficha e aplicação:** a leitura "Meus pacotes" (resumo, linhas das doses com o agendamento e a aplicação: data, unidade, lote e profissional). Também: o estorno com "produto descartado" (estorno + perda), os pacientes por lote (auditado) e a origem da aplicação no histórico. **Feita em 28/11** (contratos 0.19.1; ver 6.6) |
+| C-27 | Claude | **Relatórios e envio:** os relatórios (vendidos, recebido e a receber, doses aplicadas e pendentes, pessoas a chamar) e a demanda para as compras (doses a entregar por vacina, agendadas e estoque por unidade). Também o envio oficial simulado (situação, identificador, erro e reprocessar, sem duplicar). **Feita em 28/11** (C-27a 0.19.2 e C-27b 0.19.3; ver 6.7 e 6.8) |
+| T-0036 | Codex | Telas: modelo (condições, duplicar, resumo), "Meus pacotes" e o extrato, "Coberto pelo pacote", estorno com descarte, pacientes por lote, relatórios e a situação do envio. **Aprovada em 28/11** (`.ai/reports/T-0036-review.md`) |
+| C-28 | Claude | Os 10 testes de aceite automatizados, com o resultado registrado, e o roteiro de acesso. **Feita em 28/11**: 10 de 10 (`.ai/reports/M09-aceite-2026-11-28.md`; ver 6.9) |
+
+### 6.5 C-25: como ficou
+
+- **Condições na versão:** `usage_months` e `unit_ids` em `vaccine_package_versions`. Uma versão nova nasce quando muda a composição ou as condições; a venda grava a versão, então as condições valem as da data da venda (teste 7 do pedido).
+- **Prazo de cada dose:** `dose_entitlements.usable_until` = a data da confirmação (fuso da unidade da venda) mais os meses (`packageUsableUntil`). O dia gravado é o último de uso. Mudar o prazo do modelo depois não altera a venda feita.
+- **Dose vencida (Q2):** não é aplicada (`package.expired`); não é agendada nem remarcada para depois do prazo. O status continua "a aplicar": o valor volta pelo cancelamento do P4, sem perda. O alerta `package_expired` substitui o de dose atrasada; o CRM tira a dose vencida das "doses compradas".
+- **Entre unidades (Q1):** a dose de pacote vale na unidade da venda e nas autorizadas pela versão vendida, se forem do mesmo CNPJ da venda (SSA e FOR, de outro CNPJ, ficam de fora até a Etapa 7). A conferência fica em `doseUseAt()` (aplicação e agendamento) e na guarda do banco da dose do agendamento (migração `20261128200100`). A aplicação já gravava a unidade e o lote de quem aplica; a venda continua da unidade de origem.
+- **Mesmo saldo:** `GET /dose-entitlements?unitId&personId` traz também as doses de pacote da pessoa que valem na unidade.
+- **Modelo:** `POST /vaccine-packages/:id/duplicate` e `GET /vaccine-packages/:id/pricing?unitId` (resumo comercial pela versão atual).
+
+### 6.6 C-26: como ficou
+
+- **"Meus pacotes"** (`GET /patients/:id/packages?unitId=`): para quem vende ou aplica na unidade, com leitura auditada (só contagens).
+  - Mostra os pacotes vendidos na unidade e os que valem nela (Q1).
+  - **Topo:** contratadas, aplicadas, disponíveis (a aplicar, inclusive as agendadas) e canceladas; próximo retorno (o agendamento mais próximo; sem ele, a menor previsão); prazo de uso.
+  - **Valores:** pago e a receber, como a parte do item no pago líquido e no saldo da venda, pelo rateio dos totais dos itens. As parcelas do cartão são recebíveis da credenciadora e ficam no financeiro.
+  - **Linhas:** uma por dose, com o agendamento em aberto e, depois da aplicação, data, unidade, lote e profissional.
+  - A Recepção vê a unidade, o lote e o profissional da dose aplicada mesmo sem `applications.read`, como o pedido descreve; o histórico clínico completo continua em `applications.read`.
+- **Estorno com o produto descartado** (teste 10):
+  - `lossReason` no estorno: a dose volta a "a aplicar" para a pessoa, e no lote ficam a devolução (+1) e a perda (−1), na mesma transação.
+  - A aplicação aponta a perda (`reversal_loss_movement_id`), conferida pela guarda do banco: uma dose, do mesmo lote e unidade, registrada por quem estorna.
+  - O estorno continua exigindo outra pessoa e `applications.reverse`. A perda não entra no limite diário de perdas da unidade, que vale para a perda lançada no estoque.
+- **Pessoas por lote** (`GET /applications/by-lot?lotId=`): nas unidades em que quem lê tem `applications.read`, com as estornadas e a origem; leitura auditada.
+- **Origem:** `VaccineApplication.origin` diz se a dose veio de pacote (com o nome) ou de venda avulsa, no histórico e no comprovante da aplicação.
+
+### 6.7 C-27a: relatórios e demanda
+
+- **Resumo da unidade** (`GET /package-reports/summary`): o período é o dia da unidade. "Vendidos" são as vendas confirmadas no período; "aplicadas" são as aplicações do período na unidade, sem as estornadas. Pendentes, agendadas e vencidas são o retrato de hoje das doses vendidas na unidade. Os valores usam o mesmo rateio da aba "Meus pacotes".
+- **Pessoas a chamar:** só a contagem (pessoas e doses). A lista com nomes é a "doses compradas" do CRM, com o consentimento conferido (C12). Assim o relatório não vira uma lista de contato sem controle.
+- **Demanda para as compras** (`GET /package-reports/demand`): por vacina, nas unidades de quem lê:
+  - a entregar: doses vendidas a aplicar, de pacote e avulsas, sem as de pacote vencidas;
+  - agendadas: doses em aberto de agendamentos ativos no período, inclusive as "a vender na chegada";
+  - estoque disponível por unidade: em mãos, menos reservado e bloqueado, nos lotes não vencidos;
+  - o que falta para o agendado: agendadas menos o disponível e o já reservado.
+
+### 6.8 C-27b: envio oficial à RNDS (simulado)
+
+- **Fila `rnds_outbox`** (ADR-0013, seção 5): lê as aplicações e os estornos sem mudar a tabela da aplicação.
+  - Cada aplicação nasce com o seu envio `register`, na mesma transação. O reprocessamento reusa a linha, então não há envio nem aplicação em duplicidade.
+  - O estorno de uma aplicação já enviada (ou em envio) cria o `cancel`, que só sai depois do registro confirmado. Estornada antes do envio, a linha vira `skipped` e nada sai.
+- **Situações:** a guarda do banco confere as mudanças (aguardando → enviando → confirmado ou erro; erro → aguardando, ao reprocessar). `confirmed` só existe com o identificador e o ambiente.
+- **Na tela:** "Envio confirmado" só com a confirmação de um ambiente real (`officialRecordLabel`). O simulado aparece como "Envio simulado (sem valor oficial)".
+- **Transmissor** (`RNDS_PROVIDER`): `simulated` fora de produção (recusado em produção); `disabled` em produção, quando a fila guarda os envios sem processar.
+  - O simulado confirma com `SIM-RNDS-…`.
+  - Para testar o erro, ele recusa a 1ª tentativa de um lote que começa com `RNDSFALHA`.
+- **Fila:** a cada 30 s, como a de notas fiscais. Um erro passageiro tenta de novo em 1, 5, 15 e 60 minutos; um erro definitivo espera o reprocessar.
+- **Falta para o envio real:** o credenciamento do estabelecimento na RNDS (CNES), o certificado digital e o transmissor FHIR do Registro de Imunobiológico Administrado. Também os dados que o registro exige e o cadastro ainda não pede (ver o M02: CNS, raça/cor, município de residência, se a RNDS os exigir). Nada disso entra no repositório.
+
+### 6.9 Onde acessar e o que depende de configuração externa
+
+**Onde acessar (no sistema, depois da integração no `develop`):**
+- **Modelos:** menu **Pacotes** → `/pacotes` (lista, novo, detalhe com as versões, as condições, duplicar e o resumo comercial); termo em `/pacotes/termo`; relatórios em `/pacotes/relatorios` e demanda para as compras em `/pacotes/demanda`.
+- **Venda:** `/vendas/nova` → item "Pacote de vacinação"; o termo para assinatura sai do detalhe da venda.
+- **Ficha da pessoa:** `/pacientes/[id]` → aba **Meus pacotes** (o resumo e uma linha por dose, as ações e o extrato).
+- **Agenda e sala de vacina:** `/agendamentos` e `/aplicacoes`, com o selo "Coberto pelo pacote"; estorno com o produto descartado e a situação do envio oficial na aplicação.
+- **Estoque:** nas ações do lote, "Pessoas vacinadas com este lote".
+- **API:** as rotas em `packages/contracts/openapi/openapi.json` (0.19.0 a 0.19.3; ver 6.5 a 6.8).
+
+**O que depende de configuração externa (nada disso vai para o repositório):**
+- **RNDS (envio oficial):** está pronto com o transmissor simulado e desligado em produção (`RNDS_PROVIDER`). O envio real pede:
+  - o credenciamento do estabelecimento na RNDS, com o CNES das unidades;
+  - o certificado digital;
+  - o transmissor FHIR do Registro de Imunobiológico Administrado;
+  - os dados que o registro exigir e o cadastro ainda não pede (CNS e outros, ver o M02).
+- **Lembretes do retorno (WhatsApp):** simulados fora de produção e desligados em produção até a contratação do WhatsApp oficial (ADR-0019).
+- **Parcelas do cartão:** os recebíveis nascem com a regra de taxa da credenciadora, que é cadastrada no financeiro. A baixa é manual, pelo extrato: não há integração automática com a credenciadora.
+- **Nota fiscal da venda do pacote:** pelo M13 (NFS-e nacional, com o certificado A1), em andamento em outra frente.
+- **Fora da integração técnica:**
+  - o jurídico aprova o texto do termo do pacote (e o do histórico vacinal) antes do uso com clientes;
+  - a lista de pacotes do sistema anterior (P8) e o contador (P10) seguem pendentes;
+  - o uso entre CNPJs espera a Etapa 7.
+

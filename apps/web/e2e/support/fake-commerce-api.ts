@@ -115,6 +115,16 @@ const ROUTES = [
   // --- pacotes de vacinação (M09, ADR-0016; T-0027): catálogo da rede com versões e o termo do pacote
   route("GET", "vaccine-packages", 200, (a, _i, q) => a.packages.list(q as never)),
   route("POST", "vaccine-packages", 201, (a, _i, _q, b) => a.packages.create(b), IDEM),
+  // M09 (T-0036): o modelo completo, a ficha e os relatórios (antes de `vaccine-packages/:id`).
+  route("GET", "package-reports/summary", 200, (a, _i, q) => a.packages.report(q as never)),
+  route("GET", "package-reports/demand", 200, (a, _i, q) => a.packages.demand(q as never)),
+  route("GET", "patients/:id/packages", 200, (a, [id], q) =>
+    a.packages.statement(id!, (q as { unitId: string }).unitId),
+  ),
+  route("GET", "vaccine-packages/:id/pricing", 200, (a, [id], q) =>
+    a.packages.pricing(id!, (q as { unitId: string }).unitId),
+  ),
+  route("POST", "vaccine-packages/:id/duplicate", 201, (a, [id], _q, b) => a.packages.duplicate(id!, b), IDEM),
   route("GET", "vaccine-packages/:id", 200, (a, [id]) => a.packages.get(id!)),
   route("PATCH", "vaccine-packages/:id", 200, (a, [id], _q, b) => a.packages.update(id!, b)),
   route("POST", "vaccine-packages/:id/versions", 200, (a, [id], _q, b) => a.packages.createVersion(id!, b)),

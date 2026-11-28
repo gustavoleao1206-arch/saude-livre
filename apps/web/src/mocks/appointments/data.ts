@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { getCommerceStore } from "@/mocks/commerce/store";
 import { z } from "zod";
 import type { AppointmentsData } from "@/features/appointments/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
@@ -289,6 +290,9 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
         fail("appointment.entitlement_unavailable");
       const vaccine = db.vaccines.find((vac) => vac.id === (entitlement?.vaccineId ?? item.vaccineId));
       if (!vaccine) return fail("resource.not_found");
+      const coverage = entitlement
+        ? getCommerceStore(session).entitlements.find((dose) => dose.id === entitlement.id)?.package
+        : null;
       return {
         id: id(),
         position: index + 1,
@@ -299,6 +303,7 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
         releasedReason: null,
         reservationState: null,
         reservation: null,
+        package: coverage ? { packageId: coverage.packageId, packageName: coverage.packageName } : null,
       };
     });
     const a: C.AppointmentDetail = {

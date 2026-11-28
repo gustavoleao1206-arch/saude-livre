@@ -1,5 +1,71 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.4 — 2026-11-28 (M09: o pacote no item do agendamento)
+
+Pedido na revisão da T-0036: a agenda mostrava "Coberto pelo pacote" com uma leitura das doses por atendimento, e quem só lê a agenda (`appointments.read`) não via o selo.
+
+### Acrescentado
+- `AppointmentItem.package` (`{ packageId, packageName }` ou nulo): a dose vem de um pacote. Está na agenda e no detalhe do agendamento, sem outra leitura; é nulo na dose avulsa e na vacina a vender na chegada.
+
+## 0.19.3 — 2026-11-28 (M09 Pacotes, C-27b: envio oficial à RNDS com transmissor simulado)
+
+Pedido do proprietário de 28/11/2026 (seção 4; teste 9) e decisão Q4. Fila `rnds_outbox` da ADR-0013.
+
+### Acrescentado
+- `VaccineApplication.officialRecord` (`ApplicationOfficialRecord`, nulo nas aplicações anteriores à fila):
+  - a situação do envio do registro: `pending`, `processing`, `confirmed`, `error` ou `skipped`;
+  - o ambiente, o identificador devolvido, as tentativas, o último erro (código e mensagem) e a data da confirmação;
+  - `cancellation`: o mesmo para o cancelamento, depois de um estorno.
+- `officialRecordLabel()`: o rótulo da tela. "Envio confirmado" só com a confirmação de um ambiente real; o simulado diz "Envio simulado (sem valor oficial)".
+- `POST /applications/:id/official-record/retry` (`applications.write` na unidade da aplicação, `Idempotency-Key`): o envio com erro volta à fila na mesma linha, sem nova aplicação nem novo envio. Problema novo `application.official_record_not_retryable` (409).
+- Ações de auditoria `application.official_record_confirmed` e `application.official_record_failed` (sem ator) e `application.official_record_retried`.
+
+## 0.19.2 — 2026-11-28 (M09 Pacotes, C-27a: relatórios e a demanda para as compras)
+
+Pedido do proprietário de 28/11/2026 (seção 5). Só contagens e valores, sem nomes de pessoas.
+
+### Acrescentado
+- `GET /package-reports/summary?unitId&from&to[&packageId][&vaccineId]` (`sales.read` ou `reports.read` na unidade) → `PackageReport`:
+  - pacotes vendidos no período com o total, o recebido e o que falta receber;
+  - doses aplicadas no período e, hoje, as pendentes, agendadas e vencidas;
+  - pessoas a chamar: dose a aplicar, sem agendamento, com a previsão até o fim do período. Só a contagem; os nomes estão na lista "doses compradas" do CRM, que confere o consentimento;
+  - os mesmos números por pacote e por vacina. Até `PACKAGE_REPORT_MAX_DAYS` (366) dias.
+- `GET /package-reports/demand?from&to[&unitId][&vaccineId]` (`stock.read`, `sales.read` ou `reports.read`) → `PackageDemand`: por vacina, as doses a entregar (pacote e avulsa, sem as de pacote vencidas), as agendadas no período, o estoque disponível de cada unidade e o que falta para o agendado.
+
+## 0.19.1 — 2026-11-28 (M09 Pacotes, C-26: "Meus pacotes", estorno com descarte, pessoas por lote e a origem da dose)
+
+Pedido do proprietário de 28/11/2026 (seções 3, 4 e 5; teste 10). `.ai/architecture/M09-pacotes.md`, 6.6.
+
+### Acrescentado
+- `GET /patients/:id/packages?unitId=` (`sales.read` ou `applications.write` na unidade; leitura auditada `package.statement_viewed`) → `PatientPackageList`:
+  - os pacotes da pessoa vendidos na unidade e os que valem nela (Q1, mesmo CNPJ), do mais recente ao mais antigo;
+  - no topo de cada um: nome, compra (data e quem confirmou), pagador, contratadas, aplicadas, disponíveis e canceladas, próximo retorno (o agendamento mais próximo ou a menor previsão), o prazo e os valores (total, pago e a receber);
+  - uma linha por dose (`PatientPackageDose`): vacina, "2ª de 2", situação, previsão, agendamento em aberto e, aplicada, data, unidade, lote e profissional.
+- `ApplicationReversalRequest.lossReason` (opcional, `StockLossReason`): produto descartado sem aplicação. A pessoa recupera a dose e o lote registra a perda física (devolução +1 e perda −1 na mesma transação), no lugar de a dose voltar ao estoque.
+- `VaccineApplication.productDiscarded` e `VaccineApplication.origin` (`ApplicationOrigin`: `package` com o nome do pacote, ou `single`), também no histórico (`GET /patients/:id/applications`).
+- `GET /applications/by-lot?lotId=` (`applications.read`; leitura auditada `application.lot_patients_viewed`) → `ApplicationLotPatientList`: as pessoas vacinadas com o lote nas unidades de quem lê, com as estornadas e a origem.
+- Ações de auditoria `package.statement_viewed` e `application.lot_patients_viewed` (só contagens).
+
+## 0.19.0 — 2026-11-28 (M09 Pacotes, C-25: condições do modelo, prazo de uso e uso entre unidades)
+
+Pedido do proprietário de 28/11/2026 (módulo completo) e decisões Q1 e Q2 (`.ai/architecture/M09-pacotes.md`, 6.3). As versões 0.15.x são do M13 e as 0.16–0.18, do financeiro, em outras branches.
+
+### Acrescentado
+- `VaccinePackageVersion` grava as condições comerciais com a composição, para valerem as da data da venda:
+  - `usageMonths`: prazo de uso em meses a partir da confirmação (1 a 120; nulo = sem prazo, como no P3);
+  - `units`: unidades autorizadas a aplicar e agendar, além da unidade da venda (até 50). Só valem as do mesmo CNPJ da unidade da venda; entre CNPJs, só depois da Etapa 7.
+- `VaccinePackageCreateRequest` e `VaccinePackageVersionCreateRequest` aceitam `usageMonths` e `unitIds` (padrão: sem prazo e nenhuma unidade). Uma versão nova com a composição e as condições iguais às atuais é recusada.
+- `POST /vaccine-packages/:id/duplicate` (`packages.manage`, `VaccinePackageDuplicateRequest`): um pacote novo com a composição e as condições da versão atual de outro, com outro nome.
+- `GET /vaccine-packages/:id/pricing?unitId=` (`packages.read`) → `VaccinePackagePricing`: o preço avulso de cada vacina × as doses, a soma, o preço do pacote e o desconto em reais e percentual (zero quando o pacote custa mais que o avulso). Na unidade, pela versão atual.
+- `packageUsableUntil()`: o último dia de uso (a data da confirmação mais os meses; no mês mais curto, o último dia dele).
+- `DoseEntitlement.package.usableUntil` e `.expired` (prazo vencido no fuso da unidade da venda, com a dose a aplicar).
+- Alerta `package_expired`: pacote com o prazo vencido e dose a devolver pelo cancelamento (P4). Substitui o de dose atrasada nessas doses.
+- Problemas `package.expired` e `package.unit_not_allowed` (422), na aplicação (`/applications/options` e `POST /applications`) e no agendamento (criar; remarcar só o prazo).
+
+### Mudado
+- `GET /dose-entitlements` com `personId`: traz também as doses de pacote vendidas em outra unidade que valem na unidade pedida (o mesmo saldo nas duas).
+- A dose de pacote é aplicada e agendada na unidade autorizada do mesmo CNPJ; a venda continua da unidade de origem e o lote baixado é o da unidade que aplica.
+
 ## 0.14.3 — 2026-11-27 (M09: as vacinas da troca para quem vende)
 
 Achado na revisão da T-0027: o diálogo de troca de vacina lia o catálogo do estoque (`stock.read`), que a Recepção e o Caixa não têm.

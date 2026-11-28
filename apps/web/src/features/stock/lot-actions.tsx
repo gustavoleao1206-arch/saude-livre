@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { LotPatients } from "@/features/applications/lot-patients";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,7 @@ export function LotActions({
   onResult?: (value: { text: string; id?: string }) => void;
 }) {
   const { stock, can, unitId } = useStock();
-  const [action, setAction] = useState<"loss" | "block" | "expiry" | "release" | null>(null);
+  const [action, setAction] = useState<"loss" | "block" | "expiry" | "release" | "patients" | null>(null);
   const [result, setResult] = useState<{ text: string; id?: string }>();
   function done(text: string, id?: string) {
     if (onResult) onResult({ text, id });
@@ -27,6 +28,11 @@ export function LotActions({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
+        {can("applications.read") && (
+          <Button variant="outline" onClick={() => setAction("patients")}>
+            Pessoas vacinadas com este lote
+          </Button>
+        )}
         {can("stock.loss") && (!block || block.canRelease) && (
           <Button
             aria-label={`${block ? "Descartar doses bloqueadas" : "Registrar perda"} — lote ${balance.lot.lotNumber}`}
@@ -75,19 +81,22 @@ export function LotActions({
       {action && (
         <Modal
           title={
-            action === "loss"
-              ? "Registrar perda"
-              : action === "block"
-                ? "Bloquear doses"
-                : action === "release"
-                  ? "Liberar doses"
-                  : "Pedir correção de validade"
+            action === "patients"
+              ? "Pessoas vacinadas com este lote"
+              : action === "loss"
+                ? "Registrar perda"
+                : action === "block"
+                  ? "Bloquear doses"
+                  : action === "release"
+                    ? "Liberar doses"
+                    : "Pedir correção de validade"
           }
           onClose={() => setAction(null)}
         >
           <p>
             Lote {balance.lot.lotNumber} · {doseLabel(block?.dosesRemaining ?? balance.onHand)}
           </p>
+          {action === "patients" && <LotPatients lotId={balance.lot.id} />}
           {action === "loss" && (
             <StockForm
               schema={C.StockLossCreateRequestSchema}

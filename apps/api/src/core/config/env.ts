@@ -157,6 +157,12 @@ const EnvSchema = z
      */
     FISCAL_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
     /**
+     * (M09 C-27b, ADR-0013) Transmissor do registro das aplicações à RNDS. `simulated`: confirma com identificador
+     * fictício, sem valor oficial (padrão fora de produção, recusado em produção); `disabled`: a fila guarda os envios
+     * e não os processa (padrão em produção até o credenciamento do estabelecimento, o CNES e o certificado).
+     */
+    RNDS_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
+    /**
      * (ADR-0019) Canal das mensagens do serviço (WhatsApp). `simulated`: nada sai da máquina (padrão fora de
      * produção, recusado em produção); `disabled`: a fila não é processada e o webhook não existe (padrão em
      * produção até a contratação); `meta`: o WhatsApp oficial, só com a contratação aprovada pelo proprietário e
@@ -187,6 +193,10 @@ const EnvSchema = z
     message: 'O emissor de notas simulado não vale em produção (use disabled até o emissor nacional)',
     path: ['FISCAL_PROVIDER'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.RNDS_PROVIDER === 'simulated'), {
+    message: 'O envio à RNDS simulado não vale em produção (use disabled até o credenciamento)',
+    path: ['RNDS_PROVIDER'],
+  })
   .refine((env) => !(env.NODE_ENV === 'production' && env.WHATSAPP_PROVIDER === 'simulated'), {
     message: 'O WhatsApp simulado não vale em produção (use disabled até a contratação)',
     path: ['WHATSAPP_PROVIDER'],
@@ -205,12 +215,13 @@ const EnvSchema = z
     },
   )
   .superRefine(checkEnvironment)
-  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, FISCAL_PROVIDER, WHATSAPP_PROVIDER, ...env }) => ({
+  .transform(({ NODE_ENV, CPF_LOOKUP_PROVIDER, FISCAL_PROVIDER, RNDS_PROVIDER, WHATSAPP_PROVIDER, ...env }) => ({
     ...env,
     NODE_ENV: NODE_ENV ?? ('development' as const),
     CPF_LOOKUP_PROVIDER:
       CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
     FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+    RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
     WHATSAPP_PROVIDER:
       WHATSAPP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
   }));

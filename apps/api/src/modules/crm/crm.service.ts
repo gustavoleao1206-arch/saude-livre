@@ -348,8 +348,13 @@ export class CrmService {
       where: { patientPersonId: { in: allIds }, voidedAt: null },
       select: { patientPersonId: true, cardGroup: true, alsoCovers: true, dose: true, appliedOn: true },
     });
+    // M09 (Q2): a dose de pacote com o prazo de uso vencido sai das doses compradas (o valor volta pelo cancelamento).
     const entitlements = await tx.doseEntitlement.findMany({
-      where: { beneficiaryPersonId: { in: allIds }, status: { in: OPEN_ENTITLEMENT } },
+      where: {
+        beneficiaryPersonId: { in: allIds },
+        status: { in: OPEN_ENTITLEMENT },
+        OR: [{ usableUntil: null }, { usableUntil: { gte: new Date(`${today}T00:00:00Z`) } }],
+      },
       select: {
         id: true,
         saleId: true,

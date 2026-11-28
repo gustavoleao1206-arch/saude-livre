@@ -57,6 +57,27 @@ export interface PackagesData {
    * menos a atual. É a lista do diálogo de troca (quem vende não lê o catálogo do estoque).
    */
   swapOptions(entitlementId: string): Promise<C.PackageSwapOptions>;
+
+  // (0.19.0 a 0.19.2, T-0036) Pedido do proprietário de 28/11/2026: o modelo completo, a ficha e os relatórios.
+  /**
+   * `POST /vaccine-packages/:id/duplicate` → 201 (`packages.manage`): pacote novo com a composição e as condições
+   * (prazo de uso e unidades) da versão atual de outro; nome único (`package.name_duplicate`).
+   */
+  duplicate(id: string, input: C.VaccinePackageDuplicateRequest): Promise<C.VaccinePackageDetail>;
+  /**
+   * `GET /vaccine-packages/:id/pricing?unitId=` (`packages.read`): resumo comercial na unidade, pela versão atual —
+   * avulso × doses, a soma, o preço do pacote e o desconto em reais e % (nulos quando falta preço).
+   */
+  pricing(id: string, unitId: string): Promise<C.VaccinePackagePricing>;
+  /**
+   * `GET /patients/:id/packages?unitId=` (`sales.read` ou `applications.write` na unidade; LEITURA AUDITADA): "Meus
+   * pacotes" — os pacotes da pessoa vendidos na unidade e os que valem nela (Q1), com uma linha por dose.
+   */
+  statement(personId: string, unitId: string): Promise<C.PatientPackageList>;
+  /** `GET /package-reports/summary` (`sales.read` ou `reports.read` na unidade): o resumo dos pacotes no período. */
+  report(query: C.PackageReportQuery): Promise<C.PackageReport>;
+  /** `GET /package-reports/demand` (`stock.read`, `sales.read` ou `reports.read`): a demanda para as compras. */
+  demand(query: C.PackageDemandQuery): Promise<C.PackageDemand>;
 }
 
 export function createPackagesData(session: C.SessionContext): PackagesData {
@@ -144,6 +165,46 @@ export function createPackagesData(session: C.SessionContext): PackagesData {
         C.PackageSwapOptionsSchema,
         await browserApi.GET("/api/v1/dose-entitlements/{id}/package-swap-options", {
           params: { path: { id: pathId(entitlementId) }, header },
+        }),
+      ),
+    duplicate: async (id, input) =>
+      parseData(
+        C.VaccinePackageDetailSchema,
+        await browserApi.POST("/api/v1/vaccine-packages/{id}/duplicate", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.VaccinePackageDuplicateRequestSchema, input),
+        }),
+      ),
+    pricing: async (id, unitId) =>
+      parseData(
+        C.VaccinePackagePricingSchema,
+        await browserApi.GET("/api/v1/vaccine-packages/{id}/pricing", {
+          params: {
+            path: { id: pathId(id) },
+            query: queryOf(C.VaccinePackagePricingQuerySchema, { unitId }),
+            header,
+          },
+        }),
+      ),
+    statement: async (personId, unitId) =>
+      parseData(
+        C.PatientPackageListSchema,
+        await browserApi.GET("/api/v1/patients/{id}/packages", {
+          params: { path: { id: pathId(personId) }, query: queryOf(C.PatientPackagesQuerySchema, { unitId }), header },
+        }),
+      ),
+    report: async (query) =>
+      parseData(
+        C.PackageReportSchema,
+        await browserApi.GET("/api/v1/package-reports/summary", {
+          params: { query: queryOf(C.PackageReportQuerySchema, query), header },
+        }),
+      ),
+    demand: async (query) =>
+      parseData(
+        C.PackageDemandSchema,
+        await browserApi.GET("/api/v1/package-reports/demand", {
+          params: { query: queryOf(C.PackageDemandQuerySchema, query), header },
         }),
       ),
   };

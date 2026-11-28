@@ -39,6 +39,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { MESSAGING_PROVIDER, type MessagingProvider } from '../messaging/messaging-provider.js';
 import { hasAt } from '../purchases/purchase-rules.js';
+import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { unitOf } from '../stock/stock-views.js';
 import { ACTIVE, bookable, daySchedule, followUpReasons, OPEN_FOR_CHANGE } from './appointment-rules.js';
@@ -64,6 +65,12 @@ export type AppointmentRescheduleInput = z.output<typeof AppointmentRescheduleRe
 export type AppointmentCancelInput = z.output<typeof AppointmentCancelRequestSchema>;
 export type AppointmentVersionInput = z.output<typeof AppointmentVersionRequestSchema>;
 export type AppointmentContactInput = z.output<typeof AppointmentContactCreateRequestSchema>;
+
+/** Dose de pacote agendada depois do prazo de uso (Q2). */
+const expiredOn = (path: string, until: string) =>
+  new ProblemException('package.expired', {
+    errors: [{ path, message: `O prazo de uso desta dose termina em ${until.split('-').reverse().join('/')}` }],
+  });
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
@@ -327,7 +334,7 @@ export class AppointmentsService {
       if (patient.status !== 'active') throw new ProblemException('appointment.patient_unavailable');
       const startsAt = new Date(input.startsAt);
       const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
-      const items = await this.prepareItems(tx, unit.id, patient.id, input.items);
+      const items = await this.prepareItems(tx, unit.id, patient.id, input.items, slot.date);
       const appointment = await tx.appointment.create({
         data: {
           tenantId,
@@ -424,6 +431,16 @@ export class AppointmentsService {
         },
       });
       const items = oldItems.map((i) => ({ vaccineId: i.vaccineId, entitlementId: i.entitlementId }));
+      // M09 (Q2): a dose de pacote não é remarcada para depois do prazo de uso.
+      const uses = await doseUseAt(
+        tx,
+        items.flatMap((i) => (i.entitlementId ? [i.entitlementId] : [])),
+        old.unitId,
+      );
+      for (const [i, item] of items.entries()) {
+        const until = item.entitlementId ? (uses.get(item.entitlementId)?.usableUntil ?? null) : null;
+        if (pastUsableUntil(until, slot.date)) throw expiredOn(`items.${String(i)}`, until!);
+      }
       await this.writeItems(tx, tenantId, created.id, items);
       if (withinReservationWindow(slot.date, slot.today)) {
         await reserveOpenItems(tx, {
@@ -773,12 +790,16 @@ export class AppointmentsService {
     return { date, time, today, overbookReason: full ? overbookReason : null };
   }
 
-  /** As doses: o direito vendido na unidade, da pessoa, pendente (trava); ou a vacina ativa a vender na chegada. */
+  /**
+   * As doses: o direito da pessoa, pendente (trava), vendido na unidade ou (M09, Q1) dose de pacote que autoriza esta
+   * unidade do mesmo CNPJ da venda, com a data dentro do prazo de uso (Q2); ou a vacina ativa a vender na chegada.
+   */
   private async prepareItems(
     tx: TenantTransactionClient,
     unitId: string,
     patientId: string,
     items: AppointmentCreateInput['items'],
+    date: string,
   ): Promise<{ vaccineId: string; entitlementId: string | null }[]> {
     const out: { vaccineId: string; entitlementId: string | null }[] = [];
     for (const [i, item] of items.entries()) {
@@ -788,10 +809,15 @@ export class AppointmentsService {
         >`SELECT id, vaccine_id AS "vaccineId", status, sold_unit_id AS "soldUnitId",
                  beneficiary_person_id AS "beneficiaryPersonId"
             FROM dose_entitlements WHERE id = ${item.entitlementId}::uuid FOR UPDATE`;
-        if (!e || e.soldUnitId !== unitId || e.beneficiaryPersonId !== patientId || e.status !== 'pending') {
-          throw new ProblemException('appointment.entitlement_unavailable', {
+        const use = e ? (await doseUseAt(tx, [e.id], unitId)).get(e.id) : undefined;
+        if (!e || !use || e.beneficiaryPersonId !== patientId || e.status !== 'pending' || !use.allowedHere) {
+          const otherUnit = !!e && !!use && use.isPackage && !use.allowedHere;
+          throw new ProblemException(otherUnit ? 'package.unit_not_allowed' : 'appointment.entitlement_unavailable', {
             errors: [{ path: `items.${String(i)}.entitlementId`, message: 'Esta dose não pode ser agendada' }],
           });
+        }
+        if (pastUsableUntil(use.usableUntil, date)) {
+          throw expiredOn(`items.${String(i)}.entitlementId`, use.usableUntil!);
         }
         out.push({ vaccineId: e.vaccineId, entitlementId: e.id });
       } else {

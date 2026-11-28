@@ -3560,6 +3560,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (C-27b): reprocessar o envio oficial com erro.
+  'POST /applications/{id}/official-record/retry': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/applications/${rnd()}/official-record/retry`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'reprocessar o envio de aplicação inexistente para o atacante',
+        atk.admin,
+        'post',
+        (id) => `/applications/${id}/official-record/retry`,
+        rnd(),
+        {},
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /patients/{id}/applications': {
     acesso: APLIC_LER,
     csrfNaLeitura: true,
@@ -3573,6 +3595,94 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/patients/${id}/applications`,
         vic.familia.filhoId,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // M09 (C-27): o resumo dos pacotes da unidade e a demanda para as compras.
+  'GET /package-reports/summary': {
+    acesso: permissao(['sales.read', 'reports.read']),
+    inocua: () => ({
+      caminho: `/package-reports/summary?unitId=${rnd()}&from=2026-11-01&to=2026-11-30`,
+      status: [400],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'GET /package-reports/summary com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/package-reports/summary?unitId=${unitId}&from=2026-11-01&to=2026-11-30`),
+        vic.unitId,
+      );
+      // O filtro pelo pacote de outra rede não traz nada dela.
+      const res = await atk.admin.get(
+        `/package-reports/summary?unitId=${atk.unitId}&from=2026-11-01&to=2026-11-30&packageId=${vic.pacotes.pacoteId}`,
+      );
+      if (v.status('GET /package-reports/summary com o pacote de outro tenant', res, 200)) {
+        v.verdade(
+          'GET /package-reports/summary com o pacote de outro tenant',
+          !JSON.stringify(res.body).includes(vic.pacotes.pacoteNome),
+          'o nome do pacote da outra rede aparece',
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /package-reports/demand': {
+    acesso: permissao(['stock.read', 'sales.read', 'reports.read']),
+    inocua: () => ({ caminho: '/package-reports/demand?from=2026-11-01&to=2026-11-30', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'GET /package-reports/demand com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/package-reports/demand?from=2026-11-01&to=2026-11-30&unitId=${unitId}`),
+        vic.unitId,
+      );
+      const res = await atk.admin.get('/package-reports/demand?from=2026-11-01&to=2026-11-30');
+      if (v.status('GET /package-reports/demand', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        for (const id of [vic.suprimentos.vacinaId, vic.pacotes.vacinaId, vic.unitId]) {
+          v.verdade('GET /package-reports/demand', !texto.includes(id), `traz o id ${id} da outra rede`);
+        }
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // M09 (C-26): as pessoas vacinadas com um lote.
+  'GET /applications/by-lot': {
+    acesso: APLIC_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/applications/by-lot?lotId=${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /applications/by-lot',
+        atk.admin,
+        'get',
+        (id) => `/applications/by-lot?lotId=${id}`,
+        vic.suprimentos.loteId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // M09 (C-26): "Meus pacotes" da pessoa na unidade.
+  'GET /patients/{id}/packages': {
+    acesso: permissao(['sales.read', 'applications.write']),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}/packages?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /patients/:id/packages',
+        atk.admin,
+        'get',
+        (id) => `/patients/${id}/packages?unitId=${atk.unitId}`,
+        vic.familia.filhoId,
+      );
+      // A unidade de outra rede é recusada como uma unidade sem acesso.
+      await comoInexistente(
+        v,
+        'GET /patients/:id/packages com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/patients/${atk.familia.filhoId}/packages?unitId=${unitId}`),
+        vic.unitId,
+      );
+    },
     contencao: na(SEM_ALVO),
   },
   // M13 — Fiscal (ADR-0015)
@@ -3860,6 +3970,50 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/vaccine-packages/${id}/reactivate`,
         vic.pacotes.pacoteId,
         { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // M09 (C-25, Q1/Q2): o resumo comercial na unidade e a duplicação do modelo.
+  'GET /vaccine-packages/{id}/pricing': {
+    acesso: PACOTES_LER,
+    inocua: (m) => ({ caminho: `/vaccine-packages/${rnd()}/pricing?unitId=${m.un.MCZ}`, status: [400, 404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /vaccine-packages/{id}/pricing',
+        atk.admin,
+        'get',
+        (id) => `/vaccine-packages/${id}/pricing?unitId=${atk.unitId}`,
+        vic.pacotes.pacoteId,
+      );
+      // A unidade de outra rede é recusada como uma unidade sem acesso.
+      await comoInexistente(
+        v,
+        'GET /vaccine-packages/{id}/pricing com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/vaccine-packages/${atk.pacotes.pacoteId}/pricing?unitId=${unitId}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-packages/{id}/duplicate': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({
+      caminho: `/vaccine-packages/${rnd()}/duplicate`,
+      corpo: { name: 'Cópia de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-packages/{id}/duplicate',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-packages/${id}/duplicate`,
+        vic.pacotes.pacoteId,
+        { name: 'Cópia invasora' },
+        true,
       ),
     contencao: na(SEM_ALVO),
   },

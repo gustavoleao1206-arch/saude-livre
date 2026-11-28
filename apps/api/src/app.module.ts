@@ -42,6 +42,7 @@ import { PurchasesModule } from './modules/purchases/purchases.module.js';
 import { StockModule } from './modules/stock/stock.module.js';
 import { ApplicationsModule } from './modules/applications/applications.module.js';
 import { FiscalModule } from './modules/fiscal/fiscal.module.js';
+import { OfficialRecordsModule } from './modules/official-records/official-records.module.js';
 import { CrmModule } from './modules/crm/crm.module.js';
 import { PackagesModule } from './modules/packages/packages.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
@@ -84,6 +85,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     StockModule,
     ApplicationsModule,
     FiscalModule,
+    OfficialRecordsModule,
     CrmModule,
     PackagesModule,
     MessagingModule,
