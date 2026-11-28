@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { VaccineCardGroupSchema, VaccineRouteSchema } from './catalog.js';
 import { StockLossReasonSchema } from './stock.js';
+import { CNS_HINT_PATTERN, CnsSchema } from './br.js';
 import {
   cleanText,
   IsoDateTimeSchema,
@@ -38,15 +39,31 @@ export const ProfessionalRegistrySchema = z
   .meta({ id: 'ProfessionalRegistry' });
 export type ProfessionalRegistry = z.infer<typeof ProfessionalRegistrySchema>;
 
-/** `PUT /users/:id/professional-registry` (`admin.users.manage`); `null` remove o registro. */
+/**
+ * Registro de ENTRADA (0.22.0, envio à RNDS): o conselho e o **CNS do vacinador**, que a RNDS exige no
+ * Registro de Imunobiológico Administrado (o profissional lotado no CNES da unidade). `cns` ausente
+ * mantém o atual (a tela que só conhece o conselho não o apaga); `null` ou vazio remove.
+ */
+export const ProfessionalRegistryInputSchema = ProfessionalRegistrySchema.extend({
+  cns: nullableFormField(CnsSchema).optional(),
+}).meta({ id: 'ProfessionalRegistryInput' });
+export type ProfessionalRegistryInput = z.input<typeof ProfessionalRegistryInputSchema>;
+
+/** `PUT /users/:id/professional-registry` (`admin.users.manage`); `null` remove o registro (com o CNS). */
 export const ProfessionalRegistryUpdateRequestSchema = z
-  .object({ registry: ProfessionalRegistrySchema.nullable() })
+  .object({ registry: ProfessionalRegistryInputSchema.nullable() })
   .meta({ id: 'ProfessionalRegistryUpdateRequest' });
 export type ProfessionalRegistryUpdateRequest = z.input<typeof ProfessionalRegistryUpdateRequestSchema>;
 
+/** Registro de SAÍDA: o CNS nunca volta inteiro, só a dica com os 2 últimos dígitos (`••• •••• •••• ••34`). */
+export const ProfessionalRegistryDetailSchema = ProfessionalRegistrySchema.extend({
+  cnsHint: z.string().regex(CNS_HINT_PATTERN).nullable(),
+}).meta({ id: 'ProfessionalRegistryDetail' });
+export type ProfessionalRegistryDetail = z.infer<typeof ProfessionalRegistryDetailSchema>;
+
 /** `GET`/`PUT /users/:id/professional-registry`: o registro do usuário, ou `null`. */
 export const ProfessionalRegistryViewSchema = z
-  .object({ registry: ProfessionalRegistrySchema.nullable() })
+  .object({ registry: ProfessionalRegistryDetailSchema.nullable() })
   .meta({ id: 'ProfessionalRegistryView' });
 export type ProfessionalRegistryView = z.infer<typeof ProfessionalRegistryViewSchema>;
 

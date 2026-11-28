@@ -5400,17 +5400,28 @@ export interface components {
       expiresAt: string;
     };
     ProfessionalRegistryView: {
-      registry: components['schemas']['ProfessionalRegistry'] | null;
+      registry: components['schemas']['ProfessionalRegistryDetail'] | null;
     };
-    ProfessionalRegistry: {
+    ProfessionalRegistryDetail: {
       council: components['schemas']['ProfessionalCouncil'];
       number: string;
       uf: string;
+      cnsHint: string | null;
     };
     /** @enum {string} */
     ProfessionalCouncil: 'COREN' | 'CRM' | 'CRF';
     ProfessionalRegistryUpdateRequest: {
-      registry: components['schemas']['ProfessionalRegistry'] | null;
+      registry: components['schemas']['ProfessionalRegistryInput'] | null;
+    };
+    ProfessionalRegistryInput: {
+      council: components['schemas']['ProfessionalCouncil'];
+      number: string;
+      uf: string;
+      /**
+       * @description Cartão Nacional de Saúde (15 dígitos), com ou sem espaços
+       * @example 987 6543 2109 8766
+       */
+      cns?: string | null;
     };
     UpdateUserRequest: {
       name?: string;
@@ -8193,6 +8204,11 @@ export interface components {
       productDiscarded: boolean;
       origin: components['schemas']['ApplicationOrigin'];
       officialRecord: components['schemas']['ApplicationOfficialRecord'] | null;
+    };
+    ProfessionalRegistry: {
+      council: components['schemas']['ProfessionalCouncil'];
+      number: string;
+      uf: string;
     };
     ApplicationOrigin: {
       /** @enum {string} */

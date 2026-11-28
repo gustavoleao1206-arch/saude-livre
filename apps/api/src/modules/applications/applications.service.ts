@@ -312,6 +312,8 @@ export class ApplicationsService {
           vaccinatorCouncil: registry.council,
           vaccinatorNumber: registry.number,
           vaccinatorUf: registry.uf,
+          // Envio à RNDS (0.22.0): a cópia do CNS cifrado do registro em vigor (a guarda do banco confere).
+          vaccinatorCnsCiphertext: registry.cnsCiphertext,
           screeningVersion: screening.version,
           alerts,
           riskConfirmation: alerts.includes('screening_risk')

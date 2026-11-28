@@ -54,7 +54,27 @@ export class PiiCipher {
   openNote(owner: PiiOwner, field: PiiNoteField, sealed: Uint8Array): string {
     return this.box.open(sealed, `patient:${owner.tenantId}:${owner.patientId}:${field}`).toString('utf8');
   }
+
+  /**
+   * Envio à RNDS (0.22.0): o CNS do vacinador, preso ao usuário do registro profissional. A aplicação guarda a
+   * cópia deste texto cifrado, que abre com o mesmo dono (quem aplicou).
+   */
+  sealProfessionalCns(owner: ProfessionalOwner, cns: string): Bytes {
+    return this.box.seal(Buffer.from(cns, 'utf8'), professionalAadOf(owner));
+  }
+
+  openProfessionalCns(owner: ProfessionalOwner, sealed: Uint8Array): string {
+    return this.box.open(sealed, professionalAadOf(owner)).toString('utf8');
+  }
 }
+
+/** Dono do CNS do vacinador: o usuário do registro profissional neste tenant. */
+export interface ProfessionalOwner {
+  readonly tenantId: string;
+  readonly userId: string;
+}
+
+const professionalAadOf = (owner: ProfessionalOwner): string => `professional:${owner.tenantId}:${owner.userId}:cns`;
 
 /** Valor do documento estrangeiro para cifrar e indexar: `tipo:país:número` (já normalizados). */
 export const foreignDocumentValue = (doc: { type: string; country: string; number: string }): string =>

@@ -257,8 +257,15 @@ export function createApplicationsData(
     async setProfessionalRegistry(userId, input) {
       can("admin.users.manage");
       const v = parse(C.ProfessionalRegistryUpdateRequestSchema, input);
-      db.registries[userId] = v.registry;
-      return C.ProfessionalRegistryViewSchema.parse(v);
+      if (!v.registry) db.registries[userId] = null;
+      else {
+        // Como a API (0.22.0): o CNS ausente mantém o atual, `null` remove; só a dica volta.
+        const { cns, ...registry } = v.registry;
+        const cnsHint =
+          cns === undefined ? (db.registries[userId]?.cnsHint ?? null) : cns === null ? null : C.maskCns(cns);
+        db.registries[userId] = C.ProfessionalRegistryDetailSchema.parse({ ...registry, cnsHint });
+      }
+      return C.ProfessionalRegistryViewSchema.parse({ registry: db.registries[userId] });
     },
     async byLot(lotId) {
       can("applications.read");

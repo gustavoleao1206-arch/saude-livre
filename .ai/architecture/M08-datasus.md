@@ -273,7 +273,20 @@ Não há custo, porque o certificado já existe.
   - **Q5:** o CNES 2941090 da Ponta Verde, hoje em nome da Saúde Alagoas, vai passar para a CCA;
   - **Q6:** a unidade da Jatiúca (CNES 4817664) não é da rede, e a Serraria não tem CNES.
 
-## 8. Fontes
+## 8. Andamento
+
+- **F1.1, o CNS do vacinador (contratos 0.22.0):**
+  - **O que foi feito:**
+    - `PUT /users/:id/professional-registry` aceita `cns`: ausente mantém, vazio ou nulo remove;
+    - a saída só traz a dica;
+    - o CNS fica cifrado em `professional_registries.cns_ciphertext`;
+    - a aplicação guarda a cópia do texto cifrado (`vaccinator_cns_ciphertext`), conferida pela guarda do banco;
+    - a auditoria só registra se o CNS mudou.
+  - **Fica para depois:** o campo na tela entra com o Codex, junto com o painel (F3).
+- **F1.2, os códigos do SI-PNI no catálogo:** a fazer. Depende de uma fonte oficial.
+- **F1.3, o CNES da unidade:** a fazer, depois do endereço da unidade do M12 (0.21.x) entrar no `develop`. Nenhum número é gravado no `sl_real` sem a confirmação do Luis.
+
+## 9. Fontes
 
 - Portaria GM/MS nº 5.663/2024: https://bvsms.saude.gov.br/bvs/saudelegis/gm/2024/prt5663_04_11_2024.html
 - Comunicado DPNI/SVSA/MS de 23/02/2026 (SEI 0053610638), sobre o RIA-R 2.0: https://sbim.org.br/images/SEI_MS-0053610638-Comunicado.pdf_2026-02-26.pdf

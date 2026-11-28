@@ -40822,7 +40822,7 @@
             "nullable": true,
             "allOf": [
               {
-                "$ref": "#/components/schemas/ProfessionalRegistry"
+                "$ref": "#/components/schemas/ProfessionalRegistryDetail"
               }
             ]
           }
@@ -40832,7 +40832,7 @@
         ],
         "additionalProperties": false
       },
-      "ProfessionalRegistry": {
+      "ProfessionalRegistryDetail": {
         "type": "object",
         "properties": {
           "council": {
@@ -40845,12 +40845,18 @@
           "uf": {
             "type": "string",
             "pattern": "^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$"
+          },
+          "cnsHint": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^••• •••• •••• ••\\d{2}$"
           }
         },
         "required": [
           "council",
           "number",
-          "uf"
+          "uf",
+          "cnsHint"
         ],
         "additionalProperties": false
       },
@@ -40869,13 +40875,42 @@
             "nullable": true,
             "allOf": [
               {
-                "$ref": "#/components/schemas/ProfessionalRegistry"
+                "$ref": "#/components/schemas/ProfessionalRegistryInput"
               }
             ]
           }
         },
         "required": [
           "registry"
+        ]
+      },
+      "ProfessionalRegistryInput": {
+        "type": "object",
+        "properties": {
+          "council": {
+            "$ref": "#/components/schemas/ProfessionalCouncil"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z.-]{3,20}$"
+          },
+          "uf": {
+            "type": "string",
+            "pattern": "^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$"
+          },
+          "cns": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 24,
+            "pattern": "^[\\d.\\s-]+$",
+            "description": "Cartão Nacional de Saúde (15 dígitos), com ou sem espaços",
+            "example": "987 6543 2109 8766"
+          }
+        },
+        "required": [
+          "council",
+          "number",
+          "uf"
         ]
       },
       "UpdateUserRequest": {
@@ -49687,6 +49722,28 @@
           "productDiscarded",
           "origin",
           "officialRecord"
+        ],
+        "additionalProperties": false
+      },
+      "ProfessionalRegistry": {
+        "type": "object",
+        "properties": {
+          "council": {
+            "$ref": "#/components/schemas/ProfessionalCouncil"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z.-]{3,20}$"
+          },
+          "uf": {
+            "type": "string",
+            "pattern": "^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$"
+          }
+        },
+        "required": [
+          "council",
+          "number",
+          "uf"
         ],
         "additionalProperties": false
       },

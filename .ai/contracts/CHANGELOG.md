@@ -1,5 +1,21 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.22.0 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNS do vacinador)
+
+Pedido do proprietário de 28/11/2026 ("quero que inclua o DataSUS"; `.ai/architecture/M08-datasus.md`, decisão Q1). O Registro de Imunobiológico Administrado identifica o profissional pelo CNS, lotado no CNES da unidade. A versão pula a 0.21.x, que é da frente do M12 (endereço da unidade e cartão CNPJ).
+
+### Alterado
+- `PUT /users/:id/professional-registry`: o registro de entrada (`ProfessionalRegistryInput`) aceita `cns`:
+  - ausente: mantém o atual (a tela que só conhece o conselho não o apaga);
+  - vazio ou `null`: remove;
+  - valor: o CNS com a validação oficial (15 dígitos, com ou sem espaços).
+- `ProfessionalRegistryView.registry` passa a ser `ProfessionalRegistryDetail`, com `cnsHint` (`••• •••• •••• ••34`, ou nulo). O CNS nunca volta inteiro.
+
+### Banco e segurança
+- `professional_registries.cns_ciphertext`: cifrado com a subchave dos dados pessoais, preso ao usuário (`professional:<tenant>:<usuário>:cns`).
+- `vaccine_applications.vaccinator_cns_ciphertext`: a cópia do texto cifrado do registro em vigor na aplicação, conferida pela guarda do banco e imutável. Opcional: aplicar sem CNS continua permitido; a fila da RNDS é que vai esperar por ele.
+- Auditoria `user.professional_registry_updated`: ganha `cnsChanged` (sim ou não), nunca o número.
+
 ## 0.19.5 — 2026-11-28 (M06, frente 1: a conferência posterior e a despesa fixa na lista de títulos)
 
 Pedido na revisão da T-0033: a tela de títulos lia o detalhe de cada título da página para mostrar o selo da conferência posterior e o vínculo com a despesa fixa e, com esses filtros, lia todas as páginas. A versão segue a maior do `develop` (0.19.4); o número 0.16.x desta frente ficou abaixo depois da integração.
