@@ -26,3 +26,5 @@ Os caminhos `allowed` de `.ai/scope/T-0033.json`.
 ## Histórico
 - 2026-11-28 — criada (pending). O Luis autorizou ("Continue", na sessão principal, em 28/11).
 - 2026-11-28 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0033` a partir de d5c0c99.
+- 2026-11-28 — rodada 1 entregue (`7979fb5`, na branch); revisão: a lista de títulos lia o detalhe de cada título (contratos 0.19.5, `4cf2c40`) e o texto "Estornada" → rodada 2 (`T-0033-r2`).
+- 2026-11-28 — rodada 2 entregue (`8711b7f`); **aprovada** (`.ai/reports/T-0033-review.md`): commit `a23583e` na `feature/claude-financeiro-gerencial`, com o E2E do Claude (`0efc96b`, `944b2e6`).
