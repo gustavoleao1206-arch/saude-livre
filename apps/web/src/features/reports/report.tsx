@@ -35,7 +35,7 @@ function Report({ code, search, session }: { code: C.ReportCode; search: string;
   );
   const item = catalog.data?.items.find((entry) => entry.code === code);
   const query = useMemo(
-    () => (Object.keys(queryFromSearch(search)).length ? queryFromSearch(search) : defaultReportQuery(code, session)),
+    () => ({ ...defaultReportQuery(code, session), ...queryFromSearch(search) }),
     [code, search, session],
   );
   return (

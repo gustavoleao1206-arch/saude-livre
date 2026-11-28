@@ -23,8 +23,7 @@ const calls = vi.hoisted(() => ({
   print: vi.fn(),
   catalog: vi.fn(),
   csv: vi.fn(),
-  vaccines: vi.fn(),
-  packages: vi.fn(),
+  options: vi.fn(),
   search: "",
   listeners: new Set<() => void>(),
   transform: undefined as ((api: ReportsData) => ReportsData) | undefined,
@@ -60,6 +59,10 @@ vi.mock("@/features/reports/data", async (importOriginal) => {
           calls.catalog();
           return api.catalog();
         },
+        options: () => {
+          calls.options();
+          return api.options();
+        },
         table: (code: C.ReportCode, query: C.ReportQuery) => {
           calls.table(code, query);
           return api.table(code, query);
@@ -76,8 +79,6 @@ vi.mock("@/features/reports/data", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/features/catalog/data", () => ({ createCatalogData: () => ({ listVaccines: calls.vaccines }) }));
-vi.mock("@/features/packages/data", () => ({ createPackagesData: () => ({ list: calls.packages }) }));
 const id = "70000000-0000-4000-8000-000000000001";
 const query: C.ReportQuery = {
   from: "2026-11-01",
@@ -107,8 +108,6 @@ beforeEach(() => {
   calls.search = "";
   calls.transform = undefined;
   calls.push.mockImplementation(navigate);
-  calls.vaccines.mockResolvedValue({ items: [{ id, name: "Vacina ativa exemplo" }], nextCursor: null });
-  calls.packages.mockResolvedValue({ items: [{ id, name: "Pacote ativo exemplo" }], nextCursor: null });
   window.print = vi.fn();
 });
 
@@ -213,6 +212,7 @@ it("URL reabre e voltar no histórico restaura o relatório sem filtros desconhe
   await ready();
   expect(screen.getByLabelText("De")).toHaveValue("2026-10-01");
   expect(calls.table).toHaveBeenLastCalledWith("applied-doses", {
+    ...defaultReportQuery("applied-doses", getMockSession()),
     from: "2026-10-01",
     to: "2026-10-28",
     groupBy: "unit",
@@ -229,18 +229,74 @@ it("agrupamento de tempo limpa e desabilita comparação com motivo acessível",
     "A comparação vale para os agrupamentos que não são de tempo.",
   );
 });
-it("carrega todas as páginas das opções ativas e permite selecionar pacote", async () => {
-  calls.vaccines
-    .mockResolvedValueOnce({ items: [{ id, name: "Primeira vacina" }], nextCursor: "c2" })
-    .mockResolvedValueOnce({ items: [{ id: getMockSession().user.id, name: "Última vacina" }], nextCursor: null });
-  mount(<ReportPage code="packages" />);
+it("Financeiro carrega opções uma vez por tela e escolhe um pacote sem packages.read", async () => {
+  const session = getMockSession("financeiro");
+  expect(session.permissions).not.toContain("packages.read");
+  expect(session.networkPermissions).not.toContain("packages.read");
+  const options = await createReportsMock(session).options();
+  mount(
+    <StrictMode>
+      <ReportPage code="packages" />
+    </StrictMode>,
+    session,
+  );
   await ready();
-  await screen.findByRole("option", { name: "Última vacina" });
-  expect(calls.vaccines).toHaveBeenLastCalledWith({ status: "active", cursor: "c2", limit: 100 });
-  change("Pacote", id);
+  await screen.findByRole("option", { name: options.vaccines[0]!.name });
+  await screen.findByRole("option", { name: options.packages[0]!.name });
+  expect(calls.options).toHaveBeenCalledTimes(1);
+  change("Pacote", options.packages[0]!.id);
+  expect(calls.options).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Gerar relatório" }));
   await ready();
-  expect(calls.table).toHaveBeenLastCalledWith("packages", expect.objectContaining({ packageId: id }));
+  expect(calls.table).toHaveBeenLastCalledWith(
+    "packages",
+    expect.objectContaining({ packageId: options.packages[0]!.id }),
+  );
+  expect(screen.getByLabelText("Pacote")).toHaveValue(options.packages[0]!.id);
+});
+it("falha das opções aparece junto à seleção e permite tentar novamente", async () => {
+  let failed = true;
+  calls.transform = (api) => ({
+    ...api,
+    options: async () => {
+      if (failed) throw new ProblemError(problemFromCode("access.forbidden"));
+      return api.options();
+    },
+  });
+  mount(<ReportPage code="packages" />);
+  await ready();
+  const retry = await screen.findAllByRole("button", { name: "Tentar novamente" });
+  expect(retry).toHaveLength(2);
+  for (const button of retry)
+    expect(button.parentElement).toHaveTextContent(C.problemCodeInfo("access.forbidden").message);
+  expect(calls.options).toHaveBeenCalledTimes(1);
+  failed = false;
+  await userEvent.click(retry[0]!);
+  await screen.findByRole("option", { name: "Vacina exemplo A" });
+  await screen.findByRole("option", { name: "Pacote exemplo" });
+  expect(calls.options).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: "Tentar novamente" })).not.toBeInTheDocument();
+});
+it("URL parcial completa período e unidade ativa mantendo o agrupamento por lote", async () => {
+  calls.search = "groupBy=lot";
+  const session = getMockSession();
+  const expected = { ...defaultReportQuery("stock-movement", session), groupBy: "lot" };
+  mount(<ReportPage code="stock-movement" />, session);
+  await ready();
+  expect(calls.table).toHaveBeenLastCalledWith("stock-movement", expected);
+  expect(screen.getByLabelText("De")).toHaveValue(expected.from);
+  expect(screen.getByLabelText("Até")).toHaveValue(expected.to);
+  expect(screen.getByLabelText("Agrupamento")).toHaveValue("lot");
+  expect(screen.getByLabelText("Ponta Verde")).toBeChecked();
+  expect(screen.getByLabelText(session.units[1]!.name)).not.toBeChecked();
+});
+it("URL parcial preserva início vazio para mostrar o erro no campo", async () => {
+  calls.search = "from=&groupBy=lot";
+  mount(<ReportPage code="stock-movement" />);
+  await screen.findByText("Informe o início do período");
+  expect(screen.getByLabelText("De")).toHaveValue("");
+  expect(screen.getByLabelText("De")).toHaveAttribute("aria-invalid", "true");
+  expect(screen.queryByRole("region", { name: /^Tabela:/ })).not.toBeInTheDocument();
 });
 it("CSV usa consulta aplicada e nome devolvido pela API", async () => {
   calls.search = new URLSearchParams(query as Record<string, string>).toString();
@@ -270,7 +326,13 @@ it("exportação exige permissão em todas as unidades da consulta", async () =>
       items: (await api.catalog()).items.map((item) => ({ ...item, exportUnitIds: [getMockSession().activeUnitId] })),
     }),
   });
-  calls.search = "from=2026-11-01&to=2026-11-28";
+  calls.search = new URLSearchParams({
+    from: "2026-11-01",
+    to: "2026-11-28",
+    unitIds: getMockSession()
+      .units.map((unit) => unit.id)
+      .join(","),
+  }).toString();
   mount(<ReportPage code="applied-doses" />);
   await ready();
   expect(screen.getByRole("button", { name: "Baixar CSV (Excel)" })).toBeDisabled();
@@ -336,11 +398,25 @@ it("imprime uma vez em StrictMode, inclui metadados, notas e mantém a consulta 
   expect(screen.getByText("Lotes sem custo entram a zero.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Voltar ao relatório" })).toHaveAttribute(
     "href",
-    "/relatorios/validade?groupBy=lot",
+    `/relatorios/validade?${new URLSearchParams({ ...defaultReportQuery("expiry", getMockSession()), groupBy: "lot" } as Record<string, string>)}`,
   );
   await userEvent.click(screen.getByRole("button", { name: "Imprimir" }));
   expect(window.print).toHaveBeenCalledTimes(2);
   expect(calls.print).toHaveBeenCalledTimes(1);
+});
+it("impressão completa URL parcial antes da chamada auditada", async () => {
+  calls.search = "groupBy=lot";
+  const session = getMockSession();
+  const expected = { ...defaultReportQuery("stock-movement", session), groupBy: "lot" };
+  mount(
+    <StrictMode>
+      <ReportPrintPage code="stock-movement" />
+    </StrictMode>,
+    session,
+  );
+  await ready();
+  expect(calls.print).toHaveBeenCalledExactlyOnceWith("stock-movement", expected);
+  expect(window.print).toHaveBeenCalledTimes(1);
 });
 it("erro na impressão não abre diálogo nem repete a chamada", async () => {
   calls.search = new URLSearchParams(query as Record<string, string>).toString();

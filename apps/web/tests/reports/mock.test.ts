@@ -45,8 +45,32 @@ describe("massa de relatórios", () => {
   it.each(["recepcao", "caixa", "aplicador"] as const)("%s não vê nem exporta", async (profile) => {
     const api = createReportsMock(getMockSession(profile));
     await expect(api.catalog()).rejects.toMatchObject({ code: "access.forbidden" });
+    await expect(api.options()).rejects.toMatchObject({ code: "access.forbidden" });
     await expect(api.table("applied-doses", query)).rejects.toMatchObject({ code: "access.forbidden" });
     await expect(api.exportCsv("applied-doses", query)).rejects.toMatchObject({ code: "access.forbidden" });
+  });
+  it("opções exigem somente reports.read e são coerentes com as tabelas", async () => {
+    const session = getMockSession("financeiro");
+    session.permissions = ["reports.read"];
+    session.networkPermissions = [];
+    const api = createReportsMock(session);
+    const options = await api.options();
+    expect(C.ReportOptionsSchema.safeParse(options).success).toBe(true);
+    expect(options.vaccines.length).toBeGreaterThan(0);
+    expect(options.packages.length).toBeGreaterThan(0);
+    for (const vaccine of options.vaccines) {
+      const result = await api.table("applied-doses", { ...query, vaccineId: vaccine.id, groupBy: "vaccine" });
+      expect(result.rows[0]!.values.vaccine).toBe(vaccine.name);
+    }
+    for (const pack of options.packages) {
+      const result = await api.table("packages", {
+        ...query,
+        unitIds: session.activeUnitId,
+        packageId: pack.id,
+        groupBy: "package",
+      });
+      expect(result.rows[0]!.values.package).toBe(pack.name);
+    }
   });
   it("auditor lê, não exporta nem imprime e recebe medidas restritas nulas", async () => {
     const session = getMockSession("auditor");

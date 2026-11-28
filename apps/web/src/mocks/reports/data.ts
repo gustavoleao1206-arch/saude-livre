@@ -3,6 +3,11 @@ import { reportQueryParams, type ReportsData } from "@/features/reports/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { getMockSession } from "@/mocks/session";
 
+const reportOptions: C.ReportOptions = {
+  vaccines: [{ id: "70000000-0000-4000-8000-000000000001", name: "Vacina exemplo A" }],
+  packages: [{ id: "70000000-0000-4000-8000-000000000002", name: "Pacote exemplo" }],
+};
+
 type ExportEvent = { at: number; code: C.ReportCode; format: C.ReportExportFormat };
 const exportsByPerson = new Map<string, ExportEvent[]>();
 export function resetReportsMocks() {
@@ -41,7 +46,7 @@ export function createReportsMock(session: C.SessionContext): ReportsData {
     const date = parsed.from ?? "2026-11-28";
     const labels: Record<string, string> = {
       unit: units[0]?.name ?? "Unidade exemplo",
-      vaccine: "Vacina exemplo A",
+      vaccine: reportOptions.vaccines[0]!.name,
       dose: "1ª dose",
       lot: "LOTE-EXEMPLO-01",
       reason: C.STOCK_LOSS_REASON_LABELS[parsed.lossReason ?? C.STOCK_LOSS_REASONS[0]!],
@@ -50,7 +55,7 @@ export function createReportsMock(session: C.SessionContext): ReportsData {
       origin: "Avulsa",
       register: "Caixa exemplo",
       status: "Fechado",
-      package: "Pacote exemplo",
+      package: reportOptions.packages[0]!.name,
     };
     const values: Record<string, C.ReportCell> = {};
     for (const column of columns) {
@@ -141,6 +146,10 @@ export function createReportsMock(session: C.SessionContext): ReportsData {
       return C.ReportCatalogSchema.parse({
         items: C.REPORT_CODES.map((code) => ({ code, unitIds: readUnits, exportUnitIds: exportUnits })),
       });
+    },
+    options: async () => {
+      if (!readUnits.length) deny("access.forbidden");
+      return C.ReportOptionsSchema.parse(reportOptions);
     },
     table: async (code, query) => table(code, query),
     print: async (code, query) => audited(code, query, "print"),

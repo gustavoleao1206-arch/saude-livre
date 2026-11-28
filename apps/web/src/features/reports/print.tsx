@@ -6,7 +6,15 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
 import { createReportsData } from "./data";
-import { privacyText, queryFromSearch, reportPeriod, reportTimeZone, ReportStatus, useReportResource } from "./shared";
+import {
+  defaultReportQuery,
+  privacyText,
+  queryFromSearch,
+  reportPeriod,
+  reportTimeZone,
+  ReportStatus,
+  useReportResource,
+} from "./shared";
 import { ReportTableView } from "./table";
 export function ReportPrintPage({
   code,
@@ -39,7 +47,10 @@ function Print({
   // A impressão pertence à consulta e à sessão validadas na entrada, mesmo se o shell sincronizar depois.
   const [session] = useState(initialSession);
   const api = useMemo(() => createReportsData(session), [session]);
-  const query = useMemo(() => queryFromSearch(search), [search]);
+  const query = useMemo(
+    () => ({ ...defaultReportQuery(code, session), ...queryFromSearch(search) }),
+    [code, search, session],
+  );
   // A mesma promessa sobrevive à repetição de efeitos do StrictMode. Nunca repetir uma operação auditada.
   const request = useRef<Promise<C.ReportTable> | null>(null);
   const load = useCallback(() => (request.current ??= api.print(code, query)), [api, code, query]);

@@ -1,45 +1,27 @@
 "use client";
-import { useCallback, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
-import { createCatalogData } from "@/features/catalog/data";
-import { createPackagesData } from "@/features/packages/data";
 import { problemFieldErrors, ProblemError, problemFromCode } from "@/lib/api/problem";
-import { reportQueryParams } from "./data";
+import { createReportsData, reportQueryParams } from "./data";
 import { controlClass, reportErrorMessage, useReportResource } from "./shared";
 
 type Choice = { id: string; name: string };
-async function allChoices(load: (cursor?: string) => Promise<{ items: Choice[]; nextCursor: string | null }>) {
-  const items: Choice[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await load(cursor);
-    items.push(...page.items);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return items;
-}
 function ChoiceFilter({
   field,
-  session,
+  state,
+  onRetry,
   value,
   set,
   error,
 }: {
   field: "vaccineId" | "packageId";
-  session: C.SessionContext;
+  state: { data?: Choice[]; loading: boolean; error?: unknown };
+  onRetry: () => void;
   value: string;
   set: (value: string) => void;
   error?: string;
 }) {
-  const [attempt, setAttempt] = useState(0);
-  const load = useCallback(() => {
-    void attempt;
-    return field === "vaccineId"
-      ? allChoices((cursor) => createCatalogData(session).listVaccines({ status: "active", limit: 100, cursor }))
-      : allChoices((cursor) => createPackagesData(session).list({ status: "active", limit: 100, cursor }));
-  }, [field, session, attempt]);
-  const state = useReportResource(load);
   const label = field === "vaccineId" ? "Vacina" : "Pacote";
   return (
     <div className="min-w-0 space-y-2">
@@ -68,8 +50,8 @@ function ChoiceFilter({
         {!!state.error && (
           <>
             <p>{reportErrorMessage(state.error)}</p>
-            <Button type="button" variant="outline" onClick={() => setAttempt((v) => v + 1)}>
-              Recarregar {label.toLowerCase()}s
+            <Button type="button" variant="outline" onClick={onRetry}>
+              Tentar novamente
             </Button>
           </>
         )}
@@ -110,6 +92,18 @@ export function ReportFilters({
   onGenerate: (query: C.ReportQuery) => void;
 }) {
   const definition = C.REPORT_CATALOG[code];
+  const [attempt, setAttempt] = useState(0);
+  const needsOptions = definition.filters.some((field) => field === "vaccineId" || field === "packageId");
+  const loadOptions = useMemo(() => {
+    void attempt;
+    // Uma carga compartilhada pelos dois campos, inclusive ao repetir efeitos no StrictMode.
+    let request: Promise<C.ReportOptions> | undefined;
+    return () =>
+      (request ??= needsOptions
+        ? createReportsData(session).options()
+        : Promise.resolve({ vaccines: [], packages: [] }));
+  }, [session, needsOptions, attempt]);
+  const options = useReportResource(loadOptions);
   const [draft, setDraft] = useState<C.ReportQuery>(query);
   const [ownError, setOwnError] = useState<unknown>();
   const errors = Object.fromEntries(problemFieldErrors(ownError ?? error).map((e) => [e.path, e.message]));
@@ -263,7 +257,8 @@ export function ReportFilters({
             <ChoiceFilter
               key={filter}
               field={filter}
-              session={session}
+              state={{ ...options, data: options.data?.[filter === "vaccineId" ? "vaccines" : "packages"] }}
+              onRetry={() => setAttempt((v) => v + 1)}
               value={draft[filter] ?? ""}
               set={(value) => set(filter, value)}
               error={errors[filter]}

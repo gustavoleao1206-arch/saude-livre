@@ -66,3 +66,27 @@ Gráficos, Dashboard, relatórios gerenciais/regulatórios novos, biblioteca de 
 1. **Incluir `relatorios` em `SESSION_ROUTE_SEGMENTS`**, em `apps/web/src/lib/security/session-gate.ts`. Essa alteração é necessária para a integração com o proxy e para fechar a única falha da suíte. O arquivo está expressamente fora do escopo. As três páginas novas já validam sessão com `requireSession`, renderizam `SessionSync` e os slugs inválidos levam a `notFound()`.
 2. **Resolver o acesso às opções de pacote para o Financeiro.** A tarefa manda usar `features/packages/data.ts`; seu `list()` chama `/vaccine-packages`, cujo controlador exige `packages.read`. O papel Financeiro tem `reports.read`/`reports.export`, mas não `packages.read` (`apps/api/src/core/access/system-roles.ts`, papel `finance`). Assim, o relatório funciona, mas esse perfil recebe o erro de permissão ao carregar o filtro de pacote. A tela mostra a mensagem e mantém a consulta sem filtro disponível. Definir no backend/fachada uma fonte autorizada de opções para leitores de relatórios, sem ampliar permissões pelo frontend. Papéis personalizados com somente `reports.read` podem precisar do mesmo tratamento para vacinas (`stock.read`).
 3. Ligar `createReportsMock` à API fictícia e executar os E2E de mocks/ponta a ponta e a inspeção responsiva/impressa em ambiente com navegador liberado, conforme a divisão da tarefa.
+
+## Rodada 2
+
+Correções da revisão T-0040-r2 concluídas na worktree, sem commits, dependências novas ou acesso a serviços externos. Esta seção atualiza o estado da entrega acima após as integrações do Claude.
+
+### Alterações
+
+- `features/reports/filters.tsx`: as seleções de vacina e pacote compartilham uma carga de `createReportsData(session).options()` por montagem da tela, inclusive em StrictMode. Removidas as fachadas de catálogo/pacotes e a paginação por cursor. Erros continuam junto às seleções, com botão **Tentar novamente** que recarrega as duas listas. Telas sem esses filtros não consultam opções.
+- `mocks/reports/data.ts`: implementado `options()` com IDs e nomes sintéticos, validado por `ReportOptionsSchema` e coerente com os nomes das tabelas. Exige `reports.read` em alguma unidade; sem essa permissão retorna `access.forbidden`.
+- `features/reports/report.tsx` e `print.tsx`: a consulta combina `defaultReportQuery` com os filtros presentes na URL, que têm precedência. Campos ausentes recebem unidade ativa, primeiro agrupamento, comparação padrão e últimos 30 dias apenas para relatórios com período. Valores inválidos ou vazios explícitos são preservados para validação. A impressão completa os filtros antes de chamar `print` e mantém a proteção contra chamada auditada duplicada.
+- `tests/reports/screens.test.tsx` e `mock.test.ts`: cobertura do Financeiro selecionando pacote sem `packages.read`, carga única compartilhada em StrictMode, erro/nova tentativa das opções, acesso com somente `reports.read`, recusa dos perfis sem essa permissão, coerência das opções com as tabelas e URL parcial na tela e na impressão. Mantida a cobertura de URL inválida, histórico, exportação e relatórios sem período; o teste de exportação em várias unidades agora as informa explicitamente na URL.
+
+### Verificações executadas
+
+- `pnpm --filter @sl/web lint`: aprovado.
+- `pnpm --filter @sl/web typecheck`: aprovado.
+- `pnpm --filter @sl/web test`: **2.198 testes aprovados em 109 arquivos**, incluindo os **54 testes de relatórios**. A falha anterior de `session-gate` está resolvida pela integração do Claude.
+- `WEB_PORT=3200 pnpm --filter @sl/web test:e2e`: bloqueado antes dos testes por `listen EPERM: operation not permitted 0.0.0.0:3200`. E2E e inspeção visual em navegador continuam dependentes de ambiente que permita iniciar o servidor/navegador.
+- `git diff --check`: aprovado.
+- `node scripts/scope-guard.mjs --base HEAD --branch feature/codex-T-0040`: aprovado; somente os seis arquivos acima e este relatório foram alterados nesta rodada.
+
+### Solicitações ao Claude
+
+Nenhuma nova alteração de contrato, fachada ou permissão necessária. As solicitações anteriores de rota protegida, opções autorizadas e integração à API fictícia foram atendidas pelos commits informados. Resta executar os E2E e a inspeção visual em ambiente sem o bloqueio do sandbox.
