@@ -1,3 +1,4 @@
+import { createPackageReads } from "./reads";
 import * as C from "@sl/contracts";
 import type { PackagesData } from "@/features/packages/data";
 import { getSuppliesStore } from "@/mocks/supplies/store";
@@ -23,14 +24,22 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
     if (db().packages.some((p) => p.id !== key && C.normalizeCatalogName(p.name) === C.normalizeCatalogName(name)))
       fail("package.name_duplicate", "name");
   };
-  const composition = (items: C.VaccinePackageItemRequest[], number: number): C.VaccinePackageVersion => ({
+  const composition = (
+    items: C.VaccinePackageItemRequest[],
+    number: number,
+    usageMonths: number | null = null,
+    unitIds: string[] = [],
+  ): C.VaccinePackageVersion => ({
     id: id(),
     number,
     created: stamp(s),
     totalDoses: items.reduce((n, i) => n + i.doses, 0),
-    // (0.19.0) Sem prazo e só a unidade da venda no mock; as condições do modelo chegam com a T-0036.
-    usageMonths: null,
-    units: [],
+    usageMonths,
+    units: unitIds.map((key, index) => {
+      const u = s.units.find((u) => u.id === key);
+      if (!u) fail("validation_failed", `unitIds.${index}`, "Selecione uma unidade ativa da rede.");
+      return { id: u.id, name: u.name };
+    }),
     items: items.map((i, index) => {
       const v = getSuppliesStore(s).vaccines.find((v) => v.id === i.vaccineId);
       if (!v || v.status !== "active" || !v.cardGroup)
@@ -83,7 +92,7 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
       const v = parse(C.VaccinePackageCreateRequestSchema, input);
       return atomic(db(), () => {
         unique(v.name);
-        const current = composition(v.items, 1);
+        const current = composition(v.items, 1, v.usageMonths, v.unitIds);
         const p = C.VaccinePackageDetailSchema.parse({
           ...v,
           id: id(),
@@ -115,10 +124,14 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
       return atomic(db(), () => {
         const p = find(db().packages, key);
         version(p, v);
-        const next = composition(v.items, p.current.number + 1);
+        const next = composition(v.items, p.current.number + 1, v.usageMonths, v.unitIds);
         const shape = (rows: C.VaccinePackageItem[]) => rows.map((i) => [i.vaccineId, i.doses, i.intervalDays]);
-        if (JSON.stringify(shape(next.items)) === JSON.stringify(shape(p.current.items)))
-          fail("validation_failed", "items", "Mude a composição antes de salvar uma nova versão.");
+        if (
+          JSON.stringify(shape(next.items)) === JSON.stringify(shape(p.current.items)) &&
+          next.usageMonths === p.current.usageMonths &&
+          JSON.stringify(next.units.map((u) => u.id).sort()) === JSON.stringify(p.current.units.map((u) => u.id).sort())
+        )
+          fail("validation_failed", "items", "Mude a composição ou as condições antes de salvar uma nova versão.");
         p.current = next;
         p.versions.unshift(next);
         return touch(p);
@@ -216,11 +229,33 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
         return r;
       });
     },
-    // T-0036: o Codex implementa com as regras da API (por ora, "não implementado").
-    duplicate: () => fail("resource.not_found"),
-    pricing: () => fail("resource.not_found"),
-    statement: () => fail("resource.not_found"),
-    report: () => fail("resource.not_found"),
-    demand: () => fail("resource.not_found"),
+    async duplicate(key, input) {
+      await authorize(s, "packages.manage", true);
+      const v = parse(C.VaccinePackageDuplicateRequestSchema, input);
+      return atomic(db(), () => {
+        unique(v.name);
+        const source = find(db().packages, key);
+        const current = composition(
+          source.current.items,
+          1,
+          source.current.usageMonths,
+          source.current.units.map((u) => u.id),
+        );
+        const copy = C.VaccinePackageDetailSchema.parse({
+          ...source,
+          id: id(),
+          name: v.name,
+          status: "active",
+          version: 1,
+          current,
+          versions: [current],
+          createdAt: now(),
+          updatedAt: now(),
+        });
+        db().packages.push(copy);
+        return copy;
+      });
+    },
+    ...createPackageReads(s),
   };
 }

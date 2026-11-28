@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useState } from "react";
+import { AppointmentPackageCoverage } from "./package-coverage";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export function AppointmentDoses({ items }: { items: C.AppointmentItem[] }) {
       {items.map((i) => (
         <li key={i.id} className="flex flex-wrap items-center gap-2 text-sm">
           <span>{i.vaccine.name}</span>
+          <AppointmentPackageCoverage item={i} />
           {i.toSell && <Tag>A vender</Tag>}
           <span>{{ open: "Em aberto", applied: "Aplicada", released: "Liberada" }[i.status]}</span>
           {i.releasedReason && (

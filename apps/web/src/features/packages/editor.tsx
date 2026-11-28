@@ -9,6 +9,7 @@ import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { Field, GroupError, useCommerce, useLoad, allPages, LoadState } from "@/features/sales/shared";
 import { PackagesPage, usePackages } from "./shared";
+const conditions = { usageMonths: z.number().nullable(), unitIds: z.array(z.string()) };
 const fields = z.object({
   name: z.string(),
   description: z
@@ -41,14 +42,14 @@ export function PackageEditor({
   );
   const schema = compositionOnly
     ? z
-        .object({ items })
+        .object({ items, ...conditions })
         .transform((v) => ({ ...v, version: initial!.version }))
         .transform(contractInput(C.VaccinePackageVersionCreateRequestSchema))
     : initial
       ? fields
           .transform((v) => ({ ...v, version: initial.version }))
           .transform(contractInput(C.VaccinePackageUpdateRequestSchema))
-      : fields.extend({ items }).transform(contractInput(C.VaccinePackageCreateRequestSchema));
+      : fields.extend({ items, ...conditions }).transform(contractInput(C.VaccinePackageCreateRequestSchema));
   return (
     <>
       <LoadState state={vaccines} />
@@ -58,6 +59,8 @@ export function PackageEditor({
           schema={schema}
           onReload={onReload}
           defaults={{
+            usageMonths: initial?.current.usageMonths ?? null,
+            unitIds: initial?.current.units.map((u) => u.id) ?? [],
             name: initial?.name ?? "",
             description: initial?.description ?? "",
             ageFromMonths: initial?.ageFromMonths ?? null,
@@ -68,7 +71,7 @@ export function PackageEditor({
               intervalDays: i.intervalDays,
             })) ?? [{ vaccineId: "", doses: 1, intervalDays: null }],
           }}
-          label={compositionOnly ? "Salvar nova composição" : "Salvar pacote"}
+          label={compositionOnly ? "Salvar nova versão" : "Salvar pacote"}
           onSave={async (v) => {
             const result = compositionOnly
               ? await api.createVersion(initial!.id, C.VaccinePackageVersionCreateRequestSchema.parse(v))
@@ -89,10 +92,69 @@ export function PackageEditor({
               <AgeHelp />
             </>
           )}
-          {(!initial || compositionOnly) && <CompositionFields vaccines={vaccines.data} />}
+          {(!initial || compositionOnly) && (
+            <>
+              <ConditionsFields />
+              <CompositionFields vaccines={vaccines.data} />
+            </>
+          )}
         </SupplyForm>
       )}
     </>
+  );
+}
+function ConditionsFields() {
+  const { session } = useCommerce();
+  const { control, setValue } = useFormContext();
+  const months = useWatch({ control, name: "usageMonths" });
+  const selected: string[] = useWatch({ control, name: "unitIds" }) ?? [];
+  return (
+    <fieldset className="min-w-0 space-y-3 rounded-lg border p-4">
+      <legend>Condições comerciais</legend>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={months === null}
+          onChange={(e) => setValue("usageMonths", e.target.checked ? null : 12, { shouldValidate: true })}
+        />
+        Sem prazo
+      </label>
+      {months !== null && (
+        <Field
+          name="usageMonths"
+          label="Prazo de uso (meses)"
+          type="number"
+          help={`De 1 a ${C.PACKAGE_USAGE_MAX_MONTHS} meses.`}
+        />
+      )}
+      <p>
+        Conta a partir da confirmação da venda. Vencido, a dose não é aplicada nem agendada, e o valor volta pelo
+        cancelamento.
+      </p>
+      <fieldset className="min-w-0 space-y-2">
+        <legend>Unidades autorizadas além da unidade da venda</legend>
+        <p>Vale para as unidades do mesmo CNPJ da venda.</p>
+        {session.units.map((u) => (
+          <div key={u.id}>
+            <label className="flex min-h-10 items-center gap-2">
+              <input
+                type="checkbox"
+                checked={selected.includes(u.id)}
+                disabled={!selected.includes(u.id) && selected.length >= C.PACKAGE_UNITS_MAX}
+                onChange={(e) =>
+                  setValue("unitIds", e.target.checked ? [...selected, u.id] : selected.filter((id) => id !== u.id), {
+                    shouldValidate: true,
+                  })
+                }
+              />
+              {u.name}
+            </label>
+            <GroupError name={`unitIds.${selected.indexOf(u.id)}`} />
+          </div>
+        ))}
+        <GroupError name="unitIds" />
+      </fieldset>
+    </fieldset>
   );
 }
 function AgeHelp() {
@@ -164,7 +226,7 @@ function DoseFields({ index }: { index: number }) {
           name={`items.${index}.intervalDays`}
           label={`Intervalo sugerido em dias da vacina ${index + 1}`}
           type="number"
-          help="Opcional. As doses não vencem."
+          help="Opcional. O prazo de uso é definido nas condições comerciais."
         />
       )}
     </div>

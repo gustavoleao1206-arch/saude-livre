@@ -1,5 +1,5 @@
 "use client";
-import { PatientPackages } from "@/features/packages/doses";
+import { PatientPackages } from "@/features/packages/statement";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -316,6 +316,8 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
   const [cardOpened, setCardOpened] = useState(false);
   const api = usePatients(),
     session = useSession();
+  const canReadPackages =
+    session.permissions.includes("sales.read") || session.permissions.includes("applications.write");
   const canReadApplications =
     session.permissions.includes("applications.read") || session.networkPermissions.includes("applications.read");
   const write = session.permissions.includes("patients.write"),
@@ -382,13 +384,18 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
           if (value === "card") setCardOpened(true);
         }}
       >
-        <TabsList aria-label="Ficha do paciente" className="min-h-11">
+        <TabsList aria-label="Ficha do paciente" className="h-auto min-h-11 flex-wrap">
           <TabsTrigger value="registration" className="min-h-11 px-4">
             Cadastro
           </TabsTrigger>
           {canReadApplications && (
             <TabsTrigger value="card" className="min-h-11 px-4">
               Cartão de vacinas
+            </TabsTrigger>
+          )}
+          {canReadPackages && (
+            <TabsTrigger value="packages" className="min-h-11 px-3">
+              Meus pacotes
             </TabsTrigger>
           )}
         </TabsList>
@@ -497,7 +504,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
               </p>
             </Section>
           </div>
-          <PatientPackages personId={p.id} />
+
           <Section title="Observações administrativas">
             <p className="whitespace-pre-wrap break-words text-sm">{p.notes ?? "Nenhuma observação registrada."}</p>
           </Section>
@@ -581,6 +588,11 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
           </Section>
           <PatientConsents key={`${p.id}:${p.version}`} patient={p} />
         </TabsContent>
+        {canReadPackages && (
+          <TabsContent value="packages">
+            <PatientPackages personId={p.id} />
+          </TabsContent>
+        )}
         {canReadApplications && (
           <TabsContent
             value="card"

@@ -83,6 +83,7 @@ export function createApplicationsStore() {
       [session.user.id]: C.ProfessionalRegistrySchema.parse({ council: "COREN", number: "123456", uf: "AL" }),
     } as Record<string, C.ProfessionalRegistry | null>,
     historyReads: [] as string[],
+    lotReads: [] as string[],
     now: "2026-11-21T14:30:00Z",
     blockedLots: [] as string[],
   };

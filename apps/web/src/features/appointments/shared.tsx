@@ -99,7 +99,12 @@ export function useMutation(reload?: () => void) {
     setError,
     busy,
     run,
-    fields: Object.fromEntries(problemFieldErrors(error).map((e) => [e.path, e.message])) as Record<string, string>,
+    fields: {
+      ...(error instanceof ProblemError && error.code === "package.expired"
+        ? { entitlementId: C.problemCodeInfo(error.code).message }
+        : {}),
+      ...Object.fromEntries(problemFieldErrors(error).map((e) => [e.path, e.message])),
+    } as Record<string, string>,
   };
 }
 export function FieldError({ message, id }: { message?: string; id?: string }) {

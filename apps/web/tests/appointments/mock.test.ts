@@ -8,6 +8,7 @@ import {
   appointmentMockId,
   type AppointmentsStore,
 } from "@/mocks/appointments/data";
+import { getCommerceStore, resetCommerceStore } from "@/mocks/commerce/store";
 const session = getMockSession("admin");
 let db: AppointmentsStore;
 let api: ReturnType<typeof createAppointmentsMock>;
@@ -18,6 +19,7 @@ const input = (time = "11:00", date = "2026-11-24"): C.AppointmentCreateRequest 
   items: [{ entitlementId: db.entitlements[0]!.id }],
 });
 beforeEach(() => {
+  resetCommerceStore();
   db = makeAppointmentsStore(session, () => new Date("2026-11-24T13:00:00Z"));
   api = createAppointmentsMock(session, db);
 });
@@ -234,3 +236,43 @@ describe("Próximas doses da agenda", () => {
     expect(await api.nextDoses(query())).toMatchObject({ unavailable: null, items: [] });
   });
 });
+
+it.each(["package", "single", "toSell"] as const)(
+  "monta cobertura da agenda pelo estado de vendas: %s",
+  async (kind) => {
+    const commerce = getCommerceStore(session);
+    const dose = structuredClone(db.entitlements[0]!);
+    dose.package =
+      kind === "single"
+        ? undefined
+        : {
+            packageId: appointmentMockId(600),
+            packageName: "Pacote sintético",
+            position: 1,
+            vaccineDoses: 1,
+            listPrice: "100.00",
+            allocatedAmount: "80.00",
+            dueAt: db.now().toISOString(),
+            usableUntil: null,
+            expired: false,
+          };
+    commerce.entitlements.push(dose);
+    const before = structuredClone(commerce);
+    const request = input();
+    if (kind === "toSell") request.items = [{ vaccineId: dose.vaccineId }];
+    const appointment = await api.create(request);
+    const expected =
+      kind === "package" ? { packageId: dose.package!.packageId, packageName: dose.package!.packageName } : null;
+    expect(C.AppointmentDetailSchema.parse(appointment).items[0]!.package).toEqual(expected);
+    const list = await api.list({ unitId: appointment.unitId, from: appointment.date, to: appointment.date });
+    expect(list.items[0]!.items[0]!.package).toEqual(expected);
+    expect((await api.get(appointment.id)).items[0]!.package).toEqual(expected);
+    const rescheduled = await api.reschedule(appointment.id, {
+      version: appointment.version,
+      startsAt: input("12:00").startsAt,
+    });
+    expect(rescheduled.items[0]!.package).toEqual(expected);
+    expect((await api.checkIn(rescheduled.id, { version: rescheduled.version })).items[0]!.package).toEqual(expected);
+    expect(commerce).toEqual(before);
+  },
+);

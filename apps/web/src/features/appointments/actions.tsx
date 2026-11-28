@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
+import { AppointmentPackageCoverage } from "./package-coverage";
 import { Button } from "@/components/ui/button";
 import { SlotPicker, type SlotChoice } from "./slot-picker";
 import {
@@ -158,6 +159,20 @@ function ActionDialog({
         )}
         {kind === "reschedule" && (
           <>
+            <fieldset className="min-w-0 space-y-2">
+              <legend>Doses do agendamento</legend>
+              {a.items
+                .filter((i) => i.status === "open")
+                .map((i, index) => (
+                  <div key={i.id}>
+                    <p>{i.vaccine.name}</p>
+                    <AppointmentPackageCoverage item={i} />
+                    <FieldError
+                      message={action.fields[`items.${index}.entitlementId`] ?? action.fields.entitlementId}
+                    />
+                  </div>
+                ))}
+            </fieldset>
             <Loading loading={schedule.loading} error={schedule.error} reload={schedule.reload} />
             {schedule.data && (
               <SlotPicker

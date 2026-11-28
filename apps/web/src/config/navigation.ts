@@ -24,6 +24,7 @@ export type NavigationItem = {
   href: string;
   icon: LucideIcon;
   permission?: PermissionCode;
+  anyPermission?: PermissionCode[];
   status: "available" | "soon";
   /** Contador ao lado do item. Só com número real vindo da API (nenhum item tem no M01). */
   badge?: number;
@@ -99,6 +100,22 @@ export const navigation: NavigationGroup[] = [
         href: "/pacotes",
         icon: Package,
         permission: "packages.read",
+        status: "available",
+      },
+      {
+        id: "package-reports",
+        label: "Pacotes · Relatórios",
+        href: "/pacotes/relatorios",
+        icon: ChartNoAxesCombined,
+        anyPermission: ["sales.read", "reports.read"],
+        status: "available",
+      },
+      {
+        id: "package-demand",
+        label: "Pacotes · Demanda para compras",
+        href: "/pacotes/demanda",
+        icon: Package,
+        anyPermission: ["stock.read", "sales.read", "reports.read"],
         status: "available",
       },
       { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "available" },
@@ -220,11 +237,12 @@ export function visibleNavigation(permissions: PermissionCode[]) {
   return navigation
     .map((group) => ({
       ...group,
-      items: group.items.filter(
-        (item) =>
-          !item.permission ||
-          permissions.includes(item.permission) ||
-          (item.id === "applications" && permissions.includes("applications.write")),
+      items: group.items.filter((item) =>
+        item.anyPermission
+          ? item.anyPermission.some((p) => permissions.includes(p))
+          : !item.permission ||
+            permissions.includes(item.permission) ||
+            (item.id === "applications" && permissions.includes("applications.write")),
       ),
     }))
     .filter((group) => group.items.length);

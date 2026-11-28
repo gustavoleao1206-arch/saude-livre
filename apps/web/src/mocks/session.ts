@@ -13,6 +13,7 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
   admin: [...PERMISSION_CODES],
   caixa: ["packages.read", "dashboard.view", "patients.read", "sales.read", "sales.write", "sales.cash.operate"],
   financeiro: [
+    "reports.read",
     "companies.read",
     "companies.manage",
     "finance.read",
