@@ -27,6 +27,8 @@ export interface Comercial {
   readonly pagamentoId: string;
   /** Sangria de R$ 10 a receber no cofre. */
   readonly sangriaId: string;
+  /** (0.16.0) Pedido de estorno da sangria, retirado pelo próprio operador (não trava a sessão). */
+  readonly estornoCaixaId: string;
   /** Pedido de cancelamento (1 dose) pendente, com devolução em dinheiro no plano. */
   readonly pedidoId: string;
   /** Devolução pendente (gravada direto no banco: a aprovação exigiria outra pessoa). */
@@ -38,6 +40,8 @@ export interface Comercial {
   readonly contratoId: string;
   /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
   readonly tituloId: string;
+  /** (0.16.1) Despesa fixa mensal em rascunho (contraparte em texto, categoria de despesa). */
+  readonly despesaFixaId: string;
   /** (Etapa 4b, parte 4) Baixa de um título manual a receber na conta bancária, a linha e uma transferência. */
   readonly baixaId: string;
   readonly linhaBaixaId: string;
@@ -222,6 +226,17 @@ export async function semearComercial(
     nav.post(`/cash/sessions/${sessao.id}/withdrawals`, { amount: '10.00', note: 'Para o cofre' }, naUnidade()),
     'sangria',
   );
+  const estorno = await created<{ reversalRequests: { id: string }[] }>(
+    nav.post(
+      `/cash/sessions/${sessao.id}/reversal-requests`,
+      { target: 'withdrawal', targetId: sangria.withdrawals[0]!.id, reason: `Estorno sintético ${rotulo}` },
+      naUnidade(),
+    ),
+    'pedido de estorno',
+  );
+  const estornoCaixaId = estorno.reversalRequests[0]!.id;
+  const retirado = await nav.post(`/cash/reversal-requests/${estornoCaixaId}/withdraw`, {}, naUnidade());
+  if (retirado.status !== 200) throw new Error(`retirada do estorno: ${retirado.status} ${JSON.stringify(retirado.body)}`);
   const pedido = await created<{ id: string }>(
     nav.post(
       `/sales/${rascunho.id}/requests`,
@@ -252,6 +267,7 @@ export async function semearComercial(
     direitoId: direitos.items[0]!.id,
     pagamentoId: paga.payments[0]!.id,
     sangriaId: sangria.withdrawals[0]!.id,
+    estornoCaixaId,
     pedidoId: pedido.id,
     devolucaoId: '',
     empresaId: empresa.id,
@@ -259,6 +275,23 @@ export async function semearComercial(
     empresaCnpj,
     contratoId: contrato.id,
     tituloId: titulos.items[0]!.id,
+    despesaFixaId: (
+      await created<{ id: string }>(
+        nav.post(
+          '/finance/recurring-payables',
+          {
+            unitId,
+            counterparty: { kind: 'other', name: `Imobiliária ${rotulo}` },
+            categoryId: categoria.id,
+            description: `Aluguel da unidade ${rotulo}`,
+            amount: '1000.00',
+            firstDueOn: '2026-12-10',
+          },
+          chave(),
+        ),
+        'despesa fixa',
+      )
+    ).id,
     baixaId: baixa.id,
     linhaBaixaId: baixa.lines[0]!.id,
     transferenciaId: transferencia.id,
@@ -299,11 +332,13 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.direitoId,
   c.pagamentoId,
   c.sangriaId,
+  c.estornoCaixaId,
   c.pedidoId,
   c.devolucaoId,
   c.empresaId,
   c.contratoId,
   c.tituloId,
+  c.despesaFixaId,
   c.baixaId,
   c.linhaBaixaId,
   c.transferenciaId,

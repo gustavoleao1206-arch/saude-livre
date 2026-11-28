@@ -1608,6 +1608,7 @@ model CashSession {
   version                Int       @default(1)
 
   expenses CashExpense[]
+  incomes  CashIncome[]
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, status])
@@ -1633,6 +1634,52 @@ model CashExpense {
   @@unique([tenantId, id])
   @@index([tenantId, sessionId])
   @@map("cash_expenses")
+}
+
+/// Receita extra em dinheiro no caixa (decisão 36, M06-revisao-financeiro 4.1). Só inclusão.
+model CashIncome {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  sessionId      String   @map("session_id") @db.Uuid
+  unitId         String   @map("unit_id") @db.Uuid
+  amount         Decimal  @db.Decimal(14, 2)
+  categoryId     String   @map("category_id") @db.Uuid
+  description    String
+  documentNumber String   @map("document_number")
+  recordedAt     DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy     String   @map("recorded_by") @db.Uuid
+
+  session CashSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sessionId])
+  @@map("cash_incomes")
+}
+
+/// Pedido de estorno no caixa (decisão 35, M06-revisao-financeiro 4.2): o operador pede, outra pessoa decide.
+model CashReversalRequest {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  unitId       String    @map("unit_id") @db.Uuid
+  /// expense | income | withdrawal
+  target       String
+  expenseId    String?   @map("expense_id") @db.Uuid
+  incomeId     String?   @map("income_id") @db.Uuid
+  transferId   String?   @map("transfer_id") @db.Uuid
+  reason       String
+  /// pending | approved | rejected | withdrawn
+  status       String    @default("pending")
+  requestedAt  DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  requestedBy  String    @map("requested_by") @db.Uuid
+  decidedAt    DateTime? @map("decided_at") @db.Timestamptz(6)
+  decidedBy    String?   @map("decided_by") @db.Uuid
+  decisionNote String?   @map("decision_note")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sessionId])
+  @@index([tenantId, unitId, status])
+  @@map("cash_reversal_requests")
 }
 
 // ---------------------------------------------------------------- Financeiro (M06, base da Etapa 4a)
@@ -1706,6 +1753,8 @@ model FinanceMovement {
   /// 4b: lote de baixa (`settlement`) e a linha estornada (`settlement_reversal`).
   settlementBatchId String?  @map("settlement_batch_id") @db.Uuid
   settlementId      String?  @map("settlement_id") @db.Uuid
+  /// 0.16.0: receita extra do caixa (`cash_income`) e o estorno dela.
+  incomeId          String?  @map("income_id") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, accountId, recordedAt])
@@ -1725,7 +1774,7 @@ model FinanceTransfer {
   unitId         String?   @map("unit_id") @db.Uuid
   amount         Decimal   @db.Decimal(14, 2)
   receivedAmount Decimal?  @map("received_amount") @db.Decimal(14, 2)
-  /// pending_receipt | in_transit | done
+  /// pending_receipt | in_transit | done | cancelled
   status         String
   sessionId      String?   @map("session_id") @db.Uuid
   note           String?
@@ -1734,6 +1783,9 @@ model FinanceTransfer {
   receivedAt     DateTime? @map("received_at") @db.Timestamptz(6)
   receivedBy     String?   @map("received_by") @db.Uuid
   receiveNote    String?   @map("receive_note")
+  /// Caixa (0.16.0): sangria estornada por pedido aprovado ou suprimento retirado pelo operador.
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy    String?   @map("cancelled_by") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, status])
@@ -1768,6 +1820,7 @@ model FinanceUnitSettings {
   receivingAccountId String?  @map("receiving_account_id") @db.Uuid
   cashTolerance      Decimal  @default(1.00) @map("cash_tolerance") @db.Decimal(14, 2)
   cashExpenseLimit   Decimal  @default(100.00) @map("cash_expense_limit") @db.Decimal(14, 2)
+  cashIncomeLimit    Decimal  @default(500.00) @map("cash_income_limit") @db.Decimal(14, 2)
   version            Int      @default(1)
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy          String?  @map("updated_by") @db.Uuid
@@ -1895,6 +1948,10 @@ model FinanceTitle {
   approvedBy                 String?   @map("approved_by") @db.Uuid
   /// Revisão da 4b (decisão 12): quem mudou o valor na conferência não aprova.
   amountChangedBy            String?   @map("amount_changed_by") @db.Uuid
+  /// 0.16.1 (decisão 37): título gerado pela despesa fixa e a conferência posterior da despesa já paga.
+  recurringId                String?   @map("recurring_id") @db.Uuid
+  postReviewedAt             DateTime? @map("post_reviewed_at") @db.Timestamptz(6)
+  postReviewedBy             String?   @map("post_reviewed_by") @db.Uuid
   /// Decisão 31: abatimento do saldo que sobrou (sem dinheiro).
   writtenOffAmount           Decimal   @default(0) @map("written_off_amount") @db.Decimal(14, 2)
   writtenOffAt               DateTime? @map("written_off_at") @db.Timestamptz(6)
@@ -1916,6 +1973,48 @@ model FinanceTitle {
   @@index([tenantId, paymentId])
   @@index([tenantId, saleId])
   @@map("finance_titles")
+}
+
+/// Despesa fixa mensal (decisão 37, M06-revisao-financeiro 4.5): o modelo aprovado gera o título de cada mês.
+model FinanceRecurringPayable {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId            String    @map("unit_id") @db.Uuid
+  legalEntityId     String    @map("legal_entity_id") @db.Uuid
+  /// supplier | company | other
+  counterpartyKind  String    @map("counterparty_kind")
+  supplierId        String?   @map("supplier_id") @db.Uuid
+  companyId         String?   @map("company_id") @db.Uuid
+  counterpartyName  String    @map("counterparty_name")
+  categoryId        String    @map("category_id") @db.Uuid
+  description       String
+  documentNumber    String?   @map("document_number")
+  amount            Decimal   @db.Decimal(14, 2)
+  firstDueOn        DateTime  @map("first_due_on") @db.Date
+  lastDueOn         DateTime? @map("last_due_on") @db.Date
+  expectedAccountId String?   @map("expected_account_id") @db.Uuid
+  /// draft | pending_approval | active | ended | cancelled
+  status            String    @default("draft")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String    @map("created_by") @db.Uuid
+  updatedAt         DateTime? @map("updated_at") @db.Timestamptz(6)
+  updatedBy         String?   @map("updated_by") @db.Uuid
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy        String?   @map("approved_by") @db.Uuid
+  rejectedAt        DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectedBy        String?   @map("rejected_by") @db.Uuid
+  rejectReason      String?   @map("reject_reason")
+  endedAt           DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy           String?   @map("ended_by") @db.Uuid
+  endReason         String?   @map("end_reason")
+  cancelledAt       DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy       String?   @map("cancelled_by") @db.Uuid
+  cancelReason      String?   @map("cancel_reason")
+  version           Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, status])
+  @@map("finance_recurring_payables")
 }
 
 // ---------------------------------------------------------------- M05, Etapa 4b: empresas e contratos

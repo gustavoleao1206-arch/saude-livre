@@ -88,7 +88,9 @@ export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, s
  * - `quarantine`: vacina da nota em quarentena ou bloqueada;
  * - `supplier_return`: devolução ao fornecedor aprovada;
  * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor);
- * - `not_received`: PIX ou transferência do balcão que nunca chegou (decisão 28).
+ * - `not_received`: PIX ou transferência do balcão que nunca chegou (decisão 28);
+ * - `paid_upfront` (0.16.1, decisão 37): despesa lançada já paga (débito automático, boleto pago no banco), com
+ *   a conferência posterior de outra pessoa (`postReviewed`).
  */
 export const FINANCE_TITLE_FLAGS = [
   'approval_waived',
@@ -98,6 +100,7 @@ export const FINANCE_TITLE_FLAGS = [
   'supplier_return',
   'receipt_reversed_paid',
   'not_received',
+  'paid_upfront',
 ] as const;
 export const FinanceTitleFlagSchema = z.enum(FINANCE_TITLE_FLAGS);
 export type FinanceTitleFlag = z.infer<typeof FinanceTitleFlagSchema>;
@@ -109,6 +112,7 @@ export const FINANCE_TITLE_FLAG_LABELS: Record<FinanceTitleFlag, string> = {
   supplier_return: 'Devolução ao fornecedor aprovada',
   receipt_reversed_paid: 'Recebimento estornado com o título já pago',
   not_received: 'PIX ou transferência do balcão não recebido',
+  paid_upfront: 'Despesa lançada já paga (conferência posterior)',
 };
 
 /** Contraparte: o tipo, o nome gravado no título e o id do cadastro (empresa, fornecedor, adquirente, pessoa). */
@@ -232,6 +236,10 @@ export const FinanceTitleSchema = z
     amountChangedBy: z.object({ userId: UuidSchema, name: z.string() }).nullable(),
     /** (0.6.1) Fatura de empresa (`sale_invoice`): multa e juros do contrato, sugeridos na baixa. */
     lateCharges: FinanceLateChargesSchema.nullable(),
+    /** (0.16.1, decisão 37) Despesa já paga: quem a conferiu depois (outra pessoa com `finance.approve`). */
+    postReviewed: PersonStampSchema.nullable(),
+    /** (0.16.1, decisão 37) Título gerado pela despesa fixa mensal (o modelo). */
+    recurringPayableId: UuidSchema.nullable(),
     /** (0.6.2, decisão 31) Abatimento do saldo que sobrou, sem dinheiro: o valor, quem, quando e o motivo. */
     writtenOff: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
     /**
@@ -399,6 +407,27 @@ export const FinanceTitleUpdateRequestSchema = z
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'FinanceTitleUpdateRequest' });
 export type FinanceTitleUpdateRequest = z.input<typeof FinanceTitleUpdateRequestSchema>;
+
+/**
+ * (0.16.1, decisão 36 e 37) Receita recebida e despesa já paga, num passo só: `POST /finance/titles/received` e
+ * `POST /finance/titles/paid` lançam o título manual (uma parcela) e a baixa na conta informada (banco ou cofre
+ * do mesmo CNPJ e da unidade), na data do dinheiro. A despesa já paga não espera a aprovação (decisão 12): nasce
+ * com `paid_upfront` e vai para a conferência posterior de outra pessoa (`POST /finance/titles/:id/post-review`).
+ * "Excluir" é estornar a baixa (outra pessoa) e cancelar o título.
+ */
+export const FinanceTitleSettledCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    counterparty: FinanceManualCounterpartySchema,
+    categoryId: z.uuid({ error: 'Selecione a categoria' }),
+    documentNumber: nullableFormField(cleanText(1, 60)).default(null),
+    description: cleanText(3, 300),
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
+    accountId: z.uuid({ error: 'Selecione a conta' }),
+    settledOn: IsoDateSchema,
+  })
+  .meta({ id: 'FinanceTitleSettledCreateRequest' });
+export type FinanceTitleSettledCreateRequest = z.input<typeof FinanceTitleSettledCreateRequestSchema>;
 
 /** Cancelamento: com o motivo. */
 export const FinanceTitleCancelRequestSchema = z

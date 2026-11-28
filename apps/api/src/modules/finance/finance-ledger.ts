@@ -12,6 +12,9 @@ export type FinancePostKind =
   | 'sale_payment'
   | 'sale_refund'
   | 'cash_expense'
+  // 0.16.0: receita extra do caixa e o estorno pedido no caixa (pedido aprovado).
+  | 'cash_income'
+  | 'cash_reversal'
   | 'payment_reversal'
   | 'transfer_dispatch'
   | 'transfer_direct'
@@ -35,6 +38,9 @@ const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
   // 4b: as recusas das linhas da baixa.
   finance_settlement_context: 'finance.invalid_transition',
   finance_settlement_exceeds_open: 'finance.settlement_exceeds_open',
+  // 0.16.0: as guardas da receita extra e do pedido de estorno.
+  cash_income_category: 'validation_failed',
+  cash_reversal_state: 'finance.invalid_transition',
 };
 
 export interface FinancePostOptions {

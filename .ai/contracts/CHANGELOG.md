@@ -66,6 +66,33 @@ Pedido do proprietário de 28/11/2026 (módulo completo) e decisões Q1 e Q2 (`.
 - `GET /dose-entitlements` com `personId`: traz também as doses de pacote vendidas em outra unidade que valem na unidade pedida (o mesmo saldo nas duas).
 - A dose de pacote é aplicada e agendada na unidade autorizada do mesmo CNPJ; a venda continua da unidade de origem e o lote baixado é o da unidade que aplica.
 
+## 0.16.1 — 2026-11-28 (M06, revisão de 27/11, C-22b: receita recebida, despesa já paga e despesa fixa; decisões 36 e 37)
+
+### Acrescentado
+- Receita recebida e despesa já paga num passo só: `POST /finance/titles/received` e `POST /finance/titles/paid` (`FinanceTitleSettledCreateRequest`, `finance.write`) lançam o título manual (uma parcela) e a baixa na conta informada (banco ou cofre do CNPJ e da unidade), na data do dinheiro (até hoje), numa transação só. A receita recebida não aceita as categorias de venda. A despesa já paga nasce aprovada pela dispensa (`approval_waived`), com a marca nova `paid_upfront`.
+- Conferência posterior da despesa já paga: `POST /finance/titles/:id/post-review` (`finance.approve`, outra pessoa que não lançou; uma vez). `FinanceTitle.postReviewed`.
+- Despesa fixa mensal (`finance-recurring.ts`): `GET/POST /finance/recurring-payables`, `GET/PATCH /finance/recurring-payables/:id` e `POST …/:id/submit|approve|reject|end|cancel`; `FinanceRecurringPayable`, `FINANCE_RECURRING_STATUSES`, `FINANCE_RECURRING_LEAD_DAYS` (30). O modelo aprovado por outra pessoa (que não criou nem alterou por último) gera o título a pagar de cada mês 30 dias antes do vencimento, na aprovação e no job diário, já aprovado (`approval_waived`), com a origem `manual` e `FinanceTitle.recurringPayableId`; um título por modelo e vencimento. Alterar o ativo o devolve para "a aprovar".
+- Alertas `paid_upfront_to_review` e `recurring_to_approve`; auditoria `finance.title_post_reviewed` e `finance.recurring_*`; tipo de entidade `finance_recurring_payable`.
+
+### Mudado
+- O título a pagar pode nascer "aprovado" quando já vem com a dispensa da aprovação (sem `approved_at`): a despesa já paga e o título da despesa fixa.
+
+## 0.16.0 — 2026-11-28 (M06, revisão de 27/11, C-22a: receita extra e estorno no caixa; decisões 35 e 36)
+
+A 0.15.x fica com a NFS-e (M13), em outra sessão.
+
+### Acrescentado
+- Receita extra em dinheiro no caixa: `POST /cash/sessions/:id/incomes` (`CashIncomeCreateRequest`, `sales.cash.operate`, só o dono, sessão aberta e no dia), até o limite da unidade (`cash.income_over_limit`, 422) e com categoria de receita que não é de venda (`SALE_INCOME_CATEGORY_KEYS`). `CashIncome`; `CashSessionMine.incomes` e `CashSessionReport.incomes`. A sessão com receita extra vai para a conferência, como a despesa.
+- Pedido de estorno no caixa aberto (despesa, receita extra ou sangria ainda a receber): `POST /cash/sessions/:id/reversal-requests` (`CashReversalRequestCreate`), `GET /cash/reversal-requests` (`sales.approve`, cursor, sem os próprios), `GET /cash/reversal-requests/:id`, `POST /cash/reversal-requests/:id/approve|reject` (`CashReversalDecisionRequest`; outra pessoa; a recusa exige a nota) e `POST /cash/reversal-requests/:id/withdraw` (o autor). `CashReversalRequest`, `CASH_REVERSAL_TARGETS`, `CASH_REVERSAL_STATUSES` e rótulos; `CashSessionMine.reversalRequests` e `CashSessionReport.reversalRequests`. Problema `cash.reversal_pending` (409): o fechamento, o fechamento forçado e o recebimento da sangria esperam a decisão.
+- `POST /cash/transfers/:id/cancel`: o operador retira o pedido de suprimento ainda não entregue.
+- `CASH_TRANSFER_STATUSES` ganha `cancelled` (com `CASH_TRANSFER_STATUS_LABELS`); `CashTransfer.cancelled` (quem cancelou); `CashExpense.reversed`.
+- `CashOptions.incomeCategories` e `CashOptions.cashIncomeLimit`; `FinanceUnitSettings.cashIncomeLimit` (padrão `DEFAULT_CASH_INCOME_LIMIT`, R$ 500,00) e `FinanceUnitSettingsUpdateRequest.cashIncomeLimit` opcional (sem o campo, não muda; acima de R$ 1.000,00, só o Administrador).
+- Razão: o tipo `cash_income` (+) em `FINANCE_MOVEMENT_KINDS`; a categoria do sistema `other_income` ("Receitas extras"; o seed não falha se a rede já tem uma categoria com esse nome).
+- Auditoria: `cash.income`, `cash.reversal_requested|reversal_approved|reversal_rejected|reversal_withdrawn` e `cash.supply_cancelled`.
+
+### Mudado
+- O realizado do fluxo de caixa deixa de fora o estorno da sangria (movimento entre contas, como a própria sangria).
+
 ## 0.14.3 — 2026-11-27 (M09: as vacinas da troca para quem vende)
 
 Achado na revisão da T-0027: o diálogo de troca de vacina lia o catálogo do estoque (`stock.read`), que a Recepção e o Caixa não têm.

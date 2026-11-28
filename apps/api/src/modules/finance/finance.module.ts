@@ -9,6 +9,8 @@ import {
 } from './finance-config.controller.js';
 import { FinanceConfigService } from './finance-config.service.js';
 import { FinanceReconciliationService } from './finance-reconciliation.service.js';
+import { FinanceRecurringController } from './finance-recurring.controller.js';
+import { FinanceRecurringService } from './finance-recurring.service.js';
 import { FinanceReportsController } from './finance-reports.controller.js';
 import { FinanceReportsService } from './finance-reports.service.js';
 import {
@@ -39,6 +41,7 @@ import { FinanceTitlesService } from './finance-titles.service.js';
     FinanceTransfersController,
     FinanceStatementsController,
     FinanceReportsController,
+    FinanceRecurringController,
   ],
   providers: [
     FinanceConfigService,
@@ -46,6 +49,7 @@ import { FinanceTitlesService } from './finance-titles.service.js';
     FinanceTitlesService,
     FinanceSettlementsService,
     FinanceReportsService,
+    FinanceRecurringService,
   ],
   exports: [FinanceConfigService],
 })

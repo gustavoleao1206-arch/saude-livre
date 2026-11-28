@@ -59,6 +59,10 @@ export const TENANT_TABLES = [
   'sale_refunds',
   'cash_sessions',
   'cash_expenses',
+  // M06, revisão de 27/11 (0.16.0)
+  'cash_incomes',
+  'cash_reversal_requests',
+  'finance_recurring_payables',
   'finance_accounts',
   'finance_balances',
   'finance_movements',

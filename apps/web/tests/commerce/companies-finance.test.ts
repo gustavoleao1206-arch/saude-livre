@@ -369,7 +369,9 @@ it("fluxo sem transferências, cartão pelo líquido, pessoas somente agregadas;
   await f().createTransfer({ kind: "transfer", fromAccountId: cid(200), toAccountId: cid(101), amount: "5" });
   expect((await f().cashFlow(query)).totals.realizedOut).toBe(before);
   const kinds = new Set((await f().alerts({})).items.map((a) => a.kind));
-  expect([...kinds]).toEqual(expect.arrayContaining(C.FINANCE_ALERT_KINDS.filter((k) => k !== "ledger_divergence")));
+  // 0.16.1: a despesa já paga e a despesa fixa entram no mock na T-0033 (que tira esta exceção).
+  const later = new Set<C.FinanceAlertKind>(["ledger_divergence", "paid_upfront_to_review", "recurring_to_approve"]);
+  expect([...kinds]).toEqual(expect.arrayContaining(C.FINANCE_ALERT_KINDS.filter((k) => !later.has(k))));
   const account = db().accounts[0]!;
   const original = account.balance;
   account.balance = "999.00";

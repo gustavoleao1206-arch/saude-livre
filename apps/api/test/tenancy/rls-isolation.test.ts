@@ -162,6 +162,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'sale_prices',
       'card_fee_rules',
       'cash_expenses',
+      'cash_incomes',
+      'cash_reversal_requests',
+      'finance_recurring_payables',
       'finance_balances',
       'finance_movements',
       'sales',
@@ -339,16 +342,20 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         sale_refunds: 1,
         cash_sessions: 1,
         cash_expenses: 1,
+        cash_incomes: 1,
+        cash_reversal_requests: 1,
+        finance_recurring_payables: 1,
         // banco, caixa, cofre e a conta de trânsito criada pela sangria
         finance_accounts: 4,
         // caixa, cofre, trânsito e o banco (da baixa)
         finance_balances: 4,
-        // saldo inicial, pagamento, despesa, os dois lados da sangria e a baixa
-        finance_movements: 6,
+        // saldo inicial, pagamento, despesa, receita extra, os dois lados da sangria e a baixa
+        finance_movements: 7,
         finance_transfers: 1,
         finance_openings: 1,
         finance_unit_settings: 1,
-        finance_categories: 1,
+        // despesa e receita (0.16.0)
+        finance_categories: 2,
         card_acquirers: 1,
         card_fee_rules: 1,
         // recebível do cartão (baixado em parte) e o lançamento manual
@@ -769,6 +776,34 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.cashSessionId,
         t.unitId,
         t.expenseCategoryId,
+        t.userId,
+      ],
+      cash_incomes: (t) => [
+        `INSERT INTO cash_incomes (tenant_id, session_id, unit_id, amount, category_id, description, document_number, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, $4::uuid, 'Receita intrusa', '9', $5::uuid)`,
+        t.tenantId,
+        t.cashSessionId,
+        t.unitId,
+        t.incomeCategoryId,
+        t.userId,
+      ],
+      finance_recurring_payables: (t) => [
+        `INSERT INTO finance_recurring_payables (tenant_id, unit_id, legal_entity_id, counterparty_kind, counterparty_name,
+           category_id, description, amount, first_due_on, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'other', 'Intrusa', $4::uuid, 'Despesa intrusa', 1, DATE '2026-12-10', $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.expenseCategoryId,
+        t.userId,
+      ],
+      cash_reversal_requests: (t) => [
+        `INSERT INTO cash_reversal_requests (tenant_id, session_id, unit_id, target, income_id, reason, requested_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'income', $4::uuid, 'Estorno intruso', $5::uuid)`,
+        t.tenantId,
+        t.cashSessionId,
+        t.unitId,
+        t.cashIncomeId,
         t.userId,
       ],
       finance_accounts: (t) => [

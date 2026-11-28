@@ -90,6 +90,8 @@ export class FinanceReportsService {
            -- revisão da 4b (N11): sem o saldo inicial (não é entrada de caixa) e sem as transferências entre contas;
            -- do trânsito, só a diferença de chegada (perda ou sobra real da sangria e do depósito)
            AND m.kind NOT IN ('transfer_in', 'transfer_out', 'opening')
+           -- 0.16.0: o estorno de uma sangria (volta do trânsito ao caixa) também é movimento entre contas
+           AND NOT (m.kind = 'reversal' AND m.transfer_id IS NOT NULL)
            AND (a.kind <> 'transit' OR m.kind = 'cash_difference')
            AND (m.unit_id = ANY(${units}::uuid[]) OR (${withoutUnit} AND m.unit_id IS NULL))
          GROUP BY m.business_date`;
@@ -282,6 +284,40 @@ export class FinanceReportsService {
             message: `${t.description}: débito do adquirente em aberto há mais de 30 dias`,
           });
         }
+      }
+      // 0.16.1 (decisão 37): a despesa lançada já paga espera a conferência posterior; a fixa, a aprovação do modelo.
+      const paidUpfront = await tx.financeTitle.findMany({
+        where: {
+          unitId: { in: units },
+          flags: { has: 'paid_upfront' },
+          postReviewedAt: null,
+          status: { not: 'cancelled' },
+        },
+        select: { id: true, unitId: true, description: true, createdAt: true },
+        take: 100,
+      });
+      for (const t of paidUpfront) {
+        out.push({
+          kind: 'paid_upfront_to_review',
+          unitId: t.unitId,
+          refId: t.id,
+          createdAt: t.createdAt.toISOString(),
+          message: `${t.description}: despesa já paga, esperando a conferência`,
+        });
+      }
+      const recurring = await tx.financeRecurringPayable.findMany({
+        where: { unitId: { in: units }, status: 'pending_approval' },
+        select: { id: true, unitId: true, description: true, createdAt: true },
+        take: 100,
+      });
+      for (const r of recurring) {
+        out.push({
+          kind: 'recurring_to_approve',
+          unitId: r.unitId,
+          refId: r.id,
+          createdAt: r.createdAt.toISOString(),
+          message: `${r.description}: despesa fixa esperando a aprovação`,
+        });
       }
       const transfers = await tx.financeTransfer.findMany({
         where: {

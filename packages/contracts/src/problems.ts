@@ -740,6 +740,19 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Há um suprimento esperando a confirmação de outra pessoa. Peça a entrega ou a recusa antes de fechar.',
   },
+  // 0.16.0 (decisão 36): receita extra acima do limite por lançamento da unidade.
+  {
+    code: 'cash.income_over_limit',
+    status: 422,
+    message: 'A receita extra passa do limite por lançamento da unidade.',
+    field: 'amount',
+  },
+  // 0.16.0 (decisão 35): o pedido de estorno é decidido antes de fechar o caixa ou de receber a sangria.
+  {
+    code: 'cash.reversal_pending',
+    status: 409,
+    message: 'Há um pedido de estorno esperando a decisão de outra pessoa. Ele precisa ser decidido antes.',
+  },
   // 0.5.4 (decisão 20): o fechamento forçado não tira das mãos de quem está trabalhando.
   {
     code: 'cash.session_active',

@@ -43,6 +43,9 @@ export function mine(db: CommerceStore, s: C.SessionContext, r: StoredSession): 
     dayOver: r.businessDate !== day(s, r.unitId),
     withdrawals: db.transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_withdrawal"),
     supplies: db.transfers.filter((t) => t.sessionId === r.id && t.kind === "cash_supply"),
+    // 0.16.0: receita extra e pedidos de estorno — a regra no mock vem na T-0033.
+    incomes: [],
+    reversalRequests: [],
   });
 }
 function view(r: StoredSession): C.CashSession {
@@ -102,6 +105,7 @@ export function createCashMock(s: C.SessionContext): CashData {
         note: v.note,
         created: stamp(s),
         received: null,
+        cancelled: null,
       };
       db().transfers.push(t);
       if (kind === "cash_withdrawal") post(db(), "dispatch", t.id);
@@ -129,6 +133,15 @@ export function createCashMock(s: C.SessionContext): CashData {
           .categories.filter((c) => c.direction === "expense" && c.status === "active")
           .map((c) => ({ id: c.id, name: c.name, parentName: c.parentName })),
         cashExpenseLimit: settings(db(), s, q.unitId).cashExpenseLimit,
+        incomeCategories: db()
+          .categories.filter(
+            (c) =>
+              c.direction === "income" &&
+              c.status === "active" &&
+              !C.SALE_INCOME_CATEGORY_KEYS.some((k) => k === c.systemKey),
+          )
+          .map((c) => ({ id: c.id, name: c.name, parentName: c.parentName })),
+        cashIncomeLimit: settings(db(), s, q.unitId).cashIncomeLimit,
         pixReceivingConfigured: !!settings(db(), s, q.unitId).receivingAccount,
       });
     },
@@ -221,6 +234,7 @@ export function createCashMock(s: C.SessionContext): CashData {
           description: v.description,
           documentNumber: v.documentNumber,
           duplicateDocument: false,
+          reversed: false,
           created: stamp(s),
         };
         r.expenses.push(expense);
@@ -298,6 +312,8 @@ export function createCashMock(s: C.SessionContext): CashData {
         ),
         withdrawals: db().transfers.filter((t) => t.sessionId === key && t.kind === "cash_withdrawal"),
         supplies: db().transfers.filter((t) => t.sessionId === key && t.kind === "cash_supply"),
+        incomes: [],
+        reversalRequests: [],
         expenses: expenses(db(), r),
         corrections: payments.filter((p) => p.corrected).length,
       });
@@ -439,6 +455,36 @@ export function createCashMock(s: C.SessionContext): CashData {
         else if (cents(t.receivedAmount) > 0n) post(db(), "supply", t.id);
         return clone(t);
       });
+    },
+    // ------------------------------------------------------------ 0.16.0 (decisões 35 e 36)
+    // A regra destas operações no mock (receita extra, pedido de estorno e retirada do suprimento) vem na
+    // T-0033, espelhando a API: `.ai/architecture/M06-revisao-financeiro.md`, 4.1 e 4.2.
+    async income() {
+      return fail("resource.not_found");
+    },
+    async requestReversal() {
+      return fail("resource.not_found");
+    },
+    async withdrawReversal() {
+      return fail("resource.not_found");
+    },
+    async cancelSupply() {
+      return fail("resource.not_found");
+    },
+    async reversals(input) {
+      await authorize(s, "sales.approve");
+      const q = parse(C.CashReversalListQuerySchema, input);
+      unit(s, q.unitId, "sales.approve");
+      return page([] as C.CashReversalRequest[], q);
+    },
+    async reversal() {
+      return fail("resource.not_found");
+    },
+    async approveReversal() {
+      return fail("resource.not_found");
+    },
+    async rejectReversal() {
+      return fail("resource.not_found");
     },
   };
 }

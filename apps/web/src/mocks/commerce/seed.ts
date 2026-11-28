@@ -104,6 +104,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
       receivingAccount: { id: bank.id, name: bank.name },
       cashTolerance: "1.00",
       cashExpenseLimit: "100.00",
+      cashIncomeLimit: "500.00",
       version: 1,
     });
   });
@@ -373,6 +374,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
     note: "Sangria sintética",
     created: actor,
     received: null,
+    cancelled: null,
   });
   post(db, "dispatch", cid(780));
   seed4b(db, session);

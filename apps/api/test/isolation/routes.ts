@@ -269,6 +269,8 @@ const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
 const CAIXA_CONFERIR = permissao(['sales.approve', 'finance.read']);
 const SANGRIA_RECEBER = permissao(['sales.approve', 'finance.write']);
+// 0.16.0 (decisão 35): o pedido de estorno é visto por quem confere ou por quem pediu.
+const ESTORNO_CAIXA_LER = permissao(['sales.approve', 'sales.cash.operate']);
 // Etapa 4b
 const EMPRESAS_LER = permissao('companies.read');
 const EMPRESAS_GERIR = permissao('companies.manage', 'network');
@@ -410,6 +412,7 @@ async function cursorAlheio(
     finance_openings: '/finance/openings',
     cash_sessions: `/cash/sessions?unitId=${atk.unitId}`,
     cash_transfers: `/cash/transfers?unitId=${atk.unitId}`,
+    cash_reversal_requests: `/cash/reversal-requests?unitId=${atk.unitId}`,
     sales: `/sales?unitId=${atk.unitId}`,
     sale_requests: `/sale-requests?unitId=${atk.unitId}`,
     sale_refunds: `/sale-refunds?unitId=${atk.unitId}`,
@@ -423,6 +426,7 @@ async function cursorAlheio(
     vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
+    finance_recurring_payables: '/finance/recurring-payables',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -5526,6 +5530,123 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     ),
     contencao: na(SEM_ALVO),
   },
+  // ---------------------------------------------------------------- 0.16.0 (decisões 35 e 36): caixa
+  'POST /cash/sessions/{id}/incomes': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/incomes`,
+      corpo: { amount: '1.00', categoryId: rnd(), description: ISOLAMENTO, documentNumber: '1' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/incomes',
+      'post',
+      (id) => `/cash/sessions/${id}/incomes`,
+      (vic) => vic.comercial.sessaoId,
+      () => ({ amount: '1.00', categoryId: rnd(), description: ISOLAMENTO, documentNumber: '1' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/sessions/{id}/reversal-requests': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/sessions/${rnd()}/reversal-requests`,
+      corpo: { target: 'expense', targetId: rnd(), reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/sessions/{id}/reversal-requests',
+      'post',
+      (id) => `/cash/sessions/${id}/reversal-requests`,
+      (vic) => vic.comercial.sessaoId,
+      (atk) => ({ target: 'withdrawal', targetId: atk.comercial.sangriaId, reason: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/transfers/{id}/cancel': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({ caminho: `/cash/transfers/${rnd()}/cancel`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /cash/transfers/{id}/cancel',
+      'post',
+      (id) => `/cash/transfers/${id}/cancel`,
+      (vic) => vic.comercial.sangriaId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/reversal-requests': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({ caminho: `/cash/reversal-requests?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /cash/reversal-requests', (u) => `/cash/reversal-requests?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /cash/reversal-requests/{id}': {
+    acesso: ESTORNO_CAIXA_LER,
+    inocua: () => ({ caminho: `/cash/reversal-requests/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /cash/reversal-requests/{id}',
+      'get',
+      (id) => `/cash/reversal-requests/${id}`,
+      (vic) => vic.comercial.estornoCaixaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/reversal-requests/{id}/approve': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/reversal-requests/${rnd()}/approve`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/reversal-requests/{id}/approve',
+      'post',
+      (id) => `/cash/reversal-requests/${id}/approve`,
+      (vic) => vic.comercial.estornoCaixaId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/reversal-requests/{id}/reject': {
+    acesso: VENDAS_APROVAR,
+    inocua: () => ({
+      caminho: `/cash/reversal-requests/${rnd()}/reject`,
+      corpo: { note: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/reversal-requests/{id}/reject',
+      'post',
+      (id) => `/cash/reversal-requests/${id}/reject`,
+      (vic) => vic.comercial.estornoCaixaId,
+      () => ({ note: ISOLAMENTO }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /cash/reversal-requests/{id}/withdraw': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({
+      caminho: `/cash/reversal-requests/${rnd()}/withdraw`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /cash/reversal-requests/{id}/withdraw',
+      'post',
+      (id) => `/cash/reversal-requests/${id}/withdraw`,
+      (vic) => vic.comercial.estornoCaixaId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
   // ---------------------------------------------------------------- Etapa 4a (C-13): vendas
   'GET /sales': {
     acesso: VENDAS_LER,
@@ -6304,6 +6425,269 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         v.problema(`título com ${campo} de outro tenant`, res, 'validation_failed', campo);
       }
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- 0.16.1 (decisões 36 e 37)
+  'POST /finance/titles/received': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/received', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const criar = (body: object) => atk.admin.post('/finance/titles/received', body, chave());
+      const corpo = (patch: object) => ({
+        unitId: atk.unitId,
+        counterparty: { kind: 'other', name: 'Cruzada' },
+        categoryId: rnd(),
+        description: 'Teste de isolamento',
+        amount: '10.00',
+        accountId: atk.comercial.contaBancoId,
+        settledOn: '2026-01-02',
+        ...patch,
+      });
+      await unidadeAlheia(v, 'receita recebida na unidade de outro tenant', (unitId) => criar(corpo({ unitId })), vic);
+      const res = await comoInexistente(
+        v,
+        'receita recebida com a categoria de outro tenant',
+        (x) => criar(corpo({ categoryId: x })),
+        vic.comercial.categoriaId,
+      );
+      v.problema('receita recebida com a categoria de outro tenant', res, 'validation_failed', 'categoryId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/paid': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/paid', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const criar = (body: object) => atk.admin.post('/finance/titles/paid', body, chave());
+      const corpo = (patch: object) => ({
+        unitId: atk.unitId,
+        counterparty: { kind: 'other', name: 'Cruzada' },
+        categoryId: atk.comercial.categoriaId,
+        description: 'Teste de isolamento',
+        amount: '10.00',
+        accountId: atk.comercial.contaBancoId,
+        settledOn: '2026-01-02',
+        ...patch,
+      });
+      await unidadeAlheia(v, 'despesa já paga na unidade de outro tenant', (unitId) => criar(corpo({ unitId })), vic);
+      const alvos: readonly [string, (x: string) => object, string][] = [
+        ['categoryId', (x) => ({ categoryId: x }), vic.comercial.categoriaId],
+        ['accountId', (x) => ({ accountId: x }), vic.comercial.contaBancoId],
+        [
+          'counterparty.supplierId',
+          (x) => ({ counterparty: { kind: 'supplier', supplierId: x } }),
+          vic.suprimentos.fornecedorId,
+        ],
+      ];
+      for (const [campo, montar, id] of alvos) {
+        const res = await comoInexistente(
+          v,
+          `despesa já paga com ${campo} de outro tenant`,
+          (x) => criar(corpo(montar(x))),
+          id,
+        );
+        v.problema(`despesa já paga com ${campo} de outro tenant`, res, 'validation_failed', campo);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/post-review': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/titles/${rnd()}/post-review`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/titles/:id/post-review',
+        atk.admin,
+        'post',
+        (id) => `/finance/titles/${id}/post-review`,
+        vic.comercial.tituloId,
+        { version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/recurring-payables': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/recurring-payables?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /finance/recurring-payables', (u) => `/finance/recurring-payables?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/recurring-payables': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/recurring-payables', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const criar = (body: object) => atk.admin.post('/finance/recurring-payables', body, chave());
+      const corpo = (patch: object) => ({
+        unitId: atk.unitId,
+        counterparty: { kind: 'other', name: 'Cruzada' },
+        categoryId: atk.comercial.categoriaId,
+        description: 'Teste de isolamento',
+        amount: '10.00',
+        firstDueOn: '2026-12-10',
+        ...patch,
+      });
+      await unidadeAlheia(v, 'despesa fixa na unidade de outro tenant', (unitId) => criar(corpo({ unitId })), vic);
+      const alvos: readonly [string, (x: string) => object, string][] = [
+        ['categoryId', (x) => ({ categoryId: x }), vic.comercial.categoriaId],
+        ['expectedAccountId', (x) => ({ expectedAccountId: x }), vic.comercial.contaBancoId],
+        [
+          'counterparty.companyId',
+          (x) => ({ counterparty: { kind: 'company', companyId: x } }),
+          vic.comercial.empresaId,
+        ],
+      ];
+      for (const [campo, montar, id] of alvos) {
+        const res = await comoInexistente(
+          v,
+          `despesa fixa com ${campo} de outro tenant`,
+          (x) => criar(corpo(montar(x))),
+          id,
+        );
+        v.problema(`despesa fixa com ${campo} de outro tenant`, res, 'validation_failed', campo);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/recurring-payables/{id}': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/recurring-payables/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /finance/recurring-payables/:id',
+        atk.admin,
+        'patch',
+        (id) => `/finance/recurring-payables/${id}`,
+        vic.comercial.despesaFixaId,
+        { version: 1, description: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/recurring-payables/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/recurring-payables/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/recurring-payables/:id',
+        atk.admin,
+        'get',
+        (id) => `/finance/recurring-payables/${id}`,
+        vic.comercial.despesaFixaId,
+        undefined,
+        false,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/recurring-payables/{id}/submit': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/recurring-payables/${rnd()}/submit`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/recurring-payables/:id/submit',
+        atk.admin,
+        'post',
+        (id) => `/finance/recurring-payables/${id}/submit`,
+        vic.comercial.despesaFixaId,
+        { version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/recurring-payables/{id}/approve': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/recurring-payables/${rnd()}/approve`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/recurring-payables/:id/approve',
+        atk.admin,
+        'post',
+        (id) => `/finance/recurring-payables/${id}/approve`,
+        vic.comercial.despesaFixaId,
+        { version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/recurring-payables/{id}/reject': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/recurring-payables/${rnd()}/reject`,
+      corpo: { version: 1, reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/recurring-payables/:id/reject',
+        atk.admin,
+        'post',
+        (id) => `/finance/recurring-payables/${id}/reject`,
+        vic.comercial.despesaFixaId,
+        { version: 1, reason: 'Invasão' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/recurring-payables/{id}/end': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/recurring-payables/${rnd()}/end`,
+      corpo: { version: 1, reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/recurring-payables/:id/end',
+        atk.admin,
+        'post',
+        (id) => `/finance/recurring-payables/${id}/end`,
+        vic.comercial.despesaFixaId,
+        { version: 1, reason: 'Invasão' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/recurring-payables/{id}/cancel': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/recurring-payables/${rnd()}/cancel`,
+      corpo: { version: 1, reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/recurring-payables/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/finance/recurring-payables/${id}/cancel`,
+        vic.comercial.despesaFixaId,
+        { version: 1, reason: 'Invasão' },
+        true,
+      ),
     contencao: na(SEM_ALVO),
   },
   'GET /finance/titles/{id}': {
