@@ -11,6 +11,9 @@ export function usePackages() {
   const session = useSession();
   return useMemo(() => createPackagesData(session), [session]);
 }
+export function canReadPackageReports(permissions: C.PermissionCode[]) {
+  return permissions.some((p) => p === "sales.read" || p === "reports.read");
+}
 export function canReadPackageDemand(permissions: C.PermissionCode[]) {
   return permissions.some((p) => p === "stock.read" || p === "sales.read" || p === "reports.read");
 }
@@ -18,21 +21,31 @@ export function PackagesPage({
   title,
   manage = false,
   demand = false,
+  reports = false,
   children,
 }: {
   title: string;
   manage?: boolean;
   demand?: boolean;
+  reports?: boolean;
   children: ReactNode;
 }) {
   const session = useSession();
   const pathname = usePathname();
   const canRead = session.permissions.includes("packages.read");
+  const canReports = canReadPackageReports(session.permissions);
   const canDemand = canReadPackageDemand(session.permissions);
-  const allowed = manage ? session.networkPermissions.includes("packages.manage") : demand ? canDemand : canRead;
+  const allowed = manage
+    ? session.networkPermissions.includes("packages.manage")
+    : reports
+      ? canReports
+      : demand
+        ? canDemand
+        : canRead;
   const links = [
     { href: "/pacotes", label: "Catálogo", visible: canRead },
     { href: "/pacotes/termo", label: "Termo do pacote", visible: canRead },
+    { href: "/pacotes/relatorios", label: "Relatórios", visible: canReports },
     { href: "/pacotes/demanda", label: "Demanda para compras", visible: canDemand },
   ];
   return (
@@ -62,15 +75,6 @@ export function PackagesPage({
                 </Link>
               ))}
           </nav>
-          {session.permissions.includes("reports.read") && (
-            <Link
-              href="/relatorios/pacotes"
-              prefetch={false}
-              className="inline-flex min-h-6 items-center rounded text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Relatórios dos pacotes em Gestão › Relatórios
-            </Link>
-          )}
           {children}
         </div>
       ) : (

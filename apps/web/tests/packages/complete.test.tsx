@@ -38,6 +38,10 @@ vi.mock("@/features/packages/data", async () => {
     },
   };
 });
+vi.mock("@/features/reports/data", async (original) => ({
+  ...(await original<typeof import("@/features/reports/data")>()),
+  createReportsData: () => ({ catalog: async () => ({ items: [] }) }),
+}));
 vi.mock("@/features/catalog/data", async () => ({
   createCatalogData: (await import("@/mocks/supplies/catalog")).createCatalogMock,
 }));

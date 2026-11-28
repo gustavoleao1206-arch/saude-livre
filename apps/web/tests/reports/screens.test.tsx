@@ -118,8 +118,13 @@ it("catálogo agrupado e links de todos os relatórios com selo de exportação"
   for (const code of C.REPORT_CODES)
     expect(screen.getByRole("link", { name: C.REPORT_CATALOG[code].title })).toHaveAttribute(
       "href",
-      `/relatorios/${C.REPORT_CATALOG[code].slug}`,
+      code === "packages"
+        ? "/pacotes/relatorios"
+        : code === "package-demand"
+          ? "/pacotes/demanda"
+          : `/relatorios/${C.REPORT_CATALOG[code].slug}`,
     );
+  expect(screen.getAllByText("Abre na tela Pacotes")).toHaveLength(2);
   // (0.21.0) Os operacionais e o cadastral (gerencial).
   await screen.findByRole("heading", { name: "Gerenciais" });
   expect(screen.getAllByText("Exporta CSV e impressão")).toHaveLength(C.REPORT_CODES.length);

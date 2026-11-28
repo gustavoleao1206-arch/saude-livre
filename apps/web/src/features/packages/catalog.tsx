@@ -20,18 +20,39 @@ import {
   Field,
 } from "@/features/sales/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
-import { PackagesPage, usePackages, Composition, ageRange, canReadPackageDemand } from "./shared";
+import {
+  PackagesPage,
+  usePackages,
+  Composition,
+  ageRange,
+  canReadPackageDemand,
+  canReadPackageReports,
+} from "./shared";
 import { PackageEditor } from "./editor";
 export function PackageListPage() {
   const { session } = useCommerce();
   const router = useRouter();
-  const redirectToDemand = !session.permissions.includes("packages.read") && canReadPackageDemand(session.permissions);
+  const destination = session.permissions.includes("packages.read")
+    ? null
+    : canReadPackageReports(session.permissions)
+      ? "/pacotes/relatorios"
+      : canReadPackageDemand(session.permissions)
+        ? "/pacotes/demanda"
+        : null;
   useEffect(() => {
-    if (redirectToDemand) router.replace("/pacotes/demanda");
-  }, [redirectToDemand, router]);
+    if (destination) router.replace(destination);
+  }, [destination, router]);
   return (
-    <PackagesPage title="Pacotes" demand={redirectToDemand}>
-      {redirectToDemand ? <p role="status">Abrindo Demanda para compras…</p> : <PackageList />}
+    <PackagesPage
+      title="Pacotes"
+      reports={destination === "/pacotes/relatorios"}
+      demand={destination === "/pacotes/demanda"}
+    >
+      {destination ? (
+        <p role="status">Abrindo {destination === "/pacotes/relatorios" ? "Relatórios" : "Demanda para compras"}…</p>
+      ) : (
+        <PackageList />
+      )}
     </PackagesPage>
   );
 }
