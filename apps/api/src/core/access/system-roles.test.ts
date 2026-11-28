@@ -1,6 +1,6 @@
 import { isNetworkOnlyPermission, PERMISSION_CATALOG } from '@sl/contracts';
-import { describe, expect, it } from 'vitest';
-import { requiresMfa, SYSTEM_ROLES, systemRolePermissions } from './system-roles.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mfaBySensitiveRoleEnabled, requiresMfa, SYSTEM_ROLES, systemRolePermissions } from './system-roles.js';
 
 const byKey = Object.fromEntries(SYSTEM_ROLES.map((r) => [r.key, systemRolePermissions(r)]));
 const sorted = (codes: string[]) => [...codes].sort();
@@ -202,5 +202,30 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(systemRolePermissions(reception, catalog)).toContain('patients.merge');
     expect(systemRolePermissions(reception, catalog)).not.toContain('sales.refund');
     expect(systemRolePermissions(cashier, catalog)).not.toContain('sales.refund');
+  });
+});
+
+describe('exigência de MFA por papel sensível (MFA_SENSITIVE_ROLES)', () => {
+  const original = process.env.MFA_SENSITIVE_ROLES;
+  afterEach(() => {
+    if (original === undefined) delete process.env.MFA_SENSITIVE_ROLES;
+    else process.env.MFA_SENSITIVE_ROLES = original;
+  });
+
+  it('ligada por padrão: o administrador da rede exige MFA', () => {
+    delete process.env.MFA_SENSITIVE_ROLES;
+    expect(mfaBySensitiveRoleEnabled()).toBe(true);
+    expect(requiresMfa(byKey.network_admin ?? [])).toBe(true);
+  });
+
+  it('"off" (sem diferenciar maiúsculas nem espaços) desliga a exigência de todos os papéis', () => {
+    process.env.MFA_SENSITIVE_ROLES = ' OFF ';
+    expect(mfaBySensitiveRoleEnabled()).toBe(false);
+    for (const role of SYSTEM_ROLES) expect(requiresMfa(systemRolePermissions(role)), role.key).toBe(false);
+  });
+
+  it('qualquer outro valor mantém a exigência (falha para o lado seguro)', () => {
+    process.env.MFA_SENSITIVE_ROLES = 'desligado';
+    expect(requiresMfa(byKey.network_admin ?? [])).toBe(true);
   });
 });

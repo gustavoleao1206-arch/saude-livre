@@ -44,6 +44,19 @@ describe('permissões efetivas (M01 3.6.1)', () => {
     expect(userRequiresMfa([grant(UNIT_A, ['dashboard.view']), grant(UNIT_B, ['finance.read'])])).toBe(true);
   });
 
+  it('com MFA_SENSITIVE_ROLES=off, só o "MFA para todos" da rede exige', () => {
+    const original = process.env.MFA_SENSITIVE_ROLES;
+    process.env.MFA_SENSITIVE_ROLES = 'off';
+    try {
+      const sensivel = [grant(UNIT_B, ['finance.read'])];
+      expect(userRequiresMfa(sensivel)).toBe(false);
+      expect(userRequiresMfa(sensivel, true)).toBe(true);
+    } finally {
+      if (original === undefined) delete process.env.MFA_SENSITIVE_ROLES;
+      else process.env.MFA_SENSITIVE_ROLES = original;
+    }
+  });
+
   it('rótulo com os papéis de rede e da unidade', () => {
     const grants = [grant(UNIT_A, ['dashboard.view'], 'Recepção'), grant(null, ['reports.read'], 'Auditor')];
     expect(roleLabel(grants, UNIT_A)).toBe('Auditor, Recepção');
