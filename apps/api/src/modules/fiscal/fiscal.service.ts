@@ -86,11 +86,16 @@ export class FiscalService {
       });
       const rows = await tx.fiscalSettings.findMany();
       const byEntity = new Map(rows.map((r) => [r.legalEntityId, r]));
+      const certificates = await this.activeCertificates(tx);
       const users = await this.userNames(
         tx,
         rows.map((r) => r.updatedBy),
       );
-      return { items: entities.map((e) => this.settingsView(e, byEntity.get(e.id) ?? null, users)) };
+      return {
+        items: entities.map((e) =>
+          this.settingsView(e, byEntity.get(e.id) ?? null, users, certificates.get(e.id) ?? null),
+        ),
+      };
     });
   }
 
@@ -150,7 +155,8 @@ export class FiscalService {
         },
         tx,
       );
-      return this.settingsView(entity, row, await this.userNames(tx, [row.updatedBy]));
+      const certificate = (await this.activeCertificates(tx, legalEntityId)).get(legalEntityId) ?? null;
+      return this.settingsView(entity, row, await this.userNames(tx, [row.updatedBy]), certificate);
     });
   }
 
@@ -370,10 +376,20 @@ export class FiscalService {
     return new Map(users.map((u) => [u.id, u.name]));
   }
 
+  /** Fim da validade do certificado A1 ativo de cada CNPJ (ADR-0020). */
+  private async activeCertificates(tx: TenantTransactionClient, legalEntityId?: string): Promise<Map<string, Date>> {
+    const rows = await tx.fiscalCertificate.findMany({
+      where: { status: 'active', ...(legalEntityId ? { legalEntityId } : {}) },
+      select: { legalEntityId: true, notAfter: true },
+    });
+    return new Map(rows.map((r) => [r.legalEntityId, r.notAfter]));
+  }
+
   private settingsView(
     entity: { id: string; cnpj: string; corporateName: string },
     row: Prisma.FiscalSettingsGetPayload<object> | null,
     users: Map<string, string>,
+    certificateNotAfter: Date | null,
   ): FiscalSettings {
     return {
       legalEntityId: entity.id,
@@ -390,7 +406,8 @@ export class FiscalService {
       issRate: row ? money(row.issRate) : '0.00',
       cbsRate: row ? money(row.cbsRate) : '0.90',
       ibsRate: row ? money(row.ibsRate) : '0.10',
-      certificateConfigured: false,
+      certificateConfigured: certificateNotAfter !== null,
+      certificateExpiresAt: certificateNotAfter?.toISOString() ?? null,
       version: row?.version ?? 0,
       updated: row
         ? { at: row.updatedAt.toISOString(), userId: row.updatedBy, name: users.get(row.updatedBy) ?? '' }

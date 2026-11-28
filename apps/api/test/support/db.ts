@@ -86,6 +86,8 @@ export const TENANT_TABLES = [
   // M13 (ADR-0015)
   'fiscal_settings',
   'fiscal_documents',
+  // M13 (ADR-0020)
+  'fiscal_certificates',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)
