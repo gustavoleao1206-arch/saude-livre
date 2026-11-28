@@ -2306,6 +2306,40 @@ export interface paths {
     patch: operations['updateVaccinePackage'];
     trace?: never;
   };
+  '/api/v1/vaccine-packages/{id}/pricing': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resumo comercial na unidade: avulso × doses, a soma, o preço do pacote e o desconto */
+    get: operations['getVaccinePackagePricing'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccine-packages/{id}/duplicate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cria um pacote novo com a composição e as condições da versão atual de outro */
+    post: operations['duplicateVaccinePackage'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/vaccine-packages/{id}/versions': {
     parameters: {
       query?: never;
@@ -4326,6 +4360,8 @@ export interface components {
         | 'package.vaccine_without_price'
         | 'package.term_missing'
         | 'package.swap_other_line'
+        | 'package.expired'
+        | 'package.unit_not_allowed'
         | 'application.package_not_paid'
         | 'appointment.schedule_not_configured'
         | 'appointment.slot_unavailable'
@@ -8238,6 +8274,12 @@ export interface components {
       number: number;
       items: components['schemas']['VaccinePackageItem'][];
       totalDoses: number;
+      usageMonths: number | null;
+      units: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
       created: {
         /** Format: date-time */
         at: string;
@@ -8287,6 +8329,10 @@ export interface components {
       /** @default null */
       ageToMonths: number | null;
       items: components['schemas']['VaccinePackageItemRequest'][];
+      /** @default null */
+      usageMonths: number | null;
+      /** @default [] */
+      unitIds: string[];
     };
     VaccinePackageItemRequest: {
       /** Format: uuid */
@@ -8322,9 +8368,36 @@ export interface components {
       ageToMonths: number | null;
       version: number;
     };
+    VaccinePackagePricing: {
+      /** Format: uuid */
+      packageId: string;
+      /** Format: uuid */
+      unitId: string;
+      versionNumber: number;
+      items: {
+        position: number;
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        doses: number;
+        unitPrice: string | null;
+        subtotal: string | null;
+      }[];
+      listTotal: string | null;
+      packagePrice: string | null;
+      discount: string | null;
+      discountPercent: string | null;
+    };
+    VaccinePackageDuplicateRequest: {
+      name: string;
+    };
     VaccinePackageVersionCreateRequest: {
       version: number;
       items: components['schemas']['VaccinePackageItemRequest'][];
+      /** @default null */
+      usageMonths: number | null;
+      /** @default [] */
+      unitIds: string[];
     };
     VaccinePackageStatusRequest: {
       version: number;
@@ -10174,7 +10247,8 @@ export interface components {
         | 'refund_to_execute'
         | 'sale_unpaid_24h'
         | 'package_dose_overdue'
-        | 'package_stalled';
+        | 'package_stalled'
+        | 'package_expired';
       /** Format: uuid */
       unitId: string;
       /** Format: uuid */
@@ -10506,6 +10580,9 @@ export interface components {
         allocatedAmount: string;
         /** Format: date-time */
         dueAt: string;
+        /** Format: date */
+        usableUntil: string | null;
+        expired: boolean;
       };
     };
     PackageSwapOptions: {
@@ -21082,7 +21159,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `application.package_not_paid` */
+      /** @description Problem (application/problem+json): `application.package_not_paid`, `package.unit_not_allowed`, `package.expired` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -21161,7 +21238,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `application.package_not_paid`, `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required` */
+      /** @description Problem (application/problem+json): `application.package_not_paid`, `package.unit_not_allowed`, `package.expired`, `application.lot_unavailable`, `application.screening_blocked`, `application.registry_required`, `application.guardian_required` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -22521,6 +22598,154 @@ export interface operations {
       };
     };
   };
+  getVaccinePackagePricing: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Resumo comercial pela versão atual */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinePackagePricing'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  duplicateVaccinePackage: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VaccinePackageDuplicateRequest'];
+      };
+    };
+    responses: {
+      /** @description Pacote novo */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccinePackageDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `package.name_duplicate`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   createVaccinePackageVersion: {
     parameters: {
       query?: never;
@@ -23456,7 +23681,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `appointment.schedule_not_configured` */
+      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `package.unit_not_allowed`, `package.expired`, `appointment.schedule_not_configured` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -23788,7 +24013,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `appointment.schedule_not_configured` */
+      /** @description Problem (application/problem+json): `package.expired`, `appointment.schedule_not_configured` */
       422: {
         headers: {
           [name: string]: unknown;

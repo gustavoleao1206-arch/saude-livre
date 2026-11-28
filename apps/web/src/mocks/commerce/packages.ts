@@ -108,6 +108,9 @@ export function addPackageDoses(db: CommerceStore, sale: StoredSale, item: C.Sal
         listPrice: prices[n]!,
         allocatedAmount: money(allocations[n]!),
         dueAt: dates[n]!,
+        // (0.19.0) Sem prazo de uso no mock; as condições do modelo chegam com a T-0036.
+        usableUntil: null,
+        expired: false,
       },
     }),
   );

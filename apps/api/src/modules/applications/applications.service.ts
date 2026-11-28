@@ -33,6 +33,7 @@ import {
   releaseReservation,
   reservationOfEntitlement,
 } from '../appointments/reservations.js';
+import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
 import { postStock } from '../stock/stock-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
@@ -174,7 +175,7 @@ export class ApplicationsService {
   async options(auth: RequestAuth, input: ApplicationOptionsInput): Promise<ApplicationOptions> {
     const unit = requireUnit(auth, input.unitId, 'applications.write', 'aplicar vacinas');
     return this.db.run(async (tx) => {
-      const entitlement = await this.entitlement(tx, input.entitlementId, unit.id, false);
+      const entitlement = await this.entitlement(tx, input.entitlementId, unit, false);
       const personId = entitlement.beneficiaryPersonId!;
       const patient = await tx.patient.findUniqueOrThrow({
         where: { id: personId },
@@ -220,7 +221,7 @@ export class ApplicationsService {
         where: { tenantId_userId: { tenantId, userId: auth.user.id } },
       });
       if (!registry) throw new ProblemException('application.registry_required');
-      const entitlement = await this.entitlement(tx, input.entitlementId, unit.id, true);
+      const entitlement = await this.entitlement(tx, input.entitlementId, unit, true);
       const personId = entitlement.beneficiaryPersonId!;
 
       // Triagem: a versão em vigor, uma resposta por pergunta.
@@ -518,13 +519,18 @@ export class ApplicationsService {
 
   // ================================================================ apoio
 
-  /** Direito de dose da unidade (venda nesta unidade; outra unidade é a Etapa 7), pendente, agendado ou reservado. */
+  /**
+   * Direito de dose a aplicar na unidade, pendente, agendado ou reservado: vendido nesta unidade ou (M09, Q1) dose de
+   * pacote cuja versão autoriza esta unidade, do mesmo CNPJ da venda (entre CNPJs, só na Etapa 7). A dose de pacote
+   * com o prazo de uso vencido (Q2) não é aplicada.
+   */
   private async entitlement(
     tx: TenantTransactionClient,
     id: string,
-    unitId: string,
+    unit: { id: string; timezone: string },
     lock: boolean,
   ): Promise<EntitlementRow> {
+    const unitId = unit.id;
     const rows = lock
       ? await tx.$queryRaw<EntitlementRow[]>`
           SELECT e.id, e.status, e.beneficiary_person_id AS "beneficiaryPersonId", e.vaccine_id AS "vaccineId",
@@ -545,11 +551,18 @@ export class ApplicationsService {
     const row = rows[0];
     if (
       !row ||
-      row.soldUnitId !== unitId ||
+      (row.soldUnitId !== unitId && row.itemKind !== 'package') ||
       !row.beneficiaryPersonId ||
       !['pending', 'scheduled', 'reserved'].includes(row.status)
     ) {
       throw new ProblemException('application.entitlement_unavailable');
+    }
+    if (row.itemKind === 'package') {
+      const use = (await doseUseAt(tx, [row.id], unitId)).get(row.id)!;
+      if (!use.allowedHere) throw new ProblemException('package.unit_not_allowed');
+      if (pastUsableUntil(use.usableUntil, todayIn(unit.timezone, this.clock.now()))) {
+        throw new ProblemException('package.expired');
+      }
     }
     // P2 (ADR-0016): a dose de pacote só é aplicada com o pacote pago (ou pago e devolvido em parte).
     if (row.itemKind === 'package' && !['paid', 'partially_refunded'].includes(row.paymentStatus)) {

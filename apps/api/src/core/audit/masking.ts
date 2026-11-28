@@ -120,6 +120,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'name',
     'ageFromMonths',
     'ageToMonths',
+    'usageMonths',
+    'unitIds',
+    'duplicatedFromId',
     ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
   ],
   'package.updated': ['name', 'description', 'ageFromMonths', 'ageToMonths'].flatMap((f) => [
@@ -130,6 +133,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'package.reactivated': [],
   'package.version_created': [
     'number',
+    'usageMonths',
+    'unitIds',
     ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
   ],
   'package_term.drafted': ['version'],

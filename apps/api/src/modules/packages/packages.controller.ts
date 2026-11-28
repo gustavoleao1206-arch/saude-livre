@@ -17,6 +17,10 @@ import {
   VaccinePackageStatusRequestSchema,
   VaccinePackageUpdateRequestSchema,
   VaccinePackageVersionCreateRequestSchema,
+  VaccinePackageDuplicateRequestSchema,
+  type VaccinePackagePricing,
+  VaccinePackagePricingQuerySchema,
+  VaccinePackagePricingSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -33,6 +37,7 @@ import {
   type VaccinePackageListQueryParsed,
   type VaccinePackageUpdateInput,
   type VaccinePackageVersionCreateInput,
+  type VaccinePackageDuplicateInput,
 } from './packages.service.js';
 
 const NETWORK = { scope: 'network' } as const;
@@ -109,6 +114,52 @@ export class VaccinePackagesController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<VaccinePackageDetail> {
     return this.packages.update(auth, meta.client, id, body);
+  }
+
+  @Get(':id/pricing')
+  @ApiOperation({
+    operationId: 'getVaccinePackagePricing',
+    summary: 'Resumo comercial na unidade: avulso × doses, a soma, o preço do pacote e o desconto',
+  })
+  @ResponseSchema(VaccinePackagePricingSchema, { description: 'Resumo comercial pela versão atual' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  pricing(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Query({ schema: VaccinePackagePricingQuerySchema }) query: { unitId: string },
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<VaccinePackagePricing> {
+    return this.packages.pricing(auth, id, query.unitId);
+  }
+
+  @Post(':id/duplicate')
+  @RequirePermission('packages.manage', NETWORK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'duplicateVaccinePackage',
+    summary: 'Cria um pacote novo com a composição e as condições da versão atual de outro',
+  })
+  @ResponseSchema(VaccinePackageDetailSchema, { status: HttpStatus.CREATED, description: 'Pacote novo' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'package.name_duplicate', 'conflict.idempotency')
+  duplicate(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: VaccinePackageDuplicateRequestSchema }) body: VaccinePackageDuplicateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccinePackageDetail> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.packages.duplicate(auth, meta.client, id, body),
+      { idOf: (p) => p.id, reload: (pid) => this.packages.get(pid) },
+    );
   }
 
   @Post(':id/versions')

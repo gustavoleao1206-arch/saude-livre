@@ -1,5 +1,25 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.19.0 — 2026-11-28 (M09 Pacotes, C-25: condições do modelo, prazo de uso e uso entre unidades)
+
+Pedido do proprietário de 28/11/2026 (módulo completo) e decisões Q1 e Q2 (`.ai/architecture/M09-pacotes.md`, 6.3). As versões 0.15.x são do M13 e as 0.16–0.18, do financeiro, em outras branches.
+
+### Acrescentado
+- `VaccinePackageVersion` grava as condições comerciais com a composição, para valerem as da data da venda:
+  - `usageMonths`: prazo de uso em meses a partir da confirmação (1 a 120; nulo = sem prazo, como no P3);
+  - `units`: unidades autorizadas a aplicar e agendar, além da unidade da venda (até 50). Só valem as do mesmo CNPJ da unidade da venda; entre CNPJs, só depois da Etapa 7.
+- `VaccinePackageCreateRequest` e `VaccinePackageVersionCreateRequest` aceitam `usageMonths` e `unitIds` (padrão: sem prazo e nenhuma unidade). Uma versão nova com a composição e as condições iguais às atuais é recusada.
+- `POST /vaccine-packages/:id/duplicate` (`packages.manage`, `VaccinePackageDuplicateRequest`): um pacote novo com a composição e as condições da versão atual de outro, com outro nome.
+- `GET /vaccine-packages/:id/pricing?unitId=` (`packages.read`) → `VaccinePackagePricing`: o preço avulso de cada vacina × as doses, a soma, o preço do pacote e o desconto em reais e percentual (zero quando o pacote custa mais que o avulso). Na unidade, pela versão atual.
+- `packageUsableUntil()`: o último dia de uso (a data da confirmação mais os meses; no mês mais curto, o último dia dele).
+- `DoseEntitlement.package.usableUntil` e `.expired` (prazo vencido no fuso da unidade da venda, com a dose a aplicar).
+- Alerta `package_expired`: pacote com o prazo vencido e dose a devolver pelo cancelamento (P4). Substitui o de dose atrasada nessas doses.
+- Problemas `package.expired` e `package.unit_not_allowed` (422), na aplicação (`/applications/options` e `POST /applications`) e no agendamento (criar; remarcar só o prazo).
+
+### Mudado
+- `GET /dose-entitlements` com `personId`: traz também as doses de pacote vendidas em outra unidade que valem na unidade pedida (o mesmo saldo nas duas).
+- A dose de pacote é aplicada e agendada na unidade autorizada do mesmo CNPJ; a venda continua da unidade de origem e o lote baixado é o da unidade que aplica.
+
 ## 0.14.3 — 2026-11-27 (M09: as vacinas da troca para quem vende)
 
 Achado na revisão da T-0027: o diálogo de troca de vacina lia o catálogo do estoque (`stock.read`), que a Recepção e o Caixa não têm.

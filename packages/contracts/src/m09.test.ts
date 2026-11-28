@@ -4,6 +4,7 @@ import {
   PERMISSION_CATALOG,
   packageAllocationCents,
   packageDueDates,
+  packageUsableUntil,
   packageRefundCents,
   PackageTermDraftRequestSchema,
   type PackageRefundDoseState,
@@ -28,6 +29,8 @@ describe('M09: catálogo de pacotes', () => {
       ageFromMonths: null,
       ageToMonths: null,
       items: [{ vaccineId: A, doses: 3, intervalDays: 60 }],
+      usageMonths: null,
+      unitIds: [],
     });
   });
 
@@ -203,5 +206,29 @@ describe('M09: previsão das doses do pacote (P3)', () => {
       '2026-01-10T12:00:00.000Z',
       '2026-03-31T15:00:00.000Z',
     ]);
+  });
+});
+
+describe('M09: condições do pacote (0.19.0, Q1 e Q2)', () => {
+  it('o prazo soma os meses à data da confirmação, no último dia do mês quando falta o dia', () => {
+    expect(packageUsableUntil('2026-11-28', null)).toBeNull();
+    expect(packageUsableUntil('2026-11-28', 12)).toBe('2027-11-28');
+    expect(packageUsableUntil('2027-01-31', 1)).toBe('2027-02-28');
+    expect(packageUsableUntil('2028-01-31', 1)).toBe('2028-02-29');
+    expect(packageUsableUntil('2026-12-15', 3)).toBe('2027-03-15');
+  });
+
+  it('o prazo e as unidades vêm na versão nova; sem eles, sem prazo e só a unidade da venda', () => {
+    const items = [{ vaccineId: A, doses: 1 }];
+    expect(VaccinePackageVersionCreateRequestSchema.parse({ version: 1, items })).toMatchObject({
+      usageMonths: null,
+      unitIds: [],
+    });
+    expect(VaccinePackageCreateRequestSchema.safeParse({ name: 'Pacote X', items, unitIds: [B, B] }).success).toBe(
+      false,
+    );
+    expect(VaccinePackageCreateRequestSchema.safeParse({ name: 'Pacote X', items, usageMonths: 0 }).success).toBe(
+      false,
+    );
   });
 });

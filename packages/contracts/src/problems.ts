@@ -360,6 +360,19 @@ export const PROBLEM_CODES = [
       'A troca no pacote é por uma vacina da mesma linha do cartão. Para outra vacina, cancele a dose e venda a outra à parte.',
     field: 'vaccineId',
   },
+  /** (0.19.0) Condições do pacote: prazo de uso (Q2) e unidades autorizadas do mesmo CNPJ (Q1). */
+  {
+    code: 'package.expired',
+    status: 422,
+    message:
+      'O prazo de uso deste pacote venceu. A dose não é mais aplicada nem agendada; o valor volta pelo cancelamento.',
+  },
+  {
+    code: 'package.unit_not_allowed',
+    status: 422,
+    message:
+      'Este pacote não pode ser usado nesta unidade. Ele vale na unidade da venda e nas autorizadas do mesmo CNPJ.',
+  },
   {
     code: 'application.package_not_paid',
     status: 422,

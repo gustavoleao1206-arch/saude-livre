@@ -14,7 +14,8 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
-import { allocateLargestRemainder } from './money.js';
+import { PercentValueSchema } from './finance.js';
+import { allocateLargestRemainder, MoneyValueSchema } from './money.js';
 
 /*
  * M09 Pacotes de vacinação — C-18 (0.14.0; `.ai/architecture/M09-pacotes.md`, seção 3; ADR-0016).
@@ -30,6 +31,10 @@ export const PACKAGE_AGE_MAX_MONTHS = 1_200;
 export const PACKAGE_INTERVAL_MAX_DAYS = 3_650;
 export const PACKAGE_TERM_BODY_MAX = 20_000;
 /** (0.14.2) Alertas da unidade (P3): dose com a previsão vencida há mais de 30 dias; pacote sem aplicação há 90. */
+/** (0.19.0, Q2) Prazo de uso do pacote, em meses (vazio = sem prazo, como no P3). */
+export const PACKAGE_USAGE_MAX_MONTHS = 120;
+/** (0.19.0, Q1) Unidades autorizadas além da unidade da venda (do mesmo CNPJ dela). */
+export const PACKAGE_UNITS_MAX = 50;
 export const PACKAGE_DOSE_OVERDUE_DAYS = 30;
 export const PACKAGE_STALLED_DAYS = 90;
 
@@ -56,6 +61,15 @@ export const VaccinePackageVersionSchema = z
     number: z.number().int().min(1),
     items: z.array(VaccinePackageItemSchema).min(1),
     totalDoses: z.number().int().min(1),
+    /**
+     * (0.19.0) Condições comerciais da versão, gravadas com a composição: valem as da data da venda.
+     * - `usageMonths`: prazo de uso a partir da confirmação (Q2); nulo = sem prazo. Vencido, a dose não é aplicada nem
+     *   agendada, e o valor dela volta pelo cancelamento (P4), sem perda.
+     * - `units`: unidades autorizadas a aplicar e agendar, além da unidade da venda (Q1). Só valem as do mesmo CNPJ da
+     *   unidade da venda; entre CNPJs, só depois do acerto da Etapa 7. Vazio = só a unidade da venda.
+     */
+    usageMonths: z.number().int().min(1).max(PACKAGE_USAGE_MAX_MONTHS).nullable(),
+    units: z.array(z.object({ id: UuidSchema, name: z.string() })),
     created: PersonStampSchema,
   })
   .meta({ id: 'VaccinePackageVersion' });
@@ -129,6 +143,22 @@ const ItemsSchema = z
   .max(PACKAGE_ITEMS_MAX, `No máximo ${PACKAGE_ITEMS_MAX} vacinas`)
   .refine((items) => hasNoDuplicates(items.map((i) => i.vaccineId)), 'Cada vacina entra uma vez só (use as doses)');
 
+/** (0.19.0) Condições comerciais da versão (Q1 e Q2). */
+const ConditionsFields = {
+  usageMonths: z
+    .number({ error: 'Informe o prazo em meses' })
+    .int('Informe o prazo em meses inteiros')
+    .min(1, 'O prazo é de ao menos 1 mês')
+    .max(PACKAGE_USAGE_MAX_MONTHS, `No máximo ${PACKAGE_USAGE_MAX_MONTHS} meses`)
+    .nullable()
+    .default(null),
+  unitIds: z
+    .array(z.uuid({ error: 'Selecione a unidade' }))
+    .max(PACKAGE_UNITS_MAX, `No máximo ${PACKAGE_UNITS_MAX} unidades`)
+    .refine(hasNoDuplicates, 'Unidade repetida')
+    .default([]),
+};
+
 const ageRangeOk = (v: { ageFromMonths: number | null; ageToMonths: number | null }) =>
   v.ageFromMonths === null || v.ageToMonths === null || v.ageFromMonths <= v.ageToMonths;
 const AGE_RANGE_ISSUE = { path: ['ageToMonths'], message: 'A idade final não pode ser menor que a inicial' };
@@ -140,7 +170,7 @@ const PackageFieldsSchema = z.object({
   ageToMonths: MonthsSchema.nullable().default(null),
 });
 
-export const VaccinePackageCreateRequestSchema = PackageFieldsSchema.extend({ items: ItemsSchema })
+export const VaccinePackageCreateRequestSchema = PackageFieldsSchema.extend({ items: ItemsSchema, ...ConditionsFields })
   .refine(ageRangeOk, AGE_RANGE_ISSUE)
   .meta({ id: 'VaccinePackageCreateRequest' });
 export type VaccinePackageCreateRequest = z.input<typeof VaccinePackageCreateRequestSchema>;
@@ -151,11 +181,65 @@ export const VaccinePackageUpdateRequestSchema = PackageFieldsSchema.extend({ ve
   .meta({ id: 'VaccinePackageUpdateRequest' });
 export type VaccinePackageUpdateRequest = z.input<typeof VaccinePackageUpdateRequestSchema>;
 
-/** Composição nova (a próxima versão). As vendas já feitas continuam com a versão delas. */
+/**
+ * Composição ou condições novas (a próxima versão). As vendas já feitas continuam com a versão delas (composição, prazo
+ * e unidades da data da venda).
+ */
 export const VaccinePackageVersionCreateRequestSchema = z
-  .object({ version: VersionSchema, items: ItemsSchema })
+  .object({ version: VersionSchema, items: ItemsSchema, ...ConditionsFields })
   .meta({ id: 'VaccinePackageVersionCreateRequest' });
 export type VaccinePackageVersionCreateRequest = z.input<typeof VaccinePackageVersionCreateRequestSchema>;
+
+/** (0.19.0) `POST /vaccine-packages/:id/duplicate` (`packages.manage`): pacote novo com a versão atual (composição e condições). */
+export const VaccinePackageDuplicateRequestSchema = z
+  .object({ name: cleanText(2, 120) })
+  .meta({ id: 'VaccinePackageDuplicateRequest' });
+export type VaccinePackageDuplicateRequest = z.input<typeof VaccinePackageDuplicateRequestSchema>;
+
+/**
+ * (0.19.0) `GET /vaccine-packages/:id/pricing?unitId` (`packages.read`): o resumo comercial na unidade, pela composição
+ * atual. Cada vacina com o preço avulso vigente × doses; a soma do avulso, o preço do pacote e o desconto em reais e em %.
+ * Sem algum preço avulso, a soma, o desconto e o percentual ficam nulos.
+ */
+export const VaccinePackagePricingQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type VaccinePackagePricingQuery = z.input<typeof VaccinePackagePricingQuerySchema>;
+export const VaccinePackagePricingSchema = z
+  .object({
+    packageId: UuidSchema,
+    unitId: UuidSchema,
+    versionNumber: z.number().int().min(1),
+    items: z.array(
+      z.object({
+        position: z.number().int().min(1),
+        vaccineId: UuidSchema,
+        vaccineName: z.string(),
+        doses: z.number().int().min(1),
+        unitPrice: MoneyValueSchema.nullable(),
+        subtotal: MoneyValueSchema.nullable(),
+      }),
+    ),
+    listTotal: MoneyValueSchema.nullable(),
+    packagePrice: MoneyValueSchema.nullable(),
+    discount: MoneyValueSchema.nullable(),
+    discountPercent: PercentValueSchema.nullable(),
+  })
+  .meta({ id: 'VaccinePackagePricing' });
+export type VaccinePackagePricing = z.infer<typeof VaccinePackagePricingSchema>;
+
+/**
+ * (0.19.0, Q2) Último dia de uso da dose: a data da confirmação (no fuso da unidade) mais o prazo em meses. No mês sem o
+ * dia, vale o último dia do mês (31/01 + 1 mês = 28 ou 29/02). Sem prazo, nulo.
+ */
+export const packageUsableUntil = (confirmedOn: string, usageMonths: number | null): string | null => {
+  if (usageMonths === null) return null;
+  const [y, m, d] = confirmedOn.split('-').map(Number) as [number, number, number];
+  const total = m - 1 + usageMonths;
+  const year = y + Math.floor(total / 12);
+  const month = total % 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const day = Math.min(d, last);
+  return `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
 
 export const VaccinePackageStatusRequestSchema = z
   .object({ version: VersionSchema })

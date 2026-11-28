@@ -28,6 +28,9 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
     number,
     created: stamp(s),
     totalDoses: items.reduce((n, i) => n + i.doses, 0),
+    // (0.19.0) Sem prazo e só a unidade da venda no mock; as condições do modelo chegam com a T-0036.
+    usageMonths: null,
+    units: [],
     items: items.map((i, index) => {
       const v = getSuppliesStore(s).vaccines.find((v) => v.id === i.vaccineId);
       if (!v || v.status !== "active" || !v.cardGroup)

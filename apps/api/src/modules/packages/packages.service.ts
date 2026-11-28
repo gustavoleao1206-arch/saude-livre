@@ -16,6 +16,11 @@ import {
   type VaccinePackageUpdateRequestSchema,
   type VaccinePackageVersion,
   type VaccinePackageVersionCreateRequestSchema,
+  type VaccinePackageDuplicateRequestSchema,
+  type VaccinePackagePricing,
+  centsToMoney,
+  effectiveDiscountPercent,
+  moneyToCents,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -31,6 +36,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { currentPrices, priceKey } from '../sales/sales-config.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 
 export type VaccinePackageCreateInput = z.output<typeof VaccinePackageCreateRequestSchema>;
@@ -39,6 +45,12 @@ export type VaccinePackageVersionCreateInput = z.output<typeof VaccinePackageVer
 export type VaccinePackageListQueryParsed = z.output<typeof VaccinePackageListQuerySchema>;
 export type PackageTermDraftInput = z.output<typeof PackageTermDraftRequestSchema>;
 type ItemInput = z.output<typeof VaccinePackageItemRequestSchema>;
+/** (C-25, Q1 e Q2) Condições comerciais gravadas na versão. */
+interface Conditions {
+  readonly usageMonths: number | null;
+  readonly unitIds: readonly string[];
+}
+export type VaccinePackageDuplicateInput = z.output<typeof VaccinePackageDuplicateRequestSchema>;
 
 type PackageRow = Prisma.VaccinePackageGetPayload<object>;
 type VersionRow = Prisma.VaccinePackageVersionGetPayload<object>;
@@ -141,7 +153,8 @@ export class PackagesService {
         if (isUniqueViolation(error)) throw new ProblemException('package.name_duplicate');
         throw error;
       }
-      await this.insertVersion(tx, auth, row.id, 1, input.items, now);
+      await this.assertUnits(tx, input.unitIds);
+      await this.insertVersion(tx, auth, row.id, 1, input.items, input, now);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -154,6 +167,8 @@ export class PackagesService {
             ageFromMonths: row.ageFromMonths,
             ageToMonths: row.ageToMonths,
             items: auditItems(input.items, names),
+            usageMonths: input.usageMonths,
+            unitIds: input.unitIds,
           },
         },
         tx,
@@ -257,13 +272,16 @@ export class PackagesService {
         orderBy: { number: 'desc' },
       });
       const lastItems = await tx.vaccinePackageItem.findMany({ where: { versionId: last.id } });
-      if (sameComposition(lastItems, input.items)) {
-        throw fieldError('items', 'A composição é igual à versão atual');
+      const sameConditions =
+        last.usageMonths === input.usageMonths && [...last.unitIds].sort().join() === [...input.unitIds].sort().join();
+      if (sameComposition(lastItems, input.items) && sameConditions) {
+        throw fieldError('items', 'A composição e as condições são iguais às da versão atual');
       }
+      await this.assertUnits(tx, input.unitIds);
       const names = await this.assertVaccines(tx, input.items);
       const now = this.clock.now();
       const number = last.number + 1;
-      await this.insertVersion(tx, auth, id, number, input.items, now);
+      await this.insertVersion(tx, auth, id, number, input.items, input, now);
       const row = await tx.vaccinePackage.update({
         where: { id },
         data: { version: { increment: 1 }, updatedAt: now, updatedBy: auth.user.id },
@@ -275,7 +293,12 @@ export class PackagesService {
           entityType: 'vaccine_package',
           entityId: row.id,
           entityLabel: row.name,
-          changes: { number, items: auditItems(input.items, names) },
+          changes: {
+            number,
+            items: auditItems(input.items, names),
+            usageMonths: input.usageMonths,
+            unitIds: input.unitIds,
+          },
         },
         tx,
       );
@@ -363,6 +386,136 @@ export class PackagesService {
 
   // ---------------------------------------------------------------- auxiliares
 
+  /** (Q1) Unidades autorizadas: unidades ativas da rede (o mesmo CNPJ da venda é conferido no uso). */
+  private async assertUnits(tx: TenantTransactionClient, unitIds: readonly string[]): Promise<void> {
+    if (unitIds.length === 0) return;
+    const found = await tx.unit.findMany({
+      where: { id: { in: [...unitIds] }, status: 'active' },
+      select: { id: true },
+    });
+    const ok = new Set(found.map((u) => u.id));
+    unitIds.forEach((uid, i) => {
+      if (!ok.has(uid)) throw fieldError(`unitIds.${String(i)}`, 'Selecione uma unidade ativa da rede');
+    });
+  }
+
+  /** Pacote novo a partir da versão atual de outro: a mesma composição e as mesmas condições, com outro nome. */
+  async duplicate(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: VaccinePackageDuplicateInput,
+  ): Promise<VaccinePackageDetail> {
+    return this.db.run(async (tx) => {
+      const source = await tx.vaccinePackage.findUnique({ where: { id } });
+      if (!source) throw new ProblemException('resource.not_found');
+      const last = await tx.vaccinePackageVersion.findFirstOrThrow({
+        where: { packageId: id },
+        orderBy: { number: 'desc' },
+      });
+      const items = await tx.vaccinePackageItem.findMany({
+        where: { versionId: last.id },
+        orderBy: { position: 'asc' },
+      });
+      const names = await this.assertVaccines(
+        tx,
+        items.map((i) => ({ vaccineId: i.vaccineId, doses: i.doses, intervalDays: i.intervalDays })),
+      );
+      const now = this.clock.now();
+      let row: PackageRow;
+      try {
+        row = await tx.vaccinePackage.create({
+          data: {
+            tenantId: auth.session.tenantId,
+            name: input.name,
+            nameKey: normalizeCatalogName(input.name),
+            description: source.description,
+            ageFromMonths: source.ageFromMonths,
+            ageToMonths: source.ageToMonths,
+            createdAt: now,
+            createdBy: auth.user.id,
+            updatedAt: now,
+            updatedBy: auth.user.id,
+          },
+        });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new ProblemException('package.name_duplicate');
+        throw error;
+      }
+      const itemInputs = items.map((i) => ({ vaccineId: i.vaccineId, doses: i.doses, intervalDays: i.intervalDays }));
+      await this.insertVersion(
+        tx,
+        auth,
+        row.id,
+        1,
+        itemInputs,
+        { usageMonths: last.usageMonths, unitIds: last.unitIds },
+        now,
+      );
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'package.created',
+          entityType: 'vaccine_package',
+          entityId: row.id,
+          entityLabel: row.name,
+          changes: {
+            name: row.name,
+            ageFromMonths: row.ageFromMonths,
+            ageToMonths: row.ageToMonths,
+            items: auditItems(itemInputs, names),
+            usageMonths: last.usageMonths,
+            unitIds: last.unitIds,
+            duplicatedFromId: id,
+          },
+        },
+        tx,
+      );
+      return this.detail(tx, row.id);
+    });
+  }
+
+  /** Resumo comercial na unidade, pela versão atual: avulso × doses, a soma, o preço do pacote e o desconto. */
+  async pricing(auth: RequestAuth, id: string, unitId: string): Promise<VaccinePackagePricing> {
+    if (!auth.units.some((u) => u.id === unitId)) {
+      throw fieldError('unitId', 'Selecione uma unidade a que você tem acesso');
+    }
+    return this.db.run(async (tx) => {
+      const pkg = await tx.vaccinePackage.findUnique({ where: { id }, select: { id: true } });
+      if (!pkg) throw new ProblemException('resource.not_found');
+      const version = (await this.versionsOf(tx, [id], true)).get(id)![0]!;
+      const prices = await currentPrices(tx, unitId, this.clock.now());
+      const items = version.items.map((i) => {
+        const unit = prices.get(priceKey('vaccine', i.vaccineId))?.price ?? null;
+        return {
+          position: i.position,
+          vaccineId: i.vaccineId,
+          vaccineName: i.vaccineName,
+          doses: i.doses,
+          unitPrice: unit,
+          subtotal: unit === null ? null : centsToMoney(moneyToCents(unit) * BigInt(i.doses)),
+        };
+      });
+      const packagePrice = prices.get(priceKey('package', id))?.price ?? null;
+      const complete = items.every((i) => i.subtotal !== null);
+      const listCents = complete ? items.reduce((sum, i) => sum + moneyToCents(i.subtotal!), 0n) : null;
+      // Desconto do pacote sobre o avulso; um pacote mais caro que o avulso mostra desconto zero.
+      const raw = listCents !== null && packagePrice !== null ? listCents - moneyToCents(packagePrice) : null;
+      const discountCents = raw === null ? null : raw > 0n ? raw : 0n;
+      return {
+        packageId: id,
+        unitId,
+        versionNumber: version.number,
+        items,
+        listTotal: listCents === null ? null : centsToMoney(listCents),
+        packagePrice,
+        discount: discountCents === null ? null : centsToMoney(discountCents),
+        discountPercent:
+          discountCents === null || listCents === null ? null : effectiveDiscountPercent(discountCents, listCents),
+      };
+    });
+  }
+
   private async lock(tx: TenantTransactionClient, id: string): Promise<PackageRow> {
     // Trava antes de conferir a versão: duas edições da mesma versão não passam juntas.
     await tx.$queryRaw`SELECT id FROM vaccine_packages WHERE id = ${id}::uuid FOR UPDATE`;
@@ -394,10 +547,19 @@ export class PackagesService {
     packageId: string,
     number: number,
     items: readonly ItemInput[],
+    conditions: Conditions,
     now: Date,
   ): Promise<void> {
     const version = await tx.vaccinePackageVersion.create({
-      data: { tenantId: auth.session.tenantId, packageId, number, createdAt: now, createdBy: auth.user.id },
+      data: {
+        tenantId: auth.session.tenantId,
+        packageId,
+        number,
+        usageMonths: conditions.usageMonths,
+        unitIds: [...conditions.unitIds],
+        createdAt: now,
+        createdBy: auth.user.id,
+      },
       select: { id: true },
     });
     await tx.vaccinePackageItem.createMany({
@@ -439,7 +601,7 @@ export class PackagesService {
       where: { versionId: { in: versions.map((v) => v.id) } },
       orderBy: [{ versionId: 'asc' }, { position: 'asc' }],
     });
-    const [vaccines, users] = await Promise.all([
+    const [vaccines, users, units] = await Promise.all([
       tx.vaccine.findMany({
         where: { id: { in: [...new Set(items.map((i) => i.vaccineId))] } },
         select: { id: true, name: true, cardGroup: true },
@@ -448,7 +610,12 @@ export class PackagesService {
         where: { id: { in: [...new Set(versions.map((v) => v.createdBy))] } },
         select: { id: true, name: true },
       }),
+      tx.unit.findMany({
+        where: { id: { in: [...new Set(versions.flatMap((v) => v.unitIds))] } },
+        select: { id: true, name: true },
+      }),
     ]);
+    const unitName = new Map(units.map((u) => [u.id, u.name]));
     const vaccine = new Map(vaccines.map((v) => [v.id, v]));
     const user = new Map(users.map((u) => [u.id, u.name]));
     const itemsOf = new Map<string, ItemRow[]>();
@@ -467,6 +634,8 @@ export class PackagesService {
           intervalDays: i.intervalDays,
         })),
         totalDoses: own.reduce((sum, i) => sum + i.doses, 0),
+        usageMonths: v.usageMonths,
+        units: v.unitIds.map((uid) => ({ id: uid, name: unitName.get(uid) ?? '' })),
         created: { at: v.createdAt.toISOString(), userId: v.createdBy, name: user.get(v.createdBy) ?? '' },
       };
       out.set(v.packageId, [...(out.get(v.packageId) ?? []), view]);

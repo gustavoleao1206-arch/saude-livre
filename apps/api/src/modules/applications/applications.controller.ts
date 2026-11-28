@@ -65,6 +65,8 @@ export class ApplicationsController {
     'validation_failed',
     'application.entitlement_unavailable',
     'application.package_not_paid',
+    'package.unit_not_allowed',
+    'package.expired',
   )
   options(
     @Query({ schema: ApplicationOptionsQuerySchema }) query: ApplicationOptionsInput,
@@ -86,6 +88,8 @@ export class ApplicationsController {
     'conflict.idempotency',
     'application.entitlement_unavailable',
     'application.package_not_paid',
+    'package.unit_not_allowed',
+    'package.expired',
     'application.lot_unavailable',
     'application.screening_outdated',
     'application.screening_blocked',

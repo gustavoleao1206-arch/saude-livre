@@ -1443,6 +1443,8 @@ model DoseEntitlement {
   packageItemPosition Int?      @map("package_item_position")
   listPrice           Decimal?  @map("list_price") @db.Decimal(14, 2)
   allocatedAmount     Decimal?  @map("allocated_amount") @db.Decimal(14, 2)
+  /// M09 (Q2): último dia de uso da dose de pacote (nulo = sem prazo).
+  usableUntil         DateTime? @map("usable_until") @db.Date
 
   sale Sale     @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   item SaleItem @relation(fields: [tenantId, saleItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -2211,12 +2213,16 @@ model VaccinePackage {
 
 /// Versão da composição do pacote. Só inclusão; a venda guarda a versão vendida.
 model VaccinePackageVersion {
-  tenantId  String   @map("tenant_id") @db.Uuid
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  packageId String   @map("package_id") @db.Uuid
-  number    Int
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy String   @map("created_by") @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  packageId   String   @map("package_id") @db.Uuid
+  number      Int
+  /// Q2: prazo de uso em meses (nulo = sem prazo).
+  usageMonths Int?     @map("usage_months")
+  /// Q1: unidades autorizadas além da unidade da venda (só as do mesmo CNPJ dela).
+  unitIds     String[] @default([]) @map("unit_ids") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
 
   @@unique([tenantId, id])
   @@unique([tenantId, packageId, number])

@@ -3863,6 +3863,50 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M09 (C-25, Q1/Q2): o resumo comercial na unidade e a duplicação do modelo.
+  'GET /vaccine-packages/{id}/pricing': {
+    acesso: PACOTES_LER,
+    inocua: (m) => ({ caminho: `/vaccine-packages/${rnd()}/pricing?unitId=${m.un.MCZ}`, status: [400, 404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /vaccine-packages/{id}/pricing',
+        atk.admin,
+        'get',
+        (id) => `/vaccine-packages/${id}/pricing?unitId=${atk.unitId}`,
+        vic.pacotes.pacoteId,
+      );
+      // A unidade de outra rede é recusada como uma unidade sem acesso.
+      await comoInexistente(
+        v,
+        'GET /vaccine-packages/{id}/pricing com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/vaccine-packages/${atk.pacotes.pacoteId}/pricing?unitId=${unitId}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /vaccine-packages/{id}/duplicate': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({
+      caminho: `/vaccine-packages/${rnd()}/duplicate`,
+      corpo: { name: 'Cópia de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /vaccine-packages/{id}/duplicate',
+        atk.admin,
+        'post',
+        (id) => `/vaccine-packages/${id}/duplicate`,
+        vic.pacotes.pacoteId,
+        { name: 'Cópia invasora' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /package-terms': {
     acesso: PACOTES_LER,
     csrfNaLeitura: true,

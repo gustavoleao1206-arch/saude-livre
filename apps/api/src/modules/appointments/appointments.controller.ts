@@ -143,6 +143,8 @@ export class AppointmentsController {
     'resource.not_found',
     'appointment.patient_unavailable',
     'appointment.entitlement_unavailable',
+    'package.unit_not_allowed',
+    'package.expired',
     ...SLOT_PROBLEMS,
   )
   create(
@@ -179,6 +181,7 @@ export class AppointmentsController {
     'resource.not_found',
     'resource.version_conflict',
     'appointment.invalid_transition',
+    'package.expired',
     ...SLOT_PROBLEMS,
   )
   reschedule(

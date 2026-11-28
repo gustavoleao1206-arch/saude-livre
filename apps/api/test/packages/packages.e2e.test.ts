@@ -131,7 +131,7 @@ describe('Pacotes: catálogo, versões e termo (sl_test)', () => {
       ],
     });
     expect(expectProblem(igual, 400, 'validation_failed').errors).toEqual([
-      { path: 'items', message: 'A composição é igual à versão atual' },
+      { path: 'items', message: 'A composição e as condições são iguais às da versão atual' },
     ]);
 
     // Versão 2: a versão 1 continua no histórico (é a das vendas antigas).
@@ -183,12 +183,15 @@ describe('Pacotes: catálogo, versões e termo (sl_test)', () => {
         { vaccineId: gripe, vaccineName: 'Influenza tetravalente', doses: 2, intervalDays: 30 },
         { vaccineId: hpv, vaccineName: 'HPV nonavalente', doses: 1, intervalDays: null },
       ],
+      // (0.19.0) As condições comerciais da versão: sem prazo e só a unidade da venda.
+      usageMonths: null,
+      unitIds: [],
     });
     expect(eventos[1]!.changes).toEqual({
       before: { name: 'Pacote 1º ano', ageToMonths: 24 },
       after: { name: 'Pacote primeiro ano', ageToMonths: null },
     });
-    expect(eventos[2]!.changes).toMatchObject({ number: 2 });
+    expect(eventos[2]!.changes).toMatchObject({ number: 2, usageMonths: null, unitIds: [] });
   });
 
   it('lista com busca e cursor; a Recepção consulta e não gere', async () => {
