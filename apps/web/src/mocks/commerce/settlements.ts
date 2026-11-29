@@ -30,6 +30,7 @@ export type SettlementOperations = Pick<
   | "transfers"
   | "createTransfer"
   | "confirmDeposit"
+  | "reverseTransfer"
   | "statement"
 >;
 export function createSettlementOperations(s: C.SessionContext): SettlementOperations {
@@ -154,11 +155,17 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
           receiveNote: null,
           recorded: stamp(s),
           received: null,
+          reversed: null,
         });
         db().financeTransfers.push(t);
         post(db(), v.kind === "deposit" ? "transfer_dispatch" : "transfer_direct", t.id, s);
         return t;
       });
+    },
+    // 0.23.0 (C-23, G6): a regra do estorno no mock vem na T-0034, espelhando a API
+    // (`.ai/architecture/M06-revisao-financeiro.md`, 5.3).
+    async reverseTransfer() {
+      return fail("resource.not_found");
     },
     async confirmDeposit(key, input) {
       await authorize(s, "finance.write");

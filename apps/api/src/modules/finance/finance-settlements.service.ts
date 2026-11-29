@@ -557,7 +557,9 @@ export class FinanceSettlementsService {
         select: { id: true, name: true, kind: true },
       }),
       tx.user.findMany({
-        where: { id: { in: [t.recordedBy, ...(t.receivedBy ? [t.receivedBy] : [])] } },
+        where: {
+          id: { in: [t.recordedBy, ...(t.receivedBy ? [t.receivedBy] : []), ...(t.reversedBy ? [t.reversedBy] : [])] },
+        },
         select: { id: true, name: true },
       }),
     ]);
@@ -577,6 +579,15 @@ export class FinanceSettlementsService {
       received:
         t.receivedAt && t.receivedBy
           ? { at: t.receivedAt.toISOString(), userId: t.receivedBy, name: userName.get(t.receivedBy) ?? '' }
+          : null,
+      reversed:
+        t.reversedAt && t.reversedBy && t.reverseReason
+          ? {
+              at: t.reversedAt.toISOString(),
+              userId: t.reversedBy,
+              name: userName.get(t.reversedBy) ?? '',
+              reason: t.reverseReason,
+            }
           : null,
     };
   }
@@ -698,6 +709,56 @@ export class FinanceSettlementsService {
           entityType: 'finance_transfer',
           entityId: id,
           changes: { amount: m2(transfer.amount), receivedAmount: centsToMoney(received) },
+        },
+        tx,
+      );
+      return this.transferView(tx, id);
+    });
+  }
+
+  /**
+   * Estorno da transferência entre contas ou do depósito (0.23.0, C-23, G6): `finance.approve` nas duas contas
+   * (a bancária sem unidade, só de rede), outra pessoa que não registrou nem confirmou, com motivo. A
+   * `finance_post` estorna todos os lançamentos, do último ao primeiro; o cofre que ficaria negativo recusa.
+   */
+  async reverseTransfer(auth: RequestAuth, client: ClientInfo, id: string, reason: string): Promise<FinanceTransfer> {
+    return this.db.run(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM finance_transfers WHERE id = ${id}::uuid FOR UPDATE`;
+      const transfer = await tx.financeTransfer.findUnique({ where: { id } });
+      if (!transfer || !['transfer', 'deposit'].includes(transfer.kind)) {
+        throw new ProblemException('resource.not_found');
+      }
+      const accounts = await tx.financeAccount.findMany({
+        where: { id: { in: [transfer.fromAccountId, transfer.toAccountId] } },
+        select: { unitId: true },
+      });
+      const approver = (a: { unitId: string | null }) =>
+        a.unitId
+          ? hasAt(auth.grants, a.unitId, 'finance.approve')
+          : networkPermissions(auth.grants).includes('finance.approve');
+      if (accounts.length !== 2 || !accounts.every(approver)) throw new ProblemException('resource.not_found');
+      if (transfer.status !== 'done' && !(transfer.kind === 'deposit' && transfer.status === 'in_transit')) {
+        throw new ProblemException('finance.invalid_transition');
+      }
+      if (transfer.recordedBy === auth.user.id || transfer.receivedBy === auth.user.id) {
+        throw new ProblemException('finance.self_approval', {
+          detail: 'O estorno é feito por outra pessoa, que não registrou nem confirmou a transferência.',
+        });
+      }
+      await tx.financeTransfer.update({
+        where: { id },
+        data: { status: 'reversed', reversedAt: this.clock.now(), reversedBy: auth.user.id, reverseReason: reason },
+      });
+      await postFinance(tx, 'transfer_reversal', id, auth.user.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: transfer.unitId,
+          unitName: null,
+          action: 'finance.transfer_reversed',
+          entityType: 'finance_transfer',
+          entityId: id,
+          changes: { kind: transfer.kind, previousStatus: transfer.status, amount: m2(transfer.amount), reason },
         },
         tx,
       );

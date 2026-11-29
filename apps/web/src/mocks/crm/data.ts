@@ -140,9 +140,14 @@ export function createCrmMock(session: C.SessionContext): CrmData {
         groups: v.groups,
         consentRevoked: v.outcome === "opted_out",
         created: stamp(session),
+        voided: null,
       });
       store().contacts.unshift(contact);
       return clone(contact);
+    },
+    // 0.23.0 (C-23, G12): a regra da anulação no mock vem na T-0034.
+    async voidContact() {
+      return fail("resource.not_found");
     },
     async history(input) {
       await authorize(session, "crm.read");

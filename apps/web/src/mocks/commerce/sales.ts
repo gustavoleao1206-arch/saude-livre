@@ -266,10 +266,15 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           price: money(cents(v.price)),
           validFrom,
           created: stamp(s),
+          cancelled: null,
         };
         db().prices.push(p);
         return p;
       });
+    },
+    // 0.23.0 (C-23, G7): a regra do cancelamento no mock vem na T-0034.
+    async cancelPrice() {
+      return fail("resource.not_found");
     },
     async discountLimits() {
       await authorize(s, "admin.settings.manage", true);

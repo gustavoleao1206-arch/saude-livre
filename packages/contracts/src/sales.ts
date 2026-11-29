@@ -138,6 +138,11 @@ export const SalePriceEntrySchema = z
     price: MoneyValueSchema,
     validFrom: IsoDateTimeSchema,
     created: PersonStampSchema,
+    /**
+     * (0.23.0, C-23, G7) Preço agendado cancelado antes da vigência (`POST /sale-prices/:id/cancel`,
+     * `sales.prices.manage` de rede): fica no histórico com a marca e não vale para a venda.
+     */
+    cancelled: PersonStampSchema.nullable(),
   })
   .meta({ id: 'SalePriceEntry' });
 export type SalePriceEntry = z.infer<typeof SalePriceEntrySchema>;

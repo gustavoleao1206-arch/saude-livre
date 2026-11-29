@@ -213,6 +213,23 @@ export class SalePricesController {
       { idOf: (p) => p.id, reload: (id) => this.sales.getPrice(id) },
     );
   }
+
+  @Post(':id/cancel')
+  @RequirePermission('sales.prices.manage', NETWORK)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'cancelSalePrice',
+    summary: 'Cancela o preço agendado, antes da vigência (a linha fica no histórico, com a marca)',
+  })
+  @ResponseSchema(SalePriceEntrySchema, { description: 'Preço cancelado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'sale.price_in_effect')
+  cancel(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SalePriceEntry> {
+    return this.sales.cancelPrice(auth, meta.client, id);
+  }
 }
 
 /** Alçadas de desconto por papel (decisão 2): `admin.settings.manage` de rede. */

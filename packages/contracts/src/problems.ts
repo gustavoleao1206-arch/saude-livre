@@ -373,6 +373,12 @@ export const PROBLEM_CODES = [
     message:
       'Esta pessoa não está mais na lista desta unidade (contato recente, autorização retirada ou nada a oferecer). Atualize a lista.',
   },
+  /** (0.23.0, C-23) Anulação do registro: o autor nas primeiras 24 horas; depois, ou de outra pessoa, o Gerente. */
+  {
+    code: 'crm.void_not_allowed',
+    status: 403,
+    message: 'Passadas 24 horas, ou num registro de outra pessoa, só o Gerente anula o contato.',
+  },
   {
     code: 'crm.channel_not_allowed',
     status: 422,
@@ -667,6 +673,12 @@ export const PROBLEM_CODES = [
     code: 'sale.price_changed',
     status: 409,
     message: 'A tabela de preços mudou desde o rascunho. Confira os novos valores e confirme de novo.',
+  },
+  /** (0.23.0, C-23) Cancelar preço: só o agendado, antes da vigência. */
+  {
+    code: 'sale.price_in_effect',
+    status: 409,
+    message: 'Este preço já está em vigor. Para trocá-lo, cadastre um preço novo.',
   },
   {
     code: 'sale.duplicate_payment_reference',
