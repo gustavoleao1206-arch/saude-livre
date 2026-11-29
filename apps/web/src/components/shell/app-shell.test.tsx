@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { beforeAll, beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
@@ -24,6 +24,7 @@ beforeEach(() => {
   document.cookie = "sidebar_state=; max-age=0; path=/";
   localStorage.clear();
 });
+afterEach(() => vi.unstubAllEnvs());
 function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolean; profile?: MockProfile }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="light">
@@ -37,6 +38,23 @@ function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolea
   );
 }
 describe("App Shell", () => {
+  it.each([true, false])("omite os avisos e o rodapé lateral em produção (menu aberto: %s)", (defaultOpen) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { container } = render(<Shell defaultOpen={defaultOpen} />);
+    expect(screen.queryByText("Ambiente de demonstração")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Dados fictícios para demonstração/)).not.toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(/^SAÚDE LIVRE CRM$/);
+    expect(container.querySelector('[data-slot="sidebar-footer"]')).not.toBeInTheDocument();
+    expect(container.querySelector(".lucide-flask-conical")).not.toBeInTheDocument();
+  });
+  it("mantém os avisos e o ícone de demonstração no ambiente de teste", () => {
+    const { container } = render(<Shell />);
+    expect(screen.getByText("Ambiente de demonstração")).toBeVisible();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(/^SAÚDE LIVRE CRM · Dados fictícios para demonstração$/);
+    const sidebarFooter = container.querySelector('[data-slot="sidebar-footer"]');
+    expect(sidebarFooter).toHaveTextContent("Ambiente de demonstração");
+    expect(sidebarFooter?.querySelector(".lucide-flask-conical")).toBeInTheDocument();
+  });
   it("recolhe, expande e persiste a preferência em cookie", async () => {
     const user = userEvent.setup();
     const { container, unmount } = render(<Shell />);

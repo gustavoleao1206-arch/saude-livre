@@ -7,7 +7,7 @@ import {
   FiscalSettingsUpdateRequestSchema,
 } from './fiscal.js';
 
-/** M13 (0.23.0, ADR-0020): o emissor nacional na configuração fiscal do CNPJ. */
+/** M13 (0.24.0, ADR-0020): o emissor nacional na configuração fiscal do CNPJ. */
 describe('contratos M13: emissor nacional por CNPJ', () => {
   const pronto = {
     environment: 'homologation',
@@ -66,7 +66,7 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
     expect(caminhos(r)).toEqual(['municipalityCode', 'national.environment', 'serviceCode', 'serviceDescription']);
   });
 
-  it('a resposta sem `national` (cliente e mock anteriores à 0.23.0) continua válida', () => {
+  it('a resposta sem `national` (cliente e mock anteriores à 0.24.0) continua válida', () => {
     const antiga = {
       legalEntityId: '0190f8a5-0000-7000-8000-000000000001',
       cnpj: '11222333000181',

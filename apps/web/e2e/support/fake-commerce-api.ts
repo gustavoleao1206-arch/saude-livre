@@ -87,6 +87,8 @@ const ROUTES = [
   route("GET", "sale-prices/current", 200, (a, _i, q) => a.sales.currentPrices(q as never)),
   route("GET", "sale-prices/history", 200, (a, _i, q) => a.sales.priceHistory(q as never)),
   route("POST", "sale-prices", 201, (a, _i, _q, b) => a.sales.createPrice(b), IDEM),
+  // 0.23.0 (C-23).
+  route("POST", "sale-prices/:id/cancel", 200, (a, [id]) => a.sales.cancelPrice(id!)),
   route("GET", "settings/sale-discount-limits", 200, (a) => a.sales.discountLimits()),
   route("PUT", "settings/sale-discount-limits", 200, (a, _i, _q, b) => a.sales.updateDiscountLimits(b)),
   // --- vendas (4.2)
@@ -136,6 +138,7 @@ const ROUTES = [
   // --- CRM modo A (M11, ADR-0017; T-0026): a lista de contatos da recepção, o registro e o histórico
   route("GET", "crm/contact-list", 200, (a, _i, q) => a.crm.contactList(q as never)),
   route("POST", "crm/contacts", 201, (a, _i, _q, b) => a.crm.registerContact(b), IDEM),
+  route("POST", "crm/contacts/:id/void", 200, (a, [id], _q, b) => a.crm.voidContact(id!, b)),
   route("GET", "crm/contacts", 200, (a, _i, q) => a.crm.history(q as never)),
   route("GET", "sale-refunds", 200, (a, _i, q) => a.sales.refunds(q as never)),
   route("POST", "sale-refunds/:id/execute", 200, (a, [id], _q, b) => a.sales.executeRefund(id!, b), IDEM),
@@ -265,6 +268,7 @@ const ROUTES = [
   route("GET", "finance/transfers", 200, (a, _i, q) => a.finance.transfers(q as never)),
   route("POST", "finance/transfers", 201, (a, _i, _q, b) => a.finance.createTransfer(b), IDEM),
   route("POST", "finance/transfers/:id/confirm", 200, (a, [id], _q, b) => a.finance.confirmDeposit(id!, b), IDEM),
+  route("POST", "finance/transfers/:id/reversal", 200, (a, [id], _q, b) => a.finance.reverseTransfer(id!, b), IDEM),
   route("GET", "finance/accounts/:id/movements", 200, (a, [id], q) => a.finance.statement(id!, q as never)),
   route("GET", "finance/cash-flow", 200, (a, _i, q) => a.finance.cashFlow(q as never)),
   route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),

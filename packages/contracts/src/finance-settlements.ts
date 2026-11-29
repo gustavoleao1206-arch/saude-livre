@@ -181,7 +181,8 @@ export const FinanceDepositConfirmRequestSchema = z
   .meta({ id: 'FinanceDepositConfirmRequest' });
 export type FinanceDepositConfirmRequest = z.input<typeof FinanceDepositConfirmRequestSchema>;
 
-export const FINANCE_TRANSFER_STATUSES = ['in_transit', 'done'] as const;
+/** (0.23.0) `reversed`: a transferência ou o depósito estornado por outra pessoa (C-23, G6). */
+export const FINANCE_TRANSFER_STATUSES = ['in_transit', 'done', 'reversed'] as const;
 export const FinanceTransferStatusSchema = z.enum(FINANCE_TRANSFER_STATUSES);
 export type FinanceTransferStatus = z.infer<typeof FinanceTransferStatusSchema>;
 
@@ -198,9 +199,22 @@ export const FinanceTransferSchema = z
     receiveNote: z.string().nullable(),
     recorded: PersonStampSchema,
     received: PersonStampSchema.nullable(),
+    /** (0.23.0) O estorno: quem, quando e o motivo. */
+    reversed: PersonStampSchema.extend({ reason: z.string() }).nullable(),
   })
   .meta({ id: 'FinanceTransfer' });
 export type FinanceTransfer = z.infer<typeof FinanceTransferSchema>;
+
+/**
+ * (0.23.0, C-23, G6) Estorno da transferência entre contas ou do depósito (em trânsito ou confirmado):
+ * `finance.approve` nas contas, outra pessoa que não registrou nem confirmou, com motivo. Todos os lançamentos
+ * voltam por movimento novo, do último ao primeiro; o cofre que ficaria negativo recusa
+ * (`finance.insufficient_balance`).
+ */
+export const FinanceTransferReversalRequestSchema = z
+  .object({ reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTransferReversalRequest' });
+export type FinanceTransferReversalRequest = z.input<typeof FinanceTransferReversalRequestSchema>;
 
 export const FinanceTransferListQuerySchema = CursorQuerySchema.extend({
   kind: FinanceTransferKindSchema.optional(),

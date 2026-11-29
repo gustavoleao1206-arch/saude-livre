@@ -12,6 +12,8 @@ import {
   FinanceTransferListQuerySchema,
   type FinanceTransferPage,
   FinanceTransferPageSchema,
+  type FinanceTransferReversalRequest,
+  FinanceTransferReversalRequestSchema,
   FinanceTransferSchema,
   type SettlementBatch,
   SettlementBatchCreateRequestSchema,
@@ -223,6 +225,39 @@ export class FinanceTransfersController {
         required: true,
       },
       () => this.settlements.confirmDeposit(auth, meta.client, id, body),
+      { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
+    );
+  }
+
+  @Post(':id/reversal')
+  @RequirePermission('finance.approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'reverseFinanceTransfer',
+    summary:
+      'Estorna a transferência ou o depósito (outra pessoa, com motivo; os lançamentos voltam por movimento novo)',
+  })
+  @ResponseSchema(FinanceTransferSchema, { description: 'Transferência estornada' })
+  @ApiProblems(...MONEY_PROBLEMS, 'validation_failed', 'finance.self_approval')
+  reverse(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceTransferReversalRequestSchema }) body: FinanceTransferReversalRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceTransfer> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 200,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.settlements.reverseTransfer(auth, meta.client, id, body.reason),
       { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
     );
   }

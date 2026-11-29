@@ -18,6 +18,7 @@ const PRODUCT_FIELDS = [
   'tradeName',
   'anvisaRegistration',
   'gtin',
+  'sipniCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',
@@ -125,7 +126,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'issRate',
     'cbsRate',
     'ibsRate',
-    // ADR-0020 (0.23.0): o emissor nacional do CNPJ.
+    // ADR-0020 (0.24.0): o emissor nacional do CNPJ.
     'nationalEnvironment',
     'nbsCode',
     'dpsSeries',
@@ -174,6 +175,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'application.official_record_retried': ['kind', 'attempts'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
+  'crm.contact_voided': ['contactId', 'list', 'outcome', 'reason', 'byAuthor'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.
   'appointment.schedule_updated': ['slotMinutes', 'capacityPerSlot', 'minNoticeMinutes', 'maxAdvanceDays', 'periods'],
   'appointment.schedule_exception_created': ['date', 'kind', 'affectedAppointments'],
@@ -246,7 +248,15 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // o id do paciente (`entity_id`) e só metadados. Textos livres (observação, motivo) não entram.
   // (ADR-0012) `result` e `source` da consulta de CPF: nunca o CPF, o nascimento ou o nome.
   'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter', 'result', 'source'],
-  'patient.created': ['isPatient', 'isMinor', 'identifiers', 'guardians', 'consents', 'acknowledgedDuplicates'],
+  'patient.created': [
+    'isPatient',
+    'isMinor',
+    'identifiers',
+    'guardians',
+    'consents',
+    'acknowledgedDuplicates',
+    'origin',
+  ],
   // Só a lista dos campos alterados, sem os valores.
   'patient.updated': ['fields'],
   'patient.viewed': [],
@@ -273,8 +283,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'],
-  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'].flatMap((f) => [
+  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'],
+  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'].flatMap((f) => [
     `before.${f}`,
     `after.${f}`,
   ]),
@@ -353,6 +363,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale_service.deactivated': [],
   'sale_service.reactivated': [],
   'sale_price.created': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
+  'sale_price.cancelled': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
   'sale_discount_limit.updated': ['limits.roleId', 'limits.maxPercent'],
   'sale.created': ['unitId', 'itemCount', 'total'],
   'sale.updated': ['itemCount', 'total'].flatMap((f) => [`before.${f}`, `after.${f}`]),
@@ -471,6 +482,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // Baixas e transferências (parte 4): contas, valores e ids.
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
+  'finance.transfer_reversed': ['kind', 'previousStatus', 'amount', 'reason'],
   'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
   'finance.deposit_confirmed': ['amount', 'receivedAmount'],
   'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],

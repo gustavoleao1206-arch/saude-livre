@@ -3975,6 +3975,19 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'POST /crm/contacts/{id}/void': {
+    acesso: CRM_CONTATAR,
+    inocua: () => ({ caminho: `/crm/contacts/${rnd()}/void`, corpo: { reason: 'duplicate' }, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'anular contato do CRM com um id de outro tenant',
+        (id) => atk.admin.post(`/crm/contacts/${id}/void`, { reason: 'duplicate' }, chave()),
+        vic.familia.filhoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /crm/contacts': {
     acesso: CRM_LER,
     inocua: () => ({ caminho: `/crm/contacts?unitId=${rnd()}`, status: [400] }),
@@ -5401,6 +5414,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sale-prices/{id}/cancel': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/sale-prices/${rnd()}/cancel`, corpo: {}, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sale-prices/{id}/cancel',
+        atk.admin,
+        'post',
+        (id) => `/sale-prices/${id}/cancel`,
+        vic.comercial.precoId,
+        {},
+      ),
     contencao: na(SEM_ALVO),
   },
   'GET /settings/sale-discount-limits': {
@@ -7132,6 +7160,23 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       (id) => `/finance/transfers/${id}/confirm`,
       (vic) => vic.comercial.transferenciaId,
       () => ({ receivedAmount: '1.00' }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/transfers/{id}/reversal': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/transfers/${rnd()}/reversal`,
+      corpo: { reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /finance/transfers/{id}/reversal',
+      'post',
+      (id) => `/finance/transfers/${id}/reversal`,
+      (vic) => vic.comercial.transferenciaId,
+      () => ({ reason: ISOLAMENTO }),
     ),
     contencao: na(SEM_ALVO),
   },

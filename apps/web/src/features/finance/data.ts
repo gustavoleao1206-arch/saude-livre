@@ -133,6 +133,12 @@ export interface FinanceData {
   createTransfer(input: C.FinanceTransferCreateRequest): Promise<C.FinanceTransfer>;
   /** `POST /finance/transfers/:id/confirm` (depósito; valor diferente só com nota). */
   confirmDeposit(id: string, input: C.FinanceDepositConfirmRequest): Promise<C.FinanceTransfer>;
+  /**
+   * (0.23.0) `POST /finance/transfers/:id/reversal` (`finance.approve`): estorna a transferência entre contas ou o
+   * depósito (em trânsito ou confirmado). Outra pessoa, que não registrou nem confirmou (`finance.self_approval`),
+   * com motivo; o cofre que ficaria negativo recusa (`finance.insufficient_balance`).
+   */
+  reverseTransfer(id: string, input: C.FinanceTransferReversalRequest): Promise<C.FinanceTransfer>;
   /** `GET /finance/accounts/:id/movements` (o saldo bancário só para a rede). */
   statement(accountId: string, query: C.FinanceMovementListQuery): Promise<C.FinanceStatement>;
 
@@ -511,6 +517,14 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
         await browserApi.POST("/api/v1/finance/transfers/{id}/confirm", {
           params: once(id),
           body: parseInput(C.FinanceDepositConfirmRequestSchema, input),
+        }),
+      ),
+    reverseTransfer: async (id, input) =>
+      parseData(
+        C.FinanceTransferSchema,
+        await browserApi.POST("/api/v1/finance/transfers/{id}/reversal", {
+          params: once(id),
+          body: parseInput(C.FinanceTransferReversalRequestSchema, input),
         }),
       ),
     statement: async (accountId, query) =>

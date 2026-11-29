@@ -20,7 +20,7 @@
 // (a criar na T-0026) substitui este módulo.
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
-import { creationHeaders, queryOf, unitHeaders } from "@/lib/api/params";
+import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
 import { parseData, parseInput } from "@/lib/api/response";
 
 export interface CrmData {
@@ -37,6 +37,12 @@ export interface CrmData {
   registerContact(input: C.CrmContactCreateRequest): Promise<C.CrmContact>;
   /** `GET /crm/contacts?unitId[&personId]&cursor&limit` (`crm.read`): o histórico de contatos da unidade, do mais novo. */
   history(query: C.CrmContactHistoryQuery): Promise<C.CrmContactPage>;
+  /**
+   * (0.23.0) `POST /crm/contacts/:id/void` (`crm.contact`): anula o registro com o motivo de
+   * `CRM_CONTACT_VOID_REASONS`. O autor nas primeiras 24 horas; depois, ou de outra pessoa, só com `crm.void`
+   * (`crm.void_not_allowed`, 403). Fica no histórico (`voided`); a revogação gravada junto não volta.
+   */
+  voidContact(id: string, input: C.CrmContactVoidRequest): Promise<C.CrmContact>;
 }
 
 export function createCrmData(session: C.SessionContext): CrmData {
@@ -62,6 +68,14 @@ export function createCrmData(session: C.SessionContext): CrmData {
         C.CrmContactPageSchema,
         await browserApi.GET("/api/v1/crm/contacts", {
           params: { query: queryOf(C.CrmContactHistoryQuerySchema, query), header },
+        }),
+      ),
+    voidContact: async (id, input) =>
+      parseData(
+        C.CrmContactSchema,
+        await browserApi.POST("/api/v1/crm/contacts/{id}/void", {
+          params: { path: { id: pathId(id) }, header },
+          body: parseInput(C.CrmContactVoidRequestSchema, input),
         }),
       ),
   };

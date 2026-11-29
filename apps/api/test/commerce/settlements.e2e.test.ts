@@ -5,6 +5,7 @@ import {
   FinanceStatementSchema,
   FinanceTitleListSchema,
   FinanceTitleSchema,
+  FinanceTransferPageSchema,
   FinanceTransferSchema,
   SaleRefundPageSchema,
   SaleRequestPageSchema,
@@ -1393,6 +1394,109 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     expectStatus(await settle(overDiscount, finance), 201);
     expect(await title(supply!.id)).toMatchObject({ status: 'partially_settled', openAmount: '50.00' });
     expect(await divergences()).toEqual([]);
+  });
+
+  it('C-23 (G6): estorno da transferência e do depósito por outra pessoa, do último lançamento ao primeiro', async () => {
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const other = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true })
+    ).browser!;
+    const reverse = (b: TestBrowser, id: string, reason = 'Lançada na conta errada') =>
+      b.post(`/finance/transfers/${id}/reversal`, { reason }, chave());
+    const transitBalance = async () => {
+      const a = await inT((tx) => tx.financeAccount.findFirst({ where: { kind: 'transit', legalEntityId } }));
+      return a ? balance(a.id) : '0.00';
+    };
+    const [bank0, safe0, transit0] = [await balance(bankId), await balance(safeId), await transitBalance()];
+    // O realizado do fluxo de caixa: transferência e estorno são entre contas; a diferença da chegada estornada
+    // desfaz a perda.
+    const realized = async () =>
+      CashFlowSchema.parse((await admin.get('/finance/cash-flow?from=2026-01-01&to=2026-12-31&groupBy=month')).body)
+        .totals;
+    const flow0 = await realized();
+    const cents = (v: string) => Math.round(Number(v) * 100);
+    const plus = (v: string, d: number) => ((cents(v) + Math.round(d * 100)) / 100).toFixed(2);
+
+    const moved = FinanceTransferSchema.parse(
+      (
+        await admin.post(
+          '/finance/transfers',
+          { kind: 'transfer', fromAccountId: bankId, toAccountId: safeId, amount: '40.00' },
+          chave(),
+        )
+      ).body,
+    );
+    expectProblem(await reverse(admin, moved.id), 403, 'finance.self_approval');
+    expect(expectProblem(await reverse(finance, moved.id, 'x'), 400, 'validation_failed').errors?.[0]?.path).toBe(
+      'reason',
+    );
+    // O cofre esvaziado por um depósito em trânsito: o estorno da transferência o deixaria negativo.
+    const all = FinanceTransferSchema.parse(
+      (
+        await admin.post(
+          '/finance/transfers',
+          { kind: 'deposit', fromAccountId: safeId, toAccountId: bankId, amount: plus(safe0, 40) },
+          chave(),
+        )
+      ).body,
+    );
+    expectProblem(await reverse(finance, moved.id), 409, 'finance.insufficient_balance');
+    // O depósito em trânsito volta ao cofre (o trânsito sai antes de o cofre receber).
+    const back = await reverse(finance, all.id, 'Depósito não foi feito');
+    expectStatus(back, 200);
+    expect(FinanceTransferSchema.parse(back.body)).toMatchObject({
+      status: 'reversed',
+      reversed: { reason: 'Depósito não foi feito' },
+    });
+    expect([await balance(safeId), await transitBalance()]).toEqual([plus(safe0, 40), transit0]);
+
+    // O depósito confirmado com diferença: nem quem registrou nem quem confirmou estornam.
+    const deposit = FinanceTransferSchema.parse(
+      (
+        await admin.post(
+          '/finance/transfers',
+          { kind: 'deposit', fromAccountId: safeId, toAccountId: bankId, amount: '10.00' },
+          chave(),
+        )
+      ).body,
+    );
+    expectStatus(
+      await finance.post(
+        `/finance/transfers/${deposit.id}/confirm`,
+        { receivedAmount: '9.00', note: 'Faltou uma nota' },
+        chave(),
+      ),
+      200,
+    );
+    expect(await balance(bankId)).toBe(plus(bank0, -40 + 9));
+    expectProblem(await reverse(admin, deposit.id), 403, 'finance.self_approval');
+    expectProblem(await reverse(finance, deposit.id), 403, 'finance.self_approval');
+    const undone = FinanceTransferSchema.parse((await reverse(other, deposit.id)).body);
+    expect(undone).toMatchObject({ status: 'reversed', receivedAmount: '9.00' });
+    expect(undone.received).not.toBeNull();
+    expect([await balance(bankId), await balance(safeId), await transitBalance()]).toEqual([
+      plus(bank0, -40),
+      plus(safe0, 40),
+      transit0,
+    ]);
+    expectStatus(await reverse(finance, moved.id), 200);
+    expect([await balance(bankId), await balance(safeId)]).toEqual([bank0, safe0]);
+    // A perda da chegada (saída) e o estorno dela (entrada) aparecem, cada um na sua data; o líquido volta ao de antes.
+    const netFlow = (f: { realizedIn: string; realizedOut: string }) => cents(f.realizedIn) - cents(f.realizedOut);
+    expect(netFlow(await realized())).toBe(netFlow(flow0));
+    expectProblem(await reverse(other, moved.id), 409, 'finance.invalid_transition');
+
+    const listed = FinanceTransferPageSchema.parse((await finance.get('/finance/transfers?status=reversed')).body);
+    expect(listed.items.map((i) => i.id).sort()).toEqual([moved.id, all.id, deposit.id].sort());
+    expect(await divergences()).toEqual([]);
+    const events = await inT((tx) =>
+      tx.auditEvent.findMany({ where: { action: 'finance.transfer_reversed' }, orderBy: { id: 'asc' } }),
+    );
+    expect(events.map((e) => (e.changes as { previousStatus: string }).previousStatus)).toEqual([
+      'in_transit',
+      'done',
+      'done',
+    ]);
   });
 
   it('revisão da 4b (D5/S11/D12): o banco não apaga marcas do título nem cancela a devolução pendente fora do "não recebido"', async () => {

@@ -167,6 +167,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Registrar o contato com a pessoa da lista do CRM',
   },
+  // (0.23.0, C-23) Anular o registro de contato de outra pessoa, ou passadas 24 horas (o autor anula o próprio antes).
+  // Sensível: fica com o Gerente e o Administrador; a Recepção (sem MFA obrigatório) anula só o próprio, no prazo.
+  {
+    code: 'crm.void',
+    module: 'crm',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Anular o registro de contato do CRM de outra pessoa ou depois de 24 horas',
+  },
   {
     code: 'stock.read',
     module: 'stock',

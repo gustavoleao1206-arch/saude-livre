@@ -8,6 +8,8 @@ import {
   FinanceUnitSettingsSchema,
   SaleCurrentPriceListSchema,
   SaleDiscountLimitListSchema,
+  SalePriceEntrySchema,
+  SalePriceHistoryPageSchema,
   SaleServiceSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -334,6 +336,75 @@ describe('Etapa 4a: configuração do financeiro e das vendas (sl_test)', () => 
         403,
         'access.forbidden',
       );
+    });
+
+    it('C-23 (G7): cancela o preço agendado antes da vigência; o cancelado não vale nem ocupa a vigência', async () => {
+      const vaccine = await create('/vaccines', { name: 'Hepatite B', route: 'intramuscular' });
+      const inEffect = SalePriceEntrySchema.parse(
+        await create('/sale-prices', { itemKind: 'vaccine', itemId: vaccine.id, unitId: null, price: '90.00' }),
+      );
+      const validFrom = new Date(t.clock.now().getTime() + 24 * 60 * 60 * 1000).toISOString();
+      const scheduled = SalePriceEntrySchema.parse(
+        await create('/sale-prices', {
+          itemKind: 'vaccine',
+          itemId: vaccine.id,
+          unitId: null,
+          price: '95.00',
+          validFrom,
+        }),
+      );
+      expect(scheduled.cancelled).toBeNull();
+      expectProblem(await admin.post(`/sale-prices/${inEffect.id}/cancel`, {}, chave()), 409, 'sale.price_in_effect');
+      const manager = await signInWith(t, net.manager.email, net.manager.password);
+      expectProblem(await manager.post(`/sale-prices/${scheduled.id}/cancel`, {}, chave()), 403, 'access.forbidden');
+
+      const res = await admin.post(`/sale-prices/${scheduled.id}/cancel`, {}, chave());
+      expectStatus(res, 200);
+      const cancelled = SalePriceEntrySchema.parse(res.body);
+      expect(cancelled).toMatchObject({ price: '95.00', cancelled: { userId: net.admin.id } });
+      // Repetir devolve o mesmo preço; o cancelado não ocupa a vigência.
+      const again = SalePriceEntrySchema.parse(
+        (await admin.post(`/sale-prices/${scheduled.id}/cancel`, {}, chave())).body,
+      );
+      expect(again.cancelled).toEqual(cancelled.cancelled);
+      const replaced = SalePriceEntrySchema.parse(
+        await create('/sale-prices', {
+          itemKind: 'vaccine',
+          itemId: vaccine.id,
+          unitId: null,
+          price: '96.00',
+          validFrom,
+        }),
+      );
+
+      t.clock.advance(2 * 24 * 60 * 60 * 1000);
+      const reader = await signInWith(t, net.reception.email, net.reception.password);
+      const current = SaleCurrentPriceListSchema.parse(
+        (await reader.get(`/sale-prices/current?unitId=${unit('MCZ-01')}`)).body,
+      ).items.find((p) => p.itemId === vaccine.id);
+      expect(current).toMatchObject({ price: '96.00' });
+      const history = SalePriceHistoryPageSchema.parse(
+        (await reader.get(`/sale-prices/history?itemKind=vaccine&itemId=${vaccine.id}`)).body,
+      ).items;
+      expect(history.map((h) => [h.price, h.cancelled !== null])).toEqual([
+        ['96.00', false],
+        ['95.00', true],
+        ['90.00', false],
+      ]);
+      // O banco recusa mexer no valor, na vigência e no cancelamento já feito, mesmo pela API.
+      await expect(
+        inTenant(
+          owner,
+          net.tenantId,
+          (tx) => tx.$executeRaw`UPDATE sale_prices SET price = 1 WHERE id = ${replaced.id}::uuid`,
+        ),
+      ).rejects.toThrow(/sale_price_immutable/);
+      const events = await inTenant(owner, net.tenantId, (tx) =>
+        tx.auditEvent.findMany({ where: { action: 'sale_price.cancelled' } }),
+      );
+      expect(events.map((e) => e.changes)).toEqual([
+        { itemKind: 'vaccine', itemId: vaccine.id, unitId: null, price: '95.00', validFrom },
+      ]);
     });
 
     it('alçadas de desconto padrão da decisão 2; papel que não vende não recebe alçada', async () => {

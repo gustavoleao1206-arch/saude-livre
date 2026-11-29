@@ -75,7 +75,7 @@ export async function currentPrices(
   now: Date,
 ): Promise<Map<string, CurrentPrice>> {
   const rows = await tx.salePrice.findMany({
-    where: { validFrom: { lte: now }, OR: [{ unitId }, { unitId: null }] },
+    where: { validFrom: { lte: now }, cancelledAt: null, OR: [{ unitId }, { unitId: null }] },
     orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
     select: {
       itemKind: true,
@@ -357,7 +357,9 @@ export class SalesConfigService {
     const [units, users] = await Promise.all([
       tx.unit.findMany({ select: { id: true, name: true } }),
       tx.user.findMany({
-        where: { id: { in: [...new Set(rows.map((r) => r.createdBy))] } },
+        where: {
+          id: { in: [...new Set(rows.flatMap((r) => [r.createdBy, ...(r.cancelledBy ? [r.cancelledBy] : [])]))] },
+        },
         select: { id: true, name: true },
       }),
     ]);
@@ -372,6 +374,10 @@ export class SalesConfigService {
       price: r.price.toFixed(2),
       validFrom: r.validFrom.toISOString(),
       created: { at: r.createdAt.toISOString(), userId: r.createdBy, name: user.get(r.createdBy) ?? '' },
+      cancelled:
+        r.cancelledAt && r.cancelledBy
+          ? { at: r.cancelledAt.toISOString(), userId: r.cancelledBy, name: user.get(r.cancelledBy) ?? '' }
+          : null,
     }));
   }
 
@@ -444,6 +450,45 @@ export class SalesConfigService {
         tx,
       );
       return (await this.toPriceEntries(tx, [row]))[0]!;
+    });
+  }
+
+  /**
+   * Cancela o preço agendado (0.23.0, C-23, G7): só antes da vigência; a linha fica com a marca e sai da
+   * venda. Repetir devolve o mesmo preço.
+   */
+  async cancelPrice(auth: RequestAuth, client: ClientInfo, id: string): Promise<SalePriceEntry> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sale_prices WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.salePrice.findUnique({ where: { id } });
+      if (!row) throw new ProblemException('resource.not_found');
+      if (row.cancelledAt) return (await this.toPriceEntries(tx, [row]))[0]!;
+      if (row.validFrom.getTime() <= now.getTime()) throw new ProblemException('sale.price_in_effect');
+      const cancelled = await tx.salePrice.update({
+        where: { id },
+        data: { cancelledAt: now, cancelledBy: auth.user.id },
+      });
+      const itemId = (row.vaccineId ?? row.serviceId ?? row.packageId)!;
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          ...(row.unitId ? { unitId: row.unitId, unitName: null } : {}),
+          action: 'sale_price.cancelled',
+          entityType: 'sale_price',
+          entityId: row.id,
+          entityLabel: null,
+          changes: {
+            itemKind: row.itemKind,
+            itemId,
+            unitId: row.unitId,
+            price: row.price.toFixed(2),
+            validFrom: row.validFrom.toISOString(),
+          },
+        },
+        tx,
+      );
+      return (await this.toPriceEntries(tx, [cancelled]))[0]!;
     });
   }
 

@@ -106,7 +106,7 @@ export class FiscalService {
   /**
    * Com o emissor nacional ligado, a DPS precisa do município, do serviço e da descrição, de um regime fora do Simples
    * (F7) e da inscrição municipal com até 15 caracteres. Vale também quando o pedido não traz `national` (cliente
-   * anterior à 0.23.0) e o emissor já está ligado.
+   * anterior à 0.24.0) e o emissor já está ligado.
    */
   private checkNationalReady(input: FiscalSettingsInput): void {
     const errors: { path: string; message: string }[] = [];

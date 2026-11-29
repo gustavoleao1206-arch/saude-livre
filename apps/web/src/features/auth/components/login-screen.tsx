@@ -79,7 +79,9 @@ export function LoginScreen() {
           </DialogHeader>
         </DialogContent>
       </Dialog>
-      <p className="text-center text-xs text-muted-foreground">Ambiente de demonstração · dados fictícios</p>
+      {process.env.NODE_ENV !== "production" && (
+        <p className="text-center text-xs text-muted-foreground">Ambiente de demonstração · dados fictícios</p>
+      )}
     </div>
   );
 }

@@ -110,6 +110,8 @@ export const AUDIT_ACTIONS = [
   'sale_service.deactivated',
   'sale_service.reactivated',
   'sale_price.created',
+  // 0.23.0 (C-23, G7).
+  'sale_price.cancelled',
   'sale_discount_limit.updated',
   'sale.created',
   'sale.updated',
@@ -195,6 +197,8 @@ export const AUDIT_ACTIONS = [
   'finance.settlement_reversed',
   'finance.transfer_recorded',
   'finance.deposit_confirmed',
+  // 0.23.0 (C-23, G6).
+  'finance.transfer_reversed',
   'finance.payment_not_received',
   // M08 (0.8.0, ADR-0013).
   'user.professional_registry_updated',
@@ -217,6 +221,8 @@ export const AUDIT_ACTIONS = [
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
+  // 0.23.0 (C-23, G12).
+  'crm.contact_voided',
   // M09 Pacotes (0.14.0, ADR-0016): catálogo, composição e termo.
   'package.created',
   'package.updated',
@@ -420,6 +426,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'sale_service.deactivated': 'Serviço vendável desativado',
   'sale_service.reactivated': 'Serviço vendável reativado',
   'sale_price.created': 'Preço de venda cadastrado',
+  'sale_price.cancelled': 'Preço agendado cancelado',
   'sale_discount_limit.updated': 'Alçadas de desconto alteradas',
   'sale.created': 'Venda criada (rascunho)',
   'sale.updated': 'Rascunho de venda alterado',
@@ -503,6 +510,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'finance.settlement_reversed': 'Baixa estornada',
   'finance.transfer_recorded': 'Transferência ou depósito registrado',
   'finance.deposit_confirmed': 'Depósito confirmado no extrato',
+  'finance.transfer_reversed': 'Transferência ou depósito estornado',
   'finance.payment_not_received': 'PIX ou transferência do balcão marcado como não recebido',
   'user.professional_registry_updated': 'Registro profissional do usuário alterado',
   'application.created': 'Vacina aplicada',
@@ -520,6 +528,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.certificate_removed': 'Certificado A1 do CNPJ removido',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
+  'crm.contact_voided': 'Registro de contato do CRM anulado',
   'package.created': 'Pacote de vacinação cadastrado',
   'package.updated': 'Pacote de vacinação alterado',
   'package.deactivated': 'Pacote de vacinação desativado',

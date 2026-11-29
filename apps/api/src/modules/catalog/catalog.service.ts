@@ -43,6 +43,7 @@ const VACCINE_SELECT = {
   route: true,
   cardGroup: true,
   alsoCovers: true,
+  sipniCode: true,
   status: true,
   version: true,
   createdAt: true,
@@ -58,6 +59,7 @@ const PRODUCT_SELECT = {
   tradeName: true,
   anvisaRegistration: true,
   gtin: true,
+  sipniCode: true,
   dosesPerVial: true,
   vialsPerPack: true,
   openVialHours: true,
@@ -79,6 +81,7 @@ const toVaccine = (row: VaccineRow): Vaccine => ({
   route: row.route as VaccineRoute,
   cardGroup: row.cardGroup as VaccineCardGroup | null,
   alsoCovers: row.alsoCovers as VaccineCardGroup[],
+  sipniCode: row.sipniCode,
   status: row.status as ActiveStatus,
   productCount: row._count.products,
   version: row.version,
@@ -94,6 +97,7 @@ const toProduct = (row: ProductRow): VaccineProduct => ({
   tradeName: row.tradeName,
   anvisaRegistration: row.anvisaRegistration,
   gtin: row.gtin,
+  sipniCode: row.sipniCode,
   dosesPerVial: row.dosesPerVial,
   vialsPerPack: row.vialsPerPack,
   openVialHours: row.openVialHours,
@@ -116,6 +120,7 @@ const productFields = (row: ProductRow) => ({
   tradeName: row.tradeName,
   anvisaRegistration: row.anvisaRegistration,
   gtin: row.gtin,
+  sipniCode: row.sipniCode,
   dosesPerVial: row.dosesPerVial,
   vialsPerPack: row.vialsPerPack,
   openVialHours: row.openVialHours,
@@ -177,6 +182,7 @@ export class CatalogService {
       route: input.route,
       cardGroup: input.cardGroup,
       alsoCovers: input.alsoCovers,
+      sipniCode: input.sipniCode,
     };
     return this.db.run(async (tx) => {
       let row: VaccineRow;
@@ -225,6 +231,7 @@ export class CatalogService {
         route: string;
         cardGroup: string | null;
         alsoCovers: string[];
+        sipniCode: string | null;
       }>(
         {
           name: current.name,
@@ -232,6 +239,7 @@ export class CatalogService {
           route: current.route,
           cardGroup: current.cardGroup,
           alsoCovers: current.alsoCovers,
+          sipniCode: current.sipniCode,
         },
         {
           name: input.name,
@@ -239,6 +247,7 @@ export class CatalogService {
           route: input.route,
           cardGroup: input.cardGroup,
           alsoCovers: sameCovers ? undefined : input.alsoCovers,
+          sipniCode: input.sipniCode,
         },
       );
       if (!diff) throw noChanges();

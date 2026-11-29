@@ -1,6 +1,6 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
-## 0.23.0 — 2026-11-29 (M13, ADR-0020, C-21b: o emissor nacional na configuração do CNPJ)
+## 0.24.0 — 2026-11-29 (M13, ADR-0020, C-21b: o emissor nacional na configuração do CNPJ)
 
 Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal"), retomado em 29/11. Os campos da DPS v1.01 (Produção Restrita) que a configuração fiscal ainda não tinha. O código de tributação nacional (cTribNac) continua sendo o `serviceCode`, o município o `municipalityCode` e a inscrição municipal a `municipalRegistration`.
 
@@ -24,6 +24,38 @@ Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal")
 - Variáveis da API: `NFSE_PRODUCTION_ENABLED` (padrão `false`) e `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`).
 - (C-21c) `fiscal_documents`: `dps_series`, `dps_number` e `dps_id` (único por rede), reservados uma vez pelo emissor nacional; a guarda aceita só essa reserva. Variáveis `NFSE_SEFIN_URL_HOMOLOGATION`, `NFSE_SEFIN_URL_PRODUCTION` e `NFSE_SEFIN_CA_FILE`.
 - (C-21c) A fila roda mesmo com `FISCAL_PROVIDER=disabled`: a nota do CNPJ com o emissor nacional ligado vai ao adaptador `national`; as demais seguem o emissor padrão.
+
+## 0.23.0 — 2026-11-29 (M06, frente 2: o "Excluir" que faltava na API — C-23, decisão 34)
+
+Os três casos do mapa por tela (`.ai/architecture/M06-revisao-financeiro.md`, 5.2 e 5.3) que a API ainda não fazia. Nada é apagado: o livro-razão recebe o estorno e os cadastros ficam com a marca.
+
+### Acrescentado
+- `POST /finance/transfers/:id/reversal` (`finance.approve` nas contas, `Idempotency-Key` obrigatória, corpo `FinanceTransferReversalRequest` com `reason`): estorna a transferência entre contas ou o depósito, em trânsito ou já confirmado. Outra pessoa, que não registrou nem confirmou (`finance.self_approval`). Todos os lançamentos voltam por movimento `reversal`, do último ao primeiro; o cofre que ficaria negativo recusa (`finance.insufficient_balance`). A sangria e o suprimento do caixa continuam pelo caixa (0.16.0).
+- `FinanceTransfer.reversed` (quem, quando e o motivo) e a situação `reversed` em `FinanceTransferStatus` (também no filtro da lista).
+- `POST /sale-prices/:id/cancel` (`sales.prices.manage` de rede, sem corpo): cancela o preço agendado antes da vigência. Repetir devolve o mesmo preço. O preço em vigor recusa (`sale.price_in_effect`, 409). `SalePriceEntry.cancelled` traz a marca. O preço cancelado não vale para a venda e não ocupa a vigência: pode-se cadastrar outro para o mesmo início.
+- `POST /crm/contacts/:id/void` (`crm.contact` na unidade, corpo `CrmContactVoidRequest` com o motivo de `CRM_CONTACT_VOID_REASONS`): anula o registro do contato. O autor anula o próprio nas primeiras 24 horas; depois, ou num registro de outra pessoa, só com `crm.void` (`crm.void_not_allowed`, 403). Repetir devolve o mesmo registro. O anulado fica no histórico (`CrmContact.voided`) e sai da lista e dos 30 dias fora da lista. A revogação gravada junto ("não quer mais receber") **não** volta.
+- Permissão `crm.void` (módulo `crm`, sensível): pela regra dos papéis, vai ao Gerente e ao Administrador; a Recepção não recebe.
+- Auditoria: `finance.transfer_reversed`, `sale_price.cancelled` e `crm.contact_voided`.
+- Banco: migração `20261129100000_m06_frente2_estornos_e_anulacoes`. `finance_post` ganha `transfer_reversal`; `finance_transfers` ganha `reversed_*`; `sale_prices` ganha `cancelled_*` e uma guarda própria no lugar do só inclusão (o valor e a vigência não mudam); `crm_contacts` ganha `voided_*` e `void_reason`.
+
+## 0.22.2 — 2026-11-29 (envio ao DataSUS/RNDS, F1: os códigos do SI-PNI no catálogo)
+
+Fonte: os CodeSystems da RNDS (endereços canônicos `http://www.saude.gov.br/fhir/r4/CodeSystem/...`), lidos em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0, https://fhir.saude.go.gov.br/r4/reds-go/), que os republica sem alteração. O projeto do Ministério no Simplifier pede login. Nenhum arquivo foi baixado.
+
+### Acrescentado
+- `rnds-terminology.ts`:
+  - `RNDS_IMMUNOBIOLOGICALS`: as vacinas, sem as da covid-19, e os anticorpos monoclonais do BRImunobiologico;
+  - `SipniCodeSchema`: aceita só os códigos ativos;
+  - as traduções de dose (`RNDS_DOSE_CODES`), via (`RNDS_ROUTE_CODES`) e local (`RNDS_SITE_CODES`);
+  - a estratégia "Serviço Privado" e os endereços dos CodeSystems.
+- `Vaccine.sipniCode` e `VaccineProduct.sipniCode` (nulo por padrão), no cadastro e na edição. O da apresentação vale quando difere do da vacina, como na hepatite A infantil ou adulto, no vírus sincicial com ou sem adjuvante e no nirsevimabe de 0,5 ou 1,0 ml.
+- `catalog:import-vaccines`: preenche o código das vacinas SBIm só onde ele ainda falta. Ficam sem código a hepatite A, a hepatites A e B, o VSR, a raiva (dois códigos ativos: 37 e 92) e os dois monoclonais (o clesrovimabe ainda não está na tabela).
+
+### A conferir com o responsável técnico antes do envio real
+- O mapeamento das 23 vacinas com código (`apps/api/src/scripts/catalog/sbim-2026.ts`).
+- `DA`: no CRM é "Dose anual"; na RNDS é "Dose Adicional" (código 37).
+- O braço da subcutânea, enviado como a face externa superior do braço.
+- O nariz, enviado como "Outro".
 
 ## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
 

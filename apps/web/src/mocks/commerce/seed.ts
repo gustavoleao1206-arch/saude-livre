@@ -158,6 +158,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
       price: i === 3 ? "50.00" : "100.00",
       validFrom: "2026-01-01T00:00:00Z",
       created: approver,
+      cancelled: null,
     }),
   );
   db.prices.push({
@@ -169,6 +170,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
     price: "90.00",
     validFrom: "2025-12-01T00:00:00Z",
     created: approver,
+    cancelled: null,
   });
   db.limits = Object.entries(roleIds).map(([key, roleId]) => ({
     roleId,

@@ -11,7 +11,7 @@ import { chave } from '../support/patients.js';
 const SENHA = 'senha do A1 de teste';
 const DAY = 24 * 60 * 60 * 1000;
 
-/** M13 (ADR-0020, C-21b, contratos 0.23.0): o emissor nacional na configuração do CNPJ (dados sintéticos). */
+/** M13 (ADR-0020, C-21b, contratos 0.24.0): o emissor nacional na configuração do CNPJ (dados sintéticos). */
 describe('fiscal: emissor nacional na configuração do CNPJ', () => {
   let owner: PrismaClient;
   let t: TestApp;
@@ -125,7 +125,7 @@ describe('fiscal: emissor nacional na configuração do CNPJ', () => {
       dpsNextNumber: 120,
     });
 
-    // A tela anterior à 0.23.0 não manda `national`: nada do emissor nacional muda.
+    // A tela anterior à 0.24.0 não manda `national`: nada do emissor nacional muda.
     const antiga = await gravar(configuracao(salvo.version, { issRate: '3.00' }));
     expectStatus(antiga, 200);
     expect(FiscalSettingsSchema.parse(antiga.body).national).toEqual(salvo.national);

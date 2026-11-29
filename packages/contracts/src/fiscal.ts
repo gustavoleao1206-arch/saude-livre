@@ -49,7 +49,7 @@ const municipalityCode = z
   .regex(/^\d{7}$/, 'Use os 7 dígitos do código IBGE do município');
 
 /*
- * Emissor nacional por CNPJ (0.23.0, ADR-0020, C-21b): os campos da DPS v1.01 que a configuração ainda não tinha.
+ * Emissor nacional por CNPJ (0.24.0, ADR-0020, C-21b): os campos da DPS v1.01 que a configuração ainda não tinha.
  * O código de tributação nacional (cTribNac) é o `serviceCode`; o município (cLocEmi e local da prestação) é o
  * `municipalityCode`; a inscrição municipal (IM) é a `municipalRegistration`.
  */
@@ -219,8 +219,8 @@ export const FiscalSettingsSchema = z
      */
     certificateExpiresAt: IsoDateTimeSchema.nullable().optional(),
     /**
-     * Emissor nacional do CNPJ (0.23.0). A API sempre envia; opcional no contrato para não quebrar clientes e mocks
-     * anteriores à 0.23.0.
+     * Emissor nacional do CNPJ (0.24.0). A API sempre envia; opcional no contrato para não quebrar clientes e mocks
+     * anteriores à 0.24.0.
      */
     national: FiscalNationalSettingsSchema.optional(),
     version: z.number().int().min(0),
@@ -249,7 +249,7 @@ export const FiscalSettingsUpdateRequestSchema = z
     issRate: PercentSchema.refine((v) => Number(v) <= 5, 'O ISS vai de 0 a 5%'),
     cbsRate: PercentSchema.default('0.90'),
     ibsRate: PercentSchema.default('0.10'),
-    /** Emissor nacional (0.23.0). Ausente: mantém o que está gravado (clientes anteriores à 0.23.0). */
+    /** Emissor nacional (0.24.0). Ausente: mantém o que está gravado (clientes anteriores à 0.24.0). */
     national: FiscalNationalSettingsUpdateSchema.optional(),
   })
   .superRefine((v, ctx) => {
@@ -413,7 +413,7 @@ export const FISCAL_CANCEL_REASON_LABELS: Record<FiscalCancelReasonCode, string>
 
 /**
  * `POST /fiscal/documents/:id/cancel` (`fiscal.write`): motivo de 15 a 255 caracteres (padrão nacional) e, desde a
- * 0.23.0, o código da justificativa (`9`, "Outros", quando ausente). O emissor nacional pode recusar
+ * C-21c, o código da justificativa (`9`, "Outros", quando ausente). O emissor nacional pode recusar
  * (`fiscal.cancel_rejected`, com o código e a mensagem da Sefin no `detail`), por exemplo fora do prazo do município.
  */
 export const FiscalDocumentCancelRequestSchema = z
