@@ -31,7 +31,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada (código, testes
 | M12 Dashboard | 0,15 | 🏗️ painel gerencial em construção |
 | M13 Fiscal | 0,5 | 🔨 fila, simulado e A1; ⏳ emissor nacional e contábil |
 | M14 Automações e IA, M15 SaaS | 0 | — |
-| Migração do SuaERPWeb | 0 | — (depois das etapas 1 a 6 homologadas) |
+| Migração do SuaERPWeb | 0,15 | 🔨 cadastro de pacientes: comando `patients:import` pronto (ADR-0023, 28/11); a carga na produção espera os pré-requisitos de dados reais (`infra/production/importar-pacientes.md`) |
 
 | Etapa | Entrega | Módulos | Status |
 |---|---|---|---|

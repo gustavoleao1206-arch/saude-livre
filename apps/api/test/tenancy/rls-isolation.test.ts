@@ -212,6 +212,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'outbound_messages',
       'outbound_message_events',
       'service_message_opt_outs',
+      // MIG-01 (ADR-0023): o código de origem é só de inclusão.
+      'patient_legacy_refs',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -235,6 +237,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_unit_settings',
       'finance_categories',
       'card_acquirers',
+      'patient_legacy_refs',
     ];
     const NO_UPDATE = new Set<TenantTable>([
       'audit_events',
@@ -392,6 +395,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         outbound_messages: 1,
         outbound_message_events: 2,
         service_message_opt_outs: 1,
+        patient_legacy_refs: 1,
       });
     });
 
@@ -1086,6 +1090,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         `INSERT INTO service_message_opt_outs (tenant_id, person_id, origin, created_by)
          VALUES ($1::uuid, $2::uuid, 'reception', $3::uuid)`,
         t.tenantId,
+        t.guardianPatientId,
+        t.userId,
+      ],
+      patient_legacy_refs: (t) => [
+        `INSERT INTO patient_legacy_refs (tenant_id, source, source_unit_id, legacy_code, patient_id, created_by)
+         VALUES ($1::uuid, 'suaerpweb', $2::uuid, 'RLS-2', $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.unitId,
         t.guardianPatientId,
         t.userId,
       ],

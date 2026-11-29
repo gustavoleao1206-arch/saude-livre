@@ -2784,3 +2784,23 @@ model RndsOutbox {
   @@unique([tenantId, applicationId, kind], map: "rnds_outbox_application_kind_key")
   @@map("rnds_outbox")
 }
+
+/// MIG-01 (ADR-0023): o código do paciente no sistema de origem. Só inclusão; a importação é idempotente por ele.
+/// Relações e o índice único estão na migração (o modelo não liga a outros modelos, como os do M07a).
+model PatientLegacyRef {
+  tenantId           String    @map("tenant_id") @db.Uuid
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// suaerpweb
+  source             String
+  sourceUnitId       String    @map("source_unit_id") @db.Uuid
+  legacyCode         String    @map("legacy_code")
+  legacyRegisteredOn DateTime? @map("legacy_registered_on") @db.Date
+  patientId          String    @map("patient_id") @db.Uuid
+  createdBy          String    @map("created_by") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, source, sourceUnitId, legacyCode], map: "patient_legacy_refs_code_key")
+  @@index([tenantId, patientId], map: "patient_legacy_refs_patient_idx")
+  @@map("patient_legacy_refs")
+}
