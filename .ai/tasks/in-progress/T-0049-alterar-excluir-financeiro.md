@@ -25,3 +25,4 @@ Os caminhos `allowed` de `.ai/scope/T-0049.json`.
 
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal repassou o "Continue" do Luis, em 29/11.
+- 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0049` a partir de 2fbdda5.
