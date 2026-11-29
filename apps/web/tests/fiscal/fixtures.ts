@@ -32,3 +32,16 @@ export async function configured(code = "040101") {
   await api.updateSettings(paidSale().legalEntityId, { ...settingsInput, serviceCode: code });
   return api;
 }
+
+// Somente bytes fictícios: nenhum certificado real é usado nos testes.
+export const certificateInput = { pfxBase64: "AQIDBA==", password: "senha-de-teste" };
+export const nationalInput: C.FiscalNationalSettingsUpdate = {
+  environment: "homologation",
+  nbsCode: "123456789",
+  specialTaxRegime: "0",
+  dpsSeries: "123",
+  dpsNextNumber: 10,
+  sendIssRate: false,
+  approximateTaxes: { federal: "1.00", state: "2.00", municipal: "3.00" },
+  ibsCbs: { cst: "000", classCode: "000001", operationIndicator: null },
+};

@@ -82,3 +82,108 @@ it("gestão de rede lista todos os CNPJs mesmo com uma só unidade na sessão", 
   expect(result.items).toHaveLength(2);
   expect(result.items.every((s) => !s.configured && s.version === 0)).toBe(true);
 });
+
+it("certificado por CNPJ guarda somente metadados, troca e remove", async () => {
+  const { certificateInput } = await import("./fixtures");
+  const api = createFiscalMock(admin());
+  const entity = paidSale().legalEntityId;
+  expect(await api.certificate(entity)).toEqual({ certificate: null });
+  await expect(api.uploadCertificate(entity, { ...certificateInput, pfxBase64: "" })).rejects.toMatchObject({
+    code: "fiscal.certificate_invalid",
+  });
+  await expect(
+    api.uploadCertificate(entity, { ...certificateInput, password: " senha-de-teste " }),
+  ).rejects.toMatchObject({ code: "fiscal.certificate_invalid" });
+  const first = await api.uploadCertificate(entity, certificateInput);
+  const second = await api.uploadCertificate(entity, certificateInput);
+  expect(second.certificate!.id).not.toBe(first.certificate!.id);
+  expect(second.certificate!.cnpj).toBe((await api.settings()).items.find((s) => s.legalEntityId === entity)!.cnpj);
+  const serialized = JSON.stringify(getFiscalStore(admin()));
+  expect(serialized).not.toContain(certificateInput.password);
+  expect(serialized).not.toContain(certificateInput.pfxBase64);
+  const other = (await api.settings()).items.find((s) => s.legalEntityId !== entity)!;
+  expect(await api.certificate(other.legalEntityId)).toEqual({ certificate: null });
+  expect((await api.settings()).items.find((s) => s.legalEntityId === entity)).toMatchObject({
+    certificateConfigured: true,
+    certificateExpiresAt: second.certificate!.notAfter,
+  });
+  await api.removeCertificate(entity);
+  expect(await api.certificate(entity)).toEqual({ certificate: null });
+  expect((await api.settings()).items.find((s) => s.legalEntityId === entity)).toMatchObject({
+    certificateConfigured: false,
+    certificateExpiresAt: null,
+  });
+  await expect(api.removeCertificate(entity)).rejects.toMatchObject({ code: "resource.not_found" });
+});
+
+it("nacional exige certificado ativo, valida campos, trava produção e mantém sequência e clientes antigos", async () => {
+  const { certificateInput, nationalInput } = await import("./fixtures");
+  const api = createFiscalMock(admin());
+  const entity = paidSale().legalEntityId;
+  await expect(
+    api.updateSettings(entity, { ...settingsInput, national: { environment: "homologation" } }),
+  ).rejects.toMatchObject({ code: "validation_failed" });
+  await expect(api.updateSettings(entity, { ...settingsInput, national: nationalInput })).rejects.toMatchObject({
+    code: "fiscal.national_certificate_required",
+  });
+  await api.uploadCertificate(entity, certificateInput);
+  await expect(
+    api.updateSettings(entity, { ...settingsInput, national: { ...nationalInput, environment: "production" } }),
+  ).rejects.toMatchObject({ code: "fiscal.national_production_locked" });
+  await expect(
+    api.updateSettings(entity, {
+      ...settingsInput,
+      national: { ...nationalInput, ibsCbs: { cst: "000", classCode: "111111" } },
+    }),
+  ).rejects.toMatchObject({
+    code: "validation_failed",
+    problem: { errors: expect.arrayContaining([expect.objectContaining({ path: "national.ibsCbs.classCode" })]) },
+  });
+  await api.updateSettings(entity, { ...settingsInput, national: nationalInput });
+  const same = await api.updateSettings(entity, {
+    ...settingsInput,
+    version: 1,
+    national: { ...nationalInput, dpsNextNumber: 2 },
+  });
+  expect(same.national!.dpsNextNumber).toBe(10);
+  const legacy = await api.updateSettings(entity, { ...settingsInput, version: 2 });
+  expect(legacy.national).toEqual(same.national);
+  const newSeries = await api.updateSettings(entity, {
+    ...settingsInput,
+    version: 3,
+    national: { ...nationalInput, dpsSeries: "124", dpsNextNumber: 2 },
+  });
+  expect(newSeries.national!.dpsNextNumber).toBe(2);
+  getFiscalStore(admin()).certificates[entity]!.notAfter = "2020-01-01T00:00:00.000Z";
+  await expect(
+    api.updateSettings(entity, { ...settingsInput, version: 4, national: nationalInput }),
+  ).rejects.toMatchObject({ code: "fiscal.national_certificate_required" });
+});
+
+it("recusa Sefin mantém a nota autorizada e cancelamento aceita o motivo nacional", async () => {
+  const api = await configured();
+  const d = await api.enqueue({ saleId: paidSale().id });
+  processFiscalQueue(admin());
+  const db = getFiscalStore(admin());
+  db.cancelRejections[d.id] = "E0822: Cancelamento fora do prazo.";
+  await expect(api.cancel(d.id, { reason: "Serviço não foi prestado", reasonCode: "2" })).rejects.toMatchObject({
+    code: "fiscal.cancel_rejected",
+    problem: { detail: db.cancelRejections[d.id] },
+  });
+  expect((await api.document(d.id)).status).toBe("authorized");
+  delete db.cancelRejections[d.id];
+  await api.cancel(d.id, { reason: "Serviço não foi prestado", reasonCode: "2" });
+  expect(db.cancelReasons[d.id]).toBe("2");
+});
+
+it("certificados exigem permissão de rede em todas as operações", async () => {
+  const { certificateInput } = await import("./fixtures");
+  const api = createFiscalMock({ ...admin(), networkPermissions: [] });
+  const entity = paidSale().legalEntityId;
+  for (const operation of [
+    () => api.certificate(entity),
+    () => api.uploadCertificate(entity, certificateInput),
+    () => api.removeCertificate(entity),
+  ])
+    await expect(operation()).rejects.toMatchObject({ code: "access.forbidden" });
+});
