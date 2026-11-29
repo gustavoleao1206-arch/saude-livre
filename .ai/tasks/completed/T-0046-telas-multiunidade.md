@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0046.json`.
 ## Histórico
 - 2026-11-29 — criada (pending), com as duas fachadas e o teste da camada de dados (`tests/api/multiunit-data-layer.test.ts`).
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0046` a partir da `feature/claude-m10-m14-m15-analise` (c2c627c).
+- 2026-11-29 — rodada 1 entregue e **aprovada** (`.ai/reports/T-0046-review.md`): commit `342c9c2`, merge `74687f8` na `feature/claude-m10-m14-m15-analise`. Na revisão, a observação do envio passou a voltar nula na conferência cega (API, `5481982`). Pendentes na integração do Claude: a API fictícia dos E2E, um E2E de ponta a ponta das telas novas e a revisão visual.
