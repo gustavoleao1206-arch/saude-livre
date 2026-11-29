@@ -15,13 +15,19 @@ import { fakeInvoiceKey, postStock } from '../support/stock.js';
 import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
 import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
 import { addTransferRows, type TransferFixture } from '../support/transfers.js';
+import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
 import { cnpjFrom } from '../support/admin.js';
 
 /** A rede de teste com as linhas do M08 (ADR-0013) e do M10a (ADR-0024). */
-type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture;
+type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture & NotificationFixture;
 const withApplications = async (client: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
-  return { ...base, ...(await addApplicationRows(client, base)), ...(await addTransferRows(client, base)) };
+  return {
+    ...base,
+    ...(await addApplicationRows(client, base)),
+    ...(await addTransferRows(client, base)),
+    ...(await addNotificationRows(client, base)),
+  };
 };
 
 /**
@@ -220,6 +226,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_transfer_items',
       'stock_transfer_lines',
       'stock_transfer_movements',
+      // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
+      'notification_seen',
+      'notification_settings',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -408,6 +417,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_transfer_items: 1,
         stock_transfer_lines: 1,
         stock_transfer_movements: 1,
+        notification_seen: 1,
+        notification_settings: 1,
       });
     });
 
@@ -1100,6 +1111,18 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.transferMovementId,
         t.transferLineId,
+      ],
+      notification_seen: (t) => [
+        `INSERT INTO notification_seen (tenant_id, user_id, notification_key) VALUES ($1::uuid, $2::uuid, $3)`,
+        t.tenantId,
+        t.userId,
+        `stock:recall_active:${t.recallId}`,
+      ],
+      notification_settings: (t) => [
+        `INSERT INTO notification_settings (tenant_id, routine, enabled, days, updated_by)
+         VALUES ($1::uuid, 'lot_expiring', true, 15, $2::uuid)`,
+        t.tenantId,
+        t.userId,
       ],
       appointment_contacts: (t) => [
         `INSERT INTO appointment_contacts (tenant_id, appointment_id, unit_id, patient_id, contacted_person_id, channel,

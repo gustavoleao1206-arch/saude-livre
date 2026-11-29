@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.28.0 — 2026-11-29 (M14a e M14c, ADR-0025: central de avisos e rotinas prontas)
+
+Número provisório: a NFS-e está com a 0.27.1; a junção renumera.
+
+### Acrescentado
+- `notifications.ts`:
+  - `Notification`, por fonte (`stock`, `finance`, `sales`), com o tipo do alerta do módulo, a chave `módulo:tipo:entidade`, a mensagem pronta, a entidade e o "visto";
+  - `NotificationList`, com a contagem dos não vistos;
+  - o catálogo das rotinas prontas (`NOTIFICATION_ROUTINE_CATALOG`) e os esquemas da configuração.
+- Rotas:
+  - `GET /notifications?unitId`, com a sessão completa (cada módulo entra só com a leitura dele na unidade);
+  - `POST /notifications/seen`, com `Idempotency-Key`;
+  - `GET` e `PUT /notification-settings`, com `admin.settings.manage`.
+- Ação de auditoria `notifications.settings_updated`.
+
 ## 0.27.0 — 2026-11-29 (M10a, ADR-0024: transferência de estoque entre unidades)
 
 Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`). A versão é a seguinte livre na branch; a junção pode renumerar.

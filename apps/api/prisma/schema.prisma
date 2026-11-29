@@ -2940,3 +2940,30 @@ model StockTransferMovement {
   @@index([tenantId, lineId])
   @@map("stock_transfer_movements")
 }
+
+// ============================================================ M14a e M14c (ADR-0025): central de avisos
+
+/// Aviso visto por pessoa (só inclusão pelo sl_app; a limpeza apaga as marcas com mais de 90 dias).
+model NotificationSeen {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  notificationKey String   @map("notification_key")
+  seenAt          DateTime @default(now()) @map("seen_at") @db.Timestamptz(6)
+
+  @@id([tenantId, userId, notificationKey])
+  @@index([seenAt])
+  @@map("notification_seen")
+}
+
+/// Rotina pronta da central de avisos, por rede (a linha ausente vale o padrão do catálogo).
+model NotificationSetting {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  routine   String
+  enabled   Boolean
+  days      Int?
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String   @map("updated_by") @db.Uuid
+
+  @@id([tenantId, routine])
+  @@map("notification_settings")
+}

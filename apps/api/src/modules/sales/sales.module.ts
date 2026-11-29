@@ -36,6 +36,7 @@ import { SalesService } from './sales.service.js';
     SalesReportsService,
     SaleRequestsDispatcher,
   ],
-  exports: [SalesConfigService, SalesService],
+  // M14a (ADR-0025): a central de avisos lê os alertas de vendas e caixa.
+  exports: [SalesConfigService, SalesService, SalesReportsService],
 })
 export class SalesModule {}

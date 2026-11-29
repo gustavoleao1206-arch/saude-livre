@@ -725,6 +725,41 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
 
   // ---------------------------------------------------------------- meu perfil
+  // M14 (ADR-0025): a central de avisos e as rotinas prontas.
+  'GET /notifications': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/notifications', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'avisos de uma unidade de outro tenant',
+        (id) => atk.admin.get(`/notifications?unitId=${id}`),
+        vic.unitId,
+      );
+      v.problema('avisos de uma unidade de outro tenant', alvo, 'validation_failed', 'unitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /notifications/seen': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/notifications/seen', corpo: {}, status: [400], idempotente: true }),
+    tenant: na(
+      'grava só as marcas de "visto" da própria pessoa, no próprio tenant: a chave é texto e não abre nenhum registro',
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /notification-settings': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/notification-settings', status: [200] }),
+    tenant: na('a configuração é da rede da sessão: não recebe id, filtro nem referência de outro tenant'),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /notification-settings': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/notification-settings', corpo: {}, status: [400] }),
+    tenant: na('a configuração é da rede da sessão: não recebe id, filtro nem referência de outro tenant'),
+    contencao: na(SEM_ALVO),
+  },
   'GET /me': {
     acesso: { tipo: 'sessao' },
     inocua: () => ({ caminho: '/me', status: [200] }),

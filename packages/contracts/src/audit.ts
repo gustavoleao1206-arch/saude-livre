@@ -41,6 +41,8 @@ export const AUDIT_ACTIONS = [
   'role.updated',
   'role.deleted',
   'settings.security_updated',
+  // M14c (0.28.0, ADR-0025): as rotinas prontas da central de avisos.
+  'notifications.settings_updated',
   // M02 — pacientes e consentimentos (0.3.0). Sem nome do paciente no evento (`entityLabel` nulo).
   'patient.searched',
   'patient.created',
@@ -370,6 +372,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'role.updated': 'Papel alterado',
   'role.deleted': 'Papel excluído',
   'settings.security_updated': 'Configurações de segurança alteradas',
+  'notifications.settings_updated': 'Rotinas da central de avisos alteradas',
   'patient.searched': 'Busca de pacientes',
   'patient.created': 'Paciente cadastrado',
   'patient.updated': 'Cadastro de paciente alterado',

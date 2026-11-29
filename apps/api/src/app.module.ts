@@ -50,6 +50,7 @@ import { AppointmentsModule } from './modules/appointments/appointments.module.j
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     LookupsModule,
     AuditEventsModule,
     SettingsModule,
+    NotificationsModule,
     PatientsModule,
     CatalogModule,
     SuppliersModule,
