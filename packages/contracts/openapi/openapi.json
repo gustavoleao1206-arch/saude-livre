@@ -5243,6 +5243,7 @@
                 "sale.request_rejected",
                 "sale.request_withdrawn",
                 "sale.payment_received",
+                "sale.viewed_from_other_unit",
                 "sale.payment_corrected",
                 "sale.receipt_printed",
                 "sale.refund_executed",
@@ -17802,7 +17803,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `application.entitlement_unavailable`",
+            "description": "Problem (application/problem+json): `application.entitlement_unavailable`, `dose.other_entity`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17929,7 +17930,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `conflict.idempotency`, `application.entitlement_unavailable`, `application.screening_outdated`",
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `application.entitlement_unavailable`, `dose.other_entity`, `application.screening_outdated`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23696,7 +23697,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `appointment.slot_unavailable`, `appointment.slot_full`",
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.slot_unavailable`, `appointment.slot_full`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -33372,6 +33373,129 @@
         ]
       }
     },
+    "/api/v1/sales/other-units": {
+      "get": {
+        "operationId": "findSaleFromOtherUnit",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999999999
+            }
+          },
+          {
+            "name": "personId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vendas achadas (zero ou mais)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleOtherUnitList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O caixa acha a venda de outra unidade do mesmo CNPJ pelo número e por quem paga (só o resumo, auditado)",
+        "tags": [
+          "vendas"
+        ]
+      }
+    },
     "/api/v1/sales/summary": {
       "get": {
         "operationId": "getSalesSummary",
@@ -34430,7 +34554,7 @@
             }
           }
         },
-        "summary": "Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda)",
+        "summary": "Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda ou noutra do mesmo CNPJ)",
         "tags": [
           "vendas"
         ]
@@ -41509,6 +41633,7 @@
               "stock.request_decided",
               "stock.opening_closed",
               "stock.lot_recalled",
+              "dose.other_entity",
               "stock.transfer_same_unit",
               "stock.transfer_state",
               "stock.transfer_temperature",
@@ -44012,6 +44137,7 @@
               "sale.request_rejected",
               "sale.request_withdrawn",
               "sale.payment_received",
+              "sale.viewed_from_other_unit",
               "sale.payment_corrected",
               "sale.receipt_printed",
               "sale.refund_executed",
@@ -62634,6 +62760,110 @@
           "createdAt",
           "createdByName",
           "confirmedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SaleOtherUnitList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleOtherUnitSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "SaleOtherUnitSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemName": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "total": {
+                  "type": "string",
+                  "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                  "description": "Valor em reais, texto decimal com ponto",
+                  "example": "1234.50"
+                }
+              },
+              "required": [
+                "itemName",
+                "quantity",
+                "total"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "string",
+            "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+            "description": "Valor em reais, texto decimal com ponto",
+            "example": "1234.50"
+          },
+          "paid": {
+            "type": "string",
+            "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+            "description": "Valor em reais, texto decimal com ponto",
+            "example": "1234.50"
+          },
+          "openBalance": {
+            "type": "string",
+            "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+            "description": "Valor em reais, texto decimal com ponto",
+            "example": "1234.50"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "unit",
+          "items",
+          "total",
+          "paid",
+          "openBalance"
         ],
         "additionalProperties": false
       },

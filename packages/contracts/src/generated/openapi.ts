@@ -3954,6 +3954,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sales/other-units': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O caixa acha a venda de outra unidade do mesmo CNPJ pelo número e por quem paga (só o resumo, auditado) */
+    get: operations['findSaleFromOtherUnit'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sales/summary': {
     parameters: {
       query?: never;
@@ -4066,7 +4083,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda) */
+    /** Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda ou noutra do mesmo CNPJ) */
     post: operations['receiveSalePayment'];
     delete?: never;
     options?: never;
@@ -5063,6 +5080,7 @@ export interface components {
         | 'stock.request_decided'
         | 'stock.opening_closed'
         | 'stock.lot_recalled'
+        | 'dose.other_entity'
         | 'stock.transfer_same_unit'
         | 'stock.transfer_state'
         | 'stock.transfer_temperature'
@@ -6208,6 +6226,7 @@ export interface components {
         | 'sale.request_rejected'
         | 'sale.request_withdrawn'
         | 'sale.payment_received'
+        | 'sale.viewed_from_other_unit'
         | 'sale.payment_corrected'
         | 'sale.receipt_printed'
         | 'sale.refund_executed'
@@ -11410,6 +11429,43 @@ export interface components {
       /** Format: date-time */
       confirmedAt: string | null;
     };
+    SaleOtherUnitList: {
+      items: components['schemas']['SaleOtherUnitSummary'][];
+    };
+    SaleOtherUnitSummary: {
+      /** Format: uuid */
+      id: string;
+      number: number;
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      items: {
+        itemName: string;
+        quantity: number;
+        /**
+         * @description Valor em reais, texto decimal com ponto
+         * @example 1234.50
+         */
+        total: string;
+      }[];
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      total: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      paid: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      openBalance: string;
+    };
     SaleCreateRequest: {
       /** Format: uuid */
       unitId: string;
@@ -16136,6 +16192,7 @@ export interface operations {
           | 'sale.request_rejected'
           | 'sale.request_withdrawn'
           | 'sale.payment_received'
+          | 'sale.viewed_from_other_unit'
           | 'sale.payment_corrected'
           | 'sale.receipt_printed'
           | 'sale.refund_executed'
@@ -23616,7 +23673,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `application.entitlement_unavailable` */
+      /** @description Problem (application/problem+json): `application.entitlement_unavailable`, `dose.other_entity` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -23695,7 +23752,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `application.entitlement_unavailable`, `application.screening_outdated` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `application.entitlement_unavailable`, `dose.other_entity`, `application.screening_outdated` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -27046,7 +27103,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `appointment.slot_unavailable`, `appointment.slot_full` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.slot_unavailable`, `appointment.slot_full` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -32665,6 +32722,73 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  findSaleFromOtherUnit: {
+    parameters: {
+      query: {
+        unitId: string;
+        number: number;
+        personId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vendas achadas (zero ou mais) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SaleOtherUnitList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };

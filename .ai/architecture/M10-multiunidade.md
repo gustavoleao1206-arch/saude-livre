@@ -193,3 +193,21 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 - **Depois do recebimento:** a entrada reserva as doses agendadas da unidade que estavam sem estoque, como no recebimento de nota.
 - **Ficam para a tarefa das telas:** os alertas "a receber" e "com diferença". A tela do estoque liga cada entidade do alerta a uma página, e a entidade nova entra junto com ela.
 - **Testes:** `test/supplies/stock-transfers.e2e.test.ts` (8 casos), mais a matriz de RLS e a de isolamento com as tabelas e as rotas novas.
+
+### 9.2 M10b: como ficou (29/11/2026, contratos 0.23.0)
+
+- **Dose avulsa em outra unidade (M10-2):**
+  - a `doseUseAt()` e a lista de doses da pessoa (`dosesUsableAt()`, que substitui a `packageDosesUsableAt()`) aceitam a dose avulsa em qualquer unidade do mesmo CNPJ da venda;
+  - a guarda do banco da dose do agendamento faz o mesmo (migração `20261129110000_m10b_dose_avulsa_entre_unidades`);
+  - **em outro CNPJ:** a recusa é `dose.other_entity` (409), na agenda e na aplicação;
+  - a venda continua da unidade de origem; a reserva, o lote e a unidade da aplicação são da unidade que aplicou.
+- **Pagamento em outra unidade (M10-3):**
+  - `GET /sales/other-units?unitId&number&personId`, com `sales.cash.operate` na unidade do caixa: acha a venda confirmada de balcão de outra unidade do mesmo CNPJ pelo número e por quem paga;
+  - devolve só o resumo: itens, com a vacina pelo nome só para o pagador e os dependentes (decisão 26), total, pago e saldo;
+  - cada venda achada vai para a auditoria (`sale.viewed_from_other_unit`, com o número e a unidade da venda, sem a pessoa);
+  - `POST /sales/:id/payments` com o `X-Unit-Id` da outra unidade: o pagamento, a sessão, o número do recibo, a conta do PIX e o título são da unidade do caixa; a auditoria guarda a unidade da venda (`saleUnitId`);
+  - o recibo sai com o nome da unidade do caixa e é impresso por quem vende nela;
+  - a guarda do pagamento no banco aceita a unidade do mesmo CNPJ (migração `20261129110100_m10b_pagamento_em_outra_unidade`);
+  - devolução e cancelamento continuam na unidade da venda (`sale.unit_mismatch`, com o texto novo).
+- **Testes:** `test/commerce/other-unit.e2e.test.ts` (3 casos) e a rota nova na matriz de isolamento.
+- **Falta:** as telas, numa tarefa do Codex: a busca da venda no caixa e o aviso na agenda e na aplicação.

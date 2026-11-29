@@ -635,6 +635,13 @@ export const PROBLEM_CODES = [
     message:
       'Este lote está em recolhimento: as doses continuam bloqueadas até o recolhimento ser encerrado. O descarte continua permitido.',
   },
+  // M10b (0.23.0): dose avulsa em outra unidade do mesmo CNPJ (decisão M10-2).
+  {
+    code: 'dose.other_entity',
+    status: 409,
+    message:
+      'Esta dose foi vendida por outra empresa (CNPJ) da rede. Agende e aplique numa unidade do mesmo CNPJ da venda.',
+  },
   // M10a (0.23.0, ADR-0024): transferência entre unidades.
   {
     code: 'stock.transfer_same_unit',
@@ -772,7 +779,8 @@ export const PROBLEM_CODES = [
   {
     code: 'sale.unit_mismatch',
     status: 422,
-    message: 'Nesta etapa, o pagamento é recebido na unidade da venda.',
+    message:
+      'Faça esta operação na unidade da venda. O pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.',
     field: 'unitId',
   },
   {

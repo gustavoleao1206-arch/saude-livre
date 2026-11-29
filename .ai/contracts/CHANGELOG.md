@@ -18,6 +18,12 @@ Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunid
   - `stock.transfer.request` (Gerente);
   - `stock.transfer.resolve` (Gerente, sensível).
 - Problemas `stock.transfer_same_unit`, `stock.transfer_state`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_lot_short_expiry`, `stock.transfer_counts_incomplete`, `stock.transfer_count_above_sent`, `stock.transfer_self` e `stock.transfer_resolution_invalid`.
+- M10b (decisões M10-2 e M10-3):
+  - `GET /sales/other-units` (`SaleOtherUnitQuery`, `SaleOtherUnitList`): o caixa acha a venda de outra unidade do mesmo CNPJ;
+  - `POST /sales/:id/payments` aceita a unidade do caixa do mesmo CNPJ;
+  - problema `dose.other_entity` (409) na agenda e na aplicação;
+  - ação de auditoria `sale.viewed_from_other_unit`.
+- O texto de `sale.unit_mismatch` mudou: a operação é na unidade da venda, mas o pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.
 - Os alertas da transferência (a receber e com diferença) ficam para a tarefa das telas: a tela do estoque liga cada entidade do alerta a uma página, e a entidade nova entra junto com ela.
 
 ## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)

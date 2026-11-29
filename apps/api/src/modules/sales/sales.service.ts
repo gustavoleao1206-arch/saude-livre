@@ -65,7 +65,7 @@ import { currentPrices, priceKey } from './sales-config.service.js';
 import {
   type PackageRef,
   packageDoses,
-  packageDosesUsableAt,
+  dosesUsableAt,
   packageEntitlementRows,
   packagesStillCurrent,
   resolvePackages,
@@ -1103,8 +1103,8 @@ export class SalesService {
     const after = query.cursor ? this.cursors.decodeName('dose_entitlements', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
       const aliases = query.personId ? await personAliases(tx, query.personId) : null;
-      // Com a pessoa (M09, Q1): também as doses de pacote vendidas em outra unidade que valem nesta (mesmo saldo).
-      const elsewhere = aliases && !query.saleId ? await packageDosesUsableAt(tx, query.unitId, aliases) : [];
+      // Com a pessoa: também as doses vendidas em outra unidade que valem nesta (M09 Q1 e M10-2; mesmo saldo).
+      const elsewhere = aliases && !query.saleId ? await dosesUsableAt(tx, query.unitId, aliases) : [];
       const rows = await tx.doseEntitlement.findMany({
         where: {
           ...(elsewhere.length

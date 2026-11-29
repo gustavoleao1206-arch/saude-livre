@@ -365,7 +365,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale.request_approved': ['kind', 'number', 'discountPercent', 'refundTotal'],
   'sale.request_rejected': ['kind', 'number', 'reason'],
   'sale.request_withdrawn': ['kind', 'number'],
-  'sale.payment_received': ['number', 'paymentId', 'method', 'amount', 'installments', 'receiptNumber'],
+  'sale.payment_received': ['number', 'paymentId', 'method', 'amount', 'installments', 'receiptNumber', 'saleUnitId'],
+  // M10b: a venda de outra unidade, sem a pessoa (só o número e a unidade da venda).
+  'sale.viewed_from_other_unit': ['number', 'saleUnitId'],
   'sale.payment_corrected': ['number', 'paymentId', 'method', 'amount', 'requestId'],
   'sale.receipt_printed': ['number', 'kind', 'receiptNumber', 'copy'],
   'sale.refund_executed': ['number', 'refundId', 'method', 'amount'],

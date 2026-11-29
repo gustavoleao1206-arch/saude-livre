@@ -316,9 +316,17 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
     expectProblem(await pay(reception, sale.id, cash), 409, 'cash.session_required');
     // O Gerente não tem sessão; o administrador, de rede, tenta pela outra unidade.
     expectProblem(await pay(manager, sale.id, cash), 409, 'cash.session_required');
-    const other = net.units.find((u) => u.code !== 'MCZ-01')!.id;
+    // M10-3: no mesmo CNPJ (REC-01), o caixa de outra unidade recebe, mas precisa da própria sessão; em outro CNPJ
+    // (SSA-01), a recusa continua.
+    const sameEntity = net.units.find((u) => u.code === 'REC-01')!.id;
     expectProblem(
-      await admin.post(`/sales/${sale.id}/payments`, cash, { headers: { ...chave().headers, 'X-Unit-Id': other } }),
+      await admin.post(`/sales/${sale.id}/payments`, cash, { headers: { ...chave().headers, 'X-Unit-Id': sameEntity } }),
+      409,
+      'cash.session_required',
+    );
+    const otherEntity = net.units.find((u) => u.code === 'SSA-01')!.id;
+    expectProblem(
+      await admin.post(`/sales/${sale.id}/payments`, cash, { headers: { ...chave().headers, 'X-Unit-Id': otherEntity } }),
       422,
       'sale.unit_mismatch',
     );

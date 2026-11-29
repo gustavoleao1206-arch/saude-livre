@@ -26,7 +26,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada (código, testes
 | M07 Agendamentos | 0,6 | 🔨 M07a; ⏳ M07b e o WhatsApp oficial |
 | M08 Aplicações | 0,9 | 🔨 implementado |
 | M09 Pacotes | 0,95 | 🔨 implementado; ⏳ P8, P10 e o termo |
-| M10 Multiunidade | 0,2 | 🏗️ Fase A e decisões M10-1 a M10-7 aprovadas em 29/11; API da transferência entre unidades (M10a, ADR-0024) feita em 29/11, sem telas (partes adiantadas no M09) |
+| M10 Multiunidade | 0,2 | 🏗️ Fase A e decisões M10-1 a M10-7 aprovadas em 29/11; API da transferência entre unidades (M10a, ADR-0024) e da dose avulsa e do pagamento em outra unidade do mesmo CNPJ (M10b) feitas em 29/11, sem telas (partes adiantadas no M09) |
 | M11 CRM | 0,35 | 🔨 modo A; ⏳ modos B e C |
 | M12 Dashboard | 0,15 | 🏗️ painel gerencial em construção |
 | M13 Fiscal | 0,5 | 🔨 fila, simulado e A1; ⏳ emissor nacional e contábil |

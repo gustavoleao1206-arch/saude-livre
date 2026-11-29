@@ -129,6 +129,8 @@ export const AUDIT_ACTIONS = [
   'sale.request_rejected',
   'sale.request_withdrawn',
   'sale.payment_received',
+  // M10b (0.23.0): a venda de outra unidade do mesmo CNPJ, lida pelo caixa que vai receber.
+  'sale.viewed_from_other_unit',
   'sale.payment_corrected',
   'sale.receipt_printed',
   'sale.refund_executed',
@@ -446,6 +448,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'sale.request_rejected': 'Pedido de aprovação da venda rejeitado',
   'sale.request_withdrawn': 'Pedido de aprovação da venda retirado',
   'sale.payment_received': 'Pagamento recebido no balcão',
+  'sale.viewed_from_other_unit': 'Venda de outra unidade consultada pelo caixa',
   'sale.payment_corrected': 'Pagamento corrigido',
   'sale.receipt_printed': 'Recibo impresso',
   'sale.refund_executed': 'Devolução executada',

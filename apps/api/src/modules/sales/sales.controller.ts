@@ -47,6 +47,10 @@ import {
   type SaleVersionRequest,
   SaleVersionRequestSchema,
   UuidSchema,
+  SaleOtherUnitListSchema,
+  type SaleOtherUnitList,
+  type SaleOtherUnitQueryParsed,
+  SaleOtherUnitQuerySchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -148,6 +152,22 @@ export class SalesController {
     @Query({ schema: SaleListQuerySchema }) query: SaleListQueryParsed,
   ): Promise<SalePage> {
     return this.sales.list(auth, query);
+  }
+
+  @Get('other-units')
+  @RequirePermission('sales.cash.operate')
+  @ApiOperation({
+    operationId: 'findSaleFromOtherUnit',
+    summary: 'O caixa acha a venda de outra unidade do mesmo CNPJ pelo número e por quem paga (só o resumo, auditado)',
+  })
+  @ResponseSchema(SaleOtherUnitListSchema, { description: 'Vendas achadas (zero ou mais)' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  findFromOtherUnit(
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+    @Query({ schema: SaleOtherUnitQuerySchema }) query: SaleOtherUnitQueryParsed,
+  ): Promise<SaleOtherUnitList> {
+    return this.payments.findForCounter(auth, meta.client, query);
   }
 
   @Post()
@@ -307,7 +327,8 @@ export class SalesController {
   @ApiIdempotencyKey({ required: true })
   @ApiOperation({
     operationId: 'receiveSalePayment',
-    summary: 'Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda)',
+    summary:
+      'Recebe um pagamento no balcão (sessão de caixa aberta da pessoa, no dia, na unidade da venda ou noutra do mesmo CNPJ)',
   })
   @ResponseSchema(SaleSchema, { status: HttpStatus.CREATED, description: 'Venda com o pagamento' })
   @ApiProblems(
@@ -336,7 +357,7 @@ export class SalesController {
       body,
       201,
       () => this.payments.receive(auth, meta.client, id, body),
-      (sid) => this.sales.get(auth, sid),
+      (sid) => this.payments.saleForCounter(auth, sid),
     );
   }
 

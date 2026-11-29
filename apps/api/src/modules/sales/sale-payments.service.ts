@@ -12,6 +12,8 @@ import {
   REFUND_METHOD_LABELS,
   type RefundMethod,
   type Sale,
+  type SaleOtherUnitList,
+  type SaleOtherUnitQueryParsed,
   type SalePaymentCreateRequestSchema,
   type SaleReceipt,
   splitInstallments,
@@ -31,7 +33,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { addDays, nextBusinessDay } from '../finance/business-days.js';
 import { postFinance } from '../finance/finance-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
-import { loadSale, personNames, type RequestItemJson, type SaleRow, saleView } from './sale-views.js';
+import { loadSale, personNames, type RequestItemJson, SALE_INCLUDE, type SaleRow, saleView } from './sale-views.js';
 
 export type SalePaymentCreateInput = z.output<typeof SalePaymentCreateRequestSchema>;
 type CardInput = Extract<SalePaymentCreateInput, { method: 'debit_card' | 'credit_card' }>;
@@ -151,9 +153,9 @@ export class SalePaymentsService {
     return { acquirer, rule, count, accountId, mode };
   }
 
-  private async receivingAccount(tx: TenantTransactionClient, sale: SaleRow): Promise<string> {
+  private async receivingAccount(tx: TenantTransactionClient, sale: SaleRow, unitId: string): Promise<string> {
     const settings = await tx.financeUnitSettings.findFirst({
-      where: { unitId: sale.unitId },
+      where: { unitId },
       select: { receivingAccountId: true },
     });
     if (!settings?.receivingAccountId) {
@@ -165,11 +167,124 @@ export class SalePaymentsService {
     return this.expectedAccount(tx, sale, settings.receivingAccountId);
   }
 
+  /**
+   * M10-3: a unidade do caixa que recebe, pelo `X-Unit-Id` (ou a ativa): a da venda ou outra unidade ativa do mesmo
+   * CNPJ. A venda continua da unidade de origem; o pagamento, a sessão, o recibo e o título são da unidade do caixa.
+   */
+  private async counterUnit(tx: TenantTransactionClient, auth: RequestAuth, sale: SaleRow): Promise<string> {
+    const unitId = auth.requestUnitId ?? auth.activeUnitId ?? sale.unitId;
+    if (unitId === sale.unitId) return unitId;
+    const unit = await tx.unit.findUnique({ where: { id: unitId }, select: { legalEntityId: true, status: true } });
+    if (!unit || unit.status !== 'active' || !sale.legalEntityId || unit.legalEntityId !== sale.legalEntityId) {
+      throw new ProblemException('sale.unit_mismatch');
+    }
+    return unitId;
+  }
+
+  /** Vê a venda quem lê a unidade dela ou opera o caixa de outra unidade do mesmo CNPJ (M10-3). */
+  private async payableBy(tx: TenantTransactionClient, auth: RequestAuth): Promise<(unitId: string) => boolean> {
+    const reads = (u: string) => hasAt(auth.grants, u, 'sales.read');
+    const counter = auth.requestUnitId ?? auth.activeUnitId;
+    if (!counter || !hasAt(auth.grants, counter, 'sales.cash.operate')) return reads;
+    const units = await tx.unit.findMany({ select: { id: true, legalEntityId: true } });
+    const entity = new Map(units.map((u) => [u.id, u.legalEntityId]));
+    const mine = entity.get(counter);
+    return (u) => reads(u) || (mine !== undefined && entity.get(u) === mine);
+  }
+
+  /** A venda depois do pagamento (também na repetição com a mesma `Idempotency-Key`), para o caixa da outra unidade. */
+  async saleForCounter(auth: RequestAuth, id: string): Promise<Sale> {
+    return this.db.run(async (tx) => saleView(tx, await loadSale(tx, id, await this.payableBy(tx, auth))));
+  }
+
+  /**
+   * M10-3: a venda de outra unidade do mesmo CNPJ, pelo número e por quem paga, só com o resumo para receber. Cada
+   * venda achada vai para a auditoria (número e unidade, sem a pessoa).
+   */
+  async findForCounter(auth: RequestAuth, client: ClientInfo, query: SaleOtherUnitQueryParsed): Promise<SaleOtherUnitList> {
+    if (!hasAt(auth.grants, query.unitId, 'sales.cash.operate')) throw new ProblemException('access.forbidden');
+    return this.db.run(async (tx) => {
+      const unit = await tx.unit.findUnique({ where: { id: query.unitId }, select: { legalEntityId: true } });
+      if (!unit) throw new ProblemException('resource.not_found');
+      // A pessoa e as marcadas como duplicadas dela (como `personAliases` das vendas): os registros guardam a original.
+      const duplicates = await tx.patient.findMany({ where: { duplicateOfId: query.personId }, select: { id: true } });
+      const aliases = [query.personId, ...duplicates.map((d) => d.id)];
+      const rows = await tx.sale.findMany({
+        where: {
+          number: query.number,
+          legalEntityId: unit.legalEntityId,
+          unitId: { not: query.unitId },
+          payerPersonId: { in: aliases },
+          status: 'confirmed',
+          billing: 'counter',
+          customerKind: 'person',
+        },
+        include: SALE_INCLUDE,
+      });
+      const names = await personNames(tx, rows);
+      const units = new Map(
+        (await tx.unit.findMany({ where: { id: { in: rows.map((r) => r.unitId) } }, select: { id: true, name: true } })).map(
+          (u) => [u.id, u.name],
+        ),
+      );
+      const out: SaleOtherUnitList['items'] = [];
+      for (const sale of rows) {
+        const visible = await this.namedBeneficiaries(tx, sale);
+        const net =
+          moneyToCents(m2(sale.paidTotal)) - moneyToCents(m2(sale.refundedTotal)) - moneyToCents(m2(sale.refundPendingTotal));
+        out.push({
+          id: sale.id,
+          number: sale.number!,
+          unit: { id: sale.unitId, name: units.get(sale.unitId) ?? '' },
+          items: sale.items
+            .filter((i) => i.quantity > i.cancelledQuantity)
+            .map((item) => {
+              const hidden = item.itemKind !== 'service' && !visible.has(item.beneficiaryPersonId ?? '');
+              return {
+                itemName: hidden ? 'Vacina' : (names.item.get((item.vaccineId ?? item.serviceId ?? item.packageId)!) ?? ''),
+                quantity: item.quantity - item.cancelledQuantity,
+                total: m2(item.total),
+              };
+            }),
+          total: m2(sale.total),
+          paid: centsToMoney(net > 0n ? net : 0n),
+          openBalance: centsToMoney(openBalanceCents(sale)),
+        });
+        await this.audit.record(
+          {
+            ...actorOf(auth, client),
+            unitId: query.unitId,
+            unitName: null,
+            action: 'sale.viewed_from_other_unit',
+            entityType: 'sale',
+            entityId: sale.id,
+            changes: { number: sale.number, saleUnitId: sale.unitId },
+          },
+          tx,
+        );
+      }
+      return { items: out };
+    });
+  }
+
+  /** Quem o recibo pode nomear: o pagador e os dependentes dele (decisão 26). */
+  private async namedBeneficiaries(tx: TenantTransactionClient, sale: SaleRow): Promise<Set<string>> {
+    const beneficiaries = [...new Set(sale.items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x))];
+    const dependents = sale.payerPersonId
+      ? await tx.patientGuardian.findMany({
+          where: { guardianId: sale.payerPersonId, patientId: { in: beneficiaries }, endedAt: null },
+          select: { patientId: true },
+        })
+      : [];
+    return new Set([sale.payerPersonId ?? '', ...dependents.map((d) => d.patientId)]);
+  }
+
   async receive(auth: RequestAuth, client: ClientInfo, saleId: string, input: SalePaymentCreateInput): Promise<Sale> {
     return this.db.run(async (tx) => {
-      const sale = await loadSale(tx, saleId, (u) => hasAt(auth.grants, u, 'sales.read'), true);
-      if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
-      assertSaleUnit(auth, sale);
+      const sale = await loadSale(tx, saleId, await this.payableBy(tx, auth), true);
+      // Pedido no balcão: na unidade da venda ou, no mesmo CNPJ, no caixa de outra unidade (M10-3).
+      const unitId = await this.counterUnit(tx, auth, sale);
+      if (!hasAt(auth.grants, unitId, 'sales.write')) throw new ProblemException('access.forbidden');
       if (sale.status !== 'confirmed') throw new ProblemException('sale.invalid_transition');
       if (sale.customerKind !== 'person' || !sale.legalEntityId) {
         throw new ProblemException('sale.invalid_transition', { detail: 'Venda à empresa é paga pela fatura.' });
@@ -178,16 +293,16 @@ export class SalePaymentsService {
       if (cents > openBalanceCents(sale)) throw new ProblemException('sale.payment_exceeds_balance');
 
       // Ordem das travas (ADR-0011 §6): venda → número do recibo → sessão → títulos → saldos.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:payment-receipt:${sale.tenantId}:${sale.unitId}`}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:payment-receipt:${sale.tenantId}:${unitId}`}))`;
       const [last] = await tx.$queryRaw<{ n: number | null }[]>`
-        SELECT max(receipt_number) AS n FROM sale_payments WHERE unit_id = ${sale.unitId}::uuid`;
+        SELECT max(receipt_number) AS n FROM sale_payments WHERE unit_id = ${unitId}::uuid`;
       const receiptNumber = (last?.n ?? 0) + 1;
-      const session = await counterSession(tx, auth, sale.unitId);
+      const session = await counterSession(tx, auth, unitId);
 
       const card =
         input.method === 'debit_card' || input.method === 'credit_card' ? await this.cardRule(tx, sale, input) : null;
       const bankAccountId =
-        input.method === 'pix' || input.method === 'bank_transfer' ? await this.receivingAccount(tx, sale) : null;
+        input.method === 'pix' || input.method === 'bank_transfer' ? await this.receivingAccount(tx, sale, unitId) : null;
       if (input.method === 'pix') {
         const used = await tx.salePayment.count({ where: { pixE2eId: input.pixE2eId, correctedAt: null } });
         if (used > 0) throw new ProblemException('sale.duplicate_payment_reference');
@@ -207,7 +322,7 @@ export class SalePaymentsService {
       const data: Prisma.SalePaymentUncheckedCreateInput = {
         tenantId: sale.tenantId,
         saleId: sale.id,
-        unitId: sale.unitId,
+        unitId,
         sessionId: session.id,
         businessDate: session.today,
         method: input.method,
@@ -247,7 +362,7 @@ export class SalePaymentsService {
       const title = {
         tenantId: sale.tenantId,
         direction: 'receivable',
-        unitId: sale.unitId,
+        unitId,
         legalEntityId: sale.legalEntityId,
         saleId: sale.id,
         paymentId,
@@ -314,7 +429,7 @@ export class SalePaymentsService {
       await this.audit.record(
         {
           ...actorOf(auth, client),
-          unitId: sale.unitId,
+          unitId,
           unitName: null,
           action: 'sale.payment_received',
           entityType: 'sale_payment',
@@ -326,6 +441,7 @@ export class SalePaymentsService {
             amount: centsToMoney(cents),
             installments: data.installments ?? null,
             receiptNumber,
+            ...(unitId === sale.unitId ? {} : { saleUnitId: sale.unitId }),
           },
         },
         tx,
@@ -358,7 +474,19 @@ export class SalePaymentsService {
     return this.db.run(async (tx) => {
       // Imprimir conta a via e vai para a auditoria: é de quem vende (2.3), não de quem só lê. A venda é
       // travada antes da linha do recibo, na ordem da API (revisão da 4a, D1).
-      const sale = await loadSale(tx, saleId, (u) => hasAt(auth.grants, u, 'sales.write'), true);
+      // M10-3: o recibo do pagamento recebido no caixa de outra unidade é impresso por quem vende nessa unidade.
+      const paidAt =
+        kind === 'payment'
+          ? await tx.salePayment.findUnique({ where: { id }, select: { unitId: true, saleId: true } })
+          : null;
+      const sale = await loadSale(
+        tx,
+        saleId,
+        (u) =>
+          hasAt(auth.grants, u, 'sales.write') ||
+          (!!paidAt && paidAt.saleId === saleId && hasAt(auth.grants, paidAt.unitId, 'sales.write')),
+        true,
+      );
       const payment = kind === 'payment' ? sale.payments.find((p) => p.id === id) : undefined;
       const refund = kind === 'refund' ? sale.refunds.find((r) => r.id === id && r.receiptNumber !== null) : undefined;
       if ((!payment && !refund) || !sale.number || !sale.legalEntityId)
@@ -371,14 +499,10 @@ export class SalePaymentsService {
       const names = await personNames(tx, [sale]);
       // Beneficiários que o recibo pode nomear: o próprio pagador e os dependentes dele (o pagador é
       // responsável ativo no cadastro), decisão 26.
-      const beneficiaries = [...new Set(sale.items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x))];
-      const dependents = sale.payerPersonId
-        ? await tx.patientGuardian.findMany({
-            where: { guardianId: sale.payerPersonId, patientId: { in: beneficiaries }, endedAt: null },
-            select: { patientId: true },
-          })
-        : [];
-      const visible = new Set([sale.payerPersonId ?? '', ...dependents.map((d) => d.patientId)]);
+      const visible = await this.namedBeneficiaries(tx, sale);
+      // O recibo é da unidade onde o dinheiro entrou (M10-3); o comprovante da devolução, da unidade da venda.
+      const receiptUnitId = payment?.unitId ?? sale.unitId;
+      const receiptUnit = await tx.unit.findUnique({ where: { id: receiptUnitId }, select: { name: true } });
       const entity = await tx.legalEntity.findUniqueOrThrow({
         where: { id: sale.legalEntityId },
         select: { corporateName: true, cnpj: true },
@@ -424,7 +548,7 @@ export class SalePaymentsService {
       await this.audit.record(
         {
           ...actorOf(auth, client),
-          unitId: sale.unitId,
+          unitId: receiptUnitId,
           unitName: null,
           action: 'sale.receipt_printed',
           entityType: payment ? 'sale_payment' : 'sale_refund',
@@ -437,7 +561,7 @@ export class SalePaymentsService {
         ...base,
         copy,
         unit: {
-          name: names.unit.get(sale.unitId) ?? '',
+          name: receiptUnit?.name ?? names.unit.get(sale.unitId) ?? '',
           legalEntityName: entity.corporateName,
           cnpj: formatCnpj(entity.cnpj),
         },

@@ -5962,6 +5962,26 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- Etapa 4a (C-13): vendas
+  // M10b (decisão M10-3): o caixa acha a venda de outra unidade do mesmo CNPJ.
+  'GET /sales/other-units': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({ caminho: '/sales/other-units', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'venda de outra unidade pela pessoa de outro tenant',
+        (id) => atk.admin.get(`/sales/other-units?unitId=${atk.unitId}&number=1&personId=${id}`),
+        vic.familia.maeId,
+      );
+      await comoInexistente(
+        v,
+        'venda de outra unidade com o caixa numa unidade de outro tenant',
+        (id) => atk.admin.get(`/sales/other-units?unitId=${id}&number=1&personId=${atk.familia.maeId}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /sales': {
     acesso: VENDAS_LER,
     inocua: () => ({ caminho: `/sales?unitId=${rnd()}`, status: [400] }),
