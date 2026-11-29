@@ -1,5 +1,5 @@
 {
-  "$comment": "T-0050 ('Alterar' e 'Excluir', parte 3: caixa, vendas, cadastros, estoque, compras, agenda, pacientes, aplicações e administração). As fachadas features/*/data.ts e as outras fachadas *-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O fiscal e os pacotes estão fora; o financeiro foi na T-0049.",
+  "$comment": "T-0051 ('Alterar' e 'Excluir', parte 3: caixa, vendas, cadastros, estoque, compras, agenda, pacientes, aplicações e administração). As fachadas features/*/data.ts e as outras fachadas *-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O fiscal e os pacotes estão fora; o financeiro foi na T-0049.",
   "allowed": [
     "apps/web/src/components/ds/**",
     "apps/web/src/app/(app)/**",

@@ -1,9 +1,9 @@
-# T-0050 — "Alterar" e "Excluir", parte 3: os demais módulos
+# T-0051 — "Alterar" e "Excluir", parte 3: os demais módulos
 
 Você é o especialista de frontend do SAÚDE LIVRE CRM. Leia `AGENTS.md` antes de começar.
 
 **Regras gerais**
-- Trabalhe só nos caminhos `allowed` de `.ai/scope/T-0050.json`.
+- Trabalhe só nos caminhos `allowed` de `.ai/scope/T-0051.json`.
 - Sem commits, sem rede e sem dependências novas.
 - Tudo em português.
 - Acessibilidade WCAG 2.2 AA.
@@ -109,4 +109,4 @@ pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*
 
 O E2E é do Claude: não rode nem edite `e2e/**`.
 
-**Relatório:** escreva `.ai/handoffs/T-0050-codex.md` com o que fez, a tabela dos rótulos, as decisões, os testes e o que ficou de fora.
+**Relatório:** escreva `.ai/handoffs/T-0051-codex.md` com o que fez, a tabela dos rótulos, as decisões, os testes e o que ficou de fora.
