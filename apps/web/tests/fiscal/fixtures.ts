@@ -2,7 +2,7 @@ import * as C from "@sl/contracts";
 import { resetAdminStore } from "@/mocks/admin/store";
 import { getMockSession } from "@/mocks/session";
 import { getCommerceStore } from "@/mocks/commerce/store";
-import { createFiscalMock, resetFiscalStore } from "@/mocks/fiscal/data";
+import { createFiscalMock, processFiscalQueue, resetFiscalStore } from "@/mocks/fiscal/data";
 import { reset } from "../commerce/fixtures";
 export const admin = () => getMockSession("admin");
 export function setup() {
@@ -45,3 +45,12 @@ export const nationalInput: C.FiscalNationalSettingsUpdate = {
   approximateTaxes: { federal: "1.00", state: "2.00", municipal: "3.00" },
   ibsCbs: { cst: "000", classCode: "000001", operationIndicator: null },
 };
+
+export async function nationalNote() {
+  const api = createFiscalMock(admin());
+  await api.uploadCertificate(paidSale().legalEntityId, certificateInput);
+  await api.updateSettings(paidSale().legalEntityId, { ...settingsInput, national: nationalInput });
+  const d = await api.enqueue({ saleId: paidSale().id });
+  processFiscalQueue(admin());
+  return api.document(d.id);
+}
