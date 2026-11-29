@@ -4,7 +4,7 @@ titulo: Telas do emissor nacional da NFS-e (certificado A1, configuração nacio
 responsavel: codex
 branch: feature/codex-T-0048-telas-emissor-nacional
 worktree: ../codex-T-0048
-base: feature/claude-nfse-b@BASE
+base: feature/claude-nfse-b@021c18c
 prompt: .ai/prompts/codex/T-0048-telas-emissor-nacional.md
 contrato: "0.24.0 (C-21b) + C-21c: FiscalNationalSettings, FiscalCertificate*, reasonCode, fiscal.cancel_rejected"
 escopo: .ai/scope/T-0048.json
@@ -28,3 +28,5 @@ cancelamento leva o motivo nacional e mostra a recusa; acessível, 768 px, portu
 
 ## Histórico
 - 2026-11-29 — criada (pending), base com a fachada do certificado e os stubs do mock (Claude)
+- 2026-11-29 — in-progress: worktree ../codex-T-0048 criada da feature/claude-nfse-b@021c18c; Codex em execução
+- 2026-11-29 — aprovada na rodada 1 (`.ai/reports/T-0048-review.md`), commit 5e68cde, junta na feature/claude-nfse-b (2fbe8e7)
