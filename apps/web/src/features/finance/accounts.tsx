@@ -1,4 +1,6 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -15,7 +17,6 @@ import {
   CommerceForm,
   Field,
   Result,
-  Notice,
   formatMoney,
   optionsFor,
 } from "@/features/sales/shared";
@@ -27,18 +28,20 @@ export function AccountsPage() {
   );
 }
 function Accounts() {
-  const { finance, network, session } = useCommerce();
+  const { finance, session } = useCommerce();
   const state = useLoad(useCallback(() => finance.accounts({}), [finance]));
-  const [edit, setEdit] = useState<C.FinanceAccount | "new" | null>(null),
-    [toggle, setToggle] = useState<C.FinanceAccount | null>(null),
-    [result, setResult] = useState("");
-  const manage = network("finance.settings.manage");
+  const [result, setResult] = useState("");
   return (
     <>
       <LoadState state={state} />
       <Result focusKey={result}>{result}</Result>
       <Section title="Contas">
-        {manage && <Button onClick={() => setEdit("new")}>Nova conta</Button>}
+        <NewAccount
+          onDone={() => {
+            state.reload();
+            setResult("Conta financeira salva.");
+          }}
+        />
         <Table caption="Contas financeiras" labels={["Conta", "Tipo / unidade", "Banco", "Saldo", "Situação", "Ações"]}>
           {state.data?.items.map((a) => (
             <tr key={a.id}>
@@ -72,60 +75,123 @@ function Accounts() {
                 <Link className="block py-2 underline" href={`/financeiro/contas/${a.id}`}>
                   Ver extrato de {a.name}
                 </Link>
-                {manage && a.kind !== "transit" && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => setEdit(a)}>
-                      Editar {a.name}
-                    </Button>
-                    <Button variant="outline" onClick={() => setToggle(a)}>
-                      {a.status === "active" ? "Desativar" : "Reativar"} {a.name}
-                    </Button>
-                  </div>
-                )}
+                <AccountActions
+                  account={a}
+                  onDone={() => {
+                    state.reload();
+                    setResult("Conta financeira salva.");
+                  }}
+                />
               </td>
             </tr>
           ))}
         </Table>
       </Section>
+    </>
+  );
+}
+export function AccountActions({
+  account,
+  onDone,
+  variant = "list",
+}: {
+  account: C.FinanceAccount;
+  onDone: () => void;
+  variant?: "list" | "detail";
+}) {
+  const { finance, network } = useCommerce();
+  const [edit, setEdit] = useState<C.FinanceAccount | null>(null);
+  const [toggle, setToggle] = useState<C.FinanceAccount | null>(null);
+  const [remove, setRemove] = useState(false);
+  const blocked =
+    account.kind === "transit"
+      ? "Conta de trânsito: gerida pelo sistema."
+      : !network("finance.settings.manage")
+        ? "Sem permissão de rede para gerir contas."
+        : null;
+  return (
+    <>
+      <RecordActions
+        label={account.name}
+        variant={variant}
+        items={[
+          { key: "edit", label: "Alterar", disabledReason: blocked, onSelect: () => setEdit(account) },
+          {
+            key: "delete",
+            label: "Excluir",
+            tone: "danger",
+            disabledReason: blocked ?? (account.status !== "active" ? "Conta já inativa: use Reativar." : null),
+            onSelect: () => setRemove(true),
+          },
+        ]}
+      />
+      {!blocked && account.status !== "active" && (
+        <Button variant="outline" onClick={() => setToggle(account)}>
+          Reativar {account.name}
+        </Button>
+      )}
+      {remove && (
+        <DeleteDialog
+          effect="deactivate"
+          recordName="esta conta"
+          description="Ela sai das listas e continua no histórico. Você pode reativá-la depois. Uma conta com saldo ou sessão de caixa em uso não pode ser inativada."
+          onClose={() => setRemove(false)}
+          onConfirm={async () => {
+            await finance.deactivateAccount(account.id, { version: account.version });
+            onDone();
+          }}
+        />
+      )}
       {edit && (
-        <Modal
-          title={edit === "new" ? "Nova conta financeira" : "Editar conta financeira"}
-          onClose={() => setEdit(null)}
-        >
+        <Modal title="Alterar conta financeira" onClose={() => setEdit(null)}>
           <AccountForm
-            account={edit === "new" ? undefined : edit}
+            account={edit}
             onDone={() => {
               setEdit(null);
-              state.reload();
-              setResult("Conta financeira salva.");
+              onDone();
             }}
           />
         </Modal>
       )}
       {toggle && (
-        <Modal
-          title={toggle.status === "active" ? "Desativar conta" : "Reativar conta"}
-          onClose={() => setToggle(null)}
-        >
+        <Modal title="Reativar conta" onClose={() => setToggle(null)}>
           <CommerceForm
             schema={C.FinanceVersionRequestSchema}
             defaults={{ version: toggle.version }}
             label="Confirmar situação da conta"
             onSave={async (v) => {
-              await finance[toggle.status === "active" ? "deactivateAccount" : "reactivateAccount"](toggle.id, v);
+              await finance.reactivateAccount(toggle.id, v);
               setToggle(null);
-              state.reload();
-              setResult("Situação da conta atualizada.");
+              onDone();
             }}
           >
             <p>{toggle.name}</p>
-            <Notice>Uma conta com saldo ou sessão de caixa em uso não pode ser desativada.</Notice>
           </CommerceForm>
         </Modal>
       )}
     </>
   );
 }
+function NewAccount({ onDone }: { onDone: () => void }) {
+  const { network } = useCommerce();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {network("finance.settings.manage") && <Button onClick={() => setOpen(true)}>Nova conta</Button>}
+      {open && (
+        <Modal title="Nova conta financeira" onClose={() => setOpen(false)}>
+          <AccountForm
+            onDone={() => {
+              setOpen(false);
+              onDone();
+            }}
+          />
+        </Modal>
+      )}
+    </>
+  );
+}
+
 function AccountForm({ account, onDone }: { account?: C.FinanceAccount; onDone: () => void }) {
   const { finance, session, unitId } = useCommerce();
   return (

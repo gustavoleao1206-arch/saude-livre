@@ -1,4 +1,6 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
 import { z } from "zod";
@@ -35,6 +37,7 @@ function Acquirers() {
   const [edit, setEdit] = useState<C.CardAcquirer | "new" | null>(null),
     [fee, setFee] = useState<C.CardAcquirer | null>(null),
     [toggle, setToggle] = useState<C.CardAcquirer | null>(null),
+    [remove, setRemove] = useState<C.CardAcquirer | null>(null),
     [result, setResult] = useState("");
   const manage = network("finance.settings.manage");
   return (
@@ -50,7 +53,7 @@ function Acquirers() {
           <p>{a.settlementAccount.legalEntityName}</p>
           <Table
             caption={`Regras de taxa de ${a.name}`}
-            labels={["Modo", "Parcelas", "Taxa", "Primeira parcela", "Intervalo", "Vigência"]}
+            labels={["Modo", "Parcelas", "Taxa", "Primeira parcela", "Intervalo", "Vigência", "Ações"]}
           >
             {a.feeRules.map((f) => (
               <tr key={f.id}>
@@ -62,21 +65,51 @@ function Acquirers() {
                 <td>{f.firstSettlementDays} dias</td>
                 <td>{f.intervalDays} dias</td>
                 <td>{dateTime(f.validFrom, timezone)}</td>
+                <td>
+                  <RecordActions
+                    label={`Taxa de ${a.name}: ${C.CARD_MODE_LABELS[f.mode]}, ${f.installmentsFrom} a ${f.installmentsTo} parcelas, ${dateTime(f.validFrom, timezone)}`}
+                    items={[
+                      {
+                        key: "edit",
+                        label: "Alterar",
+                        disabledReason: !manage ? "Sem permissão de rede para gerir adquirentes." : null,
+                        onSelect: () => setFee(a),
+                      },
+                    ]}
+                  />
+                </td>
               </tr>
             ))}
           </Table>
+          <RecordActions
+            label={a.name}
+            items={[
+              {
+                key: "edit",
+                label: "Alterar",
+                disabledReason: !manage ? "Sem permissão de rede para gerir adquirentes." : null,
+                onSelect: () => setEdit(a),
+              },
+              {
+                key: "delete",
+                label: "Excluir",
+                tone: "danger",
+                disabledReason:
+                  (!manage ? "Sem permissão de rede para gerir adquirentes." : null) ??
+                  (a.status !== "active" ? "Registro já inativo: use Reativar." : null),
+                onSelect: () => setRemove(a),
+              },
+            ]}
+          />
+          {manage && a.status !== "active" && (
+            <Button variant="outline" onClick={() => setToggle(a)}>
+              Reativar {a.name}
+            </Button>
+          )}
           {manage && (
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setEdit(a)}>
-                Editar {a.name}
-              </Button>
-              <Button variant="outline" onClick={() => setFee(a)}>
-                Nova regra de taxa de {a.name}
-              </Button>
-              <Button variant="outline" onClick={() => setToggle(a)}>
-                {a.status === "active" ? "Desativar" : "Reativar"} {a.name}
-              </Button>
-            </div>
+            <Button variant="outline" onClick={() => setFee(a)}>
+              Nova regra de taxa de {a.name}
+            </Button>
           )}
         </Section>
       ))}
@@ -143,14 +176,27 @@ function Acquirers() {
           </CommerceForm>
         </Modal>
       )}
+      {remove && (
+        <DeleteDialog
+          effect="deactivate"
+          recordName="esta adquirente"
+          description="Ela sai das listas e continua no histórico. Você pode reativá-la depois."
+          onClose={() => setRemove(null)}
+          onConfirm={async () => {
+            await finance.deactivateAcquirer(remove.id, { version: remove.version });
+            state.reload();
+            setResult("Situação da adquirente atualizada.");
+          }}
+        />
+      )}
       {toggle && (
         <Modal title="Alterar situação da adquirente" onClose={() => setToggle(null)}>
           <CommerceForm
             schema={C.FinanceVersionRequestSchema}
             defaults={{ version: toggle.version }}
-            label={toggle.status === "active" ? "Desativar adquirente" : "Reativar adquirente"}
+            label="Reativar adquirente"
             onSave={async (v) => {
-              await finance[toggle.status === "active" ? "deactivateAcquirer" : "reactivateAcquirer"](toggle.id, v);
+              await finance.reactivateAcquirer(toggle.id, v);
               setToggle(null);
               state.reload();
               setResult("Situação da adquirente atualizada.");

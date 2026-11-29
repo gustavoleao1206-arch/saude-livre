@@ -1,4 +1,6 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { z } from "zod";
@@ -94,6 +96,7 @@ function RecurringList({ initialStatus }: { initialStatus: string }) {
             "Próximo vencimento",
             "Títulos gerados",
             "Situação",
+            "Ações",
           ]}
         >
           {list.items.map((r) => (
@@ -114,6 +117,9 @@ function RecurringList({ initialStatus }: { initialStatus: string }) {
               <td>{r.nextDueOn ? dateLabel(r.nextDueOn) : "—"}</td>
               <td>{r.generatedCount}</td>
               <td>{C.FINANCE_RECURRING_STATUS_LABELS[r.status]}</td>
+              <td>
+                <RecurringActions model={r} options={options.data} onDone={list.reload} />
+              </td>
             </tr>
           ))}
         </ResponsiveFinanceTable>
@@ -141,14 +147,11 @@ export function RecurringDetailPage({ id }: { id: string }) {
     </CommercePage>
   );
 }
-type Action = "edit" | "submit" | "approve" | "reject" | "end" | "cancel";
+type Action = "submit" | "approve" | "reject";
 const actionLabels: Record<Action, string> = {
-  edit: "Editar despesa fixa",
   submit: "Enviar para aprovação",
   approve: "Aprovar despesa fixa",
   reject: "Recusar despesa fixa",
-  end: "Encerrar despesa fixa",
-  cancel: "Cancelar despesa fixa",
 };
 function RecurringDetail({ id }: { id: string }) {
   const { finance, session, canAt } = useCommerce();
@@ -167,13 +170,14 @@ function RecurringDetail({ id }: { id: string }) {
     state.reload();
     setResult("O modelo mudou. Confira os dados atualizados antes de confirmar novamente.");
   };
-  const reasonRequired = action === "reject" || action === "end" || action === "cancel";
+  const reasonRequired = action === "reject";
   return (
     <>
       <LoadState state={state} />
       <Result focusKey={result}>{result}</Result>
       {r && (
         <Section title={r.description}>
+          <RecurringActions variant="detail" model={r} options={options.data} onDone={done} onConflict={conflict} />
           <p>{C.FINANCE_RECURRING_STATUS_LABELS[r.status]}</p>
           <dl className="grid gap-3 sm:grid-cols-2">
             {[
@@ -218,11 +222,6 @@ function RecurringDetail({ id }: { id: string }) {
               ))}
           </ol>
           <div className="flex flex-wrap gap-2">
-            {canAt(r.unitId, "finance.write") && ["draft", "pending_approval", "active"].includes(r.status) && (
-              <Button variant="outline" onClick={() => setAction("edit")}>
-                Editar
-              </Button>
-            )}
             {canAt(r.unitId, "finance.write") && r.status === "draft" && (
               <Button onClick={() => setAction("submit")}>Enviar para aprovação</Button>
             )}
@@ -237,63 +236,36 @@ function RecurringDetail({ id }: { id: string }) {
                   </Button>
                 </>
               )}
-            {canAt(r.unitId, "finance.write") && r.status === "active" && (
-              <Button variant="outline" onClick={() => setAction("end")}>
-                Encerrar
-              </Button>
-            )}
-            {canAt(r.unitId, "finance.write") && ["draft", "pending_approval"].includes(r.status) && (
-              <Button variant="outline" onClick={() => setAction("cancel")}>
-                Cancelar
-              </Button>
-            )}
           </div>
           {action && (
             <Modal title={actionLabels[action]} onClose={() => setAction(null)}>
-              {action === "edit" ? (
-                <>
-                  <LoadState state={options} />
-                  {options.data && (
-                    <RecurringForm model={r} options={options.data} onDone={done} onConflict={conflict} />
-                  )}
-                </>
-              ) : (
-                <CommerceForm
-                  schema={reasonRequired ? C.FinanceRecurringReasonRequestSchema : C.FinanceVersionRequestSchema}
-                  defaults={{ version: r.version, reason: "" }}
-                  label="Confirmar ação"
-                  onSave={async (v) => {
-                    const operation =
-                      action === "submit"
-                        ? finance.submitRecurringPayable(id, v)
-                        : action === "approve"
-                          ? finance.approveRecurringPayable(id, v)
-                          : action === "reject"
-                            ? finance.rejectRecurringPayable(id, C.FinanceRecurringReasonRequestSchema.parse(v))
-                            : action === "end"
-                              ? finance.endRecurringPayable(id, C.FinanceRecurringReasonRequestSchema.parse(v))
-                              : finance.cancelRecurringPayable(id, C.FinanceRecurringReasonRequestSchema.parse(v));
-                    await withConflict(operation, conflict);
-                    done();
-                  }}
-                >
-                  <p>
-                    {r.description} · {formatMoney(r.amount)}
-                  </p>
-                  <Notice>
-                    {action === "approve"
-                      ? `Os títulos dos próximos ${C.FINANCE_RECURRING_LEAD_DAYS} dias são gerados agora e os seguintes, todo dia, ${C.FINANCE_RECURRING_LEAD_DAYS} dias antes do vencimento.`
-                      : action === "end"
-                        ? "O modelo não gera mais títulos. Os títulos já gerados ficam."
-                        : action === "cancel"
-                          ? "O modelo será cancelado e não gerará títulos."
-                          : action === "reject"
-                            ? "O modelo volta para rascunho. O motivo fica na linha do tempo."
-                            : "Outra pessoa deve aprovar o modelo antes de gerar títulos."}
-                  </Notice>
-                  {reasonRequired && <Field name="reason" label="Motivo" type="textarea" />}
-                </CommerceForm>
-              )}
+              <CommerceForm
+                schema={reasonRequired ? C.FinanceRecurringReasonRequestSchema : C.FinanceVersionRequestSchema}
+                defaults={{ version: r.version, reason: "" }}
+                label="Confirmar ação"
+                onSave={async (v) => {
+                  const operation =
+                    action === "submit"
+                      ? finance.submitRecurringPayable(id, v)
+                      : action === "approve"
+                        ? finance.approveRecurringPayable(id, v)
+                        : finance.rejectRecurringPayable(id, C.FinanceRecurringReasonRequestSchema.parse(v));
+                  await withConflict(operation, conflict);
+                  done();
+                }}
+              >
+                <p>
+                  {r.description} · {formatMoney(r.amount)}
+                </p>
+                <Notice>
+                  {action === "approve"
+                    ? `Os títulos dos próximos ${C.FINANCE_RECURRING_LEAD_DAYS} dias são gerados agora e os seguintes, todo dia, ${C.FINANCE_RECURRING_LEAD_DAYS} dias antes do vencimento.`
+                    : action === "reject"
+                      ? "O modelo volta para rascunho. O motivo fica na linha do tempo."
+                      : "Outra pessoa deve aprovar o modelo antes de gerar títulos."}
+                </Notice>
+                {reasonRequired && <Field name="reason" label="Motivo" type="textarea" />}
+              </CommerceForm>
             </Modal>
           )}
         </Section>
@@ -301,6 +273,90 @@ function RecurringDetail({ id }: { id: string }) {
     </>
   );
 }
+function RecurringActions({
+  model: r,
+  options,
+  onDone,
+  onConflict = onDone,
+  variant = "list",
+}: {
+  model: C.FinanceRecurringPayable;
+  options?: FinanceOptions;
+  onDone: () => void;
+  onConflict?: () => void;
+  variant?: "list" | "detail";
+}) {
+  const { finance, canAt } = useCommerce();
+  const [action, setAction] = useState<"edit" | "delete" | null>(null);
+  const blocked = !canAt(r.unitId, "finance.write")
+    ? "Sem permissão para alterar despesas fixas nesta unidade."
+    : !["draft", "pending_approval", "active"].includes(r.status)
+      ? "Despesa fixa encerrada ou cancelada: não pode ser alterada nem excluída."
+      : null;
+  const done = () => {
+    setAction(null);
+    onDone();
+  };
+  return (
+    <>
+      <RecordActions
+        variant={variant}
+        label={r.description}
+        items={[
+          {
+            key: "edit",
+            label: "Alterar",
+            disabledReason: blocked ?? (!options ? "Carregando opções do modelo." : null),
+            onSelect: () => setAction("edit"),
+          },
+          {
+            key: "delete",
+            label: "Excluir",
+            tone: "danger",
+            disabledReason: blocked,
+            onSelect: () => setAction("delete"),
+          },
+        ]}
+      />
+      {action === "edit" && options && (
+        <Modal title="Alterar despesa fixa" onClose={() => setAction(null)}>
+          <RecurringForm
+            model={r}
+            options={options}
+            onDone={done}
+            onConflict={() => {
+              setAction(null);
+              onConflict();
+            }}
+          />
+        </Modal>
+      )}
+      {action === "delete" && (
+        <DeleteDialog
+          effect={r.status === "draft" ? "delete" : "cancel"}
+          recordName="esta despesa fixa"
+          description={
+            r.status === "active"
+              ? "Ela deixa de gerar títulos a partir do próximo mês; os já gerados continuam."
+              : r.status === "draft"
+                ? "Esta ação não pode ser desfeita. O rascunho será cancelado e não gerará títulos."
+                : "O modelo será cancelado e não gerará títulos. Ele continua no histórico."
+          }
+          reason={{ kind: "text" }}
+          onClose={() => setAction(null)}
+          onConfirm={async (reason) => {
+            await finance[r.status === "active" ? "endRecurringPayable" : "cancelRecurringPayable"](r.id, {
+              version: r.version,
+              reason,
+            });
+            onDone();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function RecurringForm({
   model,
   options,
