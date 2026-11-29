@@ -1319,18 +1319,21 @@ model SaleService {
 
 /// Preço de venda (só inclusão): da rede (`unit_id` nulo) ou da unidade, com o início da vigência.
 model SalePrice {
-  tenantId  String   @map("tenant_id") @db.Uuid
-  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// vaccine | service | package
-  itemKind  String   @map("item_kind")
-  vaccineId String?  @map("vaccine_id") @db.Uuid
-  serviceId String?  @map("service_id") @db.Uuid
-  packageId String?  @map("package_id") @db.Uuid
-  unitId    String?  @map("unit_id") @db.Uuid
-  price     Decimal  @db.Decimal(14, 2)
-  validFrom DateTime @map("valid_from") @db.Timestamptz(6)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy String   @map("created_by") @db.Uuid
+  itemKind    String    @map("item_kind")
+  vaccineId   String?   @map("vaccine_id") @db.Uuid
+  serviceId   String?   @map("service_id") @db.Uuid
+  packageId   String?   @map("package_id") @db.Uuid
+  unitId      String?   @map("unit_id") @db.Uuid
+  price       Decimal   @db.Decimal(14, 2)
+  validFrom   DateTime  @map("valid_from") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String    @map("created_by") @db.Uuid
+  /// C-23 (0.23.0): preço agendado cancelado antes da vigência (a linha fica, com a marca).
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy String?   @map("cancelled_by") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, itemKind, vaccineId, serviceId, unitId, validFrom(sort: Desc)])
@@ -1800,7 +1803,7 @@ model FinanceTransfer {
   unitId         String?   @map("unit_id") @db.Uuid
   amount         Decimal   @db.Decimal(14, 2)
   receivedAmount Decimal?  @map("received_amount") @db.Decimal(14, 2)
-  /// pending_receipt | in_transit | done | cancelled
+  /// pending_receipt | in_transit | done | cancelled | reversed
   status         String
   sessionId      String?   @map("session_id") @db.Uuid
   note           String?
@@ -1812,6 +1815,10 @@ model FinanceTransfer {
   /// Caixa (0.16.0): sangria estornada por pedido aprovado ou suprimento retirado pelo operador.
   cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
   cancelledBy    String?   @map("cancelled_by") @db.Uuid
+  /// C-23 (0.23.0): transferência ou depósito estornado por outra pessoa, com motivo.
+  reversedAt     DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy     String?   @map("reversed_by") @db.Uuid
+  reverseReason  String?   @map("reverse_reason")
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, status])
@@ -2399,23 +2406,28 @@ model PackageTerm {
 
 /// Contato da recepção com a pessoa da lista do CRM (M11 modo A, ADR-0017). Só inclusão, sem texto livre.
 model CrmContact {
-  tenantId          String   @map("tenant_id") @db.Uuid
-  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId            String   @map("unit_id") @db.Uuid
-  patientId         String   @map("patient_id") @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId            String    @map("unit_id") @db.Uuid
+  patientId         String    @map("patient_id") @db.Uuid
   /// Quem atendeu: a própria pessoa ou o responsável legal que autorizou.
-  contactedPersonId String   @map("contacted_person_id") @db.Uuid
+  contactedPersonId String    @map("contacted_person_id") @db.Uuid
   /// purchased | offers
   list              String
   /// whatsapp | sms | email | phone_call
   channel           String
   /// will_come | bought | no_answer | not_interested | wrong_number | opted_out
   outcome           String
-  cardGroups        String[] @map("card_groups")
+  cardGroups        String[]  @map("card_groups")
   /// A revogação gravada junto (resultado opted_out).
-  consentEventId    String?  @map("consent_event_id") @db.Uuid
-  createdBy         String   @map("created_by") @db.Uuid
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  consentEventId    String?   @map("consent_event_id") @db.Uuid
+  createdBy         String    @map("created_by") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// C-23 (0.23.0): registro anulado, com o motivo de uma lista fechada (wrong_person | wrong_outcome |
+  /// wrong_channel | duplicate); sai da lista e do resfriamento, e fica no histórico.
+  voidedAt          DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidedBy          String?   @map("voided_by") @db.Uuid
+  voidReason        String?   @map("void_reason")
 
   @@unique([tenantId, id])
   @@index([tenantId, patientId, createdAt(sort: Desc)])

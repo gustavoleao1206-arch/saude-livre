@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpStatus, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type CrmContact,
@@ -12,6 +12,9 @@ import {
   type CrmContactPage,
   CrmContactPageSchema,
   CrmContactSchema,
+  type CrmContactVoidRequest,
+  CrmContactVoidRequestSchema,
+  UuidSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -79,6 +82,24 @@ export class CrmController {
       },
       () => this.crm.register(auth, meta.client, body),
     );
+  }
+
+  @Post('contacts/:id/void')
+  @RequirePermission('crm.contact')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'voidCrmContact',
+    summary: 'Anula o registro do contato (motivo de lista fechada; fica no histórico, marcado)',
+  })
+  @ResponseSchema(CrmContactSchema, { description: 'Contato anulado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'crm.void_not_allowed')
+  voidContact(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: CrmContactVoidRequestSchema }) body: CrmContactVoidRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CrmContact> {
+    return this.crm.voidContact(auth, meta.client, id, body.reason);
   }
 
   @Get('contacts')

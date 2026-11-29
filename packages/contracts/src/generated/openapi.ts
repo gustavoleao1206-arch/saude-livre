@@ -2343,6 +2343,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/crm/contacts/{id}/void': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Anula o registro do contato (motivo de lista fechada; fica no histórico, marcado) */
+    post: operations['voidCrmContact'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/vaccine-packages': {
     parameters: {
       query?: never;
@@ -3485,6 +3502,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/transfers/{id}/reversal': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Estorna a transferência ou o depósito (outra pessoa, com motivo; os lançamentos voltam por movimento novo) */
+    post: operations['reverseFinanceTransfer'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/accounts/{id}/movements': {
     parameters: {
       query?: never;
@@ -3772,6 +3806,23 @@ export interface paths {
     put?: never;
     /** Cadastra preço novo (rede ou unidade), sem vigência retroativa */
     post: operations['createSalePrice'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sale-prices/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancela o preço agendado, antes da vigência (a linha fica no histórico, com a marca) */
+    post: operations['cancelSalePrice'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4879,6 +4930,7 @@ export interface components {
         | 'fiscal.certificate_without_cnpj'
         | 'fiscal.certificate_cnpj_mismatch'
         | 'crm.not_in_list'
+        | 'crm.void_not_allowed'
         | 'crm.channel_not_allowed'
         | 'package.name_duplicate'
         | 'package.inactive'
@@ -4932,6 +4984,7 @@ export interface components {
         | 'sale.request_pending'
         | 'sale.entitlement_not_cancellable'
         | 'sale.price_changed'
+        | 'sale.price_in_effect'
         | 'sale.duplicate_payment_reference'
         | 'sale.payment_unconfirmed'
         | 'sale.price_not_found'
@@ -5074,6 +5127,7 @@ export interface components {
         | 'packages.manage'
         | 'crm.read'
         | 'crm.contact'
+        | 'crm.void'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -5128,6 +5182,7 @@ export interface components {
         | 'packages.manage'
         | 'crm.read'
         | 'crm.contact'
+        | 'crm.void'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -5667,6 +5722,7 @@ export interface components {
         | 'packages.manage'
         | 'crm.read'
         | 'crm.contact'
+        | 'crm.void'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -5732,6 +5788,7 @@ export interface components {
         | 'packages.manage'
         | 'crm.read'
         | 'crm.contact'
+        | 'crm.void'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -5790,6 +5847,7 @@ export interface components {
         | 'packages.manage'
         | 'crm.read'
         | 'crm.contact'
+        | 'crm.void'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -5850,6 +5908,7 @@ export interface components {
         | 'packages.manage'
         | 'crm.read'
         | 'crm.contact'
+        | 'crm.void'
         | 'stock.read'
         | 'stock.receive'
         | 'stock.loss'
@@ -6026,6 +6085,7 @@ export interface components {
         | 'sale_service.deactivated'
         | 'sale_service.reactivated'
         | 'sale_price.created'
+        | 'sale_price.cancelled'
         | 'sale_discount_limit.updated'
         | 'sale.created'
         | 'sale.updated'
@@ -6109,6 +6169,7 @@ export interface components {
         | 'finance.settlement_reversed'
         | 'finance.transfer_recorded'
         | 'finance.deposit_confirmed'
+        | 'finance.transfer_reversed'
         | 'finance.payment_not_received'
         | 'user.professional_registry_updated'
         | 'application.created'
@@ -6126,6 +6187,7 @@ export interface components {
         | 'fiscal.certificate_removed'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
+        | 'crm.contact_voided'
         | 'package.created'
         | 'package.updated'
         | 'package.deactivated'
@@ -8986,6 +9048,19 @@ export interface components {
         userId: string | null;
         name: string;
       };
+      voided: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        /** @enum {string} */
+        reason: 'wrong_person' | 'wrong_outcome' | 'wrong_channel' | 'duplicate';
+      } | null;
+    };
+    CrmContactVoidRequest: {
+      /** @enum {string} */
+      reason: 'wrong_person' | 'wrong_outcome' | 'wrong_channel' | 'duplicate';
     };
     CrmContactPage: {
       items: components['schemas']['CrmContact'][];
@@ -10639,7 +10714,7 @@ export interface components {
       /** @enum {string} */
       kind: 'transfer' | 'deposit';
       /** @enum {string} */
-      status: 'in_transit' | 'done';
+      status: 'in_transit' | 'done' | 'reversed';
       from: {
         /** Format: uuid */
         id: string;
@@ -10672,6 +10747,14 @@ export interface components {
         userId: string | null;
         name: string;
       } | null;
+      reversed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
     };
     FinanceTransferCreateRequest: {
       /** @enum {string} */
@@ -10694,6 +10777,9 @@ export interface components {
        */
       receivedAmount: string;
       note?: string | null;
+    };
+    FinanceTransferReversalRequest: {
+      reason: string;
     };
     FinanceStatement: {
       items: components['schemas']['FinanceMovement'][];
@@ -11000,6 +11086,13 @@ export interface components {
         userId: string | null;
         name: string;
       };
+      cancelled: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
     };
     SalePriceCreateRequest: {
       /** @enum {string} */
@@ -15777,6 +15870,7 @@ export interface operations {
           | 'sale_service.deactivated'
           | 'sale_service.reactivated'
           | 'sale_price.created'
+          | 'sale_price.cancelled'
           | 'sale_discount_limit.updated'
           | 'sale.created'
           | 'sale.updated'
@@ -15860,6 +15954,7 @@ export interface operations {
           | 'finance.settlement_reversed'
           | 'finance.transfer_recorded'
           | 'finance.deposit_confirmed'
+          | 'finance.transfer_reversed'
           | 'finance.payment_not_received'
           | 'user.professional_registry_updated'
           | 'application.created'
@@ -15877,6 +15972,7 @@ export interface operations {
           | 'fiscal.certificate_removed'
           | 'crm.contact_list_viewed'
           | 'crm.contact_registered'
+          | 'crm.contact_voided'
           | 'package.created'
           | 'package.updated'
           | 'package.deactivated'
@@ -24107,6 +24203,75 @@ export interface operations {
       };
     };
   };
+  voidCrmContact: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CrmContactVoidRequest'];
+      };
+    };
+    responses: {
+      /** @description Contato anulado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CrmContact'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `crm.void_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listVaccinePackages: {
     parameters: {
       query?: {
@@ -29688,7 +29853,7 @@ export interface operations {
         cursor?: string;
         limit?: number;
         kind?: 'transfer' | 'deposit';
-        status?: 'in_transit' | 'done';
+        status?: 'in_transit' | 'done' | 'reversed';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -29879,6 +30044,97 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.invalid_transition`, `finance.insufficient_balance`, `finance.account_inactive`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.entity_mismatch` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  reverseFinanceTransfer: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceTransferReversalRequest'];
+      };
+    };
+    responses: {
+      /** @description Transferência estornada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTransfer'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -31370,6 +31626,81 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  cancelSalePrice: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Preço cancelado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SalePriceEntry'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `sale.price_in_effect` */
       409: {
         headers: {
           [name: string]: unknown;

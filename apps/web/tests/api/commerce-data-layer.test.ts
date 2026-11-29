@@ -120,6 +120,13 @@ const CASES: readonly Case[] = [
     idem: true,
     status: 201,
   },
+  // --- 0.23.0 (C-23): cancelar o preço agendado e estornar a transferência
+  {
+    name: "sales.cancelPrice",
+    call: (a) => a.sales.cancelPrice(ID),
+    method: "POST",
+    path: `sale-prices/${ID}/cancel`,
+  },
   {
     name: "sales.discountLimits",
     call: (a) => a.sales.discountLimits(),
@@ -906,6 +913,14 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: `finance/transfers/${ID}/confirm`,
     idem: true,
+  },
+  {
+    name: "finance.reverseTransfer",
+    call: (a) => a.finance.reverseTransfer(ID, { reason: "Lançada na conta errada" }),
+    method: "POST",
+    path: `finance/transfers/${ID}/reversal`,
+    idem: true,
+    body: { reason: "Lançada na conta errada" },
   },
   {
     name: "finance.statement",

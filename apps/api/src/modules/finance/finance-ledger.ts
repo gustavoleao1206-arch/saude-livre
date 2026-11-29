@@ -23,7 +23,9 @@ export type FinancePostKind =
   | 'session_closing_difference'
   // 4b: baixa de títulos (lote) e o estorno de uma linha.
   | 'settlement'
-  | 'settlement_reversal';
+  | 'settlement_reversal'
+  // 0.23.0 (C-23, G6): estorno da transferência entre contas e do depósito.
+  | 'transfer_reversal';
 
 /** Recusas da `finance_post` → Problem (o código vem no início da mensagem do banco). */
 const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {

@@ -62,6 +62,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'fiscal.write',
         // M11 modo A (0.12.0, C11): registrar o contato da lista do CRM.
         'crm.contact',
+        // C-23 (0.23.0): anular o registro de contato de outra pessoa ou depois de 24 horas (sensível).
+        'crm.void',
         // M07a (0.13.0, AG6): agendar e cuidar da grade da unidade.
         'appointments.manage',
         'appointments.settings',

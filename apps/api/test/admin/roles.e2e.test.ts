@@ -210,7 +210,8 @@ describe('administração: papéis e permissões (sl_test)', () => {
     const [denied] = (await audit('auth.access_denied')).filter(
       (e) => (e.changes as { rule?: string }).rule === 'last_admin_permission',
     );
-    expect(denied!.changes).toMatchObject({ permissions: orphaned });
+    // A auditoria guarda até 50 itens por lista (MAX_ITEMS em core/audit/masking.ts); o catálogo já passou disso.
+    expect(denied!.changes).toMatchObject({ permissions: orphaned.slice(0, 50) });
     // Com outro administrador que tem todas as permissões, a mudança passa.
     const full = await createRole({ name: 'Administração completa', scope: 'network', permissions: ALL_CODES });
     await createUser(t, admin, { memberships: [{ roleId: full.id, unitId: null }] });

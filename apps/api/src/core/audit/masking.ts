@@ -168,6 +168,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'application.official_record_retried': ['kind', 'attempts'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
+  'crm.contact_voided': ['contactId', 'list', 'outcome', 'reason', 'byAuthor'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.
   'appointment.schedule_updated': ['slotMinutes', 'capacityPerSlot', 'minNoticeMinutes', 'maxAdvanceDays', 'periods'],
   'appointment.schedule_exception_created': ['date', 'kind', 'affectedAppointments'],
@@ -347,6 +348,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale_service.deactivated': [],
   'sale_service.reactivated': [],
   'sale_price.created': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
+  'sale_price.cancelled': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
   'sale_discount_limit.updated': ['limits.roleId', 'limits.maxPercent'],
   'sale.created': ['unitId', 'itemCount', 'total'],
   'sale.updated': ['itemCount', 'total'].flatMap((f) => [`before.${f}`, `after.${f}`]),
@@ -465,6 +467,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // Baixas e transferências (parte 4): contas, valores e ids.
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
+  'finance.transfer_reversed': ['kind', 'previousStatus', 'amount', 'reason'],
   'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
   'finance.deposit_confirmed': ['amount', 'receivedAmount'],
   'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],

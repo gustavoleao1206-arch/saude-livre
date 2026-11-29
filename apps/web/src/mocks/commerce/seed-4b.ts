@@ -289,6 +289,7 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
     receiveNote: null,
     recorded: { ...stamp(finance), at: before(3) },
     received: null,
+    reversed: null,
   };
   db.financeTransfers.push(transfer);
   post(db, "transfer_dispatch", transfer.id);
