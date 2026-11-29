@@ -347,7 +347,12 @@ test("o Financeiro baixa as duas parcelas juntas no banco e o administrador esto
   const lines = fin.getByRole("table", { name: "Linhas do lote" });
   await expect(lines).toContainText("R$ 180,00");
   // Quem registrou a baixa não a estorna.
-  await expect(fin.getByRole("button", { name: "Estornar linha", exact: true })).toHaveCount(0);
+  await lines
+    .getByRole("button", { name: /^Ações: / })
+    .first()
+    .click();
+  await expect(fin.getByRole("menuitem", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
+  await fin.keyboard.press("Escape");
   await expect.poll(async () => (await saleOf(saleId)).paymentStatus).toBe("paid");
 
   await admin.goto(`/financeiro/baixas/${batchId}`);
@@ -356,11 +361,12 @@ test("o Financeiro baixa as duas parcelas juntas no banco e o administrador esto
     .getByRole("table", { name: "Linhas do lote" })
     .getByRole("row")
     .filter({ hasText: "parcela 2/2" })
-    .getByRole("button", { name: "Estornar linha", exact: true })
+    .getByRole("button", { name: /^Ações: / })
     .click();
+  await admin.getByRole("menuitem", { name: "Excluir" }).click();
   const r = admin.getByRole("dialog");
-  await r.getByLabel("Motivo do estorno", { exact: true }).fill("Crédito não apareceu no extrato fictício");
-  await confirm(r);
+  await r.getByLabel("Motivo", { exact: true }).fill("Crédito não apareceu no extrato fictício");
+  await r.getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(admin.getByText("Linha estornada por um novo movimento. Título atualizado.")).toBeVisible();
   await expect.poll(async () => (await saleOf(saleId)).openBalance).toBe("180.00");
 });
