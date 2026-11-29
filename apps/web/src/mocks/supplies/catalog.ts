@@ -84,6 +84,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       uniqueName(data.name);
       const row = C.VaccineSchema.parse({
         ...data,
+        sipniCode: data.sipniCode ?? null,
         id: crypto.randomUUID(),
         status: "active",
         productCount: 0,
@@ -134,8 +135,10 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       uniqueGtin(data.gtin);
       const row = C.VaccineProductSchema.parse({
         ...data,
+        sipniCode: data.sipniCode ?? null,
         id: crypto.randomUUID(),
         vaccineName: vaccine(data.vaccineId).name,
+        rndsManufacturerCode: data.rndsManufacturerCode ?? null,
         locked: false,
         status: "active",
         version: 1,
