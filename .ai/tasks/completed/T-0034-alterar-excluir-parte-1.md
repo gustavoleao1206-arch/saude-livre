@@ -33,3 +33,5 @@ Os caminhos `allowed` de `.ai/scope/T-0034.json`.
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal repassou a ordem de seguir, em 29/11.
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0034` a partir de e991943.
+- 2026-11-29 — rodada 1 entregue (`ea50b23`); revisão: o axe `aria-hidden-focus` com o menu aberto e a permissão no mock do estorno → rodada 2 (`T-0034-r2`). O Claude corrigiu o fluxo realizado da API (`603dd76`).
+- 2026-11-29 — rodada 2 entregue (`9951f33`); **aprovada** (`.ai/reports/T-0034-review.md`): `37d6f94` e `9f61794` na `feature/claude-financeiro-gerencial`, com o E2E do Claude (`e73d6b7`).
