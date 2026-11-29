@@ -64,6 +64,11 @@ function SalesList() {
           <Link href="/vendas/nova">Nova venda</Link>
         </Button>
       )}
+      {can("sales.cash.operate") && (
+        <Button asChild variant="outline">
+          <Link href="/vendas/outra-unidade">Receber venda de outra unidade</Link>
+        </Button>
+      )}
       <LoadState state={alerts} />
       {!!alerts.data?.items.length && (
         <Notice>

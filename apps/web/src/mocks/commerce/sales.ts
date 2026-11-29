@@ -219,6 +219,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
                 p.itemId === i.id &&
                 p.itemKind === i.kind &&
                 (!p.unitId || p.unitId === q.unitId) &&
+                !p.cancelled &&
                 p.validFrom <= now(),
             ),
           )
@@ -255,7 +256,11 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         if (
           db().prices.some(
             (p) =>
-              p.itemId === v.itemId && p.itemKind === v.itemKind && p.unitId === v.unitId && p.validFrom === validFrom,
+              !p.cancelled &&
+              p.itemId === v.itemId &&
+              p.itemKind === v.itemKind &&
+              p.unitId === v.unitId &&
+              p.validFrom === validFrom,
           )
         )
           fail("validation_failed", "validFrom", "Já há um preço com esta vigência.");
@@ -266,9 +271,20 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           price: money(cents(v.price)),
           validFrom,
           created: stamp(s),
+          cancelled: null,
         };
         db().prices.push(p);
         return p;
+      });
+    },
+    async cancelPrice(key) {
+      await authorize(s, "sales.prices.manage", true);
+      return atomic(db(), () => {
+        const price = find(db().prices, key);
+        if (price.cancelled) return price;
+        if (price.validFrom <= now()) fail("sale.price_in_effect");
+        price.cancelled = stamp(s);
+        return price;
       });
     },
     async discountLimits() {

@@ -92,7 +92,11 @@ export function FiscalBadges({ document: d }: { document: C.FiscalDocument }) {
       <SupplyBadge warning={d.status === "rejected"}>{C.FISCAL_DOCUMENT_STATUS_LABELS[d.status]}</SupplyBadge>
       {d.environment && (
         <SupplyBadge warning={d.environment !== "production"}>
-          {d.environment === "simulated" ? "Simulação — sem valor fiscal" : C.FISCAL_ENVIRONMENT_LABELS[d.environment]}
+          {d.environment === "simulated"
+            ? "Simulação — sem valor fiscal"
+            : d.environment === "homologation"
+              ? "Produção Restrita — sem valor fiscal"
+              : C.FISCAL_ENVIRONMENT_LABELS[d.environment]}
         </SupplyBadge>
       )}
     </div>

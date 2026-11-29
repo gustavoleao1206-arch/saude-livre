@@ -34,6 +34,7 @@ export type NameCursorList =
   | 'stock_receipts'
   | 'stock_requests'
   | 'stock_blocks'
+  | 'stock_transfers'
   | 'stock_recalls'
   | 'stock_inventories'
   | 'temperature_readings'
@@ -56,7 +57,8 @@ export type NameCursorList =
   | 'fiscal_documents'
   | 'vaccine_packages'
   | 'crm_contact_list'
-  | 'crm_contacts';
+  | 'crm_contacts'
+  | 'official_records';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

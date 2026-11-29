@@ -208,8 +208,8 @@ export async function doseUseAt(
   const rows = await tx.$queryRaw<{ id: string; isPackage: boolean; allowedHere: boolean; usableUntil: Date | null }[]>`
     SELECT e.id, (i.item_kind = 'package') AS "isPackage",
            (e.sold_unit_id = ${unitId}::uuid
-             OR (i.item_kind = 'package' AND ${unitId}::uuid = ANY (v.unit_ids)
-                 AND u.legal_entity_id = s.legal_entity_id)) IS TRUE AS "allowedHere",
+             OR (u.legal_entity_id = s.legal_entity_id
+                 AND (i.item_kind <> 'package' OR ${unitId}::uuid = ANY (v.unit_ids)))) IS TRUE AS "allowedHere",
            e.usable_until AS "usableUntil"
       FROM dose_entitlements e
       JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
@@ -226,10 +226,11 @@ export async function doseUseAt(
 }
 
 /**
- * Doses de pacote a aplicar das pessoas, vendidas em outra unidade e que valem nesta (Q1): entram na lista da unidade
- * com a pessoa escolhida, para as duas unidades verem o mesmo saldo.
+ * Doses das pessoas vendidas em outra unidade e que valem nesta: a de pacote nas unidades autorizadas do mesmo CNPJ
+ * (M09, Q1) e a avulsa em qualquer unidade do mesmo CNPJ (M10, decisão M10-2). Entram na lista da unidade com a pessoa
+ * escolhida, para as unidades verem o mesmo saldo.
  */
-export async function packageDosesUsableAt(
+export async function dosesUsableAt(
   tx: TenantTransactionClient,
   unitId: string,
   personIds: readonly string[],
@@ -238,12 +239,13 @@ export async function packageDosesUsableAt(
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT e.id
       FROM dose_entitlements e
-      JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id AND i.item_kind = 'package'
-      JOIN vaccine_package_versions v ON v.tenant_id = i.tenant_id AND v.id = i.package_version_id
+      JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
+      LEFT JOIN vaccine_package_versions v ON v.tenant_id = i.tenant_id AND v.id = i.package_version_id
       JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
       JOIN units u ON u.tenant_id = e.tenant_id AND u.id = ${unitId}::uuid
      WHERE e.beneficiary_person_id = ANY (${[...personIds]}::uuid[]) AND e.sold_unit_id <> ${unitId}::uuid
-       AND ${unitId}::uuid = ANY (v.unit_ids) AND u.legal_entity_id = s.legal_entity_id`;
+       AND u.legal_entity_id = s.legal_entity_id
+       AND (i.item_kind <> 'package' OR ${unitId}::uuid = ANY (v.unit_ids))`;
   return rows.map((r) => r.id);
 }
 

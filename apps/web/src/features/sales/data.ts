@@ -43,6 +43,11 @@ export interface SalesData {
   priceHistory(query: C.SalePriceHistoryQuery): Promise<C.SalePriceHistoryPage>;
   /** `POST /sale-prices` → 201 (vigência a partir de agora ou depois; nunca retroativa). */
   createPrice(input: C.SalePriceCreateRequest): Promise<C.SalePriceEntry>;
+  /**
+   * (0.23.0) `POST /sale-prices/:id/cancel` (`sales.prices.manage` de rede): cancela o preço agendado, antes da
+   * vigência (`sale.price_in_effect` depois). Repetir devolve o mesmo preço; ele fica no histórico com `cancelled`.
+   */
+  cancelPrice(id: string): Promise<C.SalePriceEntry>;
 
   // --- Alçadas de desconto (decisão 2) ---
   /** `GET /settings/sale-discount-limits`. */
@@ -181,6 +186,8 @@ export function createSalesData(session: C.SessionContext): SalesData {
           body: parseInput(C.SalePriceCreateRequestSchema, input),
         }),
       ),
+    cancelPrice: async (id) =>
+      parseData(C.SalePriceEntrySchema, await browserApi.POST("/api/v1/sale-prices/{id}/cancel", { params: byId(id) })),
 
     discountLimits: async () =>
       parseData(

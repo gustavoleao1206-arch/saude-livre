@@ -18,6 +18,8 @@ const PRODUCT_FIELDS = [
   'tradeName',
   'anvisaRegistration',
   'gtin',
+  'sipniCode',
+  'rndsManufacturerCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',
@@ -125,6 +127,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'issRate',
     'cbsRate',
     'ibsRate',
+    // ADR-0020 (0.24.0): o emissor nacional do CNPJ.
+    'nationalEnvironment',
+    'nbsCode',
+    'dpsSeries',
+    'dpsNextNumber',
+    'ibsCbsClassCode',
   ],
   'fiscal.document_queued': ['amount'],
   'fiscal.document_authorized': ['number', 'environment'],
@@ -165,9 +173,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M09 (C-27b): o envio à RNDS, sem dado da pessoa (o tipo, o ambiente, o código do erro e as tentativas).
   'application.official_record_confirmed': ['kind', 'environment', 'attempts'],
   'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
-  'application.official_record_retried': ['kind', 'attempts'],
+  'application.official_record_retried': ['kind', 'attempts', 'batch'],
+  'application.official_records_listed': ['status', 'kind', 'late', 'from', 'to', 'count'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
+  'crm.contact_voided': ['contactId', 'list', 'outcome', 'reason', 'byAuthor'],
   // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.
   'appointment.schedule_updated': ['slotMinutes', 'capacityPerSlot', 'minNoticeMinutes', 'maxAdvanceDays', 'periods'],
   'appointment.schedule_exception_created': ['date', 'kind', 'affectedAppointments'],
@@ -240,7 +250,15 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // o id do paciente (`entity_id`) e só metadados. Textos livres (observação, motivo) não entram.
   // (ADR-0012) `result` e `source` da consulta de CPF: nunca o CPF, o nascimento ou o nome.
   'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter', 'result', 'source'],
-  'patient.created': ['isPatient', 'isMinor', 'identifiers', 'guardians', 'consents', 'acknowledgedDuplicates'],
+  'patient.created': [
+    'isPatient',
+    'isMinor',
+    'identifiers',
+    'guardians',
+    'consents',
+    'acknowledgedDuplicates',
+    'origin',
+  ],
   // Só a lista dos campos alterados, sem os valores.
   'patient.updated': ['fields'],
   'patient.viewed': [],
@@ -267,8 +285,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'],
-  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'].flatMap((f) => [
+  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'],
+  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'].flatMap((f) => [
     `before.${f}`,
     `after.${f}`,
   ]),
@@ -314,6 +332,13 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId'],
   'stock.block_created': ['lotId', 'doses', 'origin', 'reason'],
   'stock.block_released': ['lotId', 'doses', 'origin', 'reason'],
+  // M10a (ADR-0024): sem dado pessoal; o motivo é texto do operador.
+  'stock.transfer_requested': ['number', 'fromUnitId', 'toUnitId', 'items', 'note'],
+  'stock.transfer_rejected': ['number', 'reason'],
+  'stock.transfer_dispatched': ['number', 'fromUnitId', 'toUnitId', 'crossEntity', 'lines', 'temperature', 'nfeKey'],
+  'stock.transfer_cancelled': ['number', 'status', 'reason'],
+  'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy'],
+  'stock.transfer_resolved': ['number', 'lines', 'reason'],
   'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason'],
   'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
   'stock.recall_ended': ['lotNumber', 'reason'],
@@ -347,6 +372,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale_service.deactivated': [],
   'sale_service.reactivated': [],
   'sale_price.created': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
+  'sale_price.cancelled': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
   'sale_discount_limit.updated': ['limits.roleId', 'limits.maxPercent'],
   'sale.created': ['unitId', 'itemCount', 'total'],
   'sale.updated': ['itemCount', 'total'].flatMap((f) => [`before.${f}`, `after.${f}`]),
@@ -358,7 +384,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale.request_approved': ['kind', 'number', 'discountPercent', 'refundTotal'],
   'sale.request_rejected': ['kind', 'number', 'reason'],
   'sale.request_withdrawn': ['kind', 'number'],
-  'sale.payment_received': ['number', 'paymentId', 'method', 'amount', 'installments', 'receiptNumber'],
+  'sale.payment_received': ['number', 'paymentId', 'method', 'amount', 'installments', 'receiptNumber', 'saleUnitId'],
+  // M10b: a venda de outra unidade, sem a pessoa (só o número e a unidade da venda).
+  'sale.viewed_from_other_unit': ['number', 'saleUnitId'],
   'sale.payment_corrected': ['number', 'paymentId', 'method', 'amount', 'requestId'],
   'sale.receipt_printed': ['number', 'kind', 'receiptNumber', 'copy'],
   'sale.refund_executed': ['number', 'refundId', 'method', 'amount'],
@@ -465,6 +493,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // Baixas e transferências (parte 4): contas, valores e ids.
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
+  'finance.transfer_reversed': ['kind', 'previousStatus', 'amount', 'reason'],
   'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
   'finance.deposit_confirmed': ['amount', 'receivedAmount'],
   'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],
@@ -521,6 +550,11 @@ const EMAIL_IN_TEXT_RE = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+/g;
 const MAX_STRING = 200;
 const MAX_DEPTH = 4;
 const MAX_ITEMS = 50;
+/**
+ * Listas guardam até 100 itens: a lista de permissões de um papel passa de 50 códigos (M10a, 54 no catálogo), e o
+ * evento precisa trazer todas. Os objetos continuam com até 50 chaves.
+ */
+const MAX_LIST_ITEMS = 100;
 
 /** E-mail mascarado para exibição (`a***@exemplo.test`). */
 export function maskEmail(email: string): string {
@@ -541,7 +575,7 @@ function maskValue(value: unknown, depth: number): unknown {
   if (typeof value === 'string') return maskString(value);
   if (value instanceof Date) return value.toISOString();
   if (depth >= MAX_DEPTH) return MASK;
-  if (Array.isArray(value)) return value.slice(0, MAX_ITEMS).map((item) => maskValue(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, MAX_LIST_ITEMS).map((item) => maskValue(item, depth + 1));
   if (typeof value === 'object') {
     const output: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, MAX_ITEMS)) {
@@ -573,7 +607,7 @@ function maskField(value: unknown, allowed: ReadonlySet<string>, path: string, k
   if (!descends || depth >= MAX_DEPTH || value === null || typeof value !== 'object') return MASK;
   if (Array.isArray(value)) {
     return value
-      .slice(0, MAX_ITEMS)
+      .slice(0, MAX_LIST_ITEMS)
       .map((item) =>
         item !== null && typeof item === 'object' && !Array.isArray(item)
           ? maskObject(item as Record<string, unknown>, allowed, path, depth + 1)

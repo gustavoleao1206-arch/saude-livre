@@ -1,0 +1,372 @@
+import { readFileSync } from 'node:fs';
+import { Inject, Injectable } from '@nestjs/common';
+import { ClockService } from '../../../core/clock/clock.service.js';
+import { APP_ENV } from '../../../core/config/config.module.js';
+import type { Env } from '../../../core/config/env.js';
+import { PiiCipher } from '../../../core/crypto/pii.js';
+import { TenantDb } from '../../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
+import { FiscalCertificatesService } from '../fiscal-certificates.service.js';
+import type { FiscalProvider, NfseCancel, NfseCancelResult, NfseEmission, NfseResult } from '../fiscal-provider.js';
+import { buildDps, DpsInputError, dpsId, type DpsEnvironment, type DpsInput } from './dps.js';
+import { buildCancelEvent } from './event.js';
+import {
+  gunzipBase64,
+  gzipBase64,
+  nfseSummary,
+  SEFIN_FIELDS,
+  SEFIN_PATHS,
+  sefinErrors,
+  sefinString,
+} from './sefin-api.js';
+import { SefinClient, type SefinResponse, SefinTransportError, type SefinTls } from './sefin-client.js';
+import { signXml } from './xml-signer.js';
+
+/** verAplic da DPS e do evento (até 20 caracteres). */
+export const NFSE_APP_VERSION = 'SaudeLivreCRM-1.0';
+/** Folga de relógio: dhEmi e dhEvento não podem passar do processamento na Sefin (E0008). */
+const CLOCK_MARGIN_MS = 60_000;
+/** Duplicidade de DPS: a nota já existe (um envio anterior chegou, mas a resposta se perdeu). */
+const DUPLICATE_DPS = 'E0014';
+
+/** A configuração do CNPJ não deixa emitir: a nota é rejeitada com o motivo, sem chamar a Sefin. */
+class NotReady extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+interface Prepared {
+  readonly environment: DpsEnvironment;
+  readonly dpsId: string;
+  /** A DPS já tinha Id: pode ter chegado à Sefin antes, então consulta antes de enviar de novo. */
+  readonly resend: boolean;
+  readonly signedXml: string;
+  readonly tls: SefinTls;
+}
+
+const retry = (code: string, message: string) => ({ ok: false, retryable: true, code, message }) as const;
+const reject = (code: string, message: string) => ({ ok: false, retryable: false, code, message }) as const;
+
+/**
+ * Emissor nacional (ADR-0020, C-21c): monta e assina a DPS com o A1 do CNPJ, envia à Sefin Nacional com TLS mútuo
+ * e cancela por evento. Ambiente por CNPJ (Produção Restrita ou produção), nunca para o CNPJ desligado. O número e
+ * o Id da DPS ficam reservados na nota antes do envio: o reenvio consulta `/dps/{id}` e não gera nota duplicada.
+ */
+@Injectable()
+export class NationalFiscalProvider implements FiscalProvider {
+  readonly name = 'national' as const;
+  readonly environment = null;
+  private extraCa: string | null | undefined;
+
+  constructor(
+    private readonly db: TenantDb,
+    private readonly certificates: FiscalCertificatesService,
+    private readonly cipher: PiiCipher,
+    private readonly clock: ClockService,
+    @Inject(APP_ENV)
+    private readonly env: Pick<
+      Env,
+      | 'NFSE_PRODUCTION_ENABLED'
+      | 'NFSE_SIGNATURE_ALGORITHM'
+      | 'NFSE_SEFIN_URL_HOMOLOGATION'
+      | 'NFSE_SEFIN_URL_PRODUCTION'
+      | 'NFSE_SEFIN_CA_FILE'
+    >,
+  ) {}
+
+  async emit(doc: NfseEmission, now: Date): Promise<NfseResult> {
+    let prepared: Prepared;
+    try {
+      prepared = await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) => this.prepare(tx, doc, now));
+    } catch (error) {
+      if (error instanceof NotReady) return reject(error.code, error.message);
+      if (error instanceof DpsInputError) return reject('dps_invalid', error.message.slice(0, 500));
+      throw error;
+    }
+    const client = this.client(prepared.environment, prepared.tls);
+    try {
+      if (prepared.resend) {
+        const found = await this.findIssued(client, prepared);
+        if (found) return found;
+      }
+      const res = await client.post(SEFIN_PATHS.emit(), { [SEFIN_FIELDS.dpsRequest]: gzipBase64(prepared.signedXml) });
+      if (res.status === 200 || res.status === 201) return this.authorized(client, prepared, res.body);
+      if (res.status >= 500 || res.status === 408 || res.status === 429) {
+        return retry(`http_${res.status}`, 'A Sefin Nacional não respondeu agora; nova tentativa em seguida.');
+      }
+      const errors = sefinErrors(res.body, res.status);
+      if (errors.some((e) => e.code === DUPLICATE_DPS)) {
+        return (await this.findIssued(client, prepared)) ?? retry(DUPLICATE_DPS, errors[0]!.message);
+      }
+      return reject(
+        errors[0]!.code,
+        errors
+          .map((e) => `${e.code}: ${e.message}`)
+          .join(' | ')
+          .slice(0, 1000),
+      );
+    } catch (error) {
+      if (error instanceof SefinTransportError) return retry('sefin_unreachable', error.message.slice(0, 200));
+      throw error;
+    } finally {
+      client.close();
+    }
+  }
+
+  async cancel(input: NfseCancel): Promise<NfseCancelResult> {
+    if (input.environment !== 'homologation' && input.environment !== 'production') {
+      return reject('not_national', 'A nota não foi emitida pelo emissor nacional.');
+    }
+    const environment = input.environment;
+    let signed: { xml: string; tls: SefinTls };
+    try {
+      signed = await this.db.runAs({ tenantId: input.tenantId, userId: null }, async (tx) => {
+        const entity = await tx.legalEntity.findUniqueOrThrow({
+          where: { id: input.legalEntityId },
+          select: { cnpj: true },
+        });
+        const a1 = await this.openCertificate(tx, input.tenantId, input.legalEntityId);
+        const event = buildCancelEvent({
+          environment,
+          at: new Date(this.clock.now().getTime() - CLOCK_MARGIN_MS),
+          appVersion: NFSE_APP_VERSION,
+          cnpj: entity.cnpj,
+          accessKey: input.accessKey,
+          reasonCode: input.reasonCode,
+          reason: input.reason,
+        });
+        return { xml: signXml(event.xml, 'infPedReg', a1, this.env.NFSE_SIGNATURE_ALGORITHM), tls: this.tls(a1) };
+      });
+    } catch (error) {
+      if (error instanceof NotReady) return reject(error.code, error.message);
+      if (error instanceof DpsInputError) return reject('event_invalid', error.message);
+      throw error;
+    }
+    const client = this.client(environment, signed.tls);
+    try {
+      const res = await client.post(SEFIN_PATHS.events(input.accessKey), {
+        [SEFIN_FIELDS.eventRequest]: gzipBase64(signed.xml),
+      });
+      if (res.status === 200 || res.status === 201) return { ok: true };
+      if (res.status >= 500 || res.status === 408 || res.status === 429) {
+        return retry(`http_${res.status}`, 'A Sefin Nacional não respondeu agora.');
+      }
+      const errors = sefinErrors(res.body, res.status);
+      return reject(
+        errors[0]!.code,
+        errors
+          .map((e) => `${e.code}: ${e.message}`)
+          .join(' | ')
+          .slice(0, 1000),
+      );
+    } catch (error) {
+      if (error instanceof SefinTransportError) return retry('sefin_unreachable', error.message.slice(0, 200));
+      throw error;
+    } finally {
+      client.close();
+    }
+  }
+
+  // ---------------------------------------------------------------- apoio
+
+  /** Monta e assina a DPS; reserva série, número e Id na primeira vez (na mesma transação, que confirma antes do envio). */
+  private async prepare(tx: TenantTransactionClient, doc: NfseEmission, now: Date): Promise<Prepared> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_settings:${doc.legalEntityId}`}))`;
+    const settings = await tx.fiscalSettings.findUnique({
+      where: { tenantId_legalEntityId: { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId } },
+    });
+    if (!settings || settings.nationalEnvironment === 'disabled') {
+      throw new NotReady('national_disabled', 'O emissor nacional está desligado para este CNPJ.');
+    }
+    const environment = settings.nationalEnvironment as DpsEnvironment;
+    if (environment === 'production' && !this.env.NFSE_PRODUCTION_ENABLED) {
+      throw new NotReady('national_production_locked', 'A produção do emissor nacional ainda não foi liberada.');
+    }
+    const a1 = await this.openCertificate(tx, doc.tenantId, doc.legalEntityId);
+    const row = await tx.fiscalDocument.findUniqueOrThrow({
+      where: { id: doc.documentId },
+      select: {
+        dpsSeries: true,
+        dpsNumber: true,
+        dpsId: true,
+        takerKind: true,
+        takerPersonId: true,
+        takerCompanyId: true,
+        takerName: true,
+        amount: true,
+        issRate: true,
+        serviceCode: true,
+        createdAt: true,
+      },
+    });
+    const entity = await tx.legalEntity.findUniqueOrThrow({ where: { id: doc.legalEntityId }, select: { cnpj: true } });
+    const missing = !settings.dpsSeries || !settings.nbsCode || !settings.ibsCbsCst || !settings.ibsCbsClassCode;
+    if (missing || settings.approxTaxFederal === null || !settings.municipalityCode || !settings.serviceDescription) {
+      throw new NotReady('national_incomplete', 'Configuração do emissor nacional incompleta para este CNPJ.');
+    }
+
+    let series = row.dpsSeries;
+    let number = row.dpsNumber;
+    let id = row.dpsId;
+    const resend = id !== null;
+    if (id === null || series === null || number === null) {
+      series = settings.dpsSeries!;
+      number = settings.dpsNextNumber;
+      id = dpsId(settings.municipalityCode, entity.cnpj, series, number);
+      await tx.fiscalSettings.update({
+        where: { tenantId_legalEntityId: { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId } },
+        data: { dpsNextNumber: { increment: 1 } },
+      });
+      await tx.fiscalDocument.update({
+        where: { id: doc.documentId },
+        data: { dpsSeries: series, dpsNumber: number, dpsId: id },
+      });
+    }
+
+    const input: DpsInput = {
+      environment,
+      issuedAt: new Date(now.getTime() - CLOCK_MARGIN_MS),
+      competenceAt: row.createdAt,
+      appVersion: NFSE_APP_VERSION,
+      series,
+      number,
+      municipalityCode: settings.municipalityCode,
+      provider: {
+        cnpj: entity.cnpj,
+        municipalRegistration: settings.municipalRegistration,
+        specialTaxRegime: settings.specialTaxRegime,
+      },
+      taker: await this.taker(tx, doc.tenantId, row),
+      service: {
+        nationalCode: row.serviceCode,
+        nbsCode: settings.nbsCode!,
+        description: settings.serviceDescription,
+      },
+      amount: row.amount.toFixed(2),
+      issRate: settings.sendIssRate ? row.issRate.toFixed(2) : null,
+      approximateTaxes: {
+        federal: settings.approxTaxFederal.toFixed(2),
+        state: (settings.approxTaxState ?? 0).toFixed(2),
+        municipal: (settings.approxTaxMunicipal ?? 0).toFixed(2),
+      },
+      ibsCbs: {
+        cst: settings.ibsCbsCst!,
+        classCode: settings.ibsCbsClassCode!,
+        operationIndicator: settings.ibsCbsOperationIndicator,
+      },
+    };
+    const built = buildDps(input);
+    if (built.id !== id) throw new DpsInputError('dpsId', 'O Id da DPS reservado não confere com a montagem');
+    return {
+      environment,
+      dpsId: id,
+      resend,
+      signedXml: signXml(built.xml, 'infDPS', a1, this.env.NFSE_SIGNATURE_ALGORITHM),
+      tls: this.tls(a1),
+    };
+  }
+
+  /** O tomador: a pessoa pelo CPF do cadastro cifrado (sem CPF, não identificado) ou a empresa pelo CNPJ. */
+  private async taker(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    row: { takerKind: string; takerPersonId: string | null; takerCompanyId: string | null; takerName: string },
+  ): Promise<DpsInput['taker']> {
+    if (row.takerKind === 'company' && row.takerCompanyId) {
+      const company = await tx.clientCompany.findUniqueOrThrow({
+        where: { id: row.takerCompanyId },
+        select: { cnpj: true, corporateName: true },
+      });
+      return { kind: 'company', cnpj: company.cnpj, name: company.corporateName };
+    }
+    if (row.takerPersonId) {
+      const person = await tx.patient.findUniqueOrThrow({
+        where: { id: row.takerPersonId },
+        select: { cpfCiphertext: true },
+      });
+      if (!person.cpfCiphertext) return null;
+      const cpf = this.cipher.open({ tenantId, patientId: row.takerPersonId }, 'cpf', person.cpfCiphertext);
+      return { kind: 'person', cpf, name: row.takerName };
+    }
+    return null;
+  }
+
+  private async openCertificate(tx: TenantTransactionClient, tenantId: string, legalEntityId: string) {
+    const a1 = await this.certificates.openActive(tx, tenantId, legalEntityId);
+    if (!a1) {
+      throw new NotReady(
+        'certificate_missing',
+        'Sem certificado A1 ativo para este CNPJ: envie o certificado e reenvie a nota.',
+      );
+    }
+    if (a1.notAfter.getTime() <= this.clock.now().getTime()) {
+      throw new NotReady('certificate_expired', 'O certificado A1 deste CNPJ venceu: envie o novo e reenvie a nota.');
+    }
+    return a1;
+  }
+
+  private tls(a1: { privateKeyPem: string; certificatePem: string; chainPem: readonly string[] }): SefinTls {
+    return {
+      privateKeyPem: a1.privateKeyPem,
+      certificatePem: a1.certificatePem,
+      chainPem: a1.chainPem,
+      extraCaPem: this.caPem(),
+    };
+  }
+
+  private caPem(): string | null {
+    if (this.extraCa === undefined) {
+      this.extraCa = this.env.NFSE_SEFIN_CA_FILE ? readFileSync(this.env.NFSE_SEFIN_CA_FILE, 'utf8') : null;
+    }
+    return this.extraCa;
+  }
+
+  private client(environment: DpsEnvironment, tls: SefinTls): SefinClient {
+    const base =
+      environment === 'production' ? this.env.NFSE_SEFIN_URL_PRODUCTION : this.env.NFSE_SEFIN_URL_HOMOLOGATION;
+    return new SefinClient(base, tls);
+  }
+
+  /** A DPS já virou nota? Pela chave, busca a NFS-e para o número. `null`: ainda não existe. */
+  private async findIssued(client: SefinClient, prepared: Prepared): Promise<NfseResult | null> {
+    const res = await client.get(SEFIN_PATHS.dps(prepared.dpsId));
+    if (res.status === 404) return null;
+    if (res.status !== 200) {
+      return retry(`http_${res.status}`, 'Não foi possível consultar a DPS na Sefin; nova tentativa em seguida.');
+    }
+    return this.authorized(client, prepared, res.body);
+  }
+
+  /** Resposta com a chave: o número e a data vêm do XML da NFS-e (da resposta ou consultado pela chave). */
+  private async authorized(client: SefinClient, prepared: Prepared, body: unknown): Promise<NfseResult> {
+    const accessKey = sefinString(body, SEFIN_FIELDS.accessKey);
+    if (!accessKey) return retry('sefin_no_key', 'A Sefin respondeu sem a chave de acesso; nova consulta em seguida.');
+    let xmlB64 = sefinString(body, SEFIN_FIELDS.nfseXml);
+    if (!xmlB64) {
+      const nfse: SefinResponse = await client.get(SEFIN_PATHS.nfse(accessKey));
+      xmlB64 = nfse.status === 200 ? sefinString(nfse.body, SEFIN_FIELDS.nfseXml) : null;
+    }
+    let summary: ReturnType<typeof nfseSummary> = { number: null, processedAt: null };
+    if (xmlB64) {
+      try {
+        summary = nfseSummary(gunzipBase64(xmlB64));
+      } catch {
+        summary = { number: null, processedAt: null };
+      }
+    }
+    // Sem o XML, o número sai da chave: IBGE (7) + ambiente (1) + tipo (1) + inscrição (14) + nNFSe (13).
+    const fromKey = /^\d{6}[0-9A-Z]{17}(\d{13})/.exec(accessKey)?.[1];
+    const number = summary.number ?? (fromKey ? String(BigInt(fromKey)) : null);
+    return {
+      ok: true,
+      environment: prepared.environment,
+      number: number ?? accessKey.slice(-13),
+      accessKey,
+      issuedAt: summary.processedAt ?? this.clock.now(),
+    };
+  }
+}

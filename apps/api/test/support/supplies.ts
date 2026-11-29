@@ -24,6 +24,8 @@ export interface Suprimentos {
   readonly inventarioId: string;
   readonly equipamentoId: string;
   readonly leituraId: string;
+  /** (M10a) Pedido de transferência da `outraUnidadeId` para a unidade (sem mover estoque); nulo sem ela. */
+  readonly transferenciaId: string | null;
 }
 
 /** GTIN-13 válido a partir de 12 dígitos (dígito verificador módulo 10). */
@@ -44,6 +46,7 @@ export async function semearSuprimentos(
   rotulo: 'A' | 'B',
   unitId: string,
   agora: Date,
+  outraUnidadeId?: string,
 ): Promise<Suprimentos> {
   const vacinaNome = `Vacina Isolamento ${rotulo}`;
   const vacina = await created<{ id: string }>(
@@ -144,7 +147,19 @@ export async function semearSuprimentos(
     ),
     'leitura',
   );
+  // M10a: um pedido de transferência (a unidade pede à outra), alvo das provas de acesso cruzado.
+  const transferencia = outraUnidadeId
+    ? await created<{ id: string }>(
+        nav.post(
+          '/stock/transfers/requests',
+          { fromUnitId: outraUnidadeId, toUnitId: unitId, items: [{ productId: apresentacao.id, doses: 1 }] },
+          chave(),
+        ),
+        'pedido de transferência',
+      )
+    : null;
   return {
+    transferenciaId: transferencia?.id ?? null,
     recebimentoId: recebimento.id,
     loteId,
     pedidoEstoqueId: perda.request.id,

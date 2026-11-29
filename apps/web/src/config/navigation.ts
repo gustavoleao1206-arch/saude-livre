@@ -73,6 +73,14 @@ export const navigation: NavigationGroup[] = [
         permission: "applications.read",
         status: "available",
       },
+      {
+        id: "application-sends",
+        label: "Envios ao DataSUS",
+        href: "/aplicacoes/envios",
+        icon: ReceiptText,
+        permission: "applications.read",
+        status: "available",
+      },
     ],
   },
   {

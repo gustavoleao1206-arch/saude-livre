@@ -34,6 +34,7 @@ export interface ApplicationFixture {
   /** (ADR-0019) Confirmação enviada (simulada) e a oposição da pessoa às mensagens do serviço. */
   outboundMessageId: string;
   optOutId: string;
+  legacyRefId: string;
 }
 
 /**
@@ -334,6 +335,16 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
     const optOut = await tx.serviceMessageOptOut.create({
       data: { tenantId, personId: f.patientId, origin: 'reception', createdBy: f.userId },
     });
+    const legacyRef = await tx.patientLegacyRef.create({
+      data: {
+        tenantId,
+        source: 'suaerpweb',
+        sourceUnitId: f.unitId,
+        legacyCode: `FIX-${f.label}`,
+        patientId: f.patientId,
+        createdBy: f.userId,
+      },
+    });
     return {
       scheduleExceptionId: exception.id,
       appointmentId: appointment.id,
@@ -343,6 +354,7 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       appointmentContactId: appointmentContact.id,
       outboundMessageId: message.id,
       optOutId: optOut.id,
+      legacyRefId: legacyRef.id,
       applicationLotId: lot.id,
       applicationId: application.id,
       consumeMovementId,

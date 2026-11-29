@@ -30,7 +30,7 @@ export async function importVaccines(
     (
       await tx.vaccine.findMany({
         where: { tenantId, nameKey: { in: keys } },
-        select: { id: true, name: true, nameKey: true, cardGroup: true, alsoCovers: true },
+        select: { id: true, name: true, nameKey: true, cardGroup: true, alsoCovers: true, sipniCode: true },
       })
     ).map((v) => [v.nameKey, v]),
   );
@@ -40,8 +40,8 @@ export async function importVaccines(
   for (const [i, vaccine] of parsed.entries()) {
     const current = existing.get(keys[i]!);
     if (current) {
-      const before: { cardGroup?: null; alsoCovers?: string[] } = {};
-      const after: { cardGroup?: string; alsoCovers?: string[] } = {};
+      const before: { cardGroup?: null; alsoCovers?: string[]; sipniCode?: null } = {};
+      const after: { cardGroup?: string; alsoCovers?: string[]; sipniCode?: string } = {};
       if (current.cardGroup === null && vaccine.cardGroup !== null) {
         before.cardGroup = null;
         after.cardGroup = vaccine.cardGroup;
@@ -49,6 +49,11 @@ export async function importVaccines(
       if (current.alsoCovers.length === 0 && vaccine.alsoCovers.length > 0) {
         before.alsoCovers = [];
         after.alsoCovers = vaccine.alsoCovers;
+      }
+      // Envio à RNDS (0.22.2): o código do SI-PNI entra só onde ainda falta; o cadastrado à mão fica.
+      if (current.sipniCode === null && vaccine.sipniCode !== null) {
+        before.sipniCode = null;
+        after.sipniCode = vaccine.sipniCode;
       }
       if (Object.keys(after).length === 0) {
         skipped.push(vaccine.name);
@@ -78,6 +83,7 @@ export async function importVaccines(
       route: vaccine.route,
       cardGroup: vaccine.cardGroup,
       alsoCovers: vaccine.alsoCovers,
+      sipniCode: vaccine.sipniCode,
     };
     const row = await tx.vaccine.create({
       data: { tenantId, ...data, nameKey: keys[i]! },

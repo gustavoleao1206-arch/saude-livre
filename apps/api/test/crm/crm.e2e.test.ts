@@ -245,6 +245,66 @@ describe('CRM: lista de contatos da recepção (sl_test)', () => {
     expectNoInternalFields(recepcao.responses);
   });
 
+  it('C-23 (G12): anular o registro — o autor em 24 horas, depois o Gerente; volta à lista e fica no histórico', async () => {
+    const termo = await termoDeOfertas();
+    const bia = await adultoComOfertas(termo);
+    await lista(admin, 'offers');
+    const anular = (nav: TestBrowser, id: string, reason: string = 'wrong_person') =>
+      nav.post(`/crm/contacts/${id}/void`, { reason }, na(unidade));
+
+    let recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const veio = CrmContactSchema.parse(
+      (await contato(recepcao, { personId: bia.id, channel: 'whatsapp', outcome: 'will_come' })).body,
+    );
+    expect(de(await lista(admin, 'offers'), bia.id)).toBeUndefined();
+    expectProblem(await anular(recepcao, veio.id, 'outro'), 400, 'validation_failed');
+    // O autor anula o próprio no prazo: a pessoa volta à lista, sem o contato anulado como último.
+    const res = await anular(recepcao, veio.id);
+    expectStatus(res, 200);
+    const anulado = CrmContactSchema.parse(res.body);
+    expect(anulado.voided).toMatchObject({ reason: 'wrong_person', userId: net.reception.id });
+    expect(de(await lista(admin, 'offers'), bia.id)?.lastContact ?? null).toBeNull();
+    expect(CrmContactSchema.parse((await anular(recepcao, veio.id, 'duplicate')).body).voided).toEqual(anulado.voided);
+
+    // Passadas 24 horas, só o Gerente.
+    const semResposta = CrmContactSchema.parse(
+      (await contato(recepcao, { personId: bia.id, outcome: 'no_answer' })).body,
+    );
+    t.clock.advance(DIA + 60_000);
+    recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    expectProblem(await anular(recepcao, semResposta.id, 'wrong_outcome'), 403, 'crm.void_not_allowed');
+    const gerente = await signInWith(t, net.manager.email, net.manager.password);
+    expectStatus(await anular(gerente, semResposta.id, 'wrong_outcome'), 200);
+
+    // "Não quer mais receber" anulado: a revogação não volta (só pela autorização do titular).
+    expectStatus(await contato(recepcao, { personId: bia.id, outcome: 'opted_out' }), 201);
+    const historico = CrmContactPageSchema.parse(
+      (await recepcao.get(`/crm/contacts?unitId=${unidade}&personId=${bia.id}`, na(unidade))).body,
+    ).items;
+    expectStatus(await anular(recepcao, historico[0]!.id, 'wrong_person'), 200);
+    expect(de(await lista(recepcao, 'offers'), bia.id)).toBeUndefined();
+    const depois = CrmContactPageSchema.parse(
+      (await recepcao.get(`/crm/contacts?unitId=${unidade}&personId=${bia.id}`, na(unidade))).body,
+    ).items;
+    expect(depois.map((c) => [c.outcome, c.voided?.reason ?? null])).toEqual([
+      ['opted_out', 'wrong_person'],
+      ['no_answer', 'wrong_outcome'],
+      ['will_come', 'wrong_person'],
+    ]);
+    expect(depois[0]!.consentRevoked).toBe(true);
+
+    const eventos = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'crm.contact_voided' }, orderBy: { id: 'asc' } }),
+    );
+    expect(eventos.map((e) => (e.changes as { byAuthor: boolean; reason: string }).byAuthor)).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect(JSON.stringify(eventos)).not.toContain(bia.nome);
+    expectNoInternalFields(recepcao.responses);
+  });
+
   it('doses compradas: o direito pendente da unidade, com a mãe que autorizou; some das oportunidades', async () => {
     const cnpj = (await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: unidade } })))
       .legalEntityId;

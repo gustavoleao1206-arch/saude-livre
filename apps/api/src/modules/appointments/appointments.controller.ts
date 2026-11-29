@@ -144,6 +144,7 @@ export class AppointmentsController {
     'appointment.patient_unavailable',
     'appointment.entitlement_unavailable',
     'package.unit_not_allowed',
+    'dose.other_entity',
     'package.expired',
     ...SLOT_PROBLEMS,
   )

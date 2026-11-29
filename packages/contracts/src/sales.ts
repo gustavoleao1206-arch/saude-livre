@@ -138,6 +138,11 @@ export const SalePriceEntrySchema = z
     price: MoneyValueSchema,
     validFrom: IsoDateTimeSchema,
     created: PersonStampSchema,
+    /**
+     * (0.23.0, C-23, G7) Preço agendado cancelado antes da vigência (`POST /sale-prices/:id/cancel`,
+     * `sales.prices.manage` de rede): fica no histórico com a marca e não vale para a venda.
+     */
+    cancelled: PersonStampSchema.nullable(),
   })
   .meta({ id: 'SalePriceEntry' });
 export type SalePriceEntry = z.infer<typeof SalePriceEntrySchema>;
@@ -728,6 +733,35 @@ const NsuSchema = z
   .string({ error: 'Informe o NSU' })
   .trim()
   .regex(/^[0-9A-Za-z]{4,20}$/, 'Use de 4 a 20 letras ou números, como no comprovante da maquininha');
+
+/**
+ * M10b (decisão M10-3): `GET /sales/other-units` (`sales.cash.operate` na unidade do caixa). O caixa de uma unidade acha
+ * a venda de outra unidade do mesmo CNPJ pelo número e pela pessoa que paga, para receber o saldo. Só o resumo, com a
+ * leitura auditada.
+ */
+export const SaleOtherUnitQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade do caixa' }),
+  number: z.coerce.number({ error: 'Informe o número da venda' }).int().min(1).max(999_999_999),
+  personId: z.uuid({ error: 'Selecione a pessoa que paga' }),
+});
+export type SaleOtherUnitQuery = z.input<typeof SaleOtherUnitQuerySchema>;
+export type SaleOtherUnitQueryParsed = z.output<typeof SaleOtherUnitQuerySchema>;
+
+export const SaleOtherUnitSummarySchema = z
+  .object({
+    id: UuidSchema,
+    number: z.number().int().min(1),
+    unit: z.object({ id: UuidSchema, name: z.string() }),
+    /** A vacina só aparece pelo nome quando o beneficiário é quem paga ou dependente dele (decisão 26); senão, "Vacina". */
+    items: z.array(z.object({ itemName: z.string(), quantity: z.number().int().min(1), total: MoneySchema })),
+    total: MoneySchema,
+    paid: MoneySchema,
+    openBalance: MoneySchema,
+  })
+  .meta({ id: 'SaleOtherUnitSummary' });
+export type SaleOtherUnitSummary = z.infer<typeof SaleOtherUnitSummarySchema>;
+export const SaleOtherUnitListSchema = listOf(SaleOtherUnitSummarySchema).meta({ id: 'SaleOtherUnitList' });
+export type SaleOtherUnitList = z.infer<typeof SaleOtherUnitListSchema>;
 
 export const SalePaymentCreateRequestSchema = z
   .discriminatedUnion('method', [

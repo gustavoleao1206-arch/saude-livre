@@ -108,6 +108,7 @@ function seed(session: C.SessionContext): SuppliesStore {
       alsoCovers: i === 4 ? ["varicella"] : i === 5 ? ["hepatitis_b"] : [],
       route: i === 2 || i === 4 ? "subcutaneous" : "intramuscular",
       productCount: 0,
+      sipniCode: null,
       // As combinadas são registros históricos: preservam a massa ativa de vendas.
       status: i >= 3 ? "inactive" : "active",
     }),
@@ -118,6 +119,8 @@ function seed(session: C.SessionContext): SuppliesStore {
       id: supplyId(101 + i),
       vaccineId: vaccines[i % 3]!.id,
       vaccineName: vaccines[i % 3]!.name,
+      sipniCode: null,
+      rndsManufacturerCode: null,
       manufacturer: `Laboratório Exemplo ${i + 1}`,
       tradeName: `Apresentação sintética ${i + 1}`,
       anvisaRegistration: `123456789012${i}`,

@@ -51,6 +51,8 @@ const VACCINATOR_STOCK_CODES = new Set([
   'stock.block',
   'stock.count',
   'stock.temperature.record',
+  // M10a (ADR-0024): envia e recebe as transferências da unidade.
+  'stock.transfer',
 ]);
 /** Papéis com MFA opcional (seção 2.3) nunca recebem permissão sensível. */
 const nonSensitive = (pick: (e: CatalogEntry) => boolean) => (e: CatalogEntry) => !e.sensitive && pick(e);

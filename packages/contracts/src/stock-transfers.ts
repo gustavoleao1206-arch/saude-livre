@@ -1,0 +1,265 @@
+import { z } from 'zod';
+import { TemperatureSchema } from './catalog.js';
+import {
+  booleanQuery,
+  cleanMultilineText,
+  CursorQuerySchema,
+  hasNoDuplicates,
+  listOf,
+  nullableFormField,
+  pageOf,
+  PersonStampSchema,
+  ReasonStampSchema,
+  UuidSchema,
+  VersionSchema,
+} from './common.js';
+import { NfeAccessKeySchema } from './nfe.js';
+import { StockLotRefSchema } from './stock.js';
+
+// ADR-0024 (M10a): transferência de estoque entre unidades, com a conferência cega no destino (M10-1) e a chave
+// da NF-e de transferência entre CNPJs diferentes (M10-4 e M10-6).
+
+/** A caixa térmica só sai entre 2 °C e 8 °C; fora disso na chegada, as doses entram bloqueadas (o RT confere). */
+export const STOCK_TRANSFER_TEMPERATURE_RANGE = { minC: 2, maxC: 8 } as const;
+/** O envio recusa lote que vence em menos de 2 dias, no fuso da origem (vencido nunca entra no destino). */
+export const STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY = 2;
+/** Linhas por transferência. */
+export const STOCK_TRANSFER_MAX_LINES = 50;
+
+export const STOCK_TRANSFER_STATUSES = [
+  'requested',
+  'rejected',
+  'in_transit',
+  'received',
+  'discrepancy',
+  'resolved',
+  'cancelled',
+] as const;
+export const StockTransferStatusSchema = z.enum(STOCK_TRANSFER_STATUSES, { error: 'Selecione a situação' });
+export type StockTransferStatus = z.infer<typeof StockTransferStatusSchema>;
+export const STOCK_TRANSFER_STATUS_LABELS: Record<StockTransferStatus, string> = {
+  requested: 'Pedida',
+  rejected: 'Recusada',
+  in_transit: 'Em trânsito',
+  received: 'Recebida',
+  discrepancy: 'Com diferença',
+  resolved: 'Diferença resolvida',
+  cancelled: 'Cancelada',
+};
+/** Situações em aberto (ainda pedem um passo de alguém). */
+export const STOCK_TRANSFER_OPEN_STATUSES: readonly StockTransferStatus[] = ['requested', 'in_transit', 'discrepancy'];
+
+/** O que aconteceu com a diferença de um lote (ADR-0024, item 5). */
+export const STOCK_TRANSFER_RESOLUTIONS = ['lost', 'found', 'returned'] as const;
+export const StockTransferResolutionSchema = z.enum(STOCK_TRANSFER_RESOLUTIONS, { error: 'Selecione o que aconteceu' });
+export type StockTransferResolution = z.infer<typeof StockTransferResolutionSchema>;
+export const STOCK_TRANSFER_RESOLUTION_LABELS: Record<StockTransferResolution, string> = {
+  lost: 'Perda em trânsito',
+  found: 'Encontrada no destino',
+  returned: 'Ficou na origem',
+};
+
+/** A temperatura está na faixa da caixa térmica (com 1 casa decimal). */
+export const isTransferTemperatureInRange = (celsius: number): boolean =>
+  celsius >= STOCK_TRANSFER_TEMPERATURE_RANGE.minC && celsius <= STOCK_TRANSFER_TEMPERATURE_RANGE.maxC;
+
+const NoteSchema = nullableFormField(cleanMultilineText(1, 500)).optional();
+const ReasonSchema = cleanMultilineText(3, 500);
+const DosesSchema = z.number({ error: 'Informe as doses' }).int().min(1, 'Informe ao menos 1 dose').max(100_000);
+
+// ---------------------------------------------------------------- respostas
+
+export const StockTransferUnitSchema = z.object({ id: UuidSchema, name: z.string() });
+
+export const StockTransferItemSchema = z
+  .object({
+    productId: UuidSchema,
+    tradeName: z.string(),
+    vaccineName: z.string(),
+    doses: z.number().int().min(1),
+  })
+  .meta({ id: 'StockTransferItem' });
+export type StockTransferItem = z.infer<typeof StockTransferItemSchema>;
+
+export const StockTransferLineSchema = z
+  .object({
+    id: UuidSchema,
+    lot: StockLotRefSchema,
+    /** Nulo enquanto em trânsito para quem pode receber e não enviou (conferência cega). */
+    dosesSent: z.number().int().min(1).nullable(),
+    /** O que o destino contou (nulo até o recebimento). */
+    dosesCounted: z.number().int().min(0).nullable(),
+    /** O que entrou no saldo do destino no recebimento (zero se o lote venceu na viagem). */
+    dosesReceived: z.number().int().min(0).nullable(),
+    expiredInTransit: z.boolean(),
+    resolution: StockTransferResolutionSchema.nullable(),
+    /** O lote tinha menos de 30 dias de validade no envio. */
+    shortExpiry: z.boolean(),
+  })
+  .meta({ id: 'StockTransferLine' });
+export type StockTransferLine = z.infer<typeof StockTransferLineSchema>;
+
+export const StockTransferSchema = z
+  .object({
+    id: UuidSchema,
+    number: z.number().int().min(1),
+    status: StockTransferStatusSchema,
+    fromUnit: StockTransferUnitSchema,
+    toUnit: StockTransferUnitSchema,
+    /** Origem e destino em CNPJs diferentes: exige a chave da NF-e de transferência. */
+    crossEntity: z.boolean(),
+    nfeKey: z.string().nullable(),
+    dispatchTemperature: z.number().nullable(),
+    arrivalTemperature: z.number().nullable(),
+    /** Chegou fora da faixa: as doses recebidas ficaram bloqueadas (origem `arrival_temperature`). */
+    arrivalOutOfRange: z.boolean(),
+    requestNote: z.string().nullable(),
+    /** Nula para quem confere às cegas, como o enviado (pode trazer quantidades). */
+    dispatchNote: z.string().nullable(),
+    items: z.array(StockTransferItemSchema),
+    lines: z.array(StockTransferLineSchema),
+    requested: PersonStampSchema.nullable(),
+    rejected: ReasonStampSchema.nullable(),
+    dispatched: PersonStampSchema.nullable(),
+    received: PersonStampSchema.nullable(),
+    resolved: ReasonStampSchema.nullable(),
+    cancelled: ReasonStampSchema.nullable(),
+    version: VersionSchema,
+    /** O que o usuário atual pode fazer agora (a API confere de novo). */
+    can: z.object({
+      dispatch: z.boolean(),
+      reject: z.boolean(),
+      receive: z.boolean(),
+      cancel: z.boolean(),
+      resolve: z.boolean(),
+    }),
+  })
+  .meta({ id: 'StockTransfer' });
+export type StockTransfer = z.infer<typeof StockTransferSchema>;
+
+export const StockTransferPageSchema = pageOf(StockTransferSchema).meta({ id: 'StockTransferPage' });
+export type StockTransferPage = z.infer<typeof StockTransferPageSchema>;
+
+// ---------------------------------------------------------------- consultas
+
+/**
+ * `GET /stock/transfers/units` (`stock.transfer` ou `stock.transfer.request`): as unidades ativas da rede para escolher a
+ * origem ou o destino, inclusive as fora do vínculo de quem envia. Com o CNPJ, para a tela saber quando a chave da NF-e
+ * de transferência é obrigatória.
+ */
+export const StockTransferUnitOptionSchema = z
+  .object({ id: UuidSchema, name: z.string(), code: z.string(), legalEntityId: UuidSchema })
+  .meta({ id: 'StockTransferUnitOption' });
+export type StockTransferUnitOption = z.infer<typeof StockTransferUnitOptionSchema>;
+export const StockTransferUnitOptionListSchema = listOf(StockTransferUnitOptionSchema).meta({
+  id: 'StockTransferUnitOptionList',
+});
+export type StockTransferUnitOptionList = z.infer<typeof StockTransferUnitOptionListSchema>;
+
+/** `GET /stock/transfers` (`stock.read` na origem ou no destino). */
+export const StockTransferListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  /** Visto da unidade filtrada: `incoming` (chega nela) ou `outgoing` (sai dela). */
+  direction: z.enum(['incoming', 'outgoing']).optional(),
+  status: StockTransferStatusSchema.optional(),
+  open: booleanQuery().optional(),
+});
+export type StockTransferListQuery = z.input<typeof StockTransferListQuerySchema>;
+export type StockTransferListQueryParsed = z.output<typeof StockTransferListQuerySchema>;
+
+// ---------------------------------------------------------------- pedidos
+
+const LinesSchema = z
+  .array(z.object({ lotId: z.uuid({ error: 'Selecione o lote' }), doses: DosesSchema }), {
+    error: 'Informe os lotes',
+  })
+  .min(1, 'Informe ao menos um lote')
+  .max(STOCK_TRANSFER_MAX_LINES)
+  .refine((lines) => hasNoDuplicates(lines.map((l) => l.lotId)), 'O mesmo lote aparece duas vezes');
+
+const DispatchShape = {
+  lines: LinesSchema,
+  temperature: TemperatureSchema,
+  /** Obrigatória entre CNPJs diferentes; ignorada no mesmo CNPJ. */
+  nfeKey: NfeAccessKeySchema.nullable().optional(),
+  note: NoteSchema,
+};
+
+/** `POST /stock/transfers/requests` (`stock.transfer.request` no destino): o destino pede vacinas à origem. */
+export const StockTransferRequestCreateSchema = z
+  .object({
+    fromUnitId: z.uuid({ error: 'Selecione a unidade de origem' }),
+    toUnitId: z.uuid({ error: 'Selecione a unidade de destino' }),
+    items: z
+      .array(z.object({ productId: z.uuid({ error: 'Selecione a vacina' }), doses: DosesSchema }), {
+        error: 'Informe as vacinas',
+      })
+      .min(1, 'Informe ao menos uma vacina')
+      .max(STOCK_TRANSFER_MAX_LINES)
+      .refine((items) => hasNoDuplicates(items.map((i) => i.productId)), 'A mesma vacina aparece duas vezes'),
+    note: NoteSchema,
+  })
+  .meta({ id: 'StockTransferRequestCreate' });
+export type StockTransferRequestCreate = z.input<typeof StockTransferRequestCreateSchema>;
+
+/** `POST /stock/transfers` (`stock.transfer` na origem): envio direto, sem pedido. */
+export const StockTransferDispatchCreateSchema = z
+  .object({
+    fromUnitId: z.uuid({ error: 'Selecione a unidade de origem' }),
+    toUnitId: z.uuid({ error: 'Selecione a unidade de destino' }),
+    ...DispatchShape,
+  })
+  .meta({ id: 'StockTransferDispatchCreate' });
+export type StockTransferDispatchCreate = z.input<typeof StockTransferDispatchCreateSchema>;
+
+/** `POST /stock/transfers/:id/dispatch` (`stock.transfer` na origem): envia o que foi pedido (pode ajustar). */
+export const StockTransferDispatchSchema = z
+  .object({ version: VersionSchema, ...DispatchShape })
+  .meta({ id: 'StockTransferDispatch' });
+export type StockTransferDispatch = z.input<typeof StockTransferDispatchSchema>;
+
+/** `POST /stock/transfers/:id/reject` e `/cancel`: com o motivo. */
+export const StockTransferReasonRequestSchema = z
+  .object({ version: VersionSchema, reason: ReasonSchema })
+  .meta({ id: 'StockTransferReasonRequest' });
+export type StockTransferReasonRequest = z.input<typeof StockTransferReasonRequestSchema>;
+
+/** `POST /stock/transfers/:id/receive` (`stock.transfer` no destino): a contagem cega de todos os lotes. */
+export const StockTransferReceiveSchema = z
+  .object({
+    version: VersionSchema,
+    temperature: TemperatureSchema,
+    counts: z
+      .array(
+        z.object({
+          lineId: z.uuid({ error: 'Selecione o lote' }),
+          doses: z
+            .number({ error: 'Informe a contagem' })
+            .int()
+            .min(0, 'A contagem não pode ser negativa')
+            .max(100_000),
+        }),
+        { error: 'Informe a contagem' },
+      )
+      .min(1, 'Informe a contagem')
+      .max(STOCK_TRANSFER_MAX_LINES)
+      .refine((counts) => hasNoDuplicates(counts.map((c) => c.lineId)), 'O mesmo lote aparece duas vezes'),
+  })
+  .meta({ id: 'StockTransferReceive' });
+export type StockTransferReceive = z.input<typeof StockTransferReceiveSchema>;
+
+/** `POST /stock/transfers/:id/resolve` (`stock.transfer.resolve`, outra pessoa): o destino de cada diferença. */
+export const StockTransferResolveSchema = z
+  .object({
+    version: VersionSchema,
+    note: ReasonSchema,
+    lines: z
+      .array(z.object({ lineId: z.uuid({ error: 'Selecione o lote' }), resolution: StockTransferResolutionSchema }), {
+        error: 'Informe o que aconteceu em cada lote',
+      })
+      .min(1, 'Informe o que aconteceu em cada lote')
+      .max(STOCK_TRANSFER_MAX_LINES)
+      .refine((lines) => hasNoDuplicates(lines.map((l) => l.lineId)), 'O mesmo lote aparece duas vezes'),
+  })
+  .meta({ id: 'StockTransferResolve' });
+export type StockTransferResolve = z.input<typeof StockTransferResolveSchema>;

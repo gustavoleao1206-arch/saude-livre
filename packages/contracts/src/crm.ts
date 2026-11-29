@@ -65,6 +65,24 @@ export const CRM_CONTACT_OUTCOME_LABELS: Record<CrmContactOutcome, string> = {
 };
 
 /**
+ * (0.23.0, C-23, G12) Motivos da anulação de um registro de contato (lista fechada, sem texto livre, como o
+ * registro). `POST /crm/contacts/:id/void` com `crm.contact`: o autor nas primeiras 24 horas; depois, ou num
+ * contato de outra pessoa, só quem tem `crm.void` (Gerente e Administrador). O registro anulado fica no histórico,
+ * marcado, e sai da lista e do resfriamento; a revogação gravada junto ("não quer mais receber") **não** volta.
+ */
+export const CRM_CONTACT_VOID_REASONS = ['wrong_person', 'wrong_outcome', 'wrong_channel', 'duplicate'] as const;
+export const CrmContactVoidReasonSchema = z.enum(CRM_CONTACT_VOID_REASONS, { error: 'Selecione o motivo' });
+export type CrmContactVoidReason = z.infer<typeof CrmContactVoidReasonSchema>;
+export const CRM_CONTACT_VOID_REASON_LABELS: Record<CrmContactVoidReason, string> = {
+  wrong_person: 'Registrado na pessoa errada',
+  wrong_outcome: 'Resultado errado',
+  wrong_channel: 'Canal errado',
+  duplicate: 'Registro em dobro',
+};
+/** Prazo em que o autor anula o próprio registro sem o Gerente. */
+export const CRM_CONTACT_VOID_WINDOW_HOURS = 24;
+
+/**
  * Resultados em que a pessoa foi alcançada: ela sai das listas por 30 dias. "Não atendeu" e "contato errado"
  * deixam a pessoa na lista, com o último contato à mostra; "não quer mais receber" revoga a finalidade da
  * lista inteira (todos os canais), pelo fluxo do M02, e a tira de vez.
@@ -207,8 +225,15 @@ export const CrmContactSchema = z
     /** "Não quer mais receber": a finalidade da lista foi revogada (todos os canais) no mesmo registro. */
     consentRevoked: z.boolean(),
     created: PersonStampSchema,
+    /** (0.23.0) A anulação: quem, quando e o motivo. */
+    voided: PersonStampSchema.extend({ reason: CrmContactVoidReasonSchema }).nullable(),
   })
   .meta({ id: 'CrmContact' });
+
+export const CrmContactVoidRequestSchema = z
+  .object({ reason: CrmContactVoidReasonSchema })
+  .meta({ id: 'CrmContactVoidRequest' });
+export type CrmContactVoidRequest = z.input<typeof CrmContactVoidRequestSchema>;
 export type CrmContact = z.infer<typeof CrmContactSchema>;
 
 /** `GET /crm/contacts` (`crm.read` na unidade): os contatos registrados na unidade, do mais novo ao mais antigo. */

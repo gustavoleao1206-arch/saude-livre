@@ -211,12 +211,25 @@ function append(
   if (value === 0n) return;
   const account = find(db.accounts, accountId);
   if (account.status !== "active") fail("finance.account_inactive");
-  if (db.movements.some((m) => m.accountId === accountId && m.kind === kind && m.refId === refId))
+  if (
+    db.movements.some(
+      (m) =>
+        m.accountId === accountId &&
+        m.kind === kind &&
+        m.refId === refId &&
+        (kind !== "reversal" || m.reversesId === reversesId),
+    )
+  )
     fail("finance.invalid_transition");
   const sign = C.FINANCE_MOVEMENT_SIGNS[kind];
   if ((sign === "+" && value < 0n) || (sign === "-" && value > 0n)) throw new Error("Sinal inválido no razão");
   if (C.NON_NEGATIVE_ACCOUNT_KINDS.includes(account.kind) && balance(db, accountId) + value < 0n)
-    fail(account.kind === "cash_register" ? "cash.insufficient_balance" : "finance.insufficient_balance", "amount");
+    fail(
+      account.kind === "cash_register" && !db.financeTransfers.some((t) => t.id === refId)
+        ? "cash.insufficient_balance"
+        : "finance.insufficient_balance",
+      "amount",
+    );
   db.movements.push({
     id: id(),
     accountId,
@@ -249,7 +262,8 @@ export function post(
     | "settlement_reversal"
     | "transfer_direct"
     | "transfer_dispatch"
-    | "transfer_receive",
+    | "transfer_receive"
+    | "transfer_reversal",
   refId: string,
   actorSession?: C.SessionContext,
 ) {
@@ -277,6 +291,23 @@ export function post(
       businessDate: line ? date : batch.settledOn,
       recorded: actor,
     });
+    return;
+  }
+  if (kind === "transfer_reversal") {
+    const transfer = find(db.financeTransfers, refId);
+    if (!transfer.reversed || !actorSession) fail("finance.invalid_transition");
+    // A ordem inversa repõe a saída do trânsito antes de retirar a entrada.
+    const originals = db.movements
+      .filter((m) => (m.refId === refId || m.refId === `${refId}:receive`) && m.kind !== "reversal")
+      .slice()
+      .reverse();
+    for (const movement of originals) {
+      append(db, movement.accountId, "reversal", -cents(movement.amount), refId, movement.id, {
+        unitId: movement.unitId,
+        businessDate: day(actorSession, movement.unitId ?? actorSession.activeUnitId!),
+        recorded: transfer.reversed,
+      });
+    }
     return;
   }
   if (["transfer_direct", "transfer_dispatch", "transfer_receive"].includes(kind)) {
@@ -466,7 +497,7 @@ export function currentPrice(
   itemId: string,
 ): C.SaleCurrentPrice {
   const rows = db.prices
-    .filter((p) => p.itemKind === kind && p.itemId === itemId && p.validFrom <= now())
+    .filter((p) => !p.cancelled && p.itemKind === kind && p.itemId === itemId && p.validFrom <= now())
     .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
   const local = rows.find((p) => p.unitId === unitId),
     network = rows.find((p) => p.unitId === null),

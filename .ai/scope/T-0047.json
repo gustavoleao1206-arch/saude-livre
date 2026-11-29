@@ -1,0 +1,17 @@
+{
+  "$comment": "T-0047 (alertas da transferência na visão geral do estoque, 29/11/2026): o link da entidade nova `stock_transfer` para o detalhe da transferência. Só a visão geral do estoque e o teste dela.",
+  "allowed": [
+    "apps/web/src/features/stock/overview.tsx",
+    "apps/web/tests/stock/transfer-alerts.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/mocks/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

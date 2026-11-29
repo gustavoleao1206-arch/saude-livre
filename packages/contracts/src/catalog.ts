@@ -12,6 +12,12 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
+import {
+  RndsManufacturerCodeSchema,
+  RndsManufacturerCodeValueSchema,
+  SipniCodeSchema,
+  SipniCodeValueSchema,
+} from './rnds-terminology.js';
 
 /*
  * Catálogo de vacinas da rede (M04 2.4.2, 0.4.0): a VACINA (o que se aplica) e a APRESENTAÇÃO
@@ -117,6 +123,8 @@ export const VaccineSchema = z
     cardGroup: VaccineCardGroupSchema.nullable(),
     /** Outras linhas que a vacina cobre nos esquemas (combinadas). */
     alsoCovers: z.array(VaccineCardGroupSchema),
+    /** Código do imunobiológico na RNDS (SI-PNI, 0.22.2); nulo quando depende da apresentação ou falta conferir. */
+    sipniCode: SipniCodeValueSchema.nullable().default(null),
     status: ActiveStatusSchema,
     /** Apresentações ativas. */
     productCount: z.number().int().min(0),
@@ -142,6 +150,7 @@ export const VaccineCreateRequestSchema = z
     route: VaccineRouteSchema,
     cardGroup: VaccineCardGroupSchema.nullable().default(null),
     alsoCovers: VaccineAlsoCoversSchema.default([]),
+    sipniCode: nullableFormField(SipniCodeSchema).default(null),
   })
   .meta({ id: 'VaccineCreateRequest' });
 export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
@@ -154,6 +163,7 @@ export const VaccineUpdateRequestSchema = z
     route: VaccineRouteSchema.optional(),
     cardGroup: VaccineCardGroupSchema.nullable().optional(),
     alsoCovers: VaccineAlsoCoversSchema.optional(),
+    sipniCode: nullableFormField(SipniCodeSchema).optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'VaccineUpdateRequest' });
@@ -223,6 +233,13 @@ export const VaccineProductSchema = z
     tradeName: z.string(),
     anvisaRegistration: AnvisaRegistrationValueSchema,
     gtin: GtinValueSchema.nullable(),
+    /**
+     * Código do SI-PNI desta apresentação (0.22.2), quando difere do da vacina: hepatite A infantil ou adulto,
+     * vírus sincicial com ou sem adjuvante, nirsevimabe 0,5 ou 1,0 ml. Nulo = vale o da vacina.
+     */
+    sipniCode: SipniCodeValueSchema.nullable().default(null),
+    /** Código do fabricante na RNDS (BRFabricantePNI, 0.26.0), que o envio exige; nulo até o cadastro. */
+    rndsManufacturerCode: RndsManufacturerCodeValueSchema.nullable().default(null),
     ...productConversionShape,
     /**
      * Já usada num pedido, recebimento ou lote: fatores de conversão, faixa e validade depois de
@@ -260,6 +277,8 @@ export const VaccineProductCreateRequestSchema = z
     tradeName: cleanText(2, 120),
     anvisaRegistration: AnvisaRegistrationSchema,
     gtin: nullableFormField(GtinSchema).default(null),
+    sipniCode: nullableFormField(SipniCodeSchema).default(null),
+    rndsManufacturerCode: nullableFormField(RndsManufacturerCodeSchema).default(null),
     dosesPerVial: productConversionShape.dosesPerVial,
     vialsPerPack: productConversionShape.vialsPerPack,
     openVialHours: productConversionShape.openVialHours.default(null),
@@ -281,6 +300,8 @@ export const VaccineProductUpdateRequestSchema = z
     tradeName: cleanText(2, 120).optional(),
     anvisaRegistration: AnvisaRegistrationSchema.optional(),
     gtin: nullableFormField(GtinSchema).optional(),
+    sipniCode: nullableFormField(SipniCodeSchema).optional(),
+    rndsManufacturerCode: nullableFormField(RndsManufacturerCodeSchema).optional(),
     dosesPerVial: productConversionShape.dosesPerVial.optional(),
     vialsPerPack: productConversionShape.vialsPerPack.optional(),
     openVialHours: productConversionShape.openVialHours.optional(),

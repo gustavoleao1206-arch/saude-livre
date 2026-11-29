@@ -318,7 +318,96 @@ export function createApplicationsData(
       a.officialRecord.updatedAt = db.now;
       return C.VaccineApplicationSchema.parse(a);
     },
+    // Painel por unidade: registros e cancelamentos, com paginação e datas no fuso local.
+    async officialRecords(query = {}) {
+      can("applications.read");
+      const v = parse(C.OfficialRecordListQuerySchema, { ...query, unitId: session.activeUnitId });
+      const timezone = session.units.find((u) => u.id === session.activeUnitId)?.timezone ?? "America/Maceio";
+      const localDay = (at: string) =>
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: timezone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(at));
+      const items = officialItems()
+        .filter((i) => (!v.status || i.status === v.status) && (!v.kind || i.kind === v.kind))
+        .filter((i) => v.late !== "true" || i.late)
+        .filter((i) => (!v.from || localDay(i.appliedAt) >= v.from) && (!v.to || localDay(i.appliedAt) <= v.to));
+      const start = v.cursor ? Math.max(0, items.findIndex((i) => i.outboxId === v.cursor) + 1) : 0;
+      const page = items.slice(start, start + v.limit);
+      return C.OfficialRecordPageSchema.parse({
+        items: page,
+        nextCursor: start + v.limit < items.length ? (page.at(-1)?.outboxId ?? null) : null,
+      });
+    },
+    async officialRecordSummary() {
+      can("applications.read");
+      const items = officialItems();
+      const count = (s: C.OfficialRecordStatus) => items.filter((i) => i.status === s).length;
+      const open = items.filter((i) => ["pending", "processing", "error"].includes(i.status));
+      return C.OfficialRecordSummarySchema.parse({
+        pending: count("pending"),
+        processing: count("processing"),
+        error: count("error"),
+        confirmed: count("confirmed"),
+        skipped: count("skipped"),
+        late: items.filter((i) => i.late).length,
+        oldestUnconfirmedAt: open.map((i) => i.appliedAt).sort()[0] ?? null,
+      });
+    },
+    async retryOfficialRecords(outboxIds) {
+      can("applications.write");
+      const v = parse(C.OfficialRecordRetryRequestSchema, { unitId: session.activeUnitId, outboxIds });
+      const ids = [...new Set(v.outboxIds)];
+      const items = officialItems();
+      const rows = ids.map((id) => items.find((i) => i.outboxId === id));
+      if (rows.some((row) => !row)) return fail("resource.not_found");
+      let retried = 0;
+      for (const row of rows) {
+        const application = db.applications.find((a) => a.id === row!.applicationId)!;
+        const send = row!.kind === "cancel" ? application.officialRecord?.cancellation : application.officialRecord;
+        if (send?.status !== "error") continue;
+        send.status = "pending";
+        send.updatedAt = db.now;
+        retried += 1;
+      }
+      return C.OfficialRecordRetryResponseSchema.parse({ retried, skipped: ids.length - retried });
+    },
   };
+
+  function officialItems(): C.OfficialRecordItem[] {
+    const deadline = Date.parse(db.now) - C.OFFICIAL_RECORD_DEADLINE_HOURS * 3_600_000;
+    return db.applications
+      .filter((a) => a.officialRecord && a.unit.id === session.activeUnitId)
+      .flatMap((a) => {
+        const record = a.officialRecord!;
+        // Identificador sintético estável, distinto do registro, também válido como UUID.
+        const cancelId = `${((parseInt(a.id[0]!, 16) + 8) % 16).toString(16)}${a.id.slice(1)}`;
+        const sends = [
+          { kind: "register" as const, id: a.id, send: record },
+          ...(record.cancellation ? [{ kind: "cancel" as const, id: cancelId, send: record.cancellation }] : []),
+        ];
+        return sends.map(({ kind, id, send: r }) => ({
+          outboxId: id,
+          kind,
+          status: r.status,
+          environment: r.environment,
+          externalId: r.externalId,
+          attempts: r.attempts,
+          error: r.error,
+          late: ["pending", "processing", "error"].includes(r.status) && Date.parse(a.applied.at) < deadline,
+          applicationId: a.id,
+          appliedAt: a.applied.at,
+          patient: a.patient,
+          vaccine: { id: a.vaccine.id, name: a.vaccine.name },
+          vaccinator: { id: a.applied.userId ?? session.user.id, name: a.applied.name },
+          confirmedAt: r.confirmedAt,
+          updatedAt: r.updatedAt,
+        }));
+      })
+      .sort((x, y) => y.appliedAt.localeCompare(x.appliedAt) || y.outboxId.localeCompare(x.outboxId));
+  }
 }
 /** Adaptador da operação já existente na fachada de vendas; compartilha o consumo do mock M08. */
 export async function entitlements(

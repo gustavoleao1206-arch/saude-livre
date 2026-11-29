@@ -68,6 +68,17 @@ import {
 } from './patient-store.js';
 
 type CreateInput = PatientCreateRequestParsed;
+
+/**
+ * Opções internas da criação (não vêm da API). A importação de um sistema de origem (MIG-01, ADR-0023) cria o
+ * cadastro sem o sexo, sem a data de nascimento, sem o telefone do adulto e sem o responsável do menor, que viram as
+ * pendências que o cadastro já tem; o CPF do adulto, os identificadores em uso e a provável duplicidade valem como
+ * na tela. `afterInsert` roda na mesma transação, depois da gravação (ex.: o código de origem).
+ */
+export interface PatientCreateOptions {
+  readonly importOrigin?: 'suaerpweb';
+  readonly afterInsert?: (tx: TenantTransactionClient, patientId: string) => Promise<void>;
+}
 export type DuplicateCheckInput = z.output<typeof PatientDuplicateCheckRequestSchema>;
 export type CpfLookupInput = z.output<typeof PatientCpfLookupRequestSchema>;
 
@@ -538,7 +549,12 @@ export class PatientsService {
 
   // ================================================================ cadastro
 
-  async create(auth: RequestAuth, client: ClientInfo, input: CreateInput): Promise<Patient> {
+  async create(
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: CreateInput,
+    options: PatientCreateOptions = {},
+  ): Promise<Patient> {
     const today = this.store.today(auth);
     const tenantId = auth.session.tenantId;
     const mainId = randomUUIDv7();
@@ -551,9 +567,16 @@ export class PatientsService {
       isFinancial: g.isFinancial,
     }));
 
-    // 2. Exigências por papel (dependem da data de hoje no fuso da unidade).
+    // 2. Exigências por papel (dependem da data de hoje no fuso da unidade). Na importação, o que falta vira pendência.
+    const relaxed = (e: { path: string }) =>
+      options.importOrigin !== undefined &&
+      (e.path === 'sex' || e.path === 'phones' || (e.path === 'birthDate' && !input.birthDate));
     const errors = [
-      ...roleFieldErrors(newPersonState(input, input.isPatient), { today, isLegalGuardian: false, changed: null }),
+      ...roleFieldErrors(newPersonState(input, input.isPatient), {
+        today,
+        isLegalGuardian: false,
+        changed: null,
+      }).filter((e) => !relaxed(e)),
       ...plans.flatMap((plan) =>
         plan.newGuardian
           ? roleFieldErrors(newPersonState(plan.newGuardian, plan.newGuardian.isPatient), {
@@ -589,7 +612,11 @@ export class PatientsService {
         const existing = plans.filter((p) => !p.newGuardian).map((p) => p.guardianId);
         await this.store.lock(tx, existing);
         const minor = ageFacts(input.birthDate ?? null, today).isMinor;
-        if (minor && !plans.some((p) => p.isLegal && isLegalRelationshipValidFor(p.relationship, true))) {
+        if (
+          minor &&
+          !options.importOrigin &&
+          !plans.some((p) => p.isLegal && isLegalRelationshipValidFor(p.relationship, true))
+        ) {
           throw new ProblemException('patient.guardian_required');
         }
         await this.checkLinks(tx, { id: mainId, birthDate: input.birthDate ?? null }, plans, [], today);
@@ -611,6 +638,7 @@ export class PatientsService {
           guardians: plans.length,
           consents: input.initialConsents.length,
           acknowledgedDuplicates: acknowledged.length,
+          ...(options.importOrigin ? { origin: options.importOrigin } : {}),
         });
         for (const plan of plans) await this.insertLink(tx, auth, client, mainId, plan);
         await this.consents.recordInitial(
@@ -623,6 +651,7 @@ export class PatientsService {
           today,
         );
         if (acknowledged.length > 0) await this.auditAcknowledged(tx, auth, client, mainId, acknowledged);
+        if (options.afterInsert) await options.afterInsert(tx, mainId);
         return this.store.view(tx, mainId, today);
       });
     } catch (error) {
@@ -1472,7 +1501,7 @@ export class PatientsService {
     id: string,
     person: PersonPatch & { fullName: string; isPatient: boolean },
     today: string,
-    extra: { guardians?: number; consents?: number; acknowledgedDuplicates?: number } = {},
+    extra: { guardians?: number; consents?: number; acknowledgedDuplicates?: number; origin?: string } = {},
   ): Promise<void> {
     const tenantId = auth.session.tenantId;
     const now = this.clock.now();
@@ -1520,6 +1549,7 @@ export class PatientsService {
           guardians: extra.guardians ?? 0,
           consents: extra.consents ?? 0,
           acknowledgedDuplicates: extra.acknowledgedDuplicates ?? 0,
+          ...(extra.origin ? { origin: extra.origin } : {}),
         },
       },
       tx,
