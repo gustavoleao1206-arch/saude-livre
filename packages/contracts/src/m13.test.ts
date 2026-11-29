@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FISCAL_SUGGESTED_OPERATION_INDICATOR,
+  FiscalDocumentCancelRequestSchema,
   FiscalNationalSettingsUpdateSchema,
   FiscalSettingsSchema,
   FiscalSettingsUpdateRequestSchema,
@@ -86,5 +87,13 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
       updated: null,
     };
     expect(FiscalSettingsSchema.safeParse(antiga).success).toBe(true);
+  });
+
+  it('cancelamento: o código da justificativa é 9 (Outros) quando ausente e só aceita 1, 2 ou 9', () => {
+    expect(FiscalDocumentCancelRequestSchema.parse({ reason: 'Motivo suficiente para cancelar' }).reasonCode).toBe('9');
+    expect(
+      FiscalDocumentCancelRequestSchema.safeParse({ reason: 'Motivo suficiente para cancelar', reasonCode: '3' })
+        .success,
+    ).toBe(false);
   });
 });

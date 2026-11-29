@@ -176,6 +176,17 @@ const EnvSchema = z
      */
     NFSE_SIGNATURE_ALGORITHM: z.enum(['rsa-sha256', 'rsa-sha1']).default('rsa-sha256'),
     /**
+     * (ADR-0020, C-21c) URL base da Sefin Nacional por ambiente. Só os CNPJs com o emissor nacional ligado na
+     * configuração fiscal enviam; a produção ainda depende de `NFSE_PRODUCTION_ENABLED`.
+     */
+    NFSE_SEFIN_URL_HOMOLOGATION: z.url().default('https://sefin.producaorestrita.nfse.gov.br/SefinNacional'),
+    NFSE_SEFIN_URL_PRODUCTION: z.url().default('https://sefin.nfse.gov.br/SefinNacional'),
+    /**
+     * (ADR-0020) Arquivo PEM com uma AC extra para conferir o servidor da Sefin, além das raízes do Node (a cadeia
+     * ICP-Brasil, se o TLS da Sefin a usar; o servidor falso nos testes).
+     */
+    NFSE_SEFIN_CA_FILE: z.string().min(1).optional(),
+    /**
      * (M09 C-27b, ADR-0013) Transmissor do registro das aplicações à RNDS. `simulated`: confirma com identificador
      * fictício, sem valor oficial (padrão fora de produção, recusado em produção); `disabled`: a fila guarda os envios
      * e não os processa (padrão em produção até o credenciamento do estabelecimento, o CNES e o certificado).

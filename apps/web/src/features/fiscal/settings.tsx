@@ -8,6 +8,9 @@ import { Switch } from "@/components/ui/switch";
 import { ProblemError } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
 import { SupplyForm } from "@/features/sales/form-errors";
+import { SupplyBadge } from "@/features/purchases/shared";
+import { CertificateCard } from "./certificate";
+import { NationalSettingsFields, nationalDefaults } from "./national-settings";
 import { FiscalPage, useFiscal, useLoad, LoadState, Section, Result, Field } from "./shared";
 const settingsSchema = z.preprocess((value) => {
   const input = { ...(value as Record<string, unknown>) };
@@ -15,6 +18,23 @@ const settingsSchema = z.preprocess((value) => {
     if (typeof input[key] === "string" && !input[key].trim()) input[key] = null;
   for (const key of ["issRate", "cbsRate", "ibsRate"])
     if (typeof input[key] === "string") input[key] = input[key].replace(",", ".");
+  if (input.national && typeof input.national === "object") {
+    const n = { ...(input.national as Record<string, unknown>) };
+    const nullable = (value: unknown) => (typeof value === "string" && !value.trim() ? null : value);
+    n.nbsCode = nullable(n.nbsCode);
+    n.dpsSeries = nullable(n.dpsSeries);
+    n.dpsNextNumber = n.dpsNextNumber === "" ? null : Number(n.dpsNextNumber);
+    n.ibsCbs = Object.fromEntries(
+      Object.entries(n.ibsCbs as Record<string, unknown>).map(([key, value]) => [key, nullable(value)]),
+    );
+    const taxes = Object.entries(n.approximateTaxes as Record<string, unknown>);
+    n.approximateTaxes = taxes.every(([, value]) => nullable(value) === null)
+      ? null
+      : Object.fromEntries(
+          taxes.map(([key, value]) => [key, typeof value === "string" ? value.replace(",", ".") : value]),
+        );
+    input.national = n;
+  }
   return input;
 }, C.FiscalSettingsUpdateRequestSchema);
 export function FiscalSettingsPage() {
@@ -28,6 +48,7 @@ function Settings() {
   const { api } = useFiscal();
   const state = useLoad(useCallback(() => api.settings(), [api]));
   const [message, setMessage] = useState("");
+  const [uploadEntity, setUploadEntity] = useState<string | null>(null);
   return (
     <>
       <Result focusKey={message}>{message}</Result>
@@ -43,10 +64,24 @@ function Settings() {
                 ? `Emissão ligada desde ${s.enabledAt ? formatDate(s.enabledAt) : "data não informada"}`
                 : "Desligada"}
           </p>
+          <SupplyBadge warning={s.national?.environment === "homologation"}>
+            {s.national?.environment === "production"
+              ? "Produção"
+              : s.national?.environment === "homologation"
+                ? "Produção Restrita (testes)"
+                : "Emissor nacional: desligado"}
+          </SupplyBadge>
+          <CertificateCard
+            legalEntityId={s.legalEntityId}
+            open={uploadEntity === s.legalEntityId}
+            onOpen={() => setUploadEntity(s.legalEntityId)}
+            onClose={() => setUploadEntity(null)}
+            onChanged={state.reload}
+          />
           <SupplyForm
             key={s.version}
             schema={settingsSchema}
-            defaults={s}
+            defaults={{ ...s, national: nationalDefaults(s.national) }}
             disabled={state.loading}
             label="Salvar configuração"
             onReload={state.reload}
@@ -68,12 +103,13 @@ function Settings() {
             }}
           >
             <SettingsFields />
+            <NationalSettingsFields
+              certificateConfigured={s.certificateConfigured}
+              onUpload={() => setUploadEntity(s.legalEntityId)}
+            />
           </SupplyForm>
         </Section>
       ))}
-      <Section title="Certificado digital">
-        <p>Não configurado. Necessário para emitir pelo emissor nacional; a forma de envio está em definição.</p>
-      </Section>
     </>
   );
 }

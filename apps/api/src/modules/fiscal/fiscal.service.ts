@@ -28,6 +28,7 @@ import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { FISCAL_PROVIDER, type FiscalProvider } from './fiscal-provider.js';
+import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
 
 export type FiscalSettingsInput = z.output<typeof FiscalSettingsUpdateRequestSchema>;
 type FiscalSettingsRow = Prisma.FiscalSettingsGetPayload<object>;
@@ -78,6 +79,7 @@ export class FiscalService {
     private readonly clock: ClockService,
     private readonly cursors: CursorCodec,
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
+    private readonly national: NationalFiscalProvider,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NFSE_PRODUCTION_ENABLED'>,
   ) {}
 
@@ -393,9 +395,27 @@ export class FiscalService {
       if (row.status !== 'authorized') throw new ProblemException('fiscal.invalid_status');
       return row;
     });
-    if (this.provider.environment !== doc.environment) throw new ProblemException('fiscal.provider_unavailable');
-    const result = await this.provider.cancel({ documentId: doc.id, accessKey: doc.accessKey!, reason: input.reason });
-    if (!result.ok) throw new ProblemException('fiscal.provider_unavailable');
+    // Nota do emissor nacional (ADR-0020) cancela por evento na Sefin; a simulada, no simulado.
+    const national = doc.environment === 'homologation' || doc.environment === 'production';
+    const provider = national ? this.national : this.provider;
+    if (!national && this.provider.environment !== doc.environment) {
+      throw new ProblemException('fiscal.provider_unavailable');
+    }
+    const result = await provider.cancel({
+      tenantId: auth.session.tenantId,
+      legalEntityId: doc.legalEntityId,
+      documentId: doc.id,
+      accessKey: doc.accessKey!,
+      environment: doc.environment as FiscalEnvironment,
+      reason: input.reason,
+      reasonCode: input.reasonCode,
+    });
+    if (!result.ok) {
+      if (result.retryable) throw new ProblemException('fiscal.provider_unavailable');
+      throw new ProblemException('fiscal.cancel_rejected', {
+        detail: `${result.code}: ${result.message}`.slice(0, 500),
+      });
+    }
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id);
       if (row.status !== 'authorized') throw new ProblemException('fiscal.invalid_status');

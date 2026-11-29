@@ -1,7 +1,8 @@
 // ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M13, ADR-0015). O Codex pode IMPORTAR, não editar.
 //
-// Fachada de dados do FISCAL: a configuração de cada CNPJ e as NFS-e. A nota nasce na fila quando a venda fica
-// paga; a API a emite pelo emissor configurado (simulado fora de produção, "sem valor fiscal").
+// Fachada de dados do FISCAL: a configuração de cada CNPJ (com o emissor nacional, ADR-0020), o certificado A1 e as
+// NFS-e. A nota nasce na fila quando a venda fica paga; a API a emite pelo emissor nacional do CNPJ (Produção Restrita
+// ou produção) ou, sem ele, pelo emissor padrão (simulado fora de produção, "sem valor fiscal").
 //
 // Permissões: ler `fiscal.read` (unidade, sensível); pôr na fila, reenviar e cancelar `fiscal.write` (unidade,
 // sensível); configurar `fiscal.settings.manage` (rede, sensível).
@@ -27,8 +28,21 @@ export interface FiscalData {
   enqueue(input: C.FiscalDocumentCreateRequest): Promise<C.FiscalDocument>;
   /** `POST /fiscal/documents/:id/retry`: a rejeitada volta para a fila com a configuração atual. */
   retry(id: string): Promise<C.FiscalDocument>;
-  /** `POST /fiscal/documents/:id/cancel`: a autorizada, com motivo de 15 a 255 caracteres. */
+  /**
+   * `POST /fiscal/documents/:id/cancel`: a autorizada, com motivo de 15 a 255 caracteres e o código da justificativa
+   * (`reasonCode`). No emissor nacional a Sefin pode recusar (`fiscal.cancel_rejected`, motivo no `detail`).
+   */
   cancel(id: string, input: C.FiscalDocumentCancelRequest): Promise<C.FiscalDocument>;
+  /** `GET /fiscal/settings/:legalEntityId/certificate` (`fiscal.settings.manage`, rede): o A1 em uso, só metadados. */
+  certificate(legalEntityId: string): Promise<C.FiscalCertificateState>;
+  /**
+   * `POST` (`Idempotency-Key`) → 201: envia o `.pfx` em Base64 e a senha; troca o certificado em uso. O sistema guarda
+   * os dois cifrados e nunca os devolve. Recusas: `fiscal.certificate_invalid`, `_expired`, `_without_cnpj` e
+   * `_cnpj_mismatch`.
+   */
+  uploadCertificate(legalEntityId: string, input: C.FiscalCertificateUploadRequest): Promise<C.FiscalCertificateState>;
+  /** `DELETE` → 200: encerra o certificado em uso (fica no histórico como removido). */
+  removeCertificate(legalEntityId: string): Promise<C.FiscalCertificateState>;
 }
 
 export function createFiscalData(session: C.SessionContext): FiscalData {
@@ -78,6 +92,28 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
         await browserApi.POST("/api/v1/fiscal/documents/{id}/cancel", {
           params: { path: { id: pathId(id) }, header: creationHeaders(session) },
           body: parseInput(C.FiscalDocumentCancelRequestSchema, input),
+        }),
+      ),
+    certificate: async (legalEntityId) =>
+      parseData(
+        C.FiscalCertificateStateSchema,
+        await browserApi.GET("/api/v1/fiscal/settings/{legalEntityId}/certificate", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+        }),
+      ),
+    uploadCertificate: async (legalEntityId, input) =>
+      parseData(
+        C.FiscalCertificateStateSchema,
+        await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/certificate", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalCertificateUploadRequestSchema, input),
+        }),
+      ),
+    removeCertificate: async (legalEntityId) =>
+      parseData(
+        C.FiscalCertificateStateSchema,
+        await browserApi.DELETE("/api/v1/fiscal/settings/{legalEntityId}/certificate", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
         }),
       ),
   };

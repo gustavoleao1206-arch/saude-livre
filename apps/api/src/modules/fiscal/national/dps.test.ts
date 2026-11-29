@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { syntheticA1 } from '../../../../test/support/a1-fixture.js';
 import { parseA1 } from '../a1-certificate.js';
 import { brasiliaDateTime, buildDps, DpsInputError, type DpsInput } from './dps.js';
+import { buildCancelEvent, latin1Text } from './event.js';
 import { type NfseSignatureAlgorithm, signXml } from './xml-signer.js';
 
 /*
@@ -210,5 +211,42 @@ describe('DPS v1.01 (C-21b): assinatura XML-DSig com o A1', () => {
     const signed = signXml(buildDps(base).xml, 'infDPS', a1, 'rsa-sha256');
     expect(verify(signed.replace('<vServ>150.00</vServ>', '<vServ>15.00</vServ>'))).toBe(false);
     expect(verify(signed.replace('52998224725', '11144477735'))).toBe(false);
+  });
+});
+
+describe('pedido de evento de cancelamento (C-21c)', () => {
+  const chave = `2704302221122233300018100000000000422611000000042${'7'}`;
+
+  it('monta o PRE com a chave e o código 101101, passa no XSD assinado e confere com o A1', () => {
+    const { id, xml } = buildCancelEvent({
+      environment: 'homologation',
+      at: new Date('2026-11-29T15:00:00Z'),
+      appVersion: 'SaudeLivreCRM-1.0',
+      cnpj: CNPJ,
+      accessKey: chave,
+      reasonCode: '1',
+      reason: 'Erro na emissão — valor “errado” na nota',
+    });
+    expect(id).toBe(`PRE${chave}101101`);
+    expect(xml).toContain('<xMotivo>Erro na emissão - valor "errado" na nota</xMotivo>');
+    const signed = signXml(xml, 'infPedReg', a1, 'rsa-sha256');
+    expect(schemaErrors(signed, 'pedRegEvento_v1.01.xsd')).toBeNull();
+    expect(verify(signed)).toBe(true);
+  });
+
+  it('texto do motivo só em Latin-1; motivo curto ou chave inválida recusam', () => {
+    expect(latin1Text('Ação “ok” – fim… 😀', 255)).toBe('Ação "ok" - fim...');
+    const base = {
+      environment: 'production' as const,
+      at: new Date(),
+      appVersion: 'x',
+      cnpj: CNPJ,
+      accessKey: chave,
+      reasonCode: '9' as const,
+      reason: 'Motivo suficiente para cancelar',
+    };
+    expect(() => buildCancelEvent({ ...base, reason: '😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 curto' })).toThrow(DpsInputError);
+    expect(() => buildCancelEvent({ ...base, accessKey: '123' })).toThrow(DpsInputError);
+    expect(buildCancelEvent(base).xml).toContain('<tpAmb>1</tpAmb>');
   });
 });

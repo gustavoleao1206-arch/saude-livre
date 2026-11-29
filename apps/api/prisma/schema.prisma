@@ -2538,6 +2538,10 @@ model FiscalDocument {
   cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
   cancelledBy         String?   @map("cancelled_by") @db.Uuid
   cancelReason        String?   @map("cancel_reason")
+  /// DPS reservada pelo emissor nacional (ADR-0020, C-21c): o reenvio reusa o mesmo Id.
+  dpsSeries           String?   @map("dps_series")
+  dpsNumber           BigInt?   @map("dps_number")
+  dpsId               String?   @map("dps_id")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 

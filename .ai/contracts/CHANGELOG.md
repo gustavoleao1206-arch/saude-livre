@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.25.0 — 2026-11-29 (M13, ADR-0020, C-21c e T-0048: envio, consulta e cancelamento no emissor nacional)
+
+O adaptador `national` (TLS mútuo com o A1, DPS assinada, consulta antes de reenviar, cancelamento por evento), testado só contra uma Sefin falsa local. A emissão real depende da homologação do proprietário.
+
+### Acrescentado
+- `POST /fiscal/documents/:id/cancel` aceita `reasonCode` (cMotivo: `1` erro na emissão, `2` serviço não prestado, `9` outros; padrão `9`), com `FISCAL_CANCEL_REASON_LABELS`.
+- Problema `fiscal.cancel_rejected` (422): a Sefin recusou o cancelamento; o `detail` traz o código e a mensagem dela (por exemplo, E0822, fora do prazo).
+
+### Banco e segurança
+- `fiscal_documents`: `dps_series`, `dps_number` e `dps_id` (único por rede), reservados uma vez pelo emissor nacional; a guarda aceita só essa reserva. Variáveis `NFSE_SEFIN_URL_HOMOLOGATION`, `NFSE_SEFIN_URL_PRODUCTION` e `NFSE_SEFIN_CA_FILE`.
+- A fila roda mesmo com `FISCAL_PROVIDER=disabled`: a nota do CNPJ com o emissor nacional ligado vai ao adaptador `national`; as demais seguem o emissor padrão.
+
 ## 0.24.0 — 2026-11-29 (M13, ADR-0020, C-21b: o emissor nacional na configuração do CNPJ)
 
 Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal"), retomado em 29/11. Os campos da DPS v1.01 (Produção Restrita) que a configuração fiscal ainda não tinha. O código de tributação nacional (cTribNac) continua sendo o `serviceCode`, o município o `municipalityCode` e a inscrição municipal a `municipalRegistration`.

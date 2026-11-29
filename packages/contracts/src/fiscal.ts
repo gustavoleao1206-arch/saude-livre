@@ -401,9 +401,23 @@ export const FiscalDocumentCreateRequestSchema = z
   .meta({ id: 'FiscalDocumentCreateRequest' });
 export type FiscalDocumentCreateRequest = z.input<typeof FiscalDocumentCreateRequestSchema>;
 
-/** `POST /fiscal/documents/:id/cancel` (`fiscal.write`): motivo de 15 a 255 caracteres (padrão nacional). */
+/** Código da justificativa do cancelamento no padrão nacional (cMotivo do evento 101101). */
+export const FISCAL_CANCEL_REASON_CODES = ['1', '2', '9'] as const;
+export const FiscalCancelReasonCodeSchema = z.enum(FISCAL_CANCEL_REASON_CODES, { error: 'Selecione o motivo' });
+export type FiscalCancelReasonCode = z.infer<typeof FiscalCancelReasonCodeSchema>;
+export const FISCAL_CANCEL_REASON_LABELS: Record<FiscalCancelReasonCode, string> = {
+  '1': 'Erro na emissão',
+  '2': 'Serviço não prestado',
+  '9': 'Outros',
+};
+
+/**
+ * `POST /fiscal/documents/:id/cancel` (`fiscal.write`): motivo de 15 a 255 caracteres (padrão nacional) e, desde a
+ * C-21c, o código da justificativa (`9`, "Outros", quando ausente). O emissor nacional pode recusar
+ * (`fiscal.cancel_rejected`, com o código e a mensagem da Sefin no `detail`), por exemplo fora do prazo do município.
+ */
 export const FiscalDocumentCancelRequestSchema = z
-  .object({ reason: cleanText(15, 255) })
+  .object({ reason: cleanText(15, 255), reasonCode: FiscalCancelReasonCodeSchema.default('9') })
   .meta({ id: 'FiscalDocumentCancelRequest' });
 export type FiscalDocumentCancelRequest = z.input<typeof FiscalDocumentCancelRequestSchema>;
 
