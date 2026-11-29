@@ -4,7 +4,7 @@ titulo: Download do XML e do DANFSe da NFS-e do emissor nacional
 responsavel: codex
 branch: feature/codex-T-0050-download-xml-danfse
 worktree: ../codex-T-0050
-base: feature/claude-nfse-b@BASE
+base: feature/claude-nfse-b@0cea258
 prompt: .ai/prompts/codex/T-0050-download-xml-danfse.md
 contrato: "0.27.1 (provisório): GET /fiscal/documents/:id/xml e /danfse, fiscal.document_without_xml"
 escopo: .ai/scope/T-0050.json
@@ -27,3 +27,4 @@ prettier verdes.
 
 ## Histórico
 - 2026-11-29 — criada (pending), base com a fachada do download e os stubs do mock (Claude)
+- 2026-11-29 — in-progress: worktree ../codex-T-0050 criada da feature/claude-nfse-b@0cea258; Codex em execução
