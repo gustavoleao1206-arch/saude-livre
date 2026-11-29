@@ -25,3 +25,4 @@ Os caminhos `allowed` de `.ai/scope/T-0050.json`.
 
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal pediu a parte 3 antes da frente 3, em 29/11.
+- 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0050` a partir de 16f2c09.
