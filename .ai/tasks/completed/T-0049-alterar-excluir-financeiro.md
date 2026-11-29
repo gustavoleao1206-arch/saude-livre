@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0049.json`.
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal repassou o "Continue" do Luis, em 29/11.
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0049` a partir de 2fbdda5.
+- 2026-11-29 — rodada 1 entregue (`e120cb1`); **aprovada** (`.ai/reports/T-0049-review.md`): `bf115f3` na `feature/claude-financeiro-gerencial`, com os E2E do Claude (`06d8ff0`).
