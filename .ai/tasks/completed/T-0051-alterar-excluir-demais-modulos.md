@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0051.json`.
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal pediu a parte 3 antes da frente 3, em 29/11.
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0051` a partir de 16f2c09; renumerada de T-0050 para T-0051 (a T-0050 é da sessão da NFS-e).
+- 2026-11-29 — rodada 1 entregue; **aprovada** (`.ai/reports/T-0051-review.md`): `8d5a9e5` na `feature/claude-financeiro-gerencial`, com os E2E do Claude (`e1e2466`).
