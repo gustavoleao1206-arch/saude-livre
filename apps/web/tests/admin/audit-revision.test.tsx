@@ -141,7 +141,7 @@ it("campos do M02 e catálogos são apresentados em português", () => {
       moved: { guardians: 2 },
     }),
   ).toEqual([
-    { label: "Tipo de busca", value: "Conferência de duplicidade" },
+    { label: "Tipo", value: "Conferência de duplicidade" },
     { label: "Campos alterados", value: "Nome civil, Data de nascimento, Endereço › CEP" },
     { label: "Parentesco", value: C.GUARDIAN_RELATIONSHIP_LABELS.mother },
     { label: "Motivo", value: C.INACTIVATION_REASON_LABELS.duplicate },

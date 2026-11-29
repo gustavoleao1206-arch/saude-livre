@@ -1,4 +1,5 @@
 "use client";
+import { usePackages } from "@/features/packages/shared";
 import { SupplyForm, CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
@@ -25,6 +26,7 @@ import {
   dateTime,
   brazilianMoneySchema,
   moneyInput,
+  allPages,
 } from "./shared";
 export function PricesPage() {
   return (
@@ -262,12 +264,26 @@ function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice; onDone: 
 function PriceItem({ vaccines, services }: { vaccines: C.Vaccine[]; services: C.SaleService[] }) {
   const { control } = useFormContext();
   const kind = useWatch({ control, name: "itemKind" });
-  return (
+  return kind === "package" ? (
+    <PackagePriceItem />
+  ) : (
     <Field
       name="itemId"
       label="Item"
       options={Object.fromEntries((kind === "vaccine" ? vaccines : services).map((v) => [v.id, v.name]))}
     />
+  );
+}
+function PackagePriceItem() {
+  const api = usePackages();
+  const state = useLoad(
+    useCallback(() => allPages((cursor) => api.list({ status: "active", cursor, limit: 100 })), [api]),
+  );
+  return (
+    <>
+      <LoadState state={state} />
+      <Field name="itemId" label="Item" options={Object.fromEntries((state.data ?? []).map((p) => [p.id, p.name]))} />
+    </>
   );
 }
 function DiscountLimits() {

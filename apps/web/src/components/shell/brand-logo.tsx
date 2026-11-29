@@ -1,22 +1,31 @@
+import Image from "next/image";
 import Link from "next/link";
+// A arte branca deve ser usada somente sobre uma superfície azul-marinho.
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
     <Link
       href="/dashboard"
       aria-label="Saúde Livre CRM — início"
-      className="flex min-h-14 items-center gap-3 rounded-lg"
+      className="brand-logo flex min-h-14 shrink-0 items-center rounded-lg"
     >
-      <span
-        aria-hidden="true"
-        className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold-500 text-lg font-bold tracking-tight text-navy-900"
-      >
-        SL
-      </span>
-      {!compact && (
-        <span className="whitespace-nowrap text-sm font-semibold tracking-wide">
-          SAÚDE LIVRE
-          <span className="block text-[10px] font-normal tracking-[0.24em] opacity-80">CRM · GESTÃO INTEGRADA</span>
-        </span>
+      {compact ? (
+        <Image
+          src="/brand/saude-livre-simbolo-branco.png"
+          width={512}
+          height={486}
+          sizes="34px"
+          alt=""
+          className="h-8 w-auto shrink-0"
+        />
+      ) : (
+        <Image
+          src="/brand/saude-livre-marca-branca.png"
+          width={1200}
+          height={441}
+          sizes="176px"
+          alt=""
+          className="h-auto w-44 min-w-[120px] shrink-0"
+        />
       )}
     </Link>
   );

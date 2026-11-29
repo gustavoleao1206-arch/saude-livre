@@ -306,3 +306,7 @@ it("plano que deixa de usar PIX apaga a chave antes do envio", async () => {
   await screen.findByText("Alterações salvas com sucesso.");
   expect((await api.get(sale.id)).requests[0]!.hasPixKey).toBe(false);
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));

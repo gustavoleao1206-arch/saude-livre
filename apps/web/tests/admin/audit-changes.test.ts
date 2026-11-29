@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { problemCodeInfo } from "@sl/contracts";
+import { AUDIT_ACTION_LABELS, problemCodeInfo } from "@sl/contracts";
 import { describeChanges } from "@/features/admin/audit-changes";
 
 // Formatos reais gravados pela API (campos permitidos por ação em apps/api/src/core/audit/masking.ts).
@@ -99,4 +99,58 @@ describe("detalhes da auditoria em português", () => {
       { label: "novidade", value: "valor" },
     ]);
   });
+});
+it("traduz as linhas adicionais da vacina na auditoria", () => {
+  expect(describeChanges({ alsoCovers: { before: ["varicella"], after: ["hepatitis_b"] } })).toEqual([
+    { label: "Também conta para", value: "Varicela → Hepatite B" },
+  ]);
+});
+
+it("rotula os campos fiscais e usa os rótulos de ações do contrato", () => {
+  expect(
+    describeChanges({
+      enabled: true,
+      taxRegime: "lucro_real",
+      municipalityCode: "2704302",
+      serviceCode: "040101",
+      issRate: "2.00",
+      cbsRate: "0.90",
+      ibsRate: "0.10",
+      amount: "100.00",
+    }).map((r) => r.label),
+  ).toEqual([
+    "Emissão automática ligada",
+    "Regime tributário",
+    "Código IBGE do município",
+    "Código de tributação nacional do serviço",
+    "ISS (%)",
+    "CBS (%)",
+    "IBS (%)",
+    "Valor",
+  ]);
+  expect(describeChanges({ taxRegime: "lucro_real" })[0]?.value).toBe("Lucro Real");
+  expect(describeChanges({ action: "fiscal.settings_updated" })[0]?.value).toBe(
+    AUDIT_ACTION_LABELS["fiscal.settings_updated"],
+  );
+  expect(describeChanges({ action: "fiscal.document_queued" })[0]?.value).toBe(
+    AUDIT_ACTION_LABELS["fiscal.document_queued"],
+  );
+});
+
+it("traduz os campos do CRM preservando os resultados de agendamentos", () => {
+  expect(describeChanges({ list: "purchased", results: 3 })).toEqual([
+    { label: "Lista", value: "Doses compradas" },
+    { label: "Resultados", value: "3" },
+  ]);
+  expect(
+    describeChanges({ list: "offers", channel: "phone_call", outcome: "opted_out", consentRevoked: true }),
+  ).toEqual([
+    { label: "Lista", value: "Oportunidades" },
+    { label: "Canal", value: "Ligação" },
+    { label: "Resultado do contato", value: "Não quer mais receber" },
+    { label: "Autorização retirada", value: "Sim" },
+  ]);
+  expect(describeChanges({ outcome: "opted_out" })).toEqual([
+    { label: "Resultado do contato", value: "Não quer mais mensagens" },
+  ]);
 });

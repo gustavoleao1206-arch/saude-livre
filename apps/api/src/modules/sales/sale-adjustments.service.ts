@@ -14,6 +14,7 @@ import {
   type SaleRefundRerouteRequestSchema,
   type SaleRequest,
   type SaleRequestCreateRequestSchema,
+  type SalePackageSwapRequestSchema,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -32,6 +33,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { postFinance } from '../finance/finance-ledger.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
+import { assertInvoiceReducible, reduceInvoice } from './sale-invoice.js';
 import { assertSaleUnit, counterSession } from './sale-payments.service.js';
 import {
   loadSale,
@@ -45,6 +47,9 @@ import {
 import { recomputeSaleTotals, type SaleRequestApproveInput, SalesService } from './sales.service.js';
 
 export type SaleRequestCreateInput = z.output<typeof SaleRequestCreateRequestSchema>;
+/** (M09 P6) A troca de vacina do pacote chega pela rota própria e vira um pedido `package_swap`. */
+export type SalePackageSwapInput = z.output<typeof SalePackageSwapRequestSchema>;
+type AnyRequestInput = SaleRequestCreateInput | ({ kind: 'package_swap' } & SalePackageSwapInput);
 export type SaleRefundListQueryParsed = z.output<typeof SaleRefundListQuerySchema>;
 export type SaleRefundExecuteInput = z.output<typeof SaleRefundExecuteRequestSchema>;
 export type SaleRefundRerouteInput = z.output<typeof SaleRefundRerouteRequestSchema>;
@@ -96,14 +101,18 @@ export class SaleAdjustmentsService {
     auth: RequestAuth,
     client: ClientInfo,
     saleId: string,
-    input: SaleRequestCreateInput,
+    input: AnyRequestInput,
   ): Promise<SaleRequest> {
     const id = await this.db.run(async (tx) => {
       const sale = await loadSale(tx, saleId, this.canRead(auth), true);
       if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
       if (sale.status !== 'confirmed') throw new ProblemException('sale.invalid_transition');
       if (sale.customerKind !== 'person') {
-        throw new ProblemException('sale.invalid_transition', { detail: 'A venda à empresa segue o contrato.' });
+        // Venda à empresa (2.4.9): só o cancelamento, que reduz a fatura; não há pagamento no balcão.
+        if (input.kind !== 'cancellation') {
+          throw new ProblemException('sale.invalid_transition', { detail: 'A venda à empresa é paga pela fatura.' });
+        }
+        if (!hasAt(auth.grants, sale.unitId, 'companies.read')) throw new ProblemException('access.forbidden');
       }
       assertVersion(sale, input.version);
       if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
@@ -131,15 +140,30 @@ export class SaleAdjustmentsService {
         if (session?.status !== 'open') throw new ProblemException('cash.session_not_open');
         data = { ...base, paymentId: payment.id };
         audited = { kind: input.kind, number: sale.number, paymentId: payment.id, reason: input.reason };
+      } else if (input.kind === 'package_swap') {
+        // M09 (P6): a dose pendente do pacote troca por outra vacina da mesma linha do cartão, sem diferença de preço.
+        const swap = await swapTarget(tx, sale, input.entitlementId, input.vaccineId);
+        data = {
+          ...base,
+          swapEntitlementId: swap.entitlementId,
+          swapFromVaccineId: swap.fromVaccineId,
+          swapVaccineId: swap.toVaccineId,
+        };
+        audited = { kind: input.kind, number: sale.number, reason: input.reason };
       } else {
         const { lines, total: cancelled } = await cancellationOf(tx, sale, input.items, 'items');
         const newTotal = cents(sale.total) - cancelled;
-        const due = refundDueCents(
-          cents(sale.paidTotal),
-          cents(sale.refundedTotal),
-          cents(sale.refundPendingTotal),
-          newTotal,
-        );
+        // Venda à empresa (2.4.9): sem devolução no balcão; o que já foi pago e passa do novo total vira
+        // crédito à empresa na aprovação (o Financeiro paga ou compensa).
+        const company = sale.customerKind === 'company';
+        if (company && (input.refundPlan.length > 0 || input.pixKey)) {
+          throw fieldError('refundPlan', 'Na venda à empresa, o que passar do novo total vira crédito no Financeiro');
+        }
+        // Revisão da 4b (N1/D4): a fatura precisa poder descer para o novo total (parcela paga em parte não).
+        if (company) await assertInvoiceReducible(tx, sale.id, newTotal);
+        const due = company
+          ? 0n
+          : refundDueCents(cents(sale.paidTotal), cents(sale.refundedTotal), cents(sale.refundPendingTotal), newTotal);
         let planned = 0n;
         const plan: RefundPlanJson[] = input.refundPlan.map((p, i) => {
           const payment = sale.payments.find((x) => x.id === p.paymentId && !x.correctedAt);
@@ -171,6 +195,8 @@ export class SaleAdjustmentsService {
           itemId: l.item.id,
           quantity: l.quantity,
           amount: centsToMoney(l.amount),
+          // M09: no pacote, as doses escolhidas (a aprovação refaz a conta com elas).
+          ...(l.item.itemKind === 'package' ? { entitlementIds: l.entitlementIds } : {}),
         }));
         data = {
           ...base,
@@ -301,6 +327,27 @@ export class SaleAdjustmentsService {
       );
       return;
     }
+    if (request.kind === 'package_swap') {
+      // A regra vale de novo na decisão: a dose pode ter sido agendada, aplicada ou cancelada enquanto o pedido esperava.
+      const swap = await swapTarget(tx, sale, request.swapEntitlementId!, request.swapVaccineId!);
+      if (swap.fromVaccineId !== request.swapFromVaccineId) throw new ProblemException('resource.version_conflict');
+      await tx.saleRequest.update({
+        where: { id },
+        data: { status: 'approved', decidedAt: now, decidedBy: auth.user.id, decisionNote: input.note },
+      });
+      await tx.doseEntitlement.update({ where: { id: swap.entitlementId }, data: { vaccineId: swap.toVaccineId } });
+      await this.audit.record(
+        {
+          ...actor,
+          action: 'sale.request_approved',
+          entityType: 'sale_request',
+          entityId: id,
+          changes: { kind: request.kind, number: sale.number, refundTotal: '0.00' },
+        },
+        tx,
+      );
+      return;
+    }
     if (request.kind !== 'cancellation') throw new ProblemException('sale.invalid_transition');
 
     const wanted = request.items as unknown as RequestItemJson[];
@@ -342,6 +389,19 @@ export class SaleAdjustmentsService {
           createdBy: auth.user.id,
         },
       });
+    }
+    if (sale.customerKind === 'company') {
+      // A fatura desce para o novo total, a partir da última parcela (2.4.9), ANTES do total da venda: o
+      // crédito do que já foi pago entra como devolução pendente e o CHECK pago − devolvido − pendente ≤
+      // total vale a cada passo (como as devoluções do balcão acima).
+      await reduceInvoice(
+        tx,
+        sale.id,
+        moneyToCents(m2(request.newTotal!)),
+        auth.user.id,
+        `Cancelamento aprovado: ${request.reason ?? 'sem motivo'}`,
+        now,
+      );
     }
     await applyCancellation(tx, lines, auth.user.id, now);
     await recomputeSaleTotals(tx, sale.id, auth.user.id);
@@ -453,6 +513,21 @@ export class SaleAdjustmentsService {
       const payment = sale.payments.find((p) => p.id === refund.paymentId)!;
       const now = this.clock.now();
       const amount = cents(refund.amount);
+      // Revisão da 4b (N4): o pagamento por PIX ou transferência só se devolve depois de confirmado pela baixa,
+      // em qualquer forma de devolução (inclusive em dinheiro, depois de uma troca de forma).
+      if (payment.method === 'pix' || payment.method === 'bank_transfer') {
+        const counter = await tx.financeTitle.findMany({
+          where: {
+            paymentId: payment.id,
+            origin: { in: ['counter_pix', 'counter_transfer'] },
+            status: { not: 'cancelled' },
+          },
+          select: { status: true },
+        });
+        if (counter.length === 0 || counter.some((t) => t.status !== 'settled')) {
+          throw new ProblemException('sale.payment_unconfirmed');
+        }
+      }
       if (refund.method === 'cash') {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:refund-receipt:${sale.tenantId}:${sale.unitId}`}))`;
         const [last] = await tx.$queryRaw<{ n: number | null }[]>`
@@ -637,4 +712,36 @@ export class SaleAdjustmentsService {
       return this.refundView(tx, sale.id, newId);
     });
   }
+}
+
+/**
+ * Troca de vacina do pacote (P6; ADR-0016): a dose é desta venda, de um item de pacote e está pendente (sem
+ * agendamento); a vacina nova está ativa e é da mesma linha do cartão. O preço avulso e o rateio da dose não mudam.
+ */
+async function swapTarget(
+  tx: TenantTransactionClient,
+  sale: SaleRow,
+  entitlementId: string,
+  vaccineId: string,
+): Promise<{ entitlementId: string; fromVaccineId: string; toVaccineId: string }> {
+  const dose = await tx.doseEntitlement.findFirst({
+    where: { id: entitlementId, saleId: sale.id },
+    select: { id: true, status: true, vaccineId: true, packageItemPosition: true },
+  });
+  if (!dose || dose.packageItemPosition === null) {
+    throw fieldError('entitlementId', 'Selecione uma dose de pacote desta venda');
+  }
+  if (dose.status !== 'pending') {
+    throw new ProblemException('sale.entitlement_not_cancellable', {
+      errors: [{ path: 'entitlementId', message: 'Só a dose pendente (sem agendamento) troca de vacina' }],
+    });
+  }
+  if (dose.vaccineId === vaccineId) throw fieldError('vaccineId', 'Selecione outra vacina');
+  const [from, to] = await Promise.all([
+    tx.vaccine.findUnique({ where: { id: dose.vaccineId }, select: { cardGroup: true } }),
+    tx.vaccine.findUnique({ where: { id: vaccineId }, select: { cardGroup: true, status: true } }),
+  ]);
+  if (!to || to.status !== 'active') throw fieldError('vaccineId', 'Selecione uma vacina ativa');
+  if (!from?.cardGroup || to.cardGroup !== from.cardGroup) throw new ProblemException('package.swap_other_line');
+  return { entitlementId: dose.id, fromVaccineId: dose.vaccineId, toVaccineId: vaccineId };
 }

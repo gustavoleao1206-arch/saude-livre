@@ -20,7 +20,12 @@ export async function withSaleFieldErrors<T>(operation: Promise<T>): Promise<T> 
         ...error.problem,
         errors: error.problem.errors.map((e) => ({
           ...e,
-          path: /^(items\.\d+\.discount|saleDiscount)$/.test(e.path) ? `${e.path}.value` : e.path,
+          path:
+            error.code.startsWith("package.") && /^items\.\d+$/.test(e.path)
+              ? `${e.path}.itemId`
+              : /^(items\.\d+\.discount|saleDiscount)$/.test(e.path)
+                ? `${e.path}.value`
+                : e.path,
         })),
       });
     throw error;

@@ -115,10 +115,12 @@ export function PersonFields({
   prefix = "",
   editing,
   legal = false,
+  cpfFirst = false,
 }: {
   prefix?: string;
   editing?: C.Patient;
   legal?: boolean;
+  cpfFirst?: boolean;
 }) {
   const form = useFormContext(),
     session = useSession();
@@ -128,7 +130,7 @@ export function PersonFields({
   const pending = !!useWatch({ control: form.control, name: key("cpfPending") });
   const undeclared = !!useWatch({ control: form.control, name: key("motherUndeclared") });
   const phones = (useWatch({ control: form.control, name: key("phones") }) ?? []) as C.PhoneInput[];
-  const [foreign, setForeign] = useState(false);
+  const foreign = !!useWatch({ control: form.control, name: key("foreignDocument") });
   const isMinor = !!birth && /^\d{4}-\d{2}-\d{2}$/.test(birth) && C.isMinorOn(birth, unitToday(session));
   const phoneMask = (v: string) =>
     v.startsWith("+")
@@ -145,7 +147,9 @@ export function PersonFields({
           label="Nome social"
           help="Quando informado, será o nome exibido no atendimento."
         />
-        <TextField name={key("birthDate")} label="Data de nascimento" type="date" required={isPatient || legal} />
+        {!cpfFirst && (
+          <TextField name={key("birthDate")} label="Data de nascimento" type="date" required={isPatient || legal} />
+        )}
         <TextField name={key("sex")} label="Sexo" options={C.PATIENT_SEX_LABELS} required={isPatient} />
         {!undeclared && <TextField name={key("motherName")} label="Nome da mãe" />}
         <CheckField
@@ -170,7 +174,6 @@ export function PersonFields({
             type="checkbox"
             checked={foreign}
             onChange={(e) => {
-              setForeign(e.target.checked);
               form.setValue(
                 key("foreignDocument"),
                 e.target.checked ? { type: "passport", country: "", number: "" } : undefined,
@@ -184,7 +187,7 @@ export function PersonFields({
           />
           Estrangeiro sem CPF
         </label>
-        {isMinor && !foreign && (
+        {!cpfFirst && isMinor && !foreign && (
           <CheckField
             name={key("cpfPending")}
             label="Ainda sem CPF"
@@ -211,6 +214,7 @@ export function PersonFields({
               <TextField name={key("foreignDocument.number")} label="Número do documento" required />
             </>
           ) : (
+            !cpfFirst &&
             !(pending && isMinor) && (
               <TextField
                 name={key("cpf")}

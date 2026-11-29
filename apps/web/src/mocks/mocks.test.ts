@@ -30,10 +30,10 @@ describe("Mocks e permissões", () => {
     );
     expect(
       visibleNavigation(getMockSession("recepcao").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "patients", "appointments", "sales"]);
+    ).toEqual(["dashboard", "patients", "appointments", "sales", "packages", "crm"]);
     expect(
       visibleNavigation(getMockSession("aplicador").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "appointments", "applications", "catalog", "stock"]);
+    ).toEqual(["dashboard", "appointments", "applications", "packages", "catalog", "stock"]);
   });
   it("ignora o perfil de URL em produção e valores desconhecidos", () => {
     expect(getMockProfile("recepcao", true)).toBe("admin");
@@ -100,4 +100,15 @@ it("distribui permissões de suprimentos conforme a matriz M03/M04", () => {
     ]),
   );
   expect(nurse.permissions).not.toContain("purchases.read");
+});
+
+it.each([
+  ["gerente", ["appointments.manage", "appointments.read", "appointments.settings"]],
+  ["recepcao", ["appointments.manage", "appointments.read"]],
+  ["aplicador", ["appointments.read"]],
+] as const)("espelha as permissões da agenda do perfil %s", (profile, expected) => {
+  const session = getMockSession(profile);
+  expect(session.permissions.filter((code) => code.startsWith("appointments.")).sort()).toEqual(expected);
+  expect(session.networkPermissions).toEqual([]);
+  if (profile === "recepcao") expect(session.permissions).not.toContain("applications.read");
 });

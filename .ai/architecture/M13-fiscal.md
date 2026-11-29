@@ -1,0 +1,111 @@
+# Etapa 10 — M13 Fiscal e contábil (Fase A, análise)
+
+> **Situação:** análise iniciada em 21/11/2026, a pedido do proprietário ("comece o módulo fiscal").
+>
+> **Posição no ROADMAP:** o fiscal está na Etapa 10, depois da virada do ERP (★). A decisão 16 da Etapa 4 pede para decidir até a Etapa 6 se a NFS-e é antecipada. Este documento serve para essa decisão e para a Fase B. Nenhum código fiscal começa antes das decisões da seção 4, porque elas envolvem o contador, um serviço pago e certificado digital.
+
+> **Fase B iniciada em 22/11/2026** ("pode começar", com o emissor simulado): ADR-0015, contratos 0.11.0, a fila de NFS-e na venda paga e as telas na T-0024. F3 e F6 respondidas em 22/11 (tela de envio cifrado do certificado; exportação mensal).
+
+## 1. Objetivo
+
+Emitir as notas fiscais das vendas (NFS-e dos serviços e, se o contador exigir, NF-e da mercadoria), cancelar e substituir, guardar o XML e entregar ao contador os dados do mês. Tudo a partir das vendas e dos pagamentos do M05 e do M06, sem digitar de novo.
+
+## 2. Fase A — Análise
+
+### 2.1 Cenário legal em 2026 (a confirmar com o contador)
+
+- **Padrão nacional:**
+  - desde 1º/01/2026, os municípios são obrigados a permitir a NFS-e no padrão nacional;
+  - a emissão é pelo emissor nacional gratuito ou por um sistema municipal que compartilha as notas com o Ambiente de Dados Nacional (ADN).
+- **Reforma tributária (ano de teste):**
+  - a NFS-e ganhou o grupo de IBS e CBS: classificação tributária, valor, alíquotas e local da operação;
+  - em 2026 as alíquotas são de teste (CBS 0,9% e IBS 0,1%), e o ISS continua integral para o município;
+  - as datas de obrigatoriedade por tipo de operação seguem atos conjuntos da Receita Federal e do Comitê Gestor do IBS, e as fontes divergem;
+  - o contador confirma o que vale para clínica de vacinação.
+- **Vacina: serviço, mercadoria ou os dois.**
+  - A aplicação é serviço (ISS).
+  - A vacina pode ser tratada como mercadoria (ICMS e NF-e) ou como parte do serviço, conforme o município, o estado e o enquadramento.
+  - É a decisão F1, do contador.
+- **Regime tributário de cada CNPJ** (Simples Nacional, Lucro Presumido ou Lucro Real): muda os campos e as alíquotas (F7).
+
+### 2.2 Dentro do escopo (proposta)
+
+| # | Item | Como |
+|---|---|---|
+| 1 | **Configuração fiscal por CNPJ** | Inscrição municipal, regime, código do serviço (LC 116 e código nacional), alíquota do ISS, classificação de IBS e CBS, certificado digital e município de cada unidade |
+| 2 | **Emissão da NFS-e** | A partir da venda paga ou da aplicação (F4), com o tomador (pessoa ou empresa do M02 e do M05), o valor, os descontos e os tributos |
+| 3 | **Fila de emissão** | Emissão assíncrona com novas tentativas. A nota rejeitada mostra o motivo e permite corrigir e reenviar. Uma venda gera no máximo uma nota de cada tipo (idempotência) |
+| 4 | **Cancelamento e substituição** | Pelo cancelamento ou pela devolução da venda (M05), dentro do prazo do município, com motivo e controle duplo |
+| 5 | **XML e PDF (DANFSe)** | Guardados por 5 anos ou mais (prazo do contador). Envio à pessoa ou à empresa por e-mail, numa integração futura |
+| 6 | **Faturamento da empresa cliente** | A nota da fatura (contrato da Etapa 4b), por fatura ou por mês |
+| 7 | **Integração contábil** | Exportação mensal para o contador: notas, recebimentos, contas a pagar e livro-razão financeiro (M06), no formato que o escritório usa (F6) |
+| 8 | **Painel fiscal** | Notas do mês por CNPJ e unidade, situação (autorizada, rejeitada, cancelada) e pendências |
+
+### 2.3 Fora do escopo
+
+- Apuração e guia de impostos (DAS, ISS, DARF): continuam com o contador.
+- SPED e escrituração contábil completa: o contador, com a exportação do item 7.
+- NF-e de compra: a entrada da nota do fornecedor já existe no M04.
+
+### 2.4 Segurança
+
+- **Certificado digital A1:** um por CNPJ, com a senha.
+  - Nunca no repositório, nunca no navegador, nunca em log.
+  - Em produção, num cofre de segredos.
+  - Só a API usa, para assinar ou para autenticar no emissor.
+- **Permissões novas:** `fiscal.configure` (rede) e `fiscal.issue` (unidade), com controle duplo no cancelamento.
+- **Auditoria:** emissão, rejeição, cancelamento e troca de certificado.
+- **Livro fiscal:** nota autorizada é imutável. A correção é por cancelamento ou substituição, como no livro-razão.
+
+### 2.5 Integrações
+
+- **M05 e M06:** a venda, o pagamento, o cancelamento, a devolução e a fatura da empresa.
+- **M02:** o tomador. O CPF e o CNPJ vão na nota com a base legal da obrigação fiscal (LGPD art. 7º, II).
+- **M08:** a nota na aplicação, se a F4 for "na prestação".
+
+## 3. Fase B — Arquitetura (esboço; fecha depois das decisões)
+
+- **Tabelas:**
+  - `fiscal_settings` (por CNPJ);
+  - `fiscal_documents`: nota com tipo, situação, número, chave de acesso e XML cifrado;
+  - `fiscal_document_events`: emissão, rejeição, cancelamento;
+  - `fiscal_queue`.
+- **Adaptador por emissor** (`FiscalProvider`), como na consulta de CPF (ADR-0012):
+  - `simulated` para desenvolver sem custo e sem nota real;
+  - o emissor escolhido na F2 para produção;
+  - o ambiente de homologação do emissor nacional para testar antes da produção.
+- **Contratos:** rotas da fila, da emissão, do cancelamento e da exportação, com `Idempotency-Key`.
+- **Telas (Codex):** configuração fiscal, painel e fila, botão "emitir nota" na venda e na fatura, cancelamento.
+
+## 4. Decisões do proprietário (com o contador)
+
+**Respostas do proprietário em 21/11/2026:**
+
+| # | Decisão |
+|---|---|
+| F1 | A vacina sai como **serviço**: só NFS-e, sem NF-e de mercadoria |
+| F2 | **Emissor nacional gratuito** (API do Ambiente de Dados Nacional) |
+| F3 | A empresa compra o certificado A1 e o guarda. **22/11: por uma tela de envio cifrado**: o administrador da rede envia o arquivo e a senha; o sistema guarda cifrado, nunca mostra de volta, avisa o vencimento e registra na auditoria. Nunca no repositório |
+| F4 | Emissão **no pagamento** |
+| F5 | O SuaERPWeb emite hoje, então **a NFS-e vem antes da virada do ERP** (decisão 16 da Etapa 4 resolvida) |
+| F6 | **22/11: exportação mensal** por CNPJ (planilha CSV dos lançamentos e o XML das notas); a integração direta com o sistema do escritório fica para depois |
+| F7 | **Lucro Real** em todas as unidades |
+
+
+| # | Decisão | Recomendação do Claude |
+|---|---|---|
+| F1 | A vacina sai como serviço (NFS-e só), ou como mercadoria (NF-e) mais o serviço de aplicação (NFS-e)? | **Do contador.** Muda tudo na emissão |
+| F2 | **Emissor:** o emissor nacional gratuito (API do ADN, com certificado A1), o sistema de cada prefeitura, ou um provedor pago (por exemplo, Focus NFe, NFE.io, PlugNotas)? | Comparar o custo do provedor com os municípios das unidades. Se todos já estão no padrão nacional, o emissor nacional é a opção sem custo por nota |
+| F3 | **Certificado digital A1** por CNPJ: quem compra, quem renova e onde fica guardado em produção | Comprar um A1 por CNPJ e guardar num cofre de segredos da hospedagem, não em arquivo |
+| F4 | **Quando emitir:** no pagamento da venda ou na aplicação (prestação do serviço)? | Do contador. Para venda antecipada (fluxo B), a regra fiscal pode exigir a nota no pagamento |
+| F5 | **Antecipar** a NFS-e para antes da virada do ERP (decisão 16)? | Sim, se o SuaERPWeb emite hoje. A virada não pode deixar as unidades sem emitir |
+| F6 | **Integração contábil:** qual sistema o escritório usa e em que formato quer os dados? | Começar com uma exportação mensal (CSV e XML das notas) e evoluir para a integração direta |
+| F7 | **Regime tributário** de cada CNPJ e os municípios de cada unidade | Lista do contador, para a configuração fiscal |
+
+## Fontes consultadas (21/11/2026)
+
+- [Thomson Reuters: NFS-e e reforma tributária](https://www.thomsonreuters.com.br/pt/tax-accounting/onesource-mastersaf/blog/nfs-e-reforma-tributaria.html)
+- [EY: layouts da NFS-e 2026](https://www.ey.com/content/dam/ey-unified-site/ey-com/pt-br/campaigns/reforma-tributaria/documents/ey-serie-reforma-tributaria-layouts-da-nfs-e-2026.pdf)
+- [Brasil61: IBS e CBS na NFS-e](https://brasil61.com/n/empresas-de-servicos-comecam-a-informar-ibs-e-cbs-na-nfs-e-a-partir-desta-quinta-1-bras2617195.amp)
+- [Convergência Digital: ato conjunto RFB/CGIBS](https://convergenciadigital.com.br/?p=54343)
+- Portal oficial da NFS-e: gov.br/nfse (notas técnicas vigentes)

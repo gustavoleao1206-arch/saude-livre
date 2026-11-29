@@ -24,6 +24,7 @@ export type NavigationItem = {
   href: string;
   icon: LucideIcon;
   permission?: PermissionCode;
+  anyPermission?: PermissionCode[];
   status: "available" | "soon";
   /** Contador ao lado do item. Só com número real vindo da API (nenhum item tem no M01). */
   badge?: number;
@@ -86,14 +87,22 @@ export const navigation: NavigationGroup[] = [
         status: "available",
       },
       {
+        id: "companies",
+        label: "Empresas e contratos",
+        href: "/empresas",
+        icon: Building2,
+        permission: "companies.read",
+        status: "available",
+      },
+      {
         id: "packages",
         label: "Pacotes",
         href: "/pacotes",
         icon: Package,
-        permission: "packages.read",
-        status: "soon",
+        anyPermission: ["packages.read", "stock.read", "sales.read", "reports.read"],
+        status: "available",
       },
-      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "soon" },
+      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "available" },
     ],
   },
   {
@@ -150,9 +159,16 @@ export const navigation: NavigationGroup[] = [
         href: "/relatorios",
         icon: ChartNoAxesCombined,
         permission: "reports.read",
-        status: "soon",
+        status: "available",
       },
-      { id: "fiscal", label: "Fiscal", href: "/fiscal", icon: ReceiptText, permission: "fiscal.read", status: "soon" },
+      {
+        id: "fiscal",
+        label: "Fiscal",
+        href: "/fiscal",
+        icon: ReceiptText,
+        permission: "fiscal.read",
+        status: "available",
+      },
     ],
   },
   {
@@ -205,7 +221,13 @@ export function visibleNavigation(permissions: PermissionCode[]) {
   return navigation
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => !item.permission || permissions.includes(item.permission)),
+      items: group.items.filter((item) =>
+        item.anyPermission
+          ? item.anyPermission.some((p) => permissions.includes(p))
+          : !item.permission ||
+            permissions.includes(item.permission) ||
+            (item.id === "applications" && permissions.includes("applications.write")),
+      ),
     }))
     .filter((group) => group.items.length);
 }
@@ -223,7 +245,7 @@ export const quickActions: NavigationItem[] = [
     label: "Novo agendamento",
     href: "/agendamentos/novo",
     icon: CalendarDays,
-    permission: "appointments.read",
+    permission: "appointments.manage",
     status: "available",
   },
   {

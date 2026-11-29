@@ -128,7 +128,14 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     });
   }
   function usage() {
-    return (db.usage[session.user.id] ??= { searches: [], misses: [], views: [], reveals: [], recent: [] });
+    return (db.usage[session.user.id] ??= {
+      cpfLookups: [],
+      searches: [],
+      misses: [],
+      views: [],
+      reveals: [],
+      recent: [],
+    });
   }
   function limit(timestamps: number[], max: number, window: number) {
     const times = timestamps.filter((t) => t > Date.now() - window);
@@ -430,6 +437,29 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     async duplicateCheck(input) {
       await authorize("patients.write");
       return candidates(parse(C.PatientDuplicateCheckRequestSchema, input));
+    },
+    async cpfLookup(input) {
+      await authorize("patients.write");
+      const { cpf, birthDate } = parse(C.PatientCpfLookupRequestSchema, input);
+      const u = usage();
+      u.cpfLookups = u.cpfLookups.filter((at) => at > Date.now() - day);
+      limit(u.cpfLookups, patientMockControls.limits.cpfLookupsPerHour, hour);
+      limit(u.cpfLookups, patientMockControls.limits.cpfLookupsPerDay, day);
+      u.cpfLookups.push(Date.now());
+      if (cpf.startsWith("999")) fail("patient.cpf_lookup_unavailable");
+      const matched = !birthDate.endsWith("-01-01");
+      const firstNames = ["Ana", "Bruno", "Carla", "Daniel", "Elisa", "Fábio", "Gabriela", "Heitor"];
+      const lastNames = ["Teste Simulado", "Fictício da Silva", "Exemplo Souza", "Demonstração Lima"];
+      const sum = [...cpf].reduce((total, digit) => total + Number(digit), 0);
+      return C.PatientCpfLookupResultSchema.parse({
+        matched,
+        fullName: matched
+          ? `${firstNames[sum % firstNames.length]} ${lastNames[Math.floor(sum / 8) % lastNames.length]}`
+          : null,
+        socialName: null,
+        situation: matched ? (cpf.startsWith("000") ? "suspended" : "regular") : null,
+        source: "simulated",
+      });
     },
     async get(id) {
       await authorize("patients.read");

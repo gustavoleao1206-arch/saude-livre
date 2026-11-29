@@ -191,19 +191,16 @@ describe("recebimentos e livro-razão", () => {
     const r = await api.createReceipt(v);
     expect(r.items[0]!.lots[0]!.lot.lotNumber).toBe("CURTO");
   });
-  it.each(["arrival_temperature", "quarantine", "recall"] as const)(
-    "entrada com origem %s já nasce bloqueada",
-    async (origin) => {
-      const v = receipt();
-      if (origin === "arrival_temperature") v.arrivalTemperatureC = 9;
-      if (origin === "quarantine") getSuppliesStore(admin()).suppliers[0]!.licenseValidUntil = null;
-      if (origin === "recall")
-        await api.createRecall({ vaccineId: supplyId(1), lotNumber: "TESTE-A", reason: "Alerta sintético" });
-      const r = await api.createReceipt(v);
-      expect(r.items[0]!.lots[0]!.blockedDoses).toBe(10);
-      expect(getStockState(admin()).blocks.some((b) => b.receiptId === r.id && b.origin === origin)).toBe(true);
-    },
-  );
+  it.each(["arrival_temperature", "recall"] as const)("entrada com origem %s já nasce bloqueada", async (origin) => {
+    const v = receipt();
+    if (origin === "arrival_temperature") v.arrivalTemperatureC = 9;
+    if (origin === "recall")
+      await api.createRecall({ vaccineId: supplyId(1), lotNumber: "TESTE-A", reason: "Alerta sintético" });
+    const r = await api.createReceipt(v);
+    expect(r.quarantine).toBe(false);
+    expect(r.items[0]!.lots[0]!.blockedDoses).toBe(10);
+    expect(getStockState(admin()).blocks.some((b) => b.receiptId === r.id && b.origin === origin)).toBe(true);
+  });
   it("tolera cinco centavos; recusa total divergente só sem recusas", async () => {
     const v = receipt();
     v.invoice.total = "300.05";
@@ -514,7 +511,8 @@ describe("recolhimentos, inventário, mínimos e permissões", () => {
     expect(rows[0]!.belowMinimum).toBe(true);
     expect(rows[1]!.minimumDoses).toBeNull();
   });
-  it("alertas de licença não vazam para Aplicador, rede exige permissão de rede", async () => {
+  it("alertas não incluem fornecedores e rede exige permissão de rede", async () => {
+    expect((await api.alerts({ unitId })).items.some((a) => a.entityType === "supplier")).toBe(false);
     const nurse = createStockMock(getMockSession("aplicador"));
     expect((await nurse.alerts({ unitId })).items.some((a) => a.entityType === "supplier")).toBe(false);
     await expect(nurse.networkSummary()).rejects.toMatchObject({ code: "access.forbidden" });

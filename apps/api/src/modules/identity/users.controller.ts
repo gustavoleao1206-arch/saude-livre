@@ -18,6 +18,9 @@ import {
   UserPageSchema,
   UserSchema,
   UuidSchema,
+  ProfessionalRegistryUpdateRequestSchema,
+  type ProfessionalRegistryView,
+  ProfessionalRegistryViewSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -26,7 +29,12 @@ import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
-import { type CreateUserInput, type UpdateUserInput, UsersService } from './users.service.js';
+import {
+  type CreateUserInput,
+  type ProfessionalRegistryUpdateInput,
+  type UpdateUserInput,
+  UsersService,
+} from './users.service.js';
 
 /** Regras de escrita sobre o alvo (3.6.3–3.6.5). */
 const TARGET_PROBLEMS = ['resource.not_found', 'access.cannot_manage_target'] as const;
@@ -96,6 +104,36 @@ export class UsersController {
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
   get(@Param('id', { schema: UuidSchema }) id: string, @CurrentAuth() auth: RequestAuth): Promise<User> {
     return this.users.get(auth, id);
+  }
+
+  @Get(':id/professional-registry')
+  @ApiOperation({
+    operationId: 'getUserProfessionalRegistry',
+    summary: 'Registro profissional do usuário (COREN e afins), exigido para aplicar vacina',
+  })
+  @ResponseSchema(ProfessionalRegistryViewSchema, { description: 'Registro, ou null' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, ...TARGET_PROBLEMS)
+  professionalRegistry(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<ProfessionalRegistryView> {
+    return this.users.professionalRegistry(auth, id);
+  }
+
+  @Put(':id/professional-registry')
+  @ApiOperation({
+    operationId: 'setUserProfessionalRegistry',
+    summary: 'Cadastra, troca ou remove (null) o registro profissional do usuário',
+  })
+  @ResponseSchema(ProfessionalRegistryViewSchema, { description: 'Registro em vigor' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, ...TARGET_PROBLEMS)
+  setProfessionalRegistry(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: ProfessionalRegistryUpdateRequestSchema }) body: ProfessionalRegistryUpdateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<ProfessionalRegistryView> {
+    return this.users.setProfessionalRegistry(auth, meta.client, id, body);
   }
 
   @Patch(':id')

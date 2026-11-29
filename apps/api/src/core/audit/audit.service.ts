@@ -47,9 +47,15 @@ export class AuditService {
   async record(entry: AuditEntry, tx?: TenantTransactionClient): Promise<void> {
     const write = async (client: TenantTransactionClient): Promise<void> => {
       let unitName = entry.unitName ?? null;
-      if (entry.unitId && unitName === null) {
-        const unit = await client.unit.findUnique({ where: { id: entry.unitId }, select: { name: true } });
-        unitName = unit?.name ?? null;
+      // Revisão da 4b (S8): o CNPJ da unidade entra em todo evento com unidade.
+      let legalEntityId: string | null = null;
+      if (entry.unitId) {
+        const unit = await client.unit.findUnique({
+          where: { id: entry.unitId },
+          select: { name: true, legalEntityId: true },
+        });
+        if (unitName === null) unitName = unit?.name ?? null;
+        legalEntityId = unit?.legalEntityId ?? null;
       }
       const changes = maskChanges(entry.action, entry.changes);
       await client.auditEvent.create({
@@ -63,6 +69,7 @@ export class AuditService {
           // Unidade sem nome resolvido (ex.: apagada) não entra: o CHECK exige o nome com o id.
           unitId: unitName === null ? null : (entry.unitId ?? null),
           unitName: clip(unitName, 120),
+          legalEntityId: unitName === null ? null : legalEntityId,
           entityType: entry.entityType ?? null,
           entityId: clip(entry.entityId, 100),
           entityLabel: clip(entry.entityLabel, 200),

@@ -27,7 +27,6 @@ import {
 } from './nfe.js';
 import { IsoDateSchema } from './patients.js';
 import { PurchaseOrderStatusSchema } from './purchases.js';
-import { SupplierLicenseStatusSchema } from './suppliers.js';
 
 /*
  * Estoque de vacinas (M04, 0.4.0). Saldo SEMPRE em doses, por unidade × lote, igual à soma do
@@ -52,6 +51,8 @@ export const STOCK_MOVEMENT_KINDS = [
   'consume',
   'transfer_out',
   'transfer_in',
+  // (0.8.0, ADR-0013) Estorno de aplicação: devolve ao lote a dose do consumo apontado (+1).
+  'application_reversal',
 ] as const;
 export const StockMovementKindSchema = z.enum(STOCK_MOVEMENT_KINDS, { error: 'Selecione o tipo' });
 export type StockMovementKind = z.infer<typeof StockMovementKindSchema>;
@@ -70,6 +71,7 @@ export const STOCK_MOVEMENT_KIND_LABELS: Record<StockMovementKind, string> = {
   consume: 'Aplicação',
   transfer_out: 'Transferência enviada',
   transfer_in: 'Transferência recebida',
+  application_reversal: 'Estorno de aplicação',
 };
 
 /**
@@ -91,6 +93,7 @@ export const STOCK_MOVEMENT_SIGNS: Record<StockMovementKind, { onHand: string; r
   consume: { onHand: '-', reserved: '-0', blocked: '0' },
   transfer_out: { onHand: '-', reserved: '0', blocked: '0' },
   transfer_in: { onHand: '+', reserved: '0', blocked: '0' },
+  application_reversal: { onHand: '+', reserved: '0', blocked: '0' },
 };
 
 export const STOCK_BLOCK_ORIGINS = [
@@ -106,6 +109,7 @@ export type StockBlockOrigin = z.infer<typeof StockBlockOriginSchema>;
 export const STOCK_BLOCK_ORIGIN_LABELS: Record<StockBlockOrigin, string> = {
   manual: 'Bloqueio manual',
   arrival_temperature: 'Chegou fora da faixa de temperatura',
+  /** Histórico (decisão 5, revogada em 23/11/2026): nenhuma entrada nova recebe esta origem. */
   quarantine: 'Quarentena (licença do fornecedor)',
   temperature_excursion: 'Excursão de temperatura',
   recall: 'Recolhimento',
@@ -354,6 +358,20 @@ export const StockReceiptRefusalRequestSchema = z.object({
 });
 
 /**
+ * Duplicata da nota (`cobr/dup` do XML; 4b): número, vencimento e valor. Viram as contas a pagar da nota,
+ * "a conferir" pelo Financeiro; a resposta do recebimento não traz títulos nem valores financeiros (S20).
+ */
+export const StockReceiptInstallmentSchema = z
+  .object({
+    number: cleanText(1, 30),
+    dueOn: IsoDateSchema,
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor da duplicata precisa ser maior que zero'),
+  })
+  .meta({ id: 'StockReceiptInstallment' });
+export type StockReceiptInstallment = z.input<typeof StockReceiptInstallmentSchema>;
+export const MAX_RECEIPT_INSTALLMENTS = 120;
+
+/**
  * `POST /stock/receipts` (`stock.receive` na unidade). Uma transação: confere a chave, o emitente
  * (fornecedor) e o destinatário (CNPJ da unidade), cria ou reaproveita os lotes, grava as entradas
  * (bloqueadas quando chegam fora da faixa, de fornecedor em quarentena ou com recolhimento ativo) e
@@ -377,6 +395,15 @@ export const StockReceiptCreateRequestSchema = z
     withoutOrderReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
     items: z.array(StockReceiptItemRequestSchema).min(1, 'Inclua ao menos um item').max(50),
     refusals: z.array(StockReceiptRefusalRequestSchema).max(50).default([]),
+    /**
+     * (4b) Duplicatas da nota: uma conta a pagar por duplicata; sem duplicatas, uma com o total dos itens
+     * aceitos e sem vencimento. A soma não passa do total da nota (tolerância de R$ 0,05).
+     */
+    installments: z
+      .array(StockReceiptInstallmentSchema)
+      .max(MAX_RECEIPT_INSTALLMENTS)
+      .refine((list) => hasNoDuplicates(list.map((d) => d.number)), 'Cada duplicata aparece uma vez')
+      .default([]),
   })
   .superRefine((v, ctx) => {
     const mismatch = nfeKeyMismatch(v.invoice.accessKey, v.invoice);
@@ -455,9 +482,6 @@ export const StockReceiptOptionsSchema = z
         cnpj: CnpjValueSchema,
         /** Inativo recusa o recebimento (`supplier.inactive`). */
         status: ActiveStatusSchema,
-        /** Vencida ou sem validade = a entrada vai para a quarentena (decisão 5). */
-        licenseStatus: SupplierLicenseStatusSchema,
-        licenseValidUntil: IsoDateSchema.nullable(),
       })
       .nullable(),
     /** Vazio quando o fornecedor não existe, está inativo ou não tem pedido a receber na unidade. */
@@ -483,7 +507,10 @@ export const StockReceiptSchema = z
     }),
     arrivalTemperatureC: z.number(),
     arrivalOutOfRange: z.boolean(),
-    /** Fornecedor com licença vencida no recebimento (decisão 5). */
+    /**
+     * Histórico: o fornecedor estava com a licença vencida no recebimento (decisão 5, revogada em
+     * 23/11/2026, 0.13.1). Recebimentos novos vêm sempre com `false`.
+     */
     quarantine: z.boolean(),
     withoutOrder: z.boolean(),
     withoutOrderReason: z.string().nullable(),
@@ -1100,8 +1127,6 @@ export const STOCK_ALERT_KINDS = [
   'lot_expired_with_balance',
   'below_minimum',
   'recall_active',
-  'supplier_license_expiring',
-  'supplier_license_expired',
   'temperature_out_of_range',
   'temperature_reading_late',
   'purchase_awaiting_approval',
@@ -1109,6 +1134,8 @@ export const STOCK_ALERT_KINDS = [
   'receipt_price_above_order',
   'stock_request_pending',
   'ledger_divergence',
+  // M07a (0.13.0, ADR-0018): doses agendadas nos próximos 7 dias sem estoque para reservar.
+  'appointment_doses_unreserved',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1117,8 +1144,6 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   lot_expired_with_balance: 'Lote vencido com saldo',
   below_minimum: 'Abaixo do estoque mínimo',
   recall_active: 'Lote em recolhimento',
-  supplier_license_expiring: 'Licença do fornecedor perto do vencimento',
-  supplier_license_expired: 'Licença do fornecedor vencida',
   temperature_out_of_range: 'Temperatura fora da faixa',
   temperature_reading_late: 'Registro de temperatura atrasado',
   purchase_awaiting_approval: 'Pedido de compra aguardando aprovação',
@@ -1126,6 +1151,7 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   receipt_price_above_order: 'Preço da nota acima do pedido',
   stock_request_pending: 'Pedido aguardando aprovação no estoque',
   ledger_divergence: 'Saldo divergente do livro-razão',
+  appointment_doses_unreserved: 'Doses agendadas sem estoque para reservar',
 };
 
 export const StockAlertSchema = z

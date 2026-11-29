@@ -9,7 +9,6 @@ import {
   now,
   paginate,
   parse,
-  today,
   touch,
   version,
 } from "./store";
@@ -97,8 +96,6 @@ export function createPurchasesMock(session: C.SessionContext): PurchasesData {
   function supplier(id: string) {
     const s = db.suppliers.find((s) => s.id === id) ?? fail("validation_failed", "supplierId");
     if (s.status !== "active") fail("supplier.inactive", "supplierId");
-    if (C.isSupplierLicenseBlocking(C.supplierLicenseStatus(s.licenseValidUntil, today(session))))
-      fail("supplier.license_expired", "supplierId");
     return { id: s.id, name: s.tradeName ?? s.corporateName, cnpj: s.cnpj };
   }
   function items(input: C.PurchaseOrderCreateRequest["items"]): C.PurchaseOrderItem[] {

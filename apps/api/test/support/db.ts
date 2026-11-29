@@ -59,6 +59,10 @@ export const TENANT_TABLES = [
   'sale_refunds',
   'cash_sessions',
   'cash_expenses',
+  // M06, revisão de 27/11 (0.16.0)
+  'cash_incomes',
+  'cash_reversal_requests',
+  'finance_recurring_payables',
   'finance_accounts',
   'finance_balances',
   'finance_movements',
@@ -69,6 +73,45 @@ export const TENANT_TABLES = [
   'card_acquirers',
   'card_fee_rules',
   'finance_titles',
+  // M05 (Etapa 4b)
+  'client_companies',
+  'company_contracts',
+  'company_contract_prices',
+  'finance_settlement_batches',
+  'finance_settlements',
+  // M08 (Etapa 5)
+  'professional_registries',
+  'screening_questionnaires',
+  'screening_questions',
+  'vaccine_applications',
+  'application_screening_answers',
+  // ADR-0014
+  'external_doses',
+  // M13 (ADR-0015)
+  'fiscal_settings',
+  'fiscal_documents',
+  // M13 (ADR-0020)
+  'fiscal_certificates',
+  // M11 modo A (ADR-0017)
+  'crm_contacts',
+  // M09 Pacotes (ADR-0016)
+  'vaccine_packages',
+  'vaccine_package_versions',
+  'vaccine_package_items',
+  'package_terms',
+  // M09 C-27b (ADR-0013): o envio oficial à RNDS
+  'rnds_outbox',
+  // M07a (ADR-0018 e ADR-0019)
+  'unit_schedule_settings',
+  'unit_opening_hours',
+  'unit_schedule_exceptions',
+  'appointments',
+  'appointment_items',
+  'appointment_reservations',
+  'appointment_contacts',
+  'outbound_messages',
+  'outbound_message_events',
+  'service_message_opt_outs',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

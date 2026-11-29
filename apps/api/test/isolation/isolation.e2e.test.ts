@@ -56,6 +56,8 @@ import {
 } from './support.js';
 import { semearFamilia } from '../support/patients.js';
 import { semearComercial, semearDevolucao } from '../support/commerce.js';
+import { semearAgenda } from '../support/appointments.js';
+import { semearPacotes } from '../support/packages.js';
 import { semearSuprimentos } from '../support/supplies.js';
 
 /**
@@ -86,8 +88,13 @@ function comChave(c: Inocua, opcoes: SendOptions = {}): SendOptions {
   if (!c.idempotente) return opcoes;
   return { ...opcoes, headers: { 'Idempotency-Key': randomUUID(), ...opcoes.headers } };
 }
-function concluir(v: Verificador): void {
-  expect(v.verificacoes, 'a varredura não conferiu nada').toBeGreaterThan(OPERACOES.length);
+/**
+ * `minimo`: quantas verificações a varredura precisa fazer, no mínimo. Nas varreduras de todas as rotas, mais que o
+ * número de operações; na contenção, que só vale para parte das rotas, ao menos uma por rota com contenção (com a
+ * soma das três frentes de 28/11, as rotas passaram as verificações de contenção sem nenhuma falha real).
+ */
+function concluir(v: Verificador, minimo = OPERACOES.length + 1): void {
+  expect(v.verificacoes, 'a varredura não conferiu nada').toBeGreaterThanOrEqual(minimo);
   expect(v.falhas).toEqual([]);
 }
 const metodoDe = (op: string): Metodo => op.split(' ')[0]!.toLowerCase() as Metodo;
@@ -184,6 +191,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
         ['contenção (e)', rota.contencao],
       ] as const) {
         if (ehNa(valor) && valor.na.trim().length < 20) problemas.push(`${op}: ${dimensao} sem justificativa`);
+      }
+      if (rota.semCsrf !== undefined && (rota.acesso.tipo !== 'publica' || rota.semCsrf.trim().length < 20)) {
+        problemas.push(`${op}: sem CSRF só em rota pública, com justificativa`);
       }
       const [metodo, caminho] = op.split(' ') as [string, string];
       const respostas = Object.keys(
@@ -300,6 +310,20 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
           : passoPendente
             ? pre[passoPendente]
             : m.nav.admin;
+      // Webhook de provedor (servidor a servidor): a assinatura do corpo substitui o CSRF (justificativa em
+      // `semCsrf`); sem assinatura, nada acontece.
+      if (rota.semCsrf) {
+        for (const variante of variantes) {
+          const res = await nav.send(
+            metodo,
+            c.caminho,
+            c.corpo,
+            comChave(c, { csrf: false, headers: variante.headers }),
+          );
+          v.status(`${variante.nome} (webhook assinado)`, res, c.status);
+        }
+        continue;
+      }
       if (metodo === 'get' && !rota.csrfNaLeitura) {
         // Método seguro: o CSRF não se aplica (e a rota não pode alterar estado).
         v.status(
@@ -609,13 +633,16 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
 
   it('(e) contenção do M01 3.6: alcance do gerente, concessão, próprios vínculos e último administrador', async () => {
     const v = new Verificador();
+    let comContencao = 0;
     for (const op of OPERACOES) {
       const rota = rotaDe(v, op);
       if (!rota || ehNa(rota.contencao)) continue;
+      comContencao += 1;
       v.prefixo = `${op} — `;
       await rota.contencao(m, v);
     }
-    concluir(v);
+    expect(comContencao, 'nenhuma rota com contenção').toBeGreaterThan(0);
+    concluir(v, comContencao);
   }, 180_000);
 
   // ================================================================ contrato × comportamento
@@ -765,6 +792,11 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     redeB.tenantId,
     await semearComercial(adminB, 'B', redeB.unidades.BEL, redeB.legalEntityId, suprimentosB.vacinaId, familiaB),
   );
+  // (M07a) Grade, exceção e um agendamento em cada rede, pela API.
+  const agendaA = await semearAgenda(admin, un.MCZ, suprimentosA.vacinaId, familiaA.filhoId, t.clock);
+  const agendaB = await semearAgenda(adminB, redeB.unidades.BEL, suprimentosB.vacinaId, familiaB.filhoId, t.clock);
+  const pacotesA = await semearPacotes(admin, 'A');
+  const pacotesB = await semearPacotes(adminB, 'B');
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -793,6 +825,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     familia: familiaA,
     suprimentos: suprimentosA,
     comercial: comercialA,
+    agenda: agendaA,
+    pacotes: pacotesA,
   };
   const B: Lado = {
     nome: 'B',
@@ -818,6 +852,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     familia: familiaB,
     suprimentos: suprimentosB,
     comercial: comercialB,
+    agenda: agendaB,
+    pacotes: pacotesB,
   };
 
   return {

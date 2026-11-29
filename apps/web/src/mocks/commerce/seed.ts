@@ -1,3 +1,4 @@
+import { seed4b } from "./seed-4b";
 import * as C from "@sl/contracts";
 import { getMockSession } from "@/mocks/session";
 import { getPatientStore } from "@/mocks/patients/store";
@@ -10,6 +11,19 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
   const actor = { userId: getMockSession("recepcao").user.id, name: "Davi Exemplo", at: now() };
   const approver = { userId: getMockSession("gerente").user.id, name: "Bruno Modelo", at: now() };
   const db: CommerceStore = {
+    packages: [],
+    packageTerms: [],
+    packageSnapshots: {},
+    packageCancellationDoses: {},
+    companies: [],
+    contracts: [],
+    batches: [],
+    financeTransfers: [],
+    paymentKeys: {},
+    incomes: [],
+    reversals: [],
+    recurring: [],
+    audit: [],
     accounts: [],
     movements: [],
     openings: [],
@@ -93,6 +107,7 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
       receivingAccount: { id: bank.id, name: bank.name },
       cashTolerance: "1.00",
       cashExpenseLimit: "100.00",
+      cashIncomeLimit: "500.00",
       version: 1,
     });
   });
@@ -224,6 +239,9 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
       number: status === "confirmed" ? i + 1 : null,
       customerKind: "person",
       payer,
+      company: null,
+      billing: "counter",
+      invoice: [],
       status,
       paymentStatus: "unpaid",
       grossTotal: "100.00",
@@ -328,6 +346,8 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
         kind: "discount",
         status: "pending",
         saleVersion: 1,
+        customerKind: "person",
+        invoice: [],
         payerName: payer.name,
         grossTotal: "100.00",
         discountTotal: "20.00",
@@ -357,8 +377,10 @@ export function seedCommerce(session: C.SessionContext): CommerceStore {
     note: "Sangria sintética",
     created: actor,
     received: null,
+    cancelled: null,
   });
   post(db, "dispatch", cid(780));
+  seed4b(db, session);
   reconcile(db);
   return db;
 }

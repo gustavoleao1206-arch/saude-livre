@@ -48,9 +48,9 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
 | Modo | Comando | API | Specs |
 |---|---|---|---|
 | Com mocks (padrão) | `pnpm test:e2e` (ou `WEB_PORT=3203 pnpm --filter @sl/web test:e2e`) | **fictícia** (`apps/web/e2e/support/fake-api.ts`, sobe sozinha na porta `WEB_PORT + 1000`) | todos, menos os `*-real` |
-| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real` e `commerce-real`, nessa ordem |
+| De ponta a ponta | `pnpm test:e2e:fullstack` | **real** + banco `sl_dev` **zerado** e semeado com `admin:bootstrap --demo` (depois, `pnpm db:reset:dev` devolve o banco vazio) | `e2e/fluxo-real.spec.ts`, `admin-real`, `patients-real`, `supplies-real`, `commerce-real`, `finance-real` e `applications-real`, nessa ordem |
 
-- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`).
+- `pnpm test:e2e:fullstack` (`scripts/e2e-fullstack.sh`) apaga os dados de tenant do banco do `.env` (só aceita `*_dev`/`*_test`), roda `scripts/e2e-seed.sh` (catálogo + rede de demonstração, senha provisória num arquivo temporário 0600), sobe a API compilada (com `TRUST_PROXY=loopback`) e roda o Playwright com `E2E_FULLSTACK=1` e o web com `WEB_TRUSTED_PROXY_HOPS=1` — o teste faz o papel do proxy de borda, mandando o `X-Forwarded-For` de cada navegador, e confere o IP de cada um em "Sessões ativas". Portas padrão: web 3190 e API 3390 (`WEB_PORT=3203 E2E_API_PORT=3334 pnpm test:e2e:fullstack` para outras); precisam estar livres. Com `CI=1`, web em build de produção e API em `NODE_ENV=production` (cookies `__Host-`). Para preservar o `sl_dev` (por exemplo, com o CRM aberto em :3100), rode a partir de outra worktree com o banco de testes no ambiente: `DATABASE_URL` e `DATABASE_MIGRATION_URL` apontando para o `sl_test` têm prioridade sobre o `.env`.
 - Manualmente: `bash scripts/e2e-seed.sh /tmp/sl-admin.txt`, API no ar com `APP_ORIGIN=http://localhost:<WEB_PORT>` e então `E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE=/tmp/sl-admin.txt API_INTERNAL_URL=http://127.0.0.1:<porta da API> WEB_PORT=<porta> pnpm --filter @sl/web test:e2e`. O fluxo troca a senha e cadastra o MFA: para repetir, semeie de novo.
 - `admin-real.spec.ts` (projeto `fullstack-admin`, dependente do `fullstack`) continua com a conta do administrador que o `fluxo-real` preparou: a senha atual, o segredo TOTP e o último passo usado vão num arquivo 0600 ao lado do arquivo de credenciais (`<E2E_CREDENTIALS_FILE>.estado.json`, ou `E2E_STATE_FILE`; `e2e/support/fullstack-state.ts`). Cobre CNPJ e unidade, usuário de Recepção com a senha provisória exibida uma vez (primeiro acesso, menu sem Administração, `/usuarios` sem acesso), nova senha provisória e desativação, papel de unidade (permissões só de rede bloqueadas), configurações de segurança e a auditoria dessas ações.
 - `supplies-real.spec.ts` (projeto `fullstack-supplies`, depois do `fullstack-patients`) cobre a Etapa 3 de ponta a ponta com duas pessoas. O administrador cadastra pela API a vacina, a apresentação, o fornecedor e um Gerente de unidade, que faz o primeiro acesso com MFA. Depois:
@@ -68,6 +68,15 @@ O web sempre roda o caminho real de integração: `proxy.ts` (IP do cliente; ár
   - cancelamento com devolução em dinheiro e estorno no cartão;
   - fechamento cego com diferença, conferido pelo Gerente;
   - nenhum dado pessoal em URL.
+- `finance-real.spec.ts` (projeto `fullstack-finance`, depois do `fullstack-commerce`) cobre a Etapa 4b de ponta a ponta com o administrador e uma pessoa do Financeiro (com MFA). O administrador prepara pela API o serviço, a conta bancária, a categoria de despesa e o saldo inicial do cofre, que o Financeiro aprova. Depois:
+  - o Financeiro cadastra a empresa e o contrato pela tela e o ativa;
+  - venda à empresa pelo contrato, com a fatura em 2 parcelas e sem "Receber";
+  - baixa agrupada da fatura no banco, e o estorno da 2ª parcela pelo administrador (quem registrou não estorna);
+  - conta a pagar manual em 3 parcelas: aprovação por outra pessoa, teto de juros (decisão 29), baixa em parte e abatimento do saldo (decisão 31);
+  - depósito do cofre no banco que quem registrou não confirma com diferença (decisão 30), e o extrato do banco;
+  - fluxo de caixa e alertas;
+  - nenhum CNPJ, razão social nem contato em URL.
+- `applications-real.spec.ts` (projeto `fullstack-applications`, depois do `fullstack-finance`) cobre a Etapa 5 (M08). Pela API, o administrador acha uma vacina com saldo na unidade, cria o preço, uma pessoa adulta e uma venda confirmada para aplicar agora, cria a pessoa com o papel Aplicador na unidade e cadastra o COREN dela (ninguém cadastra o próprio). Pela tela, a Aplicadora faz o primeiro acesso, a dose aparece na fila dela, e a aplicação passa pelos passos até o comprovante com o registro. Ela não abre a ficha do paciente (o papel não tem a leitura de pacientes). O administrador abre a aba Cartão de vacinas: a dose está no espaço da gripe (a vacina do teste vai para essa linha no catálogo), com o lote, a Aplicadora e o COREN, e a capa traz o CPF mascarado. Ele estorna com motivo, e o espaço fica vazio. Nada da pessoa vai em URL.
 - Vendas, caixa e financeiro nos E2E com mocks (`e2e/support/fake-commerce-api.ts`): a API fictícia em memória `src/mocks/commerce` responde por HTTP, por mundo e no mesmo tenant fictício de suprimentos (a venda lê as vacinas do catálogo).
 - Suprimentos e estoque nos E2E com mocks (`e2e/support/fake-supplies-api.ts`): a massa da API fictícia em memória `src/mocks/supplies` é **por mundo** (o contexto do navegador, que vai no token do `useProfile`) e é compartilhada pelos perfis do mesmo teste. É assim que o Aplicador registra e o Gerente aprova.
 - Localmente o Playwright reaproveita um servidor que já esteja na `WEB_PORT`: use uma porta livre para não testar contra um `pnpm dev` ligado a outra API. `API_INTERNAL_URL` e `WEB_TRUSTED_PROXY_HOPS` são lidos em execução (o `/api/*` é um route handler, não um rewrite gravado no build).
@@ -306,16 +315,21 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
 
 ### 2. Catálogo e fornecedor
 
+> **Catálogo pronto (SBIm 2026/2027):** `pnpm --filter @sl/api catalog:import-vaccines` cadastra as 26 vacinas dos Calendários SBIm 2026/2027 disponíveis na rede privada.
+> - Ficam de fora as vacinas só da rede pública e as que esperam a decisão do proprietário: BCG, raiva e os anticorpos contra o VSR.
+> - Use `--dry-run` para ver a prévia.
+> - O comando não repete vacina já cadastrada e registra cada uma na auditoria.
+> - As apresentações (fabricante e GTIN) continuam pelas telas.
+
 1. **Suprimentos → Catálogo de vacinas**:
    - **Nova vacina:** "Hepatite B adulto", via intramuscular;
    - aba **Apresentações**, **Nova apresentação:** essa vacina, fabricante "Laboratório Fictício", nome comercial "Hepatite B adulto 10 doses", registro ANVISA `1234567890123`, **GTIN `7891234567895`**, 10 doses por frasco, 1 frasco por embalagem, validade depois de aberto de 6 horas.
 2. **Suprimentos → Fornecedores**, **Novo fornecedor:**
    - CNPJ `11.444.777/0001-61`, razão social "Distribuidora Fictícia de Vacinas Ltda";
-   - licença sanitária válida até `31/12/2099`;
    - um contato de teste.
 
    Confira que o contato **não** aparece na lista, só no detalhe do fornecedor.
-3. **Recusa:** mude a validade da licença para ontem e tente criar um pedido. O sistema recusa (licença vencida). Volte a validade para 2099.
+3. **Sem AFE e sem licença:** o cadastro não pede mais esses campos (23/11/2026), e o pedido de compra não depende deles.
 
 ### 3. Pedido de compra com aprovação
 
@@ -475,6 +489,214 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
    - as despesas de uma sessão vão até 3× o limite por lançamento, e um comprovante repetido na unidade aparece como aviso na conferência (decisão 24);
    - tolerância acima de R$ 10,00 ou limite da despesa acima de R$ 1.000,00, só o Administrador da rede (decisão 25).
 4. O **resumo de vendas** e os **alertas** da unidade ficam em **Vendas**: vendas sem pagamento há 24 h, pedidos pendentes, devoluções a executar e fechamentos a conferir.
+
+## Testar a Etapa 4b sozinho (empresas e financeiro)
+
+Roteiro para homologar a Etapa 4b:
+- empresas clientes, contratos e venda à empresa com fatura;
+- contas a receber e a pagar;
+- baixas, transferências e depósitos;
+- fluxo de caixa e alertas.
+
+Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os preços e as vendas criados no roteiro anterior. Use só **dados fictícios**. A empresa, o fornecedor e a nota são inventados.
+
+### 1. Preparar a pessoa do Financeiro
+
+1. Administrador: crie um usuário com o papel **Financeiro** (papel de rede; passo 6 do Módulo 01) e faça o primeiro acesso dele em outro navegador. Ele precisa de MFA.
+2. O Financeiro também tem **controle duplo**: quem lança, confere ou registra não aprova nem estorna. Por isso o roteiro alterna entre o Financeiro e o Administrador.
+3. Financeiro: **Financeiro → Configurações → Categorias**, crie a despesa "Energia elétrica".
+
+### 2. Empresa e contrato (Financeiro)
+
+1. **Empresas e contratos → Nova empresa:**
+   - CNPJ `HO.MOL.EMP/0001-09` (alfanumérico, fictício);
+   - razão social "Homologação Empresa Fictícia Ltda";
+   - contato "Contato Fictício".
+2. **Contratos → Novo contrato**, para essa empresa:
+   - unidade Demo Maceió e início hoje;
+   - prazo de 30 dias, 2 parcelas, multa de 2 % e juros de 1 % ao mês;
+   - uma vacina do catálogo por R$ 120,00.
+
+   **Ativar contrato.**
+3. **O que conferir:**
+   - o mesmo CNPJ de novo é recusado;
+   - o Gerente vê a empresa, mas **não vê o contato**;
+   - o contrato ativo não se edita: só se encerra ou se cancela.
+
+### 3. Venda à empresa e fatura (Gerente)
+
+1. **Vendas → Nova venda**, escolha **Empresa** e o contrato:
+   - a vacina sai pelo preço do contrato, sem beneficiário (opcional na empresa);
+   - 3 doses.
+
+   **Salvar rascunho** e **Confirmar venda:** R$ 360,00.
+2. A venda não tem **Receber**. O detalhe mostra a **fatura**: 2 parcelas de R$ 180,00, com o vencimento em 30 dias e no mês seguinte.
+3. **O que conferir:**
+   - Financeiro: no contrato, **Cancelar contrato** é recusado, porque ele já tem venda (o Gerente não gere contratos);
+   - uma vacina fora do contrato não entra na venda.
+
+### 4. Baixa agrupada da fatura e estorno (Financeiro e Administrador)
+
+1. Financeiro: **Financeiro → A receber**, filtre a empresa, marque as duas parcelas e **Baixar selecionados**. Escolha a conta do banco e **Confirmar baixa**, com R$ 360,00. A venda passa a **Paga** (confira na venda como Gerente: o Financeiro não lê vendas).
+2. Administrador: abra o título da 2ª parcela e, no histórico de baixas, **Estornar** (diálogo "Estornar baixa do título"), com um motivo. A parcela volta a **Em aberto**, e a venda volta a ter R$ 180,00 em aberto.
+3. **O que conferir:**
+   - o Financeiro não estorna a baixa que ele mesmo registrou;
+   - o título não mostra a vacina, só o número da venda e a empresa.
+
+### 5. PIX do balcão: baixa e "não recebido" (Financeiro e Caixa)
+
+1. Financeiro: em **A receber**, o PIX de R$ 270,00 da venda do fluxo B (passo 5 da 4a) está **a confirmar**.
+   - Ele mostra o código E2E, o valor e a data, sem o nome do pagador.
+   - **Baixar título** na conta de recebimento: o pagamento passa a **Confirmado pelo banco** (veja na venda como Gerente ou Caixa).
+2. Caixa: abra o caixa contando os R$ 90,00 que ficaram nele no fechamento da 4a, faça uma venda só com o serviço e **Receber** por PIX com outro código fictício.
+3. Financeiro: no título desse PIX, **Não recebido** (decisão 28), com um motivo. O título é cancelado, o pagamento é anulado e a venda volta a ter R$ 50,00 em aberto (veja na venda como Gerente ou Caixa).
+   - Quem recebeu o pagamento não o marca. Para ver a regra, receba um PIX como Administrador: no título dele, o Administrador não vê **Não recebido**.
+
+### 6. Repasse da maquininha com ajuste (Financeiro)
+
+1. Em **A receber**, filtre **Tipo de contraparte: Adquirente** e a "Maquininha Fictícia", e marque:
+   - o débito de R$ 50,00 da correção (passo 6 da 4a), que entra pelo líquido, R$ 49,25;
+   - a 1ª parcela do crédito parcelado (R$ 30,00), pelo líquido, R$ 28,80.
+2. **Baixar selecionados:** o formulário inclui sozinho, negativo, o **débito da maquininha** de R$ 27,50 da devolução no cartão (passo 7 da 4a). Ele é um título a pagar e por isso não aparece em **A receber**.
+3. Escolha a conta do banco e informe o **Valor depositado pelo adquirente**, R$ 50,50. A soma dos líquidos é R$ 50,55, então a **linha de ajuste** fica em −R$ 0,05.
+   - Em **Categoria do ajuste**, escolha "Taxas de cartão": o ajuste negativo pede uma categoria de despesa.
+   - Até R$ 1,00, o ajuste não precisa de justificativa.
+
+### 7. Nota de vacina com duplicatas (Administrador, Gerente e Financeiro)
+
+1. Administrador, se ainda não existirem (a 4a começa com o banco zerado), cadastre como no passo 2 da Etapa 3:
+   - em **Suprimentos → Catálogo de vacinas**, a apresentação com o GTIN `7891234567895`;
+   - em **Suprimentos → Fornecedores**, o fornecedor `11.444.777/0001-61`.
+2. Gerente: **Estoque → Recebimentos → Novo recebimento**, importe `docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml`. Quem recebe a nota fica como quem lançou a conta a pagar dela e não aprova o pagamento, por isso o Gerente recebe e o Administrador aprova:
+   - lote `HOMOL04`, 2 caixas;
+   - sem pedido, com uma justificativa;
+   - 5 °C.
+
+   A tela do recebimento não mostra nada financeiro.
+3. Financeiro: **Financeiro → A pagar** mostra duas contas **A conferir** do fornecedor, `1003/001` e `1003/002`, de R$ 150,00 cada, com os vencimentos da nota. **Conferir título** em cada uma, com a categoria "Compra de vacinas": viram **Em aberto**. Sem pedido de compra, a aprovação não é dispensada.
+4. Financeiro: a tela não mostra **Aprovar pagamento** a quem conferiu (nem a quem mudou o valor).
+5. Administrador: **Aprovar pagamento** da `1003/001`. O cartão mostra o fornecedor, o documento, o valor, o vencimento, a categoria e quem conferiu.
+6. Financeiro: **Baixar título** da `1003/001`, do banco.
+
+### 8. Conta a pagar manual (Financeiro e Administrador)
+
+1. Financeiro: **A pagar → Lançamento manual**:
+   - contraparte em texto, "Concessionária Fictícia de Energia";
+   - descrição "Conta de energia";
+   - categoria "Energia elétrica";
+   - R$ 300,00 em 3 parcelas.
+
+   A prévia mostra 3 × R$ 100,00, de mês em mês.
+2. Administrador: **Aprovar pagamento** da 1ª parcela e **Cancelar título** da 3ª, com um motivo.
+3. Financeiro: a 2ª não oferece **Baixar título** nem a seleção para baixa, porque a conta a pagar precisa de aprovação antes.
+
+### 9. Depósito em trânsito e extrato (Caixa, Gerente e Financeiro)
+
+1. Caixa: **Sangria** de R$ 50,00 para o cofre.
+2. Gerente: em **Aprovações**, receba a sangria no cofre.
+3. Financeiro: **Financeiro → Transferências → Nova transferência ou depósito**, tipo "Depósito do cofre no banco", de R$ 50,00. O dinheiro sai do cofre na hora e fica **em trânsito**.
+4. Financeiro: **Confirmar depósito** com R$ 50,00. O **Extrato da conta** do banco (**Contas e extratos**) mostra a entrada. Um valor diferente exige nota e só outra pessoa confirma, não quem registrou o depósito (decisão 30).
+5. **O que conferir:**
+   - o Gerente vê só os movimentos da própria unidade e não vê o saldo do banco ("o saldo total desta conta é da rede");
+   - a nova transferência só oferece como destino as contas do mesmo CNPJ da origem.
+
+### 10. Fluxo de caixa e alertas (Financeiro)
+
+1. **Financeiro → Fluxo de caixa**, por unidade e consolidado, por dia, semana e mês. Em **Período até**, escolha uma data uns 4 meses à frente (o padrão vai do dia 1º do mês até hoje):
+   - o **realizado** traz as baixas: a fatura, o estorno da 2ª parcela, o PIX, o repasse da maquininha e a `1003/001`. O depósito não entra, porque transferência entre contas fica fora do realizado; só entraria uma diferença de chegada;
+   - o **previsto** traz a 2ª parcela da fatura, a duplicata `1003/002`, a 1ª e a 2ª parcelas da energia (a 3ª foi cancelada) e os recebíveis do cartão que faltam (pelo líquido);
+   - à parte, aparecem o que está **em trânsito** (R$ 0,00, porque o depósito já foi confirmado) e o saldo das **vendas a pessoas** em aberto, só somado e sem nomes.
+2. **Alertas:** aparece **conta a pagar esperando aprovação** (a `1003/002` e a 2ª parcela da energia).
+   - "Nota a conferir" aparece no passo 7, antes de conferir as duplicatas.
+   - Os alertas com prazo não aparecem com estes dados, porque tudo foi baixado, compensado ou confirmado: PIX sem baixa há mais de 3 dias, débito da maquininha há mais de 30 dias e depósito em trânsito há mais de 2 dias. Se a 4b for feita mais de 3 dias depois da 4a, o PIX de R$ 270,00 aparece no alerta antes do passo 5.
+
+### 11. Teto da baixa e abatimento (Financeiro e Administrador)
+
+1. **Teto (decisão 29).** Financeiro: na 1ª parcela da energia (aprovada no passo 8), **Baixar título** de R$ 60,00 do principal mais R$ 1,00 de juros. É recusado: sem autorização, a conta a pagar não leva juros nem multa.
+   - Administrador: no título, **Autorizar encargos/descontos** até R$ 5,00, com um motivo.
+   - Financeiro: a mesma baixa agora passa, e o título fica **Baixado em parte**. Quem autorizou não registra baixa acima do teto nesse título.
+   - Na conta a receber, desconto + retenções até 5 % do principal não precisam de autorização.
+   - Na conta a pagar, o desconto também: até 5 % do principal é livre; acima disso, só com a autorização, que então cobre os juros, a multa e o desconto somados. O teto soma todas as baixas do título.
+2. **Abatimento (decisão 31).** Administrador: na mesma parcela, **Abater saldo** dos R$ 40,00 restantes, com um motivo.
+   - O título fica **Baixado**, sem movimento na conta, e a baixa dele não se estorna mais.
+   - Quem lançou o título ou registrou baixa dele não abate.
+
+## Testar a Etapa 5 sozinho (registro de aplicações)
+
+Roteiro para homologar o registro de aplicações (M08, ADR-0013). Ele **continua a Etapa 4b**, com a mesma rede, e usa só **dados fictícios**.
+
+> **A triagem** traz uma lista inicial de perguntas **a validar pelo responsável técnico** antes do uso real.
+
+### 1. Preparar quem aplica
+
+1. **Administrador:** em **Usuários**, abra a pessoa que vai aplicar (o Gerente da unidade ou alguém com o papel Aplicador). Em **Registro profissional**, preencha o conselho **COREN**, o número `123456` e a UF da unidade, e clique em **Salvar**.
+2. Sem o registro, a aplicação é recusada com "Cadastre o seu registro profissional".
+
+### 2. Vacina com estoque e a venda
+
+1. **Catálogo:** se ainda não importou, rode `pnpm --filter @sl/api catalog:import-vaccines` (as 26 vacinas SBIm 2026/2027).
+2. **Estoque:** cadastre uma apresentação da vacina e dê entrada (nota ou saldo inicial), como na Etapa 3.
+3. **Venda:** em **Vendas**, faça uma venda a uma pessoa **adulta**, com essa vacina em **Aplicar agora**, e **Confirme a venda**.
+
+### 3. Aplicar
+
+1. Em **Aplicações**, a dose aparece na fila da unidade. Clique em **Aplicar**.
+2. Siga os passos:
+   - **Pessoa e vacina:** confira o nome e as doses anteriores.
+   - **Triagem:** responda **Não** em todas as perguntas. Para testar as regras:
+     - um **Sim** em "reação alérgica grave" bloqueia a aplicação;
+     - um **Sim** em "febre" pede o motivo.
+   - **Lote:** o primeiro vence antes e já vem marcado; escolher outro pede o motivo.
+   - **Dose, via e local.**
+   - **Confirmar:** clique em **Registrar aplicação**.
+3. Aparece o **comprovante**, com a vacina, o lote, a validade, a dose, o local, a data e hora e o vacinador com o COREN.
+4. **Estoque:** o lote perdeu uma dose.
+5. **Menor de idade:** repita com uma venda para uma criança que tenha o responsável cadastrado (Etapa 2). O primeiro passo pede o **responsável presente**.
+
+### 4. Cartão de vacinas e estorno
+
+1. Em **Pacientes**, abra a pessoa e clique na aba **Cartão de vacinas** (essa leitura fica na auditoria).
+   - O cartão segue o modelo impresso da rede. A dose aparece no espaço da linha da vacina, com Lab., Lote, Dose, Data e Ass.; a capa traz o CPF mascarado.
+   - A linha de cada vacina vem do **Catálogo de vacinas** (campo "Linha no cartão de vacinas"). Vacina sem linha aparece em "Outras vacinas".
+   - Teste o **Imprimir cartão** (A4 paisagem, com cores).
+   - Abaixo do cartão fica o **Histórico de aplicações**, com o estorno.
+   - **Dose de outro local:** clique em **Registrar dose de outro local** e lance, por exemplo, uma febre amarela de 2020 da rede pública. Ela aparece no espaço dela com o selo "Outro local" e na lista "Doses de outro local", onde pode ser **anulada** com motivo.
+   - **Situação vacinal:** no alto da aba, "Pode tomar agora" e "Próximas doses", pelo calendário SBIm. A lista muda quando você registra ou anula uma dose. É uma sugestão, a validar pelo responsável técnico.
+   - **Vacinas combinadas:** no catálogo, "Também conta para" (por exemplo, a tetraviral conta para a varicela).
+   - O papel **Aplicador** não abre a ficha do paciente (não tem a leitura de pacientes). Ele vê as doses anteriores no próprio passo a passo; a caderneta fica com o Gerente e o Administrador.
+2. Quem aplicou **não** vê **Estornar**. A tela explica que outra pessoa precisa estornar.
+3. **Outra pessoa** (o Administrador, ou o Gerente se foi outro quem aplicou) clica em **Estornar**, com o motivo. Confira:
+   - a aplicação fica riscada, com quem estornou e o motivo;
+   - a dose sai do cartão;
+   - a dose volta ao lote: no extrato do estoque aparece "Estorno de aplicação";
+   - a venda volta a ter a dose para aplicar.
+
+### 5. Auditoria
+
+Em **Auditoria**, aparecem:
+- "Vacina aplicada";
+- "Aplicação estornada";
+- "Histórico de vacinas aberto";
+- "Registro profissional do usuário alterado".
+
+Nenhum desses eventos traz o nome da pessoa, as respostas da triagem ou o texto dos motivos.
+
+## Testar o fiscal sozinho (NFS-e simulada)
+
+Roteiro do M13 com o **emissor simulado** (ADR-0015): as notas saem com número e chave fictícia, marcadas "Simulação — sem valor fiscal". O emissor nacional real chega com o certificado digital (decisão F3).
+
+1. **Configurar o CNPJ:** como Administrador ou Financeiro, abra **Fiscal** e depois **Configuração fiscal**. No CNPJ da unidade:
+   - ligue **Emitir nota automaticamente quando a venda for paga**;
+   - preencha a inscrição municipal, o código IBGE do município (Maceió é `2704302`), o regime, o código de tributação nacional do serviço (6 dígitos, a confirmar com o contador), a descrição e o ISS;
+   - clique em **Salvar**.
+2. **Vender e pagar:** faça uma venda e registre o pagamento inteiro.
+   - Na seção **Nota fiscal** da venda, a nota aparece "Na fila".
+   - Em até 30 segundos, ela fica **Autorizada**, com número e chave começando com `SIM`. Clique em **Atualizar** para ver.
+3. **Rejeição:** troque o código do serviço para `999999` e faça outra venda paga. A nota fica **Rejeitada**, com o motivo.
+   - Volte o código certo, abra a nota em **Fiscal** e clique em **Reenviar**.
+4. **Cancelar:** numa nota autorizada, clique em **Cancelar nota**, com um motivo de pelo menos 15 caracteres. A venda volta a aceitar uma nota nova (**Emitir nota**).
+5. **Venda paga antes de ligar a emissão:** na venda, **Emitir nota** põe a nota na fila à mão.
+6. **Auditoria:** aparecem "Configuração fiscal do CNPJ alterada", "Nota fiscal autorizada", "Nota fiscal rejeitada", "Nota fiscal reenviada" e "Nota fiscal cancelada".
 
 ## Primeiro acesso (referência técnica)
 

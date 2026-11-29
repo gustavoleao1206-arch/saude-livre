@@ -96,15 +96,20 @@ function seed(session: C.SessionContext): SuppliesStore {
     "Hepatite B sintética",
     "Tríplice viral sintética",
     "Vacina histórica sintética",
+    "Tetraviral sintética",
+    "Hexavalente sintética",
   ].map((name, i) =>
     C.VaccineSchema.parse({
       ...base,
       id: supplyId(i + 1),
       name,
-      abbreviation: ["INF", "HB", "TV", "HIS"][i],
-      route: i === 2 ? "subcutaneous" : "intramuscular",
+      abbreviation: ["INF", "HB", "TV", "HIS", "TETRA", "HEXA"][i],
+      cardGroup: ["influenza", "hepatitis_b", "mmr", null, "mmr", "hexa_penta"][i],
+      alsoCovers: i === 4 ? ["varicella"] : i === 5 ? ["hepatitis_b"] : [],
+      route: i === 2 || i === 4 ? "subcutaneous" : "intramuscular",
       productCount: 0,
-      status: i === 3 ? "inactive" : "active",
+      // As combinadas são registros históricos: preservam a massa ativa de vendas.
+      status: i >= 3 ? "inactive" : "active",
     }),
   );
   const products = Array.from({ length: 6 }, (_, i) =>
@@ -128,7 +133,7 @@ function seed(session: C.SessionContext): SuppliesStore {
   );
   const date = (days: number) =>
     new Date(Date.parse(`${today(session)}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
-  const suppliers = [365, 15, -1, null].map((days, i) =>
+  const suppliers = Array.from({ length: 4 }, (_, i) =>
     C.SupplierSchema.parse({
       ...base,
       id: supplyId(201 + i),
@@ -138,10 +143,6 @@ function seed(session: C.SessionContext): SuppliesStore {
       contactName: "Contato fictício",
       contactEmail: "comercial@example.test",
       contactPhone: "+5582999998888",
-      afeNumber: "AFE-DEMO",
-      licenseNumber: "LIC-DEMO",
-      licenseValidUntil: days === null ? null : date(days),
-      licenseStatus: C.supplierLicenseStatus(days === null ? null : date(days), today(session)),
     }),
   );
   const actor = { userId: "10000000-0000-4000-8000-000000000002", name: "Bruno Modelo", at: now() };

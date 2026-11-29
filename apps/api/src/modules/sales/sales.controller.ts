@@ -18,6 +18,9 @@ import {
   SaleRefundRerouteRequestSchema,
   SaleRefundSchema,
   SaleRequestCreateRequestSchema,
+  SalePackageSwapRequestSchema,
+  type PackageSwapOptions,
+  PackageSwapOptionsSchema,
   SalePaymentCreateRequestSchema,
   type SaleReceipt,
   SaleReceiptSchema,
@@ -59,6 +62,7 @@ import {
   type SaleRefundListQueryParsed,
   type SaleRefundRerouteInput,
   type SaleRequestCreateInput,
+  type SalePackageSwapInput,
 } from './sale-adjustments.service.js';
 import { type SalePaymentCreateInput, SalePaymentsService } from './sale-payments.service.js';
 import { SaleRequestsDispatcher } from './sale-requests.dispatcher.js';
@@ -84,6 +88,14 @@ const SALE_PROBLEMS = [
   'sale.price_not_found',
   'sale.beneficiary_required',
   'sale.payer_incomplete',
+  // Venda à empresa (4b): contrato da unidade, ativo e na vigência, com a empresa ativa e o item no contrato.
+  'contract.inactive',
+  'contract.item_not_covered',
+  'company.inactive',
+  // M09 (ADR-0016): o pacote ativo, com termo publicado e o preço avulso de cada vacina.
+  'package.inactive',
+  'package.term_missing',
+  'package.vaccine_without_price',
 ] as const;
 
 /**
@@ -141,7 +153,13 @@ export class SalesController {
   @Post()
   @RequirePermission('sales.write')
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'createSale', summary: 'Cria o rascunho (o preço vem da tabela vigente)' })
+  @ApiOperation({
+    operationId: 'createSale',
+    summary: 'Cria o rascunho (o preço vem da tabela vigente ou, na venda à empresa, do contrato)',
+    description:
+      'Venda à empresa (`customerKind` `company`): exige também `companies.read` na unidade e um contrato ativo e ' +
+      'na vigência desta unidade; o beneficiário da vacina é opcional e a venda é paga pela fatura.',
+  })
   @ResponseSchema(SaleSchema, { status: HttpStatus.CREATED, description: 'Rascunho' })
   @ApiProblems(...ADMIN_WRITE_PROBLEMS, ...SALE_PROBLEMS, 'conflict.idempotency')
   create(
@@ -395,6 +413,45 @@ export class SalesController {
     );
   }
 
+  @Post(':id/package-swap')
+  @RequirePermission('sales.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createSalePackageSwap',
+    summary:
+      'Pede a troca da vacina de uma dose pendente do pacote por outra da mesma linha do cartão (aprovação de outra pessoa)',
+  })
+  @ResponseSchema(SaleRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido pendente' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    ...SALE_PROBLEMS,
+    'sale.request_pending',
+    'sale.entitlement_not_cancellable',
+    'package.swap_other_line',
+    'conflict.idempotency',
+  )
+  createPackageSwap(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: SalePackageSwapRequestSchema }) body: SalePackageSwapInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<SaleRequest> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.adjustments.createRequest(auth, meta.client, id, { kind: 'package_swap', ...body }),
+      { idOf: (r) => r.id, reload: (rid) => this.sales.getRequest(auth, rid) },
+    );
+  }
+
   @Post(':id/receipts/:paymentId/print')
   @RequirePermission('sales.write')
   @HttpCode(HttpStatus.OK)
@@ -479,7 +536,11 @@ export class SaleRequestsController {
     'sale.price_changed',
     'sale.payer_incomplete',
     'sale.beneficiary_required',
+    'sale.entitlement_not_cancellable',
+    'package.swap_other_line',
     'cash.session_not_open',
+    'contract.inactive',
+    'company.inactive',
     'conflict.idempotency',
   )
   approve(
@@ -540,7 +601,7 @@ export class SaleRequestsController {
   }
 }
 
-/** Direitos de dose (2.1.4): consulta e troca do beneficiário de uma dose pendente. */
+/** Direitos de dose (2.1.4): consulta (também pela fila de aplicação) e troca do beneficiário de uma dose pendente. */
 @ApiTags('vendas')
 @ApiUnitHeader()
 @Controller({ path: 'dose-entitlements', version: '1' })
@@ -551,7 +612,9 @@ export class DoseEntitlementsController {
     private readonly idempotency: IdempotencyService,
   ) {}
 
+  /** A fila da sala de vacina (M08, ADR-0013) também lê: quem aplica (`applications.write`) não vê vendas. */
   @Get()
+  @RequirePermission(['sales.read', 'applications.write'])
   @ApiOperation({ operationId: 'listDoseEntitlements', summary: 'Direitos de dose vendidos na unidade' })
   @ResponseSchema(DoseEntitlementPageSchema, { description: 'Direitos de dose' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
@@ -560,6 +623,22 @@ export class DoseEntitlementsController {
     @Query({ schema: DoseEntitlementListQuerySchema }) query: DoseEntitlementListQueryParsed,
   ): Promise<DoseEntitlementPage> {
     return this.sales.entitlements(auth, query);
+  }
+
+  /** M09 (P6): as vacinas da mesma linha do cartão para a troca da dose do pacote, sem ler o catálogo do estoque. */
+  @Get(':id/package-swap-options')
+  @RequirePermission('sales.write')
+  @ApiOperation({
+    operationId: 'listPackageSwapOptions',
+    summary: 'Vacinas ativas da mesma linha do cartão para trocar a dose do pacote',
+  })
+  @ResponseSchema(PackageSwapOptionsSchema, { description: 'Vacinas da mesma linha, menos a atual' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  packageSwapOptions(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<PackageSwapOptions> {
+    return this.sales.packageSwapOptions(auth, id);
   }
 
   @Post(':id/beneficiary')

@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0024 (telas do M13: notas fiscais da unidade, configuração fiscal por CNPJ e a nota na venda; ADR-0015). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/fiscal/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/features/sales/detail.tsx",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/mocks/fiscal/**",
+    "apps/web/tests/fiscal/**",
+    "apps/web/tests/admin/**",
+    "apps/web/tests/commerce/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

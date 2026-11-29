@@ -7,6 +7,8 @@
 > - as FKs para tenants, unidades e usuários ficam só na migração;
 > - as recusas do banco levam o código estável no começo da mensagem.
 >
+> **Decisão 5 revogada em 23/11/2026** pelo proprietário ("No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença"). O cadastro de fornecedores não tem mais AFE nem licença, e a licença não recusa pedido nem põe o recebimento em quarentena (contratos 0.13.1, migração `20261123110000_fornecedores_sem_afe_e_licenca`). Os recebimentos e bloqueios antigos com quarentena continuam no histórico.
+>
 > Autor: Claude · 12/11/2026 · início autorizado pelo proprietário em 12/11/2026, logo após a homologação do M02.
 >
 > Revisada em 12/11/2026 depois de uma **revisão independente adversarial**. Os 22 achados (R1–R22) foram incorporados:
@@ -129,8 +131,8 @@ Papéis do sistema:
 3. **Fornecedor.**
    - CNPJ único na rede.
    - Pedido e recebimento só de fornecedor ativo.
-   - **Licença sanitária vencida:** recusa pedido novo, e o recebimento entra em **quarentena** (decisão 5).
-   - **AFE:** registrada pelo número.
+   - ~~**Licença sanitária vencida:** recusa pedido novo, e o recebimento entra em **quarentena** (decisão 5).~~ Revogada em 23/11/2026.
+   - ~~**AFE:** registrada pelo número.~~ Saiu do cadastro em 23/11/2026.
 4. **Pedido de compra.**
    - **Transições** (tabela fixa conferida por gatilho):
      - rascunho → submetido;
@@ -172,7 +174,7 @@ Papéis do sistema:
    - **Temperatura de chegada:**
      - obrigatória;
      - fora da faixa da apresentação, a entrada nasce bloqueada (origem chegada);
-     - fornecedor com licença vencida: entrada bloqueada (origem quarentena).
+     - ~~fornecedor com licença vencida: entrada bloqueada (origem quarentena).~~ Revogado em 23/11/2026 (decisão 5).
    - **Recusa na porta:** itens ou quantidades da nota que não entram (avaria, temperatura, divergência) ficam registrados com motivo e não geram movimento.
    - **Custo de aquisição** por dose:
      - fórmula: (valor do produto − desconto + frete + seguro + outras despesas + IPI + ICMS-ST) ÷ doses, em `numeric(14,4)`;
@@ -258,7 +260,7 @@ Papéis do sistema:
 - **NF-e de medicamentos e imunobiológicos:**
   - os grupos `rastro` (lote, validade, fabricação, quantidade por lote) e `med` (código ANVISA) permitem preencher o recebimento;
   - o CNPJ alfanumérico muda a validação da chave (a confirmar na nota técnica vigente).
-- **Distribuidor:** AFE e licença sanitária. A validade que importa é a da licença; a da AFE fica a confirmar.
+- **Distribuidor:** ~~AFE e licença sanitária. A validade que importa é a da licença; a da AFE fica a confirmar.~~ O proprietário tirou a AFE e a licença do cadastro em 23/11/2026. A conferência de que o distribuidor está regular fica fora do sistema, com o responsável técnico.
 - O **responsável técnico** confirma faixas, frequência de registro, procedimento de perdas e descarte **antes da homologação desta etapa** (atualizar o `ROADMAP.md`).
 
 ## 3. Fase B — Arquitetura
@@ -448,7 +450,7 @@ Prefixo `/api/v1`, convenções do M01 e do M02:
 | 2 | A rede usa **frasco multidose**? | **Controlar sempre em doses**, com a validade depois de aberto no catálogo. A abertura no atendimento entra com o M08. |
 | 3 | **Cadeia de frio** já nesta etapa? Com que frequência de registro? | **Sim, registro manual com alerta, no início e no fim do expediente** (frequência a confirmar pelo responsável técnico). |
 | 4 | **Alçada de aprovação** dos pedidos e tolerância no recebimento | **Todo pedido aprovado por outra pessoa.** Alçada por papel em Configurações (ex.: Gerente até R$ 20 mil; Financeiro e Administrador sem limite). Tolerância de 0% na quantidade. |
-| 5 | Fornecedor com **licença sanitária vencida** | **Recusar pedido novo; o recebimento entra em quarentena (bloqueado) até o Gerente liberar.** |
+| 5 | Fornecedor com **licença sanitária vencida** | ~~**Recusar pedido novo; o recebimento entra em quarentena (bloqueado) até o Gerente liberar.**~~ **Revogada em 23/11/2026:** o cadastro não tem mais AFE nem licença. |
 | 6 | **Perdas sem aprovação** até quantas doses por lote e dia? | **Até 10 doses**; acima disso, pedido de perda aprovado pelo Gerente. O ajuste de inventário, o estorno, a devolução e o saldo inicial sempre têm aprovação. |
 | 7 | **Recolhimento na rede** (fabricante ou ANVISA): quem registra? | **Só o Administrador** (permissão de rede, com MFA). O Gerente bloqueia na própria unidade. |
 | 8 | **Tolerância de preço** entre a nota e o pedido | **5%: acima disso, alerta e destaque na aprovação do recebimento** (não bloqueia). |

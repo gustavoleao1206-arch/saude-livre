@@ -9,6 +9,19 @@ import {
 } from './finance-config.controller.js';
 import { FinanceConfigService } from './finance-config.service.js';
 import { FinanceReconciliationService } from './finance-reconciliation.service.js';
+import { FinanceRecurringController } from './finance-recurring.controller.js';
+import { FinanceRecurringService } from './finance-recurring.service.js';
+import { FinanceReportsController } from './finance-reports.controller.js';
+import { FinanceReportsService } from './finance-reports.service.js';
+import {
+  FinanceStatementsController,
+  FinanceTransfersController,
+  SettlementBatchesController,
+  SettlementsController,
+} from './finance-settlements.controller.js';
+import { FinanceSettlementsService } from './finance-settlements.service.js';
+import { FinanceTitlesController } from './finance-titles.controller.js';
+import { FinanceTitlesService } from './finance-titles.service.js';
 
 /**
  * M06 — base do financeiro (Etapa 4a): contas, saldo inicial, configurações, adquirentes e categorias,
@@ -22,8 +35,22 @@ import { FinanceReconciliationService } from './finance-reconciliation.service.j
     FinanceUnitSettingsController,
     CardAcquirersController,
     FinanceCategoriesController,
+    FinanceTitlesController,
+    SettlementBatchesController,
+    SettlementsController,
+    FinanceTransfersController,
+    FinanceStatementsController,
+    FinanceReportsController,
+    FinanceRecurringController,
   ],
-  providers: [FinanceConfigService, FinanceReconciliationService],
+  providers: [
+    FinanceConfigService,
+    FinanceReconciliationService,
+    FinanceTitlesService,
+    FinanceSettlementsService,
+    FinanceReportsService,
+    FinanceRecurringService,
+  ],
   exports: [FinanceConfigService],
 })
 export class FinanceModule {}

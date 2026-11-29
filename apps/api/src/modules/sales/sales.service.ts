@@ -8,12 +8,19 @@ import {
   type DoseEntitlementStatus,
   effectiveDiscountPercent,
   type EntitlementBeneficiaryRequestSchema,
+  isContractInForce,
+  localDateTimeOf,
   moneyToCents,
   type Sale,
   type SaleCancelRequestSchema,
   type SaleCreateRequestSchema,
+  type SaleCustomerKind,
+  saleDraftIssues,
   type SaleExchangeRequestSchema,
   type SaleItemIntent,
+  type SaleItemKind,
+  type PackageSwapOptions,
+  type VaccineCardGroup,
   type SaleItemRequest,
   type SaleListQuerySchema,
   type SalePage,
@@ -40,10 +47,29 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { attachSoldEntitlements, detachEntitlements } from '../appointments/reservations.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
 import { discountLimitAt, priceSale, withinLimit } from './sale-pricing.js';
-import { loadSale, personNames, requestViews, SALE_INCLUDE, type SaleRow, saleView } from './sale-views.js';
+import { reduceInvoice, issueInvoice } from './sale-invoice.js';
+import {
+  customerName,
+  loadSale,
+  personNames,
+  requestViews,
+  SALE_INCLUDE,
+  type SaleRow,
+  saleView,
+} from './sale-views.js';
+import { unitToday } from '../cash/cash.service.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
+import {
+  type PackageRef,
+  packageDoses,
+  packageDosesUsableAt,
+  packageEntitlementRows,
+  packagesStillCurrent,
+  resolvePackages,
+} from './sale-packages.js';
 
 export type SaleCreateInput = z.output<typeof SaleCreateRequestSchema>;
 export type SaleUpdateInput = z.output<typeof SaleUpdateRequestSchema>;
@@ -134,6 +160,64 @@ export class SalesService {
     }
   }
 
+  /** Venda à empresa: além de vender, ler as empresas na unidade (2.3). */
+  private assertCompanyAccess(auth: RequestAuth, customerKind: string, unitId: string): void {
+    if (customerKind === 'company' && !hasAt(auth.grants, unitId, 'companies.read')) {
+      throw new ProblemException('access.forbidden');
+    }
+  }
+
+  /**
+   * Contrato da venda à empresa (2.4.9): da unidade da venda, ativo, na vigência (dia da unidade) e com a
+   * empresa ativa; os preços dele por item. Com `lock`, trava o contrato para leitura até o fim da
+   * transação (a confirmação; o encerramento e o cancelamento do contrato esperam, S12).
+   */
+  private async contractFor(tx: TenantTransactionClient, contractId: string, unitId: string, lock: boolean) {
+    if (lock) await tx.$queryRaw`SELECT id FROM company_contracts WHERE id = ${contractId}::uuid FOR SHARE`;
+    const contract = await tx.companyContract.findUnique({
+      where: { id: contractId },
+      select: { id: true, companyId: true, unitId: true, status: true, startsOn: true, endsOn: true },
+    });
+    if (!contract || contract.unitId !== unitId) throw fieldError('contractId', 'Selecione um contrato desta unidade');
+    if (lock) await tx.$queryRaw`SELECT id FROM client_companies WHERE id = ${contract.companyId}::uuid FOR SHARE`;
+    const company = await tx.clientCompany.findUnique({ where: { id: contract.companyId }, select: { status: true } });
+    if (company?.status !== 'active') throw new ProblemException('company.inactive');
+    const today = (await unitToday(tx, unitId)).toISOString().slice(0, 10);
+    const inForce = isContractInForce(
+      {
+        status: contract.status as 'active',
+        startsOn: contract.startsOn.toISOString().slice(0, 10),
+        endsOn: contract.endsOn ? contract.endsOn.toISOString().slice(0, 10) : null,
+      },
+      today,
+    );
+    if (!inForce) throw new ProblemException('contract.inactive');
+    const rows = await tx.companyContractPrice.findMany({
+      where: { contractId },
+      select: { itemKind: true, vaccineId: true, serviceId: true, price: true },
+    });
+    const prices = new Map(
+      rows.map((r) => [priceKey(r.itemKind as 'vaccine' | 'service', (r.vaccineId ?? r.serviceId)!), m2(r.price)]),
+    );
+    return { contractId: contract.id, companyId: contract.companyId, prices };
+  }
+
+  /** Regras do rascunho pelo tipo de cliente (contrato `saleDraftIssues`): pagador e beneficiários. */
+  private assertDraftRules(
+    customerKind: SaleCustomerKind,
+    draft: { payerPersonId: string | null; items: readonly SaleItemRequest[] },
+  ): void {
+    const issues = saleDraftIssues(customerKind, {
+      payerPersonId: draft.payerPersonId,
+      items: draft.items.map((i) => ({ itemKind: i.itemKind, beneficiaryPersonId: i.beneficiaryPersonId ?? null })),
+    });
+    if (issues.length) {
+      throw new ProblemException('validation_failed', {
+        errors: issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+  }
+
   async get(auth: RequestAuth, id: string): Promise<Sale> {
     return this.db.run(async (tx) => saleView(tx, await loadSale(tx, id, this.canRead(auth))));
   }
@@ -149,12 +233,14 @@ export class SalesService {
         ...(query.paymentStatus ? { paymentStatus: query.paymentStatus } : {}),
         ...(query.operatorId ? { createdBy: query.operatorId } : {}),
         ...(query.personId ? await personFilter(tx, query.personId) : {}),
+        ...(query.companyId ? { companyId: query.companyId } : {}),
         ...(query.from || query.to
           ? { createdAt: await unitDayRange(tx, auth, query.unitId, query.from, query.to) }
           : {}),
         ...(query.unpaidOver24h === 'true'
           ? {
               status: 'confirmed',
+              billing: 'counter',
               paidTotal: 0,
               confirmedAt: { lt: new Date(this.clock.now().getTime() - 86_400_000) },
             }
@@ -182,7 +268,9 @@ export class SalesService {
             number: s.number,
             status: s.status as SaleStatus,
             paymentStatus: s.paymentStatus as SalePaymentStatus,
+            customerKind: s.customerKind as SaleCustomerKind,
             payerName: s.payerPersonId ? (names.person.get(s.payerPersonId) ?? null) : null,
+            companyName: s.companyId ? customerName(s, names) : null,
             itemsLabel: s.items
               .filter((i) => i.quantity > i.cancelledQuantity)
               .map((i) => {
@@ -207,19 +295,24 @@ export class SalesService {
 
   private async assertPeople(
     tx: TenantTransactionClient,
-    payerId: string,
+    payerId: string | null,
     items: readonly SaleItemRequest[],
     strictPayer: boolean,
   ): Promise<void> {
-    const ids = [payerId, ...items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x)];
+    const ids = [
+      ...(payerId ? [payerId] : []),
+      ...items.map((i) => i.beneficiaryPersonId).filter((x): x is string => !!x),
+    ];
     const people = await tx.patient.findMany({
       where: { id: { in: ids } },
       select: { id: true, status: true, isPatient: true, cpfIndex: true, phone1: true },
     });
     const byId = new Map(people.map((p) => [p.id, p]));
-    const payer = byId.get(payerId);
-    if (!payer || payer.status !== 'active') throw fieldError('payerPersonId', 'Selecione um pagador ativo');
-    if (strictPayer && (!payer.cpfIndex || !payer.phone1)) throw new ProblemException('sale.payer_incomplete');
+    if (payerId) {
+      const payer = byId.get(payerId);
+      if (!payer || payer.status !== 'active') throw fieldError('payerPersonId', 'Selecione um pagador ativo');
+      if (strictPayer && (!payer.cpfIndex || !payer.phone1)) throw new ProblemException('sale.payer_incomplete');
+    }
     items.forEach((item, i) => {
       if (!item.beneficiaryPersonId) return;
       const p = byId.get(item.beneficiaryPersonId);
@@ -236,14 +329,18 @@ export class SalesService {
     });
   }
 
-  /** Itens com o preço vigente (o cliente nunca manda preço) e os totais com o rateio. */
+  /**
+   * Itens com o preço vigente (o cliente nunca manda preço) e os totais com o rateio. Na venda à empresa, o
+   * preço é o do contrato (`contractPrices`): item fora dele → `contract.item_not_covered`.
+   */
   private async priceItems(
     tx: TenantTransactionClient,
     unitId: string,
     items: readonly SaleItemRequest[],
     saleDiscount: DiscountRequest | null,
+    contractPrices: ReadonlyMap<string, string> | null = null,
   ) {
-    const prices = await currentPrices(tx, unitId, this.clock.now());
+    const prices = contractPrices ? null : await currentPrices(tx, unitId, this.clock.now());
     const [vaccines, services] = await Promise.all([
       tx.vaccine.findMany({
         where: { id: { in: items.filter((i) => i.itemKind === 'vaccine').map((i) => i.itemId) } },
@@ -252,11 +349,22 @@ export class SalesService {
         where: { id: { in: items.filter((i) => i.itemKind === 'service').map((i) => i.itemId) } },
       }),
     ]);
+    // M09 (ADR-0016): pacote ativo, termo publicado e preço avulso de cada vacina; a venda à empresa não tem pacote.
+    const packageRefs = prices ? await resolvePackages(tx, items, prices) : items.map(() => null);
     const active = new Set([...vaccines, ...services].filter((x) => x.status === 'active').map((x) => x.id));
     const listPrices = items.map((item, i) => {
-      if (!active.has(item.itemId))
+      if (item.itemKind !== 'package' && !active.has(item.itemId))
         throw fieldError(`items.${String(i)}.itemId`, 'Selecione uma vacina ou um serviço ativo');
-      const price = prices.get(priceKey(item.itemKind, item.itemId));
+      if (contractPrices) {
+        const price = contractPrices.get(priceKey(item.itemKind, item.itemId));
+        if (!price) {
+          throw new ProblemException('contract.item_not_covered', {
+            errors: [{ path: `items.${String(i)}.itemId`, message: 'Este item não está no contrato da empresa' }],
+          });
+        }
+        return moneyToCents(price);
+      }
+      const price = prices!.get(priceKey(item.itemKind, item.itemId));
       if (!price) {
         throw new ProblemException('sale.price_not_found', {
           errors: [{ path: `items.${String(i)}.itemId`, message: 'Sem preço vigente nesta unidade' }],
@@ -272,7 +380,7 @@ export class SalesService {
       })),
       saleDiscount,
     );
-    return { listPrices, totals };
+    return { listPrices, totals, packageRefs };
   }
 
   private async writeItems(
@@ -283,6 +391,7 @@ export class SalesService {
     listPrices: readonly bigint[],
     totals: ReturnType<typeof priceSale>,
     firstPosition = 1,
+    packageRefs: readonly (PackageRef | null)[] = [],
   ): Promise<void> {
     for (const [i, item] of items.entries()) {
       const line = totals.lines[i]!;
@@ -294,6 +403,9 @@ export class SalesService {
           itemKind: item.itemKind,
           vaccineId: item.itemKind === 'vaccine' ? item.itemId : null,
           serviceId: item.itemKind === 'service' ? item.itemId : null,
+          packageId: item.itemKind === 'package' ? item.itemId : null,
+          packageVersionId: packageRefs[i]?.versionId ?? null,
+          packageTermId: packageRefs[i]?.termId ?? null,
           beneficiaryPersonId: item.beneficiaryPersonId,
           quantity: item.quantity,
           intent: item.intent,
@@ -309,16 +421,29 @@ export class SalesService {
 
   async create(auth: RequestAuth, client: ClientInfo, input: SaleCreateInput): Promise<Sale> {
     this.assertUnit(auth, input.unitId, 'sales.write');
+    this.assertCompanyAccess(auth, input.customerKind, input.unitId);
     return this.db.run(async (tx) => {
+      const contract =
+        input.customerKind === 'company' ? await this.contractFor(tx, input.contractId!, input.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
-      const { listPrices, totals } = await this.priceItems(tx, input.unitId, input.items, input.saleDiscount);
+      const { listPrices, totals, packageRefs } = await this.priceItems(
+        tx,
+        input.unitId,
+        input.items,
+        input.saleDiscount,
+        contract?.prices ?? null,
+      );
       const unit = await tx.unit.findUniqueOrThrow({ where: { id: input.unitId }, select: { legalEntityId: true } });
       const sale = await tx.sale.create({
         data: {
           tenantId: auth.session.tenantId,
           unitId: input.unitId,
           legalEntityId: unit.legalEntityId,
+          customerKind: input.customerKind,
+          billing: contract ? 'invoice' : 'counter',
           payerPersonId: input.payerPersonId,
+          companyId: contract?.companyId ?? null,
+          contractId: contract?.contractId ?? null,
           grossTotal: centsToMoney(totals.gross),
           discountTotal: centsToMoney(totals.discount),
           total: centsToMoney(totals.total),
@@ -330,7 +455,7 @@ export class SalesService {
           updatedBy: auth.user.id,
         },
       });
-      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals);
+      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals, 1, packageRefs);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -339,7 +464,13 @@ export class SalesService {
           action: 'sale.created',
           entityType: 'sale',
           entityId: sale.id,
-          changes: { unitId: input.unitId, itemCount: input.items.length, total: centsToMoney(totals.total) },
+          changes: {
+            unitId: input.unitId,
+            customerKind: input.customerKind,
+            contractId: contract?.contractId ?? null,
+            itemCount: input.items.length,
+            total: centsToMoney(totals.total),
+          },
         },
         tx,
       );
@@ -350,6 +481,7 @@ export class SalesService {
   private async writable(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<SaleRow> {
     const sale = await loadSale(tx, id, this.canRead(auth), true);
     if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
+    this.assertCompanyAccess(auth, sale.customerKind, sale.unitId);
     return sale;
   }
 
@@ -358,10 +490,19 @@ export class SalesService {
       const sale = await this.writable(tx, auth, id);
       if (sale.status !== 'draft') throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, input.version);
+      this.assertDraftRules(sale.customerKind as SaleCustomerKind, input);
+      const contract =
+        sale.customerKind === 'company' ? await this.contractFor(tx, sale.contractId!, sale.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
-      const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.items, input.saleDiscount);
+      const { listPrices, totals, packageRefs } = await this.priceItems(
+        tx,
+        sale.unitId,
+        input.items,
+        input.saleDiscount,
+        contract?.prices ?? null,
+      );
       await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
-      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals);
+      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals, 1, packageRefs);
       await tx.sale.update({
         where: { id: sale.id },
         data: {
@@ -407,7 +548,10 @@ export class SalesService {
     const [last] = await tx.$queryRaw<{ n: number | null }[]>`
       SELECT max(number) AS n FROM sales WHERE unit_id = ${sale.unitId}::uuid`;
     const number = (last?.n ?? 0) + 1;
-    const unit = await tx.unit.findUniqueOrThrow({ where: { id: sale.unitId }, select: { legalEntityId: true } });
+    const unit = await tx.unit.findUniqueOrThrow({
+      where: { id: sale.unitId },
+      select: { legalEntityId: true, timezone: true },
+    });
     await tx.sale.update({
       where: { id: sale.id },
       data: {
@@ -422,7 +566,15 @@ export class SalesService {
       },
     });
     const rows: Prisma.DoseEntitlementCreateManyInput[] = [];
+    const packagePrices = sale.items.some((i) => i.itemKind === 'package')
+      ? await currentPrices(tx, sale.unitId, this.clock.now())
+      : null;
     for (const item of sale.items) {
+      if (item.itemKind === 'package') {
+        const confirmedOn = localDateTimeOf(this.clock.now(), unit.timezone).date;
+        rows.push(...(await packageEntitlementRows(tx, sale, item, packagePrices!, confirmedOn)));
+        continue;
+      }
       if (item.itemKind !== 'vaccine') continue;
       for (let dose = 1; dose <= item.quantity; dose += 1) {
         rows.push({
@@ -431,13 +583,40 @@ export class SalesService {
           saleItemId: item.id,
           vaccineId: item.vaccineId!,
           beneficiaryPersonId: item.beneficiaryPersonId,
+          // Venda à empresa sem o nome do funcionário: a dose é da empresa (decisão 9).
+          companyId: item.beneficiaryPersonId ? null : sale.companyId,
           doseIndex: dose,
           intent: item.intent!,
           soldUnitId: sale.unitId,
         });
       }
     }
-    if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
+    if (rows.length) {
+      await tx.doseEntitlement.createMany({ data: rows });
+      // M07a (ADR-0018): a venda na chegada entra nas doses "a vender" do agendamento da pessoa, hoje, na unidade.
+      const created = await tx.doseEntitlement.findMany({
+        where: { saleId: sale.id, status: 'pending' },
+        select: { id: true, vaccineId: true, beneficiaryPersonId: true },
+        orderBy: [{ saleItemId: 'asc' }, { doseIndex: 'asc' }],
+      });
+      await attachSoldEntitlements(tx, { unitId: sale.unitId }, created);
+    }
+    if (sale.customerKind === 'company') {
+      await issueInvoice(
+        tx,
+        {
+          id: sale.id,
+          tenantId: sale.tenantId,
+          unitId: sale.unitId,
+          companyId: sale.companyId!,
+          contractId: sale.contractId!,
+          total: m2(sale.total),
+        },
+        unit.legalEntityId,
+        number,
+        by,
+      );
+    }
     return rows.length;
   }
 
@@ -448,22 +627,39 @@ export class SalesService {
    */
   private async assertStillCurrent(tx: TenantTransactionClient, sale: SaleRow): Promise<void> {
     const items = sale.items.map((i) => ({
-      itemKind: i.itemKind as 'vaccine' | 'service',
-      itemId: (i.vaccineId ?? i.serviceId)!,
+      itemKind: i.itemKind as SaleItemKind,
+      itemId: (i.vaccineId ?? i.serviceId ?? i.packageId)!,
       beneficiaryPersonId: i.beneficiaryPersonId,
       quantity: i.quantity,
       intent: (i.intent as SaleItemIntent | null) ?? null,
       discount: null,
     }));
-    await this.assertPeople(tx, sale.payerPersonId!, items, true);
-    const prices = await currentPrices(tx, sale.unitId, this.clock.now());
-    const changed = sale.items.filter((i) => {
-      const current = prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!));
-      return !current || current.price !== m2(i.listPrice);
-    });
+    await this.assertPeople(tx, sale.payerPersonId, items, sale.customerKind === 'person');
+    let changed: SaleRow['items'];
+    if (sale.customerKind === 'company') {
+      // Venda à empresa: o contrato ainda vale (travado até o fim da transação) e o preço é o dele.
+      const contract = await this.contractFor(tx, sale.contractId!, sale.unitId, true);
+      changed = sale.items.filter(
+        (i) =>
+          contract.prices.get(priceKey(i.itemKind as 'vaccine' | 'service', (i.vaccineId ?? i.serviceId)!)) !==
+          m2(i.listPrice),
+      );
+    } else {
+      const prices = await currentPrices(tx, sale.unitId, this.clock.now());
+      changed = sale.items.filter((i) => {
+        const current = prices.get(priceKey(i.itemKind as SaleItemKind, (i.vaccineId ?? i.serviceId ?? i.packageId)!));
+        return !current || current.price !== m2(i.listPrice);
+      });
+    }
     if (changed.length) {
       throw new ProblemException('sale.price_changed', {
         detail: `${String(changed.length)} item(ns) com preço diferente do rascunho.`,
+      });
+    }
+    // M09: o pacote mudou de composição ou de termo (ou foi desativado) desde o rascunho: grave o rascunho de novo.
+    if (!(await packagesStillCurrent(tx, sale.items))) {
+      throw new ProblemException('sale.price_changed', {
+        detail: 'O pacote mudou de composição ou de termo desde o rascunho (ou foi desativado).',
       });
     }
   }
@@ -578,10 +774,26 @@ export class SalesService {
           detail: 'A venda tem pagamento ou pedido pendente: use o pedido de cancelamento com devolução.',
         });
       }
-      if ((await tx.doseEntitlement.count({ where: { saleId: sale.id, status: { not: 'pending' } } })) > 0) {
+      // A dose agendada ou reservada sai do agendamento junto (M07a, regra 8); a aplicada não se cancela.
+      const notOpen = await tx.doseEntitlement.count({
+        where: { saleId: sale.id, status: { notIn: ['pending', 'scheduled', 'reserved'] } },
+      });
+      if (notOpen > 0) {
         throw new ProblemException('sale.entitlement_not_cancellable');
       }
+      // Venda à empresa: com alguma parcela da fatura baixada, o cancelamento é pelo pedido (2.4.9).
+      const settled = await tx.financeTitle.count({
+        where: { saleId: sale.id, origin: 'sale_invoice', status: { not: 'cancelled' }, settledAmount: { gt: 0 } },
+      });
+      if (settled > 0) {
+        throw new ProblemException('sale.invalid_transition', {
+          detail: 'A fatura já tem baixa: use o pedido de cancelamento.',
+        });
+      }
       await this.cancelAll(tx, sale, auth.user.id, input.reason);
+      if (sale.customerKind === 'company') {
+        await reduceInvoice(tx, sale.id, 0n, auth.user.id, `Venda cancelada: ${input.reason}`, this.clock.now());
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -601,6 +813,17 @@ export class SalesService {
   /** Cancela todas as doses e itens e fecha a venda (usado também pela aprovação do cancelamento total). */
   async cancelAll(tx: TenantTransactionClient, sale: SaleRow, by: string, reason: string): Promise<void> {
     const now = this.clock.now();
+    // M07a (regra 8): as doses agendadas ou reservadas saem do agendamento (reserva liberada) antes de cancelar.
+    const scheduled = await tx.doseEntitlement.findMany({
+      where: { saleId: sale.id, status: { in: ['scheduled', 'reserved'] } },
+      select: { id: true },
+    });
+    await detachEntitlements(
+      tx,
+      scheduled.map((e) => e.id),
+      by,
+      now,
+    );
     await tx.doseEntitlement.updateMany({
       where: { saleId: sale.id, status: 'pending' },
       data: { status: 'cancelled', cancelledAt: now, cancelledBy: by },
@@ -628,8 +851,20 @@ export class SalesService {
         throw new ProblemException('sale.invalid_transition');
       assertVersion(sale, input.version);
       if (sale.requests.some((r) => r.status === 'pending')) throw new ProblemException('sale.request_pending');
+      // M09: o pacote não entra na troca sem devolução: as doses dele saem pelo pedido de cancelamento (P4), e uma
+      // venda nova vende o pacote.
+      input.cancel.forEach((c, i) => {
+        if (sale.items.find((x) => x.id === c.itemId)?.itemKind === 'package') {
+          throw fieldError(`cancel.${String(i)}.itemId`, 'As doses do pacote saem pelo pedido de cancelamento');
+        }
+      });
       const { lines, total: cancelled } = await cancellationOf(tx, sale, input.cancel, 'cancel');
-      await this.assertPeople(tx, sale.payerPersonId!, input.add, false);
+      input.add.forEach((item, i) => {
+        if (item.itemKind === 'package') {
+          throw fieldError(`add.${String(i)}.itemKind`, 'O pacote não entra na troca; faça uma venda nova');
+        }
+      });
+      await this.assertPeople(tx, sale.payerPersonId, input.add, false);
       const { listPrices, totals } = await this.priceItems(tx, sale.unitId, input.add, null);
       const courtesy = totals.gross > 0n && totals.total === 0n;
       const limit = await discountLimitAt(tx, auth, sale.unitId);
@@ -860,15 +1095,23 @@ export class SalesService {
   // ---------------------------------------------------------------- direitos de dose
 
   async entitlements(auth: RequestAuth, query: DoseEntitlementListQueryParsed): Promise<DoseEntitlementPage> {
-    this.assertUnit(auth, query.unitId, 'sales.read');
+    // Quem vende ou quem aplica (a fila da sala de vacina, M08): sem preço nem pagador no retorno.
+    if (!unitsWith(auth.grants, auth.units, 'applications.write').includes(query.unitId)) {
+      this.assertUnit(auth, query.unitId, 'sales.read');
+    }
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('dose_entitlements', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
+      const aliases = query.personId ? await personAliases(tx, query.personId) : null;
+      // Com a pessoa (M09, Q1): também as doses de pacote vendidas em outra unidade que valem nesta (mesmo saldo).
+      const elsewhere = aliases && !query.saleId ? await packageDosesUsableAt(tx, query.unitId, aliases) : [];
       const rows = await tx.doseEntitlement.findMany({
         where: {
-          soldUnitId: query.unitId,
+          ...(elsewhere.length
+            ? { OR: [{ soldUnitId: query.unitId }, { id: { in: elsewhere } }] }
+            : { soldUnitId: query.unitId }),
           ...(query.saleId ? { saleId: query.saleId } : {}),
-          ...(query.personId ? { beneficiaryPersonId: { in: await personAliases(tx, query.personId) } } : {}),
+          ...(aliases ? { beneficiaryPersonId: { in: aliases } } : {}),
           ...(query.status ? { status: query.status } : {}),
           ...(after ? { id: { lt: after.id } } : {}),
         },
@@ -896,6 +1139,7 @@ export class SalesService {
     ]);
     const vaccine = new Map(vaccines.map((v) => [v.id, v.name]));
     const person = new Map(people.map((p) => [p.id, displayNameOf(p)]));
+    const packageOf = await packageDoses(tx, rows, this.clock.now());
     return rows.map((r) => ({
       id: r.id,
       saleId: r.saleId,
@@ -913,7 +1157,40 @@ export class SalesService {
       applicationUnitId: r.applicationUnitId,
       createdAt: r.createdAt.toISOString(),
       cancelledAt: r.cancelledAt?.toISOString() ?? null,
+      ...(packageOf.has(r.id) ? { package: packageOf.get(r.id)! } : {}),
     }));
+  }
+
+  /**
+   * M09 (P6): as vacinas ativas da mesma linha do cartão da dose do pacote, menos a atual, para o diálogo de troca.
+   * Dose de outra unidade (sem `sales.write` nela) ou inexistente: `resource.not_found`.
+   */
+  async packageSwapOptions(auth: RequestAuth, id: string): Promise<PackageSwapOptions> {
+    return this.db.run(async (tx) => {
+      const dose = await tx.doseEntitlement.findUnique({
+        where: { id },
+        select: { soldUnitId: true, vaccineId: true, packageItemPosition: true },
+      });
+      if (!dose || !hasAt(auth.grants, dose.soldUnitId, 'sales.write'))
+        throw new ProblemException('resource.not_found');
+      if (dose.packageItemPosition === null) throw fieldError('id', 'Esta dose não é de pacote');
+      const current = await tx.vaccine.findUniqueOrThrow({
+        where: { id: dose.vaccineId },
+        select: { cardGroup: true },
+      });
+      const options = current.cardGroup
+        ? await tx.vaccine.findMany({
+            where: { status: 'active', cardGroup: current.cardGroup, id: { not: dose.vaccineId } },
+            select: { id: true, name: true },
+            orderBy: { name: 'asc' },
+          })
+        : [];
+      return {
+        entitlementId: id,
+        cardGroup: (current.cardGroup as VaccineCardGroup | null) ?? null,
+        items: options.map((v) => ({ vaccineId: v.id, vaccineName: v.name })),
+      };
+    });
   }
 
   /** Troca o beneficiário de uma dose pendente da venda a pessoa (paciente ativo; auditado). */

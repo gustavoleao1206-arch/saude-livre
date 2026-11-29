@@ -8,6 +8,7 @@ const sorted = (codes: string[]) => [...codes].sort();
 const READS_BY_UNIT = [
   'applications.read',
   'appointments.read',
+  'companies.read',
   'crm.read',
   'finance.read',
   'fiscal.read',
@@ -54,6 +55,18 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         ...MANAGER_SUPPLIES,
         ...SALES_DAILY,
         'sales.approve',
+        // M08 (0.8.0): aplicar e aprovar o estorno de outra pessoa.
+        'applications.write',
+        'applications.reverse',
+        // M13 (0.11.0): reenviar e cancelar as notas da unidade.
+        'fiscal.write',
+        // M11 modo A (0.12.0, C11): registrar o contato da lista do CRM.
+        'crm.contact',
+        // M07a (0.13.0, AG6): agendar e cuidar da grade da unidade.
+        'appointments.manage',
+        'appointments.settings',
+        // M12 (0.20.0, RL3): exportar os relatórios das próprias unidades.
+        'reports.export',
       ]),
     );
     expect(byKey.finance).toEqual(
@@ -64,19 +77,50 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'finance.approve',
         'finance.settings.manage',
         'reports.read',
+        'reports.export',
         'stock.read',
         'purchases.read',
         'purchases.approve',
         'suppliers.read',
         'suppliers.manage',
+        // Etapa 4b (decisão 8): empresas clientes e contratos.
+        'companies.read',
+        'companies.manage',
+        // M13 (0.11.0): notas fiscais e a configuração de cada CNPJ.
+        'fiscal.read',
+        'fiscal.write',
+        'fiscal.settings.manage',
       ]),
     );
     expect(byKey.reception).toEqual(
-      sorted(['appointments.read', 'dashboard.view', 'patients.read', 'sales.read', ...PATIENT_WRITES, ...SALES_DAILY]),
+      sorted([
+        'appointments.read',
+        'dashboard.view',
+        'patients.read',
+        'sales.read',
+        ...PATIENT_WRITES,
+        ...SALES_DAILY,
+        // M11 modo A (0.12.0, C11): a lista de contatos do CRM.
+        'crm.read',
+        'crm.contact',
+        // M07a (0.13.0, AG6): agenda, remarca, cancela, chegada, falta e contato; a grade, não.
+        'appointments.manage',
+        // M09 (0.14.0, ADR-0016): consulta os pacotes para vender; gerir o catálogo é do Administrador.
+        'packages.read',
+      ]),
     );
-    expect(byKey.cashier).toEqual(sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY]));
+    expect(byKey.cashier).toEqual(
+      sorted(['dashboard.view', 'patients.read', 'sales.read', ...SALES_DAILY, 'packages.read']),
+    );
     expect(byKey.vaccinator).toEqual(
-      sorted(['applications.read', 'appointments.read', 'dashboard.view', 'stock.read', ...STOCK_DAILY]),
+      sorted([
+        'applications.read',
+        'applications.write',
+        'appointments.read',
+        'dashboard.view',
+        'stock.read',
+        ...STOCK_DAILY,
+      ]),
     );
     expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', ...READS_BY_UNIT]));
   });
@@ -117,9 +161,14 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
   it('M05: aprovar vendas fica com o Gerente; preços e a aprovação do financeiro, só na rede', () => {
     const holders = (code: string) => SYSTEM_ROLES.filter((r) => byKey[r.key]?.includes(code)).map((r) => r.key);
     expect(holders('sales.approve')).toEqual(['network_admin', 'unit_manager']);
+    // M12 (RL3): exportar relatórios; o Auditor só vê.
+    expect(holders('reports.export')).toEqual(['network_admin', 'unit_manager', 'finance']);
+    expect(holders('reports.read')).toEqual(['network_admin', 'unit_manager', 'finance', 'auditor']);
     expect(holders('sales.prices.manage')).toEqual(['network_admin']);
     expect(holders('finance.approve')).toEqual(['network_admin', 'finance']);
     expect(holders('finance.write')).toEqual(['network_admin', 'finance']);
+    // Etapa 4b (decisão 8): empresas e contratos geridos pelo Administrador e pelo Financeiro.
+    expect(holders('companies.manage')).toEqual(['network_admin', 'finance']);
     // Recepção e Caixa sem MFA: nunca recebem permissão sensível (aprovar fica com quem tem MFA).
     for (const key of ['reception', 'cashier']) expect(requiresMfa(byKey[key] ?? []), key).toBe(false);
   });

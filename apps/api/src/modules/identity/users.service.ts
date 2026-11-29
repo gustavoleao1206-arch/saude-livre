@@ -27,18 +27,26 @@ import { AccessRevocationService } from '../../core/auth/access-revocation.servi
 import { clearLoginAttemptsOf, originLocksOf } from '../../core/auth/login-attempt-queries.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
+import type {
+  ProfessionalCouncil,
+  ProfessionalRegistryUpdateRequestSchema,
+  ProfessionalRegistryView,
+} from '@sl/contracts';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { isUniqueViolation } from '../../core/db/db-errors.js';
 import { ilike } from '../../core/db/search.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { PiiCipher } from '../../core/crypto/pii.js';
+import { maskCns } from '@sl/contracts';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { membershipKey, resolveMemberships } from './membership-grants.js';
 import { grantsOf, mfaEnrolledIds, toMemberships, toUser, USER_SELECT, type UserRow } from './user-view.js';
 
 export type CreateUserInput = z.output<typeof CreateUserRequestSchema>;
+export type ProfessionalRegistryUpdateInput = z.output<typeof ProfessionalRegistryUpdateRequestSchema>;
 export type UpdateUserInput = z.output<typeof UpdateUserRequestSchema>;
 
 /** Filtro de visibilidade (3.6.6) para consultas: `undefined` = vê todos. */
@@ -66,6 +74,7 @@ export class UsersService {
     private readonly audit: AuditService,
     private readonly revocation: AccessRevocationService,
     private readonly cursors: CursorCodec,
+    private readonly pii: PiiCipher,
   ) {}
 
   async list(auth: RequestAuth, query: UserListQueryParsed): Promise<UserPage> {
@@ -442,6 +451,87 @@ export class UsersService {
    * a linha com o UUID em qualquer caixa, mas a regra da própria conta compara texto
    * (`/users/<PRÓPRIO-ID-EM-MAIÚSCULAS>` não pode passar por outra pessoa).
    */
+  // ================================================================ registro profissional (M08)
+
+  /** O registro profissional (COREN e afins) de um usuário que quem opera gerencia. */
+  async professionalRegistry(auth: RequestAuth, id: string): Promise<ProfessionalRegistryView> {
+    const scope = operatorScope(auth);
+    return this.db.run(async (tx) => {
+      const target = await this.lockManageable(tx, scope, id);
+      return { registry: await this.registryOf(tx, auth.session.tenantId, target.id) };
+    });
+  }
+
+  /**
+   * Cadastra, troca ou remove (`null`) o registro profissional; a aplicação de vacina o exige (ADR-0013). O CNS do
+   * vacinador (0.22.0, envio à RNDS) vai cifrado: ausente mantém o atual, `null` remove. Nunca na auditoria.
+   */
+  async setProfessionalRegistry(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: ProfessionalRegistryUpdateInput,
+  ): Promise<ProfessionalRegistryView> {
+    const scope = operatorScope(auth);
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const target = await this.lockManageable(tx, scope, id);
+      let cnsChanged = false;
+      if (input.registry) {
+        const { cns, ...registry } = input.registry;
+        const owner = { tenantId, userId: target.id };
+        const current = await tx.professionalRegistry.findUnique({ where: { tenantId_userId: owner } });
+        const currentCns = current?.cnsCiphertext ? this.pii.openProfessionalCns(owner, current.cnsCiphertext) : null;
+        const nextCns = cns === undefined ? currentCns : cns;
+        cnsChanged = nextCns !== currentCns;
+        const data = {
+          ...registry,
+          // Mesmo CNS: o texto cifrado fica como está (a aplicação compara a cópia byte a byte).
+          cnsCiphertext: cnsChanged
+            ? nextCns === null
+              ? null
+              : this.pii.sealProfessionalCns(owner, nextCns)
+            : (current?.cnsCiphertext ?? null),
+          updatedAt: this.clock.now(),
+          updatedBy: auth.user.id,
+        };
+        await tx.professionalRegistry.upsert({
+          where: { tenantId_userId: owner },
+          create: { ...owner, ...data },
+          update: data,
+        });
+      } else {
+        await tx.professionalRegistry.deleteMany({ where: { userId: target.id } });
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'user.professional_registry_updated',
+          entityType: 'user',
+          entityId: target.id,
+          entityLabel: target.name,
+          changes: input.registry
+            ? { council: input.registry.council, uf: input.registry.uf, cnsChanged, removed: false }
+            : { removed: true },
+        },
+        tx,
+      );
+      return { registry: await this.registryOf(tx, tenantId, target.id) };
+    });
+  }
+
+  private async registryOf(tx: TenantTransactionClient, tenantId: string, userId: string) {
+    const row = await tx.professionalRegistry.findUnique({ where: { tenantId_userId: { tenantId, userId } } });
+    if (!row) return null;
+    const cns = row.cnsCiphertext ? this.pii.openProfessionalCns({ tenantId, userId }, row.cnsCiphertext) : null;
+    return {
+      council: row.council as ProfessionalCouncil,
+      number: row.number,
+      uf: row.uf,
+      cnsHint: cns === null ? null : maskCns(cns),
+    };
+  }
+
   private async lockManageable(
     tx: TenantTransactionClient,
     scope: OperatorScope,

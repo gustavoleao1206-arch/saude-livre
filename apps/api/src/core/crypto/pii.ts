@@ -11,6 +11,9 @@ import { AeadBox, type Bytes, deriveSubkey, toBytes } from './secret-box.js';
  */
 export type PiiField = 'cpf' | 'cns' | 'foreign_document';
 
+/** M08 (ADR-0013): textos livres da aplicação (motivos), abertos só na pessoa da aplicação. */
+export type PiiNoteField = 'application_note' | 'external_dose_note';
+
 /** Registro dono do identificador: o texto cifrado só abre nesta pessoa deste tenant. */
 export interface PiiOwner {
   readonly tenantId: string;
@@ -42,7 +45,36 @@ export class PiiCipher {
   open(owner: PiiOwner, field: PiiField, sealed: Uint8Array): string {
     return this.box.open(sealed, aadOf(owner, field)).toString('utf8');
   }
+
+  /** Texto livre de saúde ligado à pessoa (mesma subchave e o mesmo formato de dados associados). */
+  sealNote(owner: PiiOwner, field: PiiNoteField, value: string): Bytes {
+    return this.box.seal(Buffer.from(value, 'utf8'), `patient:${owner.tenantId}:${owner.patientId}:${field}`);
+  }
+
+  openNote(owner: PiiOwner, field: PiiNoteField, sealed: Uint8Array): string {
+    return this.box.open(sealed, `patient:${owner.tenantId}:${owner.patientId}:${field}`).toString('utf8');
+  }
+
+  /**
+   * Envio à RNDS (0.22.0): o CNS do vacinador, preso ao usuário do registro profissional. A aplicação guarda a
+   * cópia deste texto cifrado, que abre com o mesmo dono (quem aplicou).
+   */
+  sealProfessionalCns(owner: ProfessionalOwner, cns: string): Bytes {
+    return this.box.seal(Buffer.from(cns, 'utf8'), professionalAadOf(owner));
+  }
+
+  openProfessionalCns(owner: ProfessionalOwner, sealed: Uint8Array): string {
+    return this.box.open(sealed, professionalAadOf(owner)).toString('utf8');
+  }
 }
+
+/** Dono do CNS do vacinador: o usuário do registro profissional neste tenant. */
+export interface ProfessionalOwner {
+  readonly tenantId: string;
+  readonly userId: string;
+}
+
+const professionalAadOf = (owner: ProfessionalOwner): string => `professional:${owner.tenantId}:${owner.userId}:cns`;
 
 /** Valor do documento estrangeiro para cifrar e indexar: `tipo:país:número` (já normalizados). */
 export const foreignDocumentValue = (doc: { type: string; country: string; number: string }): string =>
@@ -71,5 +103,17 @@ export class BlindIndex {
 
   of(field: PiiField, tenantId: string, value: string): Bytes {
     return toBytes(createHmac('sha256', this.key).update(`${field}:${tenantId}:${value}`).digest());
+  }
+
+  /**
+   * (ADR-0019) Número de WhatsApp que recebeu uma mensagem, sem o tenant: o "SAIR" digitado chega pelo webhook sem
+   * rede nem sessão, e só o número liga a resposta ao envio. Só os dígitos (sem o "+").
+   */
+  whatsappPhone(e164: string): Bytes {
+    return toBytes(
+      createHmac('sha256', this.key)
+        .update(`whatsapp_phone:${e164.replace(/\D/g, '')}`)
+        .digest(),
+    );
   }
 }

@@ -62,7 +62,6 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
           {
             cnpj: SUPPLIER_CNPJ,
             corporateName: 'Distribuidora Fictícia Ltda',
-            licenseValidUntil: isoDay(start, 365),
           },
           chave(),
         )
@@ -263,7 +262,9 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       const optionsRes = await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=${SUPPLIER_CNPJ}`);
       expectStatus(optionsRes, 200);
       const options = StockReceiptOptionsSchema.parse(optionsRes.body);
-      expect(options.supplier).toMatchObject({ id: supplierId, status: 'active', licenseStatus: 'valid' });
+      // 0.13.1: sem a licença do fornecedor nas opções.
+      expect(Object.keys(options.supplier ?? {}).sort()).toEqual(['cnpj', 'id', 'name', 'status']);
+      expect(options.supplier).toMatchObject({ id: supplierId, cnpj: SUPPLIER_CNPJ, status: 'active' });
       expect(options.supplier).not.toHaveProperty('contactName');
       expect(options.orderItems).toEqual([
         expect.objectContaining({
@@ -310,6 +311,210 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       expectStatus(res, 200);
       expect((await balances()).find((b) => b.lot.id === blocks[0]!.lot.id)?.available).toBe(4);
       expect(await divergences()).toEqual([]);
+    });
+  });
+
+  describe('(4b) contas a pagar da nota', () => {
+    const payables = (receiptId: string) =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.financeTitle.findMany({ where: { stockReceiptId: receiptId }, orderBy: { installmentNumber: 'asc' } }),
+      );
+
+    it('duplicatas viram títulos "a conferir"; a soma não passa do total; sem duplicata, um título sem vencimento', async () => {
+      const over = receiptBody({
+        installments: [
+          { number: '001', dueOn: isoDay(start, 30), amount: '100.00' },
+          { number: '002', dueOn: isoDay(start, 60), amount: '100.06' },
+        ],
+      });
+      expectProblem(await admin.post('/stock/receipts', over, chave()), 422, 'finance.installments_mismatch');
+      const receipt = await receive({
+        installments: [
+          { number: '001', dueOn: isoDay(start, 30), amount: '100.00' },
+          { number: '002', dueOn: isoDay(start, 60), amount: '99.00' },
+        ],
+      });
+      // A resposta do recebimento não traz títulos nem valores financeiros (S20).
+      expect(JSON.stringify(receipt)).not.toContain('to_review');
+      const titles = await payables(receipt.id);
+      expect(titles.map((x) => [x.amount.toFixed(2), x.status, x.documentNumber, x.flags])).toEqual([
+        ['100.00', 'to_review', '1001/001', ['duplicates_mismatch']],
+        ['99.00', 'to_review', '1001/002', ['duplicates_mismatch']],
+      ]);
+      expect(titles[0]).toMatchObject({
+        direction: 'payable',
+        origin: 'stock_receipt',
+        counterpartyKind: 'supplier',
+        supplierId,
+        description: 'Nota fiscal nº 1001 (série 1) · duplicata 1/2',
+      });
+      const single = await receive({}, 1010);
+      const [one] = await payables(single.id);
+      expect(one).toMatchObject({ dueOn: null, status: 'to_review', flags: [] });
+      expect(one!.amount.toFixed(2)).toBe('200.00');
+      // Só bonificação: nenhum título.
+      const bonus = await receive(
+        {
+          items: [{ ...receiptBody().items[0], isBonus: true, costs: { product: '0.00' } }],
+          invoice: { ...receiptBody({}, 1011).invoice, total: '0.00' },
+        },
+        1011,
+      );
+      expect(await payables(bonus.id)).toEqual([]);
+    });
+
+    it('nota do pedido dentro do preço + 5 %: aprovação dispensada; o estorno do recebimento cancela os não pagos', async () => {
+      const orderItemId = await inTenant(owner, net.tenantId, async (tx) => {
+        const unit = await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: { legalEntityId: true } });
+        const order = await tx.purchaseOrder.create({
+          data: {
+            tenantId: net.tenantId,
+            number: 1,
+            unitId,
+            legalEntityId: unit.legalEntityId,
+            supplierId,
+            total: '200.00',
+            createdBy: net.reception.id,
+          },
+        });
+        const item = await tx.purchaseOrderItem.create({
+          data: {
+            tenantId: net.tenantId,
+            orderId: order.id,
+            productId,
+            packs: 2,
+            packPrice: '100.0000',
+            dosesPerPack: 10,
+            doses: 20,
+            lineTotal: '200.00',
+          },
+        });
+        const now = new Date();
+        await tx.purchaseOrder.update({
+          where: { id: order.id },
+          data: { status: 'submitted', submittedAt: now, submittedBy: net.reception.id, version: { increment: 1 } },
+        });
+        await tx.purchaseOrder.update({
+          where: { id: order.id },
+          data: { status: 'approved', approvedAt: now, approvedBy: net.admin.id, version: { increment: 1 } },
+        });
+        return item.id;
+      });
+      const receipt = await receive({
+        withoutOrderReason: null,
+        items: [{ ...receiptBody().items[0], orderItemId, costs: { product: '205.00' } }],
+        invoice: { ...receiptBody().invoice, total: '205.00' },
+      });
+      const [title] = await payables(receipt.id);
+      expect(title!.flags).toEqual(['approval_waived']);
+      // A conferência leva direto a "aprovado" (com a categoria).
+      const category = (
+        (await admin.post('/finance/categories', { direction: 'expense', name: 'Vacinas' }, chave())).body as {
+          id: string;
+        }
+      ).id;
+      expectStatus(await admin.patch(`/finance/titles/${title!.id}`, { version: 1, categoryId: category }), 200);
+      const reviewed = await admin.post(`/finance/titles/${title!.id}/review`, { version: 2 }, chave());
+      expect(reviewed.body as { status: string; approvalRequired: boolean }).toMatchObject({
+        status: 'approved',
+        approvalRequired: false,
+      });
+
+      // Estorno aprovado do recebimento: o título não pago se cancela.
+      const req = StockRequestSchema.parse(
+        (await admin.post(`/stock/receipts/${receipt.id}/reversal`, { reason: 'Nota lançada por engano' }, chave()))
+          .body,
+      );
+      const boss = await manager();
+      expectStatus(await boss.post(`/stock/requests/${req.id}/approve`, { reason: 'Conferido' }), 200);
+      const [cancelled] = await payables(receipt.id);
+      expect(cancelled).toMatchObject({ status: 'cancelled' });
+      expect(cancelled!.cancelReason).toContain('Recebimento estornado');
+    });
+
+    it('revisão da 4b (decisão 12): mudar o valor na conferência derruba a dispensa, e quem mudou não aprova', async () => {
+      const orderItemId = await inTenant(owner, net.tenantId, async (tx) => {
+        const unit = await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: { legalEntityId: true } });
+        const order = await tx.purchaseOrder.create({
+          data: {
+            tenantId: net.tenantId,
+            number: 2,
+            unitId,
+            legalEntityId: unit.legalEntityId,
+            supplierId,
+            total: '200.00',
+            createdBy: net.reception.id,
+          },
+        });
+        const item = await tx.purchaseOrderItem.create({
+          data: {
+            tenantId: net.tenantId,
+            orderId: order.id,
+            productId,
+            packs: 2,
+            packPrice: '100.0000',
+            dosesPerPack: 10,
+            doses: 20,
+            lineTotal: '200.00',
+          },
+        });
+        const now = new Date();
+        await tx.purchaseOrder.update({
+          where: { id: order.id },
+          data: { status: 'submitted', submittedAt: now, submittedBy: net.reception.id, version: { increment: 1 } },
+        });
+        await tx.purchaseOrder.update({
+          where: { id: order.id },
+          data: { status: 'approved', approvedAt: now, approvedBy: net.admin.id, version: { increment: 1 } },
+        });
+        return item.id;
+      });
+      const receipt = await receive({
+        withoutOrderReason: null,
+        items: [{ ...receiptBody().items[0], orderItemId, costs: { product: '205.00' } }],
+        invoice: { ...receiptBody().invoice, total: '205.00' },
+      });
+      const [title] = await payables(receipt.id);
+      expect(title!.flags).toEqual(['approval_waived']);
+      const category = (
+        (await admin.post('/finance/categories', { direction: 'expense', name: 'Vacinas' }, chave())).body as {
+          id: string;
+        }
+      ).id;
+      // Acima do total da nota (R$ 205,00 + R$ 0,05): recusado.
+      expectProblem(
+        await admin.patch(`/finance/titles/${title!.id}`, { version: 1, amount: '205.06' }),
+        422,
+        'finance.installments_mismatch',
+      );
+      // O Administrador muda o valor (para menos): a dispensa cai.
+      const edited = await admin.patch(`/finance/titles/${title!.id}`, {
+        version: 1,
+        categoryId: category,
+        amount: '200.00',
+      });
+      expectStatus(edited, 200);
+      expect(edited.body as { flags: string[]; approvalRequired: boolean }).toMatchObject({
+        flags: [],
+        approvalRequired: true,
+      });
+      // 0.6.4: o título mostra quem mudou o valor.
+      expect((edited.body as { amountChangedBy: { userId: string } | null }).amountChangedBy?.userId).toBe(
+        net.admin.id,
+      );
+      // Outra pessoa do Financeiro confere: fica "em aberto" (não "aprovado").
+      const roles = await systemRoleIds(owner, net.tenantId);
+      const finance = (
+        await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true })
+      ).browser!;
+      const reviewed = await finance.post(`/finance/titles/${title!.id}/review`, { version: 2 }, chave());
+      expect(reviewed.body as { status: string }).toMatchObject({ status: 'open' });
+      // Quem mudou o valor não aprova.
+      expectProblem(
+        await admin.post(`/finance/titles/${title!.id}/approve`, { version: 3 }, chave()),
+        403,
+        'finance.self_approval',
+      );
     });
   });
 

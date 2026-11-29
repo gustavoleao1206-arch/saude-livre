@@ -87,25 +87,51 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     select: (e) =>
       isDashboard(e) ||
       isRead(e) ||
-      inModules('patients', 'stock', 'purchases', 'sales')(e) ||
+      // M08 (ADR-0013): aplicações inteiras da unidade, para conter o Aplicador (contenção do M01) e
+      // aprovar o estorno de aplicação feito por outra pessoa. A configuração é só de rede (escopo).
+      inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||
+      // M13 (ADR-0015): reenviar e cancelar as notas da unidade (a configuração é só de rede, pelo escopo).
+      e.code === 'fiscal.write' ||
+      // M11 modo A (ADR-0017, C11): a lista de contatos do CRM, junto com a Recepção.
+      e.module === 'crm' ||
+      // M07a (ADR-0018, AG6): agenda inteira da unidade, inclusive a grade (`appointments.settings`).
+      e.module === 'appointments' ||
+      // M12 (ADR-0021, RL3): exporta os relatórios das próprias unidades (sensível, MFA; o papel já exige).
+      e.code === 'reports.export' ||
       e.code === 'admin.users.manage',
   },
   {
     key: 'finance',
     name: 'Financeiro',
-    description: 'Financeiro e relatórios da rede; aprova compras e gere fornecedores.',
+    description: 'Financeiro e relatórios da rede; aprova compras, gere fornecedores e as empresas clientes.',
     scope: 'network',
     // M03/M04 2.3: lê estoque, compras e fornecedores, aprova pedidos (dentro da alçada) e gere
     // fornecedores. Não cria pedidos (quem pede não aprova).
+    // M05 2.3 (decisão 8): gere as empresas clientes e os contratos (módulo `companies`), sem ler vendas.
     select: (e) =>
-      isDashboard(e) || e.module === 'finance' || e.code === 'reports.read' || FINANCE_SUPPLY_CODES.has(e.code),
+      isDashboard(e) ||
+      e.module === 'finance' ||
+      e.module === 'companies' ||
+      // M13 (ADR-0015): notas fiscais e a configuração de cada CNPJ.
+      e.module === 'fiscal' ||
+      e.code === 'reports.read' ||
+      // M12 (ADR-0021, RL3): exporta os relatórios da rede.
+      e.code === 'reports.export' ||
+      FINANCE_SUPPLY_CODES.has(e.code),
   },
   {
     key: 'reception',
     name: 'Recepção',
-    description: 'Atendimento: pacientes, agendamentos e vendas da unidade.',
+    description: 'Atendimento: pacientes, agendamentos, vendas e a lista de contatos do CRM da unidade.',
     scope: 'unit',
-    select: nonSensitive((e) => isDashboard(e) || inModules('patients', 'appointments', 'sales')(e)),
+    // M11 modo A (ADR-0017, C11): a Recepção trabalha a lista de contatos do CRM.
+    // M07a (AG6): agenda, remarca, cancela e registra chegada, falta e contato; a grade é do Gerente.
+    select: nonSensitive(
+      (e) =>
+        isDashboard(e) ||
+        // M09 (ADR-0016): consulta os pacotes para vender; gerir o catálogo é sensível e de rede.
+        (inModules('patients', 'appointments', 'sales', 'crm', 'packages')(e) && e.code !== 'appointments.settings'),
+    ),
   },
   {
     key: 'cashier',
@@ -113,7 +139,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description: 'Vendas e caixa da unidade.',
     scope: 'unit',
     // M05 (decisão 14): consulta pacientes para escolher o pagador e o beneficiário.
-    select: nonSensitive((e) => isDashboard(e) || inModules('sales')(e) || e.code === 'patients.read'),
+    // M09 (ADR-0016): consulta os pacotes para vender.
+    select: nonSensitive((e) => isDashboard(e) || inModules('sales', 'packages')(e) || e.code === 'patients.read'),
   },
   {
     key: 'vaccinator',
@@ -121,8 +148,13 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     description:
       'Agendamentos, aplicações e o dia a dia do estoque da unidade (recebimento, perdas, contagem e temperatura).',
     scope: 'unit',
+    // M07a (AG6): o Aplicador vê a lista do dia (`appointments.read`), sem agendar nem mexer na grade.
     select: nonSensitive(
-      (e) => isDashboard(e) || inModules('appointments', 'applications')(e) || VACCINATOR_STOCK_CODES.has(e.code),
+      (e) =>
+        isDashboard(e) ||
+        e.code === 'appointments.read' ||
+        inModules('applications')(e) ||
+        VACCINATOR_STOCK_CODES.has(e.code),
     ),
   },
   {
@@ -298,6 +330,7 @@ export async function seedFinanceSystemCategories(
       INSERT INTO finance_categories (tenant_id, direction, name, name_key, system_key)
       VALUES (${tenantId}::uuid, ${category.direction}, ${category.name}, ${normalizeCatalogName(category.name)},
               ${category.key})
-      ON CONFLICT (tenant_id, system_key) WHERE system_key IS NOT NULL DO NOTHING`;
+      -- 0.16.0: também sem erro se a rede já criou uma categoria com o mesmo nome (a dela serve à receita extra).
+      ON CONFLICT DO NOTHING`;
   }
 }

@@ -1,4 +1,4 @@
-// Rotas de VENDAS, CAIXA e CONFIGURAÇÃO DO FINANCEIRO da API fictícia dos E2E com mocks (somente
+// Rotas de EMPRESAS CLIENTES, VENDAS, CAIXA, FINANCEIRO, PACOTES (M09) e CRM modo A (M11) da API fictícia dos E2E com mocks (somente
 // testes; ver fake-api.ts), seções 4.1 a 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`.
 // Mesmas rotas, métodos e status da API real. As regras e a massa vêm da API fictícia em memória
 // `src/mocks/commerce/*`, a mesma dos testes de componente.
@@ -15,18 +15,30 @@
 //   simulada.
 import type { SessionContext } from "@sl/contracts";
 import type { CashData } from "../../src/features/cash/data";
+import type { CompaniesData } from "../../src/features/companies/data";
 import type { FinanceData } from "../../src/features/finance/data";
+import type { FiscalData } from "../../src/features/fiscal/data";
 import type { SalesData } from "../../src/features/sales/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCashMock } from "../../src/mocks/commerce/cash";
+import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
+import { createFiscalMock } from "../../src/mocks/fiscal/data";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
+import type { PackagesData } from "../../src/features/packages/data";
+import type { CrmData } from "../../src/features/crm/data";
+import { createCrmMock } from "../../src/mocks/crm/data";
+import { createPackagesMock } from "../../src/mocks/packages/data";
 import { commerceMockControls } from "../../src/mocks/commerce/store";
 
 interface Apis {
   sales: SalesData;
   cash: CashData;
   finance: FinanceData;
+  companies: CompaniesData;
+  fiscal: FiscalData;
+  packages: PackagesData;
+  crm: CrmData;
 }
 type Query = Record<string, string>;
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
@@ -38,6 +50,33 @@ const IDEM = true;
 
 // As rotas fixas (`sales/summary`, `cash/sessions/current`, …) vêm antes das com `:id`, como na API real.
 const ROUTES = [
+  // --- empresas clientes e contratos (4.1, Etapa 4b)
+  route("GET", "client-companies", 200, (a, _i, q) => a.companies.companies(q)),
+  route("POST", "client-companies/search", 200, (a, _i, _q, b) => a.companies.companies(b)),
+  route("POST", "client-companies", 201, (a, _i, _q, b) => a.companies.createCompany(b), IDEM),
+  route("GET", "client-companies/:id", 200, (a, [id]) => a.companies.company(id!)),
+  route("PATCH", "client-companies/:id", 200, (a, [id], _q, b) => a.companies.updateCompany(id!, b)),
+  route(
+    "POST",
+    "client-companies/:id/deactivate",
+    200,
+    (a, [id], _q, b) => a.companies.deactivateCompany(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "client-companies/:id/reactivate",
+    200,
+    (a, [id], _q, b) => a.companies.reactivateCompany(id!, b),
+    IDEM,
+  ),
+  route("GET", "company-contracts", 200, (a, _i, q) => a.companies.contracts(q)),
+  route("POST", "company-contracts", 201, (a, _i, _q, b) => a.companies.createContract(b), IDEM),
+  route("GET", "company-contracts/:id", 200, (a, [id]) => a.companies.contract(id!)),
+  route("PATCH", "company-contracts/:id", 200, (a, [id], _q, b) => a.companies.updateContract(id!, b)),
+  route("POST", "company-contracts/:id/activate", 200, (a, [id], _q, b) => a.companies.activateContract(id!, b), IDEM),
+  route("POST", "company-contracts/:id/end", 200, (a, [id], _q, b) => a.companies.endContract(id!, b), IDEM),
+  route("POST", "company-contracts/:id/cancel", 200, (a, [id], _q, b) => a.companies.cancelContract(id!, b), IDEM),
   // --- serviços, preços e alçadas (4.1)
   route("GET", "sale-services", 200, (a, _i, q) => a.sales.services(q)),
   route("POST", "sale-services", 201, (a, _i, _q, b) => a.sales.createService(b), IDEM),
@@ -63,6 +102,8 @@ const ROUTES = [
   route("POST", "sales/:id/payments", 201, (a, [id], _q, b) => a.sales.pay(id!, b), IDEM),
   route("POST", "sales/:id/exchanges", 200, (a, [id], _q, b) => a.sales.exchange(id!, b), IDEM),
   route("POST", "sales/:id/requests", 201, (a, [id], _q, b) => a.sales.createRequest(id!, b), IDEM),
+  // M09 (T-0027): a troca de vacina da dose do pacote (P6).
+  route("POST", "sales/:id/package-swap", 201, (a, [id], _q, b) => a.packages.requestSwap(id!, b), IDEM),
   route("POST", "sales/:id/receipts/:id/print", 200, (a, [id, payment]) => a.sales.printPaymentReceipt(id!, payment!)),
   route("GET", "sale-requests", 200, (a, _i, q) => a.sales.requests(q as never)),
   route("POST", "sale-requests/:id/approve", 200, (a, [id], _q, b) => a.sales.approveRequest(id!, b), IDEM),
@@ -70,6 +111,32 @@ const ROUTES = [
   route("POST", "sale-requests/:id/withdraw", 200, (a, [id]) => a.sales.withdrawRequest(id!), IDEM),
   route("GET", "dose-entitlements", 200, (a, _i, q) => a.sales.entitlements(q as never)),
   route("POST", "dose-entitlements/:id/beneficiary", 200, (a, [id], _q, b) => a.sales.changeBeneficiary(id!, b), IDEM),
+  route("GET", "dose-entitlements/:id/package-swap-options", 200, (a, [id]) => a.packages.swapOptions(id!)),
+  // --- pacotes de vacinação (M09, ADR-0016; T-0027): catálogo da rede com versões e o termo do pacote
+  route("GET", "vaccine-packages", 200, (a, _i, q) => a.packages.list(q as never)),
+  route("POST", "vaccine-packages", 201, (a, _i, _q, b) => a.packages.create(b), IDEM),
+  // M09 (T-0036): o modelo completo, a ficha e os relatórios (antes de `vaccine-packages/:id`).
+  route("GET", "package-reports/summary", 200, (a, _i, q) => a.packages.report(q as never)),
+  route("GET", "package-reports/demand", 200, (a, _i, q) => a.packages.demand(q as never)),
+  route("GET", "patients/:id/packages", 200, (a, [id], q) =>
+    a.packages.statement(id!, (q as { unitId: string }).unitId),
+  ),
+  route("GET", "vaccine-packages/:id/pricing", 200, (a, [id], q) =>
+    a.packages.pricing(id!, (q as { unitId: string }).unitId),
+  ),
+  route("POST", "vaccine-packages/:id/duplicate", 201, (a, [id], _q, b) => a.packages.duplicate(id!, b), IDEM),
+  route("GET", "vaccine-packages/:id", 200, (a, [id]) => a.packages.get(id!)),
+  route("PATCH", "vaccine-packages/:id", 200, (a, [id], _q, b) => a.packages.update(id!, b)),
+  route("POST", "vaccine-packages/:id/versions", 200, (a, [id], _q, b) => a.packages.createVersion(id!, b)),
+  route("POST", "vaccine-packages/:id/deactivate", 200, (a, [id], _q, b) => a.packages.deactivate(id!, b)),
+  route("POST", "vaccine-packages/:id/reactivate", 200, (a, [id], _q, b) => a.packages.reactivate(id!, b)),
+  route("GET", "package-terms", 200, (a) => a.packages.terms()),
+  route("POST", "package-terms", 201, (a, _i, _q, b) => a.packages.draftTerm(b)),
+  route("POST", "package-terms/:id/publish", 200, (a, [id]) => a.packages.publishTerm(id!)),
+  // --- CRM modo A (M11, ADR-0017; T-0026): a lista de contatos da recepção, o registro e o histórico
+  route("GET", "crm/contact-list", 200, (a, _i, q) => a.crm.contactList(q as never)),
+  route("POST", "crm/contacts", 201, (a, _i, _q, b) => a.crm.registerContact(b), IDEM),
+  route("GET", "crm/contacts", 200, (a, _i, q) => a.crm.history(q as never)),
   route("GET", "sale-refunds", 200, (a, _i, q) => a.sales.refunds(q as never)),
   route("POST", "sale-refunds/:id/execute", 200, (a, [id], _q, b) => a.sales.executeRefund(id!, b), IDEM),
   route("POST", "sale-refunds/:id/reroute", 200, (a, [id], _q, b) => a.sales.rerouteRefund(id!, b), IDEM),
@@ -91,6 +158,15 @@ const ROUTES = [
   route("POST", "cash/sessions/:id/force-close", 200, (a, [id], _q, b) => a.cash.forceClose(id!, b), IDEM),
   route("GET", "cash/transfers", 200, (a, _i, q) => a.cash.transfers(q as never)),
   route("POST", "cash/transfers/:id/receive", 200, (a, [id], _q, b) => a.cash.receiveTransfer(id!, b), IDEM),
+  // --- receita extra, pedido de estorno e retirada do suprimento (0.16.0, decisões 35 e 36)
+  route("POST", "cash/sessions/:id/incomes", 201, (a, [id], _q, b) => a.cash.income(id!, b), IDEM),
+  route("POST", "cash/sessions/:id/reversal-requests", 201, (a, [id], _q, b) => a.cash.requestReversal(id!, b), IDEM),
+  route("POST", "cash/transfers/:id/cancel", 200, (a, [id]) => a.cash.cancelSupply(id!), IDEM),
+  route("GET", "cash/reversal-requests", 200, (a, _i, q) => a.cash.reversals(q as never)),
+  route("GET", "cash/reversal-requests/:id", 200, (a, [id]) => a.cash.reversal(id!)),
+  route("POST", "cash/reversal-requests/:id/approve", 200, (a, [id], _q, b) => a.cash.approveReversal(id!, b), IDEM),
+  route("POST", "cash/reversal-requests/:id/reject", 200, (a, [id], _q, b) => a.cash.rejectReversal(id!, b), IDEM),
+  route("POST", "cash/reversal-requests/:id/withdraw", 200, (a, [id]) => a.cash.withdrawReversal(id!), IDEM),
   // --- configuração do financeiro (4.4)
   route("GET", "finance/accounts", 200, (a, _i, q) => a.finance.accounts(q)),
   route("POST", "finance/accounts", 201, (a, _i, _q, b) => a.finance.createAccount(b), IDEM),
@@ -115,6 +191,91 @@ const ROUTES = [
   route("PATCH", "finance/categories/:id", 200, (a, [id], _q, b) => a.finance.updateCategory(id!, b)),
   route("POST", "finance/categories/:id/deactivate", 200, (a, [id], _q, b) => a.finance.deactivateCategory(id!, b)),
   route("POST", "finance/categories/:id/reactivate", 200, (a, [id], _q, b) => a.finance.reactivateCategory(id!, b)),
+  // --- títulos, baixas, transferências, extrato, fluxo de caixa e alertas (4.4, Etapa 4b)
+  route("GET", "finance/titles", 200, (a, _i, q) => a.finance.titles(q as never)),
+  route("POST", "finance/titles", 201, (a, _i, _q, b) => a.finance.createTitle(b), IDEM),
+  // receita recebida e despesa já paga (0.16.1): rotas fixas antes das com `:id`
+  route("POST", "finance/titles/received", 201, (a, _i, _q, b) => a.finance.createReceivedTitle(b), IDEM),
+  route("POST", "finance/titles/paid", 201, (a, _i, _q, b) => a.finance.createPaidTitle(b), IDEM),
+  route("POST", "finance/titles/:id/post-review", 200, (a, [id], _q, b) => a.finance.postReviewTitle(id!, b), IDEM),
+  route("GET", "finance/titles/:id", 200, (a, [id]) => a.finance.title(id!)),
+  route("PATCH", "finance/titles/:id", 200, (a, [id], _q, b) => a.finance.updateTitle(id!, b)),
+  route("POST", "finance/titles/:id/review", 200, (a, [id], _q, b) => a.finance.reviewTitle(id!, b), IDEM),
+  route("POST", "finance/titles/:id/approve", 200, (a, [id], _q, b) => a.finance.approveTitle(id!, b), IDEM),
+  route("POST", "finance/titles/:id/cancel", 200, (a, [id], _q, b) => a.finance.cancelTitle(id!, b), IDEM),
+  route(
+    "POST",
+    "finance/titles/:id/not-received",
+    200,
+    (a, [id], _q, b) => a.finance.markTitleNotReceived(id!, b),
+    IDEM,
+  ),
+  route("POST", "finance/titles/:id/payment-key", 200, (a, [id]) => a.finance.revealPaymentKey(id!)),
+  route("POST", "finance/titles/:id/write-off", 200, (a, [id], _q, b) => a.finance.writeOffTitle(id!, b), IDEM),
+  route(
+    "POST",
+    "finance/titles/:id/charges-authorization",
+    200,
+    (a, [id], _q, b) => a.finance.authorizeTitleCharges(id!, b),
+    IDEM,
+  ),
+  route("POST", "finance/settlement-batches", 201, (a, _i, _q, b) => a.finance.createSettlement(b), IDEM),
+  route("GET", "finance/settlement-batches/:id", 200, (a, [id]) => a.finance.settlement(id!)),
+  route("POST", "finance/settlements/:id/reversal", 200, (a, [id], _q, b) => a.finance.reverseSettlement(id!, b), IDEM),
+  // --- despesa fixa mensal (0.16.1, decisão 37)
+  route("GET", "finance/recurring-payables", 200, (a, _i, q) => a.finance.recurringPayables(q as never)),
+  route("POST", "finance/recurring-payables", 201, (a, _i, _q, b) => a.finance.createRecurringPayable(b), IDEM),
+  route("GET", "finance/recurring-payables/:id", 200, (a, [id]) => a.finance.recurringPayable(id!)),
+  route("PATCH", "finance/recurring-payables/:id", 200, (a, [id], _q, b) => a.finance.updateRecurringPayable(id!, b)),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/submit",
+    200,
+    (a, [id], _q, b) => a.finance.submitRecurringPayable(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/approve",
+    200,
+    (a, [id], _q, b) => a.finance.approveRecurringPayable(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/reject",
+    200,
+    (a, [id], _q, b) => a.finance.rejectRecurringPayable(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/end",
+    200,
+    (a, [id], _q, b) => a.finance.endRecurringPayable(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/cancel",
+    200,
+    (a, [id], _q, b) => a.finance.cancelRecurringPayable(id!, b),
+    IDEM,
+  ),
+  route("GET", "finance/transfers", 200, (a, _i, q) => a.finance.transfers(q as never)),
+  route("POST", "finance/transfers", 201, (a, _i, _q, b) => a.finance.createTransfer(b), IDEM),
+  route("POST", "finance/transfers/:id/confirm", 200, (a, [id], _q, b) => a.finance.confirmDeposit(id!, b), IDEM),
+  route("GET", "finance/accounts/:id/movements", 200, (a, [id], q) => a.finance.statement(id!, q as never)),
+  route("GET", "finance/cash-flow", 200, (a, _i, q) => a.finance.cashFlow(q as never)),
+  route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),
+  // --- fiscal (M13, ADR-0015): o mock da T-0024, com as regras da API
+  route("GET", "fiscal/settings", 200, (a) => a.fiscal.settings()),
+  route("PUT", "fiscal/settings/:id", 200, (a, [id], _q, b) => a.fiscal.updateSettings(id!, b)),
+  route("GET", "fiscal/documents", 200, (a, _i, q) => a.fiscal.documents(q as never)),
+  route("POST", "fiscal/documents", 201, (a, _i, _q, b) => a.fiscal.enqueue(b), IDEM),
+  route("GET", "fiscal/documents/:id", 200, (a, [id]) => a.fiscal.document(id!)),
+  route("POST", "fiscal/documents/:id/retry", 200, (a, [id]) => a.fiscal.retry(id!), IDEM),
+  route("POST", "fiscal/documents/:id/cancel", 200, (a, [id], _q, b) => a.fiscal.cancel(id!, b), IDEM),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
@@ -162,6 +323,10 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       sales: createSalesMock(scoped),
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
+      companies: createCompaniesMock(scoped),
+      fiscal: createFiscalMock(scoped),
+      packages: createPackagesMock(scoped),
+      crm: createCrmMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);

@@ -39,7 +39,7 @@ const TRANSITION_PROBLEMS = [
   'resource.version_conflict',
   'purchase.invalid_transition',
 ] as const satisfies readonly ProblemCode[];
-const SUPPLIER_PROBLEMS = ['supplier.inactive', 'supplier.license_expired'] as const satisfies readonly ProblemCode[];
+const SUPPLIER_PROBLEMS = ['supplier.inactive'] as const satisfies readonly ProblemCode[];
 
 /**
  * Pedidos de compra (M03 2.4.4, rotas 4.2). As permissões são conferidas também na unidade DO PEDIDO

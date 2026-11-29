@@ -48,9 +48,19 @@ sl_wipe_tenant_data() {
       "stock_movements", "stock_inventories", "stock_inventory_counts", "stock_minimums", "cold_equipments",
       "temperature_readings",
       "sale_services", "sale_prices", "sale_discount_limits", "sales", "sale_items", "dose_entitlements",
-      "sale_requests", "sale_payments", "sale_refunds", "cash_sessions", "cash_expenses", "finance_accounts",
+      "sale_requests", "sale_payments", "sale_refunds", "cash_sessions", "cash_expenses", "cash_incomes",
+      "cash_reversal_requests", "finance_recurring_payables", "finance_accounts",
       "finance_balances", "finance_movements", "finance_transfers", "finance_openings", "finance_unit_settings",
-      "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles", "login_attempts"];
+      "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles",
+      "client_companies", "company_contracts", "company_contract_prices", "finance_settlement_batches",
+      "finance_settlements",
+      "professional_registries", "screening_questionnaires", "screening_questions", "vaccine_applications",
+      "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "fiscal_certificates", "crm_contacts",
+      "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "rnds_outbox",
+      "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
+      "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
+      "service_message_opt_outs",
+      "login_attempts"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
     await client.connect();

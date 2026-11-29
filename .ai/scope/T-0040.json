@@ -1,0 +1,29 @@
+{
+  "$comment": "T-0040 (telas do M12 Relatórios, 1ª entrega: o catálogo, o relatório em tabela com os filtros, o CSV e a página de impressão; decisões RL1 a RL4 de 28/11/2026). A fachada features/reports/data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O painel gerencial do Dashboard e os gráficos são da sessão do financeiro (features/dashboard/**): fora do escopo, assim como mocks/commerce/** e as telas do caixa, do financeiro e do fiscal. O shell entra só para esconder a moldura na impressão.",
+  "allowed": [
+    "apps/web/src/app/(app)/relatorios/**",
+    "apps/web/src/features/reports/**",
+    "apps/web/src/mocks/reports/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/components/shell/**",
+    "apps/web/src/app/globals.css",
+    "apps/web/tests/reports/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/features/dashboard/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

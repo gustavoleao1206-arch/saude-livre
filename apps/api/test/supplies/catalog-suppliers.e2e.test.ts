@@ -1,5 +1,6 @@
 import {
   SupplierPageSchema,
+  VACCINE_CARD_GROUPS,
   SupplierSchema,
   VaccinePageSchema,
   VaccineProductSchema,
@@ -114,6 +115,58 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
       expect(VaccineSchema.parse(res.body)).toMatchObject({ status: 'active', version: 4 });
       expect(await events('vaccine.deactivated')).toHaveLength(1);
     });
+
+    it('guarda a linha do cartão de vacinas, edita e volta a "Outras vacinas"; o banco aceita só as linhas do contrato', async () => {
+      let res = await admin.post(
+        '/vaccines',
+        { name: 'Pneumocócica conjugada 21-valente', route: 'intramuscular', cardGroup: 'pneumococcal' },
+        chave(),
+      );
+      expectStatus(res, 201);
+      const v = VaccineSchema.parse(res.body);
+      expect(v.cardGroup).toBe('pneumococcal');
+      expect((await newVaccine('Sem linha')).cardGroup).toBeNull();
+      expectProblem(
+        await admin.post('/vaccines', { name: 'Linha errada', route: 'oral', cardGroup: 'nenhuma' }, chave()),
+        400,
+        'validation_failed',
+      );
+      res = await admin.patch(`/vaccines/${v.id}`, { version: 1, cardGroup: 'pneumo23' });
+      expect(VaccineSchema.parse(res.body)).toMatchObject({ cardGroup: 'pneumo23', version: 2 });
+      res = await admin.patch(`/vaccines/${v.id}`, { version: 2, cardGroup: null });
+      expect(VaccineSchema.parse(res.body)).toMatchObject({ cardGroup: null, version: 3 });
+      // Linhas cobertas: a ordem não importa; repetir a mesma lista não é alteração.
+      res = await admin.patch(`/vaccines/${v.id}`, { version: 3, alsoCovers: ['pneumo23', 'pneumococcal'] });
+      expect(VaccineSchema.parse(res.body)).toMatchObject({ alsoCovers: ['pneumo23', 'pneumococcal'], version: 4 });
+      expectProblem(
+        await admin.patch(`/vaccines/${v.id}`, { version: 4, alsoCovers: ['pneumococcal', 'pneumo23'] }),
+        400,
+        'validation_failed',
+      );
+      expectProblem(
+        await admin.patch(`/vaccines/${v.id}`, { version: 4, alsoCovers: ['hpv', 'hpv'] }),
+        400,
+        'validation_failed',
+      );
+      const criada = (await events('vaccine.created')).find((e) => e.entityId === v.id)!;
+      expect(criada.changes).toMatchObject({ cardGroup: 'pneumococcal' });
+      expect((await events('vaccine.updated')).map((e) => e.changes)).toEqual([
+        { before: { cardGroup: 'pneumococcal' }, after: { cardGroup: 'pneumo23' } },
+        { before: { cardGroup: 'pneumo23' }, after: { cardGroup: null } },
+        { before: { alsoCovers: [] }, after: { alsoCovers: ['pneumo23', 'pneumococcal'] } },
+      ]);
+      // CHECK do banco = VACCINE_CARD_GROUPS.
+      await inTenant(owner, net.tenantId, async (tx) => {
+        for (const group of VACCINE_CARD_GROUPS) {
+          await tx.vaccine.update({ where: { id: v.id }, data: { cardGroup: group, version: { increment: 1 } } });
+        }
+      });
+      await expect(
+        inTenant(owner, net.tenantId, (tx) =>
+          tx.vaccine.update({ where: { id: v.id }, data: { cardGroup: 'outra', version: { increment: 1 } } }),
+        ),
+      ).rejects.toThrow(/vaccines_card_group_check/);
+    });
   });
 
   describe('apresentações', () => {
@@ -173,6 +226,8 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
         contactName: 'Pessoa de Contato',
         contactEmail: 'Contato@Exemplo.test',
         contactPhone: '(82) 99999-0000',
+        // 0.13.1: AFE e licença saíram do cadastro; os campos antigos são ignorados.
+        afeNumber: '1.23456-7',
         licenseValidUntil: isoDay(start, 10),
       };
       const res = await admin.post('/suppliers', body, key);
@@ -182,8 +237,9 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
         cnpj: '11444777000161',
         contactEmail: 'contato@exemplo.test',
         contactPhone: '+5582999990000',
-        licenseStatus: 'expiring',
       });
+      expect(supplier).not.toHaveProperty('afeNumber');
+      expect(supplier).not.toHaveProperty('licenseStatus');
       const again = await admin.post('/suppliers', body, key);
       expect(again.body).toEqual(res.body);
 
@@ -217,31 +273,28 @@ describe('M03/M04: catálogo de vacinas e fornecedores (sl_test)', () => {
       expect(JSON.stringify(viewed)).not.toContain('Pessoa de Contato');
     });
 
-    it('situação da licença no filtro; edição do contato audita só o nome do campo', async () => {
-      const today = t.clock.now();
-      const make = async (cnpj: string, licenseValidUntil: string | null) => {
-        const res = await admin.post(
-          '/suppliers',
-          { cnpj, corporateName: `Fornecedor ${cnpj}`, licenseValidUntil },
-          chave(),
-        );
+    it('busca pelo nome e pelo CNPJ; edição do contato audita só o nome do campo', async () => {
+      const make = async (cnpj: string, corporateName: string) => {
+        const res = await admin.post('/suppliers', { cnpj, corporateName }, chave());
         expectStatus(res, 201);
         return SupplierSchema.parse(res.body);
       };
-      // Dois dias: o "hoje" é o do fuso da unidade (Maceió), que pode estar um dia atrás do UTC.
-      const vencido = await make('11444777000161', isoDay(today, -2));
-      await make('45723174000110', isoDay(today, 90));
-      await make('11222333000181', null);
-      const page = (status: string) =>
+      const primeiro = await make('11444777000161', 'Alfa Distribuidora');
+      await make('45723174000110', 'Beta Vacinas');
+      const page = (q: string) =>
         admin
-          .get(`/suppliers?licenseStatus=${status}`)
+          .get(`/suppliers?q=${encodeURIComponent(q)}`)
           .then((r) => SupplierPageSchema.parse(r.body).items.map((s) => s.cnpj));
-      expect(await page('expired')).toEqual(['11444777000161']);
-      expect(await page('valid')).toEqual(['45723174000110']);
-      expect(await page('missing')).toEqual(['11222333000181']);
-      expect(vencido.licenseStatus).toBe('expired');
+      expect(await page('alfa')).toEqual(['11444777000161']);
+      expect(await page('45723174')).toEqual(['45723174000110']);
+      // A edição dos campos que saíram é ignorada: sem campo válido, o pedido é recusado.
+      expectProblem(
+        await admin.patch(`/suppliers/${primeiro.id}`, { version: 1, licenseValidUntil: '2099-12-31' }),
+        400,
+        'validation_failed',
+      );
 
-      const res = await admin.patch(`/suppliers/${vencido.id}`, { version: 1, contactName: 'Nova Pessoa' });
+      const res = await admin.patch(`/suppliers/${primeiro.id}`, { version: 1, contactName: 'Nova Pessoa' });
       expectStatus(res, 200);
       const [updated] = await events('supplier.updated');
       expect(JSON.stringify(updated?.changes)).not.toContain('Nova Pessoa');

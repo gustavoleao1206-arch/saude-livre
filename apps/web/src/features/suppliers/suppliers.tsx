@@ -6,13 +6,10 @@ import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ds/status-badge";
 import {
-  dateLabel,
   Field,
   Filter,
   ListState,
   Modal,
-  Notice,
-  SupplyBadge,
   SupplyError,
   SupplyForm,
   SupplyPage,
@@ -20,14 +17,6 @@ import {
   useLoad,
   useSupplies,
 } from "@/features/purchases/shared";
-export function LicenseBadge({ status }: { status: C.SupplierLicenseStatus }) {
-  return (
-    <div className="space-y-2">
-      <SupplyBadge warning={status !== "valid"}>{C.SUPPLIER_LICENSE_STATUS_LABELS[status]}</SupplyBadge>
-      {C.isSupplierLicenseBlocking(status) && <Notice>Pedido novo recusado; o recebimento entra em quarentena</Notice>}
-    </div>
-  );
-}
 export function SuppliersPage() {
   return (
     <SupplyPage title="Fornecedores" permission="suppliers.read">
@@ -41,7 +30,6 @@ function SuppliersList() {
   const manage = session.networkPermissions.includes("suppliers.manage");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("active");
-  const [licenseStatus, setLicenseStatus] = useState("");
   const [create, setCreate] = useState(false);
   const [message, setMessage] = useState("");
   const list = useCursor(
@@ -50,31 +38,24 @@ function SuppliersList() {
         suppliers.list({
           q,
           status: (status as C.ActiveStatus) || undefined,
-          licenseStatus: (licenseStatus as C.SupplierLicenseStatus) || undefined,
           cursor,
         }),
-      [suppliers, q, status, licenseStatus],
+      [suppliers, q, status],
     ),
   );
   return (
     <>
       <div className="flex flex-wrap justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Habilitação sanitária e cadastro dos fornecedores</p>
+        <p className="text-sm text-muted-foreground">Cadastro e contato dos fornecedores</p>
         {manage && <Button onClick={() => setCreate(true)}>Novo fornecedor</Button>}
       </div>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
         <Filter label="Buscar razão social, nome fantasia ou CNPJ" value={q} onChange={setQ} />
         <Filter
           label="Situação"
           value={status}
           onChange={setStatus}
           options={{ active: "Ativos", inactive: "Desativados", "": "Todos" }}
-        />
-        <Filter
-          label="Licença sanitária"
-          value={licenseStatus}
-          onChange={setLicenseStatus}
-          options={{ "": "Todas", ...C.SUPPLIER_LICENSE_STATUS_LABELS }}
         />
       </div>
       <p role="status" tabIndex={-1} data-supply-result className="text-success">
@@ -97,7 +78,6 @@ function SuppliersList() {
               </div>
               <StatusBadge status={s.status === "active" ? "Ativo" : "Desativado"} />
             </div>
-            <LicenseBadge status={s.licenseStatus} />
           </li>
         ))}
       </ul>
@@ -160,15 +140,11 @@ function SupplierDetail({ id }: { id: string }) {
           <h2 className="break-words text-xl font-semibold">{s.corporateName}</h2>
           <StatusBadge status={s.status === "active" ? "Ativo" : "Desativado"} />
         </div>
-        <LicenseBadge status={s.licenseStatus} />
         <dl className="grid gap-4 sm:grid-cols-2">
           {Object.entries({
             CNPJ: C.formatCnpj(s.cnpj),
             "Razão social": s.corporateName,
             "Nome fantasia": s.tradeName,
-            AFE: s.afeNumber,
-            "Número da licença": s.licenseNumber,
-            "Validade da licença": dateLabel(s.licenseValidUntil),
             "Contato comercial": s.contactName,
             "E-mail comercial": s.contactEmail,
             "Telefone comercial": s.contactPhone ? C.formatPhone(s.contactPhone) : null,
@@ -255,9 +231,6 @@ export function SupplierForm({
               cnpj: "",
               corporateName: "",
               tradeName: "",
-              afeNumber: "",
-              licenseNumber: "",
-              licenseValidUntil: "",
               contactName: "",
               contactEmail: "",
               contactPhone: "",
@@ -288,9 +261,6 @@ export function SupplierForm({
         />
         <Field name="corporateName" label="Razão social" required />
         <Field name="tradeName" label="Nome fantasia" />
-        <Field name="afeNumber" label="Número da AFE" />
-        <Field name="licenseNumber" label="Número da licença sanitária" />
-        <Field name="licenseValidUntil" label="Validade da licença" type="date" />
       </div>
       <fieldset className="space-y-4 rounded-lg border p-4">
         <legend className="px-2 font-medium">Contato comercial</legend>

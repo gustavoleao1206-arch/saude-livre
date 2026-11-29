@@ -155,9 +155,19 @@ it("aprovação de cancelamento mostra item, beneficiário, doses, novo total e 
       },
     ],
     newTotal: "56.79",
-    refundPlan: [{ paymentId: cid(732), paymentMethod: "cash" as const, method: "cash" as const, amount: "43.21" }],
+    refundPlan: [
+      {
+        paymentId: cid(732),
+        paymentMethod: "cash" as const,
+        method: "cash" as const,
+        amount: "43.21",
+        receivedById: null,
+      },
+    ],
     refundTotal: "43.21",
     hasPixKey: false,
+    customerKind: "person" as const,
+    invoice: [],
     reason: "Cliente pediu cancelamento",
   };
   mount(<RequestDetails request={r} />);
@@ -316,7 +326,7 @@ it("preço alterado mostra antes/depois e pede salvar e confirmar novamente", as
   await userEvent.click(within(d).getByRole("button", { name: "Confirmar operação" }));
   await screen.findByText(/A tabela mudou. Os preços atuais foram recarregados/);
   expect((await api.get(sale.id)).status).toBe("draft");
-  await userEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+  await userEvent.click(screen.getByRole("button", { name: "Gravar o rascunho de novo" }));
   await screen.findByText("Rascunho salvo. Confira os valores antes de confirmar a venda.");
   expect((await api.get(sale.id)).items[0]!.listPrice).toBe("120.01");
 });
@@ -382,3 +392,7 @@ it("cancelamento sem doses selecionadas mostra erro junto aos itens", async () =
   await userEvent.click(screen.getByRole("button", { name: "Enviar pedido de cancelamento" }));
   expect(await screen.findByText("Selecione o que será cancelado")).toHaveFocus();
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));

@@ -59,7 +59,21 @@ describe("App Shell", () => {
     const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
     expect(!!menu.queryByRole("link", { name: "Pacientes" })).toBe(patients);
     expect(!!menu.queryByRole("link", { name: "Estoque de vacinas" })).toBe(stock);
-    if (profile === "admin") expect(menu.getByRole("button", { name: "CRM" })).toHaveAttribute("aria-disabled", "true");
+    // CRM e Relatórios (T-0040) estão disponíveis para o administrador.
+    if (profile === "admin") {
+      expect(menu.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/crm");
+      expect(menu.getByRole("link", { name: "Relatórios" })).toHaveAttribute("href", "/relatorios");
+    }
+  });
+  it.each(["admin", "aplicador", "financeiro"] as const)("menu de %s reúne as entradas em Pacotes", (profile) => {
+    render(<Shell profile={profile} />);
+    const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
+    expect(menu.getByRole("link", { name: "Pacotes" })).toHaveAttribute("href", "/pacotes");
+    expect(menu.queryByRole("link", { name: "Pacotes · Relatórios" })).not.toBeInTheDocument();
+    expect(menu.queryByRole("link", { name: "Pacotes · Demanda para compras" })).not.toBeInTheDocument();
+    if (profile !== "aplicador") {
+      expect(menu.getByRole("link", { name: "Relatórios" })).toHaveAttribute("href", "/relatorios");
+    }
   });
   it("busca e troca a unidade ativa pela API e revalida a página", async () => {
     const session = getMockSession("admin");

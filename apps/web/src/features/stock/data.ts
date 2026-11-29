@@ -30,7 +30,7 @@ export interface StockData {
   networkSummary(): Promise<C.StockNetworkSummaryList>;
   /** `GET /stock/movements` (cursor): livro-razão. */
   movements(query: C.StockMovementListQuery): Promise<C.StockMovementPage>;
-  /** `GET /stock/alerts`: validade, mínimo, recolhimento, licença, temperatura, pendências. */
+  /** `GET /stock/alerts`: validade, mínimo, recolhimento, temperatura, pendências. */
   alerts(query: C.StockAlertListQuery): Promise<C.StockAlertList>;
 
   // --- Recebimento (2.4.5) ---

@@ -22,6 +22,12 @@ const PATIENTS_REAL_SPEC = /patients-real\.spec\.ts$/;
 const SUPPLIES_REAL_SPEC = /supplies-real\.spec\.ts$/;
 // (M05/M06, Etapa 4a) Vendas e caixa contra a API real: continua com a conta do administrador.
 const COMMERCE_REAL_SPEC = /commerce-real\.spec\.ts$/;
+// (M05/M06, Etapa 4b) Empresas e financeiro contra a API real: continua com a conta do administrador.
+const FINANCE_REAL_SPEC = /finance-real\.spec\.ts$/;
+const APPLICATIONS_REAL_SPEC = /applications-real\.spec\.ts$/;
+const APPOINTMENTS_REAL_SPEC = /appointments-real\.spec\.ts$/;
+// M12 (T-0040): os relatórios, com a conta do administrador e a massa dos specs anteriores.
+const REPORTS_REAL_SPEC = /reports-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -66,11 +72,45 @@ export default defineConfig({
           dependencies: ["fullstack-supplies"],
           use: { ...devices["Desktop Chrome"] },
         },
+        {
+          name: "fullstack-finance",
+          testMatch: FINANCE_REAL_SPEC,
+          dependencies: ["fullstack-commerce"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+        {
+          name: "fullstack-applications",
+          testMatch: APPLICATIONS_REAL_SPEC,
+          dependencies: ["fullstack-finance"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+        {
+          name: "fullstack-appointments",
+          testMatch: APPOINTMENTS_REAL_SPEC,
+          dependencies: ["fullstack-applications"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+        {
+          name: "fullstack-reports",
+          testMatch: REPORTS_REAL_SPEC,
+          dependencies: ["fullstack-appointments"],
+          use: { ...devices["Desktop Chrome"] },
+        },
       ]
     : [
         {
           name: "chromium",
-          testIgnore: [FLUXO_REAL_SPEC, ADMIN_REAL_SPEC, PATIENTS_REAL_SPEC, SUPPLIES_REAL_SPEC, COMMERCE_REAL_SPEC],
+          testIgnore: [
+            FLUXO_REAL_SPEC,
+            ADMIN_REAL_SPEC,
+            PATIENTS_REAL_SPEC,
+            SUPPLIES_REAL_SPEC,
+            COMMERCE_REAL_SPEC,
+            FINANCE_REAL_SPEC,
+            APPLICATIONS_REAL_SPEC,
+            APPOINTMENTS_REAL_SPEC,
+            REPORTS_REAL_SPEC,
+          ],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
         },

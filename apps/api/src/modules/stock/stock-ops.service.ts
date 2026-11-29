@@ -37,8 +37,10 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { cancelReceiptPayables, flagSupplierReturn } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { releaseForBlock, reReserve } from '../appointments/reservations.js';
 import { ReceiptsService } from './receipts.service.js';
 import { activeRecallOf, byLotThenUnit, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
@@ -500,6 +502,22 @@ export class StockOpsService {
     return this.db.run(async (tx) => {
       const lot = await tx.stockLot.findUnique({ where: { id: input.lotId }, select: { id: true, lotNumber: true } });
       if (!lot) throw fieldError('lotId', 'Selecione um lote desta unidade');
+      // M07a (regra 7): o bloqueio prevalece sobre a reserva da agenda: libera as reservas que faltam para caber (a
+      // `stock_post` confere de novo, sob a trava do saldo).
+      const [balance] = await tx.$queryRaw<{ free: number; reserved: number }[]>`
+        SELECT (on_hand - reserved - blocked)::int AS free, reserved FROM stock_balances
+         WHERE unit_id = ${unit.id}::uuid AND lot_id = ${lot.id}::uuid`;
+      const short = balance ? Math.min(balance.reserved, input.doses - balance.free) : 0;
+      const releasedItems =
+        short > 0
+          ? await releaseForBlock(tx, {
+              unitId: unit.id,
+              lotId: lot.id,
+              doses: short,
+              recordedBy: auth.user.id,
+              now: this.clock.now(),
+            })
+          : [];
       const block = await tx.stockBlock.create({
         data: {
           tenantId: auth.session.tenantId,
@@ -536,6 +554,7 @@ export class StockOpsService {
         },
         tx,
       );
+      await this.reReserveAfterBlock(tx, auth, client, unit.id, releasedItems, [lot.id]);
       return this.blockById(tx, auth, block.id);
     });
   }
@@ -649,8 +668,23 @@ export class StockOpsService {
         select: { unitId: true, lotId: true, onHand: true, reserved: true, blocked: true },
       });
       let affected = 0;
+      // M07a (regra 7): o recolhimento leva também as doses reservadas pela agenda (a reserva é liberada e a agenda
+      // tenta outro lote depois de todos os bloqueios).
+      const releasedItems: string[] = [];
       for (const b of [...balances].sort(byLotThenUnit)) {
-        const free = b.onHand - b.reserved - b.blocked;
+        let reserved = b.reserved;
+        if (reserved > 0) {
+          const items = await releaseForBlock(tx, {
+            unitId: b.unitId,
+            lotId: b.lotId,
+            doses: 'all',
+            recordedBy: auth.user.id,
+            now: this.clock.now(),
+          });
+          releasedItems.push(...items);
+          reserved -= items.length;
+        }
+        const free = b.onHand - reserved - b.blocked;
         if (free <= 0) continue;
         const block = await tx.stockBlock.create({
           data: {
@@ -694,6 +728,14 @@ export class StockOpsService {
           },
         },
         tx,
+      );
+      await this.reReserveAfterBlock(
+        tx,
+        auth,
+        client,
+        null,
+        releasedItems,
+        lots.map((l) => l.id),
       );
       return this.recallById(tx, recall.id);
     });
@@ -804,6 +846,38 @@ export class StockOpsService {
 
   // ================================================================ execução dos pedidos aprovados
 
+  /**
+   * M07a (regra 7): depois do bloqueio ou do recolhimento, as doses da agenda que perderam a reserva tentam outro lote
+   * pelo FEFO (que valha na data); as que não acham ficam sem reserva e entram no alerta da unidade.
+   */
+  private async reReserveAfterBlock(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    unitId: string | null,
+    itemIds: readonly string[],
+    excludeLotIds: readonly string[],
+  ): Promise<void> {
+    if (itemIds.length === 0) return;
+    const without = await reReserve(tx, {
+      tenantId: auth.session.tenantId,
+      itemIds,
+      excludeLotIds,
+      recordedBy: auth.user.id,
+    });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        ...(unitId ? { unitId } : {}),
+        action: 'appointment.reservations_released',
+        entityType: null,
+        entityId: null,
+        changes: { released: itemIds.length, reReserved: itemIds.length - without, withoutStock: without },
+      },
+      tx,
+    );
+  }
+
   private async execute(
     tx: TenantTransactionClient,
     auth: RequestAuth,
@@ -866,6 +940,8 @@ export class StockOpsService {
           where: { id: req.receiptId! },
           data: { reversedAt: this.clock.now(), reversedBy: me, reversalReason: req.reason, reversalRequestId: req.id },
         });
+        // (4b) As contas a pagar da nota: as não pagas se cancelam; a paga ganha a marca (cobrar o fornecedor).
+        await cancelReceiptPayables(tx, req.receiptId!, me, req.reason, this.clock.now());
         const orderIds = await tx.purchaseOrderItem.findMany({
           where: { receiptItems: { some: { receiptId: req.receiptId! } } },
           select: { orderId: true },
@@ -887,6 +963,11 @@ export class StockOpsService {
             recordedBy: me,
           });
         }
+        // (4b) Marca as contas a pagar das notas dos lotes devolvidos para o Financeiro (N8).
+        await flagSupplierReturn(
+          tx,
+          lines.flatMap((l) => (l.lotId ? [l.lotId] : [])),
+        );
         return;
       case 'loss':
         for (const l of lines) {

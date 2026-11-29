@@ -1,8 +1,8 @@
 // ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (Etapa 4a, M06 3.5). O Codex pode IMPORTAR, não editar.
 //
-// Fachada de dados da CONFIGURAÇÃO DO FINANCEIRO da 4a (rotas da seção 4.4 de
-// `.ai/architecture/M05-M06-vendas-financeiro.md`; ADR-0011). Títulos, baixas, transferências e fluxo
-// de caixa chegam na 4b. Erros chegam como `ProblemError` (`finance.*`, …).
+// Fachada de dados do FINANCEIRO (rotas da seção 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`;
+// ADR-0011): a configuração da 4a e, na 4b, títulos, baixas, transferências, extrato, fluxo de caixa e
+// alertas (`.ai/architecture/C-14-execucao.md`). Erros chegam como `ProblemError` (`finance.*`, …).
 //
 // Permissões (2.3): ler `finance.read` (sensível); configurar `finance.settings.manage` (rede); saldo
 // inicial: `finance.write` pede, `finance.approve` (rede) aprova — nunca a mesma pessoa.
@@ -67,6 +67,80 @@ export interface FinanceData {
   updateCategory(id: string, input: C.FinanceCategoryUpdateRequest): Promise<C.FinanceCategory>;
   deactivateCategory(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceCategory>;
   reactivateCategory(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceCategory>;
+
+  // --- Títulos (4b) ---
+  /** `GET /finance/titles` (cursor; por vencimento; contraparte só por id). */
+  titles(query: C.FinanceTitleListQuery): Promise<C.FinanceTitlePage>;
+  /** `GET /finance/titles/:id` (com os carimbos e a chave PIX mascarada da devolução). */
+  title(id: string): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles` → 201: lançamento manual com parcelas (a lista dos títulos criados). */
+  createTitle(input: C.FinanceTitleCreateRequest): Promise<C.FinanceTitleList>;
+  /** `PATCH /finance/titles/:id` (manual, nota, sistema anterior; o valor só "a conferir"). */
+  updateTitle(id: string, input: C.FinanceTitleUpdateRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/review` ("a conferir" → "em aberto" ou "aprovado"; `finance.category_required`). */
+  reviewTitle(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/approve` (`finance.approve`; outra pessoa: `finance.self_approval`). */
+  approveTitle(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/cancel` com motivo (manual e sistema anterior, sem baixa; outra pessoa). */
+  cancelTitle(id: string, input: C.FinanceTitleCancelRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/not-received` (decisão 28: PIX ou transferência do balcão que não chegou). */
+  markTitleNotReceived(id: string, input: C.FinanceTitleNotReceivedRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/payment-key`: a chave PIX da devolução e o titular (auditado). */
+  revealPaymentKey(id: string): Promise<C.FinanceTitlePaymentKey>;
+  /** `POST /finance/titles/:id/write-off` (decisão 31): abate o saldo do título pago em parte (outra pessoa). */
+  writeOffTitle(id: string, input: C.FinanceTitleWriteOffRequest): Promise<C.FinanceTitle>;
+  /** `POST /finance/titles/:id/charges-authorization` (decisão 29): autoriza a baixa a passar do teto. */
+  authorizeTitleCharges(id: string, input: C.FinanceTitleChargesAuthorizationRequest): Promise<C.FinanceTitle>;
+  /** (0.16.1, decisão 36) `POST /finance/titles/received` → 201: receita recebida (título e baixa num passo só). */
+  createReceivedTitle(input: C.FinanceTitleSettledCreateRequest): Promise<C.FinanceTitle>;
+  /** (0.16.1, decisão 37) `POST /finance/titles/paid` → 201: despesa já paga, com a conferência posterior. */
+  createPaidTitle(input: C.FinanceTitleSettledCreateRequest): Promise<C.FinanceTitle>;
+  /** (0.16.1) `POST /finance/titles/:id/post-review` (`finance.approve`; outra pessoa: `finance.self_approval`). */
+  postReviewTitle(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceTitle>;
+
+  // --- Despesa fixa mensal (0.16.1, decisão 37) ---
+  /** `GET /finance/recurring-payables` (cursor). */
+  recurringPayables(query: C.FinanceRecurringListQuery): Promise<C.FinanceRecurringPayablePage>;
+  /** `GET /finance/recurring-payables/:id`. */
+  recurringPayable(id: string): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables` → 201 (rascunho). */
+  createRecurringPayable(input: C.FinanceRecurringCreateRequest): Promise<C.FinanceRecurringPayable>;
+  /** `PATCH /finance/recurring-payables/:id` (o ativo volta para "a aprovar"). */
+  updateRecurringPayable(id: string, input: C.FinanceRecurringUpdateRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/submit`. */
+  submitRecurringPayable(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/approve` (`finance.approve`; gera os títulos dos próximos 30 dias). */
+  approveRecurringPayable(id: string, input: C.FinanceVersionRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/reject` (motivo; volta a rascunho). */
+  rejectRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/end` ("Excluir" do ativo: não gera mais). */
+  endRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
+  /** `POST /finance/recurring-payables/:id/cancel` ("Excluir" do rascunho ou do modelo a aprovar). */
+  cancelRecurringPayable(id: string, input: C.FinanceRecurringReasonRequest): Promise<C.FinanceRecurringPayable>;
+
+  // --- Baixas (4b) ---
+  /** `POST /finance/settlement-batches` → 201 (simples ou agrupada; ajuste só na do adquirente). */
+  createSettlement(input: C.SettlementBatchCreateRequest): Promise<C.SettlementBatch>;
+  /** `GET /finance/settlement-batches/:id`. */
+  settlement(id: string): Promise<C.SettlementBatch>;
+  /** `POST /finance/settlements/:id/reversal` (linha; `finance.approve`, outra pessoa). */
+  reverseSettlement(id: string, input: C.SettlementReversalRequest): Promise<C.SettlementBatch>;
+
+  // --- Transferências, depósitos e extrato (4b) ---
+  /** `GET /finance/transfers` (cursor). */
+  transfers(query: C.FinanceTransferListQuery): Promise<C.FinanceTransferPage>;
+  /** `POST /finance/transfers` → 201 (transferência na hora ou depósito pelo trânsito). */
+  createTransfer(input: C.FinanceTransferCreateRequest): Promise<C.FinanceTransfer>;
+  /** `POST /finance/transfers/:id/confirm` (depósito; valor diferente só com nota). */
+  confirmDeposit(id: string, input: C.FinanceDepositConfirmRequest): Promise<C.FinanceTransfer>;
+  /** `GET /finance/accounts/:id/movements` (o saldo bancário só para a rede). */
+  statement(accountId: string, query: C.FinanceMovementListQuery): Promise<C.FinanceStatement>;
+
+  // --- Fluxo de caixa e alertas (4b) ---
+  /** `GET /finance/cash-flow` (por unidade ou consolidado; vendas a pessoas só somadas). */
+  cashFlow(query: C.CashFlowQuery): Promise<C.CashFlow>;
+  /** `GET /finance/alerts`. */
+  alerts(query: C.FinanceAlertQuery): Promise<C.FinanceAlertList>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -227,6 +301,239 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
       parseData(
         C.FinanceCategorySchema,
         await browserApi.POST("/api/v1/finance/categories/{id}/reactivate", { params: byId(id), body: version(input) }),
+      ),
+
+    titles: async (query) =>
+      parseData(
+        C.FinanceTitlePageSchema,
+        await browserApi.GET("/api/v1/finance/titles", {
+          params: { query: queryOf(C.FinanceTitleListQuerySchema, query), header },
+        }),
+      ),
+    title: async (id) =>
+      parseData(C.FinanceTitleSchema, await browserApi.GET("/api/v1/finance/titles/{id}", { params: byId(id) })),
+    createTitle: async (input) =>
+      parseData(
+        C.FinanceTitleListSchema,
+        await browserApi.POST("/api/v1/finance/titles", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTitleCreateRequestSchema, input),
+        }),
+      ),
+    updateTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.PATCH("/api/v1/finance/titles/{id}", {
+          params: byId(id),
+          body: parseInput(C.FinanceTitleUpdateRequestSchema, input),
+        }),
+      ),
+    reviewTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/review", { params: once(id), body: version(input) }),
+      ),
+    approveTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/approve", { params: once(id), body: version(input) }),
+      ),
+    cancelTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/cancel", {
+          params: once(id),
+          body: parseInput(C.FinanceTitleCancelRequestSchema, input),
+        }),
+      ),
+    markTitleNotReceived: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/not-received", {
+          params: once(id),
+          body: parseInput(C.FinanceTitleNotReceivedRequestSchema, input),
+        }),
+      ),
+    writeOffTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/write-off", {
+          params: once(id),
+          body: parseInput(C.FinanceTitleWriteOffRequestSchema, input),
+        }),
+      ),
+    authorizeTitleCharges: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/charges-authorization", {
+          params: once(id),
+          body: parseInput(C.FinanceTitleChargesAuthorizationRequestSchema, input),
+        }),
+      ),
+    createReceivedTitle: async (input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/received", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTitleSettledCreateRequestSchema, input),
+        }),
+      ),
+    createPaidTitle: async (input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/paid", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTitleSettledCreateRequestSchema, input),
+        }),
+      ),
+    postReviewTitle: async (id, input) =>
+      parseData(
+        C.FinanceTitleSchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/post-review", {
+          params: once(id),
+          body: parseInput(C.FinanceVersionRequestSchema, input),
+        }),
+      ),
+    recurringPayables: async (query) =>
+      parseData(
+        C.FinanceRecurringPayablePageSchema,
+        await browserApi.GET("/api/v1/finance/recurring-payables", {
+          params: { query: queryOf(C.FinanceRecurringListQuerySchema, query), header },
+        }),
+      ),
+    recurringPayable: async (id) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.GET("/api/v1/finance/recurring-payables/{id}", { params: byId(id) }),
+      ),
+    createRecurringPayable: async (input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceRecurringCreateRequestSchema, input),
+        }),
+      ),
+    updateRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.PATCH("/api/v1/finance/recurring-payables/{id}", {
+          params: byId(id),
+          body: parseInput(C.FinanceRecurringUpdateRequestSchema, input),
+        }),
+      ),
+    submitRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/submit", {
+          params: once(id),
+          body: parseInput(C.FinanceVersionRequestSchema, input),
+        }),
+      ),
+    approveRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/approve", {
+          params: once(id),
+          body: parseInput(C.FinanceVersionRequestSchema, input),
+        }),
+      ),
+    rejectRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/reject", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
+        }),
+      ),
+    endRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/end", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
+        }),
+      ),
+    cancelRecurringPayable: async (id, input) =>
+      parseData(
+        C.FinanceRecurringPayableSchema,
+        await browserApi.POST("/api/v1/finance/recurring-payables/{id}/cancel", {
+          params: once(id),
+          body: parseInput(C.FinanceRecurringReasonRequestSchema, input),
+        }),
+      ),
+    revealPaymentKey: async (id) =>
+      parseData(
+        C.FinanceTitlePaymentKeySchema,
+        await browserApi.POST("/api/v1/finance/titles/{id}/payment-key", { params: byId(id) }),
+      ),
+
+    createSettlement: async (input) =>
+      parseData(
+        C.SettlementBatchSchema,
+        await browserApi.POST("/api/v1/finance/settlement-batches", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.SettlementBatchCreateRequestSchema, input),
+        }),
+      ),
+    settlement: async (id) =>
+      parseData(
+        C.SettlementBatchSchema,
+        await browserApi.GET("/api/v1/finance/settlement-batches/{id}", { params: byId(id) }),
+      ),
+    reverseSettlement: async (id, input) =>
+      parseData(
+        C.SettlementBatchSchema,
+        await browserApi.POST("/api/v1/finance/settlements/{id}/reversal", {
+          params: once(id),
+          body: parseInput(C.SettlementReversalRequestSchema, input),
+        }),
+      ),
+
+    transfers: async (query) =>
+      parseData(
+        C.FinanceTransferPageSchema,
+        await browserApi.GET("/api/v1/finance/transfers", {
+          params: { query: queryOf(C.FinanceTransferListQuerySchema, query), header },
+        }),
+      ),
+    createTransfer: async (input) =>
+      parseData(
+        C.FinanceTransferSchema,
+        await browserApi.POST("/api/v1/finance/transfers", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FinanceTransferCreateRequestSchema, input),
+        }),
+      ),
+    confirmDeposit: async (id, input) =>
+      parseData(
+        C.FinanceTransferSchema,
+        await browserApi.POST("/api/v1/finance/transfers/{id}/confirm", {
+          params: once(id),
+          body: parseInput(C.FinanceDepositConfirmRequestSchema, input),
+        }),
+      ),
+    statement: async (accountId, query) =>
+      parseData(
+        C.FinanceStatementSchema,
+        await browserApi.GET("/api/v1/finance/accounts/{id}/movements", {
+          params: { path: { id: pathId(accountId) }, query: queryOf(C.FinanceMovementListQuerySchema, query), header },
+        }),
+      ),
+
+    cashFlow: async (query) =>
+      parseData(
+        C.CashFlowSchema,
+        await browserApi.GET("/api/v1/finance/cash-flow", {
+          params: { query: queryOf(C.CashFlowQuerySchema, query), header },
+        }),
+      ),
+    alerts: async (query) =>
+      parseData(
+        C.FinanceAlertListSchema,
+        await browserApi.GET("/api/v1/finance/alerts", {
+          params: { query: queryOf(C.FinanceAlertQuerySchema, query), header },
+        }),
       ),
   };
 }

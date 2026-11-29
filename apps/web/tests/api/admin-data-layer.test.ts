@@ -213,6 +213,7 @@ describe("escritas", () => {
     });
     await api().setLegalEntityStatus(entity.id, "inactive");
     await api().setLegalEntityStatus(entity.id, "active");
+    await api().refreshLegalEntityFromReceita(entity.id);
     await api().setUnitStatus(unit.id, "inactive");
     await api().setUnitStatus(unit.id, "active");
     await api().setUserStatus(user.id, "disabled");
@@ -221,6 +222,7 @@ describe("escritas", () => {
     expect(requests().map((r) => `${r.method} ${new URL(r.url).pathname}`)).toEqual([
       `POST /api/v1/legal-entities/${entity.id}/deactivate`,
       `POST /api/v1/legal-entities/${entity.id}/reactivate`,
+      `POST /api/v1/legal-entities/${entity.id}/receita-refresh`,
       `POST /api/v1/units/${unit.id}/deactivate`,
       `POST /api/v1/units/${unit.id}/reactivate`,
       `POST /api/v1/users/${user.id}/deactivate`,

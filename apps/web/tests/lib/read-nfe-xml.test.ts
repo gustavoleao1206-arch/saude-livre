@@ -65,6 +65,20 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     ]);
   });
 
+  it("(4b) lê as duplicatas da cobrança; a sem vencimento vira aviso", () => {
+    const cobr = `<cobr><fat><nFat>1234</nFat><vLiq>981.75</vLiq></fat>
+      <dup><nDup>001</nDup><dVenc>2026-12-10</dVenc><vDup>490.88</vDup></dup>
+      <dup><nDup>002</nDup><dVenc>2027-01-10</dVenc><vDup>490.87</vDup></dup>
+      <dup><nDup>003</nDup><vDup>1.00</vDup></dup></cobr>`;
+    const draft = readNfeXml(nfe(item(1, rastro("AB123", "2", "2027-12-31")), cobr));
+    expect(draft.installments).toEqual([
+      { number: "001", dueOn: "2026-12-10", amount: "490.88" },
+      { number: "002", dueOn: "2027-01-10", amount: "490.87" },
+    ]);
+    expect(draft.warnings).toContain("Duplicata 3: sem vencimento ou valor; confira com o Financeiro.");
+    expect(readNfeXml(nfe(item(1, rastro("AB123", "2", "2027-12-31")))).installments).toEqual([]);
+  });
+
   it("'SEM GTIN' vira nulo e a falta do lote vira aviso (sem interromper)", () => {
     const draft = readNfeXml(nfe(item(1, "", "SEM GTIN")));
     expect(draft.items[0]).toMatchObject({ gtin: null, lots: [] });
@@ -127,5 +141,17 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     expect(draft).toMatchObject({ number: 1002, issuerCnpj: "11444777000161", total: "300.00", warnings: [] });
     expect(nfeKeyMismatch(draft.accessKey, draft)).toBeNull();
     expect(draft.items[0]!.lots.map((l) => l.lotNumber)).toEqual(["HOMOL03"]);
+  });
+
+  it("(4b) a NF-e sintética com duplicatas do roteiro é coerente com a chave e as duplicatas fecham o total", () => {
+    const file = resolve(process.cwd(), "../../docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml");
+    const draft = readNfeXml(readFileSync(file, "utf8"));
+    expect(draft).toMatchObject({ number: 1003, issuerCnpj: "11444777000161", total: "300.00", warnings: [] });
+    expect(nfeKeyMismatch(draft.accessKey, draft)).toBeNull();
+    expect(draft.items[0]!.lots.map((l) => l.lotNumber)).toEqual(["HOMOL04"]);
+    expect(draft.installments).toEqual([
+      { number: "001", dueOn: "2026-12-15", amount: "150.00" },
+      { number: "002", dueOn: "2027-01-14", amount: "150.00" },
+    ]);
   });
 });

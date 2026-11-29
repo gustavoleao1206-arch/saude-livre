@@ -2,6 +2,14 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   CashExpenseCreateRequestSchema,
+  CashIncomeCreateRequestSchema,
+  CashReversalDecisionRequestSchema,
+  CashReversalListQuerySchema,
+  type CashReversalRequest,
+  CashReversalRequestCreateSchema,
+  type CashReversalRequestPage,
+  CashReversalRequestPageSchema,
+  CashReversalRequestSchema,
   CashOpeningReviewRequestSchema,
   type CashOptions,
   type CashOptionsQuery,
@@ -42,7 +50,11 @@ import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serializat
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import {
   type CashExpenseCreateInput,
+  type CashIncomeCreateInput,
   type CashOpeningReviewInput,
+  type CashReversalCreateInput,
+  type CashReversalDecisionInput,
+  type CashReversalListQueryParsed,
   CashService,
   type CashSessionDecisionInput,
   type CashSessionForceCloseInput,
@@ -237,6 +249,72 @@ export class CashController {
     );
   }
 
+  @Post('sessions/:id/incomes')
+  @RequirePermission(OPERATE)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'cashIncome',
+    summary: 'Receita extra em dinheiro no caixa (até o limite da unidade; categoria que não é de venda)',
+  })
+  @ResponseSchema(CashSessionMineSchema, { status: HttpStatus.CREATED, description: 'Sessão' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'cash.session_not_owner',
+    'cash.session_not_open',
+    'cash.session_day_over',
+    'cash.income_over_limit',
+    'conflict.idempotency',
+  )
+  income(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: CashIncomeCreateRequestSchema }) body: CashIncomeCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CashSessionMine> {
+    return this.run(
+      auth,
+      meta,
+      body,
+      201,
+      () => this.cash.income(auth, meta.client, id, body),
+      (sid) => this.cash.getMine(auth, sid),
+    );
+  }
+
+  @Post('sessions/:id/reversal-requests')
+  @RequirePermission(OPERATE)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'requestCashReversal',
+    summary: 'Pede o estorno da despesa, da receita extra ou da sangria ainda a receber (outra pessoa decide)',
+  })
+  @ResponseSchema(CashSessionMineSchema, { status: HttpStatus.CREATED, description: 'Sessão' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'cash.session_not_owner',
+    'cash.session_not_open',
+    'cash.reversal_pending',
+    'finance.invalid_transition',
+    'conflict.idempotency',
+  )
+  requestReversal(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: CashReversalRequestCreateSchema }) body: CashReversalCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CashSessionMine> {
+    return this.run(
+      auth,
+      meta,
+      body,
+      201,
+      () => this.cash.requestReversal(auth, meta.client, id, body),
+      (sid) => this.cash.getMine(auth, sid),
+    );
+  }
+
   @Post('sessions/:id/submit')
   @RequirePermission(OPERATE)
   @HttpCode(HttpStatus.OK)
@@ -250,6 +328,7 @@ export class CashController {
     'cash.session_not_owner',
     'cash.session_not_open',
     'cash.supply_pending',
+    'cash.reversal_pending',
     'conflict.idempotency',
   )
   submit(
@@ -418,6 +497,7 @@ export class CashController {
     'cash.session_not_open',
     'cash.session_active',
     'cash.supply_pending',
+    'cash.reversal_pending',
     'conflict.idempotency',
   )
   forceClose(
@@ -462,6 +542,7 @@ export class CashController {
     'resource.not_found',
     'finance.invalid_transition',
     'cash.self_confirmation',
+    'cash.reversal_pending',
     'cash.session_not_open',
     'cash.session_day_over',
     'finance.insufficient_balance',
@@ -480,6 +561,158 @@ export class CashController {
       200,
       () => this.cash.receiveTransfer(auth, meta.client, id, body),
       (tid) => this.cash.getTransfer(auth, tid),
+    );
+  }
+
+  @Post('transfers/:id/cancel')
+  @RequirePermission(OPERATE)
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'cancelCashSupply',
+    summary: 'O operador retira o pedido de suprimento ainda não entregue',
+  })
+  @ResponseSchema(CashSessionMineSchema, { description: 'Sessão' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'cash.session_not_owner',
+    'finance.invalid_transition',
+    'conflict.idempotency',
+  )
+  cancelSupply(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CashSessionMine> {
+    return this.run(
+      auth,
+      meta,
+      {},
+      200,
+      () => this.cash.cancelSupply(auth, meta.client, id),
+      (sid) => this.cash.getMine(auth, sid),
+    );
+  }
+
+  @Get('reversal-requests')
+  @RequirePermission('sales.approve')
+  @ApiOperation({ operationId: 'listCashReversals', summary: 'Pedidos de estorno no caixa da unidade (quem confere)' })
+  @ResponseSchema(CashReversalRequestPageSchema, { description: 'Pedidos de estorno' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  reversals(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: CashReversalListQuerySchema }) query: CashReversalListQueryParsed,
+  ): Promise<CashReversalRequestPage> {
+    return this.cash.reversals(auth, query);
+  }
+
+  @Get('reversal-requests/:id')
+  @RequirePermission(['sales.approve', OPERATE])
+  @ApiOperation({ operationId: 'getCashReversal', summary: 'Um pedido de estorno (quem confere ou quem pediu)' })
+  @ResponseSchema(CashReversalRequestSchema, { description: 'Pedido de estorno' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
+  reversal(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<CashReversalRequest> {
+    return this.cash.getReversal(auth, id);
+  }
+
+  @Post('reversal-requests/:id/approve')
+  @RequirePermission('sales.approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'approveCashReversal',
+    summary: 'Aprova, por outra pessoa, o estorno pedido no caixa (lança o estorno)',
+  })
+  @ResponseSchema(CashReversalRequestSchema, { description: 'Pedido aprovado' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'cash.self_confirmation',
+    'cash.session_not_open',
+    'finance.invalid_transition',
+    'finance.insufficient_balance',
+    'conflict.idempotency',
+  )
+  approveReversal(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: CashReversalDecisionRequestSchema }) body: CashReversalDecisionInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CashReversalRequest> {
+    return this.run(
+      auth,
+      meta,
+      body,
+      200,
+      () => this.cash.approveReversal(auth, meta.client, id, body),
+      (rid) => this.cash.getReversal(auth, rid),
+    );
+  }
+
+  @Post('reversal-requests/:id/reject')
+  @RequirePermission('sales.approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'rejectCashReversal',
+    summary: 'Recusa, por outra pessoa e com motivo, o estorno pedido',
+  })
+  @ResponseSchema(CashReversalRequestSchema, { description: 'Pedido recusado' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'cash.self_confirmation',
+    'finance.invalid_transition',
+    'conflict.idempotency',
+  )
+  rejectReversal(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: CashReversalDecisionRequestSchema }) body: CashReversalDecisionInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CashReversalRequest> {
+    return this.run(
+      auth,
+      meta,
+      body,
+      200,
+      () => this.cash.rejectReversal(auth, meta.client, id, body),
+      (rid) => this.cash.getReversal(auth, rid),
+    );
+  }
+
+  @Post('reversal-requests/:id/withdraw')
+  @RequirePermission(OPERATE)
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'withdrawCashReversal',
+    summary: 'O operador retira o próprio pedido de estorno pendente',
+  })
+  @ResponseSchema(CashSessionMineSchema, { description: 'Sessão' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'cash.session_not_owner',
+    'finance.invalid_transition',
+    'conflict.idempotency',
+  )
+  withdrawReversal(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CashSessionMine> {
+    return this.run(
+      auth,
+      meta,
+      {},
+      200,
+      () => this.cash.withdrawReversal(auth, meta.client, id),
+      (sid) => this.cash.getMine(auth, sid),
     );
   }
 }

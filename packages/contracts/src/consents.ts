@@ -13,12 +13,19 @@ import { cleanMultilineText, hasNoDuplicates, IsoDateTimeSchema, UuidSchema } fr
  * - Menor de 18 anos: só o responsável legal autoriza. Aos 18, o que ele autorizou perde efeito.
  */
 
-export const CONSENT_PURPOSES = ['vaccination_reminders', 'promotions'] as const;
+/**
+ * Finalidades. `vaccine_history_offers` (0.12.0, M11 decisão C4): lembretes e ofertas pelo histórico de
+ * vacinas, com termo próprio (o atual "Ofertas e promoções" não diz que o histórico é usado). Sem termo
+ * publicado dessa finalidade, ninguém a autoriza e a lista de oportunidades do CRM fica vazia.
+ */
+export const CONSENT_PURPOSES = ['vaccination_reminders', 'promotions', 'vaccine_history_offers'] as const;
 export const ConsentPurposeSchema = z.enum(CONSENT_PURPOSES, { error: 'Selecione a finalidade' });
 export type ConsentPurpose = z.infer<typeof ConsentPurposeSchema>;
 export const CONSENT_PURPOSE_LABELS: Record<ConsentPurpose, string> = {
   vaccination_reminders: 'Lembretes de vacinação',
   promotions: 'Ofertas e promoções',
+  // Rótulo curto (cabe nos botões "Autorizar — …" e "Retirar canais — …" a 375 px); o termo diz tudo.
+  vaccine_history_offers: 'Ofertas pelo histórico vacinal',
 };
 
 export const CONSENT_CHANNELS = ['whatsapp', 'sms', 'email', 'phone_call'] as const;
@@ -119,14 +126,16 @@ export type InitialConsentInput = z.input<typeof InitialConsentInputSchema>;
 const ActorRefSchema = z.object({ userId: UuidSchema, name: z.string() });
 
 /**
- * Origem do registro: `recorded` (registrado na tela) ou `duplicate_merge` (gravado na unificação de
- * cadastros duplicados, com os canais comuns aos dois cadastros; 2.4.7).
+ * Origem do registro: `recorded` (registrado na tela), `duplicate_merge` (gravado na unificação de
+ * cadastros duplicados, com os canais comuns aos dois cadastros; 2.4.7) ou `crm_contact` (0.12.0: a pessoa
+ * disse no contato do CRM que não quer mais receber, e a finalidade inteira foi revogada).
  */
-export const ConsentOriginSchema = z.enum(['recorded', 'duplicate_merge']);
+export const ConsentOriginSchema = z.enum(['recorded', 'duplicate_merge', 'crm_contact']);
 export type ConsentOrigin = z.infer<typeof ConsentOriginSchema>;
 export const CONSENT_ORIGIN_LABELS: Record<ConsentOrigin, string> = {
   recorded: 'Registrado no atendimento',
   duplicate_merge: 'Unificação de cadastros duplicados',
+  crm_contact: 'Pedido no contato do CRM',
 };
 
 export const ConsentEventSchema = z

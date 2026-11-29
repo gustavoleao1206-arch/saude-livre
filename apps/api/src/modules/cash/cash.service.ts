@@ -3,6 +3,15 @@ import {
   type CashCloseKind,
   type CashExpense,
   type CashExpenseCreateRequestSchema,
+  type CashIncome,
+  type CashIncomeCreateRequestSchema,
+  type CashReversalDecisionRequestSchema,
+  type CashReversalListQuerySchema,
+  type CashReversalRequest,
+  type CashReversalRequestCreateSchema,
+  type CashReversalRequestPage,
+  type CashReversalStatus,
+  type CashReversalTarget,
   type CashOpeningReviewRequestSchema,
   type CashOptions,
   type CashSession,
@@ -24,9 +33,11 @@ import {
   type CashTransferReceiveRequestSchema,
   centsToMoney,
   DEFAULT_CASH_EXPENSE_LIMIT,
+  DEFAULT_CASH_INCOME_LIMIT,
   DEFAULT_CASH_TOLERANCE,
   moneyToCents,
   type PaymentMethod,
+  SALE_INCOME_CATEGORY_KEYS,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -54,9 +65,30 @@ export type CashSessionDecisionInput = z.output<typeof CashSessionDecisionReques
 export type CashSessionForceCloseInput = z.output<typeof CashSessionForceCloseRequestSchema>;
 export type CashSessionListQueryParsed = z.output<typeof CashSessionListQuerySchema>;
 export type CashTransferListQueryParsed = z.output<typeof CashTransferListQuerySchema>;
+export type CashIncomeCreateInput = z.output<typeof CashIncomeCreateRequestSchema>;
+export type CashReversalCreateInput = z.output<typeof CashReversalRequestCreateSchema>;
+export type CashReversalDecisionInput = z.output<typeof CashReversalDecisionRequestSchema>;
+export type CashReversalListQueryParsed = z.output<typeof CashReversalListQuerySchema>;
 
 type SessionRow = Prisma.CashSessionGetPayload<object>;
 type TransferRow = Prisma.FinanceTransferGetPayload<object>;
+type ReversalRow = Prisma.CashReversalRequestGetPayload<object>;
+/** Despesa e receita extra têm a mesma forma (valor, categoria, descrição e comprovante). */
+interface EntryRow {
+  id: string;
+  unitId: string;
+  amount: Prisma.Decimal;
+  categoryId: string;
+  description: string;
+  documentNumber: string;
+  recordedAt: Date;
+  recordedBy: string;
+}
+
+const SALE_KEYS = new Set<string>(SALE_INCOME_CATEGORY_KEYS);
+/** Categoria de venda (ou filha dela): a receita extra não a aceita (decisão 36). */
+const isSaleCategory = (c: { systemKey: string | null; parent: { systemKey: string | null } | null }): boolean =>
+  SALE_KEYS.has(c.systemKey ?? '') || SALE_KEYS.has(c.parent?.systemKey ?? '');
 
 /** Fechamento forçado: sem movimento há 2 horas (decisão 20). */
 const IDLE_FOR_FORCED_CLOSE_MS = 2 * 3_600_000;
@@ -81,6 +113,7 @@ async function unitCashSettings(tx: TenantTransactionClient, unitId: string) {
   return {
     tolerance: moneyToCents(row ? row.cashTolerance.toFixed(2) : DEFAULT_CASH_TOLERANCE),
     expenseLimit: row ? row.cashExpenseLimit.toFixed(2) : DEFAULT_CASH_EXPENSE_LIMIT,
+    incomeLimit: row ? row.cashIncomeLimit.toFixed(2) : DEFAULT_CASH_INCOME_LIMIT,
     receivingAccountId: row?.receivingAccountId ?? null,
   };
 }
@@ -115,7 +148,7 @@ export class CashService {
   private async toTransfers(tx: TenantTransactionClient, rows: TransferRow[]): Promise<CashTransfer[]> {
     const names = await this.userNames(
       tx,
-      rows.flatMap((r) => [r.recordedBy, r.receivedBy]),
+      rows.flatMap((r) => [r.recordedBy, r.receivedBy, r.cancelledBy]),
     );
     return rows.map((r) => ({
       id: r.id,
@@ -124,15 +157,30 @@ export class CashService {
       unitId: r.unitId!,
       amount: r.amount.toFixed(2),
       receivedAmount: money(r.receivedAmount),
-      status: r.status === 'done' ? 'done' : 'pending_receipt',
+      status: r.status === 'done' || r.status === 'cancelled' ? r.status : 'pending_receipt',
       note: r.note,
       created: this.stamp(names, r.recordedAt, r.recordedBy)!,
       received: this.stamp(names, r.receivedAt, r.receivedBy),
+      cancelled: this.stamp(names, r.cancelledAt, r.cancelledBy),
     }));
   }
 
-  private async toExpenses(tx: TenantTransactionClient, sessionId: string): Promise<CashExpense[]> {
-    const rows = await tx.cashExpense.findMany({ where: { sessionId }, orderBy: { recordedAt: 'asc' } });
+  /** Lançamentos da sessão estornados por pedido aprovado (decisão 35). */
+  private async reversedIds(tx: TenantTransactionClient, sessionId: string): Promise<Set<string>> {
+    const rows = await tx.cashReversalRequest.findMany({
+      where: { sessionId, status: 'approved' },
+      select: { expenseId: true, incomeId: true, transferId: true },
+    });
+    return new Set(rows.flatMap((r) => [r.expenseId, r.incomeId, r.transferId]).filter((id): id is string => !!id));
+  }
+
+  /** Despesas ou receitas extras, com o aviso do comprovante repetido na unidade (decisão 24) e o estorno. */
+  private async toEntries(
+    tx: TenantTransactionClient,
+    rows: EntryRow[],
+    sameDocs: (unitId: string, docs: string[]) => Promise<{ documentNumber: string }[]>,
+    reversed: Set<string>,
+  ): Promise<CashExpense[]> {
     const [names, categories] = await Promise.all([
       this.userNames(
         tx,
@@ -144,14 +192,8 @@ export class CashService {
       }),
     ]);
     const category = new Map(categories.map((c) => [c.id, c.name]));
-    // Comprovante com o mesmo número em outro lançamento da unidade: aviso para quem confere (decisão 24).
     const key = (doc: string) => doc.trim().toUpperCase();
-    const sameDoc = rows.length
-      ? await tx.cashExpense.findMany({
-          where: { unitId: rows[0]!.unitId, documentNumber: { in: [...new Set(rows.map((r) => r.documentNumber))] } },
-          select: { id: true, documentNumber: true },
-        })
-      : [];
+    const sameDoc = rows.length ? await sameDocs(rows[0]!.unitId, [...new Set(rows.map((r) => r.documentNumber))]) : [];
     const seen = new Map<string, number>();
     for (const e of sameDoc) seen.set(key(e.documentNumber), (seen.get(key(e.documentNumber)) ?? 0) + 1);
     return rows.map((r) => ({
@@ -161,8 +203,93 @@ export class CashService {
       description: r.description,
       documentNumber: r.documentNumber,
       duplicateDocument: (seen.get(key(r.documentNumber)) ?? 0) > 1,
+      reversed: reversed.has(r.id),
       created: this.stamp(names, r.recordedAt, r.recordedBy)!,
     }));
+  }
+
+  private async toExpenses(
+    tx: TenantTransactionClient,
+    sessionId: string,
+    reversed?: Set<string>,
+  ): Promise<CashExpense[]> {
+    const rows = await tx.cashExpense.findMany({ where: { sessionId }, orderBy: { recordedAt: 'asc' } });
+    return this.toEntries(
+      tx,
+      rows,
+      (unitId, docs) =>
+        tx.cashExpense.findMany({ where: { unitId, documentNumber: { in: docs } }, select: { documentNumber: true } }),
+      reversed ?? (await this.reversedIds(tx, sessionId)),
+    );
+  }
+
+  private async toIncomes(
+    tx: TenantTransactionClient,
+    sessionId: string,
+    reversed?: Set<string>,
+  ): Promise<CashIncome[]> {
+    const rows = await tx.cashIncome.findMany({ where: { sessionId }, orderBy: { recordedAt: 'asc' } });
+    return this.toEntries(
+      tx,
+      rows,
+      (unitId, docs) =>
+        tx.cashIncome.findMany({ where: { unitId, documentNumber: { in: docs } }, select: { documentNumber: true } }),
+      reversed ?? (await this.reversedIds(tx, sessionId)),
+    );
+  }
+
+  /** Pedidos de estorno com o lançamento (valor e descrição) e quem pediu e decidiu. */
+  private async toReversals(tx: TenantTransactionClient, rows: ReversalRow[]): Promise<CashReversalRequest[]> {
+    const ids = (pick: (r: ReversalRow) => string | null) => rows.map(pick).filter((id): id is string => !!id);
+    const [expenses, incomes, transfers, names] = await Promise.all([
+      tx.cashExpense.findMany({
+        where: { id: { in: ids((r) => r.expenseId) } },
+        select: { id: true, amount: true, description: true },
+      }),
+      tx.cashIncome.findMany({
+        where: { id: { in: ids((r) => r.incomeId) } },
+        select: { id: true, amount: true, description: true },
+      }),
+      tx.financeTransfer.findMany({
+        where: { id: { in: ids((r) => r.transferId) } },
+        select: { id: true, amount: true, note: true },
+      }),
+      this.userNames(
+        tx,
+        rows.flatMap((r) => [r.requestedBy, r.decidedBy]),
+      ),
+    ]);
+    const target = new Map<string, { amount: string; description: string }>([
+      ...expenses.map((e) => [e.id, { amount: e.amount.toFixed(2), description: e.description }] as const),
+      ...incomes.map((i) => [i.id, { amount: i.amount.toFixed(2), description: i.description }] as const),
+      ...transfers.map((t) => [t.id, { amount: t.amount.toFixed(2), description: t.note ?? '' }] as const),
+    ]);
+    return rows.map((r) => {
+      const targetId = (r.expenseId ?? r.incomeId ?? r.transferId)!;
+      const t = target.get(targetId);
+      return {
+        id: r.id,
+        sessionId: r.sessionId,
+        unitId: r.unitId,
+        operator: { userId: r.requestedBy, name: names.get(r.requestedBy) ?? '' },
+        target: r.target as CashReversalTarget,
+        targetId,
+        amount: t?.amount ?? '0.00',
+        targetDescription: t?.description ?? '',
+        reason: r.reason,
+        status: r.status as CashReversalStatus,
+        requested: this.stamp(names, r.requestedAt, r.requestedBy)!,
+        decided: this.stamp(names, r.decidedAt, r.decidedBy),
+        decisionNote: r.decisionNote,
+      };
+    });
+  }
+
+  private async sessionReversals(tx: TenantTransactionClient, sessionId: string): Promise<CashReversalRequest[]> {
+    return this.toReversals(
+      tx,
+      await tx.cashReversalRequest.findMany({ where: { sessionId }, orderBy: { requestedAt: 'asc' } }),
+    );
   }
 
   private async registerOf(tx: TenantTransactionClient, accountId: string) {
@@ -171,10 +298,13 @@ export class CashService {
 
   /** A própria sessão, SEM o esperado (contagem cega). */
   private async toMine(tx: TenantTransactionClient, row: SessionRow): Promise<CashSessionMine> {
-    const [register, transfers, expenses, today] = await Promise.all([
+    const reversed = await this.reversedIds(tx, row.id);
+    const [register, transfers, expenses, incomes, reversalRequests, today] = await Promise.all([
       this.registerOf(tx, row.accountId),
       tx.financeTransfer.findMany({ where: { sessionId: row.id }, orderBy: { recordedAt: 'asc' } }),
-      this.toExpenses(tx, row.id),
+      this.toExpenses(tx, row.id, reversed),
+      this.toIncomes(tx, row.id, reversed),
+      this.sessionReversals(tx, row.id),
       unitToday(tx, row.unitId),
     ]);
     const mapped = await this.toTransfers(tx, transfers);
@@ -189,6 +319,8 @@ export class CashService {
       withdrawals: mapped.filter((t) => t.kind === 'cash_withdrawal'),
       supplies: mapped.filter((t) => t.kind === 'cash_supply'),
       expenses,
+      incomes,
+      reversalRequests,
       closingCounted: money(row.closingCounted),
       openedAt: row.openedAt.toISOString(),
       submittedAt: row.submittedAt?.toISOString() ?? null,
@@ -281,7 +413,7 @@ export class CashService {
   async options(auth: RequestAuth, unitId: string): Promise<CashOptions> {
     this.assertUnit(auth, unitId, ['sales.write', 'sales.cash.operate']);
     return this.db.run(async (tx) => {
-      const [registers, busy, acquirers, categories, settings] = await Promise.all([
+      const [registers, busy, acquirers, categories, incomeCategories, settings] = await Promise.all([
         tx.financeAccount.findMany({
           where: { unitId, kind: 'cash_register', status: 'active' },
           select: { id: true, name: true },
@@ -298,6 +430,11 @@ export class CashService {
           include: { parent: { select: { name: true } } },
           orderBy: [{ nameKey: 'asc' }, { id: 'asc' }],
         }),
+        tx.financeCategory.findMany({
+          where: { direction: 'income', status: 'active' },
+          include: { parent: { select: { name: true, systemKey: true } } },
+          orderBy: [{ nameKey: 'asc' }, { id: 'asc' }],
+        }),
         unitCashSettings(tx, unitId),
       ]);
       const busyIds = new Set(busy.map((b) => b.accountId));
@@ -306,6 +443,10 @@ export class CashService {
         acquirers,
         expenseCategories: categories.map((c) => ({ id: c.id, name: c.name, parentName: c.parent?.name ?? null })),
         cashExpenseLimit: settings.expenseLimit,
+        incomeCategories: incomeCategories
+          .filter((c) => !isSaleCategory(c))
+          .map((c) => ({ id: c.id, name: c.name, parentName: c.parent?.name ?? null })),
+        cashIncomeLimit: settings.incomeLimit,
         pixReceivingConfigured: settings.receivingAccountId !== null,
       };
     });
@@ -538,6 +679,210 @@ export class CashService {
   }
 
   /**
+   * Receita extra em dinheiro (decisão 36): só no dia da sessão aberta, até o limite da unidade, com categoria
+   * de receita que não é de venda (venda entra pela venda). A sessão vai para a conferência.
+   */
+  async income(
+    auth: RequestAuth,
+    client: ClientInfo,
+    sessionId: string,
+    input: CashIncomeCreateInput,
+  ): Promise<CashSessionMine> {
+    return this.db.run(async (tx) => {
+      const session = await this.mine(tx, auth, sessionId);
+      if (session.status !== 'open') throw new ProblemException('cash.session_not_open');
+      if (session.businessDate.getTime() !== (await unitToday(tx, session.unitId)).getTime()) {
+        throw new ProblemException('cash.session_day_over');
+      }
+      const settings = await unitCashSettings(tx, session.unitId);
+      if (moneyToCents(input.amount) > moneyToCents(settings.incomeLimit)) {
+        throw new ProblemException('cash.income_over_limit', {
+          detail: `O limite por lançamento desta unidade é R$ ${settings.incomeLimit.replace('.', ',')}.`,
+        });
+      }
+      const category = await tx.financeCategory.findUnique({
+        where: { id: input.categoryId },
+        include: { parent: { select: { systemKey: true } } },
+      });
+      if (!category || category.direction !== 'income' || category.status !== 'active' || isSaleCategory(category)) {
+        throw fieldError('categoryId', 'Selecione uma categoria de receita ativa que não seja de venda');
+      }
+      const income = await tx.cashIncome.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          sessionId: session.id,
+          unitId: session.unitId,
+          amount: input.amount,
+          categoryId: category.id,
+          description: input.description,
+          documentNumber: input.documentNumber,
+          recordedBy: auth.user.id,
+        },
+      });
+      await postFinance(tx, 'cash_income', income.id, auth.user.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: session.unitId,
+          unitName: null,
+          action: 'cash.income',
+          entityType: 'cash_session',
+          entityId: session.id,
+          changes: { incomeId: income.id, amount: income.amount.toFixed(2), categoryId: category.id },
+        },
+        tx,
+      );
+      return this.toMine(tx, session);
+    });
+  }
+
+  /**
+   * Pedido de estorno (decisão 35): o operador pede, com motivo, o estorno da despesa, da receita extra ou da
+   * sangria ainda a receber no cofre. Outra pessoa decide; o dinheiro só se move na aprovação.
+   */
+  async requestReversal(
+    auth: RequestAuth,
+    client: ClientInfo,
+    sessionId: string,
+    input: CashReversalCreateInput,
+  ): Promise<CashSessionMine> {
+    return this.db.run(async (tx) => {
+      // Ordem das travas: a sangria antes da sessão, como no recebimento no cofre.
+      if (input.target === 'withdrawal') {
+        await tx.$queryRaw`SELECT id FROM finance_transfers WHERE id = ${input.targetId}::uuid FOR UPDATE`;
+      }
+      const session = await this.mine(tx, auth, sessionId);
+      if (session.status !== 'open') throw new ProblemException('cash.session_not_open');
+      const amount = await this.reversalTarget(tx, session, input.target, input.targetId);
+      const ref = {
+        expenseId: input.target === 'expense' ? input.targetId : null,
+        incomeId: input.target === 'income' ? input.targetId : null,
+        transferId: input.target === 'withdrawal' ? input.targetId : null,
+      };
+      const live = await tx.cashReversalRequest.findFirst({
+        where: { ...ref, target: input.target, status: { in: ['pending', 'approved'] } },
+        select: { status: true },
+      });
+      if (live?.status === 'approved') throw new ProblemException('finance.invalid_transition');
+      if (live) throw new ProblemException('cash.reversal_pending');
+      let row: ReversalRow;
+      try {
+        row = await tx.cashReversalRequest.create({
+          data: {
+            tenantId: auth.session.tenantId,
+            sessionId: session.id,
+            unitId: session.unitId,
+            target: input.target,
+            ...ref,
+            reason: input.reason,
+            requestedBy: auth.user.id,
+          },
+        });
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new ProblemException('cash.reversal_pending');
+        throw error;
+      }
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: session.unitId,
+          unitName: null,
+          action: 'cash.reversal_requested',
+          entityType: 'cash_session',
+          entityId: session.id,
+          changes: { requestId: row.id, target: input.target, targetId: input.targetId, amount, reason: input.reason },
+        },
+        tx,
+      );
+      return this.toMine(tx, session);
+    });
+  }
+
+  /** O lançamento a estornar é da sessão; a sangria, ainda a receber no cofre. Devolve o valor. */
+  private async reversalTarget(
+    tx: TenantTransactionClient,
+    session: SessionRow,
+    target: CashReversalTarget,
+    targetId: string,
+  ): Promise<string> {
+    if (target === 'withdrawal') {
+      const transfer = await tx.financeTransfer.findUnique({ where: { id: targetId } });
+      if (!transfer || transfer.kind !== 'cash_withdrawal' || transfer.sessionId !== session.id) {
+        throw new ProblemException('resource.not_found');
+      }
+      // Já recebida no cofre: o erro fica na diferença da chegada ou do fechamento.
+      if (transfer.status !== 'pending_receipt') throw new ProblemException('finance.invalid_transition');
+      return transfer.amount.toFixed(2);
+    }
+    const entry =
+      target === 'expense'
+        ? await tx.cashExpense.findUnique({ where: { id: targetId }, select: { sessionId: true, amount: true } })
+        : await tx.cashIncome.findUnique({ where: { id: targetId }, select: { sessionId: true, amount: true } });
+    if (!entry || entry.sessionId !== session.id) throw new ProblemException('resource.not_found');
+    return entry.amount.toFixed(2);
+  }
+
+  /** O próprio operador retira o pedido de estorno ainda pendente. */
+  async withdrawReversal(auth: RequestAuth, client: ClientInfo, id: string): Promise<CashSessionMine> {
+    return this.db.run(async (tx) => {
+      const peek = await tx.cashReversalRequest.findUnique({ where: { id }, select: { sessionId: true } });
+      if (!peek) throw new ProblemException('resource.not_found');
+      const session = await this.mine(tx, auth, peek.sessionId);
+      await tx.$queryRaw`SELECT id FROM cash_reversal_requests WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.cashReversalRequest.findUniqueOrThrow({ where: { id } });
+      if (row.status !== 'pending') throw new ProblemException('finance.invalid_transition');
+      await tx.cashReversalRequest.update({
+        where: { id },
+        data: { status: 'withdrawn', decidedAt: this.clock.now(), decidedBy: auth.user.id },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: session.unitId,
+          unitName: null,
+          action: 'cash.reversal_withdrawn',
+          entityType: 'cash_session',
+          entityId: session.id,
+          changes: { requestId: id, target: row.target, targetId: row.expenseId ?? row.incomeId ?? row.transferId },
+        },
+        tx,
+      );
+      return this.toMine(tx, session);
+    });
+  }
+
+  /** O operador retira o pedido de suprimento ainda não entregue (nada saiu do cofre). */
+  async cancelSupply(auth: RequestAuth, client: ClientInfo, transferId: string): Promise<CashSessionMine> {
+    return this.db.run(async (tx) => {
+      // Ordem das travas: a transferência antes da sessão, como na entrega pelo cofre.
+      await tx.$queryRaw`SELECT id FROM finance_transfers WHERE id = ${transferId}::uuid FOR UPDATE`;
+      const transfer = await tx.financeTransfer.findUnique({ where: { id: transferId } });
+      if (!transfer || transfer.kind !== 'cash_supply' || !transfer.sessionId) {
+        throw new ProblemException('resource.not_found');
+      }
+      const session = await this.mine(tx, auth, transfer.sessionId);
+      if (transfer.status !== 'pending_receipt') throw new ProblemException('finance.invalid_transition');
+      await tx.financeTransfer.update({
+        where: { id: transferId },
+        data: { status: 'cancelled', cancelledAt: this.clock.now(), cancelledBy: auth.user.id },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: session.unitId,
+          unitName: null,
+          action: 'cash.supply_cancelled',
+          entityType: 'cash_transfer',
+          entityId: transferId,
+          changes: { transferId, amount: transfer.amount.toFixed(2) },
+        },
+        tx,
+      );
+      return this.toMine(tx, session);
+    });
+  }
+
+  /**
    * Fechamento cego: grava o contado e, dentro da tolerância e sem despesa do caixa, fecha na hora
    * (a diferença vira movimento). Senão, fica submetida até a conferência de outra pessoa.
    */
@@ -553,6 +898,7 @@ export class CashService {
         throw new ProblemException('cash.session_not_open');
       assertVersion(session, input.version);
       await this.assertNoPendingSupply(tx, session.id);
+      await this.assertNoPendingReversal(tx, session.id);
       let row = await tx.cashSession.update({
         where: { id: session.id },
         data: {
@@ -565,10 +911,14 @@ export class CashService {
       const expected = await balanceOf(tx, session.accountId);
       const difference = moneyToCents(input.countedAmount) - moneyToCents(expected);
       const settings = await unitCashSettings(tx, session.unitId);
-      const hasExpenses = (await tx.cashExpense.count({ where: { sessionId: session.id } })) > 0;
+      // Despesa ou receita extra (decisões 19 e 36): o Gerente confere a sessão, mesmo dentro da tolerância.
+      const hasEntries =
+        (await tx.cashExpense.count({ where: { sessionId: session.id } })) +
+          (await tx.cashIncome.count({ where: { sessionId: session.id } })) >
+        0;
       const abs = difference < 0n ? -difference : difference;
       let closeKind: CashCloseKind | null = null;
-      if (abs <= settings.tolerance && !hasExpenses) {
+      if (abs <= settings.tolerance && !hasEntries) {
         await postFinance(tx, 'session_closing_difference', session.id, auth.user.id);
         row = await tx.cashSession.update({
           where: { id: session.id },
@@ -670,6 +1020,8 @@ export class CashService {
         withdrawals: transfers.filter((t) => t.kind === 'cash_withdrawal'),
         supplies: transfers.filter((t) => t.kind === 'cash_supply'),
         expenses: await this.toExpenses(tx, id),
+        incomes: await this.toIncomes(tx, id),
+        reversalRequests: await this.sessionReversals(tx, id),
         corrections,
       };
     });
@@ -831,6 +1183,7 @@ export class CashService {
       assertVersion(session, input.version);
       await this.assertIdle(tx, session);
       await this.assertNoPendingSupply(tx, session.id);
+      await this.assertNoPendingReversal(tx, session.id);
       await tx.cashSession.update({
         where: { id },
         data: {
@@ -865,6 +1218,12 @@ export class CashService {
     if (pending > 0) throw new ProblemException('cash.supply_pending');
   }
 
+  /** Nem fechamento com pedido de estorno esperando a decisão (decisão 35): o esperado ainda vai mudar. */
+  private async assertNoPendingReversal(tx: TenantTransactionClient, sessionId: string): Promise<void> {
+    const pending = await tx.cashReversalRequest.count({ where: { sessionId, status: 'pending' } });
+    if (pending > 0) throw new ProblemException('cash.reversal_pending');
+  }
+
   /**
    * Fechamento forçado só tira das mãos de quem não está trabalhando (decisão 20): sessão de outro dia
    * ou sem movimento há 2 horas (abertura, recebimentos, sangrias, suprimentos, despesas e devoluções).
@@ -877,6 +1236,8 @@ export class CashService {
         (SELECT max(p.received_at) FROM sale_payments p WHERE p.session_id = cs.id),
         (SELECT max(t.recorded_at) FROM finance_transfers t WHERE t.session_id = cs.id),
         (SELECT max(e.recorded_at) FROM cash_expenses e WHERE e.session_id = cs.id),
+        (SELECT max(i.recorded_at) FROM cash_incomes i WHERE i.session_id = cs.id),
+        (SELECT max(q.requested_at) FROM cash_reversal_requests q WHERE q.session_id = cs.id),
         (SELECT max(r.executed_at) FROM sale_refunds r WHERE r.session_id = cs.id)) AS last
         FROM cash_sessions cs WHERE cs.id = ${session.id}::uuid`;
     if (row && this.clock.now().getTime() - row.last.getTime() < IDLE_FOR_FORCED_CLOSE_MS) {
@@ -943,6 +1304,13 @@ export class CashService {
       }
       if (row.status !== 'pending_receipt') throw new ProblemException('finance.invalid_transition');
       if (row.recordedBy === auth.user.id) throw new ProblemException('cash.self_confirmation');
+      // O pedido de estorno desta sangria é decidido antes (decisão 35): a trava da sangria vem primeiro nos dois.
+      if (
+        row.kind === 'cash_withdrawal' &&
+        (await tx.cashReversalRequest.count({ where: { transferId: id, status: 'pending' } })) > 0
+      ) {
+        throw new ProblemException('cash.reversal_pending');
+      }
       const amount = moneyToCents(row.amount.toFixed(2));
       const received = moneyToCents(input.receivedAmount);
       const supply = row.kind === 'cash_supply';
@@ -1000,6 +1368,125 @@ export class CashService {
         tx,
       );
       return (await this.toTransfers(tx, [updated]))[0]!;
+    });
+  }
+
+  // ---------------------------------------------------------------- pedidos de estorno (quem confere)
+
+  /** Pedidos de estorno da unidade, para quem confere (`sales.approve`); os próprios ficam de fora. */
+  async reversals(auth: RequestAuth, query: CashReversalListQueryParsed): Promise<CashReversalRequestPage> {
+    this.assertUnit(auth, query.unitId, ['sales.approve']);
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('cash_reversal_requests', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const rows = await tx.cashReversalRequest.findMany({
+        where: {
+          unitId: query.unitId,
+          requestedBy: { not: auth.user.id },
+          ...(query.status ? { status: query.status } : {}),
+          ...(after ? { id: { lt: after.id } } : {}),
+        },
+        orderBy: { id: 'desc' },
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('cash_reversal_requests', owner, { name: last.id, id: last.id }),
+      );
+      return { items: await this.toReversals(tx, page.items), nextCursor: page.nextCursor };
+    });
+  }
+
+  /** Um pedido: para quem confere na unidade ou para quem pediu. */
+  async getReversal(auth: RequestAuth, id: string): Promise<CashReversalRequest> {
+    return this.db.run(async (tx) => {
+      const row = await tx.cashReversalRequest.findUnique({ where: { id } });
+      if (
+        !row ||
+        !(
+          hasAt(auth.grants, row.unitId, 'sales.approve') ||
+          (row.requestedBy === auth.user.id && hasAt(auth.grants, row.unitId, 'sales.cash.operate'))
+        )
+      ) {
+        throw new ProblemException('resource.not_found');
+      }
+      return (await this.toReversals(tx, [row]))[0]!;
+    });
+  }
+
+  async approveReversal(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: CashReversalDecisionInput,
+  ): Promise<CashReversalRequest> {
+    return this.decideReversal(auth, client, id, input, true);
+  }
+
+  async rejectReversal(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: CashReversalDecisionInput,
+  ): Promise<CashReversalRequest> {
+    return this.decideReversal(auth, client, id, input, false);
+  }
+
+  /**
+   * Decisão do pedido de estorno (decisão 35), por outra pessoa com `sales.approve` na unidade, que não opera a
+   * sessão. A aprovação, com a sessão aberta, lança o estorno pela `finance_post`; a da sangria a cancela antes.
+   */
+  private async decideReversal(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: CashReversalDecisionInput,
+    approve: boolean,
+  ): Promise<CashReversalRequest> {
+    if (!approve && !input.note) throw fieldError('note', 'Explique por que o estorno foi recusado');
+    return this.db.run(async (tx) => {
+      const peek = await tx.cashReversalRequest.findUnique({ where: { id } });
+      if (!peek || !hasAt(auth.grants, peek.unitId, 'sales.approve')) throw new ProblemException('resource.not_found');
+      // Ordem das travas: a sangria, a sessão e o pedido (a mesma do pedido e do recebimento no cofre).
+      if (peek.transferId) {
+        await tx.$queryRaw`SELECT id FROM finance_transfers WHERE id = ${peek.transferId}::uuid FOR UPDATE`;
+      }
+      const session = await this.decider(tx, auth, peek.sessionId);
+      await tx.$queryRaw`SELECT id FROM cash_reversal_requests WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.cashReversalRequest.findUniqueOrThrow({ where: { id } });
+      if (row.status !== 'pending') throw new ProblemException('finance.invalid_transition');
+      if (approve && session.status !== 'open') throw new ProblemException('cash.session_not_open');
+      const targetId = (row.expenseId ?? row.incomeId ?? row.transferId)!;
+      const amount = await this.reversalTarget(tx, session, row.target as CashReversalTarget, targetId);
+      const now = this.clock.now();
+      if (approve && row.transferId) {
+        await tx.financeTransfer.update({
+          where: { id: row.transferId },
+          data: { status: 'cancelled', cancelledAt: now, cancelledBy: auth.user.id },
+        });
+      }
+      const updated = await tx.cashReversalRequest.update({
+        where: { id },
+        data: {
+          status: approve ? 'approved' : 'rejected',
+          decidedAt: now,
+          decidedBy: auth.user.id,
+          decisionNote: input.note,
+        },
+      });
+      if (approve) await postFinance(tx, 'cash_reversal', id, auth.user.id);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: session.unitId,
+          unitName: null,
+          action: approve ? 'cash.reversal_approved' : 'cash.reversal_rejected',
+          entityType: 'cash_session',
+          entityId: session.id,
+          changes: { requestId: id, target: row.target, targetId, amount, note: input.note },
+        },
+        tx,
+      );
+      return (await this.toReversals(tx, [updated]))[0]!;
     });
   }
 }

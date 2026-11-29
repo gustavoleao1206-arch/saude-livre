@@ -1,0 +1,27 @@
+{
+  "$comment": "T-0023 (doses de outro local, situação vacinal no cartão e o campo também conta para no catálogo; ADR-0014). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/pacientes/**",
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/src/features/applications/**",
+    "apps/web/src/features/catalog/catalog.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/mocks/applications/**",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/tests/applications/**",
+    "apps/web/tests/supplies/**",
+    "apps/web/tests/patients/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { BrTimezoneSchema, CnesSchema, CnesValueSchema, CnpjSchema, CnpjValueSchema, UfSchema } from './br.js';
+import {
+  BrTimezoneSchema,
+  CepSchema,
+  CepValueSchema,
+  CnesSchema,
+  CnesValueSchema,
+  CnpjSchema,
+  CnpjValueSchema,
+  UfSchema,
+} from './br.js';
 import {
   ActiveStatusSchema,
   cleanText,
@@ -10,8 +19,52 @@ import {
   searchText,
   UuidSchema,
 } from './common.js';
+import { AddressSchema, IsoDateSchema } from './patients.js';
 
 // ---------------------------------------------------------------- Pessoas jurídicas (CNPJ)
+
+// ---------------------------------------------------------------- Cartão CNPJ (0.21.0, ADR-0022)
+
+/** Fonte da consulta do cartão CNPJ: `simulated` (fora de produção) ou `brasilapi` (dados abertos da Receita). */
+export const CNPJ_LOOKUP_SOURCES = ['simulated', 'brasilapi'] as const;
+export const CnpjLookupSourceSchema = z.enum(CNPJ_LOOKUP_SOURCES);
+export type CnpjLookupSource = z.infer<typeof CnpjLookupSourceSchema>;
+export const CNPJ_LOOKUP_SOURCE_LABELS: Record<CnpjLookupSource, string> = {
+  simulated: 'Consulta simulada (sem valor oficial)',
+  brasilapi: 'Receita Federal (dados abertos, via BrasilAPI)',
+};
+
+/** Atividade econômica: o código CNAE de 7 dígitos e a descrição. */
+export const CnaeSchema = z.object({ code: z.string().regex(/^\d{7}$/), description: z.string() }).meta({ id: 'Cnae' });
+export type Cnae = z.infer<typeof CnaeSchema>;
+
+/** CNAE como no cartão: `8630-5/06`. */
+export const formatCnae = (code: string): string => code.replace(/^(\d{4})(\d)(\d{2})$/, '$1-$2/$3');
+
+/**
+ * Os dados do cartão CNPJ, da última consulta na Receita (`POST /legal-entities/:id/receita-refresh`). Só dados da
+ * empresa: o quadro de sócios (QSA), o telefone e o e-mail do cartão não são guardados (LGPD, ADR-0022).
+ */
+export const LegalEntityReceitaSchema = z
+  .object({
+    address: AddressSchema,
+    mainCnae: CnaeSchema.nullable(),
+    secondaryCnaes: z.array(CnaeSchema),
+    /** A situação cadastral como a Receita escreve (ex.: "ATIVA"). */
+    status: z.string().nullable(),
+    statusDate: IsoDateSchema.nullable(),
+    openedOn: IsoDateSchema.nullable(),
+    legalNature: z.string().nullable(),
+    /** O porte (ex.: "MICRO EMPRESA", "DEMAIS"). */
+    size: z.string().nullable(),
+    /** A razão social e o nome fantasia na Receita (o cadastro não é trocado; a tela mostra quando diferem). */
+    corporateName: z.string().nullable(),
+    tradeName: z.string().nullable(),
+    checkedAt: IsoDateTimeSchema,
+    source: CnpjLookupSourceSchema,
+  })
+  .meta({ id: 'LegalEntityReceita' });
+export type LegalEntityReceita = z.infer<typeof LegalEntityReceitaSchema>;
 
 export const LegalEntitySchema = z
   .object({
@@ -22,6 +75,8 @@ export const LegalEntitySchema = z
     tradeName: z.string().nullable(),
     status: ActiveStatusSchema,
     unitCount: z.number().int().min(0),
+    /** (0.21.0) Os dados do cartão CNPJ da última consulta; nulo antes da primeira. */
+    receita: LegalEntityReceitaSchema.nullable(),
     createdAt: IsoDateTimeSchema,
     updatedAt: IsoDateTimeSchema,
   })
@@ -62,6 +117,27 @@ export type LegalEntityPage = z.infer<typeof LegalEntityPageSchema>;
 
 // ---------------------------------------------------------------- Unidades
 
+/** (0.21.0, ADR-0022) Endereço da unidade, preenchido à mão: duas unidades do mesmo CNPJ ficam em endereços diferentes. */
+export const UnitAddressSchema = z
+  .object({
+    postalCode: CepValueSchema.nullable(),
+    street: z.string().nullable(),
+    number: z.string().nullable(),
+    complement: z.string().nullable(),
+    district: z.string().nullable(),
+  })
+  .meta({ id: 'UnitAddress' });
+export type UnitAddress = z.infer<typeof UnitAddressSchema>;
+
+/** Campos do endereço na ENTRADA (ausente, null ou '' viram null). */
+const unitAddressInput = {
+  postalCode: nullableFormField(CepSchema),
+  street: nullableFormField(cleanText(1, 150)),
+  number: nullableFormField(cleanText(1, 20)),
+  complement: nullableFormField(cleanText(1, 120)),
+  district: nullableFormField(cleanText(1, 80)),
+};
+
 export const UnitSchema = z
   .object({
     id: UuidSchema,
@@ -74,6 +150,8 @@ export const UnitSchema = z
     uf: UfSchema,
     timezone: BrTimezoneSchema,
     cnes: CnesValueSchema.nullable(),
+    /** (0.21.0) O endereço da unidade (a cidade e a UF ficam nos campos acima). */
+    address: UnitAddressSchema,
     status: ActiveStatusSchema,
     createdAt: IsoDateTimeSchema,
     updatedAt: IsoDateTimeSchema,
@@ -101,6 +179,12 @@ export const CreateUnitRequestSchema = z
     timezone: BrTimezoneSchema,
     /** Opcional: ausente, null ou '' viram null. */
     cnes: UnitCnesSchema.default(null),
+    /** (0.21.0) O endereço, opcional. */
+    postalCode: unitAddressInput.postalCode.default(null),
+    street: unitAddressInput.street.default(null),
+    number: unitAddressInput.number.default(null),
+    complement: unitAddressInput.complement.default(null),
+    district: unitAddressInput.district.default(null),
   })
   .meta({ id: 'CreateUnitRequest' });
 export type CreateUnitRequest = z.input<typeof CreateUnitRequestSchema>;
@@ -114,6 +198,11 @@ export const UpdateUnitRequestSchema = z
     uf: UfSchema.optional(),
     timezone: BrTimezoneSchema.optional(),
     cnes: UnitCnesSchema.optional(),
+    postalCode: unitAddressInput.postalCode.optional(),
+    street: unitAddressInput.street.optional(),
+    number: unitAddressInput.number.optional(),
+    complement: unitAddressInput.complement.optional(),
+    district: unitAddressInput.district.optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Informe ao menos um campo')
   .meta({ id: 'UpdateUnitRequest' });

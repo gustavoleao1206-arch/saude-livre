@@ -18,12 +18,13 @@ import {
 import {
   CardBrandSchema,
   CardModeSchema,
+  FinanceTitleStatusSchema,
   MAX_CARD_INSTALLMENTS,
   PercentSchema,
   PercentValueSchema,
   SignedMoneyValueSchema,
 } from './finance.js';
-import { isValidCnpj, isValidCpf } from './br.js';
+import { CnpjValueSchema, isValidCnpj, isValidCpf } from './br.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 
@@ -39,10 +40,20 @@ import { IsoDateSchema } from './patients.js';
  * só por id nos filtros; texto livre por `POST …/search`.
  */
 
-export const SALE_ITEM_KINDS = ['vaccine', 'service'] as const;
+/** (0.14.1, M09) O pacote de vacinação é um item da venda a pessoa (ADR-0016). */
+export const SALE_ITEM_KINDS = ['vaccine', 'service', 'package'] as const;
 export const SaleItemKindSchema = z.enum(SALE_ITEM_KINDS, { error: 'Selecione o tipo do item' });
 export type SaleItemKind = z.infer<typeof SaleItemKindSchema>;
-export const SALE_ITEM_KIND_LABELS: Record<SaleItemKind, string> = { vaccine: 'Vacina', service: 'Serviço' };
+export const SALE_ITEM_KIND_LABELS: Record<SaleItemKind, string> = {
+  vaccine: 'Vacina',
+  service: 'Serviço',
+  package: 'Pacote de vacinação',
+};
+
+/** Itens do contrato da empresa (4b): vacina e serviço. O pacote é só da venda a pessoa (P2, pago na venda). */
+export const CONTRACT_ITEM_KINDS = ['vaccine', 'service'] as const;
+export const ContractItemKindSchema = z.enum(CONTRACT_ITEM_KINDS, { error: 'Selecione o tipo do item' });
+export type ContractItemKind = z.infer<typeof ContractItemKindSchema>;
 
 // ---------------------------------------------------------------- serviços vendáveis (2.1.1)
 
@@ -212,8 +223,17 @@ export const SALE_PAYMENT_STATUS_LABELS: Record<SalePaymentStatus, string> = {
 };
 
 export const SALE_CUSTOMER_KINDS = ['person', 'company'] as const;
-export const SaleCustomerKindSchema = z.enum(SALE_CUSTOMER_KINDS);
+export const SaleCustomerKindSchema = z.enum(SALE_CUSTOMER_KINDS, { error: 'Selecione para quem é a venda' });
 export type SaleCustomerKind = z.infer<typeof SaleCustomerKindSchema>;
+export const SALE_CUSTOMER_KIND_LABELS: Record<SaleCustomerKind, string> = {
+  person: 'Pessoa',
+  company: 'Empresa (contrato)',
+};
+
+/** Cobrança: no balcão (venda a pessoa) ou pela fatura (venda à empresa, 4b). */
+export const SALE_BILLINGS = ['counter', 'invoice'] as const;
+export const SaleBillingSchema = z.enum(SALE_BILLINGS);
+export type SaleBilling = z.infer<typeof SaleBillingSchema>;
 
 /** Intenção da vacina: aplicar agora (fluxo A) ou agendar (fluxo B). Serviço não tem intenção. */
 export const SALE_ITEM_INTENTS = ['immediate', 'scheduled'] as const;
@@ -248,8 +268,9 @@ export const MAX_SALE_ITEMS = 30;
 export const MAX_DOSES_PER_ITEM = 50;
 
 /**
- * Item do rascunho. O preço NÃO vem do cliente: o servidor usa a tabela vigente (2.4.2). Vacina na
- * venda a pessoa exige o beneficiário (paciente ativo) e a intenção.
+ * Item do rascunho. O preço NÃO vem do cliente: o servidor usa a tabela vigente (2.4.2) ou o preço do
+ * contrato (venda à empresa, 4b). Vacina exige a intenção; o beneficiário (paciente ativo) é obrigatório
+ * na venda a pessoa e opcional na venda à empresa (decisão 9) — a regra fica no pedido da venda.
  */
 export const SaleItemRequestSchema = z
   .object({
@@ -262,10 +283,11 @@ export const SaleItemRequestSchema = z
   })
   .superRefine((v, ctx) => {
     if (v.itemKind === 'vaccine') {
-      if (!v.beneficiaryPersonId) {
-        ctx.addIssue({ code: 'custom', path: ['beneficiaryPersonId'], message: 'Selecione quem vai receber a vacina' });
-      }
       if (!v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'Selecione quando aplicar' });
+    } else if (v.itemKind === 'package') {
+      // As doses do pacote nascem "agendar" (ADR-0016); o pacote é vendido um por item.
+      if (v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'O pacote não tem quando aplicar' });
+      if (v.quantity !== 1) ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'Um pacote por item' });
     } else {
       if (v.beneficiaryPersonId) {
         ctx.addIssue({ code: 'custom', path: ['beneficiaryPersonId'], message: 'Serviço não tem beneficiário' });
@@ -280,21 +302,75 @@ const SaleItemsSchema = z
   .min(1, 'Inclua ao menos um item')
   .max(MAX_SALE_ITEMS, `Até ${MAX_SALE_ITEMS} itens por venda`);
 
-/** Rascunho de venda a pessoa (4a). A venda à empresa chega na 4b. */
+const saleDraftFields = {
+  /** Pagador da venda a pessoa (nulo na venda à empresa). */
+  payerPersonId: z.uuid({ error: 'Selecione o pagador' }).nullable().default(null),
+  items: SaleItemsSchema,
+  /** Desconto na venda, rateado nos itens pelo maior resto (2.4.3). */
+  saleDiscount: DiscountRequestSchema.nullable().default(null),
+  notes: cleanMultilineText(1, 500).nullable().default(null),
+};
+
+/**
+ * Regras do rascunho pelo tipo de cliente (a API usa a mesma ao editar): venda a pessoa exige o pagador e o
+ * beneficiário de cada vacina; venda à empresa não tem pagador e o beneficiário é opcional (decisão 9).
+ */
+export function saleDraftIssues(
+  customerKind: SaleCustomerKind,
+  draft: {
+    payerPersonId: string | null;
+    items: readonly { itemKind: SaleItemKind; beneficiaryPersonId: string | null }[];
+  },
+): { path: (string | number)[]; message: string }[] {
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  if (customerKind === 'person') {
+    if (!draft.payerPersonId) issues.push({ path: ['payerPersonId'], message: 'Selecione o pagador' });
+    draft.items.forEach((item, i) => {
+      if (item.itemKind !== 'service' && !item.beneficiaryPersonId) {
+        issues.push({ path: ['items', i, 'beneficiaryPersonId'], message: 'Selecione quem vai receber a vacina' });
+      }
+    });
+  } else {
+    if (draft.payerPersonId) issues.push({ path: ['payerPersonId'], message: 'A venda à empresa não tem pagador' });
+    draft.items.forEach((item, i) => {
+      if (item.itemKind === 'package') {
+        issues.push({ path: ['items', i, 'itemKind'], message: 'O pacote é vendido só à pessoa' });
+      }
+    });
+  }
+  return issues;
+}
+
+/**
+ * Rascunho de venda. A pessoa (`customerKind` `person`, o padrão) paga no balcão; a empresa (`company`, 4b)
+ * compra pelo contrato ativo da unidade e paga pela fatura. O tipo e o contrato não mudam no rascunho.
+ */
 export const SaleCreateRequestSchema = z
   .object({
     unitId: z.uuid({ error: 'Selecione a unidade' }),
-    payerPersonId: z.uuid({ error: 'Selecione o pagador' }),
-    items: SaleItemsSchema,
-    /** Desconto na venda, rateado nos itens pelo maior resto (2.4.3). */
-    saleDiscount: DiscountRequestSchema.nullable().default(null),
-    notes: cleanMultilineText(1, 500).nullable().default(null),
+    customerKind: SaleCustomerKindSchema.default('person'),
+    /** Contrato da empresa (só na venda à empresa). */
+    contractId: z.uuid({ error: 'Selecione o contrato' }).nullable().default(null),
+    ...saleDraftFields,
+  })
+  .superRefine((v, ctx) => {
+    for (const issue of saleDraftIssues(v.customerKind, v)) ctx.addIssue({ code: 'custom', ...issue });
+    if (v.customerKind === 'company' && !v.contractId) {
+      ctx.addIssue({ code: 'custom', path: ['contractId'], message: 'Selecione o contrato da empresa' });
+    }
+    if (v.customerKind === 'person' && v.contractId) {
+      ctx.addIssue({ code: 'custom', path: ['contractId'], message: 'Contrato só na venda à empresa' });
+    }
   })
   .meta({ id: 'SaleCreateRequest' });
 export type SaleCreateRequest = z.input<typeof SaleCreateRequestSchema>;
 
-export const SaleUpdateRequestSchema = SaleCreateRequestSchema.omit({ unitId: true })
-  .extend({ version: VersionSchema })
+/**
+ * Edição do rascunho: o tipo de cliente e o contrato ficam os da criação. O pagador vem na venda a pessoa e
+ * fica nulo na venda à empresa (a API confere com o rascunho; o beneficiário da vacina, também).
+ */
+export const SaleUpdateRequestSchema = z
+  .object({ ...saleDraftFields, version: VersionSchema })
   .meta({ id: 'SaleUpdateRequest' });
 export type SaleUpdateRequest = z.input<typeof SaleUpdateRequestSchema>;
 
@@ -304,6 +380,18 @@ export const SaleCancelRequestSchema = z
 export type SaleCancelRequest = z.input<typeof SaleCancelRequestSchema>;
 
 const PersonRefSchema = z.object({ personId: UuidSchema, name: z.string() });
+
+/**
+ * (0.14.2, M09) Avisos do pacote no rascunho, sem bloquear: o beneficiário fora da faixa etária indicada e o
+ * beneficiário que já tomou uma vacina da mesma linha do cartão (aplicação ou dose de outro local).
+ */
+export const PACKAGE_SALE_WARNINGS = ['age_out_of_range', 'vaccine_already_taken'] as const;
+export const PackageSaleWarningSchema = z.enum(PACKAGE_SALE_WARNINGS);
+export type PackageSaleWarning = z.infer<typeof PackageSaleWarningSchema>;
+export const PACKAGE_SALE_WARNING_LABELS: Record<PackageSaleWarning, string> = {
+  age_out_of_range: 'Fora da faixa etária indicada para o pacote',
+  vaccine_already_taken: 'Já tomou uma vacina da mesma linha do cartão; confira o cartão antes de vender',
+};
 
 export const SaleItemSchema = z
   .object({
@@ -323,6 +411,18 @@ export const SaleItemSchema = z
     discountAmount: MoneyValueSchema,
     /** Total do item ainda vigente (sem as doses canceladas). */
     total: MoneyValueSchema,
+    /**
+     * (0.14.1) Pacote: a versão da composição e a do termo gravadas no item (ADR-0016). Ausente nos outros itens.
+     */
+    package: z
+      .object({
+        versionId: UuidSchema,
+        versionNumber: z.number().int().min(1),
+        termVersion: z.number().int().min(1),
+        /** (0.14.2) Avisos do rascunho, sem bloquear (M09 3.2). Vazio depois da confirmação. */
+        warnings: z.array(PackageSaleWarningSchema),
+      })
+      .optional(),
   })
   .meta({ id: 'SaleItem' });
 export type SaleItem = z.infer<typeof SaleItemSchema>;
@@ -371,7 +471,8 @@ export const SalePaymentSchema = z
   .meta({ id: 'SalePayment' });
 export type SalePayment = z.infer<typeof SalePaymentSchema>;
 
-export const REFUND_STATUSES = ['pending', 'sent_to_finance', 'done', 'rerouted'] as const;
+/** `cancelled` (decisão 28): o pagamento de origem foi marcado como "não recebido" pelo Financeiro. */
+export const REFUND_STATUSES = ['pending', 'sent_to_finance', 'done', 'rerouted', 'cancelled'] as const;
 export const RefundStatusSchema = z.enum(REFUND_STATUSES);
 export type RefundStatus = z.infer<typeof RefundStatusSchema>;
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
@@ -379,6 +480,7 @@ export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
   sent_to_finance: 'Com o Financeiro',
   done: 'Feita',
   rerouted: 'Trocada por outra forma',
+  cancelled: 'Cancelada (pagamento não recebido)',
 };
 
 export const REFUND_METHODS = ['cash', 'card_reversal', 'pix', 'bank_transfer'] as const;
@@ -413,13 +515,15 @@ export const SaleRefundSchema = z
   .meta({ id: 'SaleRefund' });
 export type SaleRefund = z.infer<typeof SaleRefundSchema>;
 
-export const SALE_REQUEST_KINDS = ['discount', 'payment_correction', 'cancellation'] as const;
+/** (0.14.2, M09 P6) `package_swap`: troca a vacina de uma dose pendente de pacote por outra da mesma linha do cartão. */
+export const SALE_REQUEST_KINDS = ['discount', 'payment_correction', 'cancellation', 'package_swap'] as const;
 export const SaleRequestKindSchema = z.enum(SALE_REQUEST_KINDS, { error: 'Selecione o tipo do pedido' });
 export type SaleRequestKind = z.infer<typeof SaleRequestKindSchema>;
 export const SALE_REQUEST_KIND_LABELS: Record<SaleRequestKind, string> = {
   discount: 'Desconto acima da alçada',
   payment_correction: 'Correção de pagamento',
   cancellation: 'Cancelamento com devolução',
+  package_swap: 'Troca de vacina do pacote',
 };
 
 export const SALE_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
@@ -431,6 +535,20 @@ export const SALE_REQUEST_STATUS_LABELS: Record<SaleRequestStatus, string> = {
   rejected: 'Rejeitado',
   withdrawn: 'Retirado',
 };
+
+/** Parcela da fatura (título `sale_invoice` a receber da empresa; 4b). */
+export const SaleInvoiceInstallmentSchema = z
+  .object({
+    titleId: UuidSchema,
+    installment: z.number().int().min(1),
+    installments: z.number().int().min(1),
+    dueOn: IsoDateSchema,
+    amount: MoneyValueSchema,
+    settledAmount: MoneyValueSchema,
+    status: FinanceTitleStatusSchema,
+  })
+  .meta({ id: 'SaleInvoiceInstallment' });
+export type SaleInvoiceInstallment = z.infer<typeof SaleInvoiceInstallmentSchema>;
 
 /**
  * Pedido de aprovação, com TUDO o que se aprova (lição F1 da Etapa 3): os valores da venda, o
@@ -446,6 +564,8 @@ export const SaleRequestSchema = z
     status: SaleRequestStatusSchema,
     /** Versão da venda que o aprovador vê; a aprovação a confere (`resource.version_conflict`). */
     saleVersion: z.number().int().min(1),
+    /** (0.6.4) Venda a pessoa ou à empresa: a fila de aprovações não precisa ler a venda. */
+    customerKind: SaleCustomerKindSchema,
     payerName: z.string(),
     grossTotal: MoneyValueSchema,
     discountTotal: MoneyValueSchema,
@@ -472,10 +592,24 @@ export const SaleRequestSchema = z
         paymentMethod: PaymentMethodSchema,
         method: RefundMethodSchema,
         amount: MoneyValueSchema,
+        /** (0.6.4) Quem recebeu o pagamento: não decide a devolução dele (decisão 22). */
+        receivedById: UuidSchema.nullable(),
       }),
     ),
     refundTotal: MoneyValueSchema,
     hasPixKey: z.boolean(),
+    /** (0.14.2) Troca de vacina do pacote: a dose e as duas vacinas (mesma linha do cartão, sem diferença de preço). */
+    swap: z
+      .object({
+        entitlementId: UuidSchema,
+        fromVaccineId: UuidSchema,
+        fromVaccineName: z.string(),
+        toVaccineId: UuidSchema,
+        toVaccineName: z.string(),
+      })
+      .optional(),
+    /** (0.6.4) Fatura atual da venda à empresa (vazia na venda a pessoa), para o cartão de aprovação. */
+    invoice: z.array(SaleInvoiceInstallmentSchema),
     reason: z.string().nullable(),
     requested: PersonStampSchema,
     decided: PersonStampSchema.nullable(),
@@ -483,6 +617,19 @@ export const SaleRequestSchema = z
   })
   .meta({ id: 'SaleRequest' });
 export type SaleRequest = z.infer<typeof SaleRequestSchema>;
+
+/** Empresa e contrato da venda à empresa (4b). */
+export const SaleCompanySchema = z
+  .object({
+    companyId: UuidSchema,
+    cnpj: CnpjValueSchema,
+    corporateName: z.string(),
+    tradeName: z.string().nullable(),
+    contractId: UuidSchema,
+    contractNumber: z.number().int().min(1),
+  })
+  .meta({ id: 'SaleCompany' });
+export type SaleCompany = z.infer<typeof SaleCompanySchema>;
 
 export const SaleSchema = z
   .object({
@@ -494,6 +641,11 @@ export const SaleSchema = z
     number: z.number().int().min(1).nullable(),
     customerKind: SaleCustomerKindSchema,
     payer: PersonRefSchema.nullable(),
+    /** Venda à empresa (4b): a empresa e o contrato; nulo na venda a pessoa. */
+    company: SaleCompanySchema.nullable(),
+    billing: SaleBillingSchema,
+    /** Fatura da venda à empresa: as parcelas a receber (vazia na venda a pessoa e na cortesia). */
+    invoice: z.array(SaleInvoiceInstallmentSchema),
     status: SaleStatusSchema,
     paymentStatus: SalePaymentStatusSchema,
     grossTotal: MoneyValueSchema,
@@ -532,7 +684,10 @@ export const SaleListItemSchema = z
     number: z.number().int().min(1).nullable(),
     status: SaleStatusSchema,
     paymentStatus: SalePaymentStatusSchema,
+    customerKind: SaleCustomerKindSchema,
     payerName: z.string().nullable(),
+    /** Venda à empresa: nome fantasia (ou razão social) da empresa. */
+    companyName: z.string().nullable(),
     /** Resumo dos itens ("Influenza tetravalente × 2, Taxa domiciliar"). */
     itemsLabel: z.string(),
     total: MoneyValueSchema,
@@ -552,7 +707,9 @@ export const SaleListQuerySchema = CursorQuerySchema.extend({
   to: IsoDateSchema.optional(),
   operatorId: z.uuid({ error: 'Selecione o operador' }).optional(),
   personId: z.uuid({ error: 'Selecione a pessoa' }).optional(),
-  /** Confirmadas há mais de 24 h sem nenhum pagamento (alerta da unidade). */
+  /** Vendas à empresa (4b). */
+  companyId: z.uuid({ error: 'Selecione a empresa' }).optional(),
+  /** Confirmadas há mais de 24 h sem nenhum pagamento (alerta da unidade; só a venda de balcão). */
   unpaidOver24h: booleanQuery().optional(),
 });
 export type SaleListQuery = z.input<typeof SaleListQuerySchema>;
@@ -635,6 +792,18 @@ export const SaleExchangeRequestSchema = z
     add: SaleItemsSchema,
     reason: cleanText(3, 300),
   })
+  // A troca é da venda a pessoa: cada vacina nova tem o beneficiário.
+  .superRefine((v, ctx) => {
+    v.add.forEach((item, i) => {
+      if (item.itemKind === 'vaccine' && !item.beneficiaryPersonId) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['add', i, 'beneficiaryPersonId'],
+          message: 'Selecione quem vai receber a vacina',
+        });
+      }
+    });
+  })
   .meta({ id: 'SaleExchangeRequest' });
 export type SaleExchangeRequest = z.input<typeof SaleExchangeRequestSchema>;
 
@@ -691,7 +860,27 @@ export const SaleRequestCreateRequestSchema = z
       kind: z.literal('cancellation'),
       version: VersionSchema,
       items: z
-        .array(z.object({ itemId: z.uuid(), quantity: z.number().int().min(1).max(MAX_DOSES_PER_ITEM) }))
+        .array(
+          z
+            .object({
+              itemId: z.uuid(),
+              quantity: z.number().int().min(1).max(MAX_DOSES_PER_ITEM),
+              /**
+               * (0.14.2) Pacote: as doses a aplicar que saem; `quantity` é o número delas. A devolução segue o P4
+               * (`packageRefundCents`): as doses aplicadas e as que ficam valem pelo preço avulso.
+               */
+              entitlementIds: z
+                .array(z.uuid())
+                .min(1)
+                .max(MAX_DOSES_PER_ITEM)
+                .refine(hasNoDuplicates, 'Cada dose aparece uma vez')
+                .optional(),
+            })
+            .refine((i) => !i.entitlementIds || i.entitlementIds.length === i.quantity, {
+              path: ['quantity'],
+              message: 'A quantidade é o número de doses escolhidas',
+            }),
+        )
         .min(1, 'Selecione o que será cancelado')
         .max(MAX_SALE_ITEMS)
         .refine((items) => hasNoDuplicates(items.map((i) => i.itemId)), 'Cada item aparece uma vez'),
@@ -720,6 +909,21 @@ export const SaleRequestCreateRequestSchema = z
   })
   .meta({ id: 'SaleRequestCreateRequest' });
 export type SaleRequestCreateRequest = z.input<typeof SaleRequestCreateRequestSchema>;
+
+/**
+ * (0.14.2, M09 P6) `POST /sales/:id/package-swap` (`sales.write`): pede a troca da vacina de uma dose PENDENTE do pacote
+ * por outra da mesma linha do cartão, sem diferença de preço → `SaleRequest` do tipo `package_swap` (201). Aprovar e
+ * recusar seguem `/sale-requests/:id/approve` e `/reject`, por outra pessoa com `sales.approve`.
+ */
+export const SalePackageSwapRequestSchema = z
+  .object({
+    version: VersionSchema,
+    entitlementId: z.uuid({ error: 'Selecione a dose do pacote' }),
+    vaccineId: z.uuid({ error: 'Selecione a vacina nova' }),
+    reason: cleanText(3, 300),
+  })
+  .meta({ id: 'SalePackageSwapRequest' });
+export type SalePackageSwapRequest = z.input<typeof SalePackageSwapRequestSchema>;
 
 export const SaleRequestApproveRequestSchema = z
   .object({ saleVersion: VersionSchema, note: cleanText(1, 300).nullable().default(null) })
@@ -807,6 +1011,26 @@ export const DoseEntitlementSchema = z
     applicationUnitId: UuidSchema.nullable(),
     createdAt: IsoDateTimeSchema,
     cancelledAt: IsoDateTimeSchema.nullable(),
+    /**
+     * (0.14.1) Dose de pacote: o pacote, a posição da vacina na composição, a dose dela ("dose 2 de 3"), o preço
+     * avulso da data da venda e a parte do total do pacote (ADR-0016). Ausente nas doses avulsas.
+     */
+    package: z
+      .object({
+        packageId: UuidSchema,
+        packageName: z.string(),
+        position: z.number().int().min(1),
+        vaccineDoses: z.number().int().min(1),
+        listPrice: MoneyValueSchema,
+        allocatedAmount: MoneyValueSchema,
+        /** (0.14.2) Previsão da dose (`packageDueDates`): a partir da venda ou da dose anterior mais o intervalo. */
+        dueAt: IsoDateTimeSchema,
+        /** (0.19.0, Q2) Último dia de uso (`packageUsableUntil`); nulo = sem prazo. */
+        usableUntil: z.iso.date().nullable(),
+        /** Prazo vencido no fuso da unidade da venda: a dose não é aplicada nem agendada; o valor volta pelo cancelamento. */
+        expired: z.boolean(),
+      })
+      .optional(),
   })
   .meta({ id: 'DoseEntitlement' });
 export type DoseEntitlement = z.infer<typeof DoseEntitlementSchema>;
@@ -917,6 +1141,11 @@ export const SALES_ALERT_KINDS = [
   'sale_request_pending',
   'refund_to_execute',
   'sale_unpaid_24h',
+  // (0.14.2, M09 P3) As doses do pacote não vencem; a unidade é avisada da dose atrasada e do pacote parado.
+  'package_dose_overdue',
+  'package_stalled',
+  // (0.19.0, Q2) Prazo vencido com dose a aplicar: o valor dela volta pelo cancelamento (P4), sem perda.
+  'package_expired',
 ] as const;
 export const SalesAlertKindSchema = z.enum(SALES_ALERT_KINDS);
 export type SalesAlertKind = z.infer<typeof SalesAlertKindSchema>;

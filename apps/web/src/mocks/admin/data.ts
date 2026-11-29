@@ -207,6 +207,7 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
           id: crypto.randomUUID(),
           status: "active",
           unitCount: 0,
+          receita: null,
           createdAt: now(),
           updatedAt: now(),
         });
@@ -222,6 +223,52 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         for (const unit of db.units) if (unit.legalEntityId === id) unit.legalEntityName = entity.corporateName;
         syncControllers();
         audit("legal_entity.updated", "legal_entity", id, entity.corporateName);
+        return C.LegalEntitySchema.parse(entity);
+      }),
+    refreshLegalEntityFromReceita: async (id: string): Promise<C.LegalEntity> =>
+      run("admin.units.manage", () => {
+        if (!session.networkPermissions.includes("admin.units.manage")) fail("access.forbidden");
+        const entity = find(db.entities, id);
+        if (entity.cnpj.startsWith("99")) fail("legal_entity.receita_unavailable");
+        if (entity.cnpj.startsWith("00")) fail("legal_entity.receita_not_found");
+        const tail = entity.cnpj.slice(8, 12);
+        const checkedAt = now();
+        const receita = C.LegalEntityReceitaSchema.parse({
+          address: {
+            street: "RUA SIMULADA",
+            number: String(Number(entity.cnpj.slice(9, 12)) || 1),
+            complement: null,
+            district: "CENTRO SIMULADO",
+            postalCode: "57000000",
+            city: "MACEIO",
+            uf: "AL",
+          },
+          corporateName: `EMPRESA SIMULADA ${tail} LTDA`,
+          tradeName: `SIMULADA ${tail}`,
+          mainCnae: { code: "8630506", description: "Serviços de vacinação e imunização humana" },
+          secondaryCnaes: [
+            {
+              code: "4771701",
+              description: "Comércio varejista de produtos farmacêuticos, sem manipulação de fórmulas",
+            },
+          ],
+          status: "ATIVA",
+          statusDate: "2020-01-02",
+          openedOn: "2020-01-02",
+          legalNature: "Sociedade Empresária Limitada",
+          size: "MICRO EMPRESA",
+          checkedAt,
+          source: "simulated",
+        });
+        const fields = Object.keys(receita).filter(
+          (key) =>
+            JSON.stringify(entity.receita?.[key as keyof C.LegalEntityReceita]) !==
+            JSON.stringify(receita[key as keyof C.LegalEntityReceita]),
+        );
+        entity.receita = receita;
+        entity.updatedAt = checkedAt;
+        audit("legal_entity.receita_refreshed", "legal_entity", id, entity.corporateName);
+        db.events[0]!.changes = { source: receita.source, status: receita.status, fields };
         return C.LegalEntitySchema.parse(entity);
       }),
     setLegalEntityStatus: async (id: string, status: C.ActiveStatus): Promise<C.LegalEntity> =>
@@ -263,8 +310,11 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         const entity = find(db.entities, data.legalEntityId);
         if (entity.status !== "active") fail("organization.legal_entity_inactive");
         if (db.units.some((u) => u.code === data.code)) fail("organization.unit_code_duplicate");
+        const { postalCode, street, number, complement, district, ...rest } = data;
         const unit = C.UnitSchema.parse({
-          ...data,
+          ...rest,
+          // (0.21.0) Os campos do endereço chegam planos e saem em `address`, como na API.
+          address: { postalCode, street, number, complement, district },
           id: crypto.randomUUID(),
           legalEntityName: entity.corporateName,
           status: "active",
@@ -282,7 +332,11 @@ export function createAdminData(session: C.SessionContext, options: AdminMockOpt
         const data = parse(C.UpdateUnitRequestSchema, input);
         if (find(db.entities, unit.legalEntityId).status !== "active") fail("organization.legal_entity_inactive");
         if (db.units.some((u) => u.id !== id && u.code === data.code)) fail("organization.unit_code_duplicate");
-        Object.assign(unit, data, { updatedAt: now() });
+        const { postalCode, street, number, complement, district, ...rest } = data;
+        const address = Object.fromEntries(
+          Object.entries({ postalCode, street, number, complement, district }).filter(([, v]) => v !== undefined),
+        );
+        Object.assign(unit, rest, { address: { ...unit.address, ...address }, updatedAt: now() });
         audit("unit.updated", "unit", id, unit.name);
         return C.UnitSchema.parse(unit);
       }),

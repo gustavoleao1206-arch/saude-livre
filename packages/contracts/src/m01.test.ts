@@ -333,10 +333,17 @@ describe('Permissões e papéis', () => {
       'admin.roles.manage',
       'admin.settings.manage',
       'admin.units.manage',
+      // M08 (0.8.0, Etapa 5): triagem e esquemas de dose valem para a rede inteira.
+      'applications.configure',
+      // M05 (0.6.0, Etapa 4b): empresas clientes e contratos da rede (decisão 8).
+      'companies.manage',
       // M06 (0.5.0): aprovação e configuração do financeiro são da rede (decisão 13).
       'finance.approve',
       'finance.settings.manage',
+      // M13 (0.11.0, ADR-0015): a configuração fiscal é por CNPJ, na rede.
+      'fiscal.settings.manage',
       // M05 (0.5.0): a tabela de preços é da rede (decisão 1).
+      'packages.manage',
       'sales.prices.manage',
       // M03/M04 (0.4.0): catálogo, recolhimento e fornecedores valem para a rede inteira.
       'stock.catalog.manage',

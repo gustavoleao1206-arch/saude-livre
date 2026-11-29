@@ -1,0 +1,102 @@
+"use client";
+import Link from "next/link";
+import { useMemo, type ReactNode } from "react";
+import * as C from "@sl/contracts";
+import { PageHeader } from "@/components/ds/page-header";
+import { EmptyState } from "@/components/ds/empty-state";
+import { useSession } from "@/lib/session/session-provider";
+import { SupplyBadge } from "@/features/purchases/shared";
+import { createFiscalData } from "./data";
+export {
+  useLoad,
+  useCursor,
+  ListState,
+  SupplyError,
+  Filter,
+  Modal,
+  Field,
+  dateTime,
+} from "@/features/purchases/shared";
+export { Section, Result, LoadState, Table } from "@/features/stock/shared";
+export { formatMoney } from "@/features/purchases/money";
+export const fiscalSessionKey = (s: C.SessionContext) =>
+  `${s.tenant.id}:${s.user.id}:${s.activeUnitId}:${s.permissions.join()}:${s.networkPermissions.join()}`;
+export function useFiscal() {
+  const session = useSession();
+  return useMemo(
+    () => ({
+      session,
+      api: createFiscalData(session),
+      unitId: session.activeUnitId!,
+      timezone: session.units.find((u) => u.id === session.activeUnitId)?.timezone ?? "America/Maceio",
+      canWriteAt: (unitId: string) =>
+        session.networkPermissions.includes("fiscal.write") ||
+        (session.activeUnitId === unitId && session.permissions.includes("fiscal.write")),
+    }),
+    [session],
+  );
+}
+export function FiscalPage({
+  title,
+  settings = false,
+  children,
+}: {
+  title: string;
+  settings?: boolean;
+  children: ReactNode;
+}) {
+  const session = useSession();
+  const manage = session.networkPermissions.includes("fiscal.settings.manage");
+  const read = session.permissions.includes("fiscal.read");
+  return (
+    <div className="min-w-0 space-y-6 break-words [&_button]:h-auto [&_button]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
+      <PageHeader
+        title={title}
+        description="Notas de serviço emitidas no pagamento da venda"
+        breadcrumb={[{ label: "Gestão" }, { label: title }]}
+      />
+      {(settings ? manage : read) ? (
+        <div key={fiscalSessionKey(session)} className="min-w-0 space-y-6">
+          <nav aria-label="Fiscal" className="flex flex-wrap gap-3">
+            {read && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal"
+              >
+                Notas fiscais
+              </Link>
+            )}
+            {manage && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal/configuracao"
+              >
+                Configuração fiscal
+              </Link>
+            )}
+          </nav>
+          {children}
+        </div>
+      ) : (
+        <EmptyState
+          title="Você não tem acesso a esta área"
+          description="Procure o administrador da rede para revisar suas permissões."
+        />
+      )}
+    </div>
+  );
+}
+export function FiscalBadges({ document: d }: { document: C.FiscalDocument }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <SupplyBadge warning={d.status === "rejected"}>{C.FISCAL_DOCUMENT_STATUS_LABELS[d.status]}</SupplyBadge>
+      {d.environment && (
+        <SupplyBadge warning={d.environment !== "production"}>
+          {d.environment === "simulated" ? "Simulação — sem valor fiscal" : C.FISCAL_ENVIRONMENT_LABELS[d.environment]}
+        </SupplyBadge>
+      )}
+    </div>
+  );
+}
+export const rateLabel = (value: string) =>
+  `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2 }).format(Number(value))}%`;

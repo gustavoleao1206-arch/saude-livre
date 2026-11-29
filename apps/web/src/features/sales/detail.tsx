@@ -1,4 +1,7 @@
 "use client";
+import { PackageDoses, SwapRequestSummary } from "@/features/packages/doses";
+import { PackageWarnings } from "@/features/packages/shared";
+import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useCallback, useState } from "react";
@@ -32,6 +35,7 @@ import {
   PaymentCorrectionForm,
   RefundExecutionForm,
 } from "./requests";
+import { InvoiceTable } from "./invoice";
 import { Receipt } from "./receipt";
 export function SaleDetailPage({ id }: { id: string }) {
   return (
@@ -40,14 +44,7 @@ export function SaleDetailPage({ id }: { id: string }) {
     </CommercePage>
   );
 }
-export function RequestDetails({ request: r }: { request: C.SaleRequest }) {
-  const { sales } = useCommerce();
-  const sale = useLoad(
-    useCallback(
-      () => (r.refundPlan.length ? sales.get(r.saleId) : Promise.resolve(null)),
-      [sales, r.saleId, r.refundPlan.length],
-    ),
-  );
+export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequest; reviewSale?: C.Sale }) {
   return (
     <div className="space-y-3 text-sm">
       <Link href={`/vendas/${r.saleId}`} className="underline">
@@ -62,6 +59,7 @@ export function RequestDetails({ request: r }: { request: C.SaleRequest }) {
       {r.discountPercent !== null && (
         <p>{r.courtesy ? "Cortesia" : `Percentual efetivo: ${r.discountPercent.replace(".", ",")}%`}</p>
       )}
+      {r.swap && <SwapRequestSummary request={r} />}
       {r.payment && (
         <div className="rounded-lg border p-3">
           <p>
@@ -105,7 +103,10 @@ export function RequestDetails({ request: r }: { request: C.SaleRequest }) {
           Novo total da venda: <strong>{formatMoney(r.newTotal)}</strong>
         </p>
       )}
-      {r.kind === "cancellation" && (
+      {r.customerKind === "company" && r.invoice.length > 0 && r.newTotal !== null && (
+        <InvoiceTable sale={r} newTotal={r.newTotal} />
+      )}
+      {r.kind === "cancellation" && r.customerKind === "person" && (
         <>
           <p>
             Devolução total: <strong>{formatMoney(r.refundTotal)}</strong>
@@ -115,7 +116,8 @@ export function RequestDetails({ request: r }: { request: C.SaleRequest }) {
               <tr key={p.paymentId}>
                 <td>
                   {C.PAYMENT_METHOD_LABELS[p.paymentMethod]} · recibo{" "}
-                  {sale.data?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ?? "carregando"}
+                  {reviewSale?.payments.find((payment) => payment.id === p.paymentId)?.receiptNumber ??
+                    "não informado no pedido"}
                 </td>
                 <td>{C.REFUND_METHOD_LABELS[p.method]}</td>
                 <td>{formatMoney(p.amount)}</td>
@@ -186,7 +188,9 @@ function SaleDetail({ id }: { id: string }) {
               <SupplyBadge>{C.SALE_PAYMENT_STATUS_LABELS[sale.paymentStatus]}</SupplyBadge>
             </div>
             <p>
-              Pagador: <strong>{sale.payer?.name}</strong> · {sale.unitName}
+              {sale.company ? "Empresa:" : "Pagador:"}{" "}
+              <strong>{sale.company?.corporateName ?? sale.payer?.name}</strong> · {sale.unitName}
+              {sale.company && <> · Contrato nº {sale.company.contractNumber}</>}
             </p>
             <p>
               Criada por <Stamp value={sale.created} />
@@ -212,21 +216,31 @@ function SaleDetail({ id }: { id: string }) {
             <SaleActions disabled={state.loading} sale={sale} onChange={() => done("Venda atualizada com sucesso.")} />
             {can("sales.write") && sale.status === "confirmed" && (
               <div className="flex flex-wrap gap-2">
-                {C.moneyToCents(sale.openBalance) > 0n && (
+                {sale.billing === "counter" && C.moneyToCents(sale.openBalance) > 0n && (
                   <Button disabled={state.loading} onClick={() => setAction("pay")}>
                     Receber
                   </Button>
                 )}
-                <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("exchange")}>
-                  Trocar item ou vacina
-                </Button>
+                {sale.billing === "counter" && (
+                  <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("exchange")}>
+                    Trocar item ou vacina
+                  </Button>
+                )}
                 <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("cancel")}>
-                  Pedir cancelamento com devolução
+                  {sale.billing === "invoice" ? "Pedir cancelamento da fatura" : "Pedir cancelamento com devolução"}
                 </Button>
               </div>
             )}
             {pending && <Notice>Há um pedido pendente. Aguarde a decisão ou retire seu próprio pedido.</Notice>}
           </Section>
+          {sale.billing === "invoice" && (
+            <Section title="Fatura da empresa">
+              <InvoiceTable sale={sale} />
+              <Notice>
+                Recebimento pela baixa da fatura no Financeiro. Para trocar itens, cancele e crie outra venda.
+              </Notice>
+            </Section>
+          )}
           <Section title="Itens e direitos de dose">
             <Table
               caption="Itens da venda"
@@ -237,6 +251,12 @@ function SaleDetail({ id }: { id: string }) {
                   <td>
                     <p>{i.itemName}</p>
                     <p>{i.beneficiary?.name}</p>
+                    <PackageWarnings item={i} />
+                    {i.package && (
+                      <Link className="underline" href={`/vendas/${sale.id}/pacote/${i.id}`}>
+                        Imprimir termo do pacote
+                      </Link>
+                    )}
                     {i.intent && <p>{C.SALE_ITEM_INTENT_LABELS[i.intent]}</p>}
                   </td>
                   <td>{i.quantity}</td>
@@ -251,21 +271,38 @@ function SaleDetail({ id }: { id: string }) {
               Direitos: {sale.entitlements.pending} pendentes · {sale.entitlements.cancelled} cancelados ·{" "}
               {sale.entitlements.other} em outras situações
             </p>
-            {entitlements.items.map((e) => (
-              <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-                <p>
-                  {e.vaccineName} · dose {e.doseIndex} · {e.beneficiary?.name} ·{" "}
-                  {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
-                </p>
-                {can("sales.write") && e.status === "pending" && (
-                  <Button disabled={state.loading} variant="outline" onClick={() => setBeneficiary(e)}>
-                    Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
-                  </Button>
-                )}
-              </div>
-            ))}
+            {sale.items
+              .filter((i) => i.package)
+              .map((i) => (
+                <section className="space-y-3" key={i.id}>
+                  <h3 className="font-semibold">
+                    {i.itemName} · {i.beneficiary?.name}
+                  </h3>
+                  <PackageDoses
+                    doses={entitlements.items.filter((e) => e.saleItemId === i.id)}
+                    sale={sale}
+                    onChange={() => done("Pedido de troca enviado para aprovação.")}
+                  />
+                </section>
+              ))}
+            {entitlements.items
+              .filter((e) => !e.package)
+              .map((e) => (
+                <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                  <p>
+                    {e.vaccineName} · dose {e.doseIndex} · {e.beneficiary?.name} ·{" "}
+                    {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
+                  </p>
+                  {sale.customerKind === "person" && can("sales.write") && e.status === "pending" && (
+                    <Button disabled={state.loading} variant="outline" onClick={() => setBeneficiary(e)}>
+                      Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
+                    </Button>
+                  )}
+                </div>
+              ))}
             <ListState list={entitlements} />
           </Section>
+          <SaleFiscalSection sale={sale} />
           <Section title="Pagamentos">
             {!sale.payments.length && <p>Nenhum pagamento registrado.</p>}
             {sale.payments.map((p) => (
@@ -347,7 +384,7 @@ function SaleDetail({ id }: { id: string }) {
                 <h3 className="font-semibold">
                   {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {C.SALE_REQUEST_STATUS_LABELS[r.status]}
                 </h3>
-                <RequestDetails request={r} />
+                <RequestDetails request={r} reviewSale={sale} />
                 {can("sales.write") && r.status === "pending" && r.requested.userId === session.user.id && (
                   <Button disabled={state.loading} variant="outline" onClick={() => setWithdraw(r)}>
                     Retirar pedido
@@ -437,7 +474,7 @@ function SaleDetail({ id }: { id: string }) {
                   done("Pedido retirado.");
                 }}
               >
-                <RequestDetails request={withdraw} />
+                <RequestDetails request={withdraw} reviewSale={sale} />
               </CommerceForm>
             </Modal>
           )}
@@ -479,6 +516,7 @@ export function SaleActions({
           </>
         )}
         {sale.status === "confirmed" &&
+          sale.paidTotal === "0.00" &&
           !sale.payments.some((p) => !p.corrected) &&
           sale.entitlements.cancelled === 0 &&
           sale.entitlements.other === 0 &&
@@ -525,7 +563,7 @@ export function SaleActions({
             }}
           >
             <p>
-              {sale.payer?.name} · Total: <strong>{formatMoney(sale.total)}</strong>
+              {sale.company?.corporateName ?? sale.payer?.name} · Total: <strong>{formatMoney(sale.total)}</strong>
             </p>
             <p>
               Desconto efetivo:{" "}

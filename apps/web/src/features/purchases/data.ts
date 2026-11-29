@@ -27,7 +27,7 @@ export interface PurchasesData {
   list(query: C.PurchaseOrderListQuery): Promise<C.PurchaseOrderPage>;
   /** `GET /purchase-orders/:id`. */
   get(id: string): Promise<C.PurchaseOrder>;
-  /** `POST /purchase-orders` → 201 rascunho (`supplier.inactive`, `supplier.license_expired`, `catalog.product_inactive`). */
+  /** `POST /purchase-orders` → 201 rascunho (`supplier.inactive`, `catalog.product_inactive`). */
   create(input: C.PurchaseOrderCreateRequest): Promise<C.PurchaseOrder>;
   /** `PATCH /purchase-orders/:id` (só no rascunho; `items` substitui a lista inteira). */
   update(id: string, input: C.PurchaseOrderUpdateRequest): Promise<C.PurchaseOrder>;

@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  FinanceTitlePaymentKeySchema,
+  FinanceTitleSchema,
   SaleReceiptSchema,
   SaleRefundPageSchema,
   SaleRefundSchema,
@@ -346,11 +348,17 @@ describe('Etapa 4a: correções, cancelamentos, devoluções e trocas (sl_test)'
     const rerouted = SaleRefundSchema.parse(rr.body);
     expect(rerouted).toMatchObject({ method: 'bank_transfer', status: 'pending', pixKeyMasked: '•••• test' });
 
-    // O Financeiro confirma o PIX original no extrato (4b; aqui direto no banco de teste).
-    await inT(
-      (tx) =>
-        tx.$executeRaw`UPDATE finance_titles SET status = 'settled', settled_amount = amount, version = version + 1
-                      WHERE sale_id = ${sale.id}::uuid AND origin = 'counter_pix'`,
+    // O Financeiro confirma o PIX original no extrato: a baixa do título (4b).
+    const pixTitle = await inT((tx) =>
+      tx.financeTitle.findFirstOrThrow({ where: { saleId: sale.id, origin: 'counter_pix' } }),
+    );
+    expectStatus(
+      await admin.post(
+        '/finance/settlement-batches',
+        { accountId: bankId, settledOn: '2026-01-05', lines: [{ titleId: pixTitle.id, principal: '150.00' }] },
+        chave(),
+      ),
+      201,
     );
     const sent = SaleRefundSchema.parse((await post(reception, `/sale-refunds/${rerouted.id}/execute`, {})).body);
     expect(sent.status).toBe('sent_to_finance');
@@ -362,6 +370,26 @@ describe('Etapa 4a: correções, cancelamentos, devoluções e trocas (sl_test)'
       personId: payerId,
       status: 'open',
     });
+
+    // (4b) O Financeiro vê a chave da devolução com o nome de quem deve recebê-la (S5); a leitura fica na
+    // auditoria, sem a chave.
+    expect(FinanceTitleSchema.parse((await admin.get(`/finance/titles/${payable.id}`)).body)).toMatchObject({
+      origin: 'refund',
+      paymentKeyMasked: '•••• test',
+      counterparty: { kind: 'person', id: payerId },
+    });
+    const revealed = FinanceTitlePaymentKeySchema.parse(
+      (await admin.post(`/finance/titles/${payable.id}/payment-key`, {})).body,
+    );
+    expect(revealed).toEqual({
+      titleId: payable.id,
+      pixKey: 'pagadora@exemplo.test',
+      holderName: payable.counterpartyName,
+    });
+    const viewed = await inT((tx) => tx.auditEvent.findMany({ where: { action: 'finance.payment_key_viewed' } }));
+    expect(viewed).toHaveLength(1);
+    expect(JSON.stringify(viewed[0]!.changes)).not.toContain('pagadora');
+    expectProblem(await reception.post(`/finance/titles/${payable.id}/payment-key`, {}), 403, 'access.forbidden');
 
     // A trocada já não guarda a chave (revisão da 4a, S8); a que foi para o Financeiro, cifrada.
     const stored = await inT((tx) => tx.saleRefund.findMany({ where: { saleId: sale.id } }));

@@ -1,0 +1,26 @@
+{
+  "$comment": "T-0021 (telas do M08: fila da unidade, triagem e aplicação, caderneta, estorno e registro profissional do usuário). A fachada features/applications/data.ts, src/lib/**, src/test/**, e2e/support/** e os E2E são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/aplicacoes/**",
+    "apps/web/src/app/(app)/pacientes/**",
+    "apps/web/src/features/applications/**",
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/src/features/admin/users.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/mocks/applications/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/tests/applications/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/applications/data.ts",
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**"
+  ]
+}

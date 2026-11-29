@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ProfessionalRegistry } from "@/features/applications/professional-registry";
 import { useCallback, useRef, useState } from "react";
 import { Controller } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -304,6 +305,7 @@ function UserDetail({ id }: { id: string }) {
               </ContractForm>
             </section>
           </div>
+          <ProfessionalRegistry key={id} userId={id} />
           <section className="surface space-y-4 p-5">
             <h2 className="font-semibold">Segurança e acesso</h2>
             <p className="text-sm text-muted-foreground">

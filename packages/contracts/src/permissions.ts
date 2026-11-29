@@ -40,12 +40,65 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar agendamentos',
   },
+  // M07a (0.13.0, ADR-0018; AG6): Recepção e Gerente agendam; só o Gerente cuida da grade. Não sensíveis: a
+  // Recepção, de MFA opcional, trabalha a agenda.
+  {
+    code: 'appointments.manage',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Agendar, remarcar e cancelar, registrar a chegada, a falta e o contato da confirmação',
+  },
+  {
+    code: 'appointments.settings',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Configurar a grade de agendamento da unidade (horários, vagas e exceções)',
+  },
   {
     code: 'applications.read',
     module: 'applications',
     sensitive: false,
     networkOnly: false,
     description: 'Consultar aplicações',
+  },
+  // M08 (0.8.0, Etapa 5; ADR-0013).
+  {
+    code: 'applications.write',
+    module: 'applications',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Fazer a triagem e registrar aplicações de vacina',
+  },
+  {
+    code: 'applications.reverse',
+    module: 'applications',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Estornar aplicação registrada por outra pessoa (com motivo)',
+  },
+  {
+    code: 'applications.configure',
+    module: 'applications',
+    sensitive: false,
+    networkOnly: true,
+    description: 'Configurar a triagem pré-vacinal e os esquemas de dose da rede',
+  },
+  // M13 (0.11.0, ADR-0015); `fiscal.read` já existia (M01), abaixo.
+  {
+    code: 'fiscal.write',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Emitir, reenviar e cancelar notas fiscais da unidade',
+  },
+  {
+    code: 'fiscal.settings.manage',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Configurar a emissão fiscal de cada CNPJ',
   },
   {
     code: 'sales.read',
@@ -90,7 +143,30 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar pacotes',
   },
-  { code: 'crm.read', module: 'crm', sensitive: false, networkOnly: false, description: 'Consultar CRM comercial' },
+  // M09 Pacotes (0.14.0, ADR-0016): catálogo, composição e termo do pacote são da rede.
+  {
+    code: 'packages.manage',
+    module: 'packages',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Gerenciar o catálogo de pacotes e o termo do pacote',
+  },
+  // M11 modo A (0.12.0, ADR-0017): lista de contatos da recepção. Não sensíveis por decisão (C11): a Recepção,
+  // de MFA opcional, trabalha a lista, que só mostra as doses a tomar (sem histórico, sem CPF).
+  {
+    code: 'crm.read',
+    module: 'crm',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Ver a lista de contatos do CRM (doses compradas e oportunidades) e o histórico de contatos',
+  },
+  {
+    code: 'crm.contact',
+    module: 'crm',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Registrar o contato com a pessoa da lista do CRM',
+  },
   {
     code: 'stock.read',
     module: 'stock',
@@ -204,6 +280,21 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Cadastrar e editar fornecedores',
   },
+  // Empresas clientes e contratos (0.6.0, Etapa 4b).
+  {
+    code: 'companies.read',
+    module: 'companies',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Consultar empresas clientes (lista mínima) e os contratos das unidades',
+  },
+  {
+    code: 'companies.manage',
+    module: 'companies',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Cadastrar empresas clientes, ver o contato e gerir os contratos',
+  },
   {
     code: 'finance.read',
     module: 'finance',
@@ -240,7 +331,21 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar relatórios',
   },
-  { code: 'fiscal.read', module: 'fiscal', sensitive: true, networkOnly: false, description: 'Consultar o fiscal' },
+  // M12 (0.20.0, ADR-0021, RL3): exportar em CSV ou imprimir; sensível (MFA), auditado e limitado por hora.
+  {
+    code: 'reports.export',
+    module: 'reports',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Exportar relatórios (CSV e impressão)',
+  },
+  {
+    code: 'fiscal.read',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Consultar as notas fiscais da unidade',
+  },
   {
     code: 'admin.units.manage',
     module: 'admin',
@@ -310,6 +415,7 @@ export const APPROVAL_PERMISSION_CODES = [
   'purchases.approve',
   'sales.approve',
   'finance.approve',
+  'applications.reverse',
 ] as const satisfies readonly PermissionCatalogEntry['code'][];
 
 const APPROVAL_SET = new Set<string>(APPROVAL_PERMISSION_CODES);

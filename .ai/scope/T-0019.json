@@ -1,0 +1,29 @@
+{
+  "$comment": "T-0019 (identidade visual do manual da marca: cores, degradê e fonte Cabin; selo provisório sem o dourado até os arquivos oficiais do logotipo). Só tokens, fonte, componentes de marca e a página de demonstração do design system. As fachadas, src/lib/**, src/test/** e os E2E são do Claude.",
+  "allowed": [
+    "apps/web/src/app/globals.css",
+    "apps/web/src/app/layout.tsx",
+    "apps/web/src/app/(auth)/layout.tsx",
+    "apps/web/src/components/shell/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/src/features/demo/**",
+    "apps/web/tests/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/public/**",
+    "apps/web/tests/api/**"
+  ],
+  "contentRules": [
+    {
+      "file": "apps/web/src/app/layout.tsx",
+      "mustContain": "await connection()",
+      "reason": "o layout raiz precisa ser dinâmico para receber o nonce da CSP (ADR-0005)"
+    }
+  ]
+}

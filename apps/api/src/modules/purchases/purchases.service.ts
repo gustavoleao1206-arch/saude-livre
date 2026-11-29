@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   centsToMoney,
-  isSupplierLicenseBlocking,
   lineTotalCents,
   moneyToCents,
   PURCHASE_ORDER_TRANSITIONS,
@@ -17,7 +16,6 @@ import {
   type PurchaseOrderUpdateRequestSchema,
   canApplyPurchaseAction,
   SPLIT_ORDER_WINDOW_DAYS,
-  supplierLicenseStatus,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -196,7 +194,7 @@ export class PurchasesService {
       throw fieldError('unitId', 'Selecione uma unidade em que você pode criar pedidos');
     }
     return this.db.run(async (tx) => {
-      await this.assertSupplierUsable(tx, auth, input.supplierId, unit.id);
+      await this.assertSupplierUsable(tx, input.supplierId);
       const items = await this.priceItems(tx, input.items);
       const total = items.reduce((sum, item) => sum + item.lineCents, 0n);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:purchase-order-number:${auth.session.tenantId}`}))`;
@@ -258,7 +256,7 @@ export class PurchasesService {
       const before: Record<string, unknown> = {};
       const after: Record<string, unknown> = {};
       if (input.supplierId !== undefined && input.supplierId !== current.supplierId) {
-        await this.assertSupplierUsable(tx, auth, input.supplierId, current.unitId);
+        await this.assertSupplierUsable(tx, input.supplierId);
         data.supplierId = input.supplierId;
         before.supplierId = current.supplierId;
         after.supplierId = input.supplierId;
@@ -331,7 +329,7 @@ export class PurchasesService {
       if (approving && isAuthor(current, me)) throw new ProblemException('purchase.self_approval');
       switch (action) {
         case 'submit':
-          await this.assertSupplierUsable(tx, auth, current.supplierId, current.unitId);
+          await this.assertSupplierUsable(tx, current.supplierId);
           Object.assign(data, { submittedAt: now, submittedBy: me });
           changes.total = current.total.toFixed(2);
           break;
@@ -339,7 +337,7 @@ export class PurchasesService {
           const limit = approvalLimitAt(auth.grants, current.unitId, await this.limits(tx));
           if (limit.kind === 'none') throw new ProblemException('purchase.no_limit_configured');
           if (!withinLimit(limit, totalCents)) throw new ProblemException('purchase.over_limit');
-          await this.assertSupplierUsable(tx, auth, current.supplierId, current.unitId);
+          await this.assertSupplierUsable(tx, current.supplierId);
           Object.assign(data, { approvedAt: now, approvedBy: me });
           changes.total = current.total.toFixed(2);
           changes.approvalLimit = limit.kind === 'unlimited' ? 'sem limite' : centsToMoney(limit.cents);
@@ -648,22 +646,11 @@ export class PurchasesService {
     if (!hasAt(auth.grants, unitId, code)) throw new ProblemException('access.forbidden');
   }
 
-  /** Fornecedor da rede, ativo e com licença que não bloqueia (decisão 5). */
-  private async assertSupplierUsable(
-    tx: TenantTransactionClient,
-    auth: RequestAuth,
-    supplierId: string,
-    unitId: string,
-  ): Promise<void> {
-    const supplier = await tx.supplier.findUnique({
-      where: { id: supplierId },
-      select: { status: true, licenseValidUntil: true },
-    });
+  /** Fornecedor da rede e ativo. A licença sanitária não conta mais (0.13.1; decisão 5 revogada). */
+  private async assertSupplierUsable(tx: TenantTransactionClient, supplierId: string): Promise<void> {
+    const supplier = await tx.supplier.findUnique({ where: { id: supplierId }, select: { status: true } });
     if (!supplier) throw fieldError('supplierId', 'Selecione um fornecedor cadastrado');
     if (supplier.status !== 'active') throw new ProblemException('supplier.inactive');
-    // "Hoje" no fuso da unidade DO PEDIDO (a licença vence à meia-noite de lá).
-    const status = supplierLicenseStatus(dateOf(supplier.licenseValidUntil), this.today(auth, unitId));
-    if (isSupplierLicenseBlocking(status)) throw new ProblemException('supplier.license_expired');
   }
 
   /** Itens com os fatores copiados da apresentação (ativa, de vacina ativa) e o valor da linha. */
@@ -705,17 +692,6 @@ export class PurchasesService {
   private timezone(auth: RequestAuth, unitId?: string): string {
     const id = unitId ?? auth.requestUnitId ?? auth.activeUnitId;
     return auth.units.find((u) => u.id === id)?.timezone ?? auth.units[0]?.timezone ?? 'America/Sao_Paulo';
-  }
-
-  private today(auth: RequestAuth, unitId?: string): string {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: this.timezone(auth, unitId),
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-      .format(this.clock.now())
-      .slice(0, 10);
   }
 
   /** Autor da requisição com a unidade DO PEDIDO na auditoria. */
