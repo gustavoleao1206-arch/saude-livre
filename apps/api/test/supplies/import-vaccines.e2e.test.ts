@@ -1,9 +1,9 @@
-import { normalizeCatalogName } from '@sl/contracts';
+import { normalizeCatalogName, rndsImmunobiological } from '@sl/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import { IMPORT_ORIGIN, importVaccines } from '../../src/scripts/catalog/import-vaccines.js';
-import { SBIM_2026_PRIVATE_VACCINES } from '../../src/scripts/catalog/sbim-2026.js';
+import { SBIM_2026_PRIVATE_VACCINES, SBIM_2026_SIPNI_CODES } from '../../src/scripts/catalog/sbim-2026.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 
@@ -81,7 +81,11 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
       tx.auditEvent.findMany({ where: { action: 'vaccine.updated' } }),
     );
     expect(linha.map((e) => e.changes)).toEqual([
-      { before: { cardGroup: null }, after: { cardGroup: 'yellow_fever' }, origin: IMPORT_ORIGIN },
+      {
+        before: { cardGroup: null, sipniCode: null },
+        after: { cardGroup: 'yellow_fever', sipniCode: '14' },
+        origin: IMPORT_ORIGIN,
+      },
     ]);
     const eventos = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({ where: { action: 'vaccine.created' } }),
@@ -90,5 +94,44 @@ describe('catálogo: importação das vacinas SBIm 2026/2027 (sl_test)', () => {
     expect(
       eventos.every((e) => e.actorUserId === null && (e.changes as { origin?: string }).origin === IMPORT_ORIGIN),
     ).toBe(true);
+  });
+
+  it('código do SI-PNI (0.22.2): os da lista existem e estão ativos na tabela da RNDS; só preenche onde falta', async () => {
+    const nomes = new Set(SBIM_2026_PRIVATE_VACCINES.map((v) => v.name));
+    for (const [nome, codigo] of Object.entries(SBIM_2026_SIPNI_CODES)) {
+      expect(nomes.has(nome), nome).toBe(true);
+      expect(rndsImmunobiological(codigo), nome).toMatchObject({ code: codigo });
+      expect(rndsImmunobiological(codigo)?.inactive, nome).toBeUndefined();
+    }
+    // Sem código na vacina: dependem da apresentação ou faltam decidir (ver sbim-2026.ts).
+    expect(SBIM_2026_PRIVATE_VACCINES.filter((v) => !v.sipniCode).map((v) => v.name)).toEqual([
+      'Hepatite A',
+      'Hepatites A e B',
+      'Vírus sincicial respiratório',
+      'Raiva (inativada)',
+      'Nirsevimabe (anticorpo monoclonal contra o VSR)',
+      'Clesrovimabe (anticorpo monoclonal contra o VSR)',
+    ]);
+
+    // Uma já cadastrada com outro código (à mão) fica como está; as demais ganham o da lista.
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.vaccine.create({
+        data: {
+          tenantId: net.tenantId,
+          name: 'Varicela',
+          nameKey: normalizeCatalogName('Varicela'),
+          route: 'subcutaneous',
+          cardGroup: 'varicella',
+          sipniCode: '73',
+        },
+      }),
+    );
+    await importar();
+    const codigos = await inTenant(owner, net.tenantId, (tx) =>
+      tx.vaccine.findMany({ select: { name: true, sipniCode: true } }),
+    );
+    expect(codigos).toContainEqual({ name: 'Varicela', sipniCode: '73' });
+    expect(codigos).toContainEqual({ name: 'Pneumocócica conjugada 20-valente', sipniCode: '107' });
+    expect(codigos).toContainEqual({ name: 'Hepatite A', sipniCode: null });
   });
 });

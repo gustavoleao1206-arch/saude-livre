@@ -6815,6 +6815,8 @@ export interface components {
         | 'dtpa_adult'
         | 'campaign'
       )[];
+      /** @default null */
+      sipniCode: string | null;
       /** @enum {string} */
       status: 'active' | 'inactive';
       productCount: number;
@@ -6880,6 +6882,11 @@ export interface components {
         | 'dtpa_adult'
         | 'campaign'
       )[];
+      /**
+       * @description Código do imunobiológico na RNDS (BRImunobiologico)
+       * @example 107
+       */
+      sipniCode?: string | null;
     };
     VaccineUpdateRequest: {
       version: number;
@@ -6934,6 +6941,11 @@ export interface components {
         | 'dtpa_adult'
         | 'campaign'
       )[];
+      /**
+       * @description Código do imunobiológico na RNDS (BRImunobiologico)
+       * @example 107
+       */
+      sipniCode?: string | null;
     };
     VersionedRequest: {
       version: number;
@@ -6952,6 +6964,8 @@ export interface components {
       tradeName: string;
       anvisaRegistration: string;
       gtin: string | null;
+      /** @default null */
+      sipniCode: string | null;
       dosesPerVial: number;
       vialsPerPack: number;
       openVialHours: number | null;
@@ -6973,6 +6987,11 @@ export interface components {
       tradeName: string;
       anvisaRegistration: string;
       gtin?: string | null;
+      /**
+       * @description Código do imunobiológico na RNDS (BRImunobiologico)
+       * @example 107
+       */
+      sipniCode?: string | null;
       dosesPerVial: number;
       vialsPerPack: number;
       /** @default null */
@@ -6988,6 +7007,11 @@ export interface components {
       tradeName?: string;
       anvisaRegistration?: string;
       gtin?: string | null;
+      /**
+       * @description Código do imunobiológico na RNDS (BRImunobiologico)
+       * @example 107
+       */
+      sipniCode?: string | null;
       dosesPerVial?: number;
       vialsPerPack?: number;
       openVialHours?: number | null;

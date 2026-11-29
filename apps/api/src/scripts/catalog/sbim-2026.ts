@@ -18,7 +18,7 @@ import type { VaccineCreateRequest } from '@sl/contracts';
  * `alsoCovers` (0.10.0): as combinadas contam também para outras linhas nos esquemas (hexavalente → hepatite B,
  * tetraviral → varicela, hepatites A e B → as duas).
  */
-export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
+const SBIM_2026_BASE: readonly VaccineCreateRequest[] = [
   { name: 'Hepatite B', abbreviation: 'HepB', route: 'intramuscular', cardGroup: 'hepatitis_b' },
   {
     name: 'Hexavalente acelular (DTPa-HB-VIP-Hib)',
@@ -107,3 +107,44 @@ export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
     cardGroup: 'rsv',
   },
 ];
+
+/**
+ * Envio à RNDS (0.22.2, `.ai/architecture/M08-datasus.md`): o código de cada vacina no SI-PNI (BRImunobiologico,
+ * `RNDS_IMMUNOBIOLOGICALS` dos contratos), proposto pelo Claude em 29/11/2026 e a conferir pelo responsável técnico.
+ * Sem código na vacina (vai na apresentação, ou falta decidir):
+ * - Hepatite A (55 infantil, 83 adulto, 35 virossomal) e Hepatites A e B (62 infantil, 63 adulto): pela apresentação;
+ * - Vírus sincicial respiratório (108 sem adjuvante, 109 adjuvada) e Nirsevimabe (115 de 0,5 ml, 116 de 1,0 ml): pela
+ *   apresentação;
+ * - Raiva (inativada): a tabela tem dois códigos ativos (37 e 92), a decidir;
+ * - Clesrovimabe: ainda sem código na tabela.
+ */
+export const SBIM_2026_SIPNI_CODES: Readonly<Record<string, string>> = {
+  'Hepatite B': '9',
+  'Hexavalente acelular (DTPa-HB-VIP-Hib)': '43',
+  'Pentavalente acelular (DTPa-VIP-Hib)': '29',
+  'Tríplice bacteriana acelular infantil': '47',
+  'Tetravalente acelular com pólio': '58',
+  'Tríplice bacteriana acelular do tipo adulto': '57',
+  'Tríplice bacteriana adulto com pólio': '111',
+  'Rotavírus pentavalente': '65',
+  'Pneumocócica conjugada 20-valente': '107',
+  'Pneumocócica conjugada 15-valente': '106',
+  'Meningocócica C conjugada': '41',
+  'Meningocócica ACWY conjugada': '74',
+  'Meningocócica B': '78',
+  'Influenza trivalente': '33',
+  'Influenza quadrivalente': '77',
+  'Influenza trivalente de alta dose': '117',
+  'Febre amarela': '14',
+  'Tríplice viral (sarampo, caxumba e rubéola)': '24',
+  'Tetraviral (sarampo, caxumba, rubéola e varicela)': '56',
+  Varicela: '34',
+  'HPV nonavalente': '93',
+  'Herpes-zóster recombinante': '101',
+  'Dengue (Qdenga)': '104',
+};
+
+export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = SBIM_2026_BASE.map((v) => ({
+  ...v,
+  sipniCode: SBIM_2026_SIPNI_CODES[v.name] ?? null,
+}));
