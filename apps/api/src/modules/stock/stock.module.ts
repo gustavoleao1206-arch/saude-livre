@@ -29,5 +29,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockReconciliationService,
     StockTransfersService,
   ],
+  // M14a (ADR-0025): a central de avisos lê os alertas do estoque.
+  exports: [StockAlertsService],
 })
 export class StockModule {}

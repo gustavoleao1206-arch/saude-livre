@@ -119,6 +119,9 @@ export const TENANT_TABLES = [
   'stock_transfer_items',
   'stock_transfer_lines',
   'stock_transfer_movements',
+  // M14 (ADR-0025): a central de avisos
+  'notification_seen',
+  'notification_settings',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

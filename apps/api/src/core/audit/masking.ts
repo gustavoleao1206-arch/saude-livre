@@ -119,6 +119,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
   // M13 (ADR-0015): configuração do CNPJ e a vida da nota (sem o tomador nem o motivo do cancelamento).
+  // M14c (ADR-0025): só as rotinas, os ligados e os prazos.
+  'notifications.settings_updated': ['items'],
   'fiscal.settings_updated': [
     'enabled',
     'taxRegime',

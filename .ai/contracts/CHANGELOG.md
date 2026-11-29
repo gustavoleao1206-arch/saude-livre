@@ -1,5 +1,32 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.28.1 — 2026-11-29 (M14b: sugestão de compra)
+
+Número provisório; a junção renumera. Decisão M14-2 do proprietário.
+
+### Acrescentado
+- `purchase-suggestions.ts`: `GET /purchase-suggestions?unitId&coverageDays` (`purchases.write`). Por vacina, traz:
+  - o consumo de 90 dias e a necessidade na cobertura;
+  - as agendadas, as vendidas sem agendamento e o mínimo;
+  - o disponível, os pedidos em aberto e as transferências a chegar;
+  - a sugestão em doses e em embalagens de cada apresentação ativa.
+- O rascunho do pedido usa a rota de pedidos que já existe (`POST /purchase-orders`), com as alçadas de sempre.
+
+## 0.28.0 — 2026-11-29 (M14a e M14c, ADR-0025: central de avisos e rotinas prontas)
+
+Número provisório: a NFS-e está com a 0.27.1; a junção renumera.
+
+### Acrescentado
+- `notifications.ts`:
+  - `Notification`, por fonte (`stock`, `finance`, `sales`), com o tipo do alerta do módulo, a chave `módulo:tipo:entidade`, a mensagem pronta, a entidade e o "visto";
+  - `NotificationList`, com a contagem dos não vistos;
+  - o catálogo das rotinas prontas (`NOTIFICATION_ROUTINE_CATALOG`) e os esquemas da configuração.
+- Rotas:
+  - `GET /notifications?unitId`, com a sessão completa (cada módulo entra só com a leitura dele na unidade);
+  - `POST /notifications/seen`, com `Idempotency-Key`;
+  - `GET` e `PUT /notification-settings`, com `admin.settings.manage`.
+- Ação de auditoria `notifications.settings_updated`.
+
 ## 0.27.1 — 2026-11-29 (M13, ADR-0020 §5: o XML da NFS-e cifrado e o DANFSe sob demanda)
 
 Pedido do proprietário de 27/11/2026, retomado em 29/11 ("Continue"). Numeração provisória: a sessão principal renumera na junção.

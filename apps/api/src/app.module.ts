@@ -50,6 +50,8 @@ import { AppointmentsModule } from './modules/appointments/appointments.module.j
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purchase-suggestions.module.js';
 
 @Module({
   imports: [
@@ -79,6 +81,8 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     LookupsModule,
     AuditEventsModule,
     SettingsModule,
+    NotificationsModule,
+    PurchaseSuggestionsModule,
     PatientsModule,
     CatalogModule,
     SuppliersModule,
