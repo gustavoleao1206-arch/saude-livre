@@ -1,5 +1,26 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.24.0 — 2026-11-29 (M13, ADR-0020, C-21b: o emissor nacional na configuração do CNPJ)
+
+Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal"), retomado em 29/11. Os campos da DPS v1.01 (Produção Restrita) que a configuração fiscal ainda não tinha. O código de tributação nacional (cTribNac) continua sendo o `serviceCode`, o município o `municipalityCode` e a inscrição municipal a `municipalRegistration`.
+
+### Acrescentado
+- `FiscalSettings.national` (`FiscalNationalSettings`), opcional no contrato para não quebrar clientes e mocks anteriores (a API sempre envia):
+  - `environment`: `disabled` (padrão), `homologation` (Produção Restrita) ou `production`;
+  - `nbsCode` (cNBS, 9 dígitos), `specialTaxRegime` (regEspTrib, `0` a `9`);
+  - `dpsSeries` (até 5 dígitos, até 89999) e `dpsNextNumber` (até 15 dígitos; na mesma série só avança);
+  - `sendIssRate` (pAliq na DPS, só quando o convênio do município não está ativo);
+  - `approximateTaxes` (pTotTrib federal, estadual e municipal, Lei 12.741);
+  - `ibsCbs`: `cst`, `classCode` (cClassTrib, começa pelo CST) e `operationIndicator` (cIndOp; sugerido `FISCAL_SUGGESTED_OPERATION_INDICATOR` = `030101`).
+- `PUT /fiscal/settings/:legalEntityId` aceita `national` (`FiscalNationalSettingsUpdate`). Ausente: mantém o gravado. Fora do `disabled` exige NBS, série, tributos aproximados, CST e classificação, mais o município, o serviço e a descrição, e recusa o Simples Nacional.
+- Problemas `fiscal.national_certificate_required` (422: ligar sem o A1 ativo) e `fiscal.national_production_locked` (422: a produção só liga com `NFSE_PRODUCTION_ENABLED=true` no servidor).
+- Rótulos `FISCAL_NATIONAL_ENVIRONMENT_LABELS` e `FISCAL_SPECIAL_TAX_REGIME_LABELS`.
+
+### Banco e segurança
+- `fiscal_settings`: colunas do emissor nacional, com as guardas de formato e a `fiscal_settings_national_ready_check` (fora do `disabled`, a DPS tem tudo).
+- Auditoria `fiscal.settings_updated`: ganha o ambiente, o NBS, a série, o próximo número e a classificação.
+- Variáveis da API: `NFSE_PRODUCTION_ENABLED` (padrão `false`) e `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`).
+
 ## 0.23.0 — 2026-11-29 (M06, frente 2: o "Excluir" que faltava na API — C-23, decisão 34)
 
 Os três casos do mapa por tela (`.ai/architecture/M06-revisao-financeiro.md`, 5.2 e 5.3) que a API ainda não fazia. Nada é apagado: o livro-razão recebe o estorno e os cadastros ficam com a marca.

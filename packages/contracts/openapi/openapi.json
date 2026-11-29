@@ -40663,6 +40663,8 @@
               "fiscal.certificate_expired",
               "fiscal.certificate_without_cnpj",
               "fiscal.certificate_cnpj_mismatch",
+              "fiscal.national_certificate_required",
+              "fiscal.national_production_locked",
               "crm.not_in_list",
               "crm.void_not_allowed",
               "crm.channel_not_allowed",
@@ -52181,6 +52183,13 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
           },
+          "national": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FiscalNationalSettings"
+              }
+            ]
+          },
           "version": {
             "type": "integer",
             "minimum": 0,
@@ -52231,6 +52240,106 @@
           "certificateConfigured",
           "version",
           "updated"
+        ],
+        "additionalProperties": false
+      },
+      "FiscalNationalSettings": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "homologation",
+              "production"
+            ]
+          },
+          "nbsCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "specialTaxRegime": {
+            "type": "string",
+            "enum": [
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "9"
+            ]
+          },
+          "dpsSeries": {
+            "nullable": true,
+            "type": "string"
+          },
+          "dpsNextNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "sendIssRate": {
+            "type": "boolean"
+          },
+          "approximateTaxes": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "federal": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              },
+              "state": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              },
+              "municipal": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "federal",
+              "state",
+              "municipal"
+            ],
+            "additionalProperties": false
+          },
+          "ibsCbs": {
+            "type": "object",
+            "properties": {
+              "cst": {
+                "nullable": true,
+                "type": "string"
+              },
+              "classCode": {
+                "nullable": true,
+                "type": "string"
+              },
+              "operationIndicator": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "cst",
+              "classCode",
+              "operationIndicator"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "environment",
+          "nbsCode",
+          "specialTaxRegime",
+          "dpsSeries",
+          "dpsNextNumber",
+          "sendIssRate",
+          "approximateTaxes",
+          "ibsCbs"
         ],
         "additionalProperties": false
       },
@@ -52297,6 +52406,13 @@
             "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
             "description": "Percentual de 0 a 100, texto decimal com ponto",
             "example": "2.49"
+          },
+          "national": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FiscalNationalSettingsUpdate"
+              }
+            ]
           }
         },
         "required": [
@@ -52304,6 +52420,114 @@
           "enabled",
           "issRate"
         ]
+      },
+      "FiscalNationalSettingsUpdate": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "default": "disabled",
+            "type": "string",
+            "enum": [
+              "disabled",
+              "homologation",
+              "production"
+            ]
+          },
+          "nbsCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{9}$"
+          },
+          "specialTaxRegime": {
+            "default": "0",
+            "type": "string",
+            "enum": [
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "9"
+            ]
+          },
+          "dpsSeries": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^(?:\\d{1,4}|[0-8]\\d{4})$"
+          },
+          "dpsNextNumber": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 999999999999999
+          },
+          "sendIssRate": {
+            "default": false,
+            "type": "boolean"
+          },
+          "approximateTaxes": {
+            "default": null,
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "federal": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              },
+              "state": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              },
+              "municipal": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              }
+            },
+            "required": [
+              "federal",
+              "state",
+              "municipal"
+            ]
+          },
+          "ibsCbs": {
+            "default": {
+              "cst": null,
+              "classCode": null,
+              "operationIndicator": null
+            },
+            "type": "object",
+            "properties": {
+              "cst": {
+                "default": null,
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{3}$"
+              },
+              "classCode": {
+                "default": null,
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{6}$"
+              },
+              "operationIndicator": {
+                "default": null,
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{6}$"
+              }
+            }
+          }
+        }
       },
       "FiscalCertificateState": {
         "type": "object",
