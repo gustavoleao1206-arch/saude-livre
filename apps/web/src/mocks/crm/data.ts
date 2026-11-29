@@ -79,14 +79,15 @@ export function createCrmMock(session: C.SessionContext): CrmData {
             (contact) =>
               contact.person.personId === item.person.id &&
               ((contact.consentRevoked && contact.list === list) ||
-                (C.CRM_REACHED_OUTCOMES.includes(contact.outcome) &&
+                (!contact.voided &&
+                  C.CRM_REACHED_OUTCOMES.includes(contact.outcome) &&
                   new Date(now()).getTime() - new Date(contact.created.at).getTime() <
                     C.CRM_CONTACT_COOLDOWN_DAYS * 86400000)),
           ),
       )
       .map((item) => {
         const latest = store()
-          .contacts.filter((c) => c.person.personId === item.person.id)
+          .contacts.filter((c) => !c.voided && c.person.personId === item.person.id)
           .sort((a, b) => b.created.at.localeCompare(a.created.at))[0];
         return {
           ...item,
@@ -145,9 +146,20 @@ export function createCrmMock(session: C.SessionContext): CrmData {
       store().contacts.unshift(contact);
       return clone(contact);
     },
-    // 0.23.0 (C-23, G12): a regra da anulação no mock vem na T-0034.
-    async voidContact() {
-      return fail("resource.not_found");
+    async voidContact(key, input) {
+      const contact = store().contacts.find((c) => c.id === key) ?? fail("resource.not_found");
+      const can = (permission: C.PermissionCode) =>
+        session.networkPermissions.includes(permission) ||
+        (contact.unitId === session.activeUnitId && session.permissions.includes(permission));
+      if (!can("crm.contact")) fail("resource.not_found");
+      const v = parse(C.CrmContactVoidRequestSchema, input);
+      if (contact.voided) return clone(contact);
+      const authorInTime =
+        contact.created.userId === session.user.id &&
+        Date.parse(now()) - Date.parse(contact.created.at) <= C.CRM_CONTACT_VOID_WINDOW_HOURS * 3600000;
+      if (!authorInTime && !can("crm.void")) fail("crm.void_not_allowed");
+      contact.voided = { ...stamp(session), reason: v.reason };
+      return clone(contact);
     },
     async history(input) {
       await authorize(session, "crm.read");

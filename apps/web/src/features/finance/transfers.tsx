@@ -1,4 +1,8 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
+import { Badge } from "@/components/ui/badge";
+import { ProblemError, problemMessage } from "@/lib/api/problem";
 import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState, useRef } from "react";
@@ -28,6 +32,7 @@ import {
   Stamp,
   brazilianMoneySchema,
   formatMoney,
+  dateTime,
 } from "@/features/sales/shared";
 export function TransfersPage() {
   return (
@@ -37,10 +42,11 @@ export function TransfersPage() {
   );
 }
 function Transfers() {
-  const { finance, canAt, session } = useCommerce();
+  const { finance, canAt, session, timezone } = useCommerce();
   const [kind, setKind] = useState(""),
     [status, setStatus] = useState(""),
     [create, setCreate] = useState(false),
+    [remove, setRemove] = useState<C.FinanceTransfer | null>(null),
     [confirm, setConfirm] = useState<C.FinanceTransfer | null>(null),
     [result, setResult] = useState("");
   const list = useCursor(
@@ -54,7 +60,22 @@ function Transfers() {
       [finance, kind, status],
     ),
   );
-  const accounts = useLoad(useCallback(() => finance.accounts({ status: "active" }), [finance]));
+  const accounts = useLoad(useCallback(() => finance.accounts({}), [finance]));
+  function disabledReason(t: C.FinanceTransfer) {
+    if (t.status === "reversed") return "Transferência já estornada.";
+    if (t.recorded.userId === session.user.id || t.received?.userId === session.user.id)
+      return "Quem registrou ou confirmou não estorna: peça a outra pessoa.";
+    if (
+      ![t.from, t.to].every((ref) => {
+        const account = accounts.data?.items.find((a) => a.id === ref.id);
+        return account && canAt(account.unitId, "finance.approve");
+      })
+    )
+      return "Sem permissão para estornar transferências.";
+    if (!(t.status === "done" || (t.kind === "deposit" && t.status === "in_transit")))
+      return "A situação da transferência não permite estorno.";
+    return null;
+  }
   return (
     <>
       <Result focusKey={result}>{result}</Result>
@@ -63,9 +84,9 @@ function Transfers() {
           Banco e cofre do mesmo CNPJ, em contas diferentes. O depósito sai do cofre agora e fica em trânsito até a
           confirmação. O caixa se movimenta pela sessão.
         </Notice>
-        {accounts.data?.items.some((a) => ["bank", "safe"].includes(a.kind) && canAt(a.unitId, "finance.write")) && (
-          <Button onClick={() => setCreate(true)}>Nova transferência ou depósito</Button>
-        )}
+        {accounts.data?.items.some(
+          (a) => a.status === "active" && ["bank", "safe"].includes(a.kind) && canAt(a.unitId, "finance.write"),
+        ) && <Button onClick={() => setCreate(true)}>Nova transferência ou depósito</Button>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Filter
             label="Tipo de transferência"
@@ -79,7 +100,7 @@ function Transfers() {
             emptyLabel="Todas / todos"
             value={status}
             onChange={setStatus}
-            options={{ in_transit: "Em trânsito", done: "Concluída" }}
+            options={{ in_transit: "Em trânsito", done: "Concluída", reversed: "Estornadas" }}
           />
         </div>
         <Table
@@ -90,7 +111,15 @@ function Transfers() {
             <tr key={t.id} id={`transfer-${t.id}`}>
               <td>
                 {C.FINANCE_TRANSFER_KIND_LABELS[t.kind]}
-                <p>{t.status === "in_transit" ? "Em trânsito" : "Concluída"}</p>
+                <p>
+                  {t.status === "reversed" ? (
+                    <Badge variant="secondary">Estornada</Badge>
+                  ) : t.status === "in_transit" ? (
+                    "Em trânsito"
+                  ) : (
+                    "Concluída"
+                  )}
+                </p>
               </td>
               <td>
                 {t.from.name} → {t.to.name}
@@ -102,6 +131,14 @@ function Transfers() {
               </td>
               <td>
                 <Stamp value={t.recorded} />
+                {t.reversed && (
+                  <>
+                    <p>
+                      Estornada por {t.reversed.name} em {dateTime(t.reversed.at, timezone)}
+                    </p>
+                    <p>Motivo: {t.reversed.reason}</p>
+                  </>
+                )}
                 {t.received && (
                   <p>
                     Recebido: <Stamp value={t.received} />
@@ -109,6 +146,18 @@ function Transfers() {
                 )}
               </td>
               <td>
+                <RecordActions
+                  label={`${C.FINANCE_TRANSFER_KIND_LABELS[t.kind]} · ${t.from.name} → ${t.to.name} · ${dateTime(t.recorded.at, timezone)}`}
+                  items={[
+                    {
+                      key: "delete",
+                      label: "Excluir",
+                      tone: "danger",
+                      disabledReason: disabledReason(t),
+                      onSelect: () => setRemove(t),
+                    },
+                  ]}
+                />
                 {canAt(accounts.data?.items.find((a) => a.id === t.to.id)?.unitId ?? null, "finance.write") &&
                   t.kind === "deposit" &&
                   t.status === "in_transit" && (
@@ -130,12 +179,36 @@ function Transfers() {
         </Table>
         <ListState list={list} />
       </Section>
+      {remove && (
+        <DeleteDialog
+          effect="reverse"
+          recordName="esta transferência"
+          title="Excluir esta transferência?"
+          description="Será lançado um estorno com o motivo, e os valores voltam às contas de origem. A transferência fica no histórico como estornada."
+          reason={{ kind: "text" }}
+          onClose={() => setRemove(null)}
+          errorMessage={(error) =>
+            error instanceof ProblemError && error.code === "finance.insufficient_balance"
+              ? "O estorno deixaria a conta de destino sem saldo (o cofre não fica negativo)."
+              : problemMessage(error)
+          }
+          onConfirm={async (reason) => {
+            try {
+              await finance.reverseTransfer(remove.id, { reason });
+              setResult("Transferência estornada.");
+            } finally {
+              list.reload();
+              accounts.reload();
+            }
+          }}
+        />
+      )}
       {create && (
         <Modal title="Nova transferência ou depósito" onClose={() => setCreate(false)}>
           <LoadState state={accounts} />
           {accounts.data && (
             <TransferForm
-              accounts={accounts.data.items}
+              accounts={accounts.data.items.filter((a) => a.status === "active")}
               onDone={() => {
                 setCreate(false);
                 list.reload();
