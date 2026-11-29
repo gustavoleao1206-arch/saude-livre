@@ -1,0 +1,21 @@
+{
+  "$comment": "T-0044 (pedido do proprietário de 29/11/2026: resolver as pendências). O aviso de demonstração só fora de produção, pelo NODE_ENV que o web já usa, e o teste instável do estoque. Sem API, contratos nem permissões.",
+  "allowed": [
+    "apps/web/src/features/auth/components/login-screen.tsx",
+    "apps/web/src/features/auth/components/screens.test.tsx",
+    "apps/web/src/components/shell/app-shell.tsx",
+    "apps/web/src/components/shell/app-shell.test.tsx",
+    "apps/web/tests/stock/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/proxy.ts",
+    "apps/web/next.config.ts",
+    "apps/web/e2e/**",
+    "packages/**"
+  ]
+}
