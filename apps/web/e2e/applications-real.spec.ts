@@ -16,6 +16,7 @@
 //    "Outro local", e a situação vacinal mostra a gripe nas próximas doses.
 // 4. Nenhum nome nem CPF da pessoa em URL.
 import { randomInt, randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import {
   CSRF_HEADER,
@@ -301,6 +302,38 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
   await expect(page.getByText("Aplicação estornada").first()).toBeVisible();
   // A dose estornada sai do cartão.
   await expect(gripe).not.toContainText(lotNumber);
+});
+
+// Envio ao DataSUS (T-0045): o painel dos envios com a API real, nas três larguras e nos dois temas.
+test("painel dos envios ao DataSUS: o envio da aplicação aparece, com axe e sem rolagem em 375, 768 e 1440 px", async () => {
+  test.setTimeout(240_000);
+  for (const theme of ["light", "dark"] as const)
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate((t) => localStorage.setItem("theme", t), theme);
+      const listed = page.waitForResponse(
+        (r) => r.request().method() === "GET" && new URL(r.url()).pathname === "/api/v1/official-records",
+      );
+      await page.goto("/aplicacoes/envios");
+      expect((await listed).status()).toBe(200);
+      await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+      await expect(page.getByRole("heading", { level: 1, name: "Envios ao DataSUS (RNDS)" })).toBeVisible();
+      await expect(page.getByText("Carregando envios…")).toHaveCount(0);
+      // Tabela nas telas largas, cartões nas estreitas: a pessoa aparece em uma das duas.
+      await expect(page.getByText(PERSON).filter({ visible: true }).first()).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.mouse.move(0, 0);
+      await expect(async () => {
+        await page.waitForFunction(() =>
+          document.getAnimations().every((a) => a.playState !== "running" && !a.pending),
+        );
+        const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+        expect(result.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
+      }).toPass({ timeout: 8000, intervals: [200, 500, 1000] });
+      if (width === 1440)
+        await page.screenshot({ path: test.info().outputPath(`envios-${theme}.png`), fullPage: true });
+    }
+  await page.evaluate(() => localStorage.removeItem("theme"));
 });
 
 test("nenhum nome nem CPF da pessoa em URL", () => {

@@ -1,6 +1,6 @@
 # T-0045 — Parecer da revisão (Claude, 29/11/2026)
 
-**Resultado:** aprovada. A entrega está no commit `7525693`, juntado na `feature/claude-m09-pacotes` em `1ae0025`. Falta o E2E no navegador antes de integrar no `develop`.
+**Resultado:** aprovada. A entrega está no commit `7525693`, juntado na `feature/claude-m09-pacotes` em `1ae0025`, e o E2E de ponta a ponta passou em 29/11.
 
 ## O que foi conferido
 
@@ -22,8 +22,12 @@
   - Prettier limpo nos arquivos alterados.
 - **Ajuste do Claude:** o menu esperado do perfil aplicador em `src/mocks/mocks.test.ts` ganhou a entrada "application-sends".
 
-## Pendente
+## E2E de ponta a ponta (29/11)
 
-- **E2E no navegador:** axe com o contraste e a área de toque reais, e a largura em 375, 768 e 1440 px, nos temas claro e escuro. O sandbox do Codex não abre porta, e o teste não rodou aqui.
-  - Exige as rotas `/official-records` na API fictícia dos E2E.
-  - Exige um spec do painel e uma conferência no navegador.
+- **Como rodou:** build de produção (`CI=1`), com a API real, no banco próprio `sl_m09_test`, nas portas 3291 (web) e 3391 (API), sem nova tentativa.
+- **Resultado:** 57 de 57.
+- **O teste novo do painel** (`e2e/applications-real.spec.ts`):
+  - abre `/aplicacoes/envios` depois da aplicação e do estorno do fluxo;
+  - confere a pessoa na lista: em tabela nas telas largas e em cartões nas estreitas;
+  - roda o axe (WCAG 2.2 AA) e confere que não há rolagem horizontal em 375, 768 e 1440 px, nos temas claro e escuro.
+- **Na primeira rodada:** só o seletor falhou, por pegar a ocorrência escondida da tabela em 375 px. A tela estava certa.
