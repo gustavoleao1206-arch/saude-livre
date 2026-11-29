@@ -28,3 +28,4 @@ prettier verdes.
 ## Histórico
 - 2026-11-29 — criada (pending), base com a fachada do download e os stubs do mock (Claude)
 - 2026-11-29 — in-progress: worktree ../codex-T-0050 criada da feature/claude-nfse-b@0cea258; Codex em execução
+- 2026-11-29 — aprovada na rodada 1 (`.ai/reports/T-0050-review.md`), commit 521a81d, junta na feature/claude-nfse-b (e96cbd5)
