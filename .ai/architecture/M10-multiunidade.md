@@ -191,7 +191,7 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
   - `stock.transfer.request`: Gerente;
   - `stock.transfer.resolve`: Gerente, sensível.
 - **Depois do recebimento:** a entrada reserva as doses agendadas da unidade que estavam sem estoque, como no recebimento de nota.
-- **Ficam para a tarefa das telas:** os alertas "a receber" e "com diferença". A tela do estoque liga cada entidade do alerta a uma página, e a entidade nova entra junto com ela.
+- **Alertas** (29/11, com a T-0047): "a receber" (`transfer_to_receive`, para quem recebe no destino) e "com diferença" (`transfer_discrepancy`, para quem resolve, uma vez por transferência), com a entidade `stock_transfer` levando ao detalhe.
 - **Testes:** `test/supplies/stock-transfers.e2e.test.ts` (8 casos), mais a matriz de RLS e a de isolamento com as tabelas e as rotas novas.
 
 ### 9.2 M10b: como ficou (29/11/2026, contratos 0.23.0)

@@ -22,3 +22,4 @@ Os caminhos `allowed` de `.ai/scope/T-0047.json`.
 
 ## Histórico
 - 2026-11-29 — criada e em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0047`.
+- 2026-11-29 — rodada 1 entregue e **aprovada** (`.ai/reports/T-0047-review.md`), juntada na `feature/claude-m10-m14-m15-analise`.

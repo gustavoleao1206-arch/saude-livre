@@ -25,7 +25,7 @@ Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunid
   - problema `dose.other_entity` (409) na agenda e na aplicação;
   - ação de auditoria `sale.viewed_from_other_unit`.
 - O texto de `sale.unit_mismatch` mudou: a operação é na unidade da venda, mas o pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.
-- Os alertas da transferência (a receber e com diferença) ficam para a tarefa das telas: a tela do estoque liga cada entidade do alerta a uma página, e a entidade nova entra junto com ela.
+- Alertas do estoque `transfer_to_receive` e `transfer_discrepancy`, com a entidade `stock_transfer` (o link da visão geral veio na T-0047).
 
 ## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
 
