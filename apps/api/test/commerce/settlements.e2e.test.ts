@@ -1408,6 +1408,12 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
       return a ? balance(a.id) : '0.00';
     };
     const [bank0, safe0, transit0] = [await balance(bankId), await balance(safeId), await transitBalance()];
+    // O realizado do fluxo de caixa: transferência e estorno são entre contas; a diferença da chegada estornada
+    // desfaz a perda.
+    const realized = async () =>
+      CashFlowSchema.parse((await admin.get('/finance/cash-flow?from=2026-01-01&to=2026-12-31&groupBy=month')).body)
+        .totals;
+    const flow0 = await realized();
     const cents = (v: string) => Math.round(Number(v) * 100);
     const plus = (v: string, d: number) => ((cents(v) + Math.round(d * 100)) / 100).toFixed(2);
 
@@ -1475,6 +1481,9 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     ]);
     expectStatus(await reverse(finance, moved.id), 200);
     expect([await balance(bankId), await balance(safeId)]).toEqual([bank0, safe0]);
+    // A perda da chegada (saída) e o estorno dela (entrada) aparecem, cada um na sua data; o líquido volta ao de antes.
+    const netFlow = (f: { realizedIn: string; realizedOut: string }) => cents(f.realizedIn) - cents(f.realizedOut);
+    expect(netFlow(await realized())).toBe(netFlow(flow0));
     expectProblem(await reverse(other, moved.id), 409, 'finance.invalid_transition');
 
     const listed = FinanceTransferPageSchema.parse((await finance.get('/finance/transfers?status=reversed')).body);
