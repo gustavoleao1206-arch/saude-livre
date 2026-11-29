@@ -744,6 +744,8 @@ model Vaccine {
   cardGroup    String?  @map("card_group")
   /// Outras linhas do cartão que a vacina cobre nos esquemas (combinadas; contratos 0.10.0)
   alsoCovers   String[] @default([]) @map("also_covers")
+  /// Envio à RNDS (0.22.2): código do imunobiológico no SI-PNI (BRImunobiologico); nulo quando depende da apresentação
+  sipniCode    String?  @map("sipni_code")
   /// active | inactive
   status       String   @default("active")
   version      Int      @default(1)
@@ -772,6 +774,8 @@ model VaccineProduct {
   tradeName          String    @map("trade_name")
   anvisaRegistration String    @map("anvisa_registration") @db.Char(13)
   gtin               String?   @db.VarChar(14)
+  /// Envio à RNDS (0.22.2): código do SI-PNI desta apresentação quando difere do da vacina; nulo = vale o da vacina
+  sipniCode          String?   @map("sipni_code")
   dosesPerVial       Int       @map("doses_per_vial")
   vialsPerPack       Int       @map("vials_per_pack")
   openVialHours      Int?      @map("open_vial_hours")

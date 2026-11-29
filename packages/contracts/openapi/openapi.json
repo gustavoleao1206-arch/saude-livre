@@ -45227,6 +45227,12 @@
               ]
             }
           },
+          "sipniCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,6}$"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -45262,6 +45268,7 @@
           "route",
           "cardGroup",
           "alsoCovers",
+          "sipniCode",
           "status",
           "productCount",
           "version",
@@ -45352,6 +45359,12 @@
                 "campaign"
               ]
             }
+          },
+          "sipniCode": {
+            "nullable": true,
+            "type": "string",
+            "description": "Código do imunobiológico na RNDS (BRImunobiologico)",
+            "example": "107"
           }
         },
         "required": [
@@ -45444,6 +45457,12 @@
                 "campaign"
               ]
             }
+          },
+          "sipniCode": {
+            "nullable": true,
+            "type": "string",
+            "description": "Código do imunobiológico na RNDS (BRImunobiologico)",
+            "example": "107"
           }
         },
         "required": [
@@ -45514,6 +45533,12 @@
             "type": "string",
             "pattern": "^(\\d{8}|\\d{12}|\\d{13}|\\d{14})$"
           },
+          "sipniCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,6}$"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -45574,6 +45599,7 @@
           "tradeName",
           "anvisaRegistration",
           "gtin",
+          "sipniCode",
           "dosesPerVial",
           "vialsPerPack",
           "openVialHours",
@@ -45615,6 +45641,12 @@
             "type": "string",
             "maxLength": 20,
             "pattern": "^\\d+$"
+          },
+          "sipniCode": {
+            "nullable": true,
+            "type": "string",
+            "description": "Código do imunobiológico na RNDS (BRImunobiologico)",
+            "example": "107"
           },
           "dosesPerVial": {
             "type": "integer",
@@ -45683,6 +45715,12 @@
             "type": "string",
             "maxLength": 20,
             "pattern": "^\\d+$"
+          },
+          "sipniCode": {
+            "nullable": true,
+            "type": "string",
+            "description": "Código do imunobiológico na RNDS (BRImunobiologico)",
+            "example": "107"
           },
           "dosesPerVial": {
             "type": "integer",

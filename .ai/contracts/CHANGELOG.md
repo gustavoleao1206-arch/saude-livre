@@ -1,5 +1,24 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.22.2 — 2026-11-29 (envio ao DataSUS/RNDS, F1: os códigos do SI-PNI no catálogo)
+
+Fonte: os CodeSystems da RNDS (endereços canônicos `http://www.saude.gov.br/fhir/r4/CodeSystem/...`), lidos em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0, https://fhir.saude.go.gov.br/r4/reds-go/), que os republica sem alteração. O projeto do Ministério no Simplifier pede login. Nenhum arquivo foi baixado.
+
+### Acrescentado
+- `rnds-terminology.ts`:
+  - `RNDS_IMMUNOBIOLOGICALS`: as vacinas, sem as da covid-19, e os anticorpos monoclonais do BRImunobiologico;
+  - `SipniCodeSchema`: aceita só os códigos ativos;
+  - as traduções de dose (`RNDS_DOSE_CODES`), via (`RNDS_ROUTE_CODES`) e local (`RNDS_SITE_CODES`);
+  - a estratégia "Serviço Privado" e os endereços dos CodeSystems.
+- `Vaccine.sipniCode` e `VaccineProduct.sipniCode` (nulo por padrão), no cadastro e na edição. O da apresentação vale quando difere do da vacina, como na hepatite A infantil ou adulto, no vírus sincicial com ou sem adjuvante e no nirsevimabe de 0,5 ou 1,0 ml.
+- `catalog:import-vaccines`: preenche o código das vacinas SBIm só onde ele ainda falta. Ficam sem código a hepatite A, a hepatites A e B, o VSR, a raiva (dois códigos ativos: 37 e 92) e os dois monoclonais (o clesrovimabe ainda não está na tabela).
+
+### A conferir com o responsável técnico antes do envio real
+- O mapeamento das 23 vacinas com código (`apps/api/src/scripts/catalog/sbim-2026.ts`).
+- `DA`: no CRM é "Dose anual"; na RNDS é "Dose Adicional" (código 37).
+- O braço da subcutânea, enviado como a face externa superior do braço.
+- O nariz, enviado como "Outro".
+
 ## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
 
 O CNES identifica o estabelecimento no Registro de Imunobiológico Administrado. O campo `cnes` da unidade já existia desde o M01 (7 dígitos, com ou sem pontuação); agora não se repete na rede.

@@ -18,6 +18,7 @@ const PRODUCT_FIELDS = [
   'tradeName',
   'anvisaRegistration',
   'gtin',
+  'sipniCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',
@@ -275,8 +276,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'],
-  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'].flatMap((f) => [
+  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'],
+  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'].flatMap((f) => [
     `before.${f}`,
     `after.${f}`,
   ]),
