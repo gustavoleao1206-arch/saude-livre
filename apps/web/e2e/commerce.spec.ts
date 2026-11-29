@@ -131,7 +131,8 @@ test("abre caixa, vende dentro da alçada, recebe dinheiro/cartão e imprime rec
     .filter({ has: page.getByRole("heading", { name: "Pagamentos", exact: true }) });
   await expect(payments.getByRole("heading", { name: /^Recibo / })).toHaveCount(2);
   await expect(payments.getByRole("button", { name: /^Recibo / }).first()).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true })).toBeEnabled();
+  // T-0051: o pedido de cancelamento com devolução é o "Excluir" da venda paga.
+  await expect(page.locator("main").getByRole("button", { name: "Excluir", exact: true }).first()).toBeEnabled();
   await expect(page.getByText("A confirmar pelo banco")).toBeVisible();
   await expect(page.getByRole("button", { name: "Receber", exact: true })).toHaveCount(0);
   await page
@@ -191,9 +192,10 @@ test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", as
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Pagamentos", exact: true }) });
   await expect(payments.getByRole("heading", { name: /^Recibo / })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true })).toBeEnabled();
+  // T-0051: o pedido de cancelamento com devolução é o "Excluir" da venda paga.
+  await expect(page.locator("main").getByRole("button", { name: "Excluir", exact: true }).first()).toBeEnabled();
   const saleUrl = page.url();
-  await page.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true }).click();
+  await page.locator("main").getByRole("button", { name: "Excluir", exact: true }).first().click();
   let d = page.getByRole("dialog");
   await d.getByLabel("Doses a cancelar de Taxa domiciliar sintética", { exact: true }).fill("2");
   await d.getByLabel(/^Devolver do recibo/).fill("100,00");
@@ -288,9 +290,9 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
   await nav(page, "Vendas");
   await newSale(page);
-  await page.getByRole("button", { name: "Cancelar sem pagamento", exact: true }).click();
-  await page.getByLabel("Motivo do cancelamento", { exact: true }).fill("Desistência para conferir relatório");
-  await confirm(page.getByRole("dialog"), "Confirmar operação");
+  await page.locator("main").getByRole("button", { name: "Excluir", exact: true }).first().click();
+  await page.getByRole("dialog").getByLabel("Motivo", { exact: true }).fill("Desistência para conferir relatório");
+  await page.getByRole("dialog").getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(page.getByText("Cancelada", { exact: true }).first()).toBeVisible();
   await nav(page, "Caixa");
   await page.getByRole("button", { name: "Suprimento", exact: true }).click();

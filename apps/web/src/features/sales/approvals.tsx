@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
@@ -102,13 +103,30 @@ function Approvals() {
             {r.invoiceUnavailable && <Notice>Fatura indisponível. Consulte a fatura na venda antes de decidir.</Notice>}
             {stale[r.id] && <Notice>{stale[r.id]}</Notice>}
             {r.receivedOwn && <Notice>Você recebeu este pagamento: outra pessoa decide.</Notice>}
+            <RecordControls
+              label={`${C.SALE_REQUEST_KIND_LABELS[r.kind]} · ${r.saleNumber ?? "Rascunho"}`}
+              remove={{
+                effect: "cancel",
+                recordName: "este pedido",
+                description: "Seu pedido será retirado. A venda e seu histórico permanecem registrados.",
+                disabledReason:
+                  r.status !== "pending"
+                    ? "Este pedido já foi decidido."
+                    : r.requested.userId !== session.user.id
+                      ? "Só quem pediu pode retirar o pedido."
+                      : null,
+                onConfirm: async () => {
+                  await sales.withdrawRequest(r.id);
+                  list.reload();
+                  refunds.reload();
+                  setResult("Decisão registrada com sucesso.");
+                },
+              }}
+            />
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (
                 <>
                   <Notice>Você pediu: outra pessoa deve decidir.</Notice>
-                  <Button variant="outline" onClick={() => setDecision({ r, action: "withdraw" })}>
-                    Retirar meu pedido
-                  </Button>
                 </>
               ) : r.eligible ? (
                 <>

@@ -461,7 +461,8 @@ test("fluxo B: 10 % acima da alçada do Caixa vai para o Gerente; PIX fica a con
 test("troca na venda B: uma dose sai, entra a outra vacina e a diferença é recebida", async () => {
   test.setTimeout(120_000);
   await openSale(cashier, saleB);
-  await cashier.getByRole("button", { name: "Trocar item ou vacina", exact: true }).click();
+  // T-0051: a troca é o "Alterar" da venda; o pedido de cancelamento com devolução, o "Excluir".
+  await cashier.locator("main").getByRole("button", { name: "Alterar", exact: true }).first().click();
   const d = cashier.getByRole("dialog");
   await d.getByLabel(`Retirar doses de ${data.vaccine}`, { exact: true }).fill("1");
   await fillItem(d.getByRole("group", { name: "Item 1", exact: true }), {
@@ -522,7 +523,7 @@ test("cancelamento com devolução: o serviço da venda A sai em dinheiro e no e
   const before = await sale(saleA);
   const cash = before.payments.find((p) => p.method === "cash")!;
   const card = before.payments.find((p) => p.method === "credit_card")!;
-  await cashier.getByRole("button", { name: "Pedir cancelamento com devolução", exact: true }).click();
+  await cashier.locator("main").getByRole("button", { name: "Excluir", exact: true }).first().click();
   const d = cashier.getByRole("dialog");
   await d.getByLabel(`Doses a cancelar de ${data.service}`, { exact: true }).fill("1");
   // O serviço vale 47,50 (50 − a parte dele no desconto de 5 %).

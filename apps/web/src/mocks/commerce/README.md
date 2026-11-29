@@ -56,3 +56,9 @@ Mantidos os comportamentos 4a: alçada efetiva calculada na confirmação; reedi
 - `post("transfer_reversal")` acrescenta estornos do último movimento ao primeiro: destino, saída do trânsito, diferença, entrada no trânsito e origem. Cada estorno referencia o movimento original e aparece no extrato com a transferência e o novo carimbo. O rollback preserva o registro e o razão se algum saldo protegido ficaria negativo.
 - `cancelPrice` exige gestão de preços de rede, aceita só preço futuro e é idempotente quando já cancelado. O preço permanece no histórico, mas não participa do preço vigente nem ocupa a vigência para um novo cadastro.
 - Os testes `tests/commerce/record-deletion*.test.*` exercitam permissões, situações, carimbos, concorrência, razão, diferenças de chegada e fachadas das telas.
+
+## Ações do financeiro e fluxo realizado — T-0049
+
+- As telas usam `RecordActions` e `DeleteDialog`, preservando as operações das fachadas. As ações indisponíveis explicam situação, autoria ou permissão. Rascunho de despesa fixa usa a transição de cancelamento disponível, com motivo; o registro permanece no histórico.
+- O fluxo realizado exclui saldo inicial, transferências e estornos vinculados a transferências. Quando o estorno referencia um pedido de sangria, o vínculo é encontrado pelo movimento original. Na conta de trânsito entram somente a diferença de chegada e seu estorno, que devolve a perda ou sobra sem contar a volta entre contas.
+- `tests/commerce/finance-record-actions.test.tsx` cobre as telas com fachadas espionadas; `record-deletion.test.ts` verifica transferências, depósitos com diferença para menos/mais e estorno da sangria no fluxo realizado.

@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 // Pendências finais do M01 (Claude):
 // - a tela de usuários busca os papéis concedíveis EM LOTE (GET /lookups/assignable-roles/by-unit):
 //   no máximo uma chamada de papéis por carregamento de dados (antes, uma por unidade + rede);
@@ -95,7 +96,7 @@ describe("editor de papéis: recusas do PATCH /roles no campo de permissões", (
     const user = userEvent.setup();
     mount(<RolesPage />);
     await screen.findByText("Administrador da rede");
-    await user.click(screen.getAllByRole("button", { name: "Editar" })[0]!);
+    await selectRecordAction("Alterar");
     await user.click(await screen.findByRole("button", { name: "Salvar" }));
     return screen.getByRole("group", { name: "Permissões" });
   }

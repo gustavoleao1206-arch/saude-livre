@@ -1,0 +1,34 @@
+{
+  "$comment": "T-0049 ('Alterar' e 'Excluir', parte 2: o financeiro). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O caixa, as vendas, o fiscal e os pacotes estão fora.",
+  "allowed": [
+    "apps/web/src/components/ds/**",
+    "apps/web/src/app/(app)/financeiro/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/mocks/commerce/titles.ts",
+    "apps/web/src/mocks/commerce/finance.ts",
+    "apps/web/src/mocks/commerce/settlements.ts",
+    "apps/web/src/mocks/commerce/reports.ts",
+    "apps/web/src/mocks/commerce/store.ts",
+    "apps/web/src/mocks/commerce/seed.ts",
+    "apps/web/src/mocks/commerce/seed-4b.ts",
+    "apps/web/src/mocks/commerce/README.md",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/commerce/**",
+    "apps/web/tests/components/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/mocks/packages/**",
+    "apps/web/src/mocks/commerce/packages.ts",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

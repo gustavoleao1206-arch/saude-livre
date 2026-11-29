@@ -1,5 +1,7 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
+import { DeferredRecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -39,6 +41,7 @@ export function ReceiptsPage() {
 function Receipts() {
   const { stock, unitId, can } = useStock(),
     { suppliers } = useSupplies();
+  const [selected, setSelected] = useState<{ receipt: C.StockReceipt; action: "expiry" | "reversal" }>();
   const [returning, setReturning] = useState(false),
     [result, setResult] = useState("");
   const [supplierId, setSupplier] = useState(""),
@@ -73,6 +76,18 @@ function Receipts() {
         <Button variant="outline" onClick={() => setReturning(true)}>
           Devolver ao fornecedor
         </Button>
+      )}
+      {selected && (
+        <ReceiptCorrection
+          receipt={selected.receipt}
+          action={selected.action}
+          onClose={() => setSelected(undefined)}
+          onDone={() => {
+            setSelected(undefined);
+            setResult("Pedido enviado para aprovação.");
+            list.reload();
+          }}
+        />
       )}
       {returning && (
         <Modal title="Devolver ao fornecedor" onClose={() => setReturning(false)}>
@@ -124,6 +139,9 @@ function Receipts() {
           </p>
           <ReceiptBadges receipt={r} />
           <Stamp value={r.received} />
+          <DeferredRecordControls label={`Nota ${r.invoiceNumber}`} load={() => stock.receipt(r.id)}>
+            {(receipt) => receiptControls(receipt, can("stock.receive"), (action) => setSelected({ receipt, action }))}
+          </DeferredRecordControls>
         </article>
       ))}
     </>
@@ -152,7 +170,7 @@ export function ReceiptPage({ id }: { id: string }) {
 }
 function Receipt({ id }: { id: string }) {
   const { stock, unitId, can } = useStock(),
-    [action, setAction] = useState<"reversal" | "return" | null>(null),
+    [action, setAction] = useState<"reversal" | "expiry" | "return" | null>(null),
     [result, setResult] = useState<string>();
   const data = useLoad(useCallback(() => stock.receipt(id), [stock, id]));
   const blocks = useLoad(
@@ -193,11 +211,13 @@ function Receipt({ id }: { id: string }) {
                 Pedido aguardando aprovação
               </Link>
             )}
+            <RecordControls
+              label={`Nota ${r.invoice.number}`}
+              variant="detail"
+              {...receiptControls(r, can("stock.receive"), setAction)}
+            />
             {can("stock.receive") && !r.reversed && !r.pendingRequestId && (
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setAction("reversal")}>
-                  Pedir estorno
-                </Button>
                 <Button variant="outline" onClick={() => setAction("return")}>
                   Devolver ao fornecedor
                 </Button>
@@ -245,7 +265,19 @@ function Receipt({ id }: { id: string }) {
           </Section>
         </>
       )}
-      {action && r && (
+      {action === "expiry" && r && (
+        <ReceiptCorrection
+          receipt={r}
+          action="expiry"
+          onClose={() => setAction(null)}
+          onDone={(requestId) => {
+            setResult(requestId);
+            setAction(null);
+            data.reload();
+          }}
+        />
+      )}
+      {action && action !== "expiry" && r && (
         <Modal
           title={action === "reversal" ? "Pedir estorno" : "Devolver ao fornecedor"}
           onClose={() => setAction(null)}
@@ -262,6 +294,7 @@ function Receipt({ id }: { id: string }) {
               }}
             >
               <Notice>
+                Será pedido um estorno com o motivo, aprovado por outra pessoa; o lançamento original fica no histórico.
                 O estorno só é possível se os lotes ainda tiverem as doses recebidas, no disponível ou nos bloqueios
                 deste recebimento. Doses já consumidas, perdidas ou comprometidas impedem o estorno.
               </Notice>
@@ -383,5 +416,69 @@ function SupplierReturn({ suppliers, onDone }: { suppliers: C.SupplierListItem[]
         </StockForm>
       )}
     </>
+  );
+}
+
+function receiptControls(r: C.StockReceipt, allowed: boolean, open: (action: "expiry" | "reversal") => void) {
+  const disabledReason = !allowed
+    ? "Sem permissão para gerir recebimentos."
+    : r.reversed
+      ? "Este recebimento já foi estornado."
+      : r.pendingRequestId
+        ? "Há um pedido aguardando aprovação."
+        : null;
+  return {
+    edit: { onSelect: () => open("expiry"), disabledReason },
+    remove: { onSelect: () => open("reversal"), disabledReason },
+  };
+}
+function ReceiptCorrection({
+  receipt: r,
+  action,
+  onClose,
+  onDone,
+}: {
+  receipt: C.StockReceipt;
+  action: "expiry" | "reversal";
+  onClose: () => void;
+  onDone: (id: string) => void;
+}) {
+  const { stock } = useStock();
+  return (
+    <Modal title={action === "expiry" ? "Pedir correção de validade" : "Pedir estorno"} onClose={onClose}>
+      {action === "expiry" ? (
+        <StockForm
+          schema={C.StockLotExpiryCorrectionRequestSchema.extend({ lotId: z.string().uuid() })}
+          defaults={{ lotId: "", expiresOn: "", reason: "" }}
+          onSave={async ({ lotId, ...input }) => onDone((await stock.requestExpiryCorrection(lotId, input)).id)}
+        >
+          <Notice>
+            Outra pessoa com permissão de ajuste precisa aprovar a correção. O histórico permanece preservado.
+          </Notice>
+          <Field
+            name="lotId"
+            label="Lote a corrigir"
+            options={Object.fromEntries(
+              r.items.flatMap((i) => i.lots.map((l) => [l.lot.id, `${i.productName} · ${l.lot.lotNumber}`])),
+            )}
+          />
+          <Field name="expiresOn" label="Validade correta" type="date" />
+          <Field name="reason" label="Motivo" type="textarea" />
+        </StockForm>
+      ) : (
+        <StockForm
+          schema={C.StockReceiptReversalRequestSchema}
+          defaults={{ reason: "" }}
+          onSave={async (v) => onDone((await stock.requestReversal(r.id, v)).id)}
+        >
+          <Notice>
+            Será pedido um estorno com o motivo, aprovado por outra pessoa; o lançamento original fica no histórico. O
+            estorno só é possível se os lotes ainda tiverem as doses recebidas, no disponível ou nos bloqueios deste
+            recebimento. Doses já consumidas, perdidas ou comprometidas impedem o estorno.
+          </Notice>
+          <Field name="reason" label="Motivo do estorno" type="textarea" />
+        </StockForm>
+      )}
+    </Modal>
   );
 }

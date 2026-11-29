@@ -86,11 +86,18 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
         const r = rows.get(bucket(date, q.groupBy));
         if (r) r[key] += value;
       };
+      const movementsById = new Map(db().movements.map((movement) => [movement.id, movement]));
+      const transferIds = new Set([...db().financeTransfers, ...db().transfers].map((transfer) => transfer.id));
       for (const m of db().movements) {
+        const original = m.reversesId ? movementsById.get(m.reversesId) : undefined;
+        const differenceReversal = m.kind === "reversal" && original?.kind === "cash_difference";
         if (
           !visible(m.unitId) ||
           ["transfer_in", "transfer_out", "opening"].includes(m.kind) ||
-          (find(db().accounts, m.accountId).kind === "transit" && m.kind !== "cash_difference")
+          (m.kind === "reversal" &&
+            (transferIds.has(m.refId) || (original && transferIds.has(original.refId))) &&
+            !differenceReversal) ||
+          (find(db().accounts, m.accountId).kind === "transit" && m.kind !== "cash_difference" && !differenceReversal)
         )
           continue;
         const value = cents(m.amount);

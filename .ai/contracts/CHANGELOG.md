@@ -1,8 +1,28 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.29.0 — 2026-11-29 (M06, frente 3: o painel gerencial — C-24, decisões 38 a 40)
+
+### Acrescentado
+- Permissão `dashboard.management.read` (módulo `dashboard`, sensível). Pela regra dos papéis, vai ao Administrador, ao Financeiro de rede e ao Gerente (as unidades do vínculo). O Auditor fica de fora (decisão 39), e a Recepção, o Caixa e o Aplicador não a recebem, por ser sensível.
+- `GET /dashboard/management` (`DashboardManagementQuery`: `unitId?`, `from`, `to` até 400 dias, `groupBy` dia, semana ou mês, `compare` período anterior ou ano anterior) → `DashboardManagement`. Traz:
+  - os 10 indicadores (`DASHBOARD_INDICATORS`) com o atual, o comparado e a variação;
+  - as séries (receita, custo, despesas, resultado, doses vendidas e aplicadas);
+  - o a receber vencido por faixa e o saldo das vendas a pessoas há mais de 30 dias;
+  - o estoque de hoje: vacinas abaixo do mínimo e lotes vencendo em 30 e 60 dias, em doses e a custo.
+  - Sem `unitId`, todas as unidades em que a pessoa tem a permissão: a rede, para quem a tem de rede; para o Gerente, o consolidado das unidades do vínculo (como no fluxo de caixa). A unidade sem a permissão dá `validation_failed` em `unitId`.
+- `GET /dashboard/management/breakdown` (`indicator` e `dimension` pelas combinações de `DASHBOARD_BREAKDOWNS`) → `DashboardBreakdown`, com as linhas do maior para o menor e o total. Combinação fora da lista: `validation_failed` em `dimension`.
+- Nenhuma resposta traz pessoa.
+
+### Definições (competência, decisão 38)
+- **Receita líquida:** o valor vigente das vendas confirmadas no período (a cancelada sai; a cancelada em parte entra pelo que restou), mais as receitas extras do caixa não estornadas e as receitas lançadas no Financeiro.
+- **Custo das vacinas:** as doses aplicadas e não estornadas, pelo custo médio por dose do lote (ponderado pelos recebimentos), mais as perdas lançadas no razão, a custo. Lote sem custo entra a zero e vem marcado (`zeroCost`) no detalhamento.
+- **Despesas:** as do caixa não estornadas, os títulos a pagar do Financeiro (manuais, fixos e já pagos, pela emissão, fora os cancelados) e as taxas de cartão. As notas de vacina não entram.
+- **Resultado:** receita − custo − despesas. **Margem:** resultado ÷ receita. **Ticket médio:** a receita das vendas a pessoas ÷ o número delas.
+- **Fora desta versão:** caixa por unidade e cartões (previsto × recebido). Eles já têm telas próprias (extrato e conferência).
+
 ## 0.28.1 — 2026-11-29 (M14b: sugestão de compra)
 
-Número provisório; a junção renumera. Decisão M14-2 do proprietário.
+Decisão M14-2 do proprietário.
 
 ### Acrescentado
 - `purchase-suggestions.ts`: `GET /purchase-suggestions?unitId&coverageDays` (`purchases.write`). Por vacina, traz:
@@ -13,8 +33,6 @@ Número provisório; a junção renumera. Decisão M14-2 do proprietário.
 - O rascunho do pedido usa a rota de pedidos que já existe (`POST /purchase-orders`), com as alçadas de sempre.
 
 ## 0.28.0 — 2026-11-29 (M14a e M14c, ADR-0025: central de avisos e rotinas prontas)
-
-Número provisório: a NFS-e está com a 0.27.1; a junção renumera.
 
 ### Acrescentado
 - `notifications.ts`:
@@ -29,7 +47,7 @@ Número provisório: a NFS-e está com a 0.27.1; a junção renumera.
 
 ## 0.27.1 — 2026-11-29 (M13, ADR-0020 §5: o XML da NFS-e cifrado e o DANFSe sob demanda)
 
-Pedido do proprietário de 27/11/2026, retomado em 29/11 ("Continue"). Numeração provisória: a sessão principal renumera na junção.
+Pedido do proprietário de 27/11/2026, retomado em 29/11 ("Continue").
 
 ### Acrescentado
 - `GET /fiscal/documents/:id/xml` (`fiscal.read` na unidade, CSRF na leitura): o XML autorizado da NFS-e (`application/xml`, `attachment`, `no-store`). Vem do banco, decifrado; se ainda não foi guardado, é consultado na Sefin e guardado cifrado na hora.
@@ -43,7 +61,7 @@ Pedido do proprietário de 27/11/2026, retomado em 29/11 ("Continue"). Numeraç�
 
 ## 0.27.0 — 2026-11-29 (M10a, ADR-0024: transferência de estoque entre unidades)
 
-Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`). A versão é a seguinte livre na branch; a junção pode renumerar.
+Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`).
 
 ### Acrescentado
 - `stock-transfers.ts`:

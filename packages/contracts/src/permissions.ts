@@ -12,6 +12,15 @@
  */
 export const PERMISSION_CATALOG = [
   { code: 'dashboard.view', module: 'core', sensitive: false, networkOnly: false, description: 'Ver o painel inicial' },
+  // (0.29.0, C-24, decisão 39) O painel gerencial: somas, contagens e médias, sem pessoa. Sensível (MFA): o Administrador e o
+  // Financeiro de rede (a rede e cada unidade) e o Gerente (as unidades do vínculo).
+  {
+    code: 'dashboard.management.read',
+    module: 'dashboard',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Ver o painel gerencial (receita, custo, despesas, resultado, vendas, estoque e inadimplência)',
+  },
   {
     code: 'patients.read',
     module: 'patients',

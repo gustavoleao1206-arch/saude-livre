@@ -1,7 +1,9 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { PatientPackages } from "@/features/packages/statement";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PatientApplications } from "@/features/applications/history";
 import { FormProvider, useForm, useWatch, type DefaultValues, type FieldPath, type FieldValues } from "react-hook-form";
@@ -83,7 +85,7 @@ function ActionForm<I extends FieldValues, O extends FieldValues>({
     </FormProvider>
   );
 }
-function InactivateForm({ patient, onDone }: { patient: C.Patient; onDone: () => void }) {
+export function InactivateForm({ patient, onDone }: { patient: C.Patient; onDone: () => void }) {
   const api = usePatients();
   const form = useForm<C.PatientInactivateRequest>({
     resolver: zodResolver(C.PatientInactivateRequestSchema),
@@ -312,6 +314,7 @@ export function PatientDetail(props: { patient: C.Patient; reload: () => void })
   );
 }
 function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; reload: () => void }) {
+  const router = useRouter();
   const [tab, setTab] = useState("registration");
   const [cardOpened, setCardOpened] = useState(false);
   const api = usePatients(),
@@ -358,24 +361,33 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
             <StatusBadge status={p.status === "active" ? "Ativo" : "Desativado"} />
           </div>
         </div>
-        {write && (
-          <div className="flex flex-wrap gap-2">
-            {p.status === "active" ? (
-              <>
-                <Button asChild>
-                  <Link href={`/pacientes/${p.id}/editar`}>Editar</Link>
-                </Button>
-                <Button variant="outline" onClick={() => setAction("inactivate")}>
-                  Inativar
-                </Button>
-              </>
-            ) : canReactivate ? (
-              <Button variant="outline" onClick={() => setAction("reactivate")}>
-                Reativar
-              </Button>
-            ) : null}
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <RecordControls
+            label={p.displayName}
+            variant="detail"
+            edit={{
+              onSelect: () => router.push(`/pacientes/${p.id}/editar`),
+              disabledReason: !write
+                ? "Sem permissão para alterar cadastros."
+                : p.status !== "active"
+                  ? "Reative o cadastro antes de alterá-lo."
+                  : null,
+            }}
+            remove={{
+              onSelect: () => setAction("inactivate"),
+              disabledReason: !write
+                ? "Sem permissão para inativar cadastros."
+                : p.status !== "active"
+                  ? "Este cadastro já está inativo."
+                  : null,
+            }}
+          />
+          {write && p.status !== "active" && canReactivate && (
+            <Button variant="outline" onClick={() => setAction("reactivate")}>
+              Reativar
+            </Button>
+          )}
+        </div>
       </div>
       <Tabs
         value={tab}
@@ -527,16 +539,33 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
                     </p>
                     {g.guardian.isMinor && <p className="text-sm text-warning">Responsável menor de 18 anos</p>}
                   </div>
-                  {write && p.status === "active" && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => setLinkAction({ link: g, end: false })}>
-                        Alterar vínculo<span className="sr-only"> de {g.guardian.displayName}</span>
-                      </Button>
-                      <Button variant="outline" onClick={() => setLinkAction({ link: g, end: true })}>
-                        Encerrar vínculo<span className="sr-only"> de {g.guardian.displayName}</span>
-                      </Button>
-                    </div>
-                  )}
+                  <RecordControls
+                    label={`Vínculo de ${g.guardian.displayName}`}
+                    edit={{
+                      onSelect: () => setLinkAction({ link: g, end: false }),
+                      disabledReason: !write
+                        ? "Sem permissão para alterar vínculos."
+                        : p.status !== "active"
+                          ? "Reative o cadastro antes de alterar vínculos."
+                          : null,
+                    }}
+                    remove={{
+                      effect: "cancel",
+                      recordName: "este vínculo",
+                      reason: { kind: "text" },
+                      description:
+                        "O vínculo será encerrado com o motivo. O responsável e o vínculo original permanecem no histórico.",
+                      disabledReason: !write
+                        ? "Sem permissão para encerrar vínculos."
+                        : p.status !== "active"
+                          ? "Reative o cadastro antes de encerrar vínculos."
+                          : null,
+                      onConfirm: async (reason) => {
+                        await api.endGuardian(p.id, g.id, { reason });
+                        done();
+                      },
+                    }}
+                  />
                 </li>
               ))}
             </ul>
@@ -613,7 +642,11 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
                 ? "Inativar cadastro"
                 : "Reativar cadastro"
           }
-          description="Confira os dados antes de confirmar a alteração."
+          description={
+            action === "inactivate"
+              ? "O cadastro será inativado, sai das buscas ativas e permanece no histórico. Confira o motivo e os dados antes de confirmar."
+              : "Confira os dados antes de confirmar a alteração."
+          }
           onClose={() => setAction(undefined)}
         >
           {action === "link" ? (

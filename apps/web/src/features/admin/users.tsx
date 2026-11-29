@@ -1,10 +1,11 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
 import { ProfessionalRegistry } from "@/features/applications/professional-registry";
 import { useCallback, useRef, useState } from "react";
 import { Controller } from "react-hook-form";
 import * as C from "@sl/contracts";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/lib/session/session-provider";
 import { DataTable } from "@/components/ds/data-table";
 import { StatusBadge } from "@/components/ds/status-badge";
@@ -172,6 +173,7 @@ function UsersContent() {
 function UsersResults({ query, profile }: { query: C.UserListQuery; profile: string }) {
   const api = useAdmin();
   const { q, status, unitId, roleId } = query;
+  const router = useRouter();
   const result = useCursor(
     useCallback(
       (cursor?: string) => api.listUsers({ q, status, unitId, roleId, cursor, limit: 10 }),
@@ -225,6 +227,27 @@ function UsersResults({ query, profile }: { query: C.UserListQuery; profile: str
               ),
             },
             { id: "status", header: "Situação e segurança", cell: ({ row }) => <UserBadges user={row.original} /> },
+            {
+              id: "actions",
+              header: "Ações",
+              cell: ({ row }) => (
+                <RecordControls
+                  label={row.original.name}
+                  edit={{ onSelect: () => router.push(`/usuarios/${row.original.id}${profile}#dados-cadastrais`) }}
+                  remove={{
+                    effect: "deactivate",
+                    recordName: "este usuário",
+                    description:
+                      "O acesso será interrompido e as sessões serão encerradas. O cadastro permanece no histórico e pode ser reativado.",
+                    disabledReason: row.original.status !== "active" ? "Este usuário já está inativo." : null,
+                    onConfirm: async () => {
+                      await api.setUserStatus(row.original.id, "disabled");
+                      result.refresh();
+                    },
+                  }}
+                />
+              ),
+            },
           ]}
         />
       )}
@@ -256,6 +279,22 @@ function UserDetail({ id }: { id: string }) {
           <section className="surface space-y-4 p-5">
             <h2 className="text-lg font-semibold">{user.name}</h2>
             <UserBadges user={user} />
+            <RecordControls
+              label={user.name}
+              variant="detail"
+              edit={{ onSelect: () => document.getElementById("dados-cadastrais")?.focus() }}
+              remove={{
+                effect: "deactivate",
+                recordName: "este usuário",
+                description:
+                  "O acesso será interrompido e as sessões serão encerradas. O cadastro permanece no histórico e pode ser reativado.",
+                disabledReason: user.status !== "active" ? "Este usuário já está inativo." : null,
+                onConfirm: async () => {
+                  await api.setUserStatus(id, "disabled");
+                  result.refresh();
+                },
+              }}
+            />
             {user.mustChangePassword && (
               <div className="flex items-center gap-2 text-sm">
                 <StatusBadge status="Pendente" />
@@ -265,7 +304,9 @@ function UserDetail({ id }: { id: string }) {
           </section>
           <div className="grid items-start gap-6 xl:grid-cols-2">
             <section className="surface space-y-5 p-5">
-              <h2 className="font-semibold">Dados cadastrais</h2>
+              <h2 id="dados-cadastrais" tabIndex={-1} className="font-semibold">
+                Dados cadastrais
+              </h2>
               <p className="text-sm text-muted-foreground">
                 Mudar o e-mail encerra todas as sessões e revoga os dispositivos confiáveis do usuário.
               </p>
@@ -331,16 +372,14 @@ function UserDetail({ id }: { id: string }) {
                 action={() => api.resetMfa(id)}
                 onDone={result.refresh}
               />
-              <ConfirmAction
-                label={user.status === "active" ? "Desativar usuário" : "Reativar usuário"}
-                description={
-                  user.status === "active"
-                    ? "O acesso será interrompido e as sessões serão encerradas."
-                    : "O usuário poderá voltar a acessar o sistema."
-                }
-                action={() => api.setUserStatus(id, user.status === "active" ? "disabled" : "active")}
-                onDone={result.refresh}
-              />
+              {user.status !== "active" && (
+                <ConfirmAction
+                  label="Reativar usuário"
+                  description="O usuário poderá voltar a acessar o sistema."
+                  action={() => api.setUserStatus(id, "active")}
+                  onDone={result.refresh}
+                />
+              )}
             </div>
           </section>
         </div>

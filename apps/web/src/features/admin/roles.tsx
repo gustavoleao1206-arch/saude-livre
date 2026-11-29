@@ -1,11 +1,12 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useEffect, useState } from "react";
 import { Controller, useWatch, type UseFormSetValue, type Control } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { DataTable } from "@/components/ds/data-table";
 import { Button } from "@/components/ui/button";
-import { AdminPage, ConfirmAction, ContractForm, EditorSheet, LoadState, useAdmin, useLoad } from "./components/shared";
+import { AdminPage, ContractForm, EditorSheet, LoadState, useAdmin, useLoad } from "./components/shared";
 import { PermissionMatrix } from "./components/permission-matrix";
 export function RolesPage() {
   return (
@@ -21,7 +22,6 @@ export function RolesPage() {
 function RolesContent() {
   const api = useAdmin();
   const result = useLoad(useCallback(() => api.listRoles(), [api]));
-  const catalog = useLoad(useCallback(() => api.listPermissions(), [api]));
   const [editing, setEditing] = useState<C.Role | "new">();
   return (
     <div className="space-y-5">
@@ -57,18 +57,23 @@ function RolesContent() {
               id: "actions",
               header: "Ações",
               cell: ({ row }) => (
-                <div className="flex gap-2">
-                  <Button variant="ghost" onClick={() => setEditing(row.original)}>
-                    Editar
-                  </Button>
-                  <ConfirmAction
-                    label="Excluir"
-                    description={`Excluir o papel ${row.original.name}? Esta ação não pode ser desfeita.`}
-                    disabled={row.original.isSystem || row.original.memberCount > 0}
-                    action={() => api.deleteRole(row.original.id)}
-                    onDone={result.refresh}
-                  />
-                </div>
+                <RecordControls
+                  label={row.original.name}
+                  edit={{ onSelect: () => setEditing(row.original) }}
+                  remove={{
+                    effect: "delete",
+                    recordName: "este papel",
+                    disabledReason: row.original.isSystem
+                      ? "Papéis do sistema não podem ser excluídos."
+                      : row.original.memberCount > 0
+                        ? "Remova os usuários deste papel antes de excluir."
+                        : null,
+                    onConfirm: async () => {
+                      await api.deleteRole(row.original.id);
+                      result.refresh();
+                    },
+                  }}
+                />
               ),
             },
           ]}
@@ -76,17 +81,13 @@ function RolesContent() {
       )}
       {editing && (
         <EditorSheet title={editing === "new" ? "Novo papel" : "Editar papel"} onClose={() => setEditing(undefined)}>
-          <LoadState loading={catalog.loading} error={catalog.error} retry={catalog.refresh} />
-          {catalog.data && (
-            <RoleForm
-              role={editing === "new" ? undefined : editing}
-              catalog={catalog.data.items}
-              onDone={() => {
-                setEditing(undefined);
-                result.refresh();
-              }}
-            />
-          )}
+          <RoleEditor
+            role={editing === "new" ? undefined : editing}
+            onDone={() => {
+              setEditing(undefined);
+              result.refresh();
+            }}
+          />
         </EditorSheet>
       )}
     </div>
@@ -202,5 +203,16 @@ function RoleForm({ role, catalog, onDone }: { role?: C.Role; catalog: C.Permiss
     >
       {(form) => <NewMatrix control={form.control} catalog={catalog} setValue={form.setValue} />}
     </ContractForm>
+  );
+}
+
+function RoleEditor({ role, onDone }: { role?: C.Role; onDone: () => void }) {
+  const api = useAdmin();
+  const catalog = useLoad(useCallback(() => api.listPermissions(), [api]));
+  return (
+    <>
+      <LoadState loading={catalog.loading} error={catalog.error} retry={catalog.refresh} />
+      {catalog.data && <RoleForm role={role} catalog={catalog.data.items} onDone={onDone} />}
+    </>
   );
 }

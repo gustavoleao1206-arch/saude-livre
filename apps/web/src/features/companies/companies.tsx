@@ -1,6 +1,8 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
+import { DeferredRecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { z } from "zod";
@@ -38,6 +40,7 @@ function Companies() {
     [status, setStatus] = useState(""),
     [create, setCreate] = useState(false),
     [result, setResult] = useState("");
+  const [editing, setEditing] = useState<C.ClientCompany>();
   const query = useDebounced(q);
   const list = useCursor(
     useCallback(
@@ -64,7 +67,7 @@ function Companies() {
             options={{ active: "Ativa", inactive: "Inativa" }}
           />
         </div>
-        <Table caption="Empresas clientes" labels={["CNPJ", "Razão social", "Nome fantasia", "Situação"]}>
+        <Table caption="Empresas clientes" labels={["CNPJ", "Razão social", "Nome fantasia", "Situação", "Ações"]}>
           {list.items.map((c) => (
             <tr key={c.id}>
               <td>{C.formatCnpj(c.cnpj)}</td>
@@ -75,11 +78,53 @@ function Companies() {
               </td>
               <td>{c.tradeName ?? "—"}</td>
               <td>{c.status === "active" ? "Ativa" : "Inativa"}</td>
+              <td>
+                <DeferredRecordControls label={c.corporateName} load={() => companies.company(c.id)}>
+                  {(record) => ({
+                    edit: {
+                      onSelect: () => setEditing(record),
+                      disabledReason: !network("companies.manage") ? "Sem permissão para gerir empresas." : null,
+                    },
+                    remove: {
+                      effect: "deactivate",
+                      recordName: "esta empresa",
+                      description:
+                        "A empresa será inativada e sai das novas vendas, mantendo o histórico. Os contratos existentes não são encerrados automaticamente. Você pode reativá-la depois.",
+                      disabledReason: !network("companies.manage")
+                        ? "Sem permissão para gerir empresas."
+                        : record.status !== "active"
+                          ? "Esta empresa já está inativa."
+                          : null,
+                      onConfirm: async () => {
+                        await companies.deactivateCompany(record.id, { version: record.version });
+                        list.reload();
+                        setResult("Situação da empresa atualizada.");
+                      },
+                    },
+                  })}
+                </DeferredRecordControls>
+              </td>
             </tr>
           ))}
         </Table>
         <ListState list={list} />
       </Section>
+      {editing && (
+        <Modal title="Editar empresa" onClose={() => setEditing(undefined)}>
+          <CompanyForm
+            company={editing}
+            onConflict={() => {
+              setEditing(undefined);
+              list.reload();
+            }}
+            onDone={() => {
+              setEditing(undefined);
+              list.reload();
+              setResult("Empresa atualizada.");
+            }}
+          />
+        </Modal>
+      )}
       {create && (
         <Modal title="Nova empresa" onClose={() => setCreate(false)}>
           <CompanyForm
@@ -151,14 +196,37 @@ function CompanyDetail({ id }: { id: string }) {
                 <p>{c.contact?.phone}</p>
               </div>
             )}
-            {network("companies.manage") && (
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => setEdit(true)}>Editar empresa</Button>
+            <div className="flex flex-wrap gap-2">
+              <RecordControls
+                label={c.corporateName}
+                variant="detail"
+                edit={{
+                  onSelect: () => setEdit(true),
+                  disabledReason: !network("companies.manage") ? "Sem permissão para gerir empresas." : null,
+                }}
+                remove={{
+                  effect: "deactivate",
+                  recordName: "esta empresa",
+                  description:
+                    "A empresa será inativada e sai das novas vendas, mantendo o histórico. Os contratos existentes não são encerrados automaticamente. Você pode reativá-la depois.",
+                  disabledReason: !network("companies.manage")
+                    ? "Sem permissão para gerir empresas."
+                    : c.status !== "active"
+                      ? "Esta empresa já está inativa."
+                      : null,
+                  onConfirm: async () => {
+                    await companies.deactivateCompany(id, { version: c.version });
+                    state.reload();
+                    setResult("Situação da empresa atualizada.");
+                  },
+                }}
+              />
+              {network("companies.manage") && c.status !== "active" && (
                 <Button variant="outline" onClick={() => setToggle(true)}>
-                  {c.status === "active" ? "Desativar" : "Reativar"} empresa
+                  Reativar empresa
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </Section>
           <Contracts companyId={id} />
           {edit && (

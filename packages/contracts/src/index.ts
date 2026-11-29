@@ -44,3 +44,4 @@ export * from './packages.js';
 export * from './reports.js';
 export * from './notifications.js';
 export * from './purchase-suggestions.js';
+export * from './dashboard-management.js';

@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useState } from "react";
 import { LotPatients } from "@/features/applications/lot-patients";
 import Link from "next/link";
@@ -33,14 +34,42 @@ export function LotActions({
             Pessoas vacinadas com este lote
           </Button>
         )}
-        {can("stock.loss") && (!block || block.canRelease) && (
+        <RecordControls
+          label={`Lote ${balance.lot.lotNumber}`}
+          edit={
+            !block
+              ? {
+                  onSelect: () => setAction("expiry"),
+                  disabledReason: !can("stock.receive") ? "Sem permissão para corrigir a validade." : null,
+                }
+              : undefined
+          }
+          remove={
+            block
+              ? {
+                  onSelect: () => setAction("release"),
+                  disabledReason: !block.canRelease
+                    ? "A liberação depende da permissão da origem; perdas pendentes são decididas na fila de aprovações."
+                    : balance.expired
+                      ? "Lote vencido não pode ser liberado. Registre o descarte."
+                      : balance.recallActive
+                        ? "Lote em recolhimento: aguarde o encerramento."
+                        : null,
+                }
+              : {
+                  onSelect: () => setAction("loss"),
+                  disabledReason: !can("stock.loss") ? "Sem permissão para registrar perdas." : null,
+                }
+          }
+        />
+        {block && can("stock.loss") && block.canRelease && (
           <Button
-            aria-label={`${block ? "Descartar doses bloqueadas" : "Registrar perda"} — lote ${balance.lot.lotNumber}`}
+            aria-label={`Descartar doses bloqueadas — lote ${balance.lot.lotNumber}`}
             size="sm"
             variant="outline"
             onClick={() => setAction("loss")}
           >
-            {block ? "Descartar doses bloqueadas" : "Registrar perda"}
+            Descartar doses bloqueadas
           </Button>
         )}
         {!block && (can("stock.block") || can("stock.quality.release")) && (
@@ -48,20 +77,10 @@ export function LotActions({
             Bloquear
           </Button>
         )}
-        {block?.canRelease && !balance.expired && !balance.recallActive && (
-          <Button size="sm" variant="outline" onClick={() => setAction("release")}>
-            Liberar
-          </Button>
-        )}
         {block && balance.recallActive && (
           <Notice>Lote em recolhimento: as doses ficam bloqueadas até o recolhimento terminar</Notice>
         )}
         {block && balance.expired && <p>Lote vencido não pode ser liberado. Registre o descarte.</p>}
-        {!block && can("stock.receive") && (
-          <Button size="sm" variant="ghost" onClick={() => setAction("expiry")}>
-            Pedir correção de validade
-          </Button>
-        )}
         {!block && (
           <Link className="underline" href={`/estoque?lote=${balance.lot.id}#movimentos`}>
             Ver movimentos

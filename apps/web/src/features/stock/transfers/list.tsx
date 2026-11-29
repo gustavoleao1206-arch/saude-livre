@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,25 @@ function TransfersList() {
                 )}
               </p>
               <p>{t.dispatched ? dateTime(t.dispatched.at, timezone) : "Ainda não enviada"}</p>
+              <RecordControls
+                label={`Transferência ${t.number}`}
+                remove={{
+                  effect: t.status === "in_transit" ? "reverse" : "cancel",
+                  recordName: "esta transferência",
+                  reason: { kind: "text" },
+                  description:
+                    t.status === "in_transit"
+                      ? "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico."
+                      : "O pedido será cancelado com o motivo e fica no histórico.",
+                  disabledReason: !t.can.cancel
+                    ? "A situação ou sua permissão nesta unidade não permite cancelar esta transferência."
+                    : null,
+                  onConfirm: async (reason) => {
+                    await data.cancel(t.id, { version: t.version, reason });
+                    list.reload();
+                  },
+                }}
+              />
             </article>
           ))}
           <ListState list={list} />

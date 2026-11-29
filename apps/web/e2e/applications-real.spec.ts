@@ -288,10 +288,12 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
   // A gripe de hoje: a próxima dose anual entra nas próximas doses.
   await expect(page.getByRole("region", { name: "Próximas doses" })).toContainText("Influenza (gripe)");
   await page.screenshot({ path: test.info().outputPath("cartao-de-vacinas.png"), fullPage: true });
+  // T-0051: o estorno é o "Excluir" do menu da aplicação de hoje (a dose de outro local tem o próprio menu).
   await page
-    .getByRole("button", { name: /^Estornar/ })
+    .getByRole("button", { name: new RegExp(`^Ações: ${vaccineName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })
     .first()
     .click();
+  await page.getByRole("menuitem", { name: "Excluir" }).click();
   await page.getByLabel("Motivo do estorno").fill("Registro feito na pessoa errada");
   const reversed = page.waitForResponse(
     (r) =>

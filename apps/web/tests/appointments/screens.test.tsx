@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,6 +24,7 @@ const state = vi.hoisted(() => ({
   query: "",
   list: vi.fn(),
   create: vi.fn(),
+  cancel: vi.fn(),
   record: vi.fn(),
   getVaccine: vi.fn(),
   nextDoses: vi.fn<(q: C.AppointmentNextDosesQuery) => Promise<C.AppointmentNextDoses>>(),
@@ -46,6 +48,10 @@ vi.mock("@/features/appointments/data", async () => {
         list: (q: C.AppointmentListQuery) => {
           state.list(q);
           return api.list(q);
+        },
+        cancel: (id: string, v: C.AppointmentCancelRequest) => {
+          state.cancel(id, v);
+          return api.cancel(id, v);
         },
         create: (v: C.AppointmentCreateRequest) => {
           state.create(v);
@@ -178,7 +184,9 @@ describe("Telas da agenda", () => {
       "href",
       `/aplicacoes?entitlementId=${a.items[0]!.entitlementId}`,
     );
-    expect(screen.queryByRole("button", { name: "Remarcar" })).not.toBeInTheDocument();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Ações:/ }))[0]!);
+    expect(screen.getByRole("menuitem", { name: "Alterar" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("link", { name: "Novo agendamento" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Semana" }));
     await waitFor(() =>
@@ -352,7 +360,7 @@ describe("Telas da agenda", () => {
     const a = await seed(),
       user = userEvent.setup();
     mount(<AppointmentDetailPage id={a.id} />);
-    await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+    await user.click(await screen.findByRole("button", { name: "Alterar" }));
     await user.click(await screen.findByRole("button", { name: "12:00 · 3 de 3 livres" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByText(/Novo horário: 24\/11\/2026 às 12:00/)).toBeVisible();
@@ -363,12 +371,13 @@ describe("Telas da agenda", () => {
     const a = await seed(),
       user = userEvent.setup();
     mount(<AppointmentDetailPage id={a.id} />);
-    await user.click(await screen.findByRole("button", { name: "Cancelar" }));
-    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" })).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText("Motivo"), "unit_request");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+    await user.click(await screen.findByRole("button", { name: "Excluir" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar exclusão" })).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: C.APPOINTMENT_CANCEL_REASON_LABELS.unit_request }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar exclusão" }));
     expect(await screen.findByText("Cancelado")).toBeVisible();
     expect(db.appointments[0]!.cancelled?.reason).toBe("unit_request");
+    expect(state.cancel).toHaveBeenCalledWith(a.id, { version: a.version, reason: "unit_request" });
     expect(db.entitlements[0]!.status).toBe("pending");
   });
   it("chegada e falta mostram o detalhe do erro de transição da API", async () => {
@@ -457,7 +466,8 @@ describe("Telas da agenda", () => {
     expect(
       await screen.findByText("1 agendamentos ativos ficaram fora do horário: eles estão nas pendências"),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Remover exceção de 24/11/2026" }));
+    await selectRecordAction("Excluir", "Ações: Exceção de 24/11/2026");
+    await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
     expect(await screen.findByText("Exceção removida.")).toBeVisible();
   });
 
@@ -468,7 +478,7 @@ describe("Telas da agenda", () => {
     const view = mount(<AppointmentDetailPage id={a.id} />, reception);
     await user.click(await screen.findByRole("button", { name: "Registrar chegada" }));
     expect(await screen.findByText("Chegou")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Remarcar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alterar" })).toHaveAttribute("aria-disabled", "true");
     view.unmount();
     mount(<AppointmentSchedulePage />);
     await screen.findByRole("button", { name: "Salvar grade" });
@@ -543,7 +553,7 @@ it("package.expired aparece junto da dose ao agendar e ao remarcar", async () =>
   state.error = undefined;
   const a = await seed();
   mount(<AppointmentDetailPage id={a.id} />);
-  await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+  await user.click(await screen.findByRole("button", { name: "Alterar" }));
   const dialog = screen.getByRole("dialog");
   await user.click(await within(dialog).findByRole("button", { name: /12:00/ }));
   state.error = new ProblemError(problemFromCode("package.expired"));
@@ -581,7 +591,7 @@ it("mantém o selo do item ao remarcar e registrar chegada sem consultar doses",
   db.appointments[0]!.items[0]!.package = coverage;
   const user = userEvent.setup();
   mount(<AppointmentDetailPage id={appointment.id} />);
-  await user.click(await screen.findByRole("button", { name: "Remarcar" }));
+  await user.click(await screen.findByRole("button", { name: "Alterar" }));
   expect(within(screen.getByRole("dialog")).getByText(`Coberto pelo pacote · ${coverage.packageName}`)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Voltar" }));
   await user.click(screen.getByRole("button", { name: "Registrar chegada" }));

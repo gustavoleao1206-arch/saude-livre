@@ -1,0 +1,23 @@
+{
+  "$comment": "T-0053 (frente 3: as telas do painel gerencial no Dashboard, sobre a C-24, contratos 0.29.0). A fachada features/dashboard/data.ts, src/lib/**, e2e/** e os contratos são do Claude. A barra de cima e os avisos (components/shell/**) são da T-0052 do M14.",
+  "allowed": [
+    "apps/web/src/features/dashboard/**",
+    "apps/web/src/app/(app)/dashboard/**",
+    "apps/web/src/components/ds/chart-card.tsx",
+    "apps/web/src/components/ds/kpi-card.tsx",
+    "apps/web/src/mocks/dashboard-management/**",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/dashboard/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/shell/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

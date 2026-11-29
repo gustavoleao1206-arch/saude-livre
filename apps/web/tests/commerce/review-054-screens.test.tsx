@@ -269,6 +269,7 @@ it.each([
   ["Limite por despesa do caixa", "1.000,01", "1.000,00"],
 ])("25: configurações mantêm erro no campo %s", async (label, value, cap) => {
   mount(<FinanceSettingsPage />, getMockSession("financeiro"));
+  await userEvent.click(await screen.findByRole("button", { name: "Alterar" }));
   await screen.findByLabelText(label!);
   change(label!, value!);
   await confirm("Salvar configurações financeiras");

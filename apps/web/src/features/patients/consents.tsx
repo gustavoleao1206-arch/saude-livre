@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import { useForm, useWatch, type FieldPath, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -472,35 +473,35 @@ export function PatientConsents({ patient }: { patient: C.Patient }) {
                     autorização
                   </p>
                 )}
-                {session.permissions.includes("patients.write") && (
-                  <div className="flex flex-wrap gap-3">
-                    {!!last?.channels.length && (
-                      <Button
-                        variant="outline"
-                        className="h-auto min-h-11 whitespace-normal"
-                        onClick={() => {
-                          setSaved(false);
-                          setAction({ purpose, kind: "withdraw" });
-                        }}
-                      >
-                        Retirar canais — {C.CONSENT_PURPOSE_LABELS[purpose].toLowerCase()}
-                      </Button>
-                    )}
-                    {canAuthorize && (
-                      <Button
-                        variant={lost ? "default" : "outline"}
-                        className="h-auto min-h-11 whitespace-normal"
-                        disabled={terms.loading || !!terms.error}
-                        onClick={() => {
-                          setSaved(false);
-                          setAction({ purpose, kind: "authorize" });
-                        }}
-                      >
-                        Autorizar — {C.CONSENT_PURPOSE_LABELS[purpose].toLowerCase()}
-                      </Button>
-                    )}
-                  </div>
-                )}
+                <RecordControls
+                  label={C.CONSENT_PURPOSE_LABELS[purpose]}
+                  edit={{
+                    onSelect: () => {
+                      setSaved(false);
+                      setAction({ purpose, kind: "authorize" });
+                    },
+                    disabledReason: !session.permissions.includes("patients.write")
+                      ? "Sem permissão para registrar consentimentos."
+                      : !canAuthorize
+                        ? "A autorização exige cadastro ativo e responsável legal efetivo para menores."
+                        : terms.loading
+                          ? "Carregando os termos."
+                          : terms.error
+                            ? "Não foi possível carregar os termos. Tente novamente."
+                            : null,
+                  }}
+                  remove={{
+                    onSelect: () => {
+                      setSaved(false);
+                      setAction({ purpose, kind: "withdraw" });
+                    },
+                    disabledReason: !session.permissions.includes("patients.write")
+                      ? "Sem permissão para retirar consentimentos."
+                      : !last?.channels.length
+                        ? "Não há canais autorizados para retirar."
+                        : null,
+                  }}
+                />
               </div>
             );
           })}
@@ -510,7 +511,7 @@ export function PatientConsents({ patient }: { patient: C.Patient }) {
               title={action.kind === "withdraw" ? "Retirar canais" : "Autorizar"}
               description={
                 action.kind === "withdraw"
-                  ? "Retire canais preservando a autorização original dos demais."
+                  ? "Retire canais preservando a autorização original dos demais. A retirada fica no histórico."
                   : "Registre uma nova autorização expressa para esta finalidade."
               }
               onClose={() => setAction(undefined)}

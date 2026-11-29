@@ -363,7 +363,8 @@ test("perda acima do limite do dia: as doses ficam bloqueadas até o Gerente apr
   const lot = admin
     .locator("article")
     .filter({ has: admin.getByRole("heading", { name: new RegExp(`· ${data.lotA}$`) }) });
-  await lot.getByRole("button", { name: `Registrar perda — lote ${data.lotA}`, exact: true }).click();
+  await lot.getByRole("button", { name: new RegExp(`^Ações: Lote ${data.lotA}`) }).click();
+  await admin.getByRole("menuitem", { name: "Excluir" }).click();
   await admin.getByLabel("Quantidade de doses", { exact: true }).fill("11");
   await confirm(admin);
   await expect(admin.getByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
@@ -439,7 +440,8 @@ test("recolhimento: bloqueia o lote, recusa liberar bloqueio do lote e devolve a
   expect(((await refused.json()) as { code: string }).code).toBe("stock.lot_recalled");
 
   const recall = admin.locator("article").filter({ hasText: data.lotB });
-  await recall.getByRole("button", { name: "Encerrar", exact: true }).click();
+  await recall.getByRole("button", { name: /^Ações: Recolhimento/ }).click();
+  await admin.getByRole("menuitem", { name: "Excluir" }).click();
   await admin
     .getByRole("dialog")
     .getByLabel("Motivo do encerramento", { exact: true })

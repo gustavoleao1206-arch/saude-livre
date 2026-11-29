@@ -2347,6 +2347,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/dashboard/management': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Indicadores do período (competência) com a comparação, as séries, a inadimplência e o estoque de hoje */
+    get: operations['getDashboardManagement'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/dashboard/management/breakdown': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Detalhamento de um indicador por unidade, vacina, forma de pagamento, categoria ou dia */
+    get: operations['getDashboardBreakdown'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sale-services': {
     parameters: {
       query?: never;
@@ -5410,6 +5444,7 @@ export interface components {
       activeUnitId: string;
       permissions: (
         | 'dashboard.view'
+        | 'dashboard.management.read'
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
@@ -5468,6 +5503,7 @@ export interface components {
       )[];
       networkPermissions: (
         | 'dashboard.view'
+        | 'dashboard.management.read'
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
@@ -6011,6 +6047,7 @@ export interface components {
       requiresMfa: boolean;
       permissions: (
         | 'dashboard.view'
+        | 'dashboard.management.read'
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
@@ -6080,6 +6117,7 @@ export interface components {
       scope: 'network' | 'unit';
       permissions: (
         | 'dashboard.view'
+        | 'dashboard.management.read'
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
@@ -6142,6 +6180,7 @@ export interface components {
       description?: string | null;
       permissions?: (
         | 'dashboard.view'
+        | 'dashboard.management.read'
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
@@ -6206,6 +6245,7 @@ export interface components {
       /** @enum {string} */
       code:
         | 'dashboard.view'
+        | 'dashboard.management.read'
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
@@ -8933,6 +8973,100 @@ export interface components {
     FinanceRecurringReasonRequest: {
       version: number;
       reason: string;
+    };
+    DashboardManagement: {
+      /** Format: uuid */
+      unitId: string | null;
+      period: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      comparedPeriod: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      /** @enum {string} */
+      groupBy: 'day' | 'week' | 'month';
+      /** @enum {string} */
+      compare: 'previous' | 'last_year';
+      indicators: {
+        /** @enum {string} */
+        key:
+          | 'net_revenue'
+          | 'vaccine_cost'
+          | 'expenses'
+          | 'result'
+          | 'margin'
+          | 'sales_count'
+          | 'average_ticket'
+          | 'doses_sold'
+          | 'doses_applied'
+          | 'losses_cost';
+        /** @enum {string} */
+        kind: 'money' | 'count' | 'percent';
+        current: string | null;
+        compared: string | null;
+        variation: string | null;
+      }[];
+      series: {
+        /** @enum {string} */
+        key: 'net_revenue' | 'vaccine_cost' | 'expenses' | 'result' | 'doses_sold' | 'doses_applied';
+        points: {
+          /** Format: date */
+          period: string;
+          value: string;
+        }[];
+      }[];
+      receivables: {
+        overdue: {
+          /** @enum {string} */
+          bucket: '1_30' | '31_60' | '61_90' | 'over_90';
+          amount: string;
+        }[];
+        personSalesOpenOver30Days: string;
+      };
+      stock: {
+        belowMinimum: number;
+        expiring30: {
+          doses: number;
+          cost: string;
+        };
+        expiring60: {
+          doses: number;
+          cost: string;
+        };
+      };
+      /** Format: date-time */
+      generatedAt: string;
+    };
+    DashboardBreakdown: {
+      /** @enum {string} */
+      indicator:
+        | 'net_revenue'
+        | 'vaccine_cost'
+        | 'expenses'
+        | 'result'
+        | 'margin'
+        | 'sales_count'
+        | 'average_ticket'
+        | 'doses_sold'
+        | 'doses_applied'
+        | 'losses_cost';
+      /** @enum {string} */
+      dimension: 'unit' | 'vaccine' | 'payment_method' | 'category' | 'day';
+      /** @enum {string} */
+      kind: 'money' | 'count' | 'percent';
+      rows: {
+        key: string;
+        label: string;
+        value: string;
+        zeroCost?: boolean;
+      }[];
+      total: string;
     };
     SaleServicePage: {
       items: components['schemas']['SaleService'][];
@@ -25144,6 +25278,134 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition`, `conflict.idempotency` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getDashboardManagement: {
+    parameters: {
+      query: {
+        unitId?: string;
+        from: string;
+        to: string;
+        groupBy?: 'day' | 'week' | 'month';
+        compare?: 'previous' | 'last_year';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Painel gerencial */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DashboardManagement'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getDashboardBreakdown: {
+    parameters: {
+      query: {
+        unitId?: string;
+        from: string;
+        to: string;
+        indicator:
+          | 'net_revenue'
+          | 'vaccine_cost'
+          | 'expenses'
+          | 'result'
+          | 'margin'
+          | 'sales_count'
+          | 'average_ticket'
+          | 'doses_sold'
+          | 'doses_applied'
+          | 'losses_cost';
+        dimension: 'unit' | 'vaccine' | 'payment_method' | 'category' | 'day';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Detalhamento do indicador */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DashboardBreakdown'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

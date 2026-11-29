@@ -1,8 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
+import { createCashMock } from "@/mocks/commerce/cash";
 import { createFinanceMock } from "@/mocks/commerce/finance";
 import { createSalesMock } from "@/mocks/commerce/sales";
 import { balance, cents, commerceMockControls, getCommerceStore } from "@/mocks/commerce/store";
-import { admin, cid, invariants, manager, reset } from "./fixtures";
+import { admin, cid, invariants, manager, reception, reset } from "./fixtures";
 beforeEach(reset);
 const other = () => ({ ...admin(), user: { ...admin().user, id: cid(9999), name: "Outra pessoa exemplo" } });
 const reverse = (key: string) => createFinanceMock(other()).reverseTransfer(key, { reason: "Conta incorreta" });
@@ -180,4 +181,58 @@ it("cancelamento de preço exige gestão de rede e cancelado sozinho não entra 
   expect(
     (await api.priceHistory({ itemKind: "service", itemId: cid(500) })).items.find((r) => r.id === p.id)?.cancelled,
   ).not.toBeNull();
+});
+
+it("fluxo realizado não conta transferência nem seu estorno", async () => {
+  const api = createFinanceMock(admin());
+  const query = { from: "2026-11-14", to: "2026-11-14", groupBy: "day" as const };
+  const before = (await api.cashFlow(query)).totals;
+  const t = await api.createTransfer({
+    kind: "transfer",
+    fromAccountId: cid(200),
+    toAccountId: cid(101),
+    amount: "100",
+  });
+  expect((await api.cashFlow(query)).totals).toEqual(before);
+  await reverse(t.id);
+  expect((await api.cashFlow(query)).totals).toEqual(before);
+});
+it.each(["80.00", "120.00"])("fluxo realizado devolve diferença de depósito recebido em %s", async (received) => {
+  const api = createFinanceMock(admin());
+  const query = { from: "2026-11-14", to: "2026-11-14", groupBy: "day" as const };
+  const before = (await api.cashFlow(query)).totals;
+  const t = await api.createTransfer({
+    kind: "deposit",
+    fromAccountId: cid(101),
+    toAccountId: cid(200),
+    amount: "100",
+  });
+  expect((await api.cashFlow(query)).totals).toEqual(before);
+  await createFinanceMock(other()).confirmDeposit(t.id, { receivedAmount: received, note: "Diferença conferida" });
+  const arrived = (await api.cashFlow(query)).totals;
+  expect(cents(arrived.realizedIn) - cents(before.realizedIn)).toBe(received === "120.00" ? 2000n : 0n);
+  expect(cents(arrived.realizedOut) - cents(before.realizedOut)).toBe(received === "80.00" ? 2000n : 0n);
+  const third = { ...other(), user: { ...other().user, id: cid(9998) } };
+  await createFinanceMock(third).reverseTransfer(t.id, { reason: "Depósito incorreto" });
+  const reversed = (await api.cashFlow(query)).totals;
+  expect(cents(reversed.realizedIn) - cents(before.realizedIn)).toBe(2000n);
+  expect(cents(reversed.realizedOut) - cents(before.realizedOut)).toBe(2000n);
+  expect(cents(reversed.realizedIn) - cents(reversed.realizedOut)).toBe(
+    cents(before.realizedIn) - cents(before.realizedOut),
+  );
+});
+
+it("fluxo realizado ignora estorno da sangria ligado ao pedido pelo movimento original", async () => {
+  const api = createFinanceMock(admin());
+  const cash = createCashMock(reception());
+  const query = { from: "2026-11-14", to: "2026-11-14", groupBy: "day" as const };
+  const before = (await api.cashFlow(query)).totals;
+  const r = await cash.withdraw(cid(600), { amount: "10", note: "Sangria sintética" });
+  const pending = await cash.requestReversal(r.id, {
+    target: "withdrawal",
+    targetId: r.withdrawals.at(-1)!.id,
+    reason: "Sangria incorreta",
+  });
+  await createCashMock(manager()).approveReversal(pending.reversalRequests.at(-1)!.id, {});
+  expect((await api.cashFlow(query)).totals).toEqual(before);
 });

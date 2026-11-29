@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useId, useState } from "react";
 import * as C from "@sl/contracts";
 import { useController, useFormContext, useWatch } from "react-hook-form";
@@ -180,24 +181,39 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
               </>
             )}
             <RndsCodes row={row} vaccines={vaccines.data ?? []} />
-            {manage && (
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
+              <RecordControls
+                label={"tradeName" in row ? row.tradeName : row.name}
+                edit={{
+                  onSelect: () => setEditing(row),
+                  disabledReason: !manage ? "Sem permissão para gerir o catálogo." : null,
+                }}
+                remove={{
+                  effect: "deactivate",
+                  recordName: "este cadastro",
+                  disabledReason: !manage
+                    ? "Sem permissão para gerir o catálogo."
+                    : row.status !== "active"
+                      ? "Este cadastro já está inativo."
+                      : null,
+                  onConfirm: async () => {
+                    await (kind === "vaccines" ? catalog.deactivateVaccine : catalog.deactivateProduct)(row.id, {
+                      version: row.version,
+                    });
+                    done("Situação atualizada com sucesso.");
+                  },
+                }}
+              />
+              {manage && row.status !== "active" && (
                 <Button
                   variant="outline"
-                  onClick={() => setEditing(row)}
-                  aria-label={`Editar ${"tradeName" in row ? row.tradeName : row.name}`}
-                >
-                  Editar
-                </Button>
-                <Button
-                  variant="outline"
-                  aria-label={`${row.status === "active" ? "Desativar" : "Reativar"} ${"tradeName" in row ? row.tradeName : row.name}`}
                   onClick={() => setChanging(row)}
+                  aria-label={`Reativar ${"tradeName" in row ? row.tradeName : row.name}`}
                 >
-                  {row.status === "active" ? "Desativar" : "Reativar"}
+                  Reativar
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </li>
         ))}
       </ul>

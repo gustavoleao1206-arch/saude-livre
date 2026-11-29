@@ -1,4 +1,6 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
 import { z } from "zod";
@@ -69,12 +71,28 @@ function Openings() {
                 network("finance.approve") && (
                   <div className="flex gap-2">
                     <Button onClick={() => setDecision({ r, approve: true })}>Aprovar saldo de {r.account.name}</Button>
-                    <Button variant="outline" onClick={() => setDecision({ r, approve: false })}>
-                      Rejeitar saldo de {r.account.name}
-                    </Button>
                   </div>
                 )
               ))}
+            <RecordActions
+              label={`Saldo inicial de ${r.account.name}`}
+              items={[
+                {
+                  key: "delete",
+                  label: "Excluir",
+                  tone: "danger",
+                  disabledReason:
+                    r.status !== "pending"
+                      ? "Este pedido já foi decidido."
+                      : r.requested.userId === session.user.id
+                        ? "Você pediu este saldo; outra pessoa deve decidir."
+                        : !network("finance.approve")
+                          ? "Sem permissão de rede para decidir o saldo inicial."
+                          : null,
+                  onSelect: () => setDecision({ r, approve: false }),
+                },
+              ]}
+            />
           </article>
         ))}
         <ListState list={list} />
@@ -108,18 +126,28 @@ function Openings() {
           </CommerceForm>
         </Modal>
       )}
-      {decision && (
-        <Modal
-          title={decision.approve ? "Aprovar saldo inicial" : "Rejeitar saldo inicial"}
+      {decision && !decision.approve && (
+        <DeleteDialog
+          effect="cancel"
+          recordName="este pedido de saldo inicial"
+          description="O pedido será rejeitado com o motivo e continua no histórico. Nenhum saldo será lançado."
+          reason={{ kind: "text" }}
           onClose={() => setDecision(null)}
-        >
+          onConfirm={async (reason) => {
+            await finance.rejectOpening(decision.r.id, { reason });
+            refresh();
+            setResult("Decisão registrada. O saldo reflete os movimentos do razão.");
+          }}
+        />
+      )}
+      {decision?.approve && (
+        <Modal title="Aprovar saldo inicial" onClose={() => setDecision(null)}>
           <CommerceForm
-            schema={decision.approve ? z.object({}) : C.FinanceRejectRequestSchema}
-            defaults={{ reason: "" }}
+            schema={z.object({})}
+            defaults={{}}
             label="Confirmar decisão do saldo"
-            onSave={async (v) => {
-              if (decision.approve) await finance.approveOpening(decision.r.id);
-              else await finance.rejectOpening(decision.r.id, C.FinanceRejectRequestSchema.parse(v));
+            onSave={async () => {
+              await finance.approveOpening(decision.r.id);
               setDecision(null);
               refresh();
               setResult("Decisão registrada. O saldo reflete os movimentos do razão.");
@@ -131,7 +159,6 @@ function Openings() {
             <p>
               {decision.r.note} · <Stamp value={decision.r.requested} />
             </p>
-            {!decision.approve && <Field name="reason" label="Motivo da rejeição" type="textarea" />}
           </CommerceForm>
         </Modal>
       )}

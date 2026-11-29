@@ -134,7 +134,7 @@ it.each(["detail", "form", "list"])("compras %s usa fornecedor sem contato e pre
 });
 it("resultado existe vazio antes da ação; clique sem foco no botão usa mensagem como destino", async () => {
   const view = render(wrap(<SupplierDetailPage id={supplyId(201)} />));
-  const edit = await screen.findByRole("button", { name: "Editar fornecedor" });
+  const edit = await screen.findByRole("button", { name: "Alterar" });
   const result = view.container.querySelector("[data-supply-result]")!;
   expect(result).toHaveAttribute("role", "status");
   expect(result).toBeEmptyDOMElement();
@@ -150,7 +150,7 @@ it("resultado existe vazio antes da ação; clique sem foco no botão usa mensag
 });
 it("fechar diálogo cuja origem é body devolve foco ao título", async () => {
   render(wrap(<SupplierDetailPage id={supplyId(201)} />));
-  fireEvent.click(await screen.findByRole("button", { name: "Editar fornecedor" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Alterar" }));
   await userEvent.setup().keyboard("{Escape}");
   await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
 });

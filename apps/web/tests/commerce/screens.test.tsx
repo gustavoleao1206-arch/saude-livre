@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -189,10 +190,9 @@ it("pedido próprio só permite retirar", async () => {
   await screen.findByText("Você pediu: outra pessoa deve decidir.");
   const card = screen.getByText("Você pediu: outra pessoa deve decidir.").closest("article")!;
   expect(within(card).queryByRole("button", { name: "Aprovar pedido" })).not.toBeInTheDocument();
-  await userEvent.click(within(card).getByRole("button", { name: "Retirar meu pedido" }));
+  await selectRecordAction("Excluir", card);
   const dialog = screen.getByRole("dialog");
-  await userEvent.click(within(dialog).getByLabelText("Conferi os dados e confirmo esta operação"));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar decisão" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar exclusão" }));
   await screen.findByText("Decisão registrada com sucesso.");
   expect((await api.get(r.id)).status).toBe("draft");
 });

@@ -1,4 +1,5 @@
 "use client";
+import { SaleRecordControls } from "./detail";
 import { Filter } from "@/features/finance/shared";
 import { Checkbox } from "@/components/ui/checkbox";
 import Link from "next/link";
@@ -107,7 +108,16 @@ function SalesList() {
       </label>
       <Table
         caption="Vendas da unidade ativa"
-        labels={["Venda", "Situação", "Pagamento", "Pagador e itens", "Total", "Saldo em aberto", "Criada em / por"]}
+        labels={[
+          "Venda",
+          "Situação",
+          "Pagamento",
+          "Pagador e itens",
+          "Total",
+          "Saldo em aberto",
+          "Criada em / por",
+          "Ações",
+        ]}
       >
         {list.items.map((r) => (
           <tr key={r.id}>
@@ -129,6 +139,9 @@ function SalesList() {
             <td>
               <p>{dateTime(r.createdAt, timezone)}</p>
               <p>{r.createdByName}</p>
+            </td>
+            <td>
+              <SaleRecordControls sale={r} onChange={list.reload} />
             </td>
           </tr>
         ))}
