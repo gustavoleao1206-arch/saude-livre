@@ -115,6 +115,12 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     const vista = transferencia(await aplRec.get(`/stock/transfers/${pedido.id}`, { headers: { 'X-Unit-Id': rec } }));
     expect(vista.lines[0]!.dosesSent).toBeNull();
     expect(vista.dispatchNote).toBeNull();
+    // O alerta da unidade avisa a chegada (sem pessoas), com a entidade para o link do detalhe.
+    const alertas = await aplRec.get(`/stock/alerts?unitId=${rec}`, { headers: { 'X-Unit-Id': rec } });
+    expectStatus(alertas, 200);
+    expect((alertas.body as { items: { kind: string; entityType: string; entityId: string }[] }).items).toContainEqual(
+      expect.objectContaining({ kind: 'transfer_to_receive', entityType: 'stock_transfer', entityId: pedido.id }),
+    );
     expect(vista.can.receive).toBe(true);
 
     const recebida = transferencia(await receber(aplRec, vista, 3));
@@ -134,6 +140,8 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
       note: 'Contagem refeita na geladeira',
       lines: [{ lineId: enviada.lines[0]!.id, resolution: 'found' }],
     };
+    const alertas = await gerente.get(`/stock/alerts?unitId=${rec}`, { headers: { 'X-Unit-Id': rec } });
+    expect((alertas.body as { items: { kind: string }[] }).items.map((a) => a.kind)).toContain('transfer_discrepancy');
     // O Aplicador não tem a permissão de resolver; o gerente (outra pessoa) resolve.
     expectProblem(
       await aplRec.post(`/stock/transfers/${enviada.id}/resolve`, corpo, na(rec, false)),

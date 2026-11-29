@@ -33,6 +33,7 @@ export class StockAlertsService {
     const readable = unitsWith(auth.grants, auth.units, 'stock.read').filter((id) => !unitId || id === unitId);
     const now = this.clock.now();
     const items: StockAlert[] = [];
+    const discrepancies = new Set<string>();
     await this.db.run(async (tx) => {
       for (const uid of readable) {
         const unit = unitOf(auth, uid)!;
@@ -252,6 +253,45 @@ export class StockAlertsService {
             u.vaccine_id,
             localDateTimeOf(u.first, unit.timezone).date,
           );
+        }
+
+        // M10a (ADR-0024): transferência chegando para quem recebe e diferença para quem resolve (sem pessoas).
+        if (hasAt(auth.grants, uid, 'stock.transfer')) {
+          const incoming = await tx.stockTransfer.findMany({
+            where: { toUnitId: uid, status: 'in_transit' },
+            select: { id: true, number: true, dispatchedAt: true },
+            orderBy: { number: 'asc' },
+          });
+          for (const t of incoming) {
+            at(
+              'transfer_to_receive',
+              'warning',
+              `Transferência nº ${String(t.number)} a receber`,
+              'stock_transfer',
+              t.id,
+              t.dispatchedAt ? localDateTimeOf(t.dispatchedAt, unit.timezone).date : null,
+            );
+          }
+        }
+        if (hasAt(auth.grants, uid, 'stock.transfer.resolve')) {
+          const open = await tx.stockTransfer.findMany({
+            where: { status: 'discrepancy', OR: [{ toUnitId: uid }, { fromUnitId: uid }] },
+            select: { id: true, number: true, receivedAt: true },
+            orderBy: { number: 'asc' },
+          });
+          for (const t of open) {
+            // Uma vez só, mesmo quando a pessoa resolve na origem e no destino.
+            if (discrepancies.has(t.id)) continue;
+            discrepancies.add(t.id);
+            at(
+              'transfer_discrepancy',
+              'warning',
+              `Transferência nº ${String(t.number)} com diferença a resolver`,
+              'stock_transfer',
+              t.id,
+              t.receivedAt ? localDateTimeOf(t.receivedAt, unit.timezone).date : null,
+            );
+          }
         }
       }
     });

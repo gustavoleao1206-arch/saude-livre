@@ -1136,6 +1136,9 @@ export const STOCK_ALERT_KINDS = [
   'ledger_divergence',
   // M07a (0.13.0, ADR-0018): doses agendadas nos próximos 7 dias sem estoque para reservar.
   'appointment_doses_unreserved',
+  // M10a (0.23.0, ADR-0024): transferência chegando para a unidade e diferença a resolver.
+  'transfer_to_receive',
+  'transfer_discrepancy',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1152,6 +1155,8 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   stock_request_pending: 'Pedido aguardando aprovação no estoque',
   ledger_divergence: 'Saldo divergente do livro-razão',
   appointment_doses_unreserved: 'Doses agendadas sem estoque para reservar',
+  transfer_to_receive: 'Transferência a receber',
+  transfer_discrepancy: 'Transferência com diferença a resolver',
 };
 
 export const StockAlertSchema = z
@@ -1172,6 +1177,7 @@ export const StockAlertSchema = z
       'receipt',
       'stock_request',
       'balance',
+      'stock_transfer',
     ]),
     entityId: UuidSchema,
     dueOn: IsoDateSchema.nullable(),

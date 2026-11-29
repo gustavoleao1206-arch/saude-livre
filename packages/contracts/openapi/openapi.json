@@ -50536,7 +50536,9 @@
               "receipt_price_above_order",
               "stock_request_pending",
               "ledger_divergence",
-              "appointment_doses_unreserved"
+              "appointment_doses_unreserved",
+              "transfer_to_receive",
+              "transfer_discrepancy"
             ]
           },
           "severity": {
@@ -50571,7 +50573,8 @@
               "purchase_order",
               "receipt",
               "stock_request",
-              "balance"
+              "balance",
+              "stock_transfer"
             ]
           },
           "entityId": {

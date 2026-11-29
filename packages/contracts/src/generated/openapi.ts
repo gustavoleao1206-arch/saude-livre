@@ -8121,7 +8121,9 @@ export interface components {
         | 'receipt_price_above_order'
         | 'stock_request_pending'
         | 'ledger_divergence'
-        | 'appointment_doses_unreserved';
+        | 'appointment_doses_unreserved'
+        | 'transfer_to_receive'
+        | 'transfer_discrepancy';
       /** @enum {string} */
       severity: 'info' | 'warning' | 'critical';
       /** Format: uuid */
@@ -8138,7 +8140,8 @@ export interface components {
         | 'purchase_order'
         | 'receipt'
         | 'stock_request'
-        | 'balance';
+        | 'balance'
+        | 'stock_transfer';
       /** Format: uuid */
       entityId: string;
       /** Format: date */
