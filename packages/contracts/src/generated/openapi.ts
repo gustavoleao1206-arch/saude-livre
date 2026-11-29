@@ -7028,6 +7028,8 @@ export interface components {
       gtin: string | null;
       /** @default null */
       sipniCode: string | null;
+      /** @default null */
+      rndsManufacturerCode: string | null;
       dosesPerVial: number;
       vialsPerPack: number;
       openVialHours: number | null;
@@ -7054,6 +7056,11 @@ export interface components {
        * @example 107
        */
       sipniCode?: string | null;
+      /**
+       * @description Código do fabricante na RNDS (BRFabricantePNI)
+       * @example 27880
+       */
+      rndsManufacturerCode?: string | null;
       dosesPerVial: number;
       vialsPerPack: number;
       /** @default null */
@@ -7074,6 +7081,11 @@ export interface components {
        * @example 107
        */
       sipniCode?: string | null;
+      /**
+       * @description Código do fabricante na RNDS (BRFabricantePNI)
+       * @example 27880
+       */
+      rndsManufacturerCode?: string | null;
       dosesPerVial?: number;
       vialsPerPack?: number;
       openVialHours?: number | null;

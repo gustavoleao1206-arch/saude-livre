@@ -1,5 +1,13 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.24.0 — 2026-11-29 (envio ao DataSUS/RNDS, F2: o fabricante da apresentação)
+
+O RIA-R exige o fabricante pela tabela BRFabricantePNI da RNDS, lida em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0), como na 0.22.2.
+
+### Acrescentado
+- `RNDS_MANUFACTURERS` e `RndsManufacturerCodeSchema`: os 52 fabricantes de vacinas da tabela. Ficam de fora os laboratórios veterinários, de hemoderivados e de diagnóstico.
+- `VaccineProduct.rndsManufacturerCode` (nulo por padrão), no cadastro e na edição da apresentação, com auditoria. A RNDS identifica o fabricante pelo detentor do registro ou pela fábrica (a GSK, por exemplo, tem códigos do Brasil, da Bélgica e da França), e quem cadastra escolhe o código certo.
+
 ## 0.23.0 — 2026-11-29 (M06, frente 2: o "Excluir" que faltava na API — C-23, decisão 34)
 
 Os três casos do mapa por tela (`.ai/architecture/M06-revisao-financeiro.md`, 5.2 e 5.3) que a API ainda não fazia. Nada é apagado: o livro-razão recebe o estorno e os cadastros ficam com a marca.

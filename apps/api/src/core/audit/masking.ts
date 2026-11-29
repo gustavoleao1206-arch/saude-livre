@@ -19,6 +19,7 @@ const PRODUCT_FIELDS = [
   'anvisaRegistration',
   'gtin',
   'sipniCode',
+  'rndsManufacturerCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',

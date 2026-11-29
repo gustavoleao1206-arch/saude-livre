@@ -45937,6 +45937,12 @@
             "type": "string",
             "pattern": "^\\d{1,6}$"
           },
+          "rndsManufacturerCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,6}$"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -45998,6 +46004,7 @@
           "anvisaRegistration",
           "gtin",
           "sipniCode",
+          "rndsManufacturerCode",
           "dosesPerVial",
           "vialsPerPack",
           "openVialHours",
@@ -46045,6 +46052,12 @@
             "type": "string",
             "description": "Código do imunobiológico na RNDS (BRImunobiologico)",
             "example": "107"
+          },
+          "rndsManufacturerCode": {
+            "nullable": true,
+            "type": "string",
+            "description": "Código do fabricante na RNDS (BRFabricantePNI)",
+            "example": "27880"
           },
           "dosesPerVial": {
             "type": "integer",
@@ -46119,6 +46132,12 @@
             "type": "string",
             "description": "Código do imunobiológico na RNDS (BRImunobiologico)",
             "example": "107"
+          },
+          "rndsManufacturerCode": {
+            "nullable": true,
+            "type": "string",
+            "description": "Código do fabricante na RNDS (BRFabricantePNI)",
+            "example": "27880"
           },
           "dosesPerVial": {
             "type": "integer",
