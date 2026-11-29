@@ -482,7 +482,7 @@ it("hash abre pedido próprio, desliga minha decisão e rola após montagem", as
     mount(<ApprovalsPage />);
     await screen.findByText("Quem pediu não aprova");
     expect(screen.getByLabelText("Aguardando minha decisão")).not.toBeChecked();
-    expect(scroll).toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
   } finally {
     window.history.replaceState(null, "", "/");
   }
