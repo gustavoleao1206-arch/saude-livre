@@ -1,5 +1,32 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.27.0 — 2026-11-29 (M10a, ADR-0024: transferência de estoque entre unidades)
+
+Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`). A versão é a seguinte livre na branch; a junção pode renumerar.
+
+### Acrescentado
+- `stock-transfers.ts`:
+  - `StockTransfer`, as linhas por lote (`dosesSent` nulo na conferência cega) e os itens do pedido;
+  - pedidos de criação, envio, recusa, cancelamento, recebimento com a contagem e resolução da diferença;
+  - constantes da faixa da caixa térmica (2 °C a 8 °C) e do vencimento mínimo para transferir (2 dias).
+- Rotas:
+  - `GET /stock/transfers/units` (`StockTransferUnitOptionList`: as unidades ativas da rede, com o CNPJ, para escolher origem e destino);
+  - `GET /stock/transfers` e `GET /stock/transfers/:id`;
+  - `POST /stock/transfers/requests`, `POST /stock/transfers` (envio direto);
+  - `POST /stock/transfers/:id/dispatch`, `/reject`, `/cancel`, `/receive` e `/resolve`.
+- Permissões, pela regra do papel:
+  - `stock.transfer` (Gerente e Aplicador);
+  - `stock.transfer.request` (Gerente);
+  - `stock.transfer.resolve` (Gerente, sensível).
+- Problemas `stock.transfer_same_unit`, `stock.transfer_state`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_lot_short_expiry`, `stock.transfer_counts_incomplete`, `stock.transfer_count_above_sent`, `stock.transfer_self` e `stock.transfer_resolution_invalid`.
+- M10b (decisões M10-2 e M10-3):
+  - `GET /sales/other-units` (`SaleOtherUnitQuery`, `SaleOtherUnitList`): o caixa acha a venda de outra unidade do mesmo CNPJ;
+  - `POST /sales/:id/payments` aceita a unidade do caixa do mesmo CNPJ;
+  - problema `dose.other_entity` (409) na agenda e na aplicação;
+  - ação de auditoria `sale.viewed_from_other_unit`.
+- O texto de `sale.unit_mismatch` mudou: a operação é na unidade da venda, mas o pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.
+- Alertas do estoque `transfer_to_receive` e `transfer_discrepancy`, com a entidade `stock_transfer` (o link da visão geral veio na T-0047).
+
 ## 0.26.1 — 2026-11-29 (envio ao DataSUS/RNDS, F3: o painel dos envios)
 
 A Portaria GM/MS 5.663/2024 pede o envio em até 24 horas. O painel mostra os envios da unidade, o que passou do prazo e reprocessa os erros em lote. As telas virão do Codex.

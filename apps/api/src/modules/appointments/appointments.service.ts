@@ -811,8 +811,13 @@ export class AppointmentsService {
             FROM dose_entitlements WHERE id = ${item.entitlementId}::uuid FOR UPDATE`;
         const use = e ? (await doseUseAt(tx, [e.id], unitId)).get(e.id) : undefined;
         if (!e || !use || e.beneficiaryPersonId !== patientId || e.status !== 'pending' || !use.allowedHere) {
-          const otherUnit = !!e && !!use && use.isPackage && !use.allowedHere;
-          throw new ProblemException(otherUnit ? 'package.unit_not_allowed' : 'appointment.entitlement_unavailable', {
+          const otherUnit = !!e && !!use && !use.allowedHere;
+          const code = !otherUnit
+            ? 'appointment.entitlement_unavailable'
+            : use.isPackage
+              ? 'package.unit_not_allowed'
+              : 'dose.other_entity';
+          throw new ProblemException(code, {
             errors: [{ path: `items.${String(i)}.entitlementId`, message: 'Esta dose não pode ser agendada' }],
           });
         }

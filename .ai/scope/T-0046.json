@@ -1,0 +1,33 @@
+{
+  "$comment": "T-0046 (telas do M10a e do M10b, 29/11/2026): transferência de estoque entre unidades (lista, pedido, envio, recebimento com a contagem cega, diferença e cancelamento) e o caixa que recebe a venda de outra unidade do mesmo CNPJ. As fachadas features/stock/transfers-data.ts e features/sales/other-unit-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O caixa, o financeiro, o fiscal, a agenda e a sala de vacina estão com outras sessões: fora do escopo.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/transferencias/**",
+    "apps/web/src/app/(app)/vendas/outra-unidade/**",
+    "apps/web/src/features/stock/transfers/**",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/sales/other-unit.tsx",
+    "apps/web/src/features/sales/list.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/tests/stock/transfers/**",
+    "apps/web/tests/commerce/other-unit*.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/transfers-data.ts",
+    "apps/web/src/features/sales/other-unit-data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/features/applications/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

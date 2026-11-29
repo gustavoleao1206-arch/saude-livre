@@ -332,6 +332,13 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId'],
   'stock.block_created': ['lotId', 'doses', 'origin', 'reason'],
   'stock.block_released': ['lotId', 'doses', 'origin', 'reason'],
+  // M10a (ADR-0024): sem dado pessoal; o motivo é texto do operador.
+  'stock.transfer_requested': ['number', 'fromUnitId', 'toUnitId', 'items', 'note'],
+  'stock.transfer_rejected': ['number', 'reason'],
+  'stock.transfer_dispatched': ['number', 'fromUnitId', 'toUnitId', 'crossEntity', 'lines', 'temperature', 'nfeKey'],
+  'stock.transfer_cancelled': ['number', 'status', 'reason'],
+  'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy'],
+  'stock.transfer_resolved': ['number', 'lines', 'reason'],
   'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason'],
   'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
   'stock.recall_ended': ['lotNumber', 'reason'],
@@ -377,7 +384,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale.request_approved': ['kind', 'number', 'discountPercent', 'refundTotal'],
   'sale.request_rejected': ['kind', 'number', 'reason'],
   'sale.request_withdrawn': ['kind', 'number'],
-  'sale.payment_received': ['number', 'paymentId', 'method', 'amount', 'installments', 'receiptNumber'],
+  'sale.payment_received': ['number', 'paymentId', 'method', 'amount', 'installments', 'receiptNumber', 'saleUnitId'],
+  // M10b: a venda de outra unidade, sem a pessoa (só o número e a unidade da venda).
+  'sale.viewed_from_other_unit': ['number', 'saleUnitId'],
   'sale.payment_corrected': ['number', 'paymentId', 'method', 'amount', 'requestId'],
   'sale.receipt_printed': ['number', 'kind', 'receiptNumber', 'copy'],
   'sale.refund_executed': ['number', 'refundId', 'method', 'amount'],
@@ -541,6 +550,11 @@ const EMAIL_IN_TEXT_RE = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+/g;
 const MAX_STRING = 200;
 const MAX_DEPTH = 4;
 const MAX_ITEMS = 50;
+/**
+ * Listas guardam até 100 itens: a lista de permissões de um papel passa de 50 códigos (M10a, 54 no catálogo), e o
+ * evento precisa trazer todas. Os objetos continuam com até 50 chaves.
+ */
+const MAX_LIST_ITEMS = 100;
 
 /** E-mail mascarado para exibição (`a***@exemplo.test`). */
 export function maskEmail(email: string): string {
@@ -561,7 +575,7 @@ function maskValue(value: unknown, depth: number): unknown {
   if (typeof value === 'string') return maskString(value);
   if (value instanceof Date) return value.toISOString();
   if (depth >= MAX_DEPTH) return MASK;
-  if (Array.isArray(value)) return value.slice(0, MAX_ITEMS).map((item) => maskValue(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, MAX_LIST_ITEMS).map((item) => maskValue(item, depth + 1));
   if (typeof value === 'object') {
     const output: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>).slice(0, MAX_ITEMS)) {
@@ -593,7 +607,7 @@ function maskField(value: unknown, allowed: ReadonlySet<string>, path: string, k
   if (!descends || depth >= MAX_DEPTH || value === null || typeof value !== 'object') return MASK;
   if (Array.isArray(value)) {
     return value
-      .slice(0, MAX_ITEMS)
+      .slice(0, MAX_LIST_ITEMS)
       .map((item) =>
         item !== null && typeof item === 'object' && !Array.isArray(item)
           ? maskObject(item as Record<string, unknown>, allowed, path, depth + 1)

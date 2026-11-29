@@ -2840,3 +2840,103 @@ model PatientLegacyRef {
   @@index([tenantId, patientId], map: "patient_legacy_refs_patient_idx")
   @@map("patient_legacy_refs")
 }
+
+// ============================================================ M10a (ADR-0024): transferência entre unidades
+
+/// Transferência de estoque entre unidades: situação com guarda no banco e conferência cega no destino.
+model StockTransfer {
+  tenantId            String    @map("tenant_id") @db.Uuid
+  id                  String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  number              Int
+  fromUnitId          String    @map("from_unit_id") @db.Uuid
+  toUnitId            String    @map("to_unit_id") @db.Uuid
+  fromLegalEntityId   String    @map("from_legal_entity_id") @db.Uuid
+  toLegalEntityId     String    @map("to_legal_entity_id") @db.Uuid
+  /// requested | rejected | in_transit | received | discrepancy | resolved | cancelled
+  status              String
+  requestNote         String?   @map("request_note")
+  requestedAt         DateTime? @map("requested_at") @db.Timestamptz(6)
+  requestedBy         String?   @map("requested_by") @db.Uuid
+  rejectedAt          DateTime? @map("rejected_at") @db.Timestamptz(6)
+  rejectedBy          String?   @map("rejected_by") @db.Uuid
+  rejectReason        String?   @map("reject_reason")
+  dispatchedAt        DateTime? @map("dispatched_at") @db.Timestamptz(6)
+  dispatchedBy        String?   @map("dispatched_by") @db.Uuid
+  dispatchTemperature Decimal?  @map("dispatch_temperature") @db.Decimal(4, 1)
+  nfeKey              String?   @map("nfe_key") @db.Char(44)
+  dispatchNote        String?   @map("dispatch_note")
+  receivedAt          DateTime? @map("received_at") @db.Timestamptz(6)
+  receivedBy          String?   @map("received_by") @db.Uuid
+  arrivalTemperature  Decimal?  @map("arrival_temperature") @db.Decimal(4, 1)
+  arrivalOutOfRange   Boolean   @default(false) @map("arrival_out_of_range")
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolvedBy          String?   @map("resolved_by") @db.Uuid
+  resolveNote         String?   @map("resolve_note")
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy         String?   @map("cancelled_by") @db.Uuid
+  cancelReason        String?   @map("cancel_reason")
+  version             Int       @default(1)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  items StockTransferItem[]
+  lines StockTransferLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, fromUnitId, status])
+  @@index([tenantId, toUnitId, status])
+  @@map("stock_transfers")
+}
+
+/// O pedido do destino, por apresentação (só inclusão, com o pedido).
+model StockTransferItem {
+  tenantId   String @map("tenant_id") @db.Uuid
+  transferId String @map("transfer_id") @db.Uuid
+  productId  String @map("product_id") @db.Uuid
+  doses      Int
+
+  transfer StockTransfer @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, transferId, productId])
+  @@map("stock_transfer_items")
+}
+
+/// O que viaja, por lote: enviado, contagem cega, recebido e o destino da diferença.
+model StockTransferLine {
+  tenantId         String  @map("tenant_id") @db.Uuid
+  id               String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  transferId       String  @map("transfer_id") @db.Uuid
+  lotId            String  @map("lot_id") @db.Uuid
+  dosesSent        Int     @map("doses_sent")
+  shortExpiry      Boolean @default(false) @map("short_expiry")
+  dosesCounted     Int?    @map("doses_counted")
+  dosesReceived    Int?    @map("doses_received")
+  expiredInTransit Boolean @default(false) @map("expired_in_transit")
+  /// lost | found | returned
+  resolution       String?
+
+  transfer  StockTransfer           @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  movements StockTransferMovement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferId, lotId])
+  @@index([tenantId, lotId])
+  @@map("stock_transfer_lines")
+}
+
+/// Liga cada movimento do razão a uma linha da transferência (só inclusão).
+model StockTransferMovement {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  movementId String   @map("movement_id") @db.Uuid
+  lineId     String   @map("line_id") @db.Uuid
+  /// dispatch | receipt | found | returned | cancel_return | block
+  role       String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  line StockTransferLine @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, movementId])
+  @@index([tenantId, lineId])
+  @@map("stock_transfer_movements")
+}
