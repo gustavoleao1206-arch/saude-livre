@@ -286,7 +286,7 @@ test("o Financeiro cadastra a empresa e o contrato pela tela e o ativa", async (
   await settled(fin);
   await fin.getByRole("button", { name: "Ativar contrato", exact: true }).click();
   await confirm(fin.getByRole("dialog"));
-  await expect(fin.getByRole("button", { name: "Encerrar contrato", exact: true })).toBeVisible();
+  await expect(fin.getByRole("button", { name: "Excluir", exact: true })).toBeEnabled();
 });
 
 test("o administrador vende à empresa pelo contrato e a fatura sai em 2 parcelas", async () => {

@@ -398,7 +398,9 @@ test("o administrador gera nova senha provisória e desativa o usuário", async 
 
   await test.step("desativação: a senha nova responde 'conta desativada'", async () => {
     const deactivate = apiResponse(admin, "POST", /^\/api\/v1\/users\/[0-9a-f-]{36}\/deactivate$/);
-    await confirm(admin, "Desativar usuário");
+    // T-0051: a desativação é o "Excluir" do usuário.
+    await admin.getByRole("button", { name: "Excluir", exact: true }).click();
+    await admin.getByRole("dialog").getByRole("button", { name: "Confirmar exclusão" }).click();
     expect((await deactivate).status()).toBe(200);
     await expect(admin.getByRole("button", { name: "Reativar usuário" })).toBeVisible();
     await expect(admin.getByText("Desativado", { exact: true })).toBeVisible();

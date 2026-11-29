@@ -348,9 +348,10 @@ test("remover o dispositivo confiável faz o próximo login pedir MFA", async ()
   await devices
     .getByRole("listitem")
     .filter({ hasText: "· Este dispositivo" })
-    .getByRole("button", { name: /^Remover dispositivo/ })
+    .getByRole("button", { name: /^Ações: Dispositivo/ })
     .click();
-  await confirmAction(page);
+  await page.getByRole("menuitem", { name: "Excluir" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirmar exclusão" }).click();
   expect((await remove).status()).toBe(204);
   await expect(devices.getByText("Nenhum dispositivo confiável.")).toBeVisible();
 

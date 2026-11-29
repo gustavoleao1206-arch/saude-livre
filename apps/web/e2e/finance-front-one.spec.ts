@@ -59,10 +59,11 @@ test("caixa: receita extra, pedido de estorno e a decisão por outra pessoa", as
   await page.goto("about:blank");
   await useProfile(context, "caixa");
   const card = await openWithIncome(page, "Aluguel de sala sintético");
-  await card.getByRole("button", { name: "Pedir estorno", exact: true }).click();
+  await card.getByRole("button", { name: /^Ações: / }).click();
+  await page.getByRole("menuitem", { name: "Excluir" }).click();
   const d = page.getByRole("dialog");
-  await d.getByLabel("Motivo do estorno", { exact: true }).fill("Valor lançado em duplicidade");
-  await confirm(d, "Confirmar pedido");
+  await d.getByLabel("Motivo", { exact: true }).fill("Valor lançado em duplicidade");
+  await d.getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(card.getByText("Estorno pedido — aguardando decisão")).toBeVisible();
   await expect(card.getByRole("button", { name: "Retirar pedido", exact: true })).toBeVisible();
   await axe(page);
@@ -85,7 +86,9 @@ test("caixa: receita extra, pedido de estorno e a decisão por outra pessoa", as
   await settled(page);
   const after = page.locator("article").filter({ hasText: "Aluguel de sala sintético" });
   await expect(after).toContainText(/Estornad/);
-  await expect(after.getByRole("button", { name: "Pedir estorno", exact: true })).toHaveCount(0);
+  await after.getByRole("button", { name: /^Ações: / }).click();
+  await expect(page.getByRole("menuitem", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
 });
 
 test("financeiro: despesa já paga com a conferência posterior e a despesa fixa aprovada por outra pessoa", async ({
@@ -171,9 +174,10 @@ for (const theme of ["light", "dark"] as const)
 
       await useProfile(context, "caixa");
       const card = await openWithIncome(page, `Receita ${theme} ${String(width)}`);
-      await card.getByRole("button", { name: "Pedir estorno", exact: true }).click();
-      await page.getByRole("dialog").getByLabel("Motivo do estorno", { exact: true }).fill("Teste de largura");
-      await confirm(page.getByRole("dialog"), "Confirmar pedido");
+      await card.getByRole("button", { name: /^Ações: / }).click();
+      await page.getByRole("menuitem", { name: "Excluir" }).click();
+      await page.getByRole("dialog").getByLabel("Motivo", { exact: true }).fill("Teste de largura");
+      await page.getByRole("dialog").getByRole("button", { name: "Confirmar exclusão" }).click();
       await expect(card.getByText("Estorno pedido — aguardando decisão")).toBeVisible();
       await expect(page.locator("html")).toHaveClass(new RegExp(theme));
       await fits(page);

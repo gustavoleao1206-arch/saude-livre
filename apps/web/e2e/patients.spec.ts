@@ -58,7 +58,7 @@ test("busca e abre; revela, oculta, edita; nenhum termo ou CPF em URLs", async (
   await expect(page.getByText(formatCpf(generatedCpf(1)), { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Ocultar" }).click();
   await expect(page.getByText(formatCpf(generatedCpf(1)), { exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Editar", exact: true }).click();
+  await page.getByRole("button", { name: "Alterar", exact: true }).click();
   await expect(page.getByLabel("Novo CPF", { exact: true })).toHaveValue("");
   await page.getByLabel("Observações administrativas").fill("Contato conferido na recepção");
   await page.getByRole("button", { name: "Salvar alterações" }).click();

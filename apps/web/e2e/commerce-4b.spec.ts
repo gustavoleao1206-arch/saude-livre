@@ -82,7 +82,8 @@ test("cadastra empresa, contrato, ativa e vende com fatura", async ({ page, cont
   const contractId = new URL(page.url()).pathname.split("/").at(-1)!;
   await page.getByRole("button", { name: "Ativar contrato", exact: true }).click();
   await confirm(page.getByRole("dialog"));
-  await expect(page.getByRole("button", { name: "Encerrar contrato", exact: true })).toBeVisible();
+  // T-0051: o encerramento é o "Excluir" do contrato ativo.
+  await expect(page.getByRole("button", { name: "Excluir", exact: true })).toBeEnabled();
   await page.goto("/vendas/nova");
   await page.getByLabel("Cliente da venda", { exact: true }).selectOption("company");
   await page.getByLabel("Contrato ativo da unidade", { exact: true }).selectOption(contractId);
