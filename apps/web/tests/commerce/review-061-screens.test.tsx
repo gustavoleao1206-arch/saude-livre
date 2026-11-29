@@ -381,7 +381,7 @@ it("3.2: sem encargos contratuais, multa e juros começam zerados", async () => 
 it("3.3: Financeiro inclui serviços nos preços do contrato", async () => {
   mount(<ContractDetailPage id={cid(1010)} />, getMockSession("financeiro"));
   await loaded();
-  await userEvent.click(screen.getByRole("button", { name: "Editar rascunho" }));
+  await userEvent.click(screen.getByRole("button", { name: "Alterar" }));
   await userEvent.click(screen.getByRole("button", { name: "Adicionar preço" }));
   fireEvent.change(screen.getByLabelText("Tipo do item 1", { exact: true }), { target: { value: "service" } });
   expect(await screen.findByRole("option", { name: "Taxa domiciliar sintética" })).toBeInTheDocument();

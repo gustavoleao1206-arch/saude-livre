@@ -1,11 +1,12 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { problemFieldErrors } from "@/lib/api/problem";
 import { createCatalogData } from "@/features/catalog/data";
 import { allPages } from "@/features/purchases/shared";
@@ -245,13 +246,18 @@ export function ExternalDoses({
                 </p>
                 <p>Motivo: {dose.voided.reason}</p>
               </div>
-            ) : (
-              canWrite && (
-                <Button variant="outline" aria-label={`Anular ${dose.vaccine.name}`} onClick={() => onVoid(dose)}>
-                  Anular<span className="sr-only"> {dose.vaccine.name}</span>
-                </Button>
-              )
-            )}
+            ) : null}
+            <RecordControls
+              label={`${dose.vaccine.name} · ${date(dose.appliedOn)}`}
+              remove={{
+                onSelect: () => onVoid(dose),
+                disabledReason: dose.voided
+                  ? "Esta dose já foi anulada."
+                  : !canWrite
+                    ? "Sem permissão para registrar ou anular doses."
+                    : null,
+              }}
+            />
           </li>
         ))}
       </ul>
@@ -269,68 +275,17 @@ export function VoidExternalDose({
   onDone: () => void;
 }) {
   const { api } = useApplications();
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<unknown>();
-  const [fieldError, setFieldError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const latch = useRef(false);
   return (
-    <Modal
-      title="Anular dose de outro local"
-      description={`${dose.vaccine.name}. O registro permanece na lista com o motivo da anulação.`}
-      onClose={() => {
-        if (!busy) onClose();
+    <DeleteDialog
+      effect="cancel"
+      recordName="esta dose de outro local"
+      description="A dose será anulada com o motivo. O registro original permanece no histórico, marcado como anulado."
+      reason={{ kind: "text" }}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        await api.voidExternalDose(dose.id, { reason });
+        onDone();
       }}
-    >
-      <form
-        method="post"
-        autoComplete="off"
-        className="space-y-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (latch.current) return;
-          const parsed = C.ExternalDoseVoidRequestSchema.safeParse({ reason });
-          if (!parsed.success) {
-            setFieldError("Informe o motivo da anulação (de 3 a 300 caracteres).");
-            return;
-          }
-          latch.current = true;
-          setBusy(true);
-          setError(undefined);
-          setFieldError(undefined);
-          try {
-            await api.voidExternalDose(dose.id, parsed.data);
-            onDone();
-          } catch (e) {
-            setError(e);
-            setFieldError(problemFieldErrors(e).find((f) => f.path === "reason")?.message);
-          } finally {
-            latch.current = false;
-            setBusy(false);
-          }
-        }}
-      >
-        <ErrorNotice error={error} />
-        <Field id="void-reason" label="Motivo da anulação" error={fieldError}>
-          <Textarea
-            id="void-reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            maxLength={300}
-            disabled={busy}
-            aria-invalid={!!fieldError}
-            aria-describedby={fieldError ? "void-reason-error" : undefined}
-          />
-        </Field>
-        <div className="flex flex-wrap gap-3">
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button type="submit" loading={busy}>
-            Confirmar anulação
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    />
   );
 }

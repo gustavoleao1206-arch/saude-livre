@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { DataTable } from "@/components/ds/data-table";
@@ -235,22 +236,38 @@ function OrganizationResults({
                 header: "Ações",
                 cell: ({ row }) => (
                   <div className="flex gap-2">
-                    <Button variant="ghost" onClick={() => onEdit(row.original)}>
-                      Editar
-                    </Button>
-                    <ConfirmAction
-                      label={row.original.status === "active" ? "Desativar" : "Reativar"}
-                      description={`Confirme a alteração de situação de ${"name" in row.original ? row.original.name : row.original.corporateName}.`}
-                      action={() =>
-                        kind === "units"
-                          ? api.setUnitStatus(row.original.id, row.original.status === "active" ? "inactive" : "active")
-                          : api.setLegalEntityStatus(
-                              row.original.id,
-                              row.original.status === "active" ? "inactive" : "active",
-                            )
-                      }
-                      onDone={result.refresh}
+                    <RecordControls
+                      label={"name" in row.original ? row.original.name : row.original.corporateName}
+                      edit={{ onSelect: () => onEdit(row.original) }}
+                      remove={{
+                        effect: "deactivate",
+                        recordName: "este cadastro",
+                        disabledReason: row.original.status !== "active" ? "Este cadastro já está inativo." : null,
+                        onConfirm: async () => {
+                          if (kind === "units") await api.setUnitStatus(row.original.id, "inactive");
+                          else await api.setLegalEntityStatus(row.original.id, "inactive");
+                          result.refresh();
+                        },
+                      }}
                     />
+                    {row.original.status !== "active" && (
+                      <ConfirmAction
+                        label="Reativar"
+                        description={`Confirme a alteração de situação de ${"name" in row.original ? row.original.name : row.original.corporateName}.`}
+                        action={() =>
+                          kind === "units"
+                            ? api.setUnitStatus(
+                                row.original.id,
+                                row.original.status === "active" ? "inactive" : "active",
+                              )
+                            : api.setLegalEntityStatus(
+                                row.original.id,
+                                row.original.status === "active" ? "inactive" : "active",
+                              )
+                        }
+                        onDone={result.refresh}
+                      />
+                    )}
                   </div>
                 ),
               },

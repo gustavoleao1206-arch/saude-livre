@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
@@ -87,15 +88,18 @@ function Equipments() {
                 ? `Última leitura: ${temperatureLabel(e.lastReading.currentC)} °C · ${dateTime(e.lastReading.measuredAt, timezone)}`
                 : "Nenhuma leitura registrada"}
             </p>
-            {can("stock.settings.manage") && (
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setEditing(e)}>
-                  Editar equipamento
-                </Button>
-                <Button variant="outline" onClick={() => setToggle(e)}>
-                  {e.status === "active" ? "Desativar" : "Reativar"}
-                </Button>
-              </div>
+            <EquipmentControls
+              equipment={e}
+              onEdit={() => setEditing(e)}
+              onDone={() => {
+                setResult("Situação do equipamento atualizada");
+                data.reload();
+              }}
+            />
+            {can("stock.settings.manage") && e.status !== "active" && (
+              <Button variant="outline" onClick={() => setToggle(e)}>
+                Reativar
+              </Button>
             )}
           </article>
         ))}
@@ -103,25 +107,14 @@ function Equipments() {
       {data.data && !data.data.items.length && <p>Nenhum equipamento cadastrado.</p>}
       {editing && (
         <Modal title={editing === "new" ? "Novo equipamento" : "Editar equipamento"} onClose={() => setEditing(null)}>
-          <StockForm
-            schema={editing === "new" ? C.ColdEquipmentCreateRequestSchema : C.ColdEquipmentUpdateRequestSchema}
-            defaults={editing === "new" ? { unitId, name: "", kind: "refrigerator", minC: 2, maxC: 8 } : editing}
-            onSave={async (v) => {
-              if (editing === "new") await cold.createEquipment(v as C.ColdEquipmentCreateRequest);
-              else await cold.updateEquipment(editing.id, v as C.ColdEquipmentUpdateRequest);
+          <EquipmentForm
+            equipment={editing === "new" ? undefined : editing}
+            onDone={() => {
               setEditing(null);
               setResult("Equipamento salvo");
               data.reload();
             }}
-          >
-            <Field name="name" label="Nome do equipamento" />
-            <Field name="kind" label="Tipo de equipamento" options={C.COLD_EQUIPMENT_KIND_LABELS} />
-            {editing !== "new" && editing.locked && (
-              <Notice>Faixa travada pela primeira leitura. Cadastre outro equipamento para mudar a faixa.</Notice>
-            )}
-            <Field name="minC" label="Faixa mínima (°C)" type="number" disabled={editing !== "new" && editing.locked} />
-            <Field name="maxC" label="Faixa máxima (°C)" type="number" disabled={editing !== "new" && editing.locked} />
-          </StockForm>
+          />
         </Modal>
       )}
       {toggle && (
@@ -156,6 +149,7 @@ export function ReadingsPage({ id }: { id: string }) {
 }
 function Readings({ id }: { id: string }) {
   const { cold, stock, unitId, can, timezone, session } = useStock();
+  const [editEquipment, setEditEquipment] = useState(false);
   const [out, setOut] = useState(false),
     [editing, setEditing] = useState<C.TemperatureReading | "new" | null>(null),
     [confirming, setConfirming] = useState<C.TemperatureReading | null>(null),
@@ -196,6 +190,27 @@ function Readings({ id }: { id: string }) {
       <LoadState state={equipment} />
       {e && (
         <Section title={e.name}>
+          <EquipmentControls
+            equipment={e}
+            variant="detail"
+            onEdit={() => setEditEquipment(true)}
+            onDone={() => {
+              setResult("Situação do equipamento atualizada");
+              equipment.reload();
+            }}
+          />
+          {editEquipment && (
+            <Modal title="Editar equipamento" onClose={() => setEditEquipment(false)}>
+              <EquipmentForm
+                equipment={e}
+                onDone={() => {
+                  setEditEquipment(false);
+                  setResult("Equipamento salvo");
+                  equipment.reload();
+                }}
+              />
+            </Modal>
+          )}
           <p>
             Faixa: {temperatureLabel(e.minC)} a {temperatureLabel(e.maxC)} °C · Horários em {timezone}
           </p>
@@ -266,11 +281,17 @@ function Readings({ id }: { id: string }) {
               Bloquear lotes por excursão
             </Button>
           )}
-          {can("stock.temperature.record") && !r.correctedById && (
-            <Button variant="outline" onClick={() => setEditing(r)}>
-              Corrigir leitura
-            </Button>
-          )}
+          <RecordControls
+            label={`Leitura ${dateTime(r.measuredAt, timezone)}`}
+            edit={{
+              onSelect: () => setEditing(r),
+              disabledReason: !can("stock.temperature.record")
+                ? "Sem permissão para corrigir leituras."
+                : r.correctedById
+                  ? "Esta leitura já foi corrigida. Altere a leitura mais recente."
+                  : null,
+            }}
+          />
         </article>
       ))}
       {offer && can("stock.quality.release") && (
@@ -435,5 +456,65 @@ function ExcursionLots({ children }: { children: React.ReactNode }) {
         </p>
       )}
     </fieldset>
+  );
+}
+
+function EquipmentControls({
+  equipment: e,
+  variant,
+  onEdit,
+  onDone,
+}: {
+  equipment: C.ColdEquipment;
+  variant?: "list" | "detail";
+  onEdit: () => void;
+  onDone: () => void;
+}) {
+  const { cold, can } = useStock();
+  return (
+    <RecordControls
+      label={e.name}
+      variant={variant}
+      edit={{
+        onSelect: onEdit,
+        disabledReason: !can("stock.settings.manage") ? "Sem permissão para gerir equipamentos." : null,
+      }}
+      remove={{
+        effect: "deactivate",
+        recordName: "este equipamento",
+        disabledReason: !can("stock.settings.manage")
+          ? "Sem permissão para gerir equipamentos."
+          : e.status !== "active"
+            ? "Este equipamento já está inativo."
+            : null,
+        onConfirm: async () => {
+          await cold.deactivateEquipment(e.id, { version: e.version });
+          onDone();
+        },
+      }}
+    />
+  );
+}
+function EquipmentForm({ equipment, onDone }: { equipment?: C.ColdEquipment; onDone: () => void }) {
+  const { cold, unitId } = useStock();
+  const editing = equipment ?? "new";
+  return (
+    <StockForm
+      schema={editing === "new" ? C.ColdEquipmentCreateRequestSchema : C.ColdEquipmentUpdateRequestSchema}
+      defaults={editing === "new" ? { unitId, name: "", kind: "refrigerator", minC: 2, maxC: 8 } : editing}
+      onSave={async (v) => {
+        if (editing === "new") await cold.createEquipment(v as C.ColdEquipmentCreateRequest);
+        else await cold.updateEquipment(editing.id, v as C.ColdEquipmentUpdateRequest);
+        onDone();
+      }}
+    >
+      <Field name="name" label="Nome do equipamento" />
+      <Field name="kind" label="Tipo de equipamento" options={C.COLD_EQUIPMENT_KIND_LABELS} />
+      {editing !== "new" && editing.locked && (
+        <Notice>Faixa travada pela primeira leitura. Cadastre outro equipamento para mudar a faixa.</Notice>
+      )}
+      <Field name="minC" label="Faixa mínima (°C)" type="number" disabled={editing !== "new" && editing.locked} />
+      <Field name="maxC" label="Faixa máxima (°C)" type="number" disabled={editing !== "new" && editing.locked} />
+    </StockForm>
   );
 }

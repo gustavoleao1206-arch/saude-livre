@@ -192,9 +192,11 @@ export function LoadingPatient({ error, reload }: { error?: unknown; reload: () 
 export function PersonList({
   items,
   onSelect,
+  actions,
 }: {
   items: C.PatientListItem[];
   onSelect?: (p: C.PatientListItem) => void;
+  actions?: (p: C.PatientListItem) => ReactNode;
 }) {
   const session = useSession();
   return (
@@ -232,6 +234,7 @@ export function PersonList({
             )}
             <StatusBadge status={p.status === "active" ? "Ativo" : "Desativado"} />
             {p.hasPendingIssues && <StatusBadge status="Pendente" />}
+            {actions?.(p)}
           </div>
         </li>
       ))}

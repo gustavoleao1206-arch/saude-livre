@@ -261,7 +261,7 @@ it.each([
   ["receive", "Receber vacinas"],
   ["resolve", "Resolver a diferença"],
   ["reject", "Recusar pedido"],
-  ["cancel", "Cancelar envio"],
+  ["cancel", "Excluir"],
 ] as const)("somente can.%s habilita a ação", async (action, label) => {
   calls.get.mockResolvedValue(transfer({ can: { ...transfer().can, [action]: true } }));
   mount(<TransferPage id={id(10)} />);
@@ -279,22 +279,23 @@ it.each(["reject", "cancel"] as const)("%s exige motivo e inclui versão", async
   const t = transfer({ status: "requested", lines: [], can: { ...transfer().can, [action]: true } });
   calls.get.mockResolvedValue(t);
   mount(<TransferPage id={t.id} />);
-  const label = action === "reject" ? "Recusar pedido" : "Desistir do pedido";
+  const label = action === "reject" ? "Recusar pedido" : "Excluir";
+  const finalLabel = action === "reject" ? label : "Confirmar exclusão";
   await screen.findByRole("button", { name: label });
   await click(label);
   const modal = within(screen.getByRole("dialog"));
-  await userEvent.setup().click(modal.getByRole("button", { name: label }));
+  await userEvent.setup().click(modal.getByRole("button", { name: finalLabel }));
   expect(calls[action]).not.toHaveBeenCalled();
   change("Motivo", "Decisão sintética");
-  await userEvent.setup().click(modal.getByRole("button", { name: label }));
+  await userEvent.setup().click(modal.getByRole("button", { name: finalLabel }));
   await waitFor(() => expect(calls[action]).toHaveBeenCalledWith(t.id, { version: 1, reason: "Decisão sintética" }));
 });
 it("cancelamento em trânsito explica a devolução à origem", async () => {
   calls.get.mockResolvedValue(transfer({ can: { ...transfer().can, cancel: true } }));
   mount(<TransferPage id={id(10)} />);
-  await screen.findByRole("button", { name: "Cancelar envio" });
-  await click("Cancelar envio");
-  expect(screen.getByText("As doses voltam para a origem")).toBeVisible();
+  await screen.findByRole("button", { name: "Excluir" });
+  await click("Excluir");
+  expect(screen.getByText(/as doses voltam para a origem/)).toBeVisible();
 });
 const require = createRequire(import.meta.url);
 const axe = createRequire(require.resolve("@axe-core/playwright"))("axe-core") as {

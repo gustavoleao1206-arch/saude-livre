@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../../../../tests/components/record-action-test-utils";
 import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -66,8 +67,8 @@ it("sessão aguardando o MFA aparece com o aviso e pode ser encerrada (S5)", asy
   const pending = within(sessions).getByText(/Aguardando o código do MFA: a senha foi digitada corretamente/);
   expect(pending).toBeVisible();
   expect(within(sessions).getAllByText(/Aguardando/)).toHaveLength(1);
-  await user.click(within(sessions).getByRole("button", { name: "Encerrar sessão: Edge" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await selectRecordAction("Excluir", "Ações: Sessão: Edge");
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await waitFor(() => expect(data.revokeSession).toHaveBeenCalledWith("pending"));
 });
 it("trata erro de carga e permite tentar novamente", async () => {
@@ -96,9 +97,9 @@ it("troca senha e associa erro da senha atual", async () => {
   expect(screen.getByLabelText("Senha atual")).toHaveValue("");
 });
 it.each([
-  ["Encerrar sessão: Firefox", "revokeSession", "other"],
+  ["Ações: Sessão: Firefox", "revokeSession", "other"],
   ["Encerrar todas as outras", "revokeOtherSessions", undefined],
-  ["Remover dispositivo: Chrome", "revokeTrustedDevice", "current"],
+  ["Ações: Dispositivo: Chrome", "revokeTrustedDevice", "current"],
   ["Remover todos", "revokeAllTrustedDevices", undefined],
 ] as const)("exige confirmação de %s, trata erro e permite repetir", async (label, method, id) => {
   vi.mocked(data[method])
@@ -107,14 +108,20 @@ it.each([
   const user = userEvent.setup();
   render(<ProfileScreen />);
   await screen.findByText(session.user.email);
-  await user.click(screen.getByRole("button", { name: label }));
+  if (id) await selectRecordAction("Excluir", label);
+  else await user.click(screen.getByRole("button", { name: label }));
   expect(data[method]).not.toHaveBeenCalled();
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: id ? "Voltar" : "Cancelar" }));
   expect(data[method]).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: label }));
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  if (id) await selectRecordAction("Excluir", label);
+  else await user.click(screen.getByRole("button", { name: label }));
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: id ? "Confirmar exclusão" : "Confirmar" }),
+  );
   expect(within(screen.getByRole("dialog")).getByText(problemFromCode("internal_error").title)).toBeVisible();
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: id ? "Confirmar exclusão" : "Confirmar" }),
+  );
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   if (id) expect(data[method]).toHaveBeenLastCalledWith(id);
   else expect(data[method]).toHaveBeenLastCalledWith();
@@ -123,8 +130,8 @@ it("encerrar sessão atual volta ao login; listas vazias são explícitas", asyn
   const user = userEvent.setup();
   const { unmount } = render(<ProfileScreen />);
   await screen.findByText(session.user.email);
-  await user.click(screen.getByRole("button", { name: "Encerrar sessão: Chrome" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await selectRecordAction("Excluir", "Ações: Sessão: Chrome");
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   expect(replace).toHaveBeenCalledWith("/login");
   unmount();
   vi.mocked(data.listSessions).mockResolvedValue({ items: [] });

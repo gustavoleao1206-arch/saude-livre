@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -131,11 +132,10 @@ it.each(["expense", "income", "withdrawal"] as const)(
     const row = (await screen.findByText(target === "withdrawal" ? "Sangria de teste" : "Receita de teste")).closest(
       "article",
     )!;
-    await userEvent.click(within(row).getByRole("button", { name: "Pedir estorno" }));
-    await confirm("Confirmar pedido");
-    expect(screen.getByLabelText("Motivo do estorno")).toHaveAttribute("aria-invalid", "true");
-    change("Motivo do estorno", "Valor incorreto");
-    await confirm("Confirmar pedido");
+    await selectRecordAction("Excluir", row);
+    expect(screen.getByRole("button", { name: "Confirmar exclusão" })).toBeDisabled();
+    change("Motivo", "Valor incorreto");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
     await disappeared();
     expect(screen.getByRole("button", { name: "Fechar caixa" })).toBeDisabled();
     expect(screen.getByText(/Há pedido de estorno aguardando decisão/)).toBeVisible();
@@ -159,9 +159,9 @@ it.each([true, false])("operador vê estado decidido, aprovado=%s", async (appro
 it("retira suprimento com confirmação", async () => {
   await createCashMock(reception()).supply(cid(600), { amount: "10", note: "Troco" });
   mount(<CashPage />, reception());
-  await userEvent.click(await screen.findByRole("button", { name: "Retirar pedido" }));
+  await selectRecordAction("Excluir", /^Ações: Suprimento/);
   expect(screen.getByText(/Nenhum dinheiro saiu do cofre/)).toBeVisible();
-  await confirm("Confirmar pedido");
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await disappeared();
   expect(screen.getByText(/R\$ 10,00 · Cancelada/)).toBeVisible();
 });

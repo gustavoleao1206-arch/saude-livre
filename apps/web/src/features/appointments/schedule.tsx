@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,11 @@ function Schedule() {
       <Loading loading={state.loading} error={state.error} reload={state.reload} />
       {state.data && (
         <>
+          <RecordControls
+            label="Grade da unidade"
+            variant="detail"
+            edit={{ onSelect: () => document.getElementById("grade-agenda")?.querySelector("input")?.focus() }}
+          />
           <ScheduleForm key={state.data.version} schedule={state.data} reload={reloadAfterConflict} />
           <Exceptions schedule={state.data} />
         </>
@@ -81,6 +87,7 @@ function ScheduleForm({ schedule: s, reload }: { schedule: C.UnitSchedule; reloa
   return (
     <form
       method="post"
+      id="grade-agenda"
       className="surface space-y-5 p-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -256,7 +263,6 @@ function Exceptions({ schedule }: { schedule: C.UnitSchedule }) {
   const list = useLoad(useCallback(() => api.exceptions(unitId, { from, to }), [api, unitId, from, to]));
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const action = useMutation(list.reload);
   return (
     <section className="surface space-y-4 p-4">
       <h2 className="font-semibold">Exceções · próximos 12 meses</h2>
@@ -275,26 +281,22 @@ function Exceptions({ schedule }: { schedule: C.UnitSchedule }) {
               {date(x.date)} · {C.SCHEDULE_EXCEPTION_KIND_LABELS[x.kind]}
               {x.start && ` · ${x.start} a ${x.end}`} · {x.reason}
             </p>
-            <Button
-              variant="outline"
-              disabled={action.busy}
-              aria-label={`Remover exceção de ${date(x.date)}`}
-              onClick={() =>
-                void action.run(
-                  () => api.removeException(unitId, x.id),
-                  () => {
-                    setNotice("Exceção removida.");
-                    list.reload();
-                  },
-                )
-              }
-            >
-              Remover
-            </Button>
+            <RecordControls
+              label={`Exceção de ${date(x.date)}`}
+              remove={{
+                effect: "delete",
+                recordName: "esta exceção",
+                description: "A exceção será apagada. Os horários da grade voltam a valer nesta data.",
+                onConfirm: async () => {
+                  await api.removeException(unitId, x.id);
+                  setNotice("Exceção removida.");
+                  list.reload();
+                },
+              }}
+            />
           </li>
         ))}
       </ul>
-      <SupplyError error={action.error} />
       {open && (
         <ExceptionDialog
           from={from}
@@ -423,7 +425,6 @@ function ExceptionDialog({
           />
           {err("reason")}
         </label>
-        <SupplyError error={action.error} />
         <Button type="submit" loading={action.busy}>
           Criar exceção
         </Button>
