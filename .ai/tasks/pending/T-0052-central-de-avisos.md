@@ -18,7 +18,7 @@ criada_em: 2026-11-29
 A API da central de avisos (ADR-0025) está pronta, com a fachada `features/notifications/data.ts`. Ver o prompt.
 
 ## Espera
-A T-0051 (financeiro, "Alterar e Excluir") está em andamento e o escopo dela trava `apps/web/src/app/(app)/**`. Esta tarefa só roda depois que ela for concluída.
+A T-0051 (financeiro) foi concluída em 29/11 (8875ea9, na `feature/claude-financeiro-gerencial`), e as páginas estão liberadas. A junção das duas branches é da sessão principal: aqui, só arquivos novos e o mínimo nos que já existem.
 
 ## Arquivos reservados (trava)
 Os caminhos `allowed` de `.ai/scope/T-0052.json`.

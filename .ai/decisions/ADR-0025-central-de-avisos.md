@@ -19,6 +19,7 @@
    - A proposta da Fase A, uma rotina a cada 15 minutos gravando os avisos, é descartada aqui. Ela duplicaria as regras de cada módulo numa versão "de sistema", sem a permissão de quem lê, e o aviso gravado poderia ficar velho.
 2. **Identidade do aviso:** `chave = módulo:tipo:entidade` (por exemplo, `stock:transfer_to_receive:<id>`). É estável enquanto a causa existir.
 3. **"Visto" por pessoa:** a tabela `notification_seen` tem `tenant_id`, `user_id`, `notification_key` e `seen_at`, com RLS forçado. A API lê só as linhas da própria pessoa.
+   - **Por pessoa também no banco** (revisão de 29/11): uma política restritiva só do `sl_app` (`own_user_only`) exige `user_id = app.user_id`. A pessoa B não lê nem grava as marcas da pessoa A, mesmo na mesma rede (migração `20261129141000`).
    - O sino conta os não vistos.
    - **Quem grava e quem apaga:**
      - o `sl_app` só inclui (SELECT e INSERT, sem UPDATE nem DELETE);

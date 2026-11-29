@@ -14,6 +14,11 @@ Tarefa T-0052. Worktree `saude-livre-worktrees/codex-T-0052`, branch `feature/co
 Decisões do proprietário: a central de avisos fica só dentro do sistema (M14-4), e as rotinas prontas têm liga e desliga (M14-1). A API junta, na hora, os alertas que os módulos já calculam (estoque, financeiro, vendas e caixa) para quem lê, na unidade ativa.
 
 ## 3. Telas
+
+**Arquivos novos, e o mínimo nos que já existem.** Outra tarefa (T-0051) mudou muitas páginas de `apps/web/src/app/(app)/**` numa branch que esta não tem, e as duas serão juntadas depois. Então:
+- crie arquivos novos (componentes em `features/notifications/**`, as páginas novas e os testes);
+- nos arquivos que já existem, como a barra de cima (`components/shell/**`) e `features/admin/audit-changes.ts`, mude só a linha ou o trecho necessário para encaixar o sino e os rótulos, sem reorganizar nem reformatar o resto.
+
 - **Sino na barra de cima** (`components/shell/**`):
   - um botão "Avisos", com a contagem dos não vistos (`unseen`, até "9+");
   - o `aria-label` diz o número, por exemplo "Avisos: 3 não vistos";

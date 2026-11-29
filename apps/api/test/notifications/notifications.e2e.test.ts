@@ -4,7 +4,8 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createUser, expectNoInternalFields, signInAdmin, systemRoleIds } from '../support/admin.js';
-import { createOwnerClient } from '../support/db.js';
+import { createAppClient, createOwnerClient, dbError } from '../support/db.js';
+import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import { chave } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
 
@@ -18,6 +19,7 @@ describe('Central de avisos (ADR-0025)', () => {
   let net: NetworkFixture;
   let admin: TestBrowser;
   let aplRec: TestBrowser;
+  let aplRecId: string;
   let sup: Suprimentos;
   let mcz: string;
   let rec: string;
@@ -34,8 +36,14 @@ describe('Central de avisos (ADR-0025)', () => {
     [mcz, rec] = [unit('MCZ-01'), unit('REC-01')];
     sup = await semearSuprimentos(admin, 'A', mcz, t.clock.now());
     const roles = await systemRoleIds(owner, net.tenantId);
-    aplRec = (await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId: rec }] }, { login: true }))
-      .browser!;
+    const novo = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: roles.vaccinator, unitId: rec }] },
+      { login: true },
+    );
+    aplRec = novo.browser!;
+    aplRecId = novo.created.user.id;
     const sent = await admin.post(
       '/stock/transfers',
       { fromUnitId: mcz, toUnitId: rec, lines: [{ lotId: sup.loteId, doses: 1 }], temperature: 5 },
@@ -128,5 +136,38 @@ describe('Central de avisos (ADR-0025)', () => {
       403,
       'access.forbidden',
     );
+  });
+
+  it('o "visto" é só da pessoa, também no banco: B não lê nem grava as marcas de A', async () => {
+    // A (Aplicador da REC) marca o aviso; B (o administrador) não o vê marcado.
+    const marcado = await aplRec.post(
+      '/notifications/seen',
+      { keys: [key()] },
+      { headers: { ...chave().headers, 'X-Unit-Id': rec } },
+    );
+    expect(marcado.body).toEqual({ marked: 1 });
+    expect((await avisos(admin, rec)).items.find((n) => n.key === key())!.seen).toBe(false);
+
+    // No banco, como sl_app na transação de B: nenhuma marca de A aparece, e gravar uma marca em nome de A é recusado.
+    const app = createAppClient();
+    try {
+      const comoB = <T>(fn: Parameters<typeof runInTenantTransaction<T>>[2]) =>
+        runInTenantTransaction(app, { tenantId: net.tenantId, userId: net.admin.id }, fn);
+      const vistas = await comoB(
+        (tx) => tx.$queryRaw<{ u: string }[]>`SELECT user_id::text AS u FROM notification_seen`,
+      );
+      expect(vistas.filter((r) => r.u === aplRecId)).toEqual([]);
+      const recusa = await dbError(
+        comoB(
+          (tx) => tx.$executeRaw`INSERT INTO notification_seen (tenant_id, user_id, notification_key)
+            VALUES (${net.tenantId}::uuid, ${aplRecId}::uuid, ${`stock:recall_active:${transferId}`})`,
+        ),
+      );
+      expect(recusa).toMatch(/row-level security/);
+    } finally {
+      await app.$disconnect();
+    }
+    // A marca de A continua lá, e só para A.
+    expect((await avisos(aplRec, rec)).items.find((n) => n.key === key())!.seen).toBe(true);
   });
 });
