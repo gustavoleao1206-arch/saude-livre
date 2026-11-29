@@ -164,9 +164,10 @@ export const NotificationSettingsUpdateSchema = z
       .superRefine((items, ctx) => {
         items.forEach((item, i) => {
           const days = NOTIFICATION_ROUTINE_CATALOG[item.routine].days;
-          if (days === null && item.days != null) {
+          const value = item.days ?? null;
+          if (days === null && value !== null) {
             ctx.addIssue({ code: 'custom', path: [i, 'days'], message: 'Esta rotina não tem prazo' });
-          } else if (days && (item.days == null || item.days < days.min || item.days > days.max)) {
+          } else if (days && (value === null || value < days.min || value > days.max)) {
             ctx.addIssue({ code: 'custom', path: [i, 'days'], message: `Informe de ${days.min} a ${days.max} dias` });
           }
         });
