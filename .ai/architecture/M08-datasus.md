@@ -316,6 +316,11 @@ Não há custo, porque o certificado já existe.
   - **Configuração:** o transmissor **não** está ligado (`RNDS_PROVIDER` continua `simulated` ou `disabled`). Liga-se com a credencial, o certificado, o identificador do solicitante e o OK do Luis.
   - **A confirmar na homologação:** os perfis 2.0 e o formato do cancelamento.
 
+- **F3, o painel dos envios (API, 0.24.1, 29/11):**
+  - **Rotas:** a lista por unidade com filtros e a leitura auditada, as contagens com os atrasados de mais de 24 h, e o reprocessar em lote (só os com erro, até 100).
+  - **Matriz de isolamento:** as três rotas estão nela.
+  - **Falta:** as telas, pelo Codex (tarefa a criar).
+
 ## 9. Fontes
 
 - Portaria GM/MS nº 5.663/2024: https://bvsms.saude.gov.br/bvs/saudelegis/gm/2024/prt5663_04_11_2024.html

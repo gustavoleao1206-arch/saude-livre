@@ -433,6 +433,7 @@ async function cursorAlheio(
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
     finance_recurring_payables: '/finance/recurring-payables',
+    official_records: `/official-records?unitId=${atk.unitId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -3605,6 +3606,47 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         {},
         true,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // Envio à RNDS, F3: o painel dos envios oficiais da unidade.
+  'GET /official-records': {
+    acesso: APLIC_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/official-records?unitId=${rnd()}`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await listaDaUnidade('GET /official-records', (u) => `/official-records?unitId=${u}`)(m, v, atk, vic);
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (envios oficiais)', atk, vic, 'official_records', rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /official-records/summary': {
+    acesso: APLIC_LER,
+    inocua: () => ({ caminho: `/official-records/summary?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /official-records/summary', (u) => `/official-records/summary?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /official-records/retry': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: '/official-records/retry',
+      corpo: { unitId: rnd(), outboxIds: [rnd()] },
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'reprocessar os envios na unidade de outro tenant',
+        (unitId) => atk.admin.post('/official-records/retry', { unitId, outboxIds: [rnd()] }, chave()),
+        vic,
+      );
+      await comoInexistente(
+        v,
+        'reprocessar um envio que não é da unidade do atacante',
+        (id) => atk.admin.post('/official-records/retry', { unitId: atk.unitId, outboxIds: [id] }, chave()),
+        rnd(),
+      );
+    },
     contencao: na(SEM_ALVO),
   },
   'GET /patients/{id}/applications': {

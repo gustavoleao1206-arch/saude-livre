@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.24.1 — 2026-11-29 (envio ao DataSUS/RNDS, F3: o painel dos envios)
+
+A Portaria GM/MS 5.663/2024 pede o envio em até 24 horas. O painel mostra os envios da unidade, o que passou do prazo e reprocessa os erros em lote. As telas virão do Codex.
+
+### Acrescentado
+- `GET /official-records?unitId=` (`applications.read`), com a leitura auditada (`application.official_records_listed`, sem nomes):
+  - a página dos envios (`OfficialRecordItem`), com a pessoa, a vacina, o vacinador, a situação, o erro e `late`;
+  - filtros: situação, tipo (registro ou cancelamento), `late=true` e o período pela data da aplicação, no fuso da unidade.
+- `GET /official-records/summary?unitId=`: as contagens por situação, os atrasados e a aplicação mais antiga sem confirmação.
+- `POST /official-records/retry` (`applications.write`, `Idempotency-Key`), com `{ unitId, outboxIds }` (até 100):
+  - devolve à fila só os envios com erro e conta os demais em `skipped`;
+  - um envio de outra unidade ou rede dá `resource.not_found`;
+  - auditoria `application.official_record_retried` com `batch: true`.
+- `OFFICIAL_RECORD_DEADLINE_HOURS` (24).
+
 ## 0.24.0 — 2026-11-29 (envio ao DataSUS/RNDS, F2: o fabricante da apresentação)
 
 O RIA-R exige o fabricante pela tabela BRFabricantePNI da RNDS, lida em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0), como na 0.22.2.

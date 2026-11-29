@@ -3,6 +3,8 @@ import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { MaintenanceModule } from '../../core/maintenance/maintenance.module.js';
 import { DisabledRndsProvider, RNDS_PROVIDER, type RndsProvider, SimulatedRndsProvider } from './rnds-provider.js';
+import { OfficialRecordsController } from './official-records.controller.js';
+import { OfficialRecordsService } from './official-records.service.js';
 import { RiaAssembler } from './ria-assembler.js';
 import { RndsQueueService } from './rnds-queue.service.js';
 
@@ -12,8 +14,10 @@ import { RndsQueueService } from './rnds-queue.service.js';
  */
 @Module({
   imports: [MaintenanceModule],
+  controllers: [OfficialRecordsController],
   providers: [
     RndsQueueService,
+    OfficialRecordsService,
     // F2 (envio à RNDS): o montador do RIA-R para o transmissor FHIR, que ainda não entra na configuração.
     RiaAssembler,
     {
