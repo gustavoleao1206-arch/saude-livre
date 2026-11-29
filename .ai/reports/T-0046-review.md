@@ -40,9 +40,11 @@
 - rodado sozinho, o mesmo teste passou na worktree do Codex e na branch sem as telas novas. É instabilidade de tempo, não efeito da T-0046.
 - A primeira tentativa não chegou a rodar: o `NODE_ENV` de desenvolvimento do `.env`, carregado no shell, quebra o `next build`. Os E2E rodam sem carregar o `.env`.
 
-**Pendente, na integração do Claude** (não bloqueia a aprovação):
-- as rotas da transferência e da venda de outra unidade na API fictícia dos E2E;
-- um E2E de ponta a ponta das telas novas contra a API real (envio, recebimento cego, diferença e o caixa de outra unidade);
-- a revisão visual em 375, 768 e 1440 px.
+**E2E de ponta a ponta** (`e2e/multiunit-real.spec.ts`, projeto `fullstack-multiunit`; feito na integração, 29/11):
+- rodou contra a API real no `sl_m10_test`, no build de produção, com a web na 3192 e a API na 3392;
+- 14 de 14 passaram: o primeiro acesso do administrador e os 4 testes do M10;
+- cobre o envio pela tela, o recebimento cego (nenhum "Enviado:" para quem confere), a diferença resolvida pelo administrador e o caixa da REC recebendo a venda da MCZ, com o recibo nº 1 da REC;
+- os saldos do lote são conferidos no razão: MCZ 10 → 7 e REC 2 → 3;
+- em 10 estados das telas novas, rodam o axe (WCAG 2.2 AA) e a conferência de rolagem horizontal, em 375, 768 e 1440 px e nos temas claro e escuro.
 
-As telas novas ainda não têm E2E: a suíte de hoje prova só que nada do que existia quebrou.
+Fica para depois: as rotas da transferência na API fictícia dos E2E com mocks.
