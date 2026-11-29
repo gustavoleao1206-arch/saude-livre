@@ -4,6 +4,26 @@ import userEvent from "@testing-library/user-event";
 import { installBrowserMocks } from "../../../tests/browser-mocks";
 import { RecordActions } from "./record-actions";
 beforeAll(installBrowserMocks);
+it("mantém os controles externos sem ancestral aria-hidden quando o menu está aberto", async () => {
+  const user = userEvent.setup();
+  render(
+    <div className="group/sidebar-wrapper">
+      <nav aria-label="Navegação principal">
+        <a href="/financeiro/transferencias">Transferências</a>
+        <button type="button">Recolher barra lateral</button>
+      </nav>
+      <RecordActions label="Registro exemplo" items={[{ key: "edit", label: "Alterar", onSelect: vi.fn() }]} />
+    </div>,
+  );
+  await user.click(screen.getByRole("button", { name: "Ações: Registro exemplo" }));
+  const menu = screen.getByRole("menu");
+  expect(menu).toBeVisible();
+  const externalControls = Array.from(
+    document.querySelectorAll('a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'),
+  ).filter((element) => !menu.contains(element));
+  expect(externalControls.length).toBeGreaterThanOrEqual(3);
+  for (const control of externalControls) expect(control.closest('[aria-hidden="true"]')).toBeNull();
+});
 it("abre com Enter, navega com setas, fecha com Esc e devolve o foco", async () => {
   const user = userEvent.setup(),
     select = vi.fn();

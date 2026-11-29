@@ -163,6 +163,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
       });
     },
     async reverseTransfer(key, input) {
+      await authorize(s, "finance.approve");
       const v = parse(C.FinanceTransferReversalRequestSchema, input);
       return atomic(db(), () => {
         const t = find(db().financeTransfers, key);

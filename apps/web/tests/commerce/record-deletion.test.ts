@@ -83,6 +83,29 @@ it("quem confirmou não estorna; motivo tem entre 3 e 300 caracteres", async () 
     code: "validation_failed",
   });
 });
+it("recusa estorno com 403 sem permissão de aprovação antes de validar o motivo, sem mudar o razão", async () => {
+  const api = createFinanceMock(admin()),
+    db = getCommerceStore(admin());
+  const t = await api.createTransfer({
+    kind: "transfer",
+    fromAccountId: cid(200),
+    toAccountId: cid(101),
+    amount: "10",
+  });
+  const session = other();
+  const denied = createFinanceMock({
+    ...session,
+    permissions: session.permissions.filter((p) => p !== "finance.approve"),
+    networkPermissions: session.networkPermissions.filter((p) => p !== "finance.approve"),
+  });
+  const before = structuredClone(db);
+  for (const reason of ["Conta incorreta", "ab"])
+    await expect(denied.reverseTransfer(t.id, { reason })).rejects.toMatchObject({
+      code: "access.forbidden",
+      status: 403,
+    });
+  expect(db).toEqual(before);
+});
 it("exige permissão nas duas contas, com rede para conta sem unidade", async () => {
   const api = createFinanceMock(admin()),
     db = getCommerceStore(admin());
@@ -107,7 +130,7 @@ it("exige permissão nas duas contas, com rede para conta sem unidade", async ()
       ...local,
       permissions: local.permissions.filter((p) => p !== "finance.approve"),
     }).reverseTransfer(t.id, { reason: "Conta incorreta" }),
-  ).rejects.toMatchObject({ code: "resource.not_found" });
+  ).rejects.toMatchObject({ code: "access.forbidden", status: 403 });
   db.accounts.find((a) => a.id === cid(101))!.unitId = cid(9997);
   await expect(createFinanceMock(local).reverseTransfer(t.id, { reason: "Conta incorreta" })).rejects.toMatchObject({
     code: "resource.not_found",

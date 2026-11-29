@@ -49,3 +49,21 @@ E2E não executado nem editado, conforme instrução específica da tarefa. Não
 - As demais telas do mapa permanecem para as próximas partes. Backend, contratos, fachadas, primitivos, configurações e E2E não foram alterados.
 - **Pendência identificada por leitura de código:** `apps/web/src/mocks/commerce/reports.ts` exclui `transfer_in`/`transfer_out` do fluxo realizado, mas não exclui seus movimentos `reversal` em banco/cofre. Assim, depois deste novo estorno, o fluxo do mock pode contar a volta entre contas como entrada/saída. A API já exclui `reversal` vinculado a transferência em `apps/api/src/modules/finance/finance-reports.service.ts`. Solicitação: ajustar o filtro do relatório do mock e acrescentar regressão em uma tarefa com esse arquivo autorizado. `reports.ts` não está em `allowed` de `.ai/scope/T-0034.json`; não foi editado nem contornado por alteração no razão. O extrato e os saldos da entrega seguem os movimentos corretamente.
 - Nenhuma solicitação de dependência.
+
+## Rodada 2
+
+- `RecordActions` usa `DropdownMenu modal={false}`, preservando a lógica de retorno ao gatilho e execução da ação após fechar o menu. A regressão abre o menu junto de uma navegação com link e botão e verifica que nenhum controle externo tem ancestral (ou o próprio elemento) com `aria-hidden="true"`.
+- Mantidos os testes de setas, Enter, Esc e retorno do foco. O teste integrado com `DeleteDialog` agora também confirma que o foco entra no diálogo imediatamente após selecionar Excluir, antes de navegar com Tab.
+- `reverseTransfer` começa com `await authorize(s, "finance.approve")`. A ausência de permissão retorna `access.forbidden` (403) antes da validação do motivo, sem alterar o razão. As restrições por conta continuam iguais: conta fora do alcance retorna `resource.not_found`.
+- Acrescentado teste do mock com permissão removida da unidade e da rede, cobrindo motivo válido e inválido e preservação integral do estado. Atualizada a expectativa anterior de ausência de permissão para 403.
+
+Validação:
+
+- Antes das correções de produção, os testes reproduziram a ocultação de controles focáveis e a resposta 404 indevida. Depois das correções, os três arquivos diretamente envolvidos passaram: **21 testes**.
+- `pnpm --filter @sl/web lint`: aprovado.
+- `pnpm --filter @sl/web typecheck`: aprovado.
+- `pnpm --filter @sl/web test`: **120 arquivos e 2.329 testes aprovados**. Permanece o aviso informativo preexistente do Vite sobre `vite-tsconfig-paths`.
+- `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"`: aprovado após formatar o novo teste de componente.
+- `git diff --check`: aprovado. Os seis arquivos alterados nesta rodada estão dentro das políticas de escopo.
+
+E2E não executado nem editado, conforme solicitado. A matriz axe no build de produção fica para a revisão do Claude; nesta rodada a regressão foi verificada em teste de componente. Sem rede, commits, novas dependências ou dados pessoais reais. Nenhuma nova solicitação ao Claude; permanece a pendência de relatório do mock registrada na rodada 1.

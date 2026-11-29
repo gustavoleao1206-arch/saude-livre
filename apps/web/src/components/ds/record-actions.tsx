@@ -73,7 +73,7 @@ export function RecordActions({
       </div>
     );
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button ref={trigger} variant="outline" aria-label={`Ações: ${label}`}>
           Ações

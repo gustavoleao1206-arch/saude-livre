@@ -99,7 +99,8 @@ it("prende o foco e o devolve ao botão de ações ao fechar", async () => {
   const trigger = screen.getByRole("button", { name: "Ações: Rascunho" });
   trigger.focus();
   await user.keyboard("{Enter}{Enter}");
-  await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   for (let i = 0; i < 6; i++) {
     await user.tab();
     expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
