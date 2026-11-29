@@ -22,6 +22,7 @@ export * from './catalog.js';
 export * from './suppliers.js';
 export * from './purchases.js';
 export * from './stock.js';
+export * from './stock-transfers.js';
 export * from './finance.js';
 export * from './sales.js';
 export * from './cash.js';

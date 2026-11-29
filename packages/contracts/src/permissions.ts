@@ -231,6 +231,28 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Registrar e corrigir leituras de temperatura',
   },
+  // M10a (ADR-0024): transferência entre unidades. Códigos novos entram pela regra do papel.
+  {
+    code: 'stock.transfer',
+    module: 'stock',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Enviar e receber transferências de vacinas entre unidades (contagem cega no recebimento)',
+  },
+  {
+    code: 'stock.transfer.request',
+    module: 'stock',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Pedir vacinas a outra unidade e recusar os pedidos recebidos',
+  },
+  {
+    code: 'stock.transfer.resolve',
+    module: 'stock',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Resolver a diferença de uma transferência (perda em trânsito, encontrada ou ficou na origem)',
+  },
   {
     code: 'stock.recall.manage',
     module: 'stock',

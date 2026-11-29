@@ -1,0 +1,839 @@
+import { Injectable } from '@nestjs/common';
+import {
+  isTransferTemperatureInRange,
+  STOCK_SHORT_EXPIRY_DAYS,
+  STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY,
+  STOCK_TRANSFER_OPEN_STATUSES,
+  type StockTransfer,
+  type StockTransferListQueryParsed,
+  type StockTransferPage,
+  type StockTransferResolution,
+  type StockTransferStatus,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import type {
+  StockTransferDispatchCreateSchema,
+  StockTransferDispatchSchema,
+  StockTransferReasonRequestSchema,
+  StockTransferReceiveSchema,
+  StockTransferRequestCreateSchema,
+  StockTransferResolveSchema,
+} from '@sl/contracts';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { reserveDueItems } from '../appointments/reservations.js';
+import { hasAt } from '../purchases/purchase-rules.js';
+import { activeRecallOf, lockLotNumber, postStock } from './stock-ledger.js';
+import { requireUnit } from './stock-reads.service.js';
+import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
+
+type RequestInput = z.output<typeof StockTransferRequestCreateSchema>;
+type DispatchCreateInput = z.output<typeof StockTransferDispatchCreateSchema>;
+type DispatchInput = z.output<typeof StockTransferDispatchSchema>;
+type ReasonInput = z.output<typeof StockTransferReasonRequestSchema>;
+type ReceiveInput = z.output<typeof StockTransferReceiveSchema>;
+type ResolveInput = z.output<typeof StockTransferResolveSchema>;
+
+interface UnitRow {
+  id: string;
+  name: string;
+  legalEntityId: string;
+  timezone: string;
+  status: string;
+}
+
+const TRANSFER_SELECT = {
+  id: true,
+  number: true,
+  status: true,
+  fromUnitId: true,
+  toUnitId: true,
+  fromLegalEntityId: true,
+  toLegalEntityId: true,
+  requestNote: true,
+  requestedAt: true,
+  requestedBy: true,
+  rejectedAt: true,
+  rejectedBy: true,
+  rejectReason: true,
+  dispatchedAt: true,
+  dispatchedBy: true,
+  dispatchTemperature: true,
+  nfeKey: true,
+  dispatchNote: true,
+  receivedAt: true,
+  receivedBy: true,
+  arrivalTemperature: true,
+  arrivalOutOfRange: true,
+  resolvedAt: true,
+  resolvedBy: true,
+  resolveNote: true,
+  cancelledAt: true,
+  cancelledBy: true,
+  cancelReason: true,
+  version: true,
+  items: { select: { productId: true, doses: true } },
+  lines: {
+    select: {
+      id: true,
+      lotId: true,
+      dosesSent: true,
+      shortExpiry: true,
+      dosesCounted: true,
+      dosesReceived: true,
+      expiredInTransit: true,
+      resolution: true,
+    },
+    orderBy: { lotId: 'asc' },
+  },
+} as const satisfies Prisma.StockTransferSelect;
+type TransferRow = Prisma.StockTransferGetPayload<{ select: typeof TRANSFER_SELECT }>;
+
+const fieldError = (path: string, message: string) =>
+  new ProblemException('validation_failed', { errors: [{ path, message }] });
+
+const temperatureOf = (value: Prisma.Decimal | null): number | null => (value === null ? null : Number(value));
+
+/**
+ * Transferência de estoque entre unidades (M10a, ADR-0024). O envio lança `transfer_out` na origem, o recebimento
+ * `transfer_in` no destino (só o que foi contado, sem ver o enviado), e a diferença é resolvida por outra pessoa.
+ */
+@Injectable()
+export class StockTransfersService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
+  ) {}
+
+  // ================================================================ leituras
+
+  async list(auth: RequestAuth, query: StockTransferListQueryParsed): Promise<StockTransferPage> {
+    const readable = auth.units.filter((u) => hasAt(auth.grants, u.id, 'stock.read')).map((u) => u.id);
+    if (query.unitId && !readable.includes(query.unitId)) {
+      throw fieldError('unitId', 'Selecione uma unidade em que você pode consultar o estoque');
+    }
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('stock_transfers', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const filters: Prisma.StockTransferWhereInput[] = [
+        { OR: [{ fromUnitId: { in: readable } }, { toUnitId: { in: readable } }] },
+      ];
+      if (query.unitId) {
+        if (query.direction === 'incoming') filters.push({ toUnitId: query.unitId });
+        else if (query.direction === 'outgoing') filters.push({ fromUnitId: query.unitId });
+        else filters.push({ OR: [{ fromUnitId: query.unitId }, { toUnitId: query.unitId }] });
+      }
+      if (query.status) filters.push({ status: query.status });
+      if (query.open) {
+        filters.push(
+          query.open === 'true'
+            ? { status: { in: [...STOCK_TRANSFER_OPEN_STATUSES] } }
+            : { status: { notIn: [...STOCK_TRANSFER_OPEN_STATUSES] } },
+        );
+      }
+      if (after) filters.push({ id: { lt: after.id } });
+      const rows = await tx.stockTransfer.findMany({
+        where: { AND: filters },
+        select: TRANSFER_SELECT,
+        orderBy: [{ id: 'desc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('stock_transfers', owner, { name: '', id: last.id }),
+      );
+      return { items: await this.views(tx, auth, page.items), nextCursor: page.nextCursor };
+    });
+  }
+
+  async get(auth: RequestAuth, id: string): Promise<StockTransfer> {
+    return this.db.run((tx) => this.viewById(tx, auth, id));
+  }
+
+  // ================================================================ pedido do destino
+
+  async createRequest(auth: RequestAuth, client: ClientInfo, input: RequestInput): Promise<StockTransfer> {
+    const to = requireUnit(auth, input.toUnitId, 'stock.transfer.request', 'pedir vacinas');
+    return this.db.run(async (tx) => {
+      const [from] = await this.unitPair(tx, input.fromUnitId, to.id);
+      const products = await tx.vaccineProduct.findMany({
+        where: { id: { in: input.items.map((i) => i.productId) } },
+        select: { id: true },
+      });
+      if (products.length !== input.items.length) throw fieldError('items', 'Selecione vacinas do catálogo');
+      const number = await this.nextNumber(tx, auth.session.tenantId);
+      const now = this.clock.now();
+      const transfer = await tx.stockTransfer.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          number,
+          fromUnitId: from.id,
+          toUnitId: to.id,
+          fromLegalEntityId: from.legalEntityId,
+          toLegalEntityId: to.legalEntityId,
+          status: 'requested',
+          requestNote: input.note ?? null,
+          requestedAt: now,
+          requestedBy: auth.user.id,
+        },
+        select: { id: true },
+      });
+      await tx.stockTransferItem.createMany({
+        data: input.items.map((i) => ({
+          tenantId: auth.session.tenantId,
+          transferId: transfer.id,
+          productId: i.productId,
+          doses: i.doses,
+        })),
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, to.id, to.name),
+          action: 'stock.transfer_requested',
+          entityType: 'stock_transfer',
+          entityId: transfer.id,
+          entityLabel: `Transferência nº ${String(number)}`,
+          changes: { number, fromUnitId: from.id, toUnitId: to.id, items: input.items, note: input.note ?? null },
+        },
+        tx,
+      );
+      return this.viewById(tx, auth, transfer.id);
+    });
+  }
+
+  async reject(auth: RequestAuth, client: ClientInfo, id: string, input: ReasonInput): Promise<StockTransfer> {
+    return this.db.run(async (tx) => {
+      const t = await this.lockVisible(tx, auth, id, input.version);
+      this.requireStatus(t, ['requested']);
+      if (!hasAt(auth.grants, t.fromUnitId, 'stock.transfer.request')) throw new ProblemException('access.forbidden');
+      await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          status: 'rejected',
+          rejectedAt: this.clock.now(),
+          rejectedBy: auth.user.id,
+          rejectReason: input.reason,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, t.fromUnitId),
+          action: 'stock.transfer_rejected',
+          entityType: 'stock_transfer',
+          entityId: id,
+          entityLabel: `Transferência nº ${String(t.number)}`,
+          changes: { number: t.number, reason: input.reason },
+        },
+        tx,
+      );
+      return this.viewById(tx, auth, id);
+    });
+  }
+
+  // ================================================================ envio
+
+  async dispatchDirect(auth: RequestAuth, client: ClientInfo, input: DispatchCreateInput): Promise<StockTransfer> {
+    const from = requireUnit(auth, input.fromUnitId, 'stock.transfer', 'enviar transferências');
+    return this.db.run(async (tx) => {
+      const [, to] = await this.unitPair(tx, from.id, input.toUnitId);
+      const prepared = await this.prepareDispatch(tx, auth.session.tenantId, { ...from, status: 'active' }, to, input);
+      const number = await this.nextNumber(tx, auth.session.tenantId);
+      const transfer = await tx.stockTransfer.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          number,
+          fromUnitId: from.id,
+          toUnitId: to.id,
+          fromLegalEntityId: from.legalEntityId,
+          toLegalEntityId: to.legalEntityId,
+          status: 'in_transit',
+          ...this.dispatchStamp(auth, input, prepared.nfeKey),
+        },
+        select: { id: true },
+      });
+      await this.postDispatch(tx, auth, transfer.id, from.id, prepared.lines);
+      await this.auditDispatch(tx, auth, client, { id: transfer.id, number, from, to, prepared, input });
+      return this.viewById(tx, auth, transfer.id);
+    });
+  }
+
+  async dispatchRequested(auth: RequestAuth, client: ClientInfo, id: string, input: DispatchInput): Promise<StockTransfer> {
+    return this.db.run(async (tx) => {
+      const t = await this.lockVisible(tx, auth, id, input.version);
+      this.requireStatus(t, ['requested']);
+      const from = requireUnit(auth, t.fromUnitId, 'stock.transfer', 'enviar transferências');
+      const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId);
+      const prepared = await this.prepareDispatch(tx, auth.session.tenantId, { ...from, status: 'active' }, to, input);
+      await tx.stockTransfer.update({
+        where: { id },
+        data: { status: 'in_transit', ...this.dispatchStamp(auth, input, prepared.nfeKey), version: { increment: 1 } },
+      });
+      await this.postDispatch(tx, auth, id, from.id, prepared.lines);
+      await this.auditDispatch(tx, auth, client, { id, number: t.number, from, to, prepared, input });
+      return this.viewById(tx, auth, id);
+    });
+  }
+
+  // ================================================================ cancelamento
+
+  async cancel(auth: RequestAuth, client: ClientInfo, id: string, input: ReasonInput): Promise<StockTransfer> {
+    return this.db.run(async (tx) => {
+      const t = await this.lockVisible(tx, auth, id, input.version);
+      this.requireStatus(t, ['requested', 'in_transit']);
+      const allowed =
+        t.status === 'requested'
+          ? hasAt(auth.grants, t.toUnitId, 'stock.transfer.request')
+          : hasAt(auth.grants, t.fromUnitId, 'stock.transfer');
+      if (!allowed) throw new ProblemException('access.forbidden');
+      // Em trânsito: as doses voltam para a origem (o estorno do envio, nunca apagado).
+      for (const line of t.lines) {
+        const movementId = await postStock(tx, {
+          unitId: t.fromUnitId,
+          lotId: line.lotId,
+          kind: 'transfer_in',
+          onHand: line.dosesSent,
+          reason: 'transfer_cancelled',
+          note: `Transferência nº ${String(t.number)} cancelada`,
+          recordedBy: auth.user.id,
+        });
+        await this.link(tx, auth, movementId, line.id, 'cancel_return');
+      }
+      await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          status: 'cancelled',
+          cancelledAt: this.clock.now(),
+          cancelledBy: auth.user.id,
+          cancelReason: input.reason,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, t.status === 'requested' ? t.toUnitId : t.fromUnitId),
+          action: 'stock.transfer_cancelled',
+          entityType: 'stock_transfer',
+          entityId: id,
+          entityLabel: `Transferência nº ${String(t.number)}`,
+          changes: { number: t.number, status: t.status, reason: input.reason },
+        },
+        tx,
+      );
+      return this.viewById(tx, auth, id);
+    });
+  }
+
+  // ================================================================ recebimento (contagem cega)
+
+  async receive(auth: RequestAuth, client: ClientInfo, id: string, input: ReceiveInput): Promise<StockTransfer> {
+    let reserveAt: UnitRow | null = null;
+    const result = await this.db.run(async (tx) => {
+      const t = await this.lockVisible(tx, auth, id, input.version);
+      this.requireStatus(t, ['in_transit']);
+      if (!hasAt(auth.grants, t.toUnitId, 'stock.transfer')) throw new ProblemException('access.forbidden');
+      if (t.dispatchedBy === auth.user.id) throw new ProblemException('stock.transfer_self');
+      const counts = new Map(input.counts.map((c) => [c.lineId, c.doses]));
+      if (counts.size !== t.lines.length || t.lines.some((l) => !counts.has(l.id))) {
+        throw new ProblemException('stock.transfer_counts_incomplete');
+      }
+      if (t.lines.some((l) => counts.get(l.id)! > l.dosesSent)) {
+        throw new ProblemException('stock.transfer_count_above_sent');
+      }
+      const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId, { allowInactive: true });
+      const today = todayIn(to.timezone, this.clock.now());
+      const lots = await this.lotsById(tx, t.lines.map((l) => l.lotId));
+      const outOfRange = !isTransferTemperatureInRange(input.temperature);
+      const summary: { lotId: string; counted: number; received: number; expired: boolean }[] = [];
+      for (const line of t.lines) {
+        const counted = counts.get(line.id)!;
+        const lot = lots.get(line.lotId)!;
+        const expired = dateOf(lot.expiresOn) < today;
+        const received = expired ? 0 : counted;
+        await tx.stockTransferLine.update({
+          where: { id: line.id },
+          data: { dosesCounted: counted, dosesReceived: received, expiredInTransit: expired },
+        });
+        if (received > 0) {
+          await this.enterAtDestination(tx, auth, t, to, line.id, line.lotId, received, 'receipt', outOfRange, input.temperature);
+        }
+        summary.push({ lotId: line.lotId, counted, received, expired });
+      }
+      const discrepancy = t.lines.some((l) => summary.find((s) => s.lotId === l.lotId)!.received < l.dosesSent);
+      await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          status: discrepancy ? 'discrepancy' : 'received',
+          receivedAt: this.clock.now(),
+          receivedBy: auth.user.id,
+          arrivalTemperature: input.temperature,
+          arrivalOutOfRange: outOfRange,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, to.id, to.name),
+          action: 'stock.transfer_received',
+          entityType: 'stock_transfer',
+          entityId: id,
+          entityLabel: `Transferência nº ${String(t.number)}`,
+          changes: { number: t.number, temperature: input.temperature, outOfRange, lines: summary, discrepancy },
+        },
+        tx,
+      );
+      if (!outOfRange && summary.some((s) => s.received > 0)) reserveAt = to;
+      return this.viewById(tx, auth, id);
+    });
+    await this.reserveAfterEntry(auth, reserveAt);
+    return result;
+  }
+
+  // ================================================================ diferença (outra pessoa)
+
+  async resolve(auth: RequestAuth, client: ClientInfo, id: string, input: ResolveInput): Promise<StockTransfer> {
+    let reserveAt: UnitRow | null = null;
+    const result = await this.db.run(async (tx) => {
+      const t = await this.lockVisible(tx, auth, id, input.version);
+      this.requireStatus(t, ['discrepancy']);
+      if (!hasAt(auth.grants, t.toUnitId, 'stock.transfer.resolve') && !hasAt(auth.grants, t.fromUnitId, 'stock.transfer.resolve')) {
+        throw new ProblemException('access.forbidden');
+      }
+      if (t.dispatchedBy === auth.user.id || t.receivedBy === auth.user.id) {
+        throw new ProblemException('stock.transfer_self');
+      }
+      const pending = t.lines.filter((l) => (l.dosesReceived ?? 0) < l.dosesSent);
+      const chosen = new Map(input.lines.map((l) => [l.lineId, l.resolution]));
+      if (
+        chosen.size !== pending.length ||
+        pending.some((l) => !chosen.has(l.id) || (l.expiredInTransit && chosen.get(l.id) !== 'lost'))
+      ) {
+        throw new ProblemException('stock.transfer_resolution_invalid');
+      }
+      const [from, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId, { allowInactive: true });
+      const summary: { lotId: string; doses: number; resolution: StockTransferResolution }[] = [];
+      let entered = false;
+      for (const line of pending) {
+        const resolution = chosen.get(line.id)!;
+        const doses = line.dosesSent - (line.dosesReceived ?? 0);
+        await tx.stockTransferLine.update({ where: { id: line.id }, data: { resolution } });
+        if (resolution === 'found') {
+          await this.enterAtDestination(
+            tx,
+            auth,
+            t,
+            to,
+            line.id,
+            line.lotId,
+            doses,
+            'found',
+            t.arrivalOutOfRange,
+            temperatureOf(t.arrivalTemperature) ?? 0,
+          );
+          entered = entered || !t.arrivalOutOfRange;
+        } else if (resolution === 'returned') {
+          const movementId = await postStock(tx, {
+            unitId: from.id,
+            lotId: line.lotId,
+            kind: 'transfer_in',
+            onHand: doses,
+            reason: 'transfer_returned',
+            note: `Transferência nº ${String(t.number)}: ficou na origem`,
+            recordedBy: auth.user.id,
+          });
+          await this.link(tx, auth, movementId, line.id, 'returned');
+        }
+        summary.push({ lotId: line.lotId, doses, resolution });
+      }
+      await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          status: 'resolved',
+          resolvedAt: this.clock.now(),
+          resolvedBy: auth.user.id,
+          resolveNote: input.note,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, to.id, to.name),
+          action: 'stock.transfer_resolved',
+          entityType: 'stock_transfer',
+          entityId: id,
+          entityLabel: `Transferência nº ${String(t.number)}`,
+          changes: { number: t.number, lines: summary, reason: input.note },
+        },
+        tx,
+      );
+      if (entered) reserveAt = to;
+      return this.viewById(tx, auth, id);
+    });
+    await this.reserveAfterEntry(auth, reserveAt);
+    return result;
+  }
+
+  // ================================================================ apoio
+
+  /** As duas unidades da rede, diferentes e ativas (o destino pode não estar nos vínculos de quem envia). */
+  private async unitPair(
+    tx: TenantTransactionClient,
+    fromId: string,
+    toId: string,
+    options: { allowInactive?: boolean } = {},
+  ): Promise<[UnitRow, UnitRow]> {
+    if (fromId === toId) throw new ProblemException('stock.transfer_same_unit');
+    const rows = await tx.unit.findMany({
+      where: { id: { in: [fromId, toId] } },
+      select: { id: true, name: true, legalEntityId: true, timezone: true, status: true },
+    });
+    const from = rows.find((u) => u.id === fromId);
+    const to = rows.find((u) => u.id === toId);
+    if (!from) throw fieldError('fromUnitId', 'Selecione uma unidade de origem da rede');
+    if (!to) throw fieldError('toUnitId', 'Selecione uma unidade de destino da rede');
+    if (!options.allowInactive) {
+      if (from.status !== 'active') throw fieldError('fromUnitId', 'A unidade de origem está desativada');
+      if (to.status !== 'active') throw fieldError('toUnitId', 'A unidade de destino está desativada');
+    }
+    return [from, to];
+  }
+
+  /** Confere o envio: temperatura, chave da NF-e entre CNPJs, lotes válidos e sem recolhimento. */
+  private async prepareDispatch(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    from: UnitRow,
+    to: UnitRow,
+    input: DispatchInput | DispatchCreateInput,
+  ) {
+    if (!isTransferTemperatureInRange(input.temperature)) throw new ProblemException('stock.transfer_temperature');
+    const crossEntity = from.legalEntityId !== to.legalEntityId;
+    if (crossEntity && !input.nfeKey) throw new ProblemException('stock.transfer_nfe_required');
+    const lots = await this.lotsById(tx, input.lines.map((l) => l.lotId));
+    if (lots.size !== input.lines.length) throw fieldError('lines', 'Selecione lotes do estoque da unidade de origem');
+    const today = todayIn(from.timezone, this.clock.now());
+    const lines = [...input.lines]
+      .sort((a, b) => a.lotId.localeCompare(b.lotId))
+      .map((l) => {
+        const days = daysBetween(today, dateOf(lots.get(l.lotId)!.expiresOn));
+        if (days < STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY) throw new ProblemException('stock.transfer_lot_short_expiry');
+        return { lotId: l.lotId, doses: l.doses, shortExpiry: days < STOCK_SHORT_EXPIRY_DAYS };
+      });
+    // A trava do número do lote serializa com o registro de um recolhimento (ADR-0010): lote recolhido não viaja.
+    for (const l of lines) {
+      const lot = lots.get(l.lotId)!;
+      await lockLotNumber(tx, tenantId, lot.lotNumber);
+      if (await activeRecallOf(tx, l.lotId)) throw new ProblemException('stock.lot_recalled');
+    }
+    return { crossEntity, nfeKey: crossEntity ? (input.nfeKey ?? null) : null, lines };
+  }
+
+  private dispatchStamp(auth: RequestAuth, input: DispatchInput | DispatchCreateInput, nfeKey: string | null) {
+    return {
+      dispatchedAt: this.clock.now(),
+      dispatchedBy: auth.user.id,
+      dispatchTemperature: input.temperature,
+      nfeKey,
+      dispatchNote: input.note ?? null,
+    };
+  }
+
+  /** Grava as linhas e lança a saída de cada lote na origem, em ordem de lote (ADR-0010). */
+  private async postDispatch(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    transferId: string,
+    fromUnitId: string,
+    lines: readonly { lotId: string; doses: number; shortExpiry: boolean }[],
+  ): Promise<void> {
+    const number = (await tx.stockTransfer.findUnique({ where: { id: transferId }, select: { number: true } }))!.number;
+    for (const l of lines) {
+      const line = await tx.stockTransferLine.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          transferId,
+          lotId: l.lotId,
+          dosesSent: l.doses,
+          shortExpiry: l.shortExpiry,
+        },
+        select: { id: true },
+      });
+      const movementId = await postStock(tx, {
+        unitId: fromUnitId,
+        lotId: l.lotId,
+        kind: 'transfer_out',
+        onHand: -l.doses,
+        reason: 'transfer',
+        note: `Transferência nº ${String(number)}`,
+        recordedBy: auth.user.id,
+      });
+      await this.link(tx, auth, movementId, line.id, 'dispatch');
+    }
+  }
+
+  private async auditDispatch(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    d: {
+      id: string;
+      number: number;
+      from: { id: string; name: string };
+      to: UnitRow;
+      prepared: { crossEntity: boolean; nfeKey: string | null; lines: { lotId: string; doses: number }[] };
+      input: DispatchInput | DispatchCreateInput;
+    },
+  ): Promise<void> {
+    await this.audit.record(
+      {
+        ...this.actorAt(auth, client, d.from.id, d.from.name),
+        action: 'stock.transfer_dispatched',
+        entityType: 'stock_transfer',
+        entityId: d.id,
+        entityLabel: `Transferência nº ${String(d.number)}`,
+        changes: {
+          number: d.number,
+          fromUnitId: d.from.id,
+          toUnitId: d.to.id,
+          crossEntity: d.prepared.crossEntity,
+          lines: d.prepared.lines.map((l) => ({ lotId: l.lotId, doses: l.doses })),
+          temperature: d.input.temperature,
+          nfeKey: d.prepared.nfeKey,
+        },
+      },
+      tx,
+    );
+  }
+
+  /**
+   * Entrada no destino (recebimento ou "encontrada"). Fora da faixa de temperatura, as doses entram bloqueadas
+   * (origem `arrival_temperature` do M04), até o RT liberar ou registrar a perda.
+   */
+  private async enterAtDestination(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    t: TransferRow,
+    to: UnitRow,
+    lineId: string,
+    lotId: string,
+    doses: number,
+    role: 'receipt' | 'found',
+    outOfRange: boolean,
+    temperature: number,
+  ): Promise<void> {
+    const movementId = await postStock(tx, {
+      unitId: to.id,
+      lotId,
+      kind: 'transfer_in',
+      onHand: doses,
+      reason: 'transfer',
+      note: `Transferência nº ${String(t.number)}`,
+      recordedBy: auth.user.id,
+    });
+    await this.link(tx, auth, movementId, lineId, role);
+    if (!outOfRange) return;
+    const reason = `Transferência nº ${String(t.number)} chegou a ${temperature.toFixed(1).replace('.', ',')} °C`;
+    const block = await tx.stockBlock.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        scope: 'unit',
+        unitId: to.id,
+        lotId,
+        origin: 'arrival_temperature',
+        reason,
+        dosesInitial: doses,
+        createdBy: auth.user.id,
+      },
+      select: { id: true },
+    });
+    const blockMovementId = await postStock(tx, {
+      unitId: to.id,
+      lotId,
+      kind: 'block',
+      blocked: doses,
+      blockId: block.id,
+      reason: 'arrival_temperature',
+      note: reason,
+      recordedBy: auth.user.id,
+    });
+    await this.link(tx, auth, blockMovementId, lineId, 'block');
+  }
+
+  /** M07a (AG3): a entrada dá a reserva às doses agendadas que estavam sem. Fora da transação, como no recebimento. */
+  private async reserveAfterEntry(auth: RequestAuth, unit: UnitRow | null): Promise<void> {
+    if (!unit) return;
+    await this.db
+      .run((tx) =>
+        reserveDueItems(tx, {
+          tenantId: auth.session.tenantId,
+          unitId: unit.id,
+          timezone: unit.timezone,
+          now: this.clock.now(),
+          recordedBy: auth.user.id,
+        }),
+      )
+      .catch(() => undefined);
+  }
+
+  private async link(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    movementId: string,
+    lineId: string,
+    role: 'dispatch' | 'receipt' | 'found' | 'returned' | 'cancel_return' | 'block',
+  ): Promise<void> {
+    await tx.stockTransferMovement.create({
+      data: { tenantId: auth.session.tenantId, movementId, lineId, role },
+    });
+  }
+
+  /** Número sequencial da rede, sob trava própria (dois envios ao mesmo tempo não repetem o número). */
+  private async nextNumber(tx: TenantTransactionClient, tenantId: string): Promise<number> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-transfer-number:${tenantId}`}))`;
+    const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT coalesce(max(number), 0)::int + 1 AS n FROM stock_transfers`;
+    return row?.n ?? 1;
+  }
+
+  /** Trava a transferência visível ao usuário e confere a versão (409 se mudou). */
+  private async lockVisible(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    id: string,
+    version: number,
+  ): Promise<TransferRow> {
+    await tx.$queryRaw`SELECT id FROM stock_transfers WHERE id = ${id}::uuid FOR UPDATE`;
+    const t = await tx.stockTransfer.findUnique({ where: { id }, select: TRANSFER_SELECT });
+    if (!t || !this.visible(auth, t)) throw new ProblemException('resource.not_found');
+    if (t.version !== version) throw new ProblemException('resource.version_conflict');
+    return t;
+  }
+
+  private requireStatus(t: TransferRow, allowed: readonly StockTransferStatus[]): void {
+    if (!allowed.includes(t.status as StockTransferStatus)) throw new ProblemException('stock.transfer_state');
+  }
+
+  private visible(auth: RequestAuth, t: { fromUnitId: string; toUnitId: string }): boolean {
+    return hasAt(auth.grants, t.fromUnitId, 'stock.read') || hasAt(auth.grants, t.toUnitId, 'stock.read');
+  }
+
+  private async lotsById(tx: TenantTransactionClient, ids: readonly string[]): Promise<Map<string, LotRow>> {
+    const lots = await tx.stockLot.findMany({ where: { id: { in: [...ids] } }, select: LOT_SELECT });
+    return new Map(lots.map((l) => [l.id, l]));
+  }
+
+  private actorAt(auth: RequestAuth, client: ClientInfo, unitId: string, unitName?: string) {
+    return {
+      ...actorOf(auth, client),
+      unitId,
+      unitName: unitName ?? auth.units.find((u) => u.id === unitId)?.name ?? null,
+    };
+  }
+
+  private async viewById(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockTransfer> {
+    const t = await tx.stockTransfer.findUnique({ where: { id }, select: TRANSFER_SELECT });
+    if (!t || !this.visible(auth, t)) throw new ProblemException('resource.not_found');
+    return (await this.views(tx, auth, [t]))[0]!;
+  }
+
+  private async views(tx: TenantTransactionClient, auth: RequestAuth, rows: readonly TransferRow[]): Promise<StockTransfer[]> {
+    if (rows.length === 0) return [];
+    const unitIds = [...new Set(rows.flatMap((t) => [t.fromUnitId, t.toUnitId]))];
+    const units = new Map(
+      (await tx.unit.findMany({ where: { id: { in: unitIds } }, select: { id: true, name: true } })).map((u) => [
+        u.id,
+        u.name,
+      ]),
+    );
+    const lots = await this.lotsById(tx, rows.flatMap((t) => t.lines.map((l) => l.lotId)));
+    const productIds = [...new Set(rows.flatMap((t) => t.items.map((i) => i.productId)))];
+    const products = new Map(
+      (
+        await tx.vaccineProduct.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, tradeName: true, vaccine: { select: { name: true } } },
+        })
+      ).map((p) => [p.id, p]),
+    );
+    const names = await userNames(
+      tx,
+      rows.flatMap((t) => [t.requestedBy, t.rejectedBy, t.dispatchedBy, t.receivedBy, t.resolvedBy, t.cancelledBy]),
+    );
+    return rows.map((t) => this.view(auth, t, units, lots, products, names));
+  }
+
+  private view(
+    auth: RequestAuth,
+    t: TransferRow,
+    units: ReadonlyMap<string, string>,
+    lots: ReadonlyMap<string, LotRow>,
+    products: ReadonlyMap<string, { tradeName: string; vaccine: { name: string } }>,
+    names: ReadonlyMap<string, string>,
+  ): StockTransfer {
+    const me = auth.user.id;
+    const can = {
+      dispatch: t.status === 'requested' && hasAt(auth.grants, t.fromUnitId, 'stock.transfer'),
+      reject: t.status === 'requested' && hasAt(auth.grants, t.fromUnitId, 'stock.transfer.request'),
+      receive: t.status === 'in_transit' && hasAt(auth.grants, t.toUnitId, 'stock.transfer') && t.dispatchedBy !== me,
+      cancel:
+        (t.status === 'requested' && hasAt(auth.grants, t.toUnitId, 'stock.transfer.request')) ||
+        (t.status === 'in_transit' && hasAt(auth.grants, t.fromUnitId, 'stock.transfer')),
+      resolve:
+        t.status === 'discrepancy' &&
+        (hasAt(auth.grants, t.toUnitId, 'stock.transfer.resolve') ||
+          hasAt(auth.grants, t.fromUnitId, 'stock.transfer.resolve')) &&
+        t.dispatchedBy !== me &&
+        t.receivedBy !== me,
+    };
+    // Conferência cega (M10-1): enquanto viaja, quem pode receber no destino e não enviou não vê o enviado.
+    const blind = t.status === 'in_transit' && hasAt(auth.grants, t.toUnitId, 'stock.transfer') && t.dispatchedBy !== me;
+    const reasonStamp = (at: Date | null, by: string | null, reason: string | null) => {
+      const stamp = stampOf(names, at, by);
+      return stamp ? { ...stamp, reason: reason ?? '' } : null;
+    };
+    return {
+      id: t.id,
+      number: t.number,
+      status: t.status as StockTransferStatus,
+      fromUnit: { id: t.fromUnitId, name: units.get(t.fromUnitId) ?? '' },
+      toUnit: { id: t.toUnitId, name: units.get(t.toUnitId) ?? '' },
+      crossEntity: t.fromLegalEntityId !== t.toLegalEntityId,
+      nfeKey: t.nfeKey,
+      dispatchTemperature: temperatureOf(t.dispatchTemperature),
+      arrivalTemperature: temperatureOf(t.arrivalTemperature),
+      arrivalOutOfRange: t.arrivalOutOfRange,
+      requestNote: t.requestNote,
+      dispatchNote: t.dispatchNote,
+      items: t.items.map((i) => {
+        const p = products.get(i.productId);
+        return { productId: i.productId, tradeName: p?.tradeName ?? '', vaccineName: p?.vaccine.name ?? '', doses: i.doses };
+      }),
+      lines: t.lines.map((l) => ({
+        id: l.id,
+        lot: toLotRef(lots.get(l.lotId)!),
+        dosesSent: blind ? null : l.dosesSent,
+        dosesCounted: l.dosesCounted,
+        dosesReceived: l.dosesReceived,
+        expiredInTransit: l.expiredInTransit,
+        resolution: l.resolution as StockTransferResolution | null,
+        shortExpiry: l.shortExpiry,
+      })),
+      requested: stampOf(names, t.requestedAt, t.requestedBy),
+      rejected: reasonStamp(t.rejectedAt, t.rejectedBy, t.rejectReason),
+      dispatched: stampOf(names, t.dispatchedAt, t.dispatchedBy),
+      received: stampOf(names, t.receivedAt, t.receivedBy),
+      resolved: reasonStamp(t.resolvedAt, t.resolvedBy, t.resolveNote),
+      cancelled: reasonStamp(t.cancelledAt, t.cancelledBy, t.cancelReason),
+      version: t.version,
+      can,
+    };
+  }
+}

@@ -162,3 +162,34 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 | M10c | Claude | Entre CNPJs: a chave da NF-e na transferência, a chave da rede, o repasse por dose (custo do lote + taxa), o extrato e os títulos do fechamento mensal |
 | Telas | Codex | Transferências (lista, pedido, envio, recebimento cego), sugestão, avisos na agenda, na aplicação e no caixa |
 | Integração | Claude | Fachadas na API real, E2E de ponta a ponta e o roteiro "Testar a Etapa 7 sozinho" no README |
+
+### 9.1 M10a: como ficou (29/11/2026, contratos 0.23.0, ADR-0024)
+
+- **Banco:** migração `20261129100000_m10a_transferencias`, com quatro tabelas, todas com RLS forçado, nas duas listas de limpeza e na matriz de RLS:
+  - `stock_transfers`: situação com guarda de transição, carimbos de cada passo, CHECK da chave da NF-e entre CNPJs e CHECK de quem envia, recebe e resolve;
+  - `stock_transfer_items`: o pedido, só de inclusão;
+  - `stock_transfer_lines`: enviado, contagem cega, recebido e destino da diferença, cada um gravado uma vez;
+  - `stock_transfer_movements`: a ligação com o razão, conferida por `stock_transfer_divergences()`.
+- **Razão:** a `stock_post` continua a única porta:
+  - o envio lança `transfer_out` na origem;
+  - o recebimento lança `transfer_in` no destino, só do contado;
+  - "encontrada" lança `transfer_in` no destino, e "ficou na origem" lança `transfer_in` na origem;
+  - o cancelamento em trânsito devolve à origem;
+  - a perda em trânsito fica na linha, sem movimento.
+- **Rotas** (`/stock/transfers`): lista, detalhe, pedido, envio direto, envio do pedido, recusa, cancelamento, recebimento e resolução. `Idempotency-Key` no pedido, nos envios e no recebimento. Todas estão na matriz de isolamento.
+- **Regras:**
+  - caixa de 2 °C a 8 °C para sair;
+  - chegada fora da faixa: as doses entram bloqueadas (`arrival_temperature`);
+  - lote com menos de 2 dias de validade não sai;
+  - lote recolhido não sai;
+  - a contagem cobre todos os lotes e não passa do enviado;
+  - quem enviou não recebe;
+  - quem enviou ou recebeu não resolve;
+  - entre CNPJs, a chave da NF-e é obrigatória e, no mesmo CNPJ, ignorada.
+- **Permissões:**
+  - `stock.transfer`: Gerente e Aplicador;
+  - `stock.transfer.request`: Gerente;
+  - `stock.transfer.resolve`: Gerente, sensível.
+- **Depois do recebimento:** a entrada reserva as doses agendadas da unidade que estavam sem estoque, como no recebimento de nota.
+- **Ficam para a tarefa das telas:** os alertas "a receber" e "com diferença". A tela do estoque liga cada entidade do alerta a uma página, e a entidade nova entra junto com ela.
+- **Testes:** `test/supplies/stock-transfers.e2e.test.ts` (8 casos), mais a matriz de RLS e a de isolamento com as tabelas e as rotas novas.

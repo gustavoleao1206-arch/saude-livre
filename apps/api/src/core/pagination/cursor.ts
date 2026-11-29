@@ -34,6 +34,7 @@ export type NameCursorList =
   | 'stock_receipts'
   | 'stock_requests'
   | 'stock_blocks'
+  | 'stock_transfers'
   | 'stock_recalls'
   | 'stock_inventories'
   | 'temperature_readings'

@@ -635,6 +635,61 @@ export const PROBLEM_CODES = [
     message:
       'Este lote está em recolhimento: as doses continuam bloqueadas até o recolhimento ser encerrado. O descarte continua permitido.',
   },
+  // M10a (0.23.0, ADR-0024): transferência entre unidades.
+  {
+    code: 'stock.transfer_same_unit',
+    status: 422,
+    message: 'Escolha uma unidade de destino diferente da origem.',
+    field: 'toUnitId',
+  },
+  {
+    code: 'stock.transfer_state',
+    status: 409,
+    message: 'Esta transferência mudou de situação. Recarregue a página.',
+  },
+  {
+    code: 'stock.transfer_temperature',
+    status: 422,
+    message: 'A caixa térmica precisa estar entre 2 °C e 8 °C para sair. Ajuste a caixa antes de enviar.',
+    field: 'temperature',
+  },
+  {
+    code: 'stock.transfer_nfe_required',
+    status: 422,
+    message: 'Entre unidades de CNPJs diferentes, informe a chave da NF-e de transferência (44 posições).',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_lot_short_expiry',
+    status: 422,
+    message: 'Um dos lotes vence em menos de 2 dias e não pode ser transferido.',
+    field: 'lines',
+  },
+  {
+    code: 'stock.transfer_counts_incomplete',
+    status: 422,
+    message: 'Conte todos os lotes da transferência (zero, se o lote não chegou).',
+    field: 'counts',
+  },
+  {
+    code: 'stock.transfer_count_above_sent',
+    status: 422,
+    message: 'A contagem de um lote passou do que foi enviado. Conte de novo.',
+    field: 'counts',
+  },
+  {
+    code: 'stock.transfer_self',
+    status: 403,
+    message:
+      'Quem enviou não confirma o recebimento, e quem enviou ou recebeu não resolve a diferença. Peça a outra pessoa.',
+  },
+  {
+    code: 'stock.transfer_resolution_invalid',
+    status: 422,
+    message:
+      'Resolva cada lote com diferença, e só eles. O lote que venceu na viagem só pode ser registrado como perda em trânsito.',
+    field: 'lines',
+  },
   {
     code: 'stock.equipment_locked',
     status: 409,

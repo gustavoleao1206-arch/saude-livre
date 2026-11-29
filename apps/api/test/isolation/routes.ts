@@ -240,6 +240,12 @@ const EST_CONTAR = permissao('stock.count');
 const EST_CANCELAR_INV = permissao(['stock.count', 'stock.adjust']);
 const EST_CONFIG = permissao('stock.settings.manage');
 const EST_TEMPERATURA = permissao('stock.temperature.record');
+const EST_TRANSFERIR = permissao('stock.transfer');
+const EST_PEDIR = permissao('stock.transfer.request');
+const EST_CANCELAR_TRF = permissao(['stock.transfer', 'stock.transfer.request']);
+const EST_RESOLVER = permissao('stock.transfer.resolve');
+/** (M10a) O pedido de transferência da vítima (a semente sempre cria um nas duas redes). */
+const transferenciaDe = (lado: Lado): string => lado.suprimentos.transferenciaId!;
 // Etapa 4a
 const VENDAS_LER = permissao('sales.read');
 const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
@@ -409,6 +415,7 @@ async function cursorAlheio(
     stock_receipts: '/stock/receipts',
     stock_requests: '/stock/requests',
     stock_blocks: '/stock/blocks',
+    stock_transfers: '/stock/transfers',
     stock_recalls: '/stock/recalls',
     stock_inventories: '/stock/inventories',
     temperature_readings: '/cold-equipments',
@@ -1900,6 +1907,168 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.suprimentos.bloqueioId,
         { doses: 1, note: 'Teste de isolamento' },
         true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // M10a (ADR-0024): transferência entre unidades.
+  'GET /stock/transfers': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/transfers', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/transfers',
+        await atk.admin.get('/stock/transfers?limit=100'),
+        atk,
+        vic,
+        'stock_transfers',
+        { podeSerVazia: true },
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/transfers/{id}': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/transfers/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /stock/transfers/:id', atk.admin, 'get', (id) => `/stock/transfers/${id}`, transferenciaDe(vic)),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/requests': {
+    acesso: EST_PEDIR,
+    inocua: () => ({ caminho: '/stock/transfers/requests', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'pedido de transferência a uma unidade de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/transfers/requests',
+            { fromUnitId: id, toUnitId: atk.unitId, items: [{ productId: atk.suprimentos.apresentacaoId, doses: 1 }] },
+            chave(),
+          ),
+        vic.unitId,
+      );
+      v.problema('pedido de transferência a uma unidade de outro tenant', alvo, 'validation_failed', 'fromUnitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers': {
+    acesso: EST_TRANSFERIR,
+    inocua: () => ({ caminho: '/stock/transfers', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'envio para uma unidade de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/transfers',
+            { fromUnitId: atk.unitId, toUnitId: id, lines: [{ lotId: atk.suprimentos.loteId, doses: 1 }], temperature: 5 },
+            chave(),
+          ),
+        vic.unitId,
+      );
+      v.problema('envio para uma unidade de outro tenant', alvo, 'validation_failed', 'toUnitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/{id}/dispatch': {
+    acesso: EST_TRANSFERIR,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/dispatch`,
+      corpo: { version: 1, lines: [{ lotId: rnd(), doses: 1 }], temperature: 5 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/dispatch',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/dispatch`,
+        transferenciaDe(vic),
+        { version: 1, lines: [{ lotId: atk.suprimentos.loteId, doses: 1 }], temperature: 5 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/{id}/reject': {
+    acesso: EST_PEDIR,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/reject`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/reject',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/reject`,
+        transferenciaDe(vic),
+        { version: 1, reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/{id}/cancel': {
+    acesso: EST_CANCELAR_TRF,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/cancel`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/cancel`,
+        transferenciaDe(vic),
+        { version: 1, reason: 'Teste de isolamento' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/{id}/receive': {
+    acesso: EST_TRANSFERIR,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/receive`,
+      corpo: { version: 1, temperature: 5, counts: [{ lineId: rnd(), doses: 1 }] },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/receive',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/receive`,
+        transferenciaDe(vic),
+        { version: 1, temperature: 5, counts: [{ lineId: rnd(), doses: 1 }] },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/{id}/resolve': {
+    acesso: EST_RESOLVER,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/resolve`,
+      corpo: { version: 1, note: 'Teste de isolamento', lines: [{ lineId: rnd(), resolution: 'lost' }] },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/resolve',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/resolve`,
+        transferenciaDe(vic),
+        { version: 1, note: 'Teste de isolamento', lines: [{ lineId: rnd(), resolution: 'lost' }] },
       ),
     contencao: na(SEM_ALVO),
   },

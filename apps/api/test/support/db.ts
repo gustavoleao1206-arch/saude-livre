@@ -112,6 +112,11 @@ export const TENANT_TABLES = [
   'outbound_messages',
   'outbound_message_events',
   'service_message_opt_outs',
+  // M10a (ADR-0024): transferência entre unidades
+  'stock_transfers',
+  'stock_transfer_items',
+  'stock_transfer_lines',
+  'stock_transfer_movements',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */
