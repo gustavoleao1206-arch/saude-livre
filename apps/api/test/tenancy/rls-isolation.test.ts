@@ -1241,7 +1241,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
             // M10a: o item entra num pedido novo (o do fixture já tem a apresentação); a ligação aponta uma saída nova.
             if (table === 'stock_transfer_items') {
               const [requestSql, ...requestParams] = inserts.stock_transfers(b);
-              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${requestSql} RETURNING id`, ...requestParams);
+              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `${requestSql} RETURNING id`,
+                ...requestParams,
+              );
               params[1] = created!.id;
             }
             if (table === 'stock_transfer_movements') {

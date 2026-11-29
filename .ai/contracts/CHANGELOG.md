@@ -10,6 +10,7 @@ Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunid
   - pedidos de criação, envio, recusa, cancelamento, recebimento com a contagem e resolução da diferença;
   - constantes da faixa da caixa térmica (2 °C a 8 °C) e do vencimento mínimo para transferir (2 dias).
 - Rotas:
+  - `GET /stock/transfers/units` (`StockTransferUnitOptionList`: as unidades ativas da rede, com o CNPJ, para escolher origem e destino);
   - `GET /stock/transfers` e `GET /stock/transfers/:id`;
   - `POST /stock/transfers/requests`, `POST /stock/transfers` (envio direto);
   - `POST /stock/transfers/:id/dispatch`, `/reject`, `/cancel`, `/receive` e `/resolve`.

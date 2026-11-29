@@ -37,12 +37,10 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     // 20 doses do lote em MCZ-01, 11 bloqueadas pela perda pendente: 9 disponíveis.
     sup = await semearSuprimentos(admin, 'A', mcz, t.clock.now());
     const roles = await systemRoleIds(owner, net.tenantId);
-    aplMcz = (
-      await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId: mcz }] }, { login: true })
-    ).browser!;
-    aplRec = (
-      await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId: rec }] }, { login: true })
-    ).browser!;
+    aplMcz = (await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId: mcz }] }, { login: true }))
+      .browser!;
+    aplRec = (await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId: rec }] }, { login: true }))
+      .browser!;
     gerente = await signInWith(t, net.manager.email, net.manager.password);
   });
   afterEach(async () => {
@@ -83,6 +81,12 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     );
 
   it('pedido, envio e recebimento cego: o estoque sai da origem e entra no destino, no mesmo lote', async () => {
+    // O Aplicador da MCZ escolhe o destino entre as unidades ativas da rede, inclusive as fora do vínculo dele.
+    const unidades = await aplMcz.get('/stock/transfers/units', { headers: { 'X-Unit-Id': mcz } });
+    expectStatus(unidades, 200);
+    expect((unidades.body as { items: { id: string }[] }).items.map((u) => u.id)).toEqual(
+      expect.arrayContaining([mcz, rec, ssa]),
+    );
     const pedido = transferencia(
       await gerente.post(
         '/stock/transfers/requests',
@@ -130,8 +134,14 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
       lines: [{ lineId: enviada.lines[0]!.id, resolution: 'found' }],
     };
     // O Aplicador não tem a permissão de resolver; o gerente (outra pessoa) resolve.
-    expectProblem(await aplRec.post(`/stock/transfers/${enviada.id}/resolve`, corpo, na(rec, false)), 403, 'access.forbidden');
-    const resolvida = transferencia(await gerente.post(`/stock/transfers/${enviada.id}/resolve`, corpo, na(rec, false)));
+    expectProblem(
+      await aplRec.post(`/stock/transfers/${enviada.id}/resolve`, corpo, na(rec, false)),
+      403,
+      'access.forbidden',
+    );
+    const resolvida = transferencia(
+      await gerente.post(`/stock/transfers/${enviada.id}/resolve`, corpo, na(rec, false)),
+    );
     expect(resolvida).toMatchObject({
       status: 'resolved',
       resolved: { reason: 'Contagem refeita na geladeira' },
@@ -149,7 +159,11 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     expectProblem(
       await admin.post(
         `/stock/transfers/${enviada.id}/resolve`,
-        { version: recebida.version, note: 'Contagem refeita', lines: [{ lineId: enviada.lines[0]!.id, resolution: 'lost' }] },
+        {
+          version: recebida.version,
+          note: 'Contagem refeita',
+          lines: [{ lineId: enviada.lines[0]!.id, resolution: 'lost' }],
+        },
         na(rec, false),
       ),
       403,
@@ -159,7 +173,11 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     const resolvida = transferencia(
       await gerente.post(
         `/stock/transfers/${enviada.id}/resolve`,
-        { version: recebida.version, note: 'A dose não saiu da caixa', lines: [{ lineId: enviada.lines[0]!.id, resolution: 'returned' }] },
+        {
+          version: recebida.version,
+          note: 'A dose não saiu da caixa',
+          lines: [{ lineId: enviada.lines[0]!.id, resolution: 'returned' }],
+        },
         na(rec, false),
       ),
     );
@@ -232,7 +250,11 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     const aplFor = (
       await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId: forUnit }] }, { login: true })
     ).browser!;
-    expectProblem(await aplFor.get(`/stock/transfers/${enviada.id}`, { headers: { 'X-Unit-Id': forUnit } }), 404, 'resource.not_found');
+    expectProblem(
+      await aplFor.get(`/stock/transfers/${enviada.id}`, { headers: { 'X-Unit-Id': forUnit } }),
+      404,
+      'resource.not_found',
+    );
     const lista = await aplFor.get('/stock/transfers', { headers: { 'X-Unit-Id': forUnit } });
     expectStatus(lista, 200);
     expect((lista.body as { items: unknown[] }).items).toEqual([]);

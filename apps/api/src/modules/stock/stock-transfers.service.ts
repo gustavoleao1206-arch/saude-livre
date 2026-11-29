@@ -9,6 +9,7 @@ import {
   type StockTransferPage,
   type StockTransferResolution,
   type StockTransferStatus,
+  type StockTransferUnitOptionList,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type {
@@ -155,6 +156,17 @@ export class StockTransfersService {
     });
   }
 
+  /** As unidades ativas da rede (nome, código e CNPJ), para escolher a origem ou o destino. */
+  async units(): Promise<StockTransferUnitOptionList> {
+    return this.db.run(async (tx) => ({
+      items: await tx.unit.findMany({
+        where: { status: 'active' },
+        select: { id: true, name: true, code: true, legalEntityId: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      }),
+    }));
+  }
+
   async get(auth: RequestAuth, id: string): Promise<StockTransfer> {
     return this.db.run((tx) => this.viewById(tx, auth, id));
   }
@@ -267,7 +279,12 @@ export class StockTransfersService {
     });
   }
 
-  async dispatchRequested(auth: RequestAuth, client: ClientInfo, id: string, input: DispatchInput): Promise<StockTransfer> {
+  async dispatchRequested(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: DispatchInput,
+  ): Promise<StockTransfer> {
     return this.db.run(async (tx) => {
       const t = await this.lockVisible(tx, auth, id, input.version);
       this.requireStatus(t, ['requested']);
@@ -351,7 +368,10 @@ export class StockTransfersService {
       }
       const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId, { allowInactive: true });
       const today = todayIn(to.timezone, this.clock.now());
-      const lots = await this.lotsById(tx, t.lines.map((l) => l.lotId));
+      const lots = await this.lotsById(
+        tx,
+        t.lines.map((l) => l.lotId),
+      );
       const outOfRange = !isTransferTemperatureInRange(input.temperature);
       const summary: { lotId: string; counted: number; received: number; expired: boolean }[] = [];
       for (const line of t.lines) {
@@ -364,7 +384,18 @@ export class StockTransfersService {
           data: { dosesCounted: counted, dosesReceived: received, expiredInTransit: expired },
         });
         if (received > 0) {
-          await this.enterAtDestination(tx, auth, t, to, line.id, line.lotId, received, 'receipt', outOfRange, input.temperature);
+          await this.enterAtDestination(
+            tx,
+            auth,
+            t,
+            to,
+            line.id,
+            line.lotId,
+            received,
+            'receipt',
+            outOfRange,
+            input.temperature,
+          );
         }
         summary.push({ lotId: line.lotId, counted, received, expired });
       }
@@ -405,7 +436,10 @@ export class StockTransfersService {
     const result = await this.db.run(async (tx) => {
       const t = await this.lockVisible(tx, auth, id, input.version);
       this.requireStatus(t, ['discrepancy']);
-      if (!hasAt(auth.grants, t.toUnitId, 'stock.transfer.resolve') && !hasAt(auth.grants, t.fromUnitId, 'stock.transfer.resolve')) {
+      if (
+        !hasAt(auth.grants, t.toUnitId, 'stock.transfer.resolve') &&
+        !hasAt(auth.grants, t.fromUnitId, 'stock.transfer.resolve')
+      ) {
         throw new ProblemException('access.forbidden');
       }
       if (t.dispatchedBy === auth.user.id || t.receivedBy === auth.user.id) {
@@ -518,7 +552,10 @@ export class StockTransfersService {
     if (!isTransferTemperatureInRange(input.temperature)) throw new ProblemException('stock.transfer_temperature');
     const crossEntity = from.legalEntityId !== to.legalEntityId;
     if (crossEntity && !input.nfeKey) throw new ProblemException('stock.transfer_nfe_required');
-    const lots = await this.lotsById(tx, input.lines.map((l) => l.lotId));
+    const lots = await this.lotsById(
+      tx,
+      input.lines.map((l) => l.lotId),
+    );
     if (lots.size !== input.lines.length) throw fieldError('lines', 'Selecione lotes do estoque da unidade de origem');
     const today = todayIn(from.timezone, this.clock.now());
     const lines = [...input.lines]
@@ -699,7 +736,9 @@ export class StockTransfersService {
   /** Número sequencial da rede, sob trava própria (dois envios ao mesmo tempo não repetem o número). */
   private async nextNumber(tx: TenantTransactionClient, tenantId: string): Promise<number> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-transfer-number:${tenantId}`}))`;
-    const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT coalesce(max(number), 0)::int + 1 AS n FROM stock_transfers`;
+    const [row] = await tx.$queryRaw<
+      { n: number }[]
+    >`SELECT coalesce(max(number), 0)::int + 1 AS n FROM stock_transfers`;
     return row?.n ?? 1;
   }
 
@@ -744,7 +783,11 @@ export class StockTransfersService {
     return (await this.views(tx, auth, [t]))[0]!;
   }
 
-  private async views(tx: TenantTransactionClient, auth: RequestAuth, rows: readonly TransferRow[]): Promise<StockTransfer[]> {
+  private async views(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    rows: readonly TransferRow[],
+  ): Promise<StockTransfer[]> {
     if (rows.length === 0) return [];
     const unitIds = [...new Set(rows.flatMap((t) => [t.fromUnitId, t.toUnitId]))];
     const units = new Map(
@@ -753,7 +796,10 @@ export class StockTransfersService {
         u.name,
       ]),
     );
-    const lots = await this.lotsById(tx, rows.flatMap((t) => t.lines.map((l) => l.lotId)));
+    const lots = await this.lotsById(
+      tx,
+      rows.flatMap((t) => t.lines.map((l) => l.lotId)),
+    );
     const productIds = [...new Set(rows.flatMap((t) => t.items.map((i) => i.productId)))];
     const products = new Map(
       (
@@ -794,7 +840,8 @@ export class StockTransfersService {
         t.receivedBy !== me,
     };
     // Conferência cega (M10-1): enquanto viaja, quem pode receber no destino e não enviou não vê o enviado.
-    const blind = t.status === 'in_transit' && hasAt(auth.grants, t.toUnitId, 'stock.transfer') && t.dispatchedBy !== me;
+    const blind =
+      t.status === 'in_transit' && hasAt(auth.grants, t.toUnitId, 'stock.transfer') && t.dispatchedBy !== me;
     const reasonStamp = (at: Date | null, by: string | null, reason: string | null) => {
       const stamp = stampOf(names, at, by);
       return stamp ? { ...stamp, reason: reason ?? '' } : null;
@@ -814,7 +861,12 @@ export class StockTransfersService {
       dispatchNote: t.dispatchNote,
       items: t.items.map((i) => {
         const p = products.get(i.productId);
-        return { productId: i.productId, tradeName: p?.tradeName ?? '', vaccineName: p?.vaccine.name ?? '', doses: i.doses };
+        return {
+          productId: i.productId,
+          tradeName: p?.tradeName ?? '',
+          vaccineName: p?.vaccine.name ?? '',
+          doses: i.doses,
+        };
       }),
       lines: t.lines.map((l) => ({
         id: l.id,

@@ -320,13 +320,17 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
     // (SSA-01), a recusa continua.
     const sameEntity = net.units.find((u) => u.code === 'REC-01')!.id;
     expectProblem(
-      await admin.post(`/sales/${sale.id}/payments`, cash, { headers: { ...chave().headers, 'X-Unit-Id': sameEntity } }),
+      await admin.post(`/sales/${sale.id}/payments`, cash, {
+        headers: { ...chave().headers, 'X-Unit-Id': sameEntity },
+      }),
       409,
       'cash.session_required',
     );
     const otherEntity = net.units.find((u) => u.code === 'SSA-01')!.id;
     expectProblem(
-      await admin.post(`/sales/${sale.id}/payments`, cash, { headers: { ...chave().headers, 'X-Unit-Id': otherEntity } }),
+      await admin.post(`/sales/${sale.id}/payments`, cash, {
+        headers: { ...chave().headers, 'X-Unit-Id': otherEntity },
+      }),
       422,
       'sale.unit_mismatch',
     );

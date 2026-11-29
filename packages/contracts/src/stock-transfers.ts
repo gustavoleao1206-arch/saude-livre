@@ -5,6 +5,7 @@ import {
   cleanMultilineText,
   CursorQuerySchema,
   hasNoDuplicates,
+  listOf,
   nullableFormField,
   pageOf,
   PersonStampSchema,
@@ -140,6 +141,20 @@ export type StockTransferPage = z.infer<typeof StockTransferPageSchema>;
 
 // ---------------------------------------------------------------- consultas
 
+/**
+ * `GET /stock/transfers/units` (`stock.transfer` ou `stock.transfer.request`): as unidades ativas da rede para escolher a
+ * origem ou o destino, inclusive as fora do vínculo de quem envia. Com o CNPJ, para a tela saber quando a chave da NF-e
+ * de transferência é obrigatória.
+ */
+export const StockTransferUnitOptionSchema = z
+  .object({ id: UuidSchema, name: z.string(), code: z.string(), legalEntityId: UuidSchema })
+  .meta({ id: 'StockTransferUnitOption' });
+export type StockTransferUnitOption = z.infer<typeof StockTransferUnitOptionSchema>;
+export const StockTransferUnitOptionListSchema = listOf(StockTransferUnitOptionSchema).meta({
+  id: 'StockTransferUnitOptionList',
+});
+export type StockTransferUnitOptionList = z.infer<typeof StockTransferUnitOptionListSchema>;
+
 /** `GET /stock/transfers` (`stock.read` na origem ou no destino). */
 export const StockTransferListQuerySchema = CursorQuerySchema.extend({
   unitId: UuidSchema.optional(),
@@ -217,7 +232,11 @@ export const StockTransferReceiveSchema = z
       .array(
         z.object({
           lineId: z.uuid({ error: 'Selecione o lote' }),
-          doses: z.number({ error: 'Informe a contagem' }).int().min(0, 'A contagem não pode ser negativa').max(100_000),
+          doses: z
+            .number({ error: 'Informe a contagem' })
+            .int()
+            .min(0, 'A contagem não pode ser negativa')
+            .max(100_000),
         }),
         { error: 'Informe a contagem' },
       )

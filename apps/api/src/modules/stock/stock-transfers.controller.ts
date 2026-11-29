@@ -11,6 +11,7 @@ import {
   StockTransferRequestCreateSchema,
   StockTransferResolveSchema,
   StockTransferSchema,
+  StockTransferUnitOptionListSchema,
   UuidSchema,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -62,6 +63,15 @@ export class StockTransfersController {
     @Query({ schema: StockTransferListQuerySchema }) query: StockTransferListQueryParsed,
   ) {
     return this.transfers.list(auth, query);
+  }
+
+  @Get('units')
+  @RequirePermission(['stock.transfer', 'stock.transfer.request'])
+  @ApiOperation({ operationId: 'listStockTransferUnits', summary: 'Unidades ativas da rede para a transferência' })
+  @ResponseSchema(StockTransferUnitOptionListSchema, { description: 'Unidades (nome, código e CNPJ)' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS)
+  units() {
+    return this.transfers.units();
   }
 
   @Get(':id')

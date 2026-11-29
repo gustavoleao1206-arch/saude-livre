@@ -176,7 +176,7 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
   - "encontrada" lança `transfer_in` no destino, e "ficou na origem" lança `transfer_in` na origem;
   - o cancelamento em trânsito devolve à origem;
   - a perda em trânsito fica na linha, sem movimento.
-- **Rotas** (`/stock/transfers`): lista, detalhe, pedido, envio direto, envio do pedido, recusa, cancelamento, recebimento e resolução. `Idempotency-Key` no pedido, nos envios e no recebimento. Todas estão na matriz de isolamento.
+- **Rotas** (`/stock/transfers`): as unidades ativas da rede para escolher origem e destino (`/units`, com o CNPJ), lista, detalhe, pedido, envio direto, envio do pedido, recusa, cancelamento, recebimento e resolução. `Idempotency-Key` no pedido, nos envios e no recebimento. Todas estão na matriz de isolamento.
 - **Regras:**
   - caixa de 2 °C a 8 °C para sair;
   - chegada fora da faixa: as doses entram bloqueadas (`arrival_temperature`);
@@ -210,4 +210,4 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
   - a guarda do pagamento no banco aceita a unidade do mesmo CNPJ (migração `20261129110100_m10b_pagamento_em_outra_unidade`);
   - devolução e cancelamento continuam na unidade da venda (`sale.unit_mismatch`, com o texto novo).
 - **Testes:** `test/commerce/other-unit.e2e.test.ts` (3 casos) e a rota nova na matriz de isolamento.
-- **Falta:** as telas, numa tarefa do Codex: a busca da venda no caixa e o aviso na agenda e na aplicação.
+- **Telas:** T-0046 preparada em 29/11 (escopo, ficha e prompt; fachadas `features/stock/transfers-data.ts` e `features/sales/other-unit-data.ts`, com `tests/api/multiunit-data-layer.test.ts`). A agenda e a sala de vacina não mudam: as recusas chegam como `dose.other_entity` pelas telas de hoje.

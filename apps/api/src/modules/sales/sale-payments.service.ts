@@ -201,7 +201,11 @@ export class SalePaymentsService {
    * M10-3: a venda de outra unidade do mesmo CNPJ, pelo número e por quem paga, só com o resumo para receber. Cada
    * venda achada vai para a auditoria (número e unidade, sem a pessoa).
    */
-  async findForCounter(auth: RequestAuth, client: ClientInfo, query: SaleOtherUnitQueryParsed): Promise<SaleOtherUnitList> {
+  async findForCounter(
+    auth: RequestAuth,
+    client: ClientInfo,
+    query: SaleOtherUnitQueryParsed,
+  ): Promise<SaleOtherUnitList> {
     if (!hasAt(auth.grants, query.unitId, 'sales.cash.operate')) throw new ProblemException('access.forbidden');
     return this.db.run(async (tx) => {
       const unit = await tx.unit.findUnique({ where: { id: query.unitId }, select: { legalEntityId: true } });
@@ -223,15 +227,17 @@ export class SalePaymentsService {
       });
       const names = await personNames(tx, rows);
       const units = new Map(
-        (await tx.unit.findMany({ where: { id: { in: rows.map((r) => r.unitId) } }, select: { id: true, name: true } })).map(
-          (u) => [u.id, u.name],
-        ),
+        (
+          await tx.unit.findMany({ where: { id: { in: rows.map((r) => r.unitId) } }, select: { id: true, name: true } })
+        ).map((u) => [u.id, u.name]),
       );
       const out: SaleOtherUnitList['items'] = [];
       for (const sale of rows) {
         const visible = await this.namedBeneficiaries(tx, sale);
         const net =
-          moneyToCents(m2(sale.paidTotal)) - moneyToCents(m2(sale.refundedTotal)) - moneyToCents(m2(sale.refundPendingTotal));
+          moneyToCents(m2(sale.paidTotal)) -
+          moneyToCents(m2(sale.refundedTotal)) -
+          moneyToCents(m2(sale.refundPendingTotal));
         out.push({
           id: sale.id,
           number: sale.number!,
@@ -241,7 +247,9 @@ export class SalePaymentsService {
             .map((item) => {
               const hidden = item.itemKind !== 'service' && !visible.has(item.beneficiaryPersonId ?? '');
               return {
-                itemName: hidden ? 'Vacina' : (names.item.get((item.vaccineId ?? item.serviceId ?? item.packageId)!) ?? ''),
+                itemName: hidden
+                  ? 'Vacina'
+                  : (names.item.get((item.vaccineId ?? item.serviceId ?? item.packageId)!) ?? ''),
                 quantity: item.quantity - item.cancelledQuantity,
                 total: m2(item.total),
               };
@@ -302,7 +310,9 @@ export class SalePaymentsService {
       const card =
         input.method === 'debit_card' || input.method === 'credit_card' ? await this.cardRule(tx, sale, input) : null;
       const bankAccountId =
-        input.method === 'pix' || input.method === 'bank_transfer' ? await this.receivingAccount(tx, sale, unitId) : null;
+        input.method === 'pix' || input.method === 'bank_transfer'
+          ? await this.receivingAccount(tx, sale, unitId)
+          : null;
       if (input.method === 'pix') {
         const used = await tx.salePayment.count({ where: { pixE2eId: input.pixE2eId, correctedAt: null } });
         if (used > 0) throw new ProblemException('sale.duplicate_payment_reference');

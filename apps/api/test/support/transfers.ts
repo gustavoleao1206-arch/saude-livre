@@ -29,7 +29,12 @@ export async function addTransferRows(client: PrismaClient, f: TenantFixture): P
         tenantId,
         legalEntityId: f.legalEntityId,
         name: `Destino ${f.label}`,
-        code: `TRF-${f.label.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 4) || 'X'}`,
+        code: `TRF-${
+          f.label
+            .toUpperCase()
+            .replace(/[^0-9A-Z]/g, '')
+            .slice(0, 4) || 'X'
+        }`,
         city: 'Maceió',
         uf: 'AL',
         timezone: 'America/Maceio',

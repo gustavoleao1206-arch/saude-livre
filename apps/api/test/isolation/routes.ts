@@ -1928,11 +1928,34 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'GET /stock/transfers/units': {
+    acesso: EST_CANCELAR_TRF,
+    inocua: () => ({ caminho: '/stock/transfers/units', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/transfers/units',
+        await atk.admin.get('/stock/transfers/units'),
+        atk,
+        vic,
+        'units',
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /stock/transfers/{id}': {
     acesso: EST_LER,
     inocua: () => ({ caminho: `/stock/transfers/${rnd()}`, status: [404] }),
     tenant: (_m, v, atk, vic) =>
-      semRastro(v, 'GET /stock/transfers/:id', atk.admin, 'get', (id) => `/stock/transfers/${id}`, transferenciaDe(vic)),
+      semRastro(
+        v,
+        'GET /stock/transfers/:id',
+        atk.admin,
+        'get',
+        (id) => `/stock/transfers/${id}`,
+        transferenciaDe(vic),
+      ),
     contencao: na(SEM_ALVO),
   },
   'POST /stock/transfers/requests': {
@@ -1964,7 +1987,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) =>
           atk.admin.post(
             '/stock/transfers',
-            { fromUnitId: atk.unitId, toUnitId: id, lines: [{ lotId: atk.suprimentos.loteId, doses: 1 }], temperature: 5 },
+            {
+              fromUnitId: atk.unitId,
+              toUnitId: id,
+              lines: [{ lotId: atk.suprimentos.loteId, doses: 1 }],
+              temperature: 5,
+            },
             chave(),
           ),
         vic.unitId,

@@ -60,7 +60,13 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
         unitId: mcz,
         payerPersonId: familia.maeId,
         items: [
-          { itemKind: 'vaccine', itemId: sup.vacinaId, beneficiaryPersonId: familia.filhoId, quantity: 1, intent: 'scheduled' },
+          {
+            itemKind: 'vaccine',
+            itemId: sup.vacinaId,
+            beneficiaryPersonId: familia.filhoId,
+            quantity: 1,
+            intent: 'scheduled',
+          },
         ],
       },
       na(),
@@ -71,7 +77,11 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
       (await admin.post(`/sales/${rascunho.id}/confirm`, { version: rascunho.version }, na())).body,
     );
     if (!paga) return confirmada;
-    const res2 = await admin.post(`/sales/${rascunho.id}/payments`, { method: 'cash', amount: '150.00', tendered: '150.00' }, na());
+    const res2 = await admin.post(
+      `/sales/${rascunho.id}/payments`,
+      { method: 'cash', amount: '150.00', tendered: '150.00' },
+      na(),
+    );
     expectStatus(res2, 201);
     return SaleSchema.parse(res2.body);
   };
@@ -210,7 +220,10 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
         route: 'intramuscular',
         site: 'left_vastus_lateralis',
         screeningVersion: o.screening.version,
-        screening: o.screening.questions.map((q) => ({ questionId: q.id, answer: q.riskAnswer === 'yes' ? 'no' : 'yes' })),
+        screening: o.screening.questions.map((q) => ({
+          questionId: q.id,
+          answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
+        })),
         guardianId: familia.maeId,
       },
       na(rec),
@@ -218,7 +231,10 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
     expectStatus(aplicada, 201);
     // A venda continua da MCZ; a aplicação e o lote são da REC.
     const gravada = await inTenant(owner, net.tenantId, (tx) =>
-      tx.doseEntitlement.findUniqueOrThrow({ where: { id: dose.id }, select: { soldUnitId: true, applicationUnitId: true, status: true } }),
+      tx.doseEntitlement.findUniqueOrThrow({
+        where: { id: dose.id },
+        select: { soldUnitId: true, applicationUnitId: true, status: true },
+      }),
     );
     expect(gravada).toEqual({ soldUnitId: mcz, applicationUnitId: rec, status: 'applied' });
   });
@@ -229,7 +245,11 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
     const caixaRec = (
       await createUser(t, admin, { memberships: [{ roleId: roles.cashier, unitId: rec }] }, { login: true })
     ).browser!;
-    const registro = await admin.post('/finance/accounts', { kind: 'cash_register', name: 'Caixa REC', unitId: rec }, chave());
+    const registro = await admin.post(
+      '/finance/accounts',
+      { kind: 'cash_register', name: 'Caixa REC', unitId: rec },
+      chave(),
+    );
     expectStatus(registro, 201);
     const sessao = await caixaRec.post(
       '/cash/sessions',
@@ -239,12 +259,19 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
     expectStatus(sessao, 201);
 
     // Sem a venda completa: o caixa da REC não lê as vendas da MCZ.
-    expectProblem(await caixaRec.get(`/sales/${aberta.id}`, { headers: { 'X-Unit-Id': rec } }), 404, 'resource.not_found');
+    expectProblem(
+      await caixaRec.get(`/sales/${aberta.id}`, { headers: { 'X-Unit-Id': rec } }),
+      404,
+      'resource.not_found',
+    );
     const achadas = SaleOtherUnitListSchema.parse(
       (
-        await caixaRec.get(`/sales/other-units?unitId=${rec}&number=${String(aberta.number)}&personId=${familia.maeId}`, {
-          headers: { 'X-Unit-Id': rec },
-        })
+        await caixaRec.get(
+          `/sales/other-units?unitId=${rec}&number=${String(aberta.number)}&personId=${familia.maeId}`,
+          {
+            headers: { 'X-Unit-Id': rec },
+          },
+        )
       ).body,
     );
     expect(achadas.items).toHaveLength(1);
