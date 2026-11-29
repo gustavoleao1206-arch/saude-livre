@@ -199,7 +199,9 @@ Feita na C-23 (29/11/2026; `.ai/contracts/CHANGELOG.md`, 0.23.0). O "Gerente" da
 - **Cancelar preço agendado** (G7): `POST /sale-prices/:id/cancel` — `sales.prices.manage`, só antes da vigência; a linha fica com a marca de cancelada (a tabela continua só de inclusão no valor).
 - **Anular contato do CRM** (G12): `POST /crm/contacts/:id/void` — `crm.contact`, o autor nas primeiras 24 h ou o Gerente; motivo de uma lista fechada (sem texto livre, como o registro). Se o contato tinha "não quer mais receber", a anulação **não** devolve o consentimento: isso só pela autorização do titular.
 
-## 6. Frente 3 — Painel gerencial (contratos 0.18.0)
+## 6. Frente 3 — Painel gerencial (contratos 0.29.0, provisório; reservado como 0.18.0)
+
+**Backend feito na C-24 (29/11/2026; `.ai/contracts/CHANGELOG.md`, 0.29.0).** A receita líquida usa o valor vigente da venda (a cancelada sai do período em que foi confirmada), porque a venda não guarda o total da data da confirmação. Caixa por unidade e cartões ficaram fora desta versão (já têm telas próprias). Desempenho com 60 mil aplicações e 20 mil vendas em 365 dias: p95 de 220 ms no painel da rede por mês (meta de 500 ms).
 
 ### 6.1 Permissão (decisão 39)
 

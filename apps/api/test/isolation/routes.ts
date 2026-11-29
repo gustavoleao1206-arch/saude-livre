@@ -250,6 +250,7 @@ const transferenciaDe = (lado: Lado): string => lado.suprimentos.transferenciaId
 const VENDAS_LER = permissao('sales.read');
 const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
 const FIN_LER = permissao('finance.read');
+const PAINEL = permissao('dashboard.management.read');
 const FIN_ESCREVER = permissao('finance.write');
 const FIN_APROVAR = permissao('finance.approve', 'network');
 const FIN_CONFIG = permissao('finance.settings.manage', 'network');
@@ -7470,6 +7471,52 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
 
+  'GET /dashboard/management': {
+    acesso: PAINEL,
+    inocua: () => ({ caminho: '/dashboard/management?from=2026-01-01&to=2026-01-31', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /dashboard/management',
+        await atk.admin.get('/dashboard/management?from=2026-01-01&to=2026-12-31'),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'painel gerencial da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/dashboard/management?unitId=${unitId}&from=2026-01-01&to=2026-12-31`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /dashboard/management/breakdown': {
+    acesso: PAINEL,
+    inocua: () => ({
+      caminho: '/dashboard/management/breakdown?from=2026-01-01&to=2026-01-31&indicator=net_revenue&dimension=unit',
+      status: [200],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /dashboard/management/breakdown',
+        await atk.admin.get(
+          '/dashboard/management/breakdown?from=2026-01-01&to=2026-12-31&indicator=expenses&dimension=category',
+        ),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'detalhamento do painel da unidade de outro tenant',
+        (unitId) =>
+          atk.admin.get(
+            `/dashboard/management/breakdown?unitId=${unitId}&from=2026-01-01&to=2026-12-31&indicator=net_revenue&dimension=unit`,
+          ),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /finance/cash-flow': {
     acesso: FIN_LER,
     inocua: () => ({ caminho: '/finance/cash-flow?from=2026-01-01&to=2026-01-31', status: [200] }),

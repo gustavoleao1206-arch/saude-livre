@@ -33,6 +33,7 @@ import { LookupsModule } from './modules/lookups/lookups.module.js';
 import { MeModule } from './modules/me/me.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { CashModule } from './modules/cash/cash.module.js';
@@ -93,6 +94,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     MessagingModule,
     AppointmentsModule,
     FinanceModule,
+    DashboardModule,
     SalesModule,
     CashModule,
     CompaniesModule,

@@ -42,3 +42,4 @@ export * from './crm.js';
 export * from './appointments.js';
 export * from './packages.js';
 export * from './reports.js';
+export * from './dashboard-management.js';

@@ -1,0 +1,193 @@
+import { addDays, ApplicationOptionsSchema, localDateTimeOf } from '@sl/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runInTenantTransaction, type TenantTransactionClient } from '../../src/core/tenancy/tenant-transaction.js';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { createTestApp, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
+import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
+import { signInAdmin, signInWith } from '../support/admin.js';
+import { semearComercial } from '../support/commerce.js';
+import { createOwnerClient } from '../support/db.js';
+import { chave, semearFamilia } from '../support/patients.js';
+import { semearSuprimentos } from '../support/supplies.js';
+
+/**
+ * C-24 (`.ai/architecture/M06-revisao-financeiro.md`, 6.2): o tempo do painel gerencial com a massa de desempenho de uma
+ * rede com 5 mil pessoas em 12 meses, nas 4 unidades da rede de teste. São 60 mil aplicações, cada uma com o direito de
+ * dose e o consumo no razão, e 20 mil vendas confirmadas, espalhadas por 365 dias. A massa é clonada por SQL, como dono,
+ * a partir de uma aplicação e de uma venda feitas pela API.
+ *
+ * Meta (p95): o painel e o detalhamento em até 500 ms, por unidade e da rede, com 366 dias.
+ * Fora da suíte padrão (lenta): `SL_PERF=1 pnpm --filter @sl/api exec vitest run test/perf/dashboard.perf.test.ts`.
+ */
+const enabled = process.env.SL_PERF === '1';
+const APLICACOES = Number(process.env.SL_PERF_APPLICATIONS ?? 60_000);
+const VENDAS = Number(process.env.SL_PERF_SALES ?? 20_000);
+const DIAS = 365;
+const RODADAS = 7;
+const META_MS = 500;
+
+async function colunas(tx: TenantTransactionClient, tabela: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ column_name: string }[]>`
+    SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = ${tabela} ORDER BY ordinal_position`;
+  return rows.map((row) => row.column_name);
+}
+async function clonar(tx: TenantTransactionClient, tabela: string, baseId: string, trocas: Record<string, string>) {
+  const cols = await colunas(tx, tabela);
+  const select = cols.map((c) => trocas[c] ?? `b.${c}`).join(', ');
+  return tx.$executeRawUnsafe(
+    `INSERT INTO ${tabela} (${cols.join(', ')}) SELECT ${select} FROM ${tabela} b CROSS JOIN semente s WHERE b.id = $1::uuid`,
+    baseId,
+  );
+}
+const p95 = (amostras: number[]) => {
+  const ordenadas = [...amostras].sort((a, b) => a - b);
+  return ordenadas[Math.min(ordenadas.length - 1, Math.ceil(ordenadas.length * 0.95) - 1)]!;
+};
+
+describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 meses)', () => {
+  let owner: PrismaClient;
+  let t: TestApp;
+  let net: NetworkFixture;
+  let admin: TestBrowser;
+  let mcz: string;
+  let hoje: string;
+  const resultados: string[] = [];
+
+  beforeAll(async () => {
+    owner = createOwnerClient();
+    t = await createTestApp();
+    net = await seedNetwork(owner, t.clock.now());
+    admin = await signInAdmin(t, net);
+    const gerente = await signInWith(t, net.manager.email, net.manager.password);
+    mcz = net.manager.unitIds[0]!;
+    const unidade = await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: mcz } }));
+    hoje = localDateTimeOf(t.clock.now(), unidade.timezone).date;
+    const familia = await semearFamilia(admin, 'A', t.clock.now());
+    const sup = await semearSuprimentos(admin, 'A', mcz, t.clock.now());
+    const com = await semearComercial(admin, 'A', mcz, unidade.legalEntityId, sup.vacinaId, familia);
+    expectStatus(
+      await admin.put(`/users/${net.manager.id}/professional-registry`, {
+        registry: { council: 'COREN', number: '123456', uf: 'al' },
+      }),
+      200,
+    );
+    const na = { headers: { ...chave().headers, 'X-Unit-Id': mcz } };
+    const opcoes = ApplicationOptionsSchema.parse(
+      (await gerente.get(`/applications/options?unitId=${mcz}&entitlementId=${com.direitoId}`, na)).body,
+    );
+    const aplicada = await gerente.post(
+      '/applications',
+      {
+        unitId: mcz,
+        entitlementId: com.direitoId,
+        lotId: sup.loteId,
+        dose: 'D1',
+        route: 'intramuscular',
+        site: 'left_vastus_lateralis',
+        screeningVersion: opcoes.screening.version,
+        screening: opcoes.screening.questions.map((q) => ({
+          questionId: q.id,
+          answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
+        })),
+        guardianId: familia.maeId,
+      },
+      chave(),
+    );
+    expectStatus(aplicada, 201);
+    const aplicacaoId = (aplicada.body as { id: string }).id;
+    const unidades = net.units.map((u) => u.id);
+    await runInTenantTransaction(
+      owner,
+      { tenantId: net.tenantId },
+      async (tx) => {
+        const base = await tx.vaccineApplication.findUniqueOrThrow({ where: { id: aplicacaoId } });
+        await tx.$executeRawUnsafe(
+          `CREATE TEMP TABLE semente ON COMMIT DROP AS
+             SELECT g, uuidv7() AS ent_id, uuidv7() AS mov_id, uuidv7() AS app_id,
+                    ($1::uuid[])[1 + g % array_length($1::uuid[], 1)] AS unit_id,
+                    now() - (g % ${String(DIAS)}) * interval '1 day' - (g % 600) * interval '1 minute' AS at
+               FROM generate_series(1, ${String(APLICACOES)}) AS g`,
+          unidades,
+        );
+        await clonar(tx, 'dose_entitlements', base.entitlementId, {
+          id: 's.ent_id',
+          dose_index: '1000 + s.g',
+          created_at: 's.at',
+          sold_unit_id: 's.unit_id',
+          application_unit_id: 's.unit_id',
+        });
+        await clonar(tx, 'stock_movements', base.stockMovementId, {
+          id: 's.mov_id',
+          unit_id: 's.unit_id',
+          recorded_at: 's.at',
+        });
+        await clonar(tx, 'vaccine_applications', aplicacaoId, {
+          id: 's.app_id',
+          unit_id: 's.unit_id',
+          entitlement_id: 's.ent_id',
+          stock_movement_id: 's.mov_id',
+          applied_at: 's.at',
+          created_at: 's.at',
+        });
+        await tx.$executeRawUnsafe('DROP TABLE semente');
+        await tx.$executeRawUnsafe(
+          `CREATE TEMP TABLE semente ON COMMIT DROP AS
+             SELECT g, uuidv7() AS id, ($1::uuid[])[1 + g % array_length($1::uuid[], 1)] AS unit_id,
+                    now() - (g % ${String(DIAS)}) * interval '1 day' - (g % 600) * interval '1 minute' AS at
+               FROM generate_series(1, ${String(VENDAS)}) AS g`,
+          unidades,
+        );
+        await clonar(tx, 'sales', com.vendaId, {
+          id: 's.id',
+          unit_id: 's.unit_id',
+          number: '1000000 + s.g',
+          created_at: 's.at',
+          updated_at: 's.at',
+          confirmed_at: 's.at',
+        });
+        await tx.$executeRawUnsafe('ANALYZE vaccine_applications, stock_movements, dose_entitlements, sales');
+      },
+      { timeout: 900_000, maxWait: 30_000 },
+    );
+  }, 1_200_000);
+
+  afterAll(async () => {
+    console.warn(resultados.join('\n'));
+    await t.close();
+    await owner.$disconnect();
+  });
+
+  const medir = async (rotulo: string, url: string) => {
+    const amostras: number[] = [];
+    for (let i = 0; i < RODADAS; i += 1) {
+      const comeco = performance.now();
+      expectStatus(await admin.get(url), 200);
+      amostras.push(performance.now() - comeco);
+    }
+    const valor = Math.round(p95(amostras));
+    resultados.push(`${String(valor).padStart(5)} ms  ${rotulo}`);
+    return valor;
+  };
+  const periodo = () => `from=${addDays(hoje, -365)}&to=${hoje}`;
+
+  it.each([
+    ['rede, painel por mês', () => `/dashboard/management?${periodo()}&groupBy=month`],
+    ['rede, painel por dia, ano anterior', () => `/dashboard/management?${periodo()}&groupBy=day&compare=last_year`],
+    ['unidade, painel por semana', () => `/dashboard/management?${periodo()}&groupBy=week&unitId=${mcz}`],
+    [
+      'rede, receita por forma de pagamento',
+      () => `/dashboard/management/breakdown?${periodo()}&indicator=net_revenue&dimension=payment_method`,
+    ],
+    [
+      'rede, custo por vacina',
+      () => `/dashboard/management/breakdown?${periodo()}&indicator=vaccine_cost&dimension=vaccine`,
+    ],
+    [
+      'unidade, doses aplicadas por dia',
+      () => `/dashboard/management/breakdown?${periodo()}&indicator=doses_applied&dimension=day&unitId=${mcz}`,
+    ],
+  ])('%s em até 500 ms (p95)', async (rotulo, url) => {
+    expect(await medir(rotulo, url())).toBeLessThanOrEqual(META_MS);
+  });
+});
