@@ -1,8 +1,11 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
+import { Badge } from "@/components/ui/badge";
 import { usePackages } from "@/features/packages/shared";
 import { SupplyForm, CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -40,7 +43,7 @@ function Prices() {
   const state = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
   const services = useCursor(useCallback((cursor?: string) => sales.services({ cursor }), [sales]));
   const [tab, setTab] = useState("prices"),
-    [price, setPrice] = useState<C.SaleCurrentPrice | "new" | null>(null),
+    [price, setPrice] = useState<C.SaleCurrentPrice | C.SalePriceEntry | "new" | null>(null),
     [history, setHistory] = useState<C.SaleCurrentPrice | null>(null),
     [service, setService] = useState<C.SaleService | "new" | null>(null),
     [toggle, setToggle] = useState<C.SaleService | null>(null),
@@ -129,7 +132,14 @@ function Prices() {
       )}
       {history && (
         <Modal title={`Histórico de ${history.itemName}`} onClose={() => setHistory(null)}>
-          <PriceHistory item={history} />
+          <PriceHistory
+            item={history}
+            onChange={() => state.reload()}
+            onEdit={(entry) => {
+              setHistory(null);
+              setPrice(entry);
+            }}
+          />
         </Modal>
       )}
       {service && (
@@ -178,8 +188,23 @@ function Prices() {
     </>
   );
 }
-function PriceHistory({ item }: { item: C.SaleCurrentPrice }) {
-  const { sales, unitId, timezone } = useCommerce();
+function PriceHistory({
+  item,
+  onEdit,
+  onChange,
+}: {
+  item: C.SaleCurrentPrice;
+  onEdit: (entry: C.SalePriceEntry) => void;
+  onChange: () => void;
+}) {
+  const { sales, unitId, timezone, network } = useCommerce();
+  const [remove, setRemove] = useState<C.SalePriceEntry | null>(null);
+  const [evaluatedAt, setEvaluatedAt] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setEvaluatedAt(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const permissionReason = network("sales.prices.manage") ? null : "Só a gestão da rede altera a tabela de preços.";
   const list = useCursor(
     useCallback(
       (cursor?: string) => sales.priceHistory({ unitId, itemKind: item.itemKind, itemId: item.itemId, cursor }),
@@ -188,17 +213,65 @@ function PriceHistory({ item }: { item: C.SaleCurrentPrice }) {
   );
   return (
     <>
-      <Table caption="Histórico de preços" labels={["Preço", "Origem", "Vigência", "Quem cadastrou"]}>
+      <Table caption="Histórico de preços" labels={["Preço", "Origem", "Vigência", "Quem cadastrou", "Ações"]}>
         {list.items.map((p) => (
           <tr key={p.id}>
             <td>{formatMoney(p.price)}</td>
             <td>{p.unitName ?? "Rede"}</td>
             <td>{dateTime(p.validFrom, timezone)}</td>
-            <td>{p.created.name}</td>
+            <td>
+              {p.created.name}
+              {p.cancelled && (
+                <div>
+                  <Badge variant="secondary">Cancelado</Badge>
+                  <p>
+                    Cancelado por {p.cancelled.name} em {dateTime(p.cancelled.at, timezone)}
+                  </p>
+                </div>
+              )}
+            </td>
+            <td>
+              <RecordActions
+                label={`${item.itemName} · ${p.unitName ?? "Rede"} · ${dateTime(p.validFrom, timezone)}`}
+                items={[
+                  { key: "edit", label: "Alterar", disabledReason: permissionReason, onSelect: () => onEdit(p) },
+                  {
+                    key: "delete",
+                    label: "Excluir",
+                    tone: "danger",
+                    disabledReason:
+                      permissionReason ??
+                      (p.cancelled
+                        ? "Preço já cancelado."
+                        : Date.parse(p.validFrom) <= evaluatedAt
+                          ? "Preço em vigor: para trocá-lo, cadastre um preço novo."
+                          : null),
+                    onSelect: () => setRemove(p),
+                  },
+                ]}
+              />
+            </td>
           </tr>
         ))}
       </Table>
       <ListState list={list} />
+      {remove && (
+        <DeleteDialog
+          effect="cancel"
+          recordName="este preço agendado"
+          title="Excluir este preço agendado?"
+          description="Ele não entra em vigor e fica no histórico como cancelado."
+          onClose={() => setRemove(null)}
+          onConfirm={async () => {
+            try {
+              await sales.cancelPrice(remove.id);
+            } finally {
+              list.reload();
+              onChange();
+            }
+          }}
+        />
+      )}
     </>
   );
 }
@@ -211,7 +284,7 @@ export const futureDate = z.string().transform((v, ctx) => {
   }
   return d.toISOString();
 });
-function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice; onDone: () => void }) {
+function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice | C.SalePriceEntry; onDone: () => void }) {
   const { sales, catalog, unitId } = useCommerce();
   const state = useLoad(
     useCallback(
@@ -230,10 +303,16 @@ function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice; onDone: 
       price: brazilianMoneySchema(),
       validFrom: futureDate,
     })
-    .transform((v) => ({ ...v, unitId: v.scope === "network" ? null : unitId }))
+    .transform((v) => ({
+      ...v,
+      unitId: v.scope === "network" ? null : initial && "unitId" in initial ? (initial.unitId ?? unitId) : unitId,
+    }))
     .transform(contractInput(C.SalePriceCreateRequestSchema));
   return (
     <>
+      {initial && "created" in initial && (
+        <Notice>Alterar cria um preço novo, com a vigência que você escolher; o atual continua no histórico.</Notice>
+      )}
       <LoadState state={state} />
       {state.data && (
         <CommerceForm
@@ -241,7 +320,7 @@ function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice; onDone: 
           defaults={{
             itemKind: initial?.itemKind ?? "vaccine",
             itemId: initial?.itemId ?? "",
-            scope: "unit",
+            scope: initial && "unitId" in initial && initial.unitId === null ? "network" : "unit",
             price: initial ? moneyInput(initial.price) : "",
             validFrom: "",
           }}

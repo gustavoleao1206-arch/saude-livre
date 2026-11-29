@@ -117,7 +117,8 @@ export function useCrmPages<T, P extends { items: T[]; nextCursor: string | null
     }
   }
   return {
-    page: current ? state.page : undefined,
+    // Mantém os gatilhos durante a recarga; uma troca de consulta/unidade descarta a página.
+    page: state.identity?.loader === loader ? state.page : undefined,
     error: current ? state.error : undefined,
     busy: !current || state.busy,
     more,

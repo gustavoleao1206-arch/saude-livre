@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useCallback } from "react";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
+import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTimeIn } from "@/lib/format";
@@ -24,7 +26,29 @@ export function CrmHistoryPage({ personId }: { personId?: string | string[] }) {
   );
 }
 function History({ personId }: { personId?: string }) {
-  const { api, unitId, timezone } = useCrm();
+  const { api, unitId, timezone, session } = useCrm();
+  const [remove, setRemove] = useState<C.CrmContact | null>(null);
+  const [evaluatedAt, setEvaluatedAt] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setEvaluatedAt(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const canAt = (id: string, permission: C.PermissionCode) =>
+    session.networkPermissions.includes(permission) ||
+    (id === session.activeUnitId && session.permissions.includes(permission));
+  function disabledReason(contact: C.CrmContact) {
+    if (contact.voided) return "Registro já anulado.";
+    if (!canAt(contact.unitId, "crm.contact")) return "Sem permissão para registrar contatos.";
+    if (
+      !canAt(contact.unitId, "crm.void") &&
+      !(
+        contact.created.userId === session.user.id &&
+        evaluatedAt - Date.parse(contact.created.at) <= C.CRM_CONTACT_VOID_WINDOW_HOURS * 3600000
+      )
+    )
+      return "Passadas 24 horas, ou num registro de outra pessoa, só o Gerente anula.";
+    return null;
+  }
   const state = useCrmPages<C.CrmContact, C.CrmContactPage>(
     useCallback((cursor?: string) => api.history({ unitId, personId, cursor }), [api, unitId, personId]),
     contactKey,
@@ -59,6 +83,27 @@ function History({ personId }: { personId?: string }) {
             <p className="text-sm">
               Quem foi contatado: {contact.contacted.name} · {C.CRM_CONTACT_RELATION_LABELS[contact.contacted.relation]}
             </p>
+            {contact.voided && (
+              <div className="space-y-2">
+                <Badge variant="secondary">Anulado</Badge>
+                <p>{C.CRM_CONTACT_VOID_REASON_LABELS[contact.voided.reason]}</p>
+                <p>
+                  Anulado por {contact.voided.name} em {formatDateTimeIn(contact.voided.at, timezone)}
+                </p>
+              </div>
+            )}
+            <RecordActions
+              label={`${contact.person.name} · ${formatDateTimeIn(contact.created.at, timezone)}`}
+              items={[
+                {
+                  key: "delete",
+                  label: "Excluir",
+                  tone: "danger",
+                  disabledReason: disabledReason(contact),
+                  onSelect: () => setRemove(contact),
+                },
+              ]}
+            />
             <dl className="space-y-2 text-sm">
               <div>
                 <dt className="text-muted-foreground">Lista</dt>
@@ -80,6 +125,29 @@ function History({ personId }: { personId?: string }) {
           </li>
         ))}
       </ol>
+      {remove && (
+        <DeleteDialog
+          effect="cancel"
+          recordName="este registro de contato"
+          title="Excluir este registro de contato?"
+          description={`O registro fica no histórico, marcado como anulado, e a pessoa volta à lista se ainda tiver doses a oferecer.${remove.outcome === "opted_out" ? " A autorização retirada não volta: só o titular autoriza de novo." : ""}`}
+          reason={{
+            kind: "options",
+            options: C.CRM_CONTACT_VOID_REASONS.map((value) => ({
+              value,
+              label: C.CRM_CONTACT_VOID_REASON_LABELS[value],
+            })),
+          }}
+          onClose={() => setRemove(null)}
+          onConfirm={async (reason) => {
+            try {
+              await api.voidContact(remove.id, { reason: C.CrmContactVoidReasonSchema.parse(reason) });
+            } finally {
+              state.reload();
+            }
+          }}
+        />
+      )}
       <PageState state={state} empty="Nenhum contato registrado para esta consulta." />
     </>
   );

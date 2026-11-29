@@ -162,10 +162,27 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         return t;
       });
     },
-    // 0.23.0 (C-23, G6): a regra do estorno no mock vem na T-0034, espelhando a API
-    // (`.ai/architecture/M06-revisao-financeiro.md`, 5.3).
-    async reverseTransfer() {
-      return fail("resource.not_found");
+    async reverseTransfer(key, input) {
+      await authorize(s, "finance.approve");
+      const v = parse(C.FinanceTransferReversalRequestSchema, input);
+      return atomic(db(), () => {
+        const t = find(db().financeTransfers, key);
+        for (const ref of [t.from, t.to]) {
+          const account = find(db().accounts, ref.id);
+          if (
+            !network("finance.approve") &&
+            !(account.unitId && account.unitId === s.activeUnitId && s.permissions.includes("finance.approve"))
+          )
+            fail("resource.not_found");
+        }
+        if (!(t.status === "done" || (t.kind === "deposit" && t.status === "in_transit")))
+          fail("finance.invalid_transition");
+        if (t.recorded.userId === s.user.id || t.received?.userId === s.user.id) fail("finance.self_approval");
+        t.status = "reversed";
+        t.reversed = { ...stamp(s), reason: v.reason };
+        post(db(), "transfer_reversal", key, s);
+        return t;
+      });
     },
     async confirmDeposit(key, input) {
       await authorize(s, "finance.write");
@@ -225,7 +242,10 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         .reverse()
         .map((m) => {
           const b = db().batches.find((b) => b.id === m.refId || b.lines.some((l) => l.id === m.refId));
-          const t = db().financeTransfers.find((t) => t.id === m.refId);
+          const original = m.reversesId ? db().movements.find((r) => r.id === m.reversesId) : m;
+          const t = db().financeTransfers.find(
+            (t) => t.id === original?.refId || `${t.id}:receive` === original?.refId,
+          );
           return parse(C.FinanceMovementSchema, {
             id: m.id,
             kind: m.kind,
