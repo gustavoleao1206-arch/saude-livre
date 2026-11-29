@@ -25,3 +25,4 @@ Os caminhos `allowed` de `.ai/scope/T-0053.json`.
 
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal pediu as telas depois do backend, com a cota abaixo de 85% (80%).
+- 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0053` a partir de b8b4191.
