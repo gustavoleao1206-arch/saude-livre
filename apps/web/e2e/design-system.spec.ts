@@ -94,8 +94,9 @@ test("dashboard e shell sem dados fictícios: blocos honestos, sessão real, sin
   const nav = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(nav.getByRole("link", { name: "Agendamentos" })).not.toContainText(/\d/);
 
-  await page.getByRole("button", { name: "Notificações" }).click();
-  await expect(page.getByText("Nenhuma notificação")).toBeVisible();
+  // M14 (T-0052): o sino da central de avisos, sem avisos na API fictícia.
+  await page.getByRole("button", { name: "Avisos: 0 não vistos" }).click();
+  await expect(page.getByText("Nenhum aviso nesta unidade.")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Pesquisa global" }).click();
