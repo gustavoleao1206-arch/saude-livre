@@ -70,6 +70,7 @@ export class ApplicationsController {
     'application.entitlement_unavailable',
     'application.package_not_paid',
     'package.unit_not_allowed',
+    'dose.other_entity',
     'package.expired',
   )
   options(
@@ -93,6 +94,7 @@ export class ApplicationsController {
     'application.entitlement_unavailable',
     'application.package_not_paid',
     'package.unit_not_allowed',
+    'dose.other_entity',
     'package.expired',
     'application.lot_unavailable',
     'application.screening_outdated',

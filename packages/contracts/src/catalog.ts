@@ -12,7 +12,12 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
-import { SipniCodeSchema, SipniCodeValueSchema } from './rnds-terminology.js';
+import {
+  RndsManufacturerCodeSchema,
+  RndsManufacturerCodeValueSchema,
+  SipniCodeSchema,
+  SipniCodeValueSchema,
+} from './rnds-terminology.js';
 
 /*
  * Catálogo de vacinas da rede (M04 2.4.2, 0.4.0): a VACINA (o que se aplica) e a APRESENTAÇÃO
@@ -233,6 +238,8 @@ export const VaccineProductSchema = z
      * vírus sincicial com ou sem adjuvante, nirsevimabe 0,5 ou 1,0 ml. Nulo = vale o da vacina.
      */
     sipniCode: SipniCodeValueSchema.nullable().default(null),
+    /** Código do fabricante na RNDS (BRFabricantePNI, 0.26.0), que o envio exige; nulo até o cadastro. */
+    rndsManufacturerCode: RndsManufacturerCodeValueSchema.nullable().default(null),
     ...productConversionShape,
     /**
      * Já usada num pedido, recebimento ou lote: fatores de conversão, faixa e validade depois de
@@ -271,6 +278,7 @@ export const VaccineProductCreateRequestSchema = z
     anvisaRegistration: AnvisaRegistrationSchema,
     gtin: nullableFormField(GtinSchema).default(null),
     sipniCode: nullableFormField(SipniCodeSchema).default(null),
+    rndsManufacturerCode: nullableFormField(RndsManufacturerCodeSchema).default(null),
     dosesPerVial: productConversionShape.dosesPerVial,
     vialsPerPack: productConversionShape.vialsPerPack,
     openVialHours: productConversionShape.openVialHours.default(null),
@@ -293,6 +301,7 @@ export const VaccineProductUpdateRequestSchema = z
     anvisaRegistration: AnvisaRegistrationSchema.optional(),
     gtin: nullableFormField(GtinSchema).optional(),
     sipniCode: nullableFormField(SipniCodeSchema).optional(),
+    rndsManufacturerCode: nullableFormField(RndsManufacturerCodeSchema).optional(),
     dosesPerVial: productConversionShape.dosesPerVial.optional(),
     vialsPerPack: productConversionShape.vialsPerPack.optional(),
     openVialHours: productConversionShape.openVialHours.optional(),

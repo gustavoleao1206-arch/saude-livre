@@ -39,6 +39,15 @@ export interface ApplicationsData {
    * RNDS com erro volta para a fila, na mesma linha (`application.official_record_not_retryable` fora do erro).
    */
   retryOfficialRecord(id: string): Promise<C.VaccineApplication>;
+  /**
+   * (0.26.1) `GET /official-records` (`applications.read` na unidade ativa; LEITURA AUDITADA): os envios à RNDS da
+   * unidade, da aplicação mais recente à mais antiga, com a pessoa, a vacina, o vacinador, o erro e o atraso.
+   */
+  officialRecords(query?: Omit<C.OfficialRecordListQuery, "unitId">): Promise<C.OfficialRecordPage>;
+  /** (0.26.1) `GET /official-records/summary`: contagens por situação e os que passaram das 24 horas. */
+  officialRecordSummary(): Promise<C.OfficialRecordSummary>;
+  /** (0.26.1) `POST /official-records/retry` (`applications.write`): devolve à fila os com erro (até 100). */
+  retryOfficialRecords(outboxIds: string[]): Promise<C.OfficialRecordRetryResponse>;
   /** `GET /patients/:id/applications` (`applications.read`): histórico da pessoa (leitura auditada). */
   history(patientId: string): Promise<C.VaccineApplicationList>;
   /**
@@ -109,6 +118,31 @@ export function createApplicationsData(session: C.SessionContext): ApplicationsD
         C.VaccineApplicationSchema,
         await browserApi.POST("/api/v1/applications/{id}/official-record/retry", {
           params: { path: { id: uuid(id) }, header: creation() },
+        }),
+      ),
+    officialRecords: async (query = {}) =>
+      parseData(
+        C.OfficialRecordPageSchema,
+        await browserApi.GET("/api/v1/official-records", {
+          params: {
+            header: unit,
+            query: parseInput(C.OfficialRecordListQuerySchema, { ...query, unitId: session.activeUnitId }),
+          },
+        }),
+      ),
+    officialRecordSummary: async () =>
+      parseData(
+        C.OfficialRecordSummarySchema,
+        await browserApi.GET("/api/v1/official-records/summary", {
+          params: { header: unit, query: { unitId: session.activeUnitId } },
+        }),
+      ),
+    retryOfficialRecords: async (outboxIds) =>
+      parseData(
+        C.OfficialRecordRetryResponseSchema,
+        await browserApi.POST("/api/v1/official-records/retry", {
+          params: { header: creation() },
+          body: parseInput(C.OfficialRecordRetryRequestSchema, { unitId: session.activeUnitId, outboxIds }),
         }),
       ),
     history: async (patientId) =>

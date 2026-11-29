@@ -1,5 +1,67 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.27.0 — 2026-11-29 (M10a, ADR-0024: transferência de estoque entre unidades)
+
+Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`). A versão é a seguinte livre na branch; a junção pode renumerar.
+
+### Acrescentado
+- `stock-transfers.ts`:
+  - `StockTransfer`, as linhas por lote (`dosesSent` nulo na conferência cega) e os itens do pedido;
+  - pedidos de criação, envio, recusa, cancelamento, recebimento com a contagem e resolução da diferença;
+  - constantes da faixa da caixa térmica (2 °C a 8 °C) e do vencimento mínimo para transferir (2 dias).
+- Rotas:
+  - `GET /stock/transfers/units` (`StockTransferUnitOptionList`: as unidades ativas da rede, com o CNPJ, para escolher origem e destino);
+  - `GET /stock/transfers` e `GET /stock/transfers/:id`;
+  - `POST /stock/transfers/requests`, `POST /stock/transfers` (envio direto);
+  - `POST /stock/transfers/:id/dispatch`, `/reject`, `/cancel`, `/receive` e `/resolve`.
+- Permissões, pela regra do papel:
+  - `stock.transfer` (Gerente e Aplicador);
+  - `stock.transfer.request` (Gerente);
+  - `stock.transfer.resolve` (Gerente, sensível).
+- Problemas `stock.transfer_same_unit`, `stock.transfer_state`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_lot_short_expiry`, `stock.transfer_counts_incomplete`, `stock.transfer_count_above_sent`, `stock.transfer_self` e `stock.transfer_resolution_invalid`.
+- M10b (decisões M10-2 e M10-3):
+  - `GET /sales/other-units` (`SaleOtherUnitQuery`, `SaleOtherUnitList`): o caixa acha a venda de outra unidade do mesmo CNPJ;
+  - `POST /sales/:id/payments` aceita a unidade do caixa do mesmo CNPJ;
+  - problema `dose.other_entity` (409) na agenda e na aplicação;
+  - ação de auditoria `sale.viewed_from_other_unit`.
+- O texto de `sale.unit_mismatch` mudou: a operação é na unidade da venda, mas o pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.
+- Alertas do estoque `transfer_to_receive` e `transfer_discrepancy`, com a entidade `stock_transfer` (o link da visão geral veio na T-0047).
+
+## 0.26.1 — 2026-11-29 (envio ao DataSUS/RNDS, F3: o painel dos envios)
+
+A Portaria GM/MS 5.663/2024 pede o envio em até 24 horas. O painel mostra os envios da unidade, o que passou do prazo e reprocessa os erros em lote. As telas virão do Codex.
+
+### Acrescentado
+- `GET /official-records?unitId=` (`applications.read`), com a leitura auditada (`application.official_records_listed`, sem nomes):
+  - a página dos envios (`OfficialRecordItem`), com a pessoa, a vacina, o vacinador, a situação, o erro e `late`;
+  - filtros: situação, tipo (registro ou cancelamento), `late=true` e o período pela data da aplicação, no fuso da unidade.
+- `GET /official-records/summary?unitId=`: as contagens por situação, os atrasados e a aplicação mais antiga sem confirmação.
+- `POST /official-records/retry` (`applications.write`, `Idempotency-Key`), com `{ unitId, outboxIds }` (até 100):
+  - devolve à fila só os envios com erro e conta os demais em `skipped`;
+  - um envio de outra unidade ou rede dá `resource.not_found`;
+  - auditoria `application.official_record_retried` com `batch: true`.
+- `OFFICIAL_RECORD_DEADLINE_HOURS` (24).
+
+## 0.26.0 — 2026-11-29 (envio ao DataSUS/RNDS, F2: o fabricante da apresentação)
+
+O RIA-R exige o fabricante pela tabela BRFabricantePNI da RNDS, lida em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0), como na 0.22.2.
+
+### Acrescentado
+- `RNDS_MANUFACTURERS` e `RndsManufacturerCodeSchema`: os 52 fabricantes de vacinas da tabela. Ficam de fora os laboratórios veterinários, de hemoderivados e de diagnóstico.
+- `VaccineProduct.rndsManufacturerCode` (nulo por padrão), no cadastro e na edição da apresentação, com auditoria. A RNDS identifica o fabricante pelo detentor do registro ou pela fábrica (a GSK, por exemplo, tem códigos do Brasil, da Bélgica e da França), e quem cadastra escolhe o código certo.
+
+## 0.25.0 — 2026-11-29 (M13, ADR-0020, C-21c e T-0048: envio, consulta e cancelamento no emissor nacional)
+
+O adaptador `national` (TLS mútuo com o A1, DPS assinada, consulta antes de reenviar, cancelamento por evento), testado só contra uma Sefin falsa local. A emissão real depende da homologação do proprietário.
+
+### Acrescentado
+- `POST /fiscal/documents/:id/cancel` aceita `reasonCode` (cMotivo: `1` erro na emissão, `2` serviço não prestado, `9` outros; padrão `9`), com `FISCAL_CANCEL_REASON_LABELS`.
+- Problema `fiscal.cancel_rejected` (422): a Sefin recusou o cancelamento; o `detail` traz o código e a mensagem dela (por exemplo, E0822, fora do prazo).
+
+### Banco e segurança
+- `fiscal_documents`: `dps_series`, `dps_number` e `dps_id` (único por rede), reservados uma vez pelo emissor nacional; a guarda aceita só essa reserva. Variáveis `NFSE_SEFIN_URL_HOMOLOGATION`, `NFSE_SEFIN_URL_PRODUCTION` e `NFSE_SEFIN_CA_FILE`.
+- A fila roda mesmo com `FISCAL_PROVIDER=disabled`: a nota do CNPJ com o emissor nacional ligado vai ao adaptador `national`; as demais seguem o emissor padrão.
+
 ## 0.24.0 — 2026-11-29 (M13, ADR-0020, C-21b: o emissor nacional na configuração do CNPJ)
 
 Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal"), retomado em 29/11. Os campos da DPS v1.01 (Produção Restrita) que a configuração fiscal ainda não tinha. O código de tributação nacional (cTribNac) continua sendo o `serviceCode`, o município o `municipalityCode` e a inscrição municipal a `municipalRegistration`.
@@ -15,15 +77,11 @@ Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal")
 - `PUT /fiscal/settings/:legalEntityId` aceita `national` (`FiscalNationalSettingsUpdate`). Ausente: mantém o gravado. Fora do `disabled` exige NBS, série, tributos aproximados, CST e classificação, mais o município, o serviço e a descrição, e recusa o Simples Nacional.
 - Problemas `fiscal.national_certificate_required` (422: ligar sem o A1 ativo) e `fiscal.national_production_locked` (422: a produção só liga com `NFSE_PRODUCTION_ENABLED=true` no servidor).
 - Rótulos `FISCAL_NATIONAL_ENVIRONMENT_LABELS` e `FISCAL_SPECIAL_TAX_REGIME_LABELS`.
-- (C-21c) `POST /fiscal/documents/:id/cancel` aceita `reasonCode` (cMotivo: `1` erro na emissão, `2` serviço não prestado, `9` outros; padrão `9`), com `FISCAL_CANCEL_REASON_LABELS`.
-- (C-21c) Problema `fiscal.cancel_rejected` (422): a Sefin recusou o cancelamento; o `detail` traz o código e a mensagem dela (por exemplo, E0822, fora do prazo).
 
 ### Banco e segurança
 - `fiscal_settings`: colunas do emissor nacional, com as guardas de formato e a `fiscal_settings_national_ready_check` (fora do `disabled`, a DPS tem tudo).
 - Auditoria `fiscal.settings_updated`: ganha o ambiente, o NBS, a série, o próximo número e a classificação.
 - Variáveis da API: `NFSE_PRODUCTION_ENABLED` (padrão `false`) e `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`).
-- (C-21c) `fiscal_documents`: `dps_series`, `dps_number` e `dps_id` (único por rede), reservados uma vez pelo emissor nacional; a guarda aceita só essa reserva. Variáveis `NFSE_SEFIN_URL_HOMOLOGATION`, `NFSE_SEFIN_URL_PRODUCTION` e `NFSE_SEFIN_CA_FILE`.
-- (C-21c) A fila roda mesmo com `FISCAL_PROVIDER=disabled`: a nota do CNPJ com o emissor nacional ligado vai ao adaptador `national`; as demais seguem o emissor padrão.
 
 ## 0.23.0 — 2026-11-29 (M06, frente 2: o "Excluir" que faltava na API — C-23, decisão 34)
 

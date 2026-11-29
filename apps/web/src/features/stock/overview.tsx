@@ -227,10 +227,11 @@ export function alertHref(a: C.StockAlert) {
     cold_equipment: "/estoque/cadeia-de-frio",
     purchase_order: "/compras",
     receipt: "/estoque/recebimentos",
+    stock_transfer: "/estoque/transferencias",
     stock_request: "/estoque/aprovacoes",
     balance: "/estoque",
   }[a.entityType];
-  return ["supplier", "cold_equipment", "purchase_order", "receipt"].includes(a.entityType)
+  return ["supplier", "cold_equipment", "purchase_order", "receipt", "stock_transfer"].includes(a.entityType)
     ? `${base}/${a.entityId}`
     : `${base}#${a.entityId}`;
 }

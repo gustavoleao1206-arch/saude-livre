@@ -33,7 +33,7 @@ describe("Mocks e permissões", () => {
     ).toEqual(["dashboard", "patients", "appointments", "sales", "packages", "crm"]);
     expect(
       visibleNavigation(getMockSession("aplicador").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "appointments", "applications", "packages", "catalog", "stock"]);
+    ).toEqual(["dashboard", "appointments", "applications", "application-sends", "packages", "catalog", "stock"]);
   });
   it("ignora o perfil de URL em produção e valores desconhecidos", () => {
     expect(getMockProfile("recepcao", true)).toBe("admin");

@@ -671,18 +671,17 @@ export class ApplicationsService {
             JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
            WHERE e.id = ${id}::uuid`;
     const row = rows[0];
-    if (
-      !row ||
-      (row.soldUnitId !== unitId && row.itemKind !== 'package') ||
-      !row.beneficiaryPersonId ||
-      !['pending', 'scheduled', 'reserved'].includes(row.status)
-    ) {
+    if (!row || !row.beneficiaryPersonId || !['pending', 'scheduled', 'reserved'].includes(row.status)) {
       throw new ProblemException('application.entitlement_unavailable');
     }
-    if (row.itemKind === 'package') {
+    // A dose vendida em outra unidade vale nesta se for do mesmo CNPJ: a avulsa em qualquer unidade (M10-2), a de
+    // pacote nas autorizadas pela versão (M09, Q1). O lote baixa aqui; a venda continua da unidade de origem.
+    if (row.soldUnitId !== unitId || row.itemKind === 'package') {
       const use = (await doseUseAt(tx, [row.id], unitId)).get(row.id)!;
-      if (!use.allowedHere) throw new ProblemException('package.unit_not_allowed');
-      if (pastUsableUntil(use.usableUntil, todayIn(unit.timezone, this.clock.now()))) {
+      if (!use.allowedHere) {
+        throw new ProblemException(row.itemKind === 'package' ? 'package.unit_not_allowed' : 'dose.other_entity');
+      }
+      if (row.itemKind === 'package' && pastUsableUntil(use.usableUntil, todayIn(unit.timezone, this.clock.now()))) {
         throw new ProblemException('package.expired');
       }
     }

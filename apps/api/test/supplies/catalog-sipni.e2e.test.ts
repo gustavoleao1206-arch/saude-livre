@@ -33,7 +33,7 @@ describe('catálogo: código do SI-PNI na vacina e na apresentação (sl_test)',
     await owner.$disconnect();
   });
 
-  it('cadastra, troca e limpa o código; recusa inexistente ou inativo; a apresentação pode ter o próprio; audita', async () => {
+  it('cadastra, troca e limpa o código; recusa inexistente ou inativo; a apresentação tem o próprio e o fabricante; audita', async () => {
     let res = await admin.post(
       '/vaccines',
       { name: 'Pneumocócica conjugada 20-valente', route: 'intramuscular', sipniCode: '107' },
@@ -66,12 +66,19 @@ describe('catálogo: código do SI-PNI na vacina e na apresentação (sl_test)',
         dosesPerVial: 1,
         vialsPerPack: 1,
         sipniCode: '55',
+        rndsManufacturerCode: '27880',
       },
       chave(),
     );
     expectStatus(res, 201);
     const infantil = VaccineProductSchema.parse(res.body);
-    expect(infantil.sipniCode).toBe('55');
+    expect(infantil).toMatchObject({ sipniCode: '55', rndsManufacturerCode: '27880' });
+    // Fabricante fora da tabela BRFabricantePNI (0.26.0): recusado.
+    expectProblem(
+      await admin.patch(`/vaccine-products/${infantil.id}`, { version: 1, rndsManufacturerCode: '1' }),
+      400,
+      'validation_failed',
+    );
     expectProblem(
       await admin.patch(`/vaccine-products/${infantil.id}`, { version: 1, sipniCode: '18' }),
       400,
@@ -87,9 +94,14 @@ describe('catálogo: código do SI-PNI na vacina e na apresentação (sl_test)',
         orderBy: { occurredAt: 'asc' },
       }),
     );
-    expect(eventos.map((e) => e.changes)).toEqual([
-      { before: { sipniCode: '107' }, after: { sipniCode: null } },
-      { before: { sipniCode: '55' }, after: { sipniCode: '83' } },
-    ]);
+    // A ordem por occurredAt não é garantida entre requisições muito próximas (relógio do banco e da API).
+    const mudancas = eventos.map((e) => e.changes);
+    expect(mudancas).toHaveLength(2);
+    expect(mudancas).toEqual(
+      expect.arrayContaining([
+        { before: { sipniCode: '107' }, after: { sipniCode: null } },
+        { before: { sipniCode: '55' }, after: { sipniCode: '83' } },
+      ]),
+    );
   });
 });

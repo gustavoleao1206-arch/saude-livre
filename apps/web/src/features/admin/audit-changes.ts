@@ -28,6 +28,19 @@ const KEY_LABELS: Record<string, string> = {
   validFrom: "Início da vigência",
   contactId: "Registro de contato",
   byAuthor: "Anulado pelo autor",
+  resolution: "Destino da diferença",
+  expired: "Venceu na viagem",
+  received: "Doses recebidas",
+  counted: "Doses contadas",
+  discrepancy: "Diferença na conferência",
+  lines: "Lotes",
+  outOfRange: "Temperatura fora da faixa",
+  temperature: "Temperatura da caixa (°C)",
+  nfeKey: "Chave da NF-e de transferência",
+  crossEntity: "Entre CNPJs",
+  toUnitId: "Unidade de destino",
+  fromUnitId: "Unidade de origem",
+  saleUnitId: "Unidade da venda",
   cashIncomeLimit: "Limite de receita extra no caixa",
   mode: "Modo do lançamento",
   postReviewedAt: "Conferência posterior em",
@@ -327,13 +340,20 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     unit_out_of_scope: "Unidade fora do seu alcance",
     network_role: "Papel de rede",
   },
-  status: { active: "Ativo", inactive: "Inativo", disabled: "Desativado", ...C.PACKAGE_TERM_STATUS_LABELS },
+  resolution: C.STOCK_TRANSFER_RESOLUTION_LABELS,
+  status: {
+    ...C.STOCK_TRANSFER_STATUS_LABELS,
+    active: "Ativo",
+    inactive: "Inativo",
+    disabled: "Desativado",
+    ...C.PACKAGE_TERM_STATUS_LABELS,
+  },
   rolesAdded: { network_admin: "Administrador da rede" },
 };
 
 const PERMISSION_KEYS = new Set(["permission", "permissions", "permissionsAdded", "permissionsRemoved"]);
 /** Chaves cujo valor é o id de uma unidade (`from`/`to`: troca de unidade ativa). */
-const UNIT_KEYS = new Set(["unitId", "requestedUnitId", "from", "to"]);
+const UNIT_KEYS = new Set(["unitId", "requestedUnitId", "from", "to", "fromUnitId", "toUnitId", "saleUnitId"]);
 const PERMISSION_LABELS = new Map<string, string>(PERMISSION_CATALOG.map((p) => [p.code, p.description]));
 const PROBLEM_CODE_SET = new Set<string>(PROBLEM_CODES.map((p) => p.code));
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;

@@ -302,6 +302,25 @@ Não há custo, porque o certificado já existe.
   - **O que entrou agora:** o CNES não se repete entre as unidades **ativas** da rede, com o erro `organization.unit_cnes_duplicate` (409, no campo `cnes`). A unidade desativada libera o número, e reativá-la com o número em uso é recusado.
   - **No banco real:** nenhum número foi gravado no `sl_real`. O 2941090 entra na Ponta Verde só depois de o Luis confirmar que o CNES passou para a CCA. A Serraria fica vazia até ter CNES.
 
+- **F2, o envio no modelo RIA-R 2.0 (29/11):**
+  - **Montador** (`official-records/ria-bundle.ts`): o `Bundle` com a `Composition` e a `Immunization`, pelo guia oficial. A pessoa vai pelo CPF ou, sem ele, pelo CNS. O cancelamento leva o mesmo identificador local, `entered-in-error` e `relatesTo`. Nunca monta documento incompleto: diz o que falta.
+  - **Leitura do banco** (`ria-assembler.ts`): lê a aplicação numa transação da rede e decifra os documentos só em memória.
+  - **Transmissor** (`rnds-fhir-provider.ts`):
+    - pede o token com o certificado e o reaproveita por 30 min;
+    - envia o `POST` do Bundle, com o CNS do vacinador no cabeçalho;
+    - guarda o identificador que volta no `Location`;
+    - erro 5xx, 429 ou de rede é passageiro; 4xx é definitivo, com a mensagem sem números longos;
+    - só usa https, a não ser em endereço local.
+  - **Fabricante:** o código da apresentação na tabela BRFabricantePNI (0.26.0), com os 52 fabricantes de vacinas.
+  - **Testes:** contra um servidor falso local, só com dados fictícios.
+  - **Configuração:** o transmissor **não** está ligado (`RNDS_PROVIDER` continua `simulated` ou `disabled`). Liga-se com a credencial, o certificado, o identificador do solicitante e o OK do Luis.
+  - **A confirmar na homologação:** os perfis 2.0 e o formato do cancelamento.
+
+- **F3, o painel dos envios (API, 0.26.1, 29/11):**
+  - **Rotas:** a lista por unidade com filtros e a leitura auditada, as contagens com os atrasados de mais de 24 h, e o reprocessar em lote (só os com erro, até 100).
+  - **Matriz de isolamento:** as três rotas estão nela.
+  - **Falta:** as telas, pelo Codex (tarefa a criar).
+
 ## 9. Fontes
 
 - Portaria GM/MS nº 5.663/2024: https://bvsms.saude.gov.br/bvs/saudelegis/gm/2024/prt5663_04_11_2024.html
