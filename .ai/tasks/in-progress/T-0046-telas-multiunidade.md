@@ -25,3 +25,4 @@ Os caminhos `allowed` de `.ai/scope/T-0046.json`.
 
 ## Histórico
 - 2026-11-29 — criada (pending), com as duas fachadas e o teste da camada de dados (`tests/api/multiunit-data-layer.test.ts`).
+- 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0046` a partir da `feature/claude-m10-m14-m15-analise` (c2c627c).
