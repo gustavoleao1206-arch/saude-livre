@@ -32,3 +32,4 @@ Os caminhos `allowed` de `.ai/scope/T-0034.json`.
 
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal repassou a ordem de seguir, em 29/11.
+- 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0034` a partir de e991943.
