@@ -24,13 +24,25 @@ beforeEach(() => {
   vi.clearAllMocks();
   installBrowserMocks();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 async function fillLogin() {
   fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "mfa@example.test" } });
   fireEvent.change(screen.getByLabelText("Senha", { exact: true }), { target: { value: "AcessoDemo123!" } });
   fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
 }
 describe("Login", () => {
+  it("omite o aviso de demonstração em produção", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    render(<LoginScreen />);
+    expect(screen.queryByText("Ambiente de demonstração · dados fictícios")).not.toBeInTheDocument();
+  });
+  it("mantém o aviso de demonstração no ambiente de teste", () => {
+    render(<LoginScreen />);
+    expect(screen.getByText("Ambiente de demonstração · dados fictícios")).toBeVisible();
+  });
   it("mostra ajuda sem e-mail, alterna visibilidade e segue status", async () => {
     vi.mocked(data.login).mockResolvedValue({ status: "mfa_required" });
     const user = userEvent.setup();
