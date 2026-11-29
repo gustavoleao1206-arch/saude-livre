@@ -114,6 +114,7 @@ export const StockTransferSchema = z
     /** Chegou fora da faixa: as doses recebidas ficaram bloqueadas (origem `arrival_temperature`). */
     arrivalOutOfRange: z.boolean(),
     requestNote: z.string().nullable(),
+    /** Nula para quem confere às cegas, como o enviado (pode trazer quantidades). */
     dispatchNote: z.string().nullable(),
     items: z.array(StockTransferItemSchema),
     lines: z.array(StockTransferLineSchema),

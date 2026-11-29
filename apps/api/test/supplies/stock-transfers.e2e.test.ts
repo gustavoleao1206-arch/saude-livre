@@ -102,7 +102,7 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     const enviada = transferencia(
       await aplMcz.post(
         `/stock/transfers/${pedido.id}/dispatch`,
-        { version: pedido.version, lines: [{ lotId: sup.loteId, doses: 3 }], temperature: 4.5 },
+        { version: pedido.version, lines: [{ lotId: sup.loteId, doses: 3 }], temperature: 4.5, note: 'Vão 3 doses' },
         na(mcz),
       ),
     );
@@ -114,6 +114,7 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     // Conferência cega: quem recebe no destino não vê o enviado.
     const vista = transferencia(await aplRec.get(`/stock/transfers/${pedido.id}`, { headers: { 'X-Unit-Id': rec } }));
     expect(vista.lines[0]!.dosesSent).toBeNull();
+    expect(vista.dispatchNote).toBeNull();
     expect(vista.can.receive).toBe(true);
 
     const recebida = transferencia(await receber(aplRec, vista, 3));

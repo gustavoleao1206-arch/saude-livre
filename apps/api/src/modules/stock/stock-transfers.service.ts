@@ -858,7 +858,8 @@ export class StockTransfersService {
       arrivalTemperature: temperatureOf(t.arrivalTemperature),
       arrivalOutOfRange: t.arrivalOutOfRange,
       requestNote: t.requestNote,
-      dispatchNote: t.dispatchNote,
+      // A observação do envio pode trazer quantidades: também fica fora da conferência cega.
+      dispatchNote: blind ? null : t.dispatchNote,
       items: t.items.map((i) => {
         const p = products.get(i.productId);
         return {
