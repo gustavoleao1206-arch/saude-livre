@@ -4126,6 +4126,30 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       semRastro(v, 'GET /fiscal/documents/:id', atk.admin, 'get', (id) => `/fiscal/documents/${id}`, rnd()),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0020 §5: o XML (cifrado em repouso) e o DANFSe (do ADN, na hora), auditados.
+  'GET /fiscal/documents/{id}/xml': {
+    acesso: FISCAL_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/xml`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(v, 'GET /fiscal/documents/:id/xml', atk.admin, 'get', (id) => `/fiscal/documents/${id}/xml`, rnd()),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/documents/{id}/danfse': {
+    acesso: FISCAL_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/danfse`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'GET /fiscal/documents/:id/danfse',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/documents/${id}/danfse`,
+        rnd(),
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /fiscal/documents': {
     acesso: FISCAL_ESCREVER,
     inocua: () => ({ caminho: '/fiscal/documents', corpo: {}, status: [400], idempotente: true }),

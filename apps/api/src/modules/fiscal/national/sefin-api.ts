@@ -19,6 +19,15 @@ export const SEFIN_PATHS = {
   events: (accessKey: string) => `/nfse/${encodeURIComponent(accessKey)}/eventos`,
 } as const;
 
+/**
+ * ADN (Ambiente de Dados Nacional), relativo a `NFSE_ADN_URL_*`. O guia das APIs do ADN (v1.1) não traz o DANFSe: o
+ * caminho abaixo é o de uso corrente e o primeiro uso real confirma.
+ */
+export const ADN_PATHS = {
+  /** GET: o PDF do DANFSe pela chave de acesso. */
+  danfse: (accessKey: string) => `/danfse/${encodeURIComponent(accessKey)}`,
+} as const;
+
 /** Campos JSON (a confirmar no primeiro envio). */
 export const SEFIN_FIELDS = {
   /** Pedido do POST /nfse: a DPS assinada, em GZip e Base64. */

@@ -1,5 +1,19 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.27.1 — 2026-11-29 (M13, ADR-0020 §5: o XML da NFS-e cifrado e o DANFSe sob demanda)
+
+Pedido do proprietário de 27/11/2026, retomado em 29/11 ("Continue"). Numeração provisória: a sessão principal renumera na junção.
+
+### Acrescentado
+- `GET /fiscal/documents/:id/xml` (`fiscal.read` na unidade, CSRF na leitura): o XML autorizado da NFS-e (`application/xml`, `attachment`, `no-store`). Vem do banco, decifrado; se ainda não foi guardado, é consultado na Sefin e guardado cifrado na hora.
+- `GET /fiscal/documents/:id/danfse` (a mesma permissão): o PDF do DANFSe, pedido ao ADN na hora e não guardado.
+- Problema `fiscal.document_without_xml` (409): a nota não é do emissor nacional, não foi autorizada, ou a Sefin ou o ADN não a têm (o `detail` diz qual).
+- Ações de auditoria `fiscal.document_xml_downloaded` (com `source`: `stored` ou `sefin`) e `fiscal.document_danfse_downloaded`, sem o conteúdo.
+
+### Banco e segurança
+- `fiscal_documents.nfse_xml_sealed` e `nfse_xml_stored_at`: o XML compactado e cifrado (AES-256-GCM, subchave HKDF `sl:fiscal-doc:v1` da `DATA_ENCRYPTION_KEY`, dados associados presos à rede, ao CNPJ e à nota). Gravado uma vez, na autorização ou no primeiro download; a guarda não deixa trocar nem apagar.
+- Variáveis `NFSE_ADN_URL_HOMOLOGATION` e `NFSE_ADN_URL_PRODUCTION`.
+
 ## 0.27.0 — 2026-11-29 (M10a, ADR-0024: transferência de estoque entre unidades)
 
 Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`). A versão é a seguinte livre na branch; a junção pode renumerar.

@@ -68,6 +68,15 @@ Estão em `~/Desktop/NFSE-DOC`, baixadas em 27/11 de gov.br/nfse:
 - **Testes:** contra uma Sefin falsa local (`test/support/fake-sefin.ts`), que exige o certificado do cliente e confere cada DPS e cada evento contra o XSD e a assinatura.
 - **Fica para depois:** guardar o XML da NFS-e (cifrado, porque traz o CPF do tomador; hoje ele pode ser consultado pela chave a qualquer momento) e o DANFSe pelo ADN.
 
+### 5. O XML guardado e o DANFSe (29/11/2026)
+
+- **XML em repouso cifrado:** o XML autorizado traz o CPF ou o CNPJ e o nome do tomador. Fica em `fiscal_documents.nfse_xml_sealed`, compactado e cifrado com o mesmo esquema do certificado A1 (AES-256-GCM, subchave HKDF da `DATA_ENCRYPTION_KEY`), com finalidade própria (`sl:fiscal-doc:v1`) e os dados associados presos à rede, ao CNPJ e à nota. Nenhuma chave nova. Perder a `DATA_ENCRYPTION_KEY` faz perder também estes XML, que podem ser consultados de novo na Sefin pela chave.
+- **Quando é guardado:** na autorização, se a resposta da Sefin trouxer o XML desta chave; senão, no primeiro download, consultado na Sefin. Uma vez só: a guarda do banco não deixa trocar nem apagar.
+- **Retenção:** no mínimo até 31/12 do quinto ano seguinte ao da emissão (o prazo do CTN, art. 173, I, para o fisco lançar), e enquanto o crédito tributário puder ser cobrado (CTN, art. 195, parágrafo único). A base da LGPD é o cumprimento de obrigação legal (art. 7º, II, e art. 16, I). Na v1 nada é apagado: a nota nunca é excluída. Uma rotina de eliminação depois do prazo só com a confirmação do contador.
+- **DANFSe:** pedido ao ADN só quando alguém baixa, com TLS mútuo e o A1 do CNPJ, e não guardado. O guia das APIs do ADN (v1.1) não traz o caminho do DANFSe: ele fica em `sefin-api.ts` (`ADN_PATHS`), e o primeiro uso real confirma.
+- **Download:** `GET /fiscal/documents/:id/xml` e `/danfse`, com `fiscal.read` na unidade da nota e CSRF na leitura, como a exportação dos relatórios. Cada download fica na auditoria sem o conteúdo. A URL leva só o id da nota; o nome do arquivo, só o número da nota.
+- **Testes:** contra a Sefin e o ADN falsos locais (`test/support/fake-sefin.ts`).
+
 ## Consequências
 
 - Duas dependências novas de produção, aprovadas e conferidas pela política do pnpm.

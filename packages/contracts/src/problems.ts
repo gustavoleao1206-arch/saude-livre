@@ -380,6 +380,11 @@ export const PROBLEM_CODES = [
     field: 'national.environment',
   },
   {
+    code: 'fiscal.document_without_xml',
+    status: 409,
+    message: 'Esta nota não tem XML nem DANFSe: só a nota autorizada pelo emissor nacional tem.',
+  },
+  {
     code: 'fiscal.cancel_rejected',
     status: 422,
     message: 'O emissor nacional recusou o cancelamento desta nota. Veja o motivo no detalhe.',

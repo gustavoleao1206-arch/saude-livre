@@ -11,6 +11,7 @@ import type { FiscalProvider, NfseCancel, NfseCancelResult, NfseEmission, NfseRe
 import { buildDps, DpsInputError, dpsId, type DpsEnvironment, type DpsInput } from './dps.js';
 import { buildCancelEvent } from './event.js';
 import {
+  ADN_PATHS,
   gunzipBase64,
   gzipBase64,
   nfseSummary,
@@ -75,6 +76,8 @@ export class NationalFiscalProvider implements FiscalProvider {
       | 'NFSE_SEFIN_URL_HOMOLOGATION'
       | 'NFSE_SEFIN_URL_PRODUCTION'
       | 'NFSE_SEFIN_CA_FILE'
+      | 'NFSE_ADN_URL_HOMOLOGATION'
+      | 'NFSE_ADN_URL_PRODUCTION'
     >,
   ) {}
 
@@ -94,7 +97,8 @@ export class NationalFiscalProvider implements FiscalProvider {
         if (found) return found;
       }
       const res = await client.post(SEFIN_PATHS.emit(), { [SEFIN_FIELDS.dpsRequest]: gzipBase64(prepared.signedXml) });
-      if (res.status === 200 || res.status === 201) return this.authorized(client, prepared, res.body);
+      // `return await`: a falha de rede ao buscar o XML ainda cai no `catch` abaixo.
+      if (res.status === 200 || res.status === 201) return await this.authorized(client, prepared, res.body);
       if (res.status >= 500 || res.status === 408 || res.status === 429) {
         return retry(`http_${res.status}`, 'A Sefin Nacional não respondeu agora; nova tentativa em seguida.');
       }
@@ -338,7 +342,7 @@ export class NationalFiscalProvider implements FiscalProvider {
     if (res.status !== 200) {
       return retry(`http_${res.status}`, 'Não foi possível consultar a DPS na Sefin; nova tentativa em seguida.');
     }
-    return this.authorized(client, prepared, res.body);
+    return await this.authorized(client, prepared, res.body);
   }
 
   /** Resposta com a chave: o número e a data vêm do XML da NFS-e (da resposta ou consultado pela chave). */
@@ -351,9 +355,13 @@ export class NationalFiscalProvider implements FiscalProvider {
       xmlB64 = nfse.status === 200 ? sefinString(nfse.body, SEFIN_FIELDS.nfseXml) : null;
     }
     let summary: ReturnType<typeof nfseSummary> = { number: null, processedAt: null };
+    let xml: string | null = null;
     if (xmlB64) {
       try {
-        summary = nfseSummary(gunzipBase64(xmlB64));
+        const decoded = gunzipBase64(xmlB64);
+        summary = nfseSummary(decoded);
+        // Só guarda o XML que é desta nota (o Id da NFS-e traz a chave de acesso).
+        xml = nfseBelongsTo(decoded, accessKey) ? decoded : null;
       } catch {
         summary = { number: null, processedAt: null };
       }
@@ -367,6 +375,76 @@ export class NationalFiscalProvider implements FiscalProvider {
       number: number ?? accessKey.slice(-13),
       accessKey,
       issuedAt: summary.processedAt ?? this.clock.now(),
+      xml,
     };
   }
+
+  // ---------------------------------------------------------------- XML e DANFSe sob demanda (ADR-0020 §5)
+
+  /** O XML autorizado pela chave, na Sefin. `null`: a Sefin não o devolveu (ou não é desta nota). */
+  async fetchXml(input: NfseDocumentRef): Promise<string | null> {
+    return this.withClient(input, 'sefin', async (client) => {
+      const res = await client.get(SEFIN_PATHS.nfse(input.accessKey));
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new SefinTransportError(`HTTP ${res.status}`);
+      const b64 = sefinString(res.body, SEFIN_FIELDS.nfseXml);
+      if (!b64) return null;
+      const xml = gunzipBase64(b64);
+      return nfseBelongsTo(xml, input.accessKey) ? xml : null;
+    });
+  }
+
+  /** O PDF do DANFSe pela chave, no ADN (não é guardado). `null`: o ADN não tem a nota. */
+  async fetchDanfse(input: NfseDocumentRef): Promise<Buffer | null> {
+    return this.withClient(input, 'adn', async (client) => {
+      const res = await client.getBinary(ADN_PATHS.danfse(input.accessKey), 'application/pdf');
+      if (res.status === 404) return null;
+      if (res.status !== 200 || !res.bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+        throw new SefinTransportError(`HTTP ${res.status}`);
+      }
+      return res.bytes;
+    });
+  }
+
+  /** Abre o A1 do CNPJ e chama a Sefin ou o ADN do ambiente da nota, com TLS mútuo. */
+  private async withClient<T>(
+    input: NfseDocumentRef,
+    service: 'sefin' | 'adn',
+    call: (client: SefinClient) => Promise<T>,
+  ): Promise<T> {
+    const tls = await this.db.runAs({ tenantId: input.tenantId, userId: null }, async (tx) =>
+      this.tls(await this.openCertificate(tx, input.tenantId, input.legalEntityId)),
+    );
+    const production = input.environment === 'production';
+    const base =
+      service === 'adn'
+        ? production
+          ? this.env.NFSE_ADN_URL_PRODUCTION
+          : this.env.NFSE_ADN_URL_HOMOLOGATION
+        : production
+          ? this.env.NFSE_SEFIN_URL_PRODUCTION
+          : this.env.NFSE_SEFIN_URL_HOMOLOGATION;
+    const client = new SefinClient(base, tls);
+    try {
+      return await call(client);
+    } finally {
+      client.close();
+    }
+  }
 }
+
+/** Nota do emissor nacional a consultar (XML ou DANFSe). */
+export interface NfseDocumentRef {
+  readonly tenantId: string;
+  readonly legalEntityId: string;
+  readonly environment: DpsEnvironment;
+  readonly accessKey: string;
+}
+
+/** O XML é da nota desta chave (o Id de `infNFSe` é "NFS" + chave)? */
+export function nfseBelongsTo(xml: string, accessKey: string): boolean {
+  return xml.includes(`Id="NFS${accessKey}"`);
+}
+
+/** Erro de certificado ao buscar o XML ou o DANFSe (sem A1 ativo ou vencido). */
+export { NotReady as NationalNotReady };
