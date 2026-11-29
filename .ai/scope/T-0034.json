@@ -1,0 +1,39 @@
+{
+  "$comment": "T-0034 ('Alterar' e 'Excluir', parte 1: o componente único do design system e as telas da API nova da C-23, com a regra nos mocks). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O fiscal e os pacotes estão fora.",
+  "allowed": [
+    "apps/web/src/components/ds/**",
+    "apps/web/src/features/finance/transfers.tsx",
+    "apps/web/src/features/finance/shared.tsx",
+    "apps/web/src/features/sales/prices.tsx",
+    "apps/web/src/features/sales/shared.tsx",
+    "apps/web/src/features/crm/history.tsx",
+    "apps/web/src/features/crm/shared.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/mocks/commerce/settlements.ts",
+    "apps/web/src/mocks/commerce/sales.ts",
+    "apps/web/src/mocks/commerce/store.ts",
+    "apps/web/src/mocks/commerce/seed.ts",
+    "apps/web/src/mocks/commerce/seed-4b.ts",
+    "apps/web/src/mocks/commerce/README.md",
+    "apps/web/src/mocks/crm/**",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/commerce/**",
+    "apps/web/tests/crm/**",
+    "apps/web/tests/admin/**",
+    "apps/web/tests/components/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/mocks/packages/**",
+    "apps/web/src/mocks/commerce/packages.ts",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
