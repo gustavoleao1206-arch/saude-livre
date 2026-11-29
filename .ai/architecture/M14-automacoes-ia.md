@@ -130,7 +130,7 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 
 | Passo | Quem | O quê |
 |---|---|---|
-| Fase B | Claude | ADR da central de avisos (rotina, chave contra repetição, quem vê), contratos e migração |
+| Fase B | Claude | ADR-0025 (proposto em 29/11): avisos calculados na hora pelos alertas dos módulos, sem rotina gravando; só o "visto" por pessoa e a configuração das rotinas em tabela. Depois, contratos e migração |
 | M14a | Claude | Rotina dos avisos, leitura e marcação, configuração das rotinas |
 | M14b | Claude | Sugestão de compra e o rascunho do pedido |
 | Telas | Codex | Sino e lista de avisos, sugestão de compra, configuração das rotinas |
