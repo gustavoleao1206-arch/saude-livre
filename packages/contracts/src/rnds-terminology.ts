@@ -169,3 +169,78 @@ export const RNDS_SITE_CODES: Readonly<Record<ApplicationSite, { code: string; d
 
 /** BREstrategiaVacinacao: a clínica privada registra como "Serviço Privado". */
 export const RNDS_PRIVATE_SERVICE_STRATEGY = { code: '8', display: 'Serviço Privado' } as const;
+
+/**
+ * BRFabricantePNI (0.26.0): os fabricantes de vacinas da tabela da RNDS (52 das 100 linhas; ficam de fora os
+ * laboratórios de uso veterinário, de hemoderivados e de diagnóstico). A RNDS identifica o fabricante pelo detentor do
+ * registro ou pela fábrica: a apresentação guarda o código escolhido no cadastro.
+ */
+export const RNDS_MANUFACTURERS: readonly {
+  readonly code: string;
+  readonly abbreviation: string;
+  readonly name: string;
+}[] = [
+  { code: '141', abbreviation: 'IVB', name: 'INSTITUTO VITAL BRASIL SA' },
+  { code: '142', abbreviation: 'PFIZER', name: 'LABORATORIOS PFIZER LTDA' },
+  { code: '149', abbreviation: 'FIOCRUZ', name: 'FUNDACAO OSWALDO CRUZ' },
+  { code: '150', abbreviation: 'FUNED', name: 'FUNDAÇÃO EZEQUIEL DIAS' },
+  { code: '151', abbreviation: 'FAP', name: 'FUNDAÇÃO ATAULPHO DE PAIVA' },
+  { code: '152', abbreviation: 'BUTANTAN', name: 'INSTITUTO BUTANTAN' },
+  { code: '153', abbreviation: 'TECPAR', name: 'INSTITUTO DE TECNOLOGIA DO PARANÁ' },
+  { code: '159', abbreviation: 'SMITHKLINE', name: 'GLAXOSMITHKLINE BEECHAM' },
+  { code: '160', abbreviation: 'GREENCROSS', name: 'GREEN CROSS - PHARMACEUTICAL B. M. CORP.' },
+  { code: '161', abbreviation: 'AVENTIS', name: 'AVENTIS PASTEUR S.A.' },
+  { code: '162', abbreviation: 'CHIRON SPA', name: 'NOVARTIS/CHIRON S.P.A. VACCINES' },
+  { code: '163', abbreviation: 'SERUM-INDIA', name: 'SERUM INSTITUTE OF INDIA LTD.' },
+  { code: '165', abbreviation: 'MERCK', name: 'MERCK SHARP DOHME CO., INC.' },
+  { code: '168', abbreviation: 'BERNE', name: 'SWISS SERUM AND VACCINES INSTITUTE BERNE' },
+  { code: '2260', abbreviation: 'CSL', name: 'CSL BEHRING GMBH' },
+  { code: '2263', abbreviation: 'WYETH-LTDA', name: 'WYETH INDUSTRIA FARMACEUTICA LTDA' },
+  { code: '2355', abbreviation: 'NOVARTIS', name: 'NOVARTIS PHARMA SERVICES INC.' },
+  { code: '2769', abbreviation: 'BERNA', name: 'BERNA BIOTECH KOREA CORPORATION' },
+  { code: '2862', abbreviation: 'SANPASTEUR', name: 'SANOFI PASTEUR' },
+  { code: '10534', abbreviation: 'CRUCELL', name: 'CRUCELL SWEDEN AB' },
+  { code: '16763', abbreviation: 'BIOFARMA', name: 'BIOFARMA' },
+  { code: '17934', abbreviation: 'BIOLOGICAL', name: 'BIOLOGICAL E. LIMITED' },
+  { code: '25538', abbreviation: 'MERCK-CAMPI', name: 'MERCK SHARP & DOHME FARMACEUTICA - CAMPINAS/SP' },
+  { code: '26313', abbreviation: 'MERCK-GO', name: 'MERCK SHARP E DOHME FARMACEUTICA LTDA / GO' },
+  { code: '27880', abbreviation: 'GSK-BRASIL', name: 'GLAXOSMITHKLINE BRASIL LTDA.' },
+  { code: '27883', abbreviation: 'MERCK-RJ', name: 'MERCK S/A - RJ' },
+  { code: '28251', abbreviation: 'SANMEDLEY', name: 'SANOFI MEDLEY FARMACEUTICA LTDA' },
+  { code: '28289', abbreviation: 'GLAXO-BIO', name: 'GLAXOSMITHKLINE BIOLOGICALS S.A. - BELGICA' },
+  { code: '28290', abbreviation: 'PFIZER-BELGICA', name: 'PFIZER MANUFACTURING BELGIUM NV - BELGICA' },
+  { code: '29501', abbreviation: 'SINOVAC', name: 'SINOVAC LIFE SCIENCE CO., LTD' },
+  { code: '29909', abbreviation: 'ASTRAZENECA', name: 'ASTRAZENECA AB' },
+  { code: '30587', abbreviation: 'JANSSEN', name: 'JANSSEN PHARMACEUTICA NV' },
+  { code: '33502', abbreviation: 'BAV-NORDIC', name: 'BAVARIAN NORDIC A/S' },
+  { code: '35978', abbreviation: 'MODERNA', name: 'MODERNA BIOTECH' },
+  { code: '35979', abbreviation: 'BHARAT', name: 'BHARAT BIOTECH' },
+  { code: '36271', abbreviation: 'ABBOTT-HOLAN', name: 'ABBOTT BIOLOGICALS B.V. WEESP HOLANDA' },
+  { code: '37646', abbreviation: 'EMERGENT', name: 'EMERGENT BIOSOLUTIONS INC.' },
+  { code: '39263', abbreviation: 'TAKEDA', name: 'TAKEDA PHARMA LTDA.' },
+  { code: '42430', abbreviation: 'MODERNA', name: 'MODERNA SWITZERLAND GMBH' },
+  { code: '42490', abbreviation: 'SINOVAC', name: 'SINOVAC BIOTECH CO. LTD' },
+  { code: '42655', abbreviation: 'SK-BIOSCEN', name: 'SK BIOSCIENCE CO., LTD' },
+  { code: '42931', abbreviation: 'MERCK-SP', name: 'MERCK SHARP & DOHME FARMACEUTICA LTDA - SAO PAULO/SP' },
+  { code: '42932', abbreviation: 'MSD-LLC', name: 'MERCK SHARP & DOHME LLC' },
+  { code: '43175', abbreviation: 'GSK-SRL', name: 'GLAXOSMITHKLINE VACCINES S.R.L' },
+  { code: '43202', abbreviation: 'GSK-FRANCA', name: 'GLAXOSMITHKLINE BIOLOGICALS S.A. - FRANCA' },
+  { code: '44618', abbreviation: 'BIONTECH', name: 'BIONTECH MANUFACTURING GMBH' },
+  { code: '45086', abbreviation: 'PFIZER-IRLANDA', name: 'PFIZER IRELAND PHARMACEUTICALS' },
+  { code: '45240', abbreviation: 'TAKEDA-JAPAO', name: 'TAKEDA GMBH' },
+  { code: '45686', abbreviation: 'CORIXA-GSK', name: 'CORIXA CORPORATION DBA GLAXOSMITHKLINE VACCINES' },
+  { code: '45915', abbreviation: 'SINOVAC', name: 'SINOVAC (DALIAN) VACCINE TECHNOLOGY CO., LTD.' },
+  { code: '47574', abbreviation: 'SANOFI-WIN', name: 'SANOFI WINTHROP INDUSTRIE' },
+  { code: '47619', abbreviation: 'LIBBS', name: 'LIBBS FARMACEUTICA LTDA.' },
+];
+
+const MANUFACTURER_CODES = new Set(RNDS_MANUFACTURERS.map((m) => m.code));
+
+/** Código do fabricante na RNDS (BRFabricantePNI) de ENTRADA. */
+export const RndsManufacturerCodeSchema = z
+  .string()
+  .trim()
+  .refine((v) => MANUFACTURER_CODES.has(v), 'Código do fabricante inexistente na tabela da RNDS')
+  .meta({ description: 'Código do fabricante na RNDS (BRFabricantePNI)', example: '27880' });
+
+export const RndsManufacturerCodeValueSchema = z.string().regex(/^\d{1,6}$/);

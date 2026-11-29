@@ -32,6 +32,7 @@ export * from './finance-settlements.js';
 export * from './finance-reports.js';
 export * from './applications.js';
 export * from './rnds-terminology.js';
+export * from './official-records.js';
 export * from './vaccination-card.js';
 export * from './external-doses.js';
 export * from './vaccination-schedule.js';

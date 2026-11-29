@@ -19,6 +19,7 @@ const PRODUCT_FIELDS = [
   'anvisaRegistration',
   'gtin',
   'sipniCode',
+  'rndsManufacturerCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',
@@ -172,7 +173,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M09 (C-27b): o envio à RNDS, sem dado da pessoa (o tipo, o ambiente, o código do erro e as tentativas).
   'application.official_record_confirmed': ['kind', 'environment', 'attempts'],
   'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
-  'application.official_record_retried': ['kind', 'attempts'],
+  'application.official_record_retried': ['kind', 'attempts', 'batch'],
+  'application.official_records_listed': ['status', 'kind', 'late', 'from', 'to', 'count'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
   'crm.contact_voided': ['contactId', 'list', 'outcome', 'reason', 'byAuthor'],

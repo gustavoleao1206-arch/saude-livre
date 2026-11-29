@@ -767,28 +767,30 @@ model Vaccine {
 /// Apresentação comercial (fabricante, registro ANVISA, GTIN e fatores de conversão). Fatores, faixa
 /// e validade depois de aberto travam no primeiro uso (`first_used_at`, gatilho).
 model VaccineProduct {
-  tenantId           String    @map("tenant_id") @db.Uuid
-  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  vaccineId          String    @map("vaccine_id") @db.Uuid
-  manufacturer       String
-  tradeName          String    @map("trade_name")
-  anvisaRegistration String    @map("anvisa_registration") @db.Char(13)
-  gtin               String?   @db.VarChar(14)
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  vaccineId            String    @map("vaccine_id") @db.Uuid
+  manufacturer         String
+  tradeName            String    @map("trade_name")
+  anvisaRegistration   String    @map("anvisa_registration") @db.Char(13)
+  gtin                 String?   @db.VarChar(14)
   /// Envio à RNDS (0.22.2): código do SI-PNI desta apresentação quando difere do da vacina; nulo = vale o da vacina
-  sipniCode          String?   @map("sipni_code")
-  dosesPerVial       Int       @map("doses_per_vial")
-  vialsPerPack       Int       @map("vials_per_pack")
-  openVialHours      Int?      @map("open_vial_hours")
-  storageMinC        Decimal   @default(2) @map("storage_min_c") @db.Decimal(4, 1)
-  storageMaxC        Decimal   @default(8) @map("storage_max_c") @db.Decimal(4, 1)
-  firstUsedAt        DateTime? @map("first_used_at") @db.Timestamptz(6)
+  sipniCode            String?   @map("sipni_code")
+  /// Envio à RNDS (0.26.0): código do fabricante (BRFabricantePNI) que o RIA-R exige
+  rndsManufacturerCode String?   @map("rnds_manufacturer_code")
+  dosesPerVial         Int       @map("doses_per_vial")
+  vialsPerPack         Int       @map("vials_per_pack")
+  openVialHours        Int?      @map("open_vial_hours")
+  storageMinC          Decimal   @default(2) @map("storage_min_c") @db.Decimal(4, 1)
+  storageMaxC          Decimal   @default(8) @map("storage_max_c") @db.Decimal(4, 1)
+  firstUsedAt          DateTime? @map("first_used_at") @db.Timestamptz(6)
   /// active | inactive
-  status             String    @default("active")
-  version            Int       @default(1)
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy          String?   @map("created_by") @db.Uuid
-  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy          String?   @map("updated_by") @db.Uuid
+  status               String    @default("active")
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy            String?   @map("created_by") @db.Uuid
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy            String?   @map("updated_by") @db.Uuid
 
   vaccine      Vaccine               @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   orderItems   PurchaseOrderItem[]

@@ -8,6 +8,8 @@ export const RNDS_PROVIDER = Symbol('RNDS_PROVIDER');
  * nem CPF: o transmissor real monta o recurso FHIR lendo o cadastro cifrado, com o certificado do estabelecimento.
  */
 export interface RndsSubmission {
+  /** A rede do envio (o transmissor real lê a aplicação nela). */
+  readonly tenantId: string;
   readonly outboxId: string;
   readonly kind: 'register' | 'cancel';
   readonly applicationId: string;
@@ -24,7 +26,7 @@ export type RndsResult =
 
 /** Transmissor por adaptador, como o emissor de NFS-e (ADR-0015). */
 export interface RndsProvider {
-  readonly name: 'simulated' | 'disabled';
+  readonly name: 'simulated' | 'disabled' | 'fhir';
   submit(input: RndsSubmission): Promise<RndsResult>;
 }
 

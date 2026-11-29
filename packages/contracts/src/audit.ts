@@ -238,6 +238,7 @@ export const AUDIT_ACTIONS = [
   'application.official_record_confirmed',
   'application.official_record_failed',
   'application.official_record_retried',
+  'application.official_records_listed',
   // M07a (0.13.0, ADR-0018 e ADR-0019).
   'appointment.schedule_updated',
   'appointment.schedule_exception_created',
@@ -541,6 +542,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'application.official_record_confirmed': 'Envio oficial da aplicação confirmado',
   'application.official_record_failed': 'Envio oficial da aplicação com erro',
   'application.official_record_retried': 'Envio oficial da aplicação reprocessado',
+  'application.official_records_listed': 'Painel dos envios oficiais consultado',
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
   'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',
   'appointment.schedule_exception_removed': 'Exceção na grade de agendamento removida',
