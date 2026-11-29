@@ -4878,6 +4878,8 @@ export interface components {
         | 'fiscal.certificate_expired'
         | 'fiscal.certificate_without_cnpj'
         | 'fiscal.certificate_cnpj_mismatch'
+        | 'fiscal.national_certificate_required'
+        | 'fiscal.national_production_locked'
         | 'crm.not_in_list'
         | 'crm.channel_not_allowed'
         | 'package.name_duplicate'
@@ -8660,6 +8662,7 @@ export interface components {
       certificateConfigured: boolean;
       /** Format: date-time */
       certificateExpiresAt?: string | null;
+      national?: components['schemas']['FiscalNationalSettings'];
       version: number;
       updated: {
         /** Format: date-time */
@@ -8668,6 +8671,26 @@ export interface components {
         userId: string | null;
         name: string;
       } | null;
+    };
+    FiscalNationalSettings: {
+      /** @enum {string} */
+      environment: 'disabled' | 'homologation' | 'production';
+      nbsCode: string | null;
+      /** @enum {string} */
+      specialTaxRegime: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '9';
+      dpsSeries: string | null;
+      dpsNextNumber: number;
+      sendIssRate: boolean;
+      approximateTaxes: {
+        federal: string;
+        state: string;
+        municipal: string;
+      } | null;
+      ibsCbs: {
+        cst: string | null;
+        classCode: string | null;
+        operationIndicator: string | null;
+      };
     };
     FiscalSettingsUpdateRequest: {
       version: number;
@@ -8700,6 +8723,60 @@ export interface components {
        * @example 2.49
        */
       ibsRate: string;
+      national?: components['schemas']['FiscalNationalSettingsUpdate'];
+    };
+    FiscalNationalSettingsUpdate: {
+      /**
+       * @default disabled
+       * @enum {string}
+       */
+      environment: 'disabled' | 'homologation' | 'production';
+      /** @default null */
+      nbsCode: string | null;
+      /**
+       * @default 0
+       * @enum {string}
+       */
+      specialTaxRegime: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '9';
+      /** @default null */
+      dpsSeries: string | null;
+      /** @default 1 */
+      dpsNextNumber: number;
+      /** @default false */
+      sendIssRate: boolean;
+      /** @default null */
+      approximateTaxes: {
+        /**
+         * @description Percentual de 0 a 100, texto decimal com ponto
+         * @example 2.49
+         */
+        federal: string;
+        /**
+         * @description Percentual de 0 a 100, texto decimal com ponto
+         * @example 2.49
+         */
+        state: string;
+        /**
+         * @description Percentual de 0 a 100, texto decimal com ponto
+         * @example 2.49
+         */
+        municipal: string;
+      } | null;
+      /**
+       * @default {
+       *       "cst": null,
+       *       "classCode": null,
+       *       "operationIndicator": null
+       *     }
+       */
+      ibsCbs: {
+        /** @default null */
+        cst: string | null;
+        /** @default null */
+        classCode: string | null;
+        /** @default null */
+        operationIndicator: string | null;
+      };
     };
     FiscalCertificateState: {
       certificate: components['schemas']['FiscalCertificate'] | null;

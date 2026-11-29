@@ -366,6 +366,19 @@ export const PROBLEM_CODES = [
     message: 'O CNPJ do certificado não é desta empresa nem de uma filial dela.',
     field: 'pfxBase64',
   },
+  /** (0.23.0, ADR-0020) Emissor nacional por CNPJ. */
+  {
+    code: 'fiscal.national_certificate_required',
+    status: 422,
+    message: 'Envie o certificado A1 desta empresa antes de ligar o emissor nacional.',
+    field: 'national.environment',
+  },
+  {
+    code: 'fiscal.national_production_locked',
+    status: 422,
+    message: 'A produção do emissor nacional ainda não foi liberada. Use a Produção Restrita até a homologação.',
+    field: 'national.environment',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',

@@ -163,6 +163,19 @@ const EnvSchema = z
      */
     FISCAL_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
     /**
+     * (ADR-0020) Trava da produção do emissor nacional: só com `true` um CNPJ pode passar ao ambiente `production`
+     * (nota com valor fiscal). Fica `false` até a homologação do proprietário na Produção Restrita.
+     */
+    NFSE_PRODUCTION_ENABLED: z
+      .enum(['true', 'false'], { error: 'Use true ou false' })
+      .default('false')
+      .transform((v) => v === 'true'),
+    /**
+     * (ADR-0020) Algoritmo da assinatura XML-DSig da DPS e dos eventos. A documentação aberta não o fixa; o primeiro
+     * envio à Produção Restrita confirma (E0714 = assinatura recusada).
+     */
+    NFSE_SIGNATURE_ALGORITHM: z.enum(['rsa-sha256', 'rsa-sha1']).default('rsa-sha256'),
+    /**
      * (M09 C-27b, ADR-0013) Transmissor do registro das aplicações à RNDS. `simulated`: confirma com identificador
      * fictício, sem valor oficial (padrão fora de produção, recusado em produção); `disabled`: a fila guarda os envios
      * e não os processa (padrão em produção até o credenciamento do estabelecimento, o CNES e o certificado).

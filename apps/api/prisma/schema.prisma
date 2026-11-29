@@ -2438,6 +2438,20 @@ model FiscalSettings {
   issRate               Decimal   @default(0) @map("iss_rate") @db.Decimal(5, 2)
   cbsRate               Decimal   @default(0.90) @map("cbs_rate") @db.Decimal(5, 2)
   ibsRate               Decimal   @default(0.10) @map("ibs_rate") @db.Decimal(5, 2)
+  /// Emissor nacional (ADR-0020, 0.23.0): disabled | homologation | production
+  nationalEnvironment   String    @default("disabled") @map("national_environment")
+  nbsCode               String?   @map("nbs_code")
+  /// regEspTrib da DPS: 0 (nenhum) a 9
+  specialTaxRegime      String    @default("0") @map("special_tax_regime")
+  dpsSeries             String?   @map("dps_series")
+  dpsNextNumber         BigInt    @default(1) @map("dps_next_number")
+  sendIssRate           Boolean   @default(false) @map("send_iss_rate")
+  approxTaxFederal      Decimal?  @map("approx_tax_federal") @db.Decimal(5, 2)
+  approxTaxState        Decimal?  @map("approx_tax_state") @db.Decimal(5, 2)
+  approxTaxMunicipal    Decimal?  @map("approx_tax_municipal") @db.Decimal(5, 2)
+  ibsCbsCst             String?   @map("ibs_cbs_cst")
+  ibsCbsClassCode       String?   @map("ibs_cbs_class_code")
+  ibsCbsOperationIndicator String? @map("ibs_cbs_operation_indicator")
   version               Int       @default(1)
   updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   updatedBy             String    @map("updated_by") @db.Uuid

@@ -125,6 +125,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'issRate',
     'cbsRate',
     'ibsRate',
+    // ADR-0020 (0.23.0): o emissor nacional do CNPJ.
+    'nationalEnvironment',
+    'nbsCode',
+    'dpsSeries',
+    'dpsNextNumber',
+    'ibsCbsClassCode',
   ],
   'fiscal.document_queued': ['amount'],
   'fiscal.document_authorized': ['number', 'environment'],

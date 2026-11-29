@@ -84,6 +84,9 @@ jobs:
       - name: Tipos
         run: pnpm typecheck
 
+      - name: xmllint (a DPS da NFS-e é validada contra o XSD oficial nos testes)
+        run: command -v xmllint || (sudo apt-get update -q && sudo apt-get install -y -q libxml2-utils)
+
       - name: Testes unitários e de integração
         run: pnpm test
 

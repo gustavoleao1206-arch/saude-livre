@@ -49,6 +49,14 @@ Estão em `~/Desktop/NFSE-DOC`, baixadas em 27/11 de gov.br/nfse:
 - O número da DPS é sequencial por CNPJ e série, e o identificador segue o manual. Assim, o reenvio depois de uma falha de rede consulta `/dps/{id}` antes de emitir de novo, sem nota duplicada.
 - A produção só liga com o proprietário. O simulado continua fora de produção, e o emissor desligado é o padrão.
 
+### 3. A DPS (C-21b, 29/11/2026, contratos 0.23.0)
+
+- **Configuração** (`fiscal_settings`, grupo `national` do contrato): ambiente (`disabled`, `homologation`, `production`), NBS, regime especial, série e próximo número da DPS, alíquota na DPS (só sem convênio ativo, E0617 e E0619), tributos aproximados (pTotTrib) e o IBS/CBS (CST, cClassTrib e cIndOp, sugerido `030101`). Ligar exige o A1 ativo; a produção exige ainda `NFSE_PRODUCTION_ENABLED=true` no servidor. Na mesma série, o próximo número só avança.
+- **Montagem** (`modules/fiscal/national/dps.ts`): a clínica como prestadora (tpEmit 1), não optante (Lucro Real, F7), serviço tributável no município do CNPJ, sem retenção. O prestador vai só com o CNPJ, a inscrição e o regime (E0218); o tomador, com o CPF ou o CNPJ e o nome, sem endereço. O grupo IBS/CBS vai sempre (obrigatório desde a competência 01/10/2026, E0855). Fora da v1: Simples Nacional, retenções, descontos, PIS/COFINS, substituição e intermediário.
+- **Assinatura** (`xml-signer.ts`): XML-DSig envelopada sobre `infDPS`, C14N 1.0, certificado em `X509Data`, sem prefixo de namespace (E1228). O algoritmo fica em `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`): a documentação aberta não o fixa, e o primeiro envio confirma (E0714).
+- **Testes:** a DPS, antes e depois de assinar, passa no XSD oficial v1.01 (`apps/api/test/fixtures/nfse-xsd-1.01`, validado com o `xmllint`), e a assinatura confere com o A1 sintético. Qualquer mudança depois de assinar a invalida.
+- **A confirmar com o contador** antes da Produção Restrita: o cTribNac e o NBS da vacinação, o CST e o cClassTrib do IBS/CBS, o cIndOp, os percentuais aproximados, a série da faixa do aplicativo próprio (E0010) e se o convênio de Maceió está ativo (decide a alíquota na DPS).
+
 ## Consequências
 
 - Duas dependências novas de produção, aprovadas e conferidas pela política do pnpm.
