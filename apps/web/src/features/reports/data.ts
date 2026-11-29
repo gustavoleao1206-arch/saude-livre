@@ -60,7 +60,8 @@ export function saveReportCsv(file: ReportCsvFile): void {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Revogar na hora pode cancelar o download no Safari e no Firefox: espera o navegador começar (como no cadastro).
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function createReportsData(session: C.SessionContext): ReportsData {
