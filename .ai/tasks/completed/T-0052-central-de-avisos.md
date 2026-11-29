@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0052.json`.
 ## Histórico
 - 2026-11-29 — criada (pending), com a fachada e o teste da camada de dados (`tests/api/notifications-data-layer.test.ts`).
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0052` a partir da `feature/claude-m10-m14-m15-analise`.
+- 2026-11-29 — rodada 1 entregue e **aprovada** (`.ai/reports/T-0052-review.md`): Codex `626dd61`, Claude `f97d451` (session-gate, API fictícia e o E2E de ponta a ponta), juntadas na `feature/claude-m10-m14-m15-analise`.

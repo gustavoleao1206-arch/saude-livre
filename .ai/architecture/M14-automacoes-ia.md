@@ -149,5 +149,6 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
   - `test/notifications/notifications.e2e.test.ts` (2 casos);
   - desempenho em `test/perf/notifications.perf.test.ts`: p95 de 30 ms com 9 avisos, numa meta de 500 ms;
   - a suíte da API inteira com 1.286 de 1.286.
-- **Telas:** T-0052 preparada (fachada `features/notifications/data.ts` e `tests/api/notifications-data-layer.test.ts`). Espera a T-0051 do financeiro liberar `apps/web/src/app/(app)/**`.
+- **Telas:** T-0052 aprovada (`.ai/reports/T-0052-review.md`): o sino na barra de cima, `/avisos` e `/configuracoes/avisos`. O web passou nos 2.491 testes, o E2E com dados simulados ficou verde e o de ponta a ponta deu 12 de 12.
+- **Visto só da pessoa, também no banco:** a política restritiva `own_user_only` (migração `20261129141000`), testada em `notifications.e2e`.
 - **Ficam para depois:** o rascunho de compra semanal (depende do M14b) e os títulos "vencendo em N dias" (consulta nova no financeiro).
