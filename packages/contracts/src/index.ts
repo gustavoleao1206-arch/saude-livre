@@ -43,3 +43,4 @@ export * from './appointments.js';
 export * from './packages.js';
 export * from './reports.js';
 export * from './notifications.js';
+export * from './purchase-suggestions.js';

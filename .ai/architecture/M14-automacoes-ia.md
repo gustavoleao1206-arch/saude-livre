@@ -152,3 +152,15 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 - **Telas:** T-0052 aprovada (`.ai/reports/T-0052-review.md`): o sino na barra de cima, `/avisos` e `/configuracoes/avisos`. O web passou nos 2.491 testes, o E2E com dados simulados ficou verde e o de ponta a ponta deu 12 de 12.
 - **Visto só da pessoa, também no banco:** a política restritiva `own_user_only` (migração `20261129141000`), testada em `notifications.e2e`.
 - **Ficam para depois:** o rascunho de compra semanal (depende do M14b) e os títulos "vencendo em N dias" (consulta nova no financeiro).
+
+### 9.2 M14b: como ficou (29/11/2026, contratos 0.28.1 provisório)
+
+- **Rota:** `GET /purchase-suggestions?unitId&coverageDays`, com `purchases.write` na unidade; a cobertura vai de 7 a 180 dias, padrão 30.
+- **Conta, por vacina ativa:**
+  - consumo do razão nos últimos 90 dias × cobertura;
+  - mais as doses agendadas na cobertura, as vendidas sem agendamento e o mínimo;
+  - menos o disponível (físico menos bloqueado, nos lotes não vencidos), os pedidos em aberto (submetidos, aprovados, enviados ou em recebimento, menos o já recebido) e as transferências em trânsito para a unidade;
+  - nunca negativa. Também traz as embalagens de cada apresentação ativa.
+- **Rascunho do pedido:** a tela cria pela rota de pedidos de sempre (`POST /purchase-orders`). O Gerente é o autor e as alçadas não mudam; nada é aprovado nem enviado sozinho.
+- **Testes:** `test/supplies/purchase-suggestions.e2e.test.ts` (2 casos), a rota na matriz de isolamento e a suíte da API com 1.289 de 1.289.
+- **Telas:** na T-0054, com o Codex, se a cota permitir; senão, depois da junção com o financeiro.

@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.28.1 — 2026-11-29 (M14b: sugestão de compra)
+
+Número provisório; a junção renumera. Decisão M14-2 do proprietário.
+
+### Acrescentado
+- `purchase-suggestions.ts`: `GET /purchase-suggestions?unitId&coverageDays` (`purchases.write`). Por vacina, traz:
+  - o consumo de 90 dias e a necessidade na cobertura;
+  - as agendadas, as vendidas sem agendamento e o mínimo;
+  - o disponível, os pedidos em aberto e as transferências a chegar;
+  - a sugestão em doses e em embalagens de cada apresentação ativa.
+- O rascunho do pedido usa a rota de pedidos que já existe (`POST /purchase-orders`), com as alçadas de sempre.
+
 ## 0.28.0 — 2026-11-29 (M14a e M14c, ADR-0025: central de avisos e rotinas prontas)
 
 Número provisório: a NFS-e está com a 0.27.1; a junção renumera.

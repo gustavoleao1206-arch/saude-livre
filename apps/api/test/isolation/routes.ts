@@ -725,6 +725,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
 
   // ---------------------------------------------------------------- meu perfil
+  // M14b (decisão M14-2): a sugestão de compra.
+  'GET /purchase-suggestions': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: '/purchase-suggestions', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'sugestão de compra de uma unidade de outro tenant',
+        (id) => atk.admin.get(`/purchase-suggestions?unitId=${id}`),
+        vic.unitId,
+      );
+      v.problema('sugestão de compra de uma unidade de outro tenant', alvo, 'validation_failed', 'unitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
   // M14 (ADR-0025): a central de avisos e as rotinas prontas.
   'GET /notifications': {
     acesso: { tipo: 'sessao' },

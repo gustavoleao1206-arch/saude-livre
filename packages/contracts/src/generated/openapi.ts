@@ -2916,6 +2916,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/purchase-suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Sugestão de compra por vacina na unidade, com a conta à vista (sem criar pedido) */
+    get: operations['listPurchaseSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/patients/search': {
     parameters: {
       query?: never;
@@ -9889,6 +9906,32 @@ export interface components {
        */
       pixKey: string | null;
       reason: string;
+    };
+    PurchaseSuggestionList: {
+      coverageDays: number;
+      items: components['schemas']['PurchaseSuggestion'][];
+    };
+    PurchaseSuggestion: {
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      usedLast90Days: number;
+      coverageNeed: number;
+      scheduled: number;
+      pendingDoses: number;
+      minimum: number;
+      available: number;
+      openOrders: number;
+      incomingTransfers: number;
+      suggestedDoses: number;
+      products: {
+        /** Format: uuid */
+        id: string;
+        tradeName: string;
+        manufacturer: string;
+        dosesPerPack: number;
+        suggestedPacks: number;
+      }[];
     };
     PatientSearchRequest: {
       query?: string;
@@ -27909,6 +27952,62 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listPurchaseSuggestions: {
+    parameters: {
+      query: {
+        unitId: string;
+        coverageDays?: number;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sugestões */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PurchaseSuggestionList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };
