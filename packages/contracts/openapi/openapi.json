@@ -5333,6 +5333,8 @@
                 "fiscal.document_cancelled",
                 "fiscal.certificate_uploaded",
                 "fiscal.certificate_removed",
+                "fiscal.document_xml_downloaded",
+                "fiscal.document_danfse_downloaded",
                 "crm.contact_list_viewed",
                 "crm.contact_registered",
                 "crm.contact_voided",
@@ -19485,284 +19487,6 @@
         ]
       }
     },
-    "/api/v1/dashboard/management": {
-      "get": {
-        "operationId": "getDashboardManagement",
-        "parameters": [
-          {
-            "name": "x-unit-id",
-            "in": "header",
-            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "unitId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "from",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "to",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "groupBy",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "default": "month",
-              "type": "string",
-              "enum": [
-                "day",
-                "week",
-                "month"
-              ]
-            }
-          },
-          {
-            "name": "compare",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "default": "previous",
-              "type": "string",
-              "enum": [
-                "previous",
-                "last_year"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Painel gerencial",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DashboardManagement"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Problem (application/problem+json): `validation_failed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Indicadores do período (competência) com a comparação, as séries, a inadimplência e o estoque de hoje",
-        "tags": [
-          "painel gerencial"
-        ]
-      }
-    },
-    "/api/v1/dashboard/management/breakdown": {
-      "get": {
-        "operationId": "getDashboardBreakdown",
-        "parameters": [
-          {
-            "name": "x-unit-id",
-            "in": "header",
-            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "unitId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "from",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "to",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "indicator",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "net_revenue",
-                "vaccine_cost",
-                "expenses",
-                "result",
-                "margin",
-                "sales_count",
-                "average_ticket",
-                "doses_sold",
-                "doses_applied",
-                "losses_cost"
-              ]
-            }
-          },
-          {
-            "name": "dimension",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "unit",
-                "vaccine",
-                "payment_method",
-                "category",
-                "day"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Detalhamento do indicador",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DashboardBreakdown"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Problem (application/problem+json): `validation_failed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Detalhamento de um indicador por unidade, vacina, forma de pagamento, categoria ou dia",
-        "tags": [
-          "painel gerencial"
-        ]
-      }
-    },
     "/api/v1/sale-services": {
       "get": {
         "operationId": "listSaleServices",
@@ -32518,6 +32242,193 @@
         ]
       }
     },
+    "/api/v1/fiscal/documents/{id}/xml": {
+      "get": {
+        "operationId": "downloadFiscalDocumentXml",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XML da NFS-e (`attachment`, `no-store`)",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `fiscal.document_without_xml`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (application/problem+json): `fiscal.provider_unavailable`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "XML autorizado da NFS-e do emissor nacional (guardado cifrado; auditado)",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/documents/{id}/danfse": {
+      "get": {
+        "operationId": "downloadFiscalDocumentDanfse",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF do DANFSe (`attachment`, `no-store`)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `fiscal.document_without_xml`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (application/problem+json): `fiscal.provider_unavailable`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "DANFSe (PDF) da NFS-e, pedido ao ADN na hora e não guardado (auditado)",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
     "/api/v1/fiscal/documents/{id}/retry": {
       "post": {
         "operationId": "retryFiscalDocument",
@@ -38186,6 +38097,284 @@
         ]
       }
     },
+    "/api/v1/dashboard/management": {
+      "get": {
+        "operationId": "getDashboardManagement",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "groupBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "month",
+              "type": "string",
+              "enum": [
+                "day",
+                "week",
+                "month"
+              ]
+            }
+          },
+          {
+            "name": "compare",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "previous",
+              "type": "string",
+              "enum": [
+                "previous",
+                "last_year"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Painel gerencial",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardManagement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Indicadores do período (competência) com a comparação, as séries, a inadimplência e o estoque de hoje",
+        "tags": [
+          "painel gerencial"
+        ]
+      }
+    },
+    "/api/v1/dashboard/management/breakdown": {
+      "get": {
+        "operationId": "getDashboardBreakdown",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "indicator",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "net_revenue",
+                "vaccine_cost",
+                "expenses",
+                "result",
+                "margin",
+                "sales_count",
+                "average_ticket",
+                "doses_sold",
+                "doses_applied",
+                "losses_cost"
+              ]
+            }
+          },
+          {
+            "name": "dimension",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unit",
+                "vaccine",
+                "payment_method",
+                "category",
+                "day"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detalhamento do indicador",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBreakdown"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Detalhamento de um indicador por unidade, vacina, forma de pagamento, categoria ou dia",
+        "tags": [
+          "painel gerencial"
+        ]
+      }
+    },
     "/api/v1/cash/options": {
       "get": {
         "operationId": "getCashOptions",
@@ -43148,6 +43337,7 @@
               "fiscal.certificate_cnpj_mismatch",
               "fiscal.national_certificate_required",
               "fiscal.national_production_locked",
+              "fiscal.document_without_xml",
               "fiscal.cancel_rejected",
               "crm.not_in_list",
               "crm.void_not_allowed",
@@ -45805,6 +45995,8 @@
               "fiscal.document_cancelled",
               "fiscal.certificate_uploaded",
               "fiscal.certificate_removed",
+              "fiscal.document_xml_downloaded",
+              "fiscal.document_danfse_downloaded",
               "crm.contact_list_viewed",
               "crm.contact_registered",
               "crm.contact_voided",
@@ -54381,361 +54573,6 @@
           "version",
           "reason"
         ]
-      },
-      "DashboardManagement": {
-        "type": "object",
-        "properties": {
-          "unitId": {
-            "nullable": true,
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "period": {
-            "type": "object",
-            "properties": {
-              "from": {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              },
-              "to": {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ],
-            "additionalProperties": false
-          },
-          "comparedPeriod": {
-            "type": "object",
-            "properties": {
-              "from": {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              },
-              "to": {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ],
-            "additionalProperties": false
-          },
-          "groupBy": {
-            "type": "string",
-            "enum": [
-              "day",
-              "week",
-              "month"
-            ]
-          },
-          "compare": {
-            "type": "string",
-            "enum": [
-              "previous",
-              "last_year"
-            ]
-          },
-          "indicators": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "enum": [
-                    "net_revenue",
-                    "vaccine_cost",
-                    "expenses",
-                    "result",
-                    "margin",
-                    "sales_count",
-                    "average_ticket",
-                    "doses_sold",
-                    "doses_applied",
-                    "losses_cost"
-                  ]
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "money",
-                    "count",
-                    "percent"
-                  ]
-                },
-                "current": {
-                  "nullable": true,
-                  "type": "string",
-                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
-                },
-                "compared": {
-                  "nullable": true,
-                  "type": "string",
-                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
-                },
-                "variation": {
-                  "nullable": true,
-                  "type": "string",
-                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
-                }
-              },
-              "required": [
-                "key",
-                "kind",
-                "current",
-                "compared",
-                "variation"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "series": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "enum": [
-                    "net_revenue",
-                    "vaccine_cost",
-                    "expenses",
-                    "result",
-                    "doses_sold",
-                    "doses_applied"
-                  ]
-                },
-                "points": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "period": {
-                        "type": "string",
-                        "format": "date",
-                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-                      },
-                      "value": {
-                        "type": "string",
-                        "pattern": "^-?\\d+(\\.\\d{1,2})?$"
-                      }
-                    },
-                    "required": [
-                      "period",
-                      "value"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "required": [
-                "key",
-                "points"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "receivables": {
-            "type": "object",
-            "properties": {
-              "overdue": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "bucket": {
-                      "type": "string",
-                      "enum": [
-                        "1_30",
-                        "31_60",
-                        "61_90",
-                        "over_90"
-                      ]
-                    },
-                    "amount": {
-                      "type": "string",
-                      "pattern": "^\\d{1,12}\\.\\d{2}$"
-                    }
-                  },
-                  "required": [
-                    "bucket",
-                    "amount"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "personSalesOpenOver30Days": {
-                "type": "string",
-                "pattern": "^\\d{1,12}\\.\\d{2}$"
-              }
-            },
-            "required": [
-              "overdue",
-              "personSalesOpenOver30Days"
-            ],
-            "additionalProperties": false
-          },
-          "stock": {
-            "type": "object",
-            "properties": {
-              "belowMinimum": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "expiring30": {
-                "type": "object",
-                "properties": {
-                  "doses": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "cost": {
-                    "type": "string",
-                    "pattern": "^\\d{1,12}\\.\\d{2}$"
-                  }
-                },
-                "required": [
-                  "doses",
-                  "cost"
-                ],
-                "additionalProperties": false
-              },
-              "expiring60": {
-                "type": "object",
-                "properties": {
-                  "doses": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "cost": {
-                    "type": "string",
-                    "pattern": "^\\d{1,12}\\.\\d{2}$"
-                  }
-                },
-                "required": [
-                  "doses",
-                  "cost"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": [
-              "belowMinimum",
-              "expiring30",
-              "expiring60"
-            ],
-            "additionalProperties": false
-          },
-          "generatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-          }
-        },
-        "required": [
-          "unitId",
-          "period",
-          "comparedPeriod",
-          "groupBy",
-          "compare",
-          "indicators",
-          "series",
-          "receivables",
-          "stock",
-          "generatedAt"
-        ],
-        "additionalProperties": false
-      },
-      "DashboardBreakdown": {
-        "type": "object",
-        "properties": {
-          "indicator": {
-            "type": "string",
-            "enum": [
-              "net_revenue",
-              "vaccine_cost",
-              "expenses",
-              "result",
-              "margin",
-              "sales_count",
-              "average_ticket",
-              "doses_sold",
-              "doses_applied",
-              "losses_cost"
-            ]
-          },
-          "dimension": {
-            "type": "string",
-            "enum": [
-              "unit",
-              "vaccine",
-              "payment_method",
-              "category",
-              "day"
-            ]
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "money",
-              "count",
-              "percent"
-            ]
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string",
-                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
-                },
-                "zeroCost": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "key",
-                "label",
-                "value"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "total": {
-            "type": "string",
-            "pattern": "^-?\\d+(\\.\\d{1,2})?$"
-          }
-        },
-        "required": [
-          "indicator",
-          "dimension",
-          "kind",
-          "rows",
-          "total"
-        ],
-        "additionalProperties": false
       },
       "SaleServicePage": {
         "type": "object",
@@ -68866,6 +68703,361 @@
           "channel",
           "outcome"
         ]
+      },
+      "DashboardManagement": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "period": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "comparedPeriod": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ]
+          },
+          "compare": {
+            "type": "string",
+            "enum": [
+              "previous",
+              "last_year"
+            ]
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "net_revenue",
+                    "vaccine_cost",
+                    "expenses",
+                    "result",
+                    "margin",
+                    "sales_count",
+                    "average_ticket",
+                    "doses_sold",
+                    "doses_applied",
+                    "losses_cost"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "money",
+                    "count",
+                    "percent"
+                  ]
+                },
+                "current": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
+                },
+                "compared": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
+                },
+                "variation": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
+                }
+              },
+              "required": [
+                "key",
+                "kind",
+                "current",
+                "compared",
+                "variation"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "net_revenue",
+                    "vaccine_cost",
+                    "expenses",
+                    "result",
+                    "doses_sold",
+                    "doses_applied"
+                  ]
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "period": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "value": {
+                        "type": "string",
+                        "pattern": "^-?\\d+(\\.\\d{1,2})?$"
+                      }
+                    },
+                    "required": [
+                      "period",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "points"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "receivables": {
+            "type": "object",
+            "properties": {
+              "overdue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bucket": {
+                      "type": "string",
+                      "enum": [
+                        "1_30",
+                        "31_60",
+                        "61_90",
+                        "over_90"
+                      ]
+                    },
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^\\d{1,12}\\.\\d{2}$"
+                    }
+                  },
+                  "required": [
+                    "bucket",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "personSalesOpenOver30Days": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "overdue",
+              "personSalesOpenOver30Days"
+            ],
+            "additionalProperties": false
+          },
+          "stock": {
+            "type": "object",
+            "properties": {
+              "belowMinimum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "expiring30": {
+                "type": "object",
+                "properties": {
+                  "doses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "cost": {
+                    "type": "string",
+                    "pattern": "^\\d{1,12}\\.\\d{2}$"
+                  }
+                },
+                "required": [
+                  "doses",
+                  "cost"
+                ],
+                "additionalProperties": false
+              },
+              "expiring60": {
+                "type": "object",
+                "properties": {
+                  "doses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "cost": {
+                    "type": "string",
+                    "pattern": "^\\d{1,12}\\.\\d{2}$"
+                  }
+                },
+                "required": [
+                  "doses",
+                  "cost"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "belowMinimum",
+              "expiring30",
+              "expiring60"
+            ],
+            "additionalProperties": false
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "unitId",
+          "period",
+          "comparedPeriod",
+          "groupBy",
+          "compare",
+          "indicators",
+          "series",
+          "receivables",
+          "stock",
+          "generatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "DashboardBreakdown": {
+        "type": "object",
+        "properties": {
+          "indicator": {
+            "type": "string",
+            "enum": [
+              "net_revenue",
+              "vaccine_cost",
+              "expenses",
+              "result",
+              "margin",
+              "sales_count",
+              "average_ticket",
+              "doses_sold",
+              "doses_applied",
+              "losses_cost"
+            ]
+          },
+          "dimension": {
+            "type": "string",
+            "enum": [
+              "unit",
+              "vaccine",
+              "payment_method",
+              "category",
+              "day"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "money",
+              "count",
+              "percent"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?\\d+(\\.\\d{1,2})?$"
+                },
+                "zeroCost": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d{1,2})?$"
+          }
+        },
+        "required": [
+          "indicator",
+          "dimension",
+          "kind",
+          "rows",
+          "total"
+        ],
+        "additionalProperties": false
       },
       "CashOptions": {
         "type": "object",
