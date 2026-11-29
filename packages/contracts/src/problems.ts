@@ -379,6 +379,11 @@ export const PROBLEM_CODES = [
     message: 'A produção do emissor nacional ainda não foi liberada. Use a Produção Restrita até a homologação.',
     field: 'national.environment',
   },
+  {
+    code: 'fiscal.cancel_rejected',
+    status: 422,
+    message: 'O emissor nacional recusou o cancelamento desta nota. Veja o motivo no detalhe.',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',

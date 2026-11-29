@@ -12,6 +12,7 @@ import { FiscalCertificatesService } from './fiscal-certificates.service.js';
 import { FiscalQueueService } from './fiscal-queue.service.js';
 import { FiscalController } from './fiscal.controller.js';
 import { FiscalService } from './fiscal.service.js';
+import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
 
 /** M13 — Fiscal (ADR-0015 e ADR-0020): NFS-e na venda paga e o certificado A1 de cada CNPJ. */
 @Module({
@@ -21,8 +22,10 @@ import { FiscalService } from './fiscal.service.js';
     FiscalService,
     FiscalCertificatesService,
     FiscalQueueService,
+    // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
+    NationalFiscalProvider,
     {
-      // ADR-0015: o emissor nacional entra com o certificado (F3); até lá, simulado fora de produção ou desligado.
+      // ADR-0015: o emissor padrão dos demais CNPJs: simulado fora de produção ou desligado.
       provide: FISCAL_PROVIDER,
       inject: [APP_ENV],
       useFactory: (env: Env): FiscalProvider =>

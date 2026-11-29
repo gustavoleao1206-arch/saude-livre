@@ -262,7 +262,8 @@ _Atualizado em 27/11/2026 pelo Claude._
       - telas na T-0024, aprovada (`.ai/reports/T-0024-review.md`): notas da unidade, configuração e a nota na venda;
       - C-21a em 28/11 (ADR-0020, contratos 0.15.0): o certificado A1 cifrado por CNPJ;
       - **C-21b em 29/11** (branch `feature/claude-nfse-b`, contratos 0.23.0): o emissor nacional na configuração do CNPJ (ambiente, NBS, regime especial, série e número da DPS, alíquota na DPS, tributos aproximados e o IBS/CBS), a DPS v1.01 montada e assinada em XML-DSig (`modules/fiscal/national`), validada contra o XSD oficial com o `xmllint` nos testes e com o A1 sintético; a produção fica travada no servidor (`NFSE_PRODUCTION_ENABLED`);
-      - faltam o adaptador `national` (C-21c: TLS mútuo, envio, consulta da DPS e cancelamento), a tela do A1 e da configuração nova (Codex) e F6 (exportação contábil);
+      - **C-21c em 29/11** (mesma branch): o adaptador `national` (TLS mútuo com o A1, envio da DPS, consulta antes de reenviar, cancelamento por evento), testado só contra a Sefin falsa local; nenhum envio real;
+      - faltam a tela do A1 e da configuração nova (Codex), o primeiro envio à Produção Restrita (com o A1 enviado pelo proprietário e o OK dele e do contador) e F6 (exportação contábil);
     - **Revisão do financeiro, "Alterar e Excluir" e painel gerencial** (27/11, pedido do proprietário; `.ai/architecture/M06-revisao-financeiro.md`):
       - o caixa, as despesas e as receitas já cobrem a maior parte do pedido; as lacunas G1–G15 estão na seção 2 (estorno no caixa aberto, receita extra no caixa, receita recebida e despesa já paga em um passo, despesa fixa mensal, estorno de transferência, padrão "Alterar" e "Excluir", painel gerencial);
       - decisões 34 a 41 aprovadas como recomendadas em 27/11;

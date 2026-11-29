@@ -15,11 +15,15 @@ Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal")
 - `PUT /fiscal/settings/:legalEntityId` aceita `national` (`FiscalNationalSettingsUpdate`). Ausente: mantém o gravado. Fora do `disabled` exige NBS, série, tributos aproximados, CST e classificação, mais o município, o serviço e a descrição, e recusa o Simples Nacional.
 - Problemas `fiscal.national_certificate_required` (422: ligar sem o A1 ativo) e `fiscal.national_production_locked` (422: a produção só liga com `NFSE_PRODUCTION_ENABLED=true` no servidor).
 - Rótulos `FISCAL_NATIONAL_ENVIRONMENT_LABELS` e `FISCAL_SPECIAL_TAX_REGIME_LABELS`.
+- (C-21c) `POST /fiscal/documents/:id/cancel` aceita `reasonCode` (cMotivo: `1` erro na emissão, `2` serviço não prestado, `9` outros; padrão `9`), com `FISCAL_CANCEL_REASON_LABELS`.
+- (C-21c) Problema `fiscal.cancel_rejected` (422): a Sefin recusou o cancelamento; o `detail` traz o código e a mensagem dela (por exemplo, E0822, fora do prazo).
 
 ### Banco e segurança
 - `fiscal_settings`: colunas do emissor nacional, com as guardas de formato e a `fiscal_settings_national_ready_check` (fora do `disabled`, a DPS tem tudo).
 - Auditoria `fiscal.settings_updated`: ganha o ambiente, o NBS, a série, o próximo número e a classificação.
 - Variáveis da API: `NFSE_PRODUCTION_ENABLED` (padrão `false`) e `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`).
+- (C-21c) `fiscal_documents`: `dps_series`, `dps_number` e `dps_id` (único por rede), reservados uma vez pelo emissor nacional; a guarda aceita só essa reserva. Variáveis `NFSE_SEFIN_URL_HOMOLOGATION`, `NFSE_SEFIN_URL_PRODUCTION` e `NFSE_SEFIN_CA_FILE`.
+- (C-21c) A fila roda mesmo com `FISCAL_PROVIDER=disabled`: a nota do CNPJ com o emissor nacional ligado vai ao adaptador `national`; as demais seguem o emissor padrão.
 
 ## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
 

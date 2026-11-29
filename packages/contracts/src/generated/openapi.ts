@@ -4880,6 +4880,7 @@ export interface components {
         | 'fiscal.certificate_cnpj_mismatch'
         | 'fiscal.national_certificate_required'
         | 'fiscal.national_production_locked'
+        | 'fiscal.cancel_rejected'
         | 'crm.not_in_list'
         | 'crm.channel_not_allowed'
         | 'package.name_duplicate'
@@ -8888,6 +8889,11 @@ export interface components {
     };
     FiscalDocumentCancelRequest: {
       reason: string;
+      /**
+       * @default 9
+       * @enum {string}
+       */
+      reasonCode: '1' | '2' | '9';
     };
     CrmContactListPage: {
       items: components['schemas']['CrmContactListItem'][];

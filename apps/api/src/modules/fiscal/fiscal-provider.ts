@@ -3,9 +3,13 @@ import type { FiscalEnvironment } from '@sl/contracts';
 
 export const FISCAL_PROVIDER = Symbol('FISCAL_PROVIDER');
 
-/** O que o emissor recebe para emitir uma NFS-e (sem CPF: o emissor real lê do cadastro cifrado). */
+/** O que o emissor recebe para emitir uma NFS-e (sem CPF: o emissor nacional lê do cadastro cifrado). */
 export interface NfseEmission {
+  readonly tenantId: string;
+  readonly legalEntityId: string;
   readonly documentId: string;
+  /** Quando a nota entrou na fila (a venda ficou paga): a competência da DPS. */
+  readonly createdAt: Date;
   readonly cnpj: string;
   readonly municipalRegistration: string;
   readonly municipalityCode: string;
@@ -32,13 +36,27 @@ export type NfseCancelResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly retryable: boolean; readonly code: string; readonly message: string };
 
-/** Emissor por adaptador (ADR-0015), como a consulta de CPF (ADR-0012). */
+/** O que o emissor recebe para cancelar uma nota autorizada. */
+export interface NfseCancel {
+  readonly tenantId: string;
+  readonly legalEntityId: string;
+  readonly documentId: string;
+  readonly accessKey: string;
+  readonly environment: FiscalEnvironment;
+  readonly reason: string;
+  readonly reasonCode: '1' | '2' | '9';
+}
+
+/**
+ * Emissor por adaptador (ADR-0015), como a consulta de CPF (ADR-0012). O `national` (ADR-0020) atende os CNPJs com o
+ * emissor nacional ligado na configuração; os demais seguem o `FISCAL_PROVIDER` (simulado ou desligado).
+ */
 export interface FiscalProvider {
-  readonly name: 'simulated' | 'disabled';
-  /** Ambiente das notas que este emissor cancela. */
+  readonly name: 'simulated' | 'disabled' | 'national';
+  /** Ambiente das notas que este emissor cancela (`null` no nacional: vem de cada nota). */
   readonly environment: FiscalEnvironment | null;
   emit(input: NfseEmission, now: Date): Promise<NfseResult>;
-  cancel(input: { documentId: string; accessKey: string; reason: string }): Promise<NfseCancelResult>;
+  cancel(input: NfseCancel): Promise<NfseCancelResult>;
 }
 
 /** Código de serviço que o simulado recusa, para testar a rejeição. */

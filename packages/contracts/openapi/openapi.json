@@ -40278,6 +40278,7 @@
               "fiscal.certificate_cnpj_mismatch",
               "fiscal.national_certificate_required",
               "fiscal.national_production_locked",
+              "fiscal.cancel_rejected",
               "crm.not_in_list",
               "crm.channel_not_allowed",
               "package.name_duplicate",
@@ -52544,6 +52545,15 @@
             "type": "string",
             "minLength": 15,
             "maxLength": 255
+          },
+          "reasonCode": {
+            "default": "9",
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "9"
+            ]
           }
         },
         "required": [
