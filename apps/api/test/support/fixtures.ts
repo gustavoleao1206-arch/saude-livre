@@ -53,6 +53,10 @@ export interface TenantFixture {
   registerAccountId: string;
   safeAccountId: string;
   expenseCategoryId: string;
+  /** (0.16.0) Categoria de receita, a despesa do caixa e a receita extra (com o pedido de estorno da despesa). */
+  incomeCategoryId: string;
+  cashExpenseId: string;
+  cashIncomeId: string;
   acquirerId: string;
   saleServiceId: string;
   cashSessionId: string;
@@ -62,6 +66,13 @@ export interface TenantFixture {
   cardPaymentId: string;
   saleRequestId: string;
   financeTitleId: string;
+  /** Etapa 4b: empresa cliente e contrato em RASCUNHO com um preço (vacina). */
+  companyId: string;
+  contractId: string;
+  /** Etapa 4b, parte 4: baixa parcial (R$ 10) do recebível de cartão na conta bancária; título manual em aberto. */
+  settlementBatchId: string;
+  settlementId: string;
+  manualTitleId: string;
 }
 
 const HOUR = 3_600_000;
@@ -268,7 +279,6 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         tenantId,
         cnpj: '11444777000161',
         corporateName: `Distribuidora ${label} Ltda`,
-        licenseValidUntil: new Date('2099-12-31'),
         createdBy: user.id,
         updatedBy: user.id,
       },
@@ -678,6 +688,49 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       },
     });
     await post('cash_expense', expense.id, user.id);
+    // 0.16.0: receita extra do caixa e o pedido de estorno da despesa, pendente.
+    const incomeCategory = await tx.financeCategory.create({
+      data: { tenantId, direction: 'income', name: 'Receitas sintéticas', nameKey: 'receitas sinteticas' },
+    });
+    const income = await tx.cashIncome.create({
+      data: {
+        tenantId,
+        sessionId: cashSession.id,
+        unitId: unit.id,
+        amount: '7.00',
+        categoryId: incomeCategory.id,
+        description: 'Receita sintética',
+        documentNumber: '1',
+        recordedBy: user.id,
+      },
+    });
+    await post('cash_income', income.id, user.id);
+    await tx.cashReversalRequest.create({
+      data: {
+        tenantId,
+        sessionId: cashSession.id,
+        unitId: unit.id,
+        target: 'expense',
+        expenseId: expense.id,
+        reason: 'Estorno sintético',
+        requestedBy: user.id,
+      },
+    });
+    // 0.16.1: a despesa fixa mensal em rascunho.
+    await tx.financeRecurringPayable.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        counterpartyKind: 'other',
+        counterpartyName: 'Imobiliária sintética',
+        categoryId: expenseCategory.id,
+        description: 'Aluguel sintético',
+        amount: '1000.00',
+        firstDueOn: new Date('2026-12-10T00:00:00Z'),
+        createdBy: user.id,
+      },
+    });
     const withdrawal = await tx.financeTransfer.create({
       data: {
         tenantId,
@@ -692,6 +745,79 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       },
     });
     await post('transfer_dispatch', withdrawal.id, user.id);
+    // Etapa 4b: empresa e contrato em rascunho (os preços só mudam no rascunho).
+    const company = await tx.clientCompany.create({
+      data: {
+        tenantId,
+        cnpj: '11222333000181',
+        corporateName: `Empresa ${label} Ltda`,
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    const contract = await tx.companyContract.create({
+      data: {
+        tenantId,
+        number: 1,
+        companyId: company.id,
+        unitId: unit.id,
+        startsOn: new Date('2026-01-01T00:00:00Z'),
+        paymentTermDays: 30,
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
+    await tx.companyContractPrice.create({
+      data: {
+        tenantId,
+        contractId: contract.id,
+        itemKind: 'vaccine',
+        vaccineId: vaccine.id,
+        price: '120.00',
+        createdBy: user.id,
+      },
+    });
+
+    // Etapa 4b, parte 4: baixa parcial do recebível de cartão (lote, linha e o movimento pela finance_post).
+    const batch = await tx.financeSettlementBatch.create({
+      data: {
+        tenantId,
+        direction: 'receivable',
+        accountId: bank.id,
+        legalEntityId: legalEntity.id,
+        settledOn: today!.d,
+        amount: '10.00',
+        recordedBy: user.id,
+      },
+    });
+    const settlement = await tx.financeSettlement.create({
+      data: {
+        tenantId,
+        batchId: batch.id,
+        titleId: financeTitle.id,
+        principal: '10.00',
+        amount: '10.00',
+        recordedBy: user.id,
+      },
+    });
+    await post('settlement', batch.id, user.id);
+    const manualTitle = await tx.financeTitle.create({
+      data: {
+        tenantId,
+        direction: 'receivable',
+        unitId: unit.id,
+        legalEntityId: legalEntity.id,
+        origin: 'manual',
+        counterpartyKind: 'other',
+        counterpartyName: 'Cliente sintético',
+        description: 'Lançamento manual sintético',
+        issuedOn: today!.d,
+        dueOn: today!.d,
+        amount: '30.00',
+        status: 'open',
+        createdBy: user.id,
+      },
+    });
 
     return {
       label,
@@ -731,6 +857,9 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       registerAccountId: register.id,
       safeAccountId: safe.id,
       expenseCategoryId: expenseCategory.id,
+      incomeCategoryId: incomeCategory.id,
+      cashExpenseId: expense.id,
+      cashIncomeId: income.id,
       acquirerId: acquirer.id,
       saleServiceId: saleService.id,
       cashSessionId: cashSession.id,
@@ -740,6 +869,11 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       cardPaymentId: cardPayment.id,
       saleRequestId: saleRequest.id,
       financeTitleId: financeTitle.id,
+      companyId: company.id,
+      contractId: contract.id,
+      settlementBatchId: batch.id,
+      settlementId: settlement.id,
+      manualTitleId: manualTitle.id,
     };
   });
 }

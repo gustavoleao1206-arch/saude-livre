@@ -77,12 +77,20 @@ export async function currentPrices(
   const rows = await tx.salePrice.findMany({
     where: { validFrom: { lte: now }, OR: [{ unitId }, { unitId: null }] },
     orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
-    select: { itemKind: true, vaccineId: true, serviceId: true, unitId: true, price: true, validFrom: true },
+    select: {
+      itemKind: true,
+      vaccineId: true,
+      serviceId: true,
+      packageId: true,
+      unitId: true,
+      price: true,
+      validFrom: true,
+    },
   });
   const network = new Map<string, (typeof rows)[number]>();
   const unit = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
-    const key = `${row.itemKind}:${row.vaccineId ?? row.serviceId ?? ''}`;
+    const key = `${row.itemKind}:${row.vaccineId ?? row.serviceId ?? row.packageId ?? ''}`;
     const target = row.unitId ? unit : network;
     if (!target.has(key)) target.set(key, row);
   }
@@ -93,7 +101,7 @@ export async function currentPrices(
     const chosen = (u ?? n)!;
     out.set(key, {
       itemKind: chosen.itemKind as SaleItemKind,
-      itemId: (chosen.vaccineId ?? chosen.serviceId)!,
+      itemId: (chosen.vaccineId ?? chosen.serviceId ?? chosen.packageId)!,
       price: chosen.price.toFixed(2),
       source: u ? 'unit' : 'network',
       validFrom: chosen.validFrom,
@@ -104,6 +112,17 @@ export async function currentPrices(
 }
 
 export const priceKey = (itemKind: SaleItemKind, itemId: string): string => `${itemKind}:${itemId}`;
+
+/** Coluna do item pelo tipo (vacina, serviço ou pacote, M09). */
+export const itemColumn = (
+  itemKind: SaleItemKind,
+  itemId: string,
+): { vaccineId: string } | { serviceId: string } | { packageId: string } =>
+  itemKind === 'vaccine'
+    ? { vaccineId: itemId }
+    : itemKind === 'service'
+      ? { serviceId: itemId }
+      : { packageId: itemId };
 
 /**
  * Configuração das vendas (Etapa 4a, C-12): serviços vendáveis, tabela de preços (rede e unidade) e
@@ -271,13 +290,15 @@ export class SalesConfigService {
     this.assertReadableUnit(auth, unitId);
     return this.db.run(async (tx) => {
       const prices = await currentPrices(tx, unitId, this.clock.now());
-      const [vaccines, services] = await Promise.all([
+      const [vaccines, services, packages] = await Promise.all([
         tx.vaccine.findMany({ where: { status: 'active' }, select: { id: true, name: true } }),
         tx.saleService.findMany({ where: { status: 'active' }, select: { id: true, name: true } }),
+        tx.vaccinePackage.findMany({ where: { status: 'active' }, select: { id: true, name: true } }),
       ]);
       const items = [
         ...vaccines.map((v) => ({ kind: 'vaccine' as const, ...v })),
         ...services.map((s) => ({ kind: 'service' as const, ...s })),
+        ...packages.map((p) => ({ kind: 'package' as const, ...p })),
       ]
         .map((item) => ({ item, price: prices.get(priceKey(item.kind, item.id)) }))
         .filter((x): x is { item: (typeof x)['item']; price: CurrentPrice } => !!x.price)
@@ -315,7 +336,7 @@ export class SalesConfigService {
       const rows = await tx.salePrice.findMany({
         where: {
           itemKind: query.itemKind,
-          ...(query.itemKind === 'vaccine' ? { vaccineId: query.itemId } : { serviceId: query.itemId }),
+          ...itemColumn(query.itemKind, query.itemId),
           ...unitFilter,
           ...(after ? { id: { lt: after.id } } : {}),
         },
@@ -345,7 +366,7 @@ export class SalesConfigService {
     return rows.map((r) => ({
       id: r.id,
       itemKind: r.itemKind as SaleItemKind,
-      itemId: (r.vaccineId ?? r.serviceId)!,
+      itemId: (r.vaccineId ?? r.serviceId ?? r.packageId)!,
       unitId: r.unitId,
       unitName: r.unitId ? (unit.get(r.unitId) ?? null) : null,
       price: r.price.toFixed(2),
@@ -370,11 +391,16 @@ export class SalesConfigService {
       throw fieldError('validFrom', 'A vigência começa agora ou depois (nunca retroativa)');
     }
     return this.db.run(async (tx) => {
+      const select = { name: true, status: true } as const;
       const item =
         input.itemKind === 'vaccine'
-          ? await tx.vaccine.findUnique({ where: { id: input.itemId }, select: { name: true, status: true } })
-          : await tx.saleService.findUnique({ where: { id: input.itemId }, select: { name: true, status: true } });
-      if (!item || item.status !== 'active') throw fieldError('itemId', 'Selecione uma vacina ou um serviço ativo');
+          ? await tx.vaccine.findUnique({ where: { id: input.itemId }, select })
+          : input.itemKind === 'service'
+            ? await tx.saleService.findUnique({ where: { id: input.itemId }, select })
+            : await tx.vaccinePackage.findUnique({ where: { id: input.itemId }, select });
+      if (!item || item.status !== 'active') {
+        throw fieldError('itemId', 'Selecione uma vacina, um serviço ou um pacote ativo');
+      }
       if (input.unitId) {
         const unit = await tx.unit.findUnique({ where: { id: input.unitId }, select: { status: true } });
         if (!unit || unit.status !== 'active') throw fieldError('unitId', 'Selecione uma unidade ativa');
@@ -385,8 +411,10 @@ export class SalesConfigService {
           data: {
             tenantId: auth.session.tenantId,
             itemKind: input.itemKind,
-            vaccineId: input.itemKind === 'vaccine' ? input.itemId : null,
-            serviceId: input.itemKind === 'service' ? input.itemId : null,
+            vaccineId: null,
+            serviceId: null,
+            packageId: null,
+            ...itemColumn(input.itemKind, input.itemId),
             unitId: input.unitId,
             price: input.price,
             validFrom,

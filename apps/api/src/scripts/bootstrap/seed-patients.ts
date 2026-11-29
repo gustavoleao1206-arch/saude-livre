@@ -18,7 +18,7 @@ import { nameColumns } from '../../modules/patients/patient-rules.js';
 
 /*
  * (M02) Termos de consentimento e pessoas da rede criados pelo `admin:bootstrap`:
- * - rede real: os dois termos nascem como RASCUNHO, para a assessoria jurídica revisar antes de o
+ * - rede real: os termos nascem como RASCUNHO, para a assessoria jurídica revisar antes de o
  *   administrador publicar (2.4.6);
  * - demonstração (`--demo`): termos publicados e cerca de 20 pessoas FICTÍCIAS, com CPFs e CNS
  *   gerados aqui (dígitos verificadores calculados; nenhuma lista externa), famílias com
@@ -35,6 +35,11 @@ const TERM_BODIES: Record<ConsentPurpose, string> = {
   promotions:
     'Autorizo a rede a me enviar ofertas e promoções de vacinas e serviços pelos canais que eu escolher. ' +
     'Esta autorização é opcional e pode ser revogada a qualquer momento, em qualquer unidade.',
+  // M11 (0.12.0): texto curto; a minuta completa está em `.ai/legal/termo-historico-vacinal-minuta.md`.
+  vaccine_history_offers:
+    'Autorizo a rede a usar o meu histórico de vacinas, e o do menor sob minha responsabilidade, para me ' +
+    'avisar das doses recomendadas pelo calendário e me oferecer essas vacinas, com o preço da unidade, ' +
+    'pelos canais que eu escolher. Posso revogar a qualquer momento, respondendo SAIR ou em qualquer unidade.',
 };
 
 export interface PatientSeedContext {

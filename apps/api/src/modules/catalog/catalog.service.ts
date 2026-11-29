@@ -12,6 +12,7 @@ import {
   type VaccineProductListQueryParsed,
   type VaccineProductPage,
   type VaccineProductUpdateRequestSchema,
+  type VaccineCardGroup,
   type VaccineRoute,
   type VaccineUpdateRequestSchema,
 } from '@sl/contracts';
@@ -40,6 +41,8 @@ const VACCINE_SELECT = {
   nameKey: true,
   abbreviation: true,
   route: true,
+  cardGroup: true,
+  alsoCovers: true,
   status: true,
   version: true,
   createdAt: true,
@@ -74,6 +77,8 @@ const toVaccine = (row: VaccineRow): Vaccine => ({
   name: row.name,
   abbreviation: row.abbreviation,
   route: row.route as VaccineRoute,
+  cardGroup: row.cardGroup as VaccineCardGroup | null,
+  alsoCovers: row.alsoCovers as VaccineCardGroup[],
   status: row.status as ActiveStatus,
   productCount: row._count.products,
   version: row.version,
@@ -166,7 +171,13 @@ export class CatalogService {
   }
 
   async createVaccine(auth: RequestAuth, client: ClientInfo, input: VaccineCreateInput): Promise<Vaccine> {
-    const data = { name: input.name, abbreviation: input.abbreviation, route: input.route };
+    const data = {
+      name: input.name,
+      abbreviation: input.abbreviation,
+      route: input.route,
+      cardGroup: input.cardGroup,
+      alsoCovers: input.alsoCovers,
+    };
     return this.db.run(async (tx) => {
       let row: VaccineRow;
       try {
@@ -203,9 +214,32 @@ export class CatalogService {
     return this.db.run(async (tx) => {
       const current = await this.lockVaccine(tx, id);
       assertVersion(current, input.version);
-      const diff = diffFields(
-        { name: current.name, abbreviation: current.abbreviation, route: current.route },
-        { name: input.name, abbreviation: input.abbreviation, route: input.route },
+      // Lista de linhas: compara como conjunto (a ordem não muda nada).
+      const sameCovers =
+        input.alsoCovers !== undefined &&
+        input.alsoCovers.length === current.alsoCovers.length &&
+        input.alsoCovers.every((g) => current.alsoCovers.includes(g));
+      const diff = diffFields<{
+        name: string;
+        abbreviation: string | null;
+        route: string;
+        cardGroup: string | null;
+        alsoCovers: string[];
+      }>(
+        {
+          name: current.name,
+          abbreviation: current.abbreviation,
+          route: current.route,
+          cardGroup: current.cardGroup,
+          alsoCovers: current.alsoCovers,
+        },
+        {
+          name: input.name,
+          abbreviation: input.abbreviation,
+          route: input.route,
+          cardGroup: input.cardGroup,
+          alsoCovers: sameCovers ? undefined : input.alsoCovers,
+        },
       );
       if (!diff) throw noChanges();
       let row: VaccineRow;

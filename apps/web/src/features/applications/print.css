@@ -1,0 +1,372 @@
+.vaccine-card {
+  --card-bcg: #bbdaa8;
+  --card-hepatitis_b: #edb5cb;
+  --card-hexa_penta: #68c7c8;
+  --card-pneumococcal: #c1e4ed;
+  --card-rotavirus: #f3b291;
+  --card-yellow_fever: #fcee85;
+  --card-meningo_acwy: #fad5a9;
+  --card-meningo_b: #fdf5ba;
+  --card-hepatitis_a: #aeb9d4;
+  --card-mmr: #f4c5d1;
+  --card-varicella: #9cd5d3;
+  --card-hpv: #fce9ea;
+  --card-zoster: #a9dcc6;
+  --card-pneumo23: #fff5dc;
+  --card-dengue: #c2da9d;
+  --card-rsv: #a7d3a9;
+  --card-influenza: #dfe3ef;
+  --card-covid: #e8f1d8;
+  --card-dtpa_adult: #fad9d1;
+  --card-campaign: #fff5dc;
+  --card-dtpa_ipv: #fad9d1;
+  --card-border: #97b8d3;
+  --card-ink: #26395b;
+  --card-brand: #1e2d5a;
+  color: var(--card-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vaccine-color-bcg {
+  background: var(--card-bcg);
+}
+.vaccine-color-hepatitis_b {
+  background: var(--card-hepatitis_b);
+}
+.vaccine-color-hexa_penta {
+  background: var(--card-hexa_penta);
+}
+.vaccine-color-pneumococcal {
+  background: var(--card-pneumococcal);
+}
+.vaccine-color-rotavirus {
+  background: var(--card-rotavirus);
+}
+.vaccine-color-yellow_fever {
+  background: var(--card-yellow_fever);
+}
+.vaccine-color-meningo_acwy {
+  background: var(--card-meningo_acwy);
+}
+.vaccine-color-meningo_b {
+  background: var(--card-meningo_b);
+}
+.vaccine-color-hepatitis_a {
+  background: var(--card-hepatitis_a);
+}
+.vaccine-color-mmr {
+  background: var(--card-mmr);
+}
+.vaccine-color-varicella {
+  background: var(--card-varicella);
+}
+.vaccine-color-hpv {
+  background: var(--card-hpv);
+}
+.vaccine-color-zoster {
+  background: var(--card-zoster);
+}
+.vaccine-color-pneumo23 {
+  background: var(--card-pneumo23);
+}
+.vaccine-color-dengue {
+  background: var(--card-dengue);
+}
+.vaccine-color-rsv {
+  background: var(--card-rsv);
+}
+.vaccine-color-influenza {
+  background: var(--card-influenza);
+}
+.vaccine-color-covid {
+  background: var(--card-covid);
+}
+.vaccine-color-dtpa_adult {
+  background: var(--card-dtpa_adult);
+}
+.vaccine-color-campaign {
+  background: var(--card-campaign);
+}
+.vaccine-color-dtpa_ipv {
+  background: var(--card-dtpa_ipv);
+}
+.vaccine-card-sheet {
+  margin-top: 1.25rem;
+  border: 1px solid var(--card-border);
+  border-radius: 0.75rem;
+  background: white;
+}
+.vaccine-card-cover {
+  overflow: hidden;
+}
+.vaccine-card-brand {
+  background: var(--card-brand);
+  color: white;
+  padding: 1.5rem;
+}
+.vaccine-card-brand img {
+  width: 13rem;
+  max-width: 100%;
+  height: auto;
+}
+.vaccine-card-brand h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-top: 1.5rem;
+}
+.vaccine-card-person {
+  padding: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.vaccine-card-person > div {
+  min-width: 0;
+  border-bottom: 1px solid var(--card-border);
+}
+.vaccine-card-person > div:first-child,
+.vaccine-card-person > div:nth-child(6) {
+  grid-column: 1 / -1;
+}
+.vaccine-card-person dt {
+  font-size: 0.75rem;
+}
+.vaccine-card-person dd {
+  min-height: 1.5rem;
+  font-weight: 500;
+}
+.vaccine-card-page,
+.vaccine-card-others {
+  padding: 1rem;
+}
+.vaccine-card h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+.vaccine-card-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.vaccine-card-row,
+.vaccine-card-row tbody,
+.vaccine-card-row tr {
+  display: contents;
+}
+.vaccine-card-row thead,
+.vaccine-card-row colgroup {
+  display: none;
+}
+.vaccine-card-row td {
+  min-width: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 0.5rem;
+  vertical-align: top;
+}
+.vaccine-card-slot {
+  padding: 0.75rem;
+}
+.vaccine-card h4 {
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+.vaccine-card-slot h4 span {
+  display: block;
+}
+.vaccine-card-lines > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  border-bottom: 1px solid var(--card-border);
+  min-height: 1.5rem;
+}
+.vaccine-card-lines dt {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.vaccine-card-lines dd {
+  min-width: 0;
+}
+.vaccine-card-note {
+  font-size: 0.75rem;
+  margin-top: 1rem;
+}
+.vaccine-card-others ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.vaccine-card-others li {
+  min-width: 0;
+  border: 1px solid var(--card-border);
+  padding: 1rem;
+  border-radius: 0.5rem;
+}
+.applications-booklet {
+  display: none;
+}
+@media screen and (min-width: 1200px) {
+  .vaccine-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media screen and (max-width: 480px) {
+  .vaccine-card-grid,
+  .vaccine-card-person,
+  .vaccine-card-others ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media print {
+  @page vaccination-card {
+    size: A4 landscape;
+    margin: 8mm;
+  }
+  body.applications-printing {
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+  body.applications-printing > * {
+    display: none !important;
+  }
+  body.applications-printing > .applications-booklet {
+    display: block !important;
+    background: white;
+  }
+  .applications-booklet {
+    page: vaccination-card;
+  }
+  .applications-booklet .vaccine-card {
+    font:
+      9pt var(--font-cabin),
+      Arial,
+      sans-serif;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .applications-booklet .vaccine-card-sheet {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    break-after: page;
+  }
+  .applications-booklet .vaccine-card-sheet:last-child {
+    break-after: auto;
+  }
+  .applications-booklet .vaccine-card-cover {
+    height: 190mm;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow: visible;
+  }
+  .applications-booklet .vaccine-card-brand {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 12mm;
+  }
+  .applications-booklet .vaccine-card-brand img {
+    width: 85mm;
+  }
+  .applications-booklet .vaccine-card-brand h2 {
+    font-size: 27pt;
+    margin-top: 15mm;
+  }
+  .applications-booklet .vaccine-card-person {
+    padding: 10mm;
+    align-content: center;
+    gap: 5mm;
+  }
+  .applications-booklet .vaccine-card-person dt {
+    font-size: 9pt;
+  }
+  .applications-booklet .vaccine-card-person dd {
+    font-size: 11pt;
+    min-height: 6mm;
+  }
+  .applications-booklet .vaccine-card-page {
+    height: 190mm;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .applications-booklet .vaccine-card h3 {
+    font-size: 12pt;
+    margin-bottom: 3mm;
+  }
+  .applications-booklet .vaccine-card-grid {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    gap: 0;
+    min-height: 0;
+  }
+  .applications-booklet .vaccine-card-row {
+    display: table;
+    table-layout: fixed;
+    border-collapse: collapse;
+    break-inside: avoid;
+    width: 100%;
+    flex: 1;
+  }
+  .applications-booklet .vaccine-card-row colgroup {
+    display: table-column-group;
+  }
+  .applications-booklet .vaccine-card-row thead {
+    display: table-header-group;
+  }
+  .applications-booklet .vaccine-card-row tbody {
+    display: table-row-group;
+  }
+  .applications-booklet .vaccine-card-row tr {
+    display: table-row;
+  }
+  .applications-booklet .vaccine-card-row th {
+    font-size: 8pt;
+    padding: 1mm;
+    border: 1px solid var(--card-border);
+  }
+  .applications-booklet .vaccine-card-row td {
+    width: calc(100% / 7);
+    border-radius: 0;
+  }
+  .applications-booklet .vaccine-card-slot {
+    padding: 1.2mm;
+    font-size: 7.5pt;
+    line-height: 1.15;
+  }
+  .applications-booklet .vaccine-card-slot h4 {
+    min-height: 3mm;
+    margin-bottom: 1mm;
+  }
+  .applications-booklet .vaccine-card-slot .vaccine-card-screen-title {
+    display: none;
+  }
+  .applications-booklet .vaccine-card-lines > div {
+    min-height: 3.5mm;
+    gap: 1mm;
+  }
+  .applications-booklet .vaccine-card-note {
+    margin-top: 2mm;
+    font-size: 7pt;
+  }
+  .applications-booklet .vaccine-card-others {
+    padding: 0;
+  }
+  .applications-booklet .vaccine-card-others li {
+    break-inside: avoid;
+  }
+}
+
+.vaccine-card-external {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  padding: 0.1em 0.4em;
+  margin-bottom: 0.3em;
+  font-size: 0.85em;
+  font-weight: 700;
+}

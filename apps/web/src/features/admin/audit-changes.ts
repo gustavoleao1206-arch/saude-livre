@@ -13,13 +13,91 @@ export interface ChangeRow {
 export interface ChangeContext {
   /** Unidades conhecidas (as da sessão), para trocar o id pelo nome. */
   units?: readonly { id: string; name: string }[];
+  /** Inferido dos campos do evento CRM, para preservar os rótulos de agendamentos. */
+  crmList?: C.CrmList;
 }
 
 /** Valor que a API grava no lugar de dados sensíveis. */
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
-  kind: "Tipo de busca",
+  cashIncomeLimit: "Limite de receita extra no caixa",
+  mode: "Modo do lançamento",
+  postReviewedAt: "Conferência posterior em",
+  recurringId: "Modelo da despesa fixa",
+  expectedAccountId: "Conta prevista",
+  lastDueOn: "Último vencimento",
+  firstDueOn: "Primeiro vencimento",
+  decisionNote: "Nota da decisão",
+  targetId: "Lançamento",
+  target: "Tipo do lançamento",
+  attempts: "Tentativas",
+  errorCode: "Código do erro",
+  environment: "Ambiente",
+  packages: "Pacotes",
+  lossMovementId: "Movimento da perda",
+  lossReason: "Motivo da perda",
+  productDiscarded: "Produto descartado",
+  duplicatedFromId: "Pacote de origem da cópia",
+  unitIds: "Unidades autorizadas",
+  usageMonths: "Prazo de uso (meses)",
+  list: "Lista",
+  consentRevoked: "Autorização retirada",
+  package: "Pacote",
+  package_term: "Termo do pacote",
+  ageFromMonths: "Idade inicial (meses)",
+  ageToMonths: "Idade final (meses)",
+  vaccineName: "Vacina",
+  doses: "Número de doses",
+  intervalDays: "Intervalo sugerido (dias)",
+  position: "Ordem de aplicação",
+  body: "Texto",
+  totalDoses: "Total de doses",
+
+  slotMinutes: "Intervalo entre horários (minutos)",
+  capacityPerSlot: "Vagas por horário",
+  minNoticeMinutes: "Antecedência mínima (minutos)",
+  maxAdvanceDays: "Antecedência máxima (dias)",
+  periods: "Quantidade de períodos",
+  affectedAppointments: "Agendamentos afetados",
+  date: "Data",
+  time: "Hora",
+  items: "Doses",
+  toSell: "Doses a vender",
+  overbookReason: "Motivo do encaixe",
+  reserved: "Doses reservadas",
+  beforeDueDate: "Avisos de intervalo mínimo",
+  fromId: "Agendamento anterior",
+  releasedDoses: "Doses liberadas",
+  withoutReservation: "Doses sem reserva",
+  byJob: "Registrado automaticamente",
+  channel: "Canal",
+  outcome: "Resultado do contato",
+  reply: "Resposta",
+  template: "Modelo da mensagem",
+  released: "Reservas liberadas",
+  reReserved: "Doses reservadas novamente",
+  withoutStock: "Doses sem estoque",
+
+  enabled: "Emissão automática ligada",
+  taxRegime: "Regime tributário",
+  municipalityCode: "Código IBGE do município",
+  serviceCode: "Código de tributação nacional do serviço",
+  issRate: "ISS (%)",
+  cbsRate: "CBS (%)",
+  ibsRate: "IBS (%)",
+  amount: "Valor",
+
+  cardGroup: "Linha no cartão de vacinas",
+  alsoCovers: "Também conta para",
+  kind: "Tipo",
+  action: "Ação",
+  screeningVersion: "Versão da triagem",
+  entitlementId: "Direito de dose",
+  lotId: "Lote",
+  applicationId: "Aplicação",
+  registry: "Registro profissional",
+  council: "Conselho",
   results: "Resultados",
   truncated: "Resultados limitados",
   includeInactive: "Incluir inativos",
@@ -136,9 +214,22 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
+  channel: C.CONSENT_CHANNEL_LABELS,
+  list: C.CRM_LIST_LABELS,
+  outcome: C.APPOINTMENT_CONTACT_OUTCOME_LABELS,
+  reply: C.MESSAGE_REPLY_LABELS,
+  template: C.OUTBOUND_MESSAGE_TEMPLATE_LABELS,
+
+  taxRegime: C.FISCAL_TAX_REGIME_LABELS,
+  cardGroup: C.VACCINE_CARD_GROUP_LABELS,
+  alsoCovers: C.VACCINE_CARD_GROUP_LABELS,
+  action: C.AUDIT_ACTION_LABELS,
   kind: {
+    ...C.SCHEDULE_EXCEPTION_KIND_LABELS,
     name: "Nome",
     cpf: "CPF",
+    cpf_lookup: "Consulta de CPF",
     cpf_or_phone: "CPF ou telefone",
     cns: "CNS",
     foreign_document: "Documento estrangeiro",
@@ -165,6 +256,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     reveal: "Mostrar documentos",
   },
   reason: {
+    ...C.APPOINTMENT_CANCEL_REASON_LABELS,
     ...C.INACTIVATION_REASON_LABELS,
     ...C.DUPLICATE_REASON_LABELS,
     account_locked: "Acesso bloqueado por excesso de tentativas",
@@ -177,6 +269,11 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     too_many_attempts: "Excesso de senhas atuais erradas (sessão encerrada)",
   },
   via: {
+    whatsapp: "WhatsApp",
+    phone_call: "Ligação",
+    sms: "SMS",
+    email: "E-mail",
+    in_person: "Presencial",
     password: "Senha",
     trusted_device: "Senha e dispositivo confiável",
     password_change: "Troca da senha provisória",
@@ -204,6 +301,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   origin: {
     ...C.CONSENT_ORIGIN_LABELS,
+    "catalog:import-vaccines": "Importação do catálogo SBIm",
     "admin:bootstrap": "Comando de primeiro acesso (admin:bootstrap)",
     "admin:recover": "Comando de recuperação de acesso (admin:recover)",
   },
@@ -219,7 +317,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     unit_out_of_scope: "Unidade fora do seu alcance",
     network_role: "Papel de rede",
   },
-  status: { active: "Ativo", disabled: "Desativado" },
+  status: { active: "Ativo", inactive: "Inativo", disabled: "Desativado", ...C.PACKAGE_TERM_STATUS_LABELS },
   rolesAdded: { network_admin: "Administrador da rede" },
 };
 
@@ -252,17 +350,23 @@ export const labelOf = (key: string): string =>
     .join(" › ");
 
 function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
+  if (key === "cardGroup" && value === null) return "Outras vacinas";
   if (value === null || value === undefined || value === "") return "—";
   if (value === MASK) return "(oculto)";
   if (typeof value === "boolean") return value ? "Sim" : "Não";
   if (typeof value === "number") return formatNumber(value);
   if (typeof value !== "string") return JSON.stringify(value);
+  if (key === "outcome" && ctx.crmList) {
+    const outcome = C.CrmContactOutcomeSchema.safeParse(value);
+    if (outcome.success) return C.CRM_CONTACT_OUTCOME_LABELS[outcome.data];
+  }
   const known = VALUE_LABELS[key]?.[value];
   if (known) return known;
   if (key === "fields" || key === "identifiers") return value.split(".").map(labelOf).join(" › ");
   if (key === "reason" && PROBLEM_CODE_SET.has(value)) return problemCodeInfo(value as ProblemCode).message;
   if (PERMISSION_KEYS.has(key)) return PERMISSION_LABELS.get(value) ?? value;
   if (UNIT_KEYS.has(key)) return ctx.units?.find((unit) => unit.id === value)?.name ?? value;
+  if (key === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split("-").reverse().join("/");
   if (ISO_DATETIME.test(value) && !Number.isNaN(Date.parse(value))) return dateTime.format(new Date(value));
   return value;
 }
@@ -285,8 +389,16 @@ function formatValue(key: string, value: unknown, ctx: ChangeContext): string {
 }
 
 function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, ctx: ChangeContext) {
-  if (isEmpty(value)) return;
-  const label = [...prefix, labelOf(key)].join(" › ");
+  if (isEmpty(value) && !(key === "cardGroup" && value === null)) return;
+  const contextualLabel =
+    key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
+      ? "Tipo de exceção"
+      : key === "via" &&
+          typeof value === "string" &&
+          ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
+        ? "Confirmação por"
+        : labelOf(key);
+  const label = [...prefix, contextualLabel].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;
     if (isRecord(before) || isRecord(after)) {
@@ -318,6 +430,7 @@ function pairRows(rows: ChangeRow[], prefix: string[], before: unknown, after: u
 /** Linhas "rótulo: valor" do `changes` (vazio = nada a mostrar). */
 export function describeChanges(changes: Record<string, unknown> | null, ctx: ChangeContext = {}): ChangeRow[] {
   if (!changes) return [];
+  ctx = { ...ctx, crmList: C.CrmListSchema.safeParse(changes.list).data ?? ctx.crmList };
   const rows: ChangeRow[] = [];
   const { before, after, ...rest } = changes;
   // Alteração de cadastro: `before`/`after` no topo, só com os campos que mudaram.

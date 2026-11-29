@@ -1,0 +1,23 @@
+{
+  "$comment": "T-0030 (fornecedores sem AFE e sem licença sanitária; contratos 0.12.1). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/suppliers/**",
+    "apps/web/src/features/purchases/form.tsx",
+    "apps/web/src/features/purchases/detail.tsx",
+    "apps/web/src/features/stock/receipt-form.tsx",
+    "apps/web/src/features/stock/receipts.tsx",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/tests/supplies/**",
+    "apps/web/tests/stock/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

@@ -12,12 +12,18 @@ export type FinancePostKind =
   | 'sale_payment'
   | 'sale_refund'
   | 'cash_expense'
+  // 0.16.0: receita extra do caixa e o estorno pedido no caixa (pedido aprovado).
+  | 'cash_income'
+  | 'cash_reversal'
   | 'payment_reversal'
   | 'transfer_dispatch'
   | 'transfer_direct'
   | 'transfer_receive'
   | 'session_opening_difference'
-  | 'session_closing_difference';
+  | 'session_closing_difference'
+  // 4b: baixa de títulos (lote) e o estorno de uma linha.
+  | 'settlement'
+  | 'settlement_reversal';
 
 /** Recusas da `finance_post` → Problem (o código vem no início da mensagem do banco). */
 const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
@@ -29,6 +35,12 @@ const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
   finance_session_day_over: 'cash.session_day_over',
   finance_account_inactive: 'finance.account_inactive',
   finance_opening_closed: 'finance.opening_closed',
+  // 4b: as recusas das linhas da baixa.
+  finance_settlement_context: 'finance.invalid_transition',
+  finance_settlement_exceeds_open: 'finance.settlement_exceeds_open',
+  // 0.16.0: as guardas da receita extra e do pedido de estorno.
+  cash_income_category: 'validation_failed',
+  cash_reversal_state: 'finance.invalid_transition',
 };
 
 export interface FinancePostOptions {

@@ -44,7 +44,17 @@ async function newSale(page: Page, discount = "0,00", quantity = "2") {
   await expect(page.getByText("Rascunho salvo. Confira os valores antes de confirmar a venda.")).toBeVisible();
   await page.getByRole("button", { name: "Confirmar venda", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar operação");
+  // Espera as leituras do detalhe (venda, doses e caixa): trocar o perfil (useProfile limpa os cookies) com uma delas
+  // no ar faz a API responder 401, e a tela volta para o login.
+  const read = (path: RegExp) =>
+    page.waitForResponse((r) => r.request().method() === "GET" && path.test(new URL(r.url()).pathname));
+  const loaded = Promise.all([
+    read(/^\/api\/v1\/sales\/[0-9a-f-]{36}$/),
+    read(/^\/api\/v1\/dose-entitlements$/),
+    read(/^\/api\/v1\/cash\/sessions\/current$/),
+  ]);
   await page.getByRole("link", { name: "Abrir detalhes da venda" }).click();
+  await loaded;
   await settled(page);
 }
 for (const theme of ["light", "dark"] as const)
@@ -62,11 +72,14 @@ for (const theme of ["light", "dark"] as const)
         ["/vendas/aprovacoes", "Conferência e aprovações"],
         ["/vendas/precos", "Preços e serviços"],
         ["/vendas/relatorios", "Relatórios de vendas"],
-        ["/financeiro", "Contas financeiras"],
+        ["/financeiro/contas", "Contas financeiras"],
         ["/financeiro/saldo-inicial", "Saldo inicial"],
         ["/financeiro/unidade", "Configurações da unidade"],
         ["/financeiro/adquirentes", "Adquirentes e taxas"],
         ["/financeiro/categorias", "Categorias financeiras"],
+        // M13 (T-0024)
+        ["/fiscal", "Notas fiscais"],
+        ["/fiscal/configuracao", "Configuração fiscal"],
       ]) {
         await page.goto(url!);
         await expect(page.getByRole("heading", { name: title!, exact: true })).toBeVisible();
@@ -233,7 +246,7 @@ test("fecha às cegas com diferença e outro perfil confere", async ({ page, con
 });
 test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page, context }) => {
   await useProfile(context, "admin");
-  await page.goto("/financeiro");
+  await page.goto("/financeiro/contas");
   await page.getByRole("button", { name: "Nova conta", exact: true }).click();
   let d = page.getByRole("dialog");
   await d.getByLabel("Nome da conta", { exact: true }).fill("Caixa implantação E2E");
@@ -241,8 +254,9 @@ test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page,
   await expect(page.getByText("Conta financeira salva.")).toBeVisible();
   await page
     .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Saldo inicial", exact: true })
+    .getByRole("link", { name: "Configurações", exact: true })
     .click();
+  await page.getByRole("link", { name: "Saldo inicial", exact: true }).click();
   await page.getByRole("button", { name: "Pedir saldo inicial", exact: true }).click();
   d = page.getByRole("dialog");
   await d.getByLabel("Conta sem movimento", { exact: true }).selectOption({ label: "Caixa implantação E2E" });
@@ -254,20 +268,13 @@ test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page,
     0,
   );
   await useProfile(context, "financeiro");
-  await page
-    .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Unidade", exact: true })
-    .click();
-  await page
-    .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Saldo inicial", exact: true })
-    .click();
+  await page.goto("/financeiro/saldo-inicial");
   await page.getByRole("button", { name: "Aprovar saldo de Caixa implantação E2E", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar decisão do saldo");
   await expect(page.getByText("Decisão registrada. O saldo reflete os movimentos do razão.")).toBeVisible();
   await page
     .getByRole("navigation", { name: "Financeiro", exact: true })
-    .getByRole("link", { name: "Contas", exact: true })
+    .getByRole("link", { name: "Contas e extratos", exact: true })
     .click();
   await expect(page.getByRole("row").filter({ hasText: "Caixa implantação E2E" })).toContainText("R$ 123,45");
   await axe(page);
@@ -316,8 +323,10 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await confirm(page.getByRole("dialog"), "Enviar contagem");
   await expect(page.getByText("Contagem enviada: aguardando conferência.")).toBeVisible();
   await useProfile(context, "gerente");
-  await nav(page, "Preços e serviços");
-  await nav(page, "Aprovações");
+  // Como na entrega do suprimento acima: navegar pelo menu logo depois de trocar o perfil corre com as leituras
+  // ainda no ar (useProfile limpa os cookies, a API responde 401 e a tela volta ao login). Abre a página direto.
+  await page.goto("/vendas/aprovacoes");
+  await settled(page);
   const transfer = page.locator("article").filter({ hasText: "Sangria final para conferência" });
   await transfer.getByRole("button", { name: "Confirmar recebimento no cofre" }).click();
   await page.getByLabel("Valor recebido no cofre", { exact: true }).fill("10,00");

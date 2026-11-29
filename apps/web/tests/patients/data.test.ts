@@ -458,7 +458,8 @@ describe("Consentimentos e termos", () => {
     });
     C.ConsentTermSchema.parse(draft);
     expect(draft.version).toBe(2);
-    expect((await createPatientsMock(getMockSession("recepcao")).consentTerms()).items).toHaveLength(2);
+    // Um termo publicado por finalidade (contratos 0.12.0: três finalidades); o rascunho novo não aparece.
+    expect((await createPatientsMock(getMockSession("recepcao")).consentTerms()).items).toHaveLength(3);
     await expect(api().recordConsent(patientId(1), { ...consent, termId: draft.id })).rejects.toMatchObject(
       code("consent.term_invalid"),
     );

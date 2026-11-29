@@ -320,8 +320,6 @@ export function createStockMock(session: C.SessionContext): StockData {
               name: supplier.tradeName ?? supplier.corporateName,
               cnpj: supplier.cnpj,
               status: supplier.status,
-              licenseStatus: C.supplierLicenseStatus(supplier.licenseValidUntil, today(session, q.unitId)),
-              licenseValidUntil: supplier.licenseValidUntil,
             }
           : null,
         orderItems:
@@ -1144,19 +1142,6 @@ export function createStockMock(session: C.SessionContext): StockData {
           ))
             add("purchase_awaiting_approval", "purchase_order", o.id, u.id, "info");
       }
-      if (session.permissions.includes("suppliers.read"))
-        for (const s of supplies.suppliers) {
-          const status = C.supplierLicenseStatus(s.licenseValidUntil, today(session));
-          if (status !== "valid")
-            add(
-              status === "expiring" ? "supplier_license_expiring" : "supplier_license_expired",
-              "supplier",
-              s.id,
-              null,
-              "warning",
-              s.licenseValidUntil,
-            );
-        }
       return C.StockAlertListSchema.parse({ items });
     },
   };

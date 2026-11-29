@@ -110,11 +110,9 @@ it("Aplicador importa XML, escolhe pedido e recebe dois lotes sem fornecedores/c
   expect(JSON.stringify(receive.mock.calls)).not.toContain("<nfeProc");
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("<nfeProc");
 });
-it.each(["missing", "inactive", "expired", "no-validity"])("recebimento manual avisa fornecedor %s", async (state) => {
+it.each(["missing", "inactive"])("recebimento manual avisa fornecedor %s", async (state) => {
   const store = getSuppliesStore(admin());
   if (state === "inactive") store.suppliers[0]!.status = "inactive";
-  if (state === "expired" || state === "no-validity")
-    store.suppliers[0]!.licenseValidUntil = state === "expired" ? "2020-01-01" : null;
   mount(<ReceiptFormPage />, getMockSession("aplicador"));
   await screen.findByLabelText("CNPJ do emitente");
   change("CNPJ do emitente", state === "missing" ? "60701190000104" : "11222333000181");
@@ -122,13 +120,10 @@ it.each(["missing", "inactive", "expired", "no-validity"])("recebimento manual a
     await screen.findByText(
       state === "missing"
         ? "Fornecedor não cadastrado: peça o cadastro a quem gere fornecedores"
-        : state === "inactive"
-          ? "Fornecedor desativado: a nota não pode ser recebida"
-          : "Fornecedor com licença vencida ou sem validade: a entrada vai para a quarentena.",
+        : "Fornecedor desativado: a nota não pode ser recebida",
     ),
   ).toBeVisible();
-  if (["missing", "inactive"].includes(state))
-    expect(screen.queryByRole("option", { name: /doses pendentes/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: /doses pendentes/ })).not.toBeInTheDocument();
 });
 it("avisa custo acima de 5% usando a opção do pedido e limpa vínculo ao trocar apresentação", async () => {
   mount(<ReceiptFormPage />, getMockSession("aplicador"));
@@ -528,4 +523,11 @@ it("todas as tabelas possuem região focável e caption", async () => {
     expect(table.parentElement).toHaveAttribute("aria-label", caption.textContent);
     expect(table.parentElement).toHaveAttribute("tabindex", "0");
   }
+});
+
+it("lista preserva selo de quarentena dos recebimentos históricos", async () => {
+  const db = getStockState(admin());
+  db.receipts[0]!.quarantine = true;
+  mount(<ReceiptsPage />);
+  expect(await screen.findByText("Quarentena")).toBeVisible();
 });

@@ -1,0 +1,883 @@
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  APPOINTMENT_FOLLOW_UP_DAYS,
+  type AppointmentAvailability,
+  type AppointmentAvailabilityQuery,
+  type AppointmentCancelRequestSchema,
+  type AppointmentConfirmationSource,
+  type AppointmentContact,
+  type AppointmentContactCreateRequestSchema,
+  type AppointmentContactOutcome,
+  type ConsentChannel,
+  type AppointmentCreateRequestSchema,
+  type AppointmentDetail,
+  type AppointmentFollowUpItem,
+  type AppointmentFollowUpList,
+  type AppointmentFollowUpQuery,
+  type AppointmentList,
+  type AppointmentListQuery,
+  type AppointmentNextDoses,
+  type AppointmentNextDosesQuery,
+  type AppointmentOverbookReason,
+  type AppointmentRescheduleRequestSchema,
+  type AppointmentVersionRequestSchema,
+  type AppointmentWarning,
+  addDays,
+  instantOf,
+  localDateTimeOf,
+  slotTimesOf,
+  withinReservationWindow,
+} from '@sl/contracts';
+import type { z } from 'zod';
+import { actorOf } from '../../core/audit/actor.js';
+import { AuditService } from '../../core/audit/audit.service.js';
+import type { AccessibleUnit, RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import type { ClientInfo } from '../../core/http/client-info.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { MESSAGING_PROVIDER, type MessagingProvider } from '../messaging/messaging-provider.js';
+import { hasAt } from '../purchases/purchase-rules.js';
+import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
+import { requireUnit } from '../stock/stock-reads.service.js';
+import { unitOf } from '../stock/stock-views.js';
+import { ACTIVE, bookable, daySchedule, followUpReasons, OPEN_FOR_CHANGE } from './appointment-rules.js';
+import {
+  APPOINTMENT_INCLUDE,
+  appointmentDetail,
+  appointmentViews,
+  messageStates,
+  messageView,
+  todayOf,
+  unitZones,
+  type ViewContext,
+  contactViews,
+} from './appointment-views.js';
+import { patientVaccinationStatus } from './next-doses.js';
+import { cancelQueuedMessages, enqueueMessage } from './outbound.js';
+import { contactView, hasWhatsapp, optedOutOf, peopleFacts } from './people.js';
+import { releaseOpenItems, reserveOpenItems, setEntitlement, validDosesOn } from './reservations.js';
+import { exceptionsBetween, loadSchedule } from './schedule.service.js';
+
+export type AppointmentCreateInput = z.output<typeof AppointmentCreateRequestSchema>;
+export type AppointmentRescheduleInput = z.output<typeof AppointmentRescheduleRequestSchema>;
+export type AppointmentCancelInput = z.output<typeof AppointmentCancelRequestSchema>;
+export type AppointmentVersionInput = z.output<typeof AppointmentVersionRequestSchema>;
+export type AppointmentContactInput = z.output<typeof AppointmentContactCreateRequestSchema>;
+
+/** Dose de pacote agendada depois do prazo de uso (Q2). */
+const expiredOn = (path: string, until: string) =>
+  new ProblemException('package.expired', {
+    errors: [{ path, message: `O prazo de uso desta dose termina em ${until.split('-').reverse().join('/')}` }],
+  });
+
+const fieldError = (path: string, message: string) =>
+  new ProblemException('validation_failed', { errors: [{ path, message }] });
+
+type AppointmentLock = {
+  id: string;
+  unitId: string;
+  patientId: string;
+  startsAt: Date;
+  status: string;
+  version: number;
+};
+
+/** Canal do contato → como o horário foi confirmado. */
+const CONFIRMED_VIA: Record<string, AppointmentConfirmationSource> = {
+  whatsapp: 'whatsapp',
+  phone_call: 'phone_call',
+  sms: 'sms',
+  email: 'email',
+};
+
+/**
+ * M07a — agenda na unidade (ADR-0018): agendar, remarcar, cancelar, chegada, falta e contato; disponibilidade e
+ * lista de pendências da recepção. A reserva de estoque anda junto (AG3) e as mensagens do serviço entram na fila
+ * do canal (ADR-0019).
+ */
+@Injectable()
+export class AppointmentsService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly audit: AuditService,
+    private readonly clock: ClockService,
+    @Inject(MESSAGING_PROVIDER) private readonly messaging: MessagingProvider,
+  ) {}
+
+  // ================================================================ leituras
+
+  async list(auth: RequestAuth, query: AppointmentListQuery): Promise<AppointmentList> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.read', 'ver a agenda');
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const rows = await tx.appointment.findMany({
+        where: {
+          unitId: unit.id,
+          startsAt: {
+            gte: instantOf(query.from, '00:00', unit.timezone),
+            lt: instantOf(addDays(query.to, 1), '00:00', unit.timezone),
+          },
+          ...(query.status ? { status: query.status } : {}),
+        },
+        include: APPOINTMENT_INCLUDE,
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      });
+      return { items: await appointmentViews(tx, rows, await this.ctx(tx, now)), timezone: unit.timezone };
+    });
+  }
+
+  async get(auth: RequestAuth, id: string): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const row = await tx.appointment.findUnique({ where: { id }, select: { unitId: true } });
+      if (!row || !unitOf(auth, row.unitId) || !hasAt(auth.grants, row.unitId, 'appointments.read')) {
+        throw new ProblemException('resource.not_found');
+      }
+      return appointmentDetail(tx, id, await this.ctx(tx, now));
+    });
+  }
+
+  /**
+   * A próxima dose de cada esquema da pessoa, para agendar (0.13.2): a situação vacinal no dia da unidade, sem o
+   * histórico, com as vacinas ativas do catálogo de cada linha. Leitura auditada (a recepção não tem o cartão).
+   */
+  async nextDoses(
+    auth: RequestAuth,
+    client: ClientInfo,
+    query: AppointmentNextDosesQuery,
+  ): Promise<AppointmentNextDoses> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.manage', 'agendar');
+    const today = todayOf(unit.timezone, this.clock.now());
+    return this.db.run(async (tx) => {
+      const patient = await tx.patient.findUnique({
+        where: { id: query.patientId },
+        select: { id: true, birthDate: true },
+      });
+      if (!patient) throw new ProblemException('resource.not_found');
+      const status = await patientVaccinationStatus(tx, patient, today);
+      const groups = [...new Set(status.items.map((i) => i.group))];
+      const vaccines = groups.length
+        ? await tx.vaccine.findMany({
+            where: { status: 'active', cardGroup: { in: groups } },
+            select: { id: true, cardGroup: true },
+            orderBy: { id: 'asc' },
+          })
+        : [];
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'appointment.next_doses_viewed',
+          entityType: 'patient',
+          entityId: patient.id,
+          entityLabel: null,
+          changes: { results: status.items.length },
+        },
+        tx,
+      );
+      return {
+        patientId: patient.id,
+        evaluatedOn: status.evaluatedOn,
+        unavailable: status.unavailable,
+        items: status.items.map((i) => ({
+          ...i,
+          vaccineIds: vaccines.filter((v) => v.cardGroup === i.group).map((v) => v.id),
+        })),
+      };
+    });
+  }
+
+  async availability(auth: RequestAuth, query: AppointmentAvailabilityQuery): Promise<AppointmentAvailability> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.read', 'ver a agenda');
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const schedule = await loadSchedule(tx, unit.id);
+      const exception = (await exceptionsBetween(tx, unit.id, query.date, query.date)).get(query.date) ?? null;
+      const day = daySchedule(schedule, query.date, exception);
+      const instants = day.times.map((time) => ({ time, startsAt: instantOf(query.date, time, unit.timezone) }));
+      const counts = instants.length
+        ? await tx.appointment.groupBy({
+            by: ['startsAt'],
+            where: { unitId: unit.id, status: { in: [...ACTIVE] }, startsAt: { in: instants.map((i) => i.startsAt) } },
+            _count: { _all: true },
+          })
+        : [];
+      const booked = new Map(counts.map((c) => [c.startsAt.getTime(), c._count._all]));
+      const today = todayOf(unit.timezone, now);
+      let stock: AppointmentAvailability['stock'] = null;
+      if (query.vaccineId) {
+        stock = {
+          vaccineId: query.vaccineId,
+          validDoses: await validDosesOn(tx, unit.id, query.vaccineId, query.date),
+        };
+      }
+      return {
+        unitId: unit.id,
+        date: query.date,
+        timezone: unit.timezone,
+        closedReason: day.closedReason,
+        exceptionReason: exception?.reason ?? null,
+        slots: instants.map(({ time, startsAt }) => {
+          const n = booked.get(startsAt.getTime()) ?? 0;
+          return {
+            startsAt: startsAt.toISOString(),
+            time,
+            capacity: schedule!.capacityPerSlot,
+            booked: n,
+            available: Math.max(0, schedule!.capacityPerSlot - n),
+            bookable: bookable(startsAt, query.date, today, now, schedule!),
+          };
+        }),
+        stock,
+      };
+    });
+  }
+
+  /** A lista de pendências da recepção (regra 9): de hoje até 7 dias, só os horários com algo a resolver. */
+  async followUp(auth: RequestAuth, query: AppointmentFollowUpQuery): Promise<AppointmentFollowUpList> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.read', 'ver a agenda');
+    const now = this.clock.now();
+    const today = todayOf(unit.timezone, now);
+    const to = addDays(today, APPOINTMENT_FOLLOW_UP_DAYS);
+    return this.db.run(async (tx) => {
+      const rows = await tx.appointment.findMany({
+        where: {
+          unitId: unit.id,
+          status: { in: [...OPEN_FOR_CHANGE] },
+          startsAt: {
+            gte: instantOf(today, '00:00', unit.timezone),
+            lt: instantOf(addDays(to, 1), '00:00', unit.timezone),
+          },
+        },
+        include: APPOINTMENT_INCLUDE,
+        orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+      });
+      const ctx = await this.ctx(tx, now);
+      const views = await appointmentViews(tx, rows, ctx);
+      const people = await peopleFacts(
+        tx,
+        rows.map((r) => r.patientId),
+        today,
+      );
+      const optedOut = await optedOutOf(
+        tx,
+        [...people.values()].map((p) => p.contact?.person.id).filter((x): x is string => !!x),
+      );
+      const messages = await messageStates(
+        tx,
+        rows.map((r) => r.id),
+        now,
+      );
+      const schedule = await loadSchedule(tx, unit.id);
+      const exceptions = await exceptionsBetween(tx, unit.id, today, to);
+      const lastContacts = new Map(
+        (
+          await tx.$queryRaw<{ appointmentId: string; outcome: string; channel: string; createdAt: Date }[]>`
+            SELECT DISTINCT ON (appointment_id) appointment_id AS "appointmentId", outcome, channel,
+                   created_at AS "createdAt"
+              FROM appointment_contacts
+             WHERE appointment_id = ANY(${rows.map((r) => r.id)}::uuid[])
+             ORDER BY appointment_id, created_at DESC, id DESC`
+        ).map((c) => [c.appointmentId, c]),
+      );
+      const items: AppointmentFollowUpItem[] = [];
+      for (const view of views) {
+        const row = rows.find((r) => r.id === view.id)!;
+        const facts = people.get(row.patientId)!;
+        const confirmation = messages.get(row.id)?.find((m) => m.template === 'appointment_confirmation') ?? null;
+        const times = schedule ? slotTimesOf(schedule, view.date, exceptions.get(view.date) ?? null) : [];
+        const reasons = followUpReasons({
+          status: view.status,
+          date: view.date,
+          today,
+          rescheduleRequested: row.rescheduleRequestedAt !== null,
+          confirmation: confirmation?.state ?? null,
+          contactHasWhatsapp: hasWhatsapp(facts),
+          optedOut: facts.contact ? optedOut.has(facts.contact.person.id) : false,
+          openWithoutReservation: view.items.filter((i) => i.status === 'open' && !i.reservation).length,
+          insideSchedule: times.includes(view.time),
+        });
+        if (reasons.length === 0 || (query.reason && !reasons.includes(query.reason))) continue;
+        const last = lastContacts.get(row.id);
+        const lastMessage = messages.get(row.id)?.at(-1);
+        items.push({
+          appointment: view,
+          reasons,
+          contact: contactView(facts, optedOut),
+          lastMessage: lastMessage ? messageView(lastMessage) : null,
+          lastContact: last
+            ? {
+                at: last.createdAt.toISOString(),
+                outcome: last.outcome as AppointmentContactOutcome,
+                channel: last.channel as ConsentChannel,
+              }
+            : null,
+        });
+      }
+      return { items, messaging: this.messaging.mode, from: today, to };
+    });
+  }
+
+  // ================================================================ agendar
+
+  async create(auth: RequestAuth, client: ClientInfo, input: AppointmentCreateInput): Promise<AppointmentDetail> {
+    const unit = requireUnit(auth, input.unitId, 'appointments.manage', 'agendar');
+    const now = this.clock.now();
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const patient = await tx.patient.findUnique({
+        where: { id: input.patientId },
+        select: { id: true, status: true, birthDate: true },
+      });
+      if (!patient) throw new ProblemException('resource.not_found');
+      if (patient.status !== 'active') throw new ProblemException('appointment.patient_unavailable');
+      const startsAt = new Date(input.startsAt);
+      const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
+      const items = await this.prepareItems(tx, unit.id, patient.id, input.items, slot.date);
+      const appointment = await tx.appointment.create({
+        data: {
+          tenantId,
+          unitId: unit.id,
+          patientId: patient.id,
+          startsAt,
+          overbookReason: slot.overbookReason,
+          createdBy: auth.user.id,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      await this.writeItems(tx, tenantId, appointment.id, items);
+      const reservedNow = withinReservationWindow(slot.date, slot.today);
+      const without = reservedNow
+        ? await reserveOpenItems(tx, {
+            tenantId,
+            appointmentId: appointment.id,
+            unitId: unit.id,
+            date: slot.date,
+            recordedBy: auth.user.id,
+          })
+        : 0;
+      const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, slot.overbookReason);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.created',
+          entityType: 'appointment',
+          entityId: appointment.id,
+          changes: {
+            date: slot.date,
+            time: slot.time,
+            items: items.length,
+            toSell: items.filter((i) => !i.entitlementId).length,
+            overbookReason: slot.overbookReason,
+            reserved: reservedNow ? items.length - without : 0,
+            beforeDueDate: warnings.filter((w) => w.kind === 'before_due_date').length,
+          },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, appointment.id, await this.ctx(tx, now), warnings);
+    });
+  }
+
+  /** Remarcar (regra 3 da Fase A): o horário vira "remarcado" e outro nasce ligado a ele, com as mesmas doses. */
+  async reschedule(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentRescheduleInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const old = await this.lockForChange(tx, auth, id, input.version);
+      const unit = unitOf(auth, old.unitId)!;
+      const startsAt = new Date(input.startsAt);
+      if (startsAt.getTime() === old.startsAt.getTime()) {
+        throw fieldError('startsAt', 'Escolha um horário diferente do atual');
+      }
+      const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
+      const oldItems = await tx.appointmentItem.findMany({
+        where: { appointmentId: old.id, status: 'open' },
+        orderBy: { position: 'asc' },
+      });
+      await releaseOpenItems(tx, old.id, 'rescheduled', auth.user.id, now);
+      await tx.appointment.update({
+        where: { id: old.id },
+        data: {
+          status: 'rescheduled',
+          cancelledAt: now,
+          cancelledBy: auth.user.id,
+          cancelReason: 'rescheduled',
+          updatedAt: now,
+          version: { increment: 1 },
+        },
+      });
+      await cancelQueuedMessages(tx, { tenantId, appointmentId: old.id, code: 'rescheduled', now });
+      const created = await tx.appointment.create({
+        data: {
+          tenantId,
+          unitId: old.unitId,
+          patientId: old.patientId,
+          startsAt,
+          overbookReason: slot.overbookReason,
+          rescheduledFromId: old.id,
+          createdBy: auth.user.id,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      const items = oldItems.map((i) => ({ vaccineId: i.vaccineId, entitlementId: i.entitlementId }));
+      // M09 (Q2): a dose de pacote não é remarcada para depois do prazo de uso.
+      const uses = await doseUseAt(
+        tx,
+        items.flatMap((i) => (i.entitlementId ? [i.entitlementId] : [])),
+        old.unitId,
+      );
+      for (const [i, item] of items.entries()) {
+        const until = item.entitlementId ? (uses.get(item.entitlementId)?.usableUntil ?? null) : null;
+        if (pastUsableUntil(until, slot.date)) throw expiredOn(`items.${String(i)}`, until!);
+      }
+      await this.writeItems(tx, tenantId, created.id, items);
+      if (withinReservationWindow(slot.date, slot.today)) {
+        await reserveOpenItems(tx, {
+          tenantId,
+          appointmentId: created.id,
+          unitId: unit.id,
+          date: slot.date,
+          recordedBy: auth.user.id,
+        });
+      }
+      await this.notify(tx, tenantId, created, 'appointment_rescheduled', unit.timezone, now, auth.user.id);
+      const patient = await tx.patient.findUniqueOrThrow({
+        where: { id: old.patientId },
+        select: { id: true, birthDate: true },
+      });
+      const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, slot.overbookReason);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.rescheduled',
+          entityType: 'appointment',
+          entityId: created.id,
+          changes: { fromId: old.id, date: slot.date, time: slot.time, overbookReason: slot.overbookReason },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, created.id, await this.ctx(tx, now), warnings);
+    });
+  }
+
+  async cancel(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentCancelInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, input.version);
+      await this.cancelLocked(tx, auth, client, a, input.reason, now);
+      return appointmentDetail(tx, a.id, await this.ctx(tx, now));
+    });
+  }
+
+  async checkIn(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentVersionInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, input.version);
+      const unit = unitOf(auth, a.unitId)!;
+      const date = localDateTimeOf(a.startsAt, unit.timezone).date;
+      if (date !== todayOf(unit.timezone, now)) {
+        throw new ProblemException('appointment.invalid_transition', {
+          detail: 'A chegada é registrada no dia do horário.',
+        });
+      }
+      await tx.appointment.update({
+        where: { id: a.id },
+        data: { status: 'arrived', arrivedAt: now, arrivedBy: auth.user.id, updatedAt: now, version: { increment: 1 } },
+      });
+      await cancelQueuedMessages(tx, { tenantId, appointmentId: a.id, code: 'arrived', now });
+      // Na chegada, a dose ainda sem reserva é separada agora, se houver estoque.
+      const without = await reserveOpenItems(tx, {
+        tenantId,
+        appointmentId: a.id,
+        unitId: a.unitId,
+        date,
+        recordedBy: auth.user.id,
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.checked_in',
+          entityType: 'appointment',
+          entityId: a.id,
+          changes: { withoutReservation: without },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, a.id, await this.ctx(tx, now));
+    });
+  }
+
+  async noShow(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentVersionInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, input.version);
+      if (a.startsAt.getTime() > now.getTime()) {
+        throw new ProblemException('appointment.invalid_transition', {
+          detail: 'A falta só é registrada depois do horário.',
+        });
+      }
+      const released = await releaseOpenItems(tx, a.id, 'no_show', auth.user.id, now);
+      await tx.appointment.update({
+        where: { id: a.id },
+        data: { status: 'no_show', noShowAt: now, noShowBy: auth.user.id, updatedAt: now, version: { increment: 1 } },
+      });
+      await cancelQueuedMessages(tx, { tenantId: auth.session.tenantId, appointmentId: a.id, code: 'no_show', now });
+      const unit = unitOf(auth, a.unitId)!;
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.no_show',
+          entityType: 'appointment',
+          entityId: a.id,
+          changes: { releasedDoses: released, byJob: false },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, a.id, await this.ctx(tx, now));
+    });
+  }
+
+  /** O contato da recepção pela lista de pendências (sem texto livre). */
+  async registerContact(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentContactInput,
+  ): Promise<AppointmentContact> {
+    const now = this.clock.now();
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, null);
+      const unit = unitOf(auth, a.unitId)!;
+      const facts = (await peopleFacts(tx, [a.patientId], todayOf(unit.timezone, now))).get(a.patientId)!;
+      const contacted = facts.contact?.person.id ?? a.patientId;
+      const row = await tx.appointmentContact.create({
+        data: {
+          tenantId,
+          appointmentId: a.id,
+          unitId: a.unitId,
+          patientId: a.patientId,
+          contactedPersonId: contacted,
+          channel: input.channel,
+          outcome: input.outcome,
+          createdBy: auth.user.id,
+          createdAt: now,
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.contact_registered',
+          entityType: 'appointment',
+          entityId: a.id,
+          changes: { channel: input.channel, outcome: input.outcome },
+        },
+        tx,
+      );
+      if (input.outcome === 'confirmed') {
+        await tx.appointment.update({
+          where: { id: a.id },
+          data: {
+            ...(a.status === 'scheduled'
+              ? { status: 'confirmed', confirmedAt: now, confirmedVia: CONFIRMED_VIA[input.channel] }
+              : {}),
+            rescheduleRequestedAt: null,
+            updatedAt: now,
+            version: { increment: 1 },
+          },
+        });
+        await cancelQueuedMessages(tx, {
+          tenantId,
+          appointmentId: a.id,
+          code: 'already_confirmed',
+          now,
+          templates: ['appointment_confirmation'],
+        });
+        await this.audit.record(
+          {
+            ...actorOf(auth, client),
+            unitId: unit.id,
+            unitName: unit.name,
+            action: 'appointment.confirmed',
+            entityType: 'appointment',
+            entityId: a.id,
+            changes: { via: CONFIRMED_VIA[input.channel] },
+          },
+          tx,
+        );
+      } else if (input.outcome === 'cancelled') {
+        await this.cancelLocked(tx, auth, client, a, 'patient_request', now);
+      } else if (input.outcome === 'opted_out') {
+        const active = await tx.serviceMessageOptOut.findFirst({
+          where: { personId: contacted, channel: 'whatsapp', endedAt: null },
+          select: { id: true },
+        });
+        if (!active) {
+          await tx.serviceMessageOptOut.create({
+            data: { tenantId, personId: contacted, origin: 'reception', createdBy: auth.user.id, createdAt: now },
+          });
+          await this.audit.record(
+            {
+              ...actorOf(auth, client),
+              unitId: unit.id,
+              unitName: unit.name,
+              action: 'appointment.service_messages_opted_out',
+              entityType: 'patient',
+              entityId: contacted,
+              changes: { origin: 'reception', channel: 'whatsapp' },
+            },
+            tx,
+          );
+        }
+      }
+      return (await contactViews(tx, [row]))[0]!;
+    });
+  }
+
+  // ================================================================ apoio
+
+  private async ctx(tx: TenantTransactionClient, now: Date): Promise<ViewContext> {
+    return { now, zones: await unitZones(tx) };
+  }
+
+  /** Trava o horário para mudar (situação agendado ou confirmado; versão, quando informada). */
+  private async lockForChange(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    id: string,
+    version: number | null,
+  ): Promise<AppointmentLock> {
+    const [a] = await tx.$queryRaw<AppointmentLock[]>`
+      SELECT id, unit_id AS "unitId", patient_id AS "patientId", starts_at AS "startsAt", status, version
+        FROM appointments WHERE id = ${id}::uuid FOR UPDATE`;
+    if (!a || !unitOf(auth, a.unitId) || !hasAt(auth.grants, a.unitId, 'appointments.read')) {
+      throw new ProblemException('resource.not_found');
+    }
+    if (!hasAt(auth.grants, a.unitId, 'appointments.manage')) throw new ProblemException('access.forbidden');
+    if (!(OPEN_FOR_CHANGE as readonly string[]).includes(a.status)) {
+      throw new ProblemException('appointment.invalid_transition');
+    }
+    if (version !== null && a.version !== version) {
+      throw new ProblemException('resource.version_conflict', {
+        errors: [{ path: 'version', message: 'Este agendamento foi alterado por outra pessoa. Atualize a página.' }],
+      });
+    }
+    return a;
+  }
+
+  private async cancelLocked(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    a: AppointmentLock,
+    reason: 'patient_request' | 'unit_request' | 'other',
+    now: Date,
+  ): Promise<void> {
+    const tenantId = auth.session.tenantId;
+    const unit = unitOf(auth, a.unitId)!;
+    const released = await releaseOpenItems(tx, a.id, 'cancelled', auth.user.id, now);
+    await tx.appointment.update({
+      where: { id: a.id },
+      data: {
+        status: 'cancelled',
+        cancelledAt: now,
+        cancelledBy: auth.user.id,
+        cancelReason: reason,
+        updatedAt: now,
+        version: { increment: 1 },
+      },
+    });
+    await cancelQueuedMessages(tx, { tenantId, appointmentId: a.id, code: 'appointment_cancelled', now });
+    await this.notify(tx, tenantId, a, 'appointment_cancelled', unit.timezone, now, auth.user.id);
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: unit.id,
+        unitName: unit.name,
+        action: 'appointment.cancelled',
+        entityType: 'appointment',
+        entityId: a.id,
+        changes: { reason, releasedDoses: released },
+      },
+      tx,
+    );
+  }
+
+  /** Aviso de remarcação ou cancelamento pelo WhatsApp (para quem atende pela pessoa). */
+  private async notify(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    a: { id: string; unitId: string; patientId: string; startsAt: Date },
+    template: 'appointment_rescheduled' | 'appointment_cancelled',
+    timezone: string,
+    now: Date,
+    by: string,
+  ): Promise<void> {
+    const facts = (await peopleFacts(tx, [a.patientId], todayOf(timezone, now))).get(a.patientId);
+    await enqueueMessage(tx, {
+      tenantId,
+      appointment: a,
+      template,
+      recipientPersonId: facts?.contact?.person.id ?? a.patientId,
+      timezone,
+      now,
+      createdBy: by,
+    });
+  }
+
+  /**
+   * O horário vale (regra 2): na grade do dia e na exceção da data, no futuro, dentro da antecedência; com vaga ou
+   * com o motivo do encaixe. Trava o horário (as vagas são contadas sob a trava).
+   */
+  private async checkSlot(
+    tx: TenantTransactionClient,
+    unit: AccessibleUnit,
+    startsAt: Date,
+    now: Date,
+    overbookReason: AppointmentOverbookReason | null,
+  ): Promise<{ date: string; time: string; today: string; overbookReason: AppointmentOverbookReason | null }> {
+    const schedule = await loadSchedule(tx, unit.id);
+    if (!schedule) throw new ProblemException('appointment.schedule_not_configured');
+    const { date, time } = localDateTimeOf(startsAt, unit.timezone);
+    const exception = (await exceptionsBetween(tx, unit.id, date, date)).get(date) ?? null;
+    const today = todayOf(unit.timezone, now);
+    if (
+      startsAt.getTime() % 60_000 !== 0 ||
+      !daySchedule(schedule, date, exception).times.includes(time) ||
+      !bookable(startsAt, date, today, now, schedule)
+    ) {
+      throw new ProblemException('appointment.slot_unavailable');
+    }
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:appointment-slot:${unit.id}:${startsAt.toISOString()}`}))`;
+    const booked = await tx.appointment.count({ where: { unitId: unit.id, startsAt, status: { in: [...ACTIVE] } } });
+    const full = booked >= schedule.capacityPerSlot;
+    if (full && !overbookReason) throw new ProblemException('appointment.slot_full');
+    return { date, time, today, overbookReason: full ? overbookReason : null };
+  }
+
+  /**
+   * As doses: o direito da pessoa, pendente (trava), vendido na unidade ou (M09, Q1) dose de pacote que autoriza esta
+   * unidade do mesmo CNPJ da venda, com a data dentro do prazo de uso (Q2); ou a vacina ativa a vender na chegada.
+   */
+  private async prepareItems(
+    tx: TenantTransactionClient,
+    unitId: string,
+    patientId: string,
+    items: AppointmentCreateInput['items'],
+    date: string,
+  ): Promise<{ vaccineId: string; entitlementId: string | null }[]> {
+    const out: { vaccineId: string; entitlementId: string | null }[] = [];
+    for (const [i, item] of items.entries()) {
+      if (item.entitlementId) {
+        const [e] = await tx.$queryRaw<
+          { id: string; vaccineId: string; status: string; soldUnitId: string; beneficiaryPersonId: string | null }[]
+        >`SELECT id, vaccine_id AS "vaccineId", status, sold_unit_id AS "soldUnitId",
+                 beneficiary_person_id AS "beneficiaryPersonId"
+            FROM dose_entitlements WHERE id = ${item.entitlementId}::uuid FOR UPDATE`;
+        const use = e ? (await doseUseAt(tx, [e.id], unitId)).get(e.id) : undefined;
+        if (!e || !use || e.beneficiaryPersonId !== patientId || e.status !== 'pending' || !use.allowedHere) {
+          const otherUnit = !!e && !!use && use.isPackage && !use.allowedHere;
+          throw new ProblemException(otherUnit ? 'package.unit_not_allowed' : 'appointment.entitlement_unavailable', {
+            errors: [{ path: `items.${String(i)}.entitlementId`, message: 'Esta dose não pode ser agendada' }],
+          });
+        }
+        if (pastUsableUntil(use.usableUntil, date)) {
+          throw expiredOn(`items.${String(i)}.entitlementId`, use.usableUntil!);
+        }
+        out.push({ vaccineId: e.vaccineId, entitlementId: e.id });
+      } else {
+        const v = await tx.vaccine.findUnique({ where: { id: item.vaccineId! }, select: { id: true, status: true } });
+        if (!v || v.status !== 'active') {
+          throw fieldError(`items.${String(i)}.vaccineId`, 'Selecione uma vacina ativa do catálogo');
+        }
+        out.push({ vaccineId: v.id, entitlementId: null });
+      }
+    }
+    return out;
+  }
+
+  /** Grava as doses e passa os direitos a agendados (regra 5). */
+  private async writeItems(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    appointmentId: string,
+    items: readonly { vaccineId: string; entitlementId: string | null }[],
+  ): Promise<void> {
+    for (const [i, item] of items.entries()) {
+      await tx.appointmentItem.create({
+        data: {
+          tenantId,
+          appointmentId,
+          position: i + 1,
+          vaccineId: item.vaccineId,
+          entitlementId: item.entitlementId,
+        },
+      });
+      if (item.entitlementId) await setEntitlement(tx, item.entitlementId, 'scheduled');
+    }
+  }
+
+  /** Avisos que não bloqueiam (regra 4): antes do intervalo mínimo pela situação vacinal, e o encaixe. */
+  private async warnings(
+    tx: TenantTransactionClient,
+    patient: { id?: string; birthDate: Date | null },
+    items: readonly { vaccineId: string }[],
+    date: string,
+    today: string,
+    overbookReason: AppointmentOverbookReason | null,
+  ): Promise<AppointmentWarning[]> {
+    const out: AppointmentWarning[] = [];
+    if (overbookReason) out.push({ kind: 'overbooked', vaccineId: null, dueFrom: null });
+    if (!patient.id) return out;
+    const vaccines = new Map(
+      (
+        await tx.vaccine.findMany({
+          where: { id: { in: [...new Set(items.map((i) => i.vaccineId))] } },
+          select: { id: true, cardGroup: true, alsoCovers: true },
+        })
+      ).map((v) => [v.id, v]),
+    );
+    const status = await patientVaccinationStatus(tx, { id: patient.id, birthDate: patient.birthDate }, today);
+    for (const vaccineId of new Set(items.map((i) => i.vaccineId))) {
+      const group = vaccines.get(vaccineId)?.cardGroup;
+      const line = group ? status.items.find((l) => l.group === group) : undefined;
+      if (line && date < line.dueFrom) out.push({ kind: 'before_due_date', vaccineId, dueFrom: line.dueFrom });
+    }
+    return out;
+  }
+}

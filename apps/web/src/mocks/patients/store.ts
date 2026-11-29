@@ -48,6 +48,7 @@ export type Person = {
 };
 export type Link = Omit<C.GuardianLink, "guardian" | "legalEffective"> & { patientId: string; guardianId: string };
 export type Usage = {
+  cpfLookups: number[];
   searches: number[];
   misses: number[];
   views: { id: string; at: number }[];
@@ -63,6 +64,8 @@ export type PatientStore = {
   usage: Record<string, Usage>;
 };
 export const defaultPatientLimits = {
+  cpfLookupsPerHour: 20,
+  cpfLookupsPerDay: 100,
   searchesPerHour: 300,
   missesPerDay: 30,
   viewsPerDay: 300,

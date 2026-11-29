@@ -1,0 +1,459 @@
+import { z } from 'zod';
+import {
+  booleanQuery,
+  cleanText,
+  CursorQuerySchema,
+  IsoDateTimeSchema,
+  listOf,
+  nullableFormField,
+  pageOf,
+  PersonStampSchema,
+  ReasonStampSchema,
+  UuidSchema,
+  VersionSchema,
+} from './common.js';
+import {
+  FinanceTitleOriginSchema,
+  FinanceTitleStatusSchema,
+  PercentValueSchema,
+  SignedMoneyValueSchema,
+  type FinanceTitleOrigin,
+  type FinanceTitleStatus,
+} from './finance.js';
+import {
+  centsToMoney,
+  MoneySchema,
+  MoneyValueSchema,
+  moneyToCents,
+  percentOfCents,
+  percentToBasisPoints,
+} from './money.js';
+import { IsoDateSchema } from './patients.js';
+
+/*
+ * Títulos a receber e a pagar (M06, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
+ * 2.4.10 e 2.4.11). Ler: `finance.read` nas unidades do título (ou de rede). Lançar, editar, conferir e ver a
+ * chave PIX da devolução: `finance.write` na unidade do título. Aprovar e cancelar: `finance.approve` (rede),
+ * sempre outra pessoa.
+ *
+ * LGPD (2.4.16): o título traz o número da venda, a contraparte e os valores, nunca as vacinas; a descrição
+ * dos títulos da venda é gerada pelo servidor. Pessoa só no título de devolução (o nome de quem recebe, para
+ * conferir o titular do PIX).
+ */
+
+export const FINANCE_TITLE_DIRECTIONS = ['receivable', 'payable'] as const;
+export const FinanceTitleDirectionSchema = z.enum(FINANCE_TITLE_DIRECTIONS, {
+  error: 'Selecione a receber ou a pagar',
+});
+export type FinanceTitleDirection = z.infer<typeof FinanceTitleDirectionSchema>;
+export const FINANCE_TITLE_DIRECTION_LABELS: Record<FinanceTitleDirection, string> = {
+  receivable: 'A receber',
+  payable: 'A pagar',
+};
+
+export const FINANCE_TITLE_ORIGIN_LABELS: Record<FinanceTitleOrigin, string> = {
+  sale_invoice: 'Fatura de empresa',
+  sale_credit: 'Crédito da empresa (cancelamento)',
+  card: 'Recebível de cartão',
+  counter_pix: 'PIX a confirmar',
+  counter_transfer: 'Transferência a confirmar',
+  acquirer_debit: 'Débito do adquirente',
+  stock_receipt: 'Nota de vacina',
+  refund: 'Devolução ao cliente',
+  manual: 'Lançamento manual',
+  legacy: 'Saldo do sistema anterior',
+};
+
+/** Títulos que se editam e se cancelam pelo Financeiro; os outros, pela origem (venda, devolução, nota). */
+export const FINANCE_TITLE_EDITABLE_ORIGINS = ['manual', 'stock_receipt', 'legacy'] as const;
+export const FINANCE_TITLE_CANCELLABLE_ORIGINS = ['manual', 'legacy'] as const;
+
+export const FINANCE_COUNTERPARTY_KINDS = ['acquirer', 'bank', 'person', 'company', 'supplier', 'other'] as const;
+export const FinanceCounterpartyKindSchema = z.enum(FINANCE_COUNTERPARTY_KINDS);
+export type FinanceCounterpartyKind = z.infer<typeof FinanceCounterpartyKindSchema>;
+export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, string> = {
+  acquirer: 'Adquirente',
+  bank: 'Banco',
+  person: 'Pessoa',
+  company: 'Empresa cliente',
+  supplier: 'Fornecedor',
+  other: 'Outra',
+};
+
+/**
+ * Marcas para o Financeiro (N8; as notas de vacina da parte 5):
+ * - `approval_waived`: nota com pedido aprovado, dentro do preço do pedido mais 5 % (decisão 12);
+ * - `duplicates_mismatch`: a soma das duplicatas do XML difere do total da nota;
+ * - `door_refusal`: a nota teve recusa na porta;
+ * - `quarantine`: vacina da nota em quarentena ou bloqueada;
+ * - `supplier_return`: devolução ao fornecedor aprovada;
+ * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor);
+ * - `not_received`: PIX ou transferência do balcão que nunca chegou (decisão 28);
+ * - `paid_upfront` (0.16.1, decisão 37): despesa lançada já paga (débito automático, boleto pago no banco), com
+ *   a conferência posterior de outra pessoa (`postReviewed`).
+ */
+export const FINANCE_TITLE_FLAGS = [
+  'approval_waived',
+  'duplicates_mismatch',
+  'door_refusal',
+  'quarantine',
+  'supplier_return',
+  'receipt_reversed_paid',
+  'not_received',
+  'paid_upfront',
+] as const;
+export const FinanceTitleFlagSchema = z.enum(FINANCE_TITLE_FLAGS);
+export type FinanceTitleFlag = z.infer<typeof FinanceTitleFlagSchema>;
+export const FINANCE_TITLE_FLAG_LABELS: Record<FinanceTitleFlag, string> = {
+  approval_waived: 'Aprovação dispensada (nota dentro do preço do pedido)',
+  duplicates_mismatch: 'Soma das duplicatas diferente do total da nota',
+  door_refusal: 'Nota com recusa na porta',
+  quarantine: 'Vacina em quarentena ou bloqueada',
+  supplier_return: 'Devolução ao fornecedor aprovada',
+  receipt_reversed_paid: 'Recebimento estornado com o título já pago',
+  not_received: 'PIX ou transferência do balcão não recebido',
+  paid_upfront: 'Despesa lançada já paga (conferência posterior)',
+};
+
+/** Contraparte: o tipo, o nome gravado no título e o id do cadastro (empresa, fornecedor, adquirente, pessoa). */
+export const FinanceCounterpartySchema = z
+  .object({ kind: FinanceCounterpartyKindSchema, id: UuidSchema.nullable(), name: z.string() })
+  .meta({ id: 'FinanceCounterparty' });
+export type FinanceCounterparty = z.infer<typeof FinanceCounterpartySchema>;
+
+const titleCore = {
+  id: UuidSchema,
+  direction: FinanceTitleDirectionSchema,
+  origin: FinanceTitleOriginSchema,
+  status: FinanceTitleStatusSchema,
+  unitId: UuidSchema,
+  unitName: z.string(),
+  legalEntityId: UuidSchema,
+  /** Venda de origem (número; o Financeiro não lê vendas). */
+  saleId: UuidSchema.nullable(),
+  saleNumber: z.number().int().min(1).nullable(),
+  counterparty: FinanceCounterpartySchema,
+  documentNumber: z.string().nullable(),
+  description: z.string(),
+  category: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+  expectedAccount: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+  issuedOn: IsoDateSchema,
+  dueOn: IsoDateSchema.nullable(),
+  amount: MoneyValueSchema,
+  /** Recebível de cartão: taxa e líquido (a baixa é pelo líquido). */
+  feeAmount: MoneyValueSchema.nullable(),
+  netAmount: MoneyValueSchema.nullable(),
+  settledAmount: MoneyValueSchema,
+  /** O que falta baixar: líquido (ou valor) − baixado. */
+  openAmount: MoneyValueSchema,
+  installment: z.number().int().min(1),
+  installments: z.number().int().min(1),
+  groupId: UuidSchema.nullable(),
+  flags: z.array(FinanceTitleFlagSchema),
+  /** Vencido e com saldo (dia da unidade). */
+  overdue: z.boolean(),
+  /** A pagar que ainda precisa da aprovação de outra pessoa antes da baixa (decisão 12). */
+  approvalRequired: z.boolean(),
+  /**
+   * (0.16.1, decisão 37) Despesa já paga: quem a conferiu depois (outra pessoa com `finance.approve`). Na lista
+   * desde a 0.19.5, para o selo e o filtro `postReviewPending` sem ler o detalhe de cada título.
+   */
+  postReviewed: PersonStampSchema.nullable(),
+  /** (0.16.1, decisão 37) Título gerado pela despesa fixa mensal (o modelo). Na lista desde a 0.19.5. */
+  recurringPayableId: UuidSchema.nullable(),
+  version: z.number().int().min(1),
+  createdAt: IsoDateTimeSchema,
+};
+
+export const FinanceTitleListItemSchema = z.object(titleCore).meta({ id: 'FinanceTitleListItem' });
+export type FinanceTitleListItem = z.infer<typeof FinanceTitleListItemSchema>;
+
+/**
+ * (0.6.1) Linha de baixa do título, com o estorno: o histórico no detalhe e o id da linha para estornar
+ * (`POST /finance/settlements/:id/reversal`).
+ */
+export const FinanceTitleSettlementSchema = z
+  .object({
+    /** Id da linha (o estorno é por linha). */
+    id: UuidSchema,
+    batchId: UuidSchema,
+    settledOn: IsoDateSchema,
+    account: z.object({ id: UuidSchema, name: z.string() }),
+    principal: MoneyValueSchema,
+    interest: MoneyValueSchema,
+    fine: MoneyValueSchema,
+    discount: MoneyValueSchema,
+    withheld: MoneyValueSchema,
+    /** Efeito no dinheiro do lote (o débito do adquirente, negativo). */
+    amount: SignedMoneyValueSchema,
+    recorded: PersonStampSchema,
+    reversed: ReasonStampSchema.nullable(),
+  })
+  .meta({ id: 'FinanceTitleSettlement' });
+export type FinanceTitleSettlement = z.infer<typeof FinanceTitleSettlementSchema>;
+
+/** (0.6.1) Encargos de atraso do contrato da empresa (N24): só sugeridos na baixa da fatura vencida. */
+export const FinanceLateChargesSchema = z
+  .object({
+    /** Multa (%), uma vez sobre o que falta baixar. */
+    finePercent: PercentValueSchema,
+    /** Juros de mora (% ao mês), por dia de atraso (mês de 30 dias). */
+    interestPercentPerMonth: PercentValueSchema,
+  })
+  .meta({ id: 'FinanceLateCharges' });
+export type FinanceLateCharges = z.infer<typeof FinanceLateChargesSchema>;
+
+/**
+ * Multa e juros sugeridos para baixar um título vencido (N24), arredondados meio para cima: multa = valor ×
+ * multa %; juros = valor × juros % ao mês × dias de atraso ÷ 30. Em dia (ou sem vencimento): zero. A pessoa
+ * pode mudar os valores na baixa.
+ */
+export const suggestLateCharges = (input: {
+  openAmount: string;
+  dueOn: string | null;
+  settledOn: string;
+  charges: FinanceLateCharges;
+}): { fine: string; interest: string } => {
+  const open = moneyToCents(input.openAmount);
+  if (input.dueOn === null || input.settledOn <= input.dueOn || open <= 0n) return { fine: '0.00', interest: '0.00' };
+  const days = BigInt(
+    Math.round((Date.parse(`${input.settledOn}T00:00:00Z`) - Date.parse(`${input.dueOn}T00:00:00Z`)) / 86_400_000),
+  );
+  // valor × (pontos-base ÷ 10.000) × dias ÷ 30, arredondado uma vez só, meio para cima.
+  const scaled = open * percentToBasisPoints(input.charges.interestPercentPerMonth) * days;
+  const divisor = 300_000n;
+  return {
+    fine: centsToMoney(percentOfCents(open, input.charges.finePercent)),
+    interest: centsToMoney((scaled * 2n + divisor) / (2n * divisor)),
+  };
+};
+
+export const FinanceTitleSchema = z
+  .object({
+    ...titleCore,
+    /** Devolução por PIX ou transferência: a chave mascarada; a completa por `POST …/payment-key` (auditado). */
+    paymentKeyMasked: z.string().nullable(),
+    created: PersonStampSchema.nullable(),
+    reviewed: PersonStampSchema.nullable(),
+    approved: PersonStampSchema.nullable(),
+    cancelled: ReasonStampSchema.nullable(),
+    /** (0.6.1) Baixas do título, da mais antiga à mais nova, com o estorno. */
+    settlements: z.array(FinanceTitleSettlementSchema),
+    /** (0.6.4, decisão 12) Quem mudou o valor na conferência: não aprova o título. */
+    amountChangedBy: z.object({ userId: UuidSchema, name: z.string() }).nullable(),
+    /** (0.6.1) Fatura de empresa (`sale_invoice`): multa e juros do contrato, sugeridos na baixa. */
+    lateCharges: FinanceLateChargesSchema.nullable(),
+    /** (0.6.2, decisão 31) Abatimento do saldo que sobrou, sem dinheiro: o valor, quem, quando e o motivo. */
+    writtenOff: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
+    /**
+     * (0.6.2, decisão 29) Autorização de outra pessoa (`finance.approve`) para a baixa passar do teto: na conta a
+     * pagar, o máximo de juros + multa; na conta a receber, o máximo de desconto + retenções.
+     */
+    chargesAuthorization: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
+  })
+  .meta({ id: 'FinanceTitle' });
+
+/**
+ * (0.6.2, decisão 31) Abatimento: encerra o saldo que sobrou de um título pago em parte, sem dinheiro, com
+ * motivo. Outra pessoa com `finance.approve`, que não lançou o título nem registrou as baixas dele. Só nos
+ * títulos do Financeiro (manual, nota de vacina e sistema anterior).
+ */
+export const FinanceTitleWriteOffRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleWriteOffRequest' });
+export type FinanceTitleWriteOffRequest = z.input<typeof FinanceTitleWriteOffRequestSchema>;
+
+/** (0.6.2, decisão 29) Desconto + retenções livres na baixa a receber: até 5 % do principal. */
+export const SETTLEMENT_FREE_DEDUCTION_PERCENT = '5.00';
+
+/**
+ * (0.6.2, decisão 29) Autorização para a baixa passar do teto, dada por outra pessoa com `finance.approve`
+ * (quem registra a baixa não pode ser quem autorizou). A pagar: o máximo de juros + multa, mais o desconto
+ * quando passa de 5 % do principal (sem autorização, nenhum juro nem multa, e desconto até 5 %; 0.6.5, F7).
+ * A receber: o máximo de desconto + retenções (sem autorização, 5 % do principal).
+ */
+export const FinanceTitleChargesAuthorizationRequestSchema = z
+  .object({ version: VersionSchema, amount: MoneySchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleChargesAuthorizationRequest' });
+export type FinanceTitleChargesAuthorizationRequest = z.input<typeof FinanceTitleChargesAuthorizationRequestSchema>;
+
+/** Valores de uma linha da baixa que entram no teto da decisão 29. */
+export type SettlementChargesLine = {
+  principal: string;
+  interest: string;
+  fine: string;
+  discount: string;
+  withheld: string;
+};
+
+/**
+ * Quanto as linhas da baixa de um título usam do teto da decisão 29, em centavos, somadas (revisão final da 4b,
+ * F6: o teto vale para o título inteiro, com as linhas não estornadas e a nova). O livre do desconto + retenções é
+ * 5 % do principal de cada linha, somado.
+ * - A pagar: juros + multa, sem livre. (0.6.5, F7) O desconto entra também, inteiro, quando passa do livre.
+ * - A receber: desconto + retenções, com o livre.
+ * Passa do teto quando `used > free`.
+ */
+export const settlementTitleChargesCents = (
+  direction: FinanceTitleDirection,
+  lines: readonly SettlementChargesLine[],
+): { used: bigint; free: bigint } => {
+  let charges = 0n;
+  let deduction = 0n;
+  let deductionFree = 0n;
+  for (const line of lines) {
+    charges += moneyToCents(line.interest) + moneyToCents(line.fine);
+    deduction += moneyToCents(line.discount) + moneyToCents(line.withheld);
+    deductionFree += percentOfCents(moneyToCents(line.principal), SETTLEMENT_FREE_DEDUCTION_PERCENT);
+  }
+  if (direction === 'payable') {
+    return { used: charges + (deduction > deductionFree ? deduction : 0n), free: 0n };
+  }
+  return { used: deduction, free: deductionFree };
+};
+
+/** O teto da decisão 29 de uma linha só (ver `settlementTitleChargesCents`). */
+export const settlementLineChargesCents = (
+  direction: FinanceTitleDirection,
+  line: SettlementChargesLine,
+): { used: bigint; free: bigint } => settlementTitleChargesCents(direction, [line]);
+export type FinanceTitle = z.infer<typeof FinanceTitleSchema>;
+
+export const FinanceTitlePageSchema = pageOf(FinanceTitleListItemSchema).meta({ id: 'FinanceTitlePage' });
+export type FinanceTitlePage = z.infer<typeof FinanceTitlePageSchema>;
+export const FinanceTitleListSchema = listOf(FinanceTitleSchema).meta({ id: 'FinanceTitleList' });
+export type FinanceTitleList = z.infer<typeof FinanceTitleListSchema>;
+
+/** Filtros (contraparte só por id; nada pessoal na URL). Ordem: vencimento, sem vencimento por último. */
+export const FinanceTitleListQuerySchema = CursorQuerySchema.extend({
+  direction: FinanceTitleDirectionSchema.optional(),
+  status: FinanceTitleStatusSchema.optional(),
+  /** Em aberto: a conferir, em aberto, aprovado e baixado em parte. */
+  openOnly: booleanQuery().optional(),
+  overdue: booleanQuery().optional(),
+  origin: FinanceTitleOriginSchema.optional(),
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+  dueFrom: IsoDateSchema.optional(),
+  dueTo: IsoDateSchema.optional(),
+  companyId: z.uuid().optional(),
+  supplierId: z.uuid().optional(),
+  acquirerId: z.uuid().optional(),
+  saleId: z.uuid().optional(),
+  /** (0.19.5) Despesa já paga (`paid_upfront`) ainda sem a conferência posterior, fora as canceladas. */
+  postReviewPending: booleanQuery().optional(),
+  /** (0.19.5) Títulos gerados por uma despesa fixa mensal. */
+  recurringPayableId: z.uuid().optional(),
+}).superRefine((q, ctx) => {
+  if (q.dueFrom && q.dueTo && q.dueFrom > q.dueTo) {
+    ctx.addIssue({ code: 'custom', path: ['dueTo'], message: 'O fim deve ser igual ou posterior ao início' });
+  }
+});
+export type FinanceTitleListQuery = z.input<typeof FinanceTitleListQuerySchema>;
+export type FinanceTitleListQueryParsed = z.output<typeof FinanceTitleListQuerySchema>;
+
+/** Situações em aberto (com saldo a baixar). */
+export const FINANCE_TITLE_OPEN_STATUSES: readonly FinanceTitleStatus[] = [
+  'to_review',
+  'open',
+  'approved',
+  'partially_settled',
+];
+
+export const MAX_MANUAL_TITLE_INSTALLMENTS = 60;
+
+/** Contraparte do lançamento manual: fornecedor do M03, empresa cliente ou texto (ex.: concessionária). */
+export const FinanceManualCounterpartySchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('supplier'), supplierId: z.uuid({ error: 'Selecione o fornecedor' }) }),
+    z.object({ kind: z.literal('company'), companyId: z.uuid({ error: 'Selecione a empresa' }) }),
+    z.object({ kind: z.literal('other'), name: cleanText(2, 120) }),
+  ])
+  .meta({ id: 'FinanceManualCounterparty' });
+export type FinanceManualCounterparty = z.input<typeof FinanceManualCounterpartySchema>;
+
+/**
+ * Lançamento manual (2.4.11): a receber ou a pagar, com categoria do tipo (receita ou despesa). Com parcelas,
+ * o valor é dividido (os centavos que sobram na primeira) e os vencimentos seguem de mês em mês. A pagar
+ * precisa da aprovação de outra pessoa antes da baixa (decisão 12).
+ */
+export const FinanceTitleCreateRequestSchema = z
+  .object({
+    direction: FinanceTitleDirectionSchema,
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    counterparty: FinanceManualCounterpartySchema,
+    categoryId: z.uuid({ error: 'Selecione a categoria' }),
+    documentNumber: nullableFormField(cleanText(1, 60)).default(null),
+    description: cleanText(3, 300),
+    dueOn: IsoDateSchema,
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
+    installments: z
+      .number({ error: 'Informe as parcelas' })
+      .int()
+      .min(1, `De 1 a ${MAX_MANUAL_TITLE_INSTALLMENTS} parcelas`)
+      .max(MAX_MANUAL_TITLE_INSTALLMENTS, `De 1 a ${MAX_MANUAL_TITLE_INSTALLMENTS} parcelas`)
+      .default(1),
+    expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().default(null),
+  })
+  .meta({ id: 'FinanceTitleCreateRequest' });
+export type FinanceTitleCreateRequest = z.input<typeof FinanceTitleCreateRequestSchema>;
+
+/**
+ * Edição (lançamento manual, nota de vacina e saldo do sistema anterior). O valor só muda "a conferir"; os
+ * outros campos, enquanto nada foi baixado.
+ */
+export const FinanceTitleUpdateRequestSchema = z
+  .object({
+    version: VersionSchema,
+    description: cleanText(3, 300).optional(),
+    documentNumber: nullableFormField(cleanText(1, 60)).optional(),
+    categoryId: z.uuid({ error: 'Selecione a categoria' }).optional(),
+    dueOn: IsoDateSchema.optional(),
+    expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().optional(),
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero').optional(),
+  })
+  .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
+  .meta({ id: 'FinanceTitleUpdateRequest' });
+export type FinanceTitleUpdateRequest = z.input<typeof FinanceTitleUpdateRequestSchema>;
+
+/**
+ * (0.16.1, decisão 36 e 37) Receita recebida e despesa já paga, num passo só: `POST /finance/titles/received` e
+ * `POST /finance/titles/paid` lançam o título manual (uma parcela) e a baixa na conta informada (banco ou cofre
+ * do mesmo CNPJ e da unidade), na data do dinheiro. A despesa já paga não espera a aprovação (decisão 12): nasce
+ * com `paid_upfront` e vai para a conferência posterior de outra pessoa (`POST /finance/titles/:id/post-review`).
+ * "Excluir" é estornar a baixa (outra pessoa) e cancelar o título.
+ */
+export const FinanceTitleSettledCreateRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    counterparty: FinanceManualCounterpartySchema,
+    categoryId: z.uuid({ error: 'Selecione a categoria' }),
+    documentNumber: nullableFormField(cleanText(1, 60)).default(null),
+    description: cleanText(3, 300),
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
+    accountId: z.uuid({ error: 'Selecione a conta' }),
+    settledOn: IsoDateSchema,
+  })
+  .meta({ id: 'FinanceTitleSettledCreateRequest' });
+export type FinanceTitleSettledCreateRequest = z.input<typeof FinanceTitleSettledCreateRequestSchema>;
+
+/** Cancelamento: com o motivo. */
+export const FinanceTitleCancelRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleCancelRequest' });
+export type FinanceTitleCancelRequest = z.input<typeof FinanceTitleCancelRequestSchema>;
+
+/** Chave PIX da devolução e o nome de quem deve recebê-la (o Financeiro confere o titular antes de pagar). */
+export const FinanceTitlePaymentKeySchema = z
+  .object({ titleId: UuidSchema, pixKey: z.string(), holderName: z.string() })
+  .meta({ id: 'FinanceTitlePaymentKey' });
+export type FinanceTitlePaymentKey = z.infer<typeof FinanceTitlePaymentKeySchema>;
+
+/**
+ * PIX ou transferência do balcão que nunca chegou (decisão 28, N2): outra pessoa com `finance.approve`, que
+ * não recebeu o pagamento, marca o título como "não recebido". O título é cancelado, o pagamento é anulado
+ * como uma correção (a venda volta a ter saldo em aberto) e a devolução pendente sobre ele é cancelada junto.
+ */
+export const FinanceTitleNotReceivedRequestSchema = z
+  .object({ version: VersionSchema, reason: cleanText(3, 300) })
+  .meta({ id: 'FinanceTitleNotReceivedRequest' });
+export type FinanceTitleNotReceivedRequest = z.input<typeof FinanceTitleNotReceivedRequestSchema>;

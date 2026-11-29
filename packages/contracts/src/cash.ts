@@ -52,9 +52,18 @@ export const CASH_TRANSFER_KIND_LABELS: Record<CashTransferKind, string> = {
   cash_supply: 'Suprimento do cofre',
 };
 
-export const CASH_TRANSFER_STATUSES = ['pending_receipt', 'done'] as const;
+/**
+ * (0.16.0) `cancelled`: a sangria estornada por pedido aprovado (o dinheiro voltou ao caixa) ou o suprimento
+ * retirado pelo operador antes da entrega (nada saiu do cofre).
+ */
+export const CASH_TRANSFER_STATUSES = ['pending_receipt', 'done', 'cancelled'] as const;
 export const CashTransferStatusSchema = z.enum(CASH_TRANSFER_STATUSES);
 export type CashTransferStatus = z.infer<typeof CashTransferStatusSchema>;
+export const CASH_TRANSFER_STATUS_LABELS: Record<CashTransferStatus, string> = {
+  pending_receipt: 'Aguardando confirmação',
+  done: 'Confirmada',
+  cancelled: 'Cancelada',
+};
 
 export const CashTransferSchema = z
   .object({
@@ -72,6 +81,8 @@ export const CashTransferSchema = z
     note: z.string().nullable(),
     created: PersonStampSchema,
     received: PersonStampSchema.nullable(),
+    /** (0.16.0) Quem cancelou: o aprovador do estorno da sangria ou o operador que retirou o suprimento. */
+    cancelled: PersonStampSchema.nullable(),
   })
   .meta({ id: 'CashTransfer' });
 export type CashTransfer = z.infer<typeof CashTransferSchema>;
@@ -85,10 +96,103 @@ export const CashExpenseSchema = z
     documentNumber: z.string(),
     /** Outro lançamento da unidade tem o mesmo número de comprovante: aviso para quem confere (decisão 24). */
     duplicateDocument: z.boolean(),
+    /** (0.16.0) Estornada por pedido aprovado (decisão 35): o valor voltou ao caixa. */
+    reversed: z.boolean(),
     created: PersonStampSchema,
   })
   .meta({ id: 'CashExpense' });
 export type CashExpense = z.infer<typeof CashExpenseSchema>;
+
+/**
+ * (0.16.0) Receita extra em dinheiro no caixa (decisão 36): dinheiro que não é venda (reembolso, aluguel de
+ * sala, taxa avulsa), com categoria de receita que não é de venda e comprovante. A sessão com receita extra
+ * vai para a conferência, como a despesa.
+ */
+export const CashIncomeSchema = z
+  .object({
+    id: UuidSchema,
+    amount: MoneyValueSchema,
+    categoryName: z.string(),
+    description: z.string(),
+    documentNumber: z.string(),
+    /** Outra receita extra da unidade tem o mesmo número de comprovante: aviso para quem confere. */
+    duplicateDocument: z.boolean(),
+    reversed: z.boolean(),
+    created: PersonStampSchema,
+  })
+  .meta({ id: 'CashIncome' });
+export type CashIncome = z.infer<typeof CashIncomeSchema>;
+
+// ---------------------------------------------------------------- pedido de estorno (0.16.0, decisão 35)
+
+/** O que se estorna no caixa aberto: a despesa, a receita extra ou a sangria ainda a receber no cofre. */
+export const CASH_REVERSAL_TARGETS = ['expense', 'income', 'withdrawal'] as const;
+export const CashReversalTargetSchema = z.enum(CASH_REVERSAL_TARGETS, { error: 'Selecione o lançamento' });
+export type CashReversalTarget = z.infer<typeof CashReversalTargetSchema>;
+export const CASH_REVERSAL_TARGET_LABELS: Record<CashReversalTarget, string> = {
+  expense: 'Despesa do caixa',
+  income: 'Receita extra',
+  withdrawal: 'Sangria para o cofre',
+};
+
+export const CASH_REVERSAL_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
+export const CashReversalStatusSchema = z.enum(CASH_REVERSAL_STATUSES, { error: 'Selecione a situação' });
+export type CashReversalStatus = z.infer<typeof CashReversalStatusSchema>;
+export const CASH_REVERSAL_STATUS_LABELS: Record<CashReversalStatus, string> = {
+  pending: 'Aguardando decisão',
+  approved: 'Estornado',
+  rejected: 'Recusado',
+  withdrawn: 'Retirado',
+};
+
+/**
+ * Pedido de estorno: o operador pede, com motivo; outra pessoa com `sales.approve` na unidade (nunca o
+ * operador) aprova ou recusa enquanto a sessão está aberta. O fechamento não é submetido com pedido pendente
+ * (`cash.reversal_pending`). Depois do fechamento, o erro já ficou na diferença da contagem cega.
+ */
+export const CashReversalRequestSchema = z
+  .object({
+    id: UuidSchema,
+    sessionId: UuidSchema,
+    unitId: UuidSchema,
+    operator: z.object({ userId: UuidSchema, name: z.string() }),
+    target: CashReversalTargetSchema,
+    /** Id da despesa, da receita extra ou da sangria. */
+    targetId: UuidSchema,
+    amount: MoneyValueSchema,
+    /** Descrição do lançamento (a da despesa ou da receita; a nota da sangria). */
+    targetDescription: z.string(),
+    reason: z.string(),
+    status: CashReversalStatusSchema,
+    requested: PersonStampSchema,
+    decided: PersonStampSchema.nullable(),
+    decisionNote: z.string().nullable(),
+  })
+  .meta({ id: 'CashReversalRequest' });
+export type CashReversalRequest = z.infer<typeof CashReversalRequestSchema>;
+
+export const CashReversalRequestCreateSchema = z
+  .object({
+    target: CashReversalTargetSchema,
+    targetId: z.uuid({ error: 'Selecione o lançamento' }),
+    reason: cleanText(3, 300),
+  })
+  .meta({ id: 'CashReversalRequestCreate' });
+export type CashReversalRequestCreate = z.input<typeof CashReversalRequestCreateSchema>;
+
+/** Aprovação (nota opcional) ou recusa (nota obrigatória, conferida na rota). */
+export const CashReversalDecisionRequestSchema = z
+  .object({ note: cleanText(3, 300).nullable().default(null) })
+  .meta({ id: 'CashReversalDecisionRequest' });
+export type CashReversalDecisionRequest = z.input<typeof CashReversalDecisionRequestSchema>;
+
+export const CashReversalListQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  status: CashReversalStatusSchema.optional(),
+});
+export type CashReversalListQuery = z.input<typeof CashReversalListQuerySchema>;
+export const CashReversalRequestPageSchema = pageOf(CashReversalRequestSchema).meta({ id: 'CashReversalRequestPage' });
+export type CashReversalRequestPage = z.infer<typeof CashReversalRequestPageSchema>;
 
 /** A própria sessão, vista pelo operador: SEM o esperado, o saldo do caixa e os totais por forma. */
 export const CashSessionMineSchema = z
@@ -104,6 +208,9 @@ export const CashSessionMineSchema = z
     withdrawals: z.array(CashTransferSchema),
     supplies: z.array(CashTransferSchema),
     expenses: z.array(CashExpenseSchema),
+    /** (0.16.0) Receitas extras e pedidos de estorno da sessão. */
+    incomes: z.array(CashIncomeSchema),
+    reversalRequests: z.array(CashReversalRequestSchema),
     /** O que o operador contou ao submeter (a recontagem limpa). */
     closingCounted: MoneyValueSchema.nullable(),
     openedAt: IsoDateTimeSchema,
@@ -175,6 +282,9 @@ export const CashSessionReportSchema = z
     withdrawals: z.array(CashTransferSchema),
     supplies: z.array(CashTransferSchema),
     expenses: z.array(CashExpenseSchema),
+    /** (0.16.0) Receitas extras e pedidos de estorno da sessão. */
+    incomes: z.array(CashIncomeSchema),
+    reversalRequests: z.array(CashReversalRequestSchema),
     corrections: z.number().int().min(0),
   })
   .meta({ id: 'CashSessionReport' });
@@ -232,6 +342,17 @@ export const CashExpenseCreateRequestSchema = z
   .meta({ id: 'CashExpenseCreateRequest' });
 export type CashExpenseCreateRequest = z.input<typeof CashExpenseCreateRequestSchema>;
 
+/** (0.16.0) Receita extra (decisão 36): até o limite da unidade, com categoria de receita e comprovante. */
+export const CashIncomeCreateRequestSchema = z
+  .object({
+    amount: MoneySchema.refine((v) => Number(v) > 0, 'Informe um valor maior que zero'),
+    categoryId: z.uuid({ error: 'Selecione a categoria' }),
+    description: cleanText(3, 200),
+    documentNumber: cleanText(1, 40),
+  })
+  .meta({ id: 'CashIncomeCreateRequest' });
+export type CashIncomeCreateRequest = z.input<typeof CashIncomeCreateRequestSchema>;
+
 /** Fechamento cego: o operador informa só o dinheiro contado (depois da sangria final). */
 export const CashSessionSubmitRequestSchema = z
   .object({ countedAmount: MoneySchema, version: z.number().int().min(1) })
@@ -266,7 +387,8 @@ export type CashRegisterOptionList = z.infer<typeof CashRegisterOptionListSchema
 /**
  * `GET /cash/options?unitId=` (0.5.1; `sales.write` ou `sales.cash.operate` na unidade): o que o balcão
  * precisa sem ler o financeiro — os caixas da unidade (sem saldo), as maquininhas ativas, as categorias
- * de despesa ativas, o limite da despesa do caixa e se a unidade tem conta de recebimento do PIX.
+ * de despesa ativas, o limite da despesa do caixa, as categorias e o limite da receita extra (0.16.0) e se a
+ * unidade tem conta de recebimento do PIX.
  */
 export const CashOptionsQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
 export type CashOptionsQuery = z.input<typeof CashOptionsQuerySchema>;
@@ -277,6 +399,9 @@ export const CashOptionsSchema = z
     acquirers: z.array(z.object({ id: UuidSchema, name: z.string() })),
     expenseCategories: z.array(z.object({ id: UuidSchema, name: z.string(), parentName: z.string().nullable() })),
     cashExpenseLimit: MoneyValueSchema,
+    /** (0.16.0) Categorias de receita ativas que não são de venda, e o limite da receita extra. */
+    incomeCategories: z.array(z.object({ id: UuidSchema, name: z.string(), parentName: z.string().nullable() })),
+    cashIncomeLimit: MoneyValueSchema,
     /** Sem conta de recebimento configurada, PIX e transferência não são aceitos (`validation_failed`). */
     pixReceivingConfigured: z.boolean(),
   })

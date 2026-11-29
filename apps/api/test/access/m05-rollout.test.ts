@@ -93,6 +93,8 @@ describe('rollout das permissões da Etapa 4a nas redes existentes', () => {
     expect(codesA.reception).not.toContain('sales.approve');
     expect(codesA.cashier).toEqual([
       'dashboard.view',
+      // M09 (0.14.0): a regra atual do Caixa também consulta os pacotes (a rede do teste nasce com ela).
+      'packages.read',
       'patients.read',
       'sales.cash.operate',
       'sales.read',

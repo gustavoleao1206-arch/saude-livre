@@ -42,10 +42,21 @@ export type NameCursorList =
   | 'finance_openings'
   | 'cash_sessions'
   | 'cash_transfers'
+  | 'cash_reversal_requests'
+  | 'finance_recurring_payables'
   | 'sales'
   | 'sale_requests'
   | 'sale_refunds'
-  | 'dose_entitlements';
+  | 'dose_entitlements'
+  | 'client_companies'
+  | 'company_contracts'
+  | 'finance_titles'
+  | 'finance_transfers'
+  | 'finance_movements'
+  | 'fiscal_documents'
+  | 'vaccine_packages'
+  | 'crm_contact_list'
+  | 'crm_contacts';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

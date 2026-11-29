@@ -31,6 +31,11 @@ const SELECT = {
   uf: true,
   timezone: true,
   cnes: true,
+  street: true,
+  number: true,
+  complement: true,
+  district: true,
+  postalCode: true,
   status: true,
   createdAt: true,
   updatedAt: true,
@@ -52,19 +57,47 @@ const toUnit = (row: Row): Unit => ({
   uf: row.uf as Uf,
   timezone: row.timezone as BrTimezone,
   cnes: row.cnes,
+  address: {
+    postalCode: row.postalCode,
+    street: row.street,
+    number: row.number,
+    complement: row.complement,
+    district: row.district,
+  },
   status: row.status as ActiveStatus,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
 });
 
 /** Campos da unidade na auditoria (`code` sozinho é tratado como código de verificação). */
-const auditFields = (u: Pick<Row, 'name' | 'code' | 'city' | 'uf' | 'timezone' | 'cnes'>) => ({
+const auditFields = (
+  u: Pick<
+    Row,
+    | 'name'
+    | 'code'
+    | 'city'
+    | 'uf'
+    | 'timezone'
+    | 'cnes'
+    | 'street'
+    | 'number'
+    | 'complement'
+    | 'district'
+    | 'postalCode'
+  >,
+) => ({
   name: u.name,
   unitCode: u.code,
   city: u.city,
   uf: u.uf,
   timezone: u.timezone,
   cnes: u.cnes,
+  // (ADR-0022) O endereço da unidade (dado da empresa, não de pessoa).
+  street: u.street,
+  number: u.number,
+  complement: u.complement,
+  district: u.district,
+  postalCode: u.postalCode,
 });
 
 /**
@@ -120,8 +153,7 @@ export class UnitsService {
       try {
         row = await tx.unit.create({ data: { tenantId: auth.session.tenantId, ...input }, select: SELECT });
       } catch (error) {
-        if (isUniqueViolation(error)) throw new ProblemException('organization.unit_code_duplicate');
-        throw error;
+        throw uniqueProblemOf(error);
       }
       await this.audit.record(
         {
@@ -154,6 +186,11 @@ export class UnitsService {
           uf: current.uf,
           timezone: current.timezone,
           cnes: current.cnes,
+          street: current.street,
+          number: current.number,
+          complement: current.complement,
+          district: current.district,
+          postalCode: current.postalCode,
         },
         input,
       );
@@ -162,8 +199,7 @@ export class UnitsService {
       try {
         row = await tx.unit.update({ where: { id }, data: diff.after, select: SELECT });
       } catch (error) {
-        if (isUniqueViolation(error)) throw new ProblemException('organization.unit_code_duplicate');
-        throw error;
+        throw uniqueProblemOf(error);
       }
       await this.audit.record(
         {
@@ -201,7 +237,13 @@ export class UnitsService {
           detail: 'A rede precisa de ao menos uma unidade ativa. Cadastre ou reative outra antes de desativar esta.',
         });
       }
-      const row = await tx.unit.update({ where: { id }, data: { status }, select: SELECT });
+      let row: Row;
+      try {
+        row = await tx.unit.update({ where: { id }, data: { status }, select: SELECT });
+      } catch (error) {
+        // Reativar com o CNES já em uso numa unidade ativa (0.22.1).
+        throw uniqueProblemOf(error);
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -241,4 +283,16 @@ export class UnitsService {
 function renameCode<T extends { code?: unknown }>(fields: T): Omit<T, 'code'> & { unitCode?: unknown } {
   const { code, ...rest } = fields;
   return code === undefined ? rest : { ...rest, unitCode: code };
+}
+
+/**
+ * Unicidade na gravação da unidade: o código (sempre) e, desde a 0.22.1 (envio à RNDS), o CNES entre as unidades
+ * ATIVAS da rede (índice parcial `units_tenant_id_cnes_active_key`). Outro erro segue como veio.
+ */
+function uniqueProblemOf(error: unknown): unknown {
+  if (isUniqueViolation(error, 'units_tenant_id_cnes_active_key')) {
+    return new ProblemException('organization.unit_cnes_duplicate');
+  }
+  if (isUniqueViolation(error)) return new ProblemException('organization.unit_code_duplicate');
+  return error;
 }

@@ -71,11 +71,7 @@ export async function semearSuprimentos(
   const fornecedorNome = `Distribuidora Isolamento ${rotulo} Ltda`;
   const fornecedorCnpj = rotulo === 'A' ? '11444777000161' : '45723174000110';
   const fornecedor = await created<{ id: string }>(
-    nav.post(
-      '/suppliers',
-      { cnpj: fornecedorCnpj, corporateName: fornecedorNome, licenseValidUntil: '2099-12-31' },
-      chave(),
-    ),
+    nav.post('/suppliers', { cnpj: fornecedorCnpj, corporateName: fornecedorNome }, chave()),
     'fornecedor',
   );
   const pedido = await created<{ id: string }>(

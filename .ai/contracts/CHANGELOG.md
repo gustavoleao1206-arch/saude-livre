@@ -1,5 +1,521 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
+
+O CNES identifica o estabelecimento no Registro de Imunobiológico Administrado. O campo `cnes` da unidade já existia desde o M01 (7 dígitos, com ou sem pontuação); agora não se repete na rede.
+
+### Acrescentado
+- Problema `organization.unit_cnes_duplicate` (409, campo `cnes`) em `POST /units`, `PATCH /units/:id` e `POST /units/:id/reactivate`: o CNES já está em outra unidade ativa da rede.
+- Banco: índice único parcial `units_tenant_id_cnes_active_key` (`tenant_id`, `cnes`) só nas unidades ativas com CNES. A unidade desativada libera o número; reativá-la com o número em uso é recusado.
+
+## 0.22.0 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNS do vacinador)
+
+Pedido do proprietário de 28/11/2026 ("quero que inclua o DataSUS"; `.ai/architecture/M08-datasus.md`, decisão Q1). O Registro de Imunobiológico Administrado identifica o profissional pelo CNS, lotado no CNES da unidade. A versão pula a 0.21.x, que é da frente do M12 (endereço da unidade e cartão CNPJ).
+
+### Alterado
+- `PUT /users/:id/professional-registry`: o registro de entrada (`ProfessionalRegistryInput`) aceita `cns`:
+  - ausente: mantém o atual (a tela que só conhece o conselho não o apaga);
+  - vazio ou `null`: remove;
+  - valor: o CNS com a validação oficial (15 dígitos, com ou sem espaços).
+- `ProfessionalRegistryView.registry` passa a ser `ProfessionalRegistryDetail`, com `cnsHint` (`••• •••• •••• ••34`, ou nulo). O CNS nunca volta inteiro.
+
+### Banco e segurança
+- `professional_registries.cns_ciphertext`: cifrado com a subchave dos dados pessoais, preso ao usuário (`professional:<tenant>:<usuário>:cns`).
+- `vaccine_applications.vaccinator_cns_ciphertext`: a cópia do texto cifrado do registro em vigor na aplicação, conferida pela guarda do banco e imutável. Opcional: aplicar sem CNS continua permitido; a fila da RNDS é que vai esperar por ele.
+- Auditoria `user.professional_registry_updated`: ganha `cnsChanged` (sim ou não), nunca o número.
+
+## 0.21.0 — 2026-11-28 (ADR-0022: o cartão CNPJ pela Receita, o endereço da unidade e o relatório cadastral)
+
+Pedido do proprietário de 28/11/2026: os dados do cartão CNPJ por consulta automática na Receita, com a BrasilAPI (gratuita), e o endereço de cada unidade.
+
+### Acrescentado
+- **O cartão CNPJ:**
+  - `LegalEntity.receita` (`LegalEntityReceita`, nulo antes da primeira consulta): o endereço (`Address`), o CNAE principal e os secundários (`Cnae`), a situação e a data dela na Receita, a abertura, a natureza jurídica, o porte, a razão social e o nome fantasia na Receita, a data da consulta e a fonte (`CnpjLookupSource`: `simulated` ou `brasilapi`, com `CNPJ_LOOKUP_SOURCE_LABELS`);
+  - **não traz** o quadro de sócios (QSA), o telefone nem o e-mail;
+  - `POST /legal-entities/:id/receita-refresh` (`admin.units.manage`, de rede) → `LegalEntity`;
+  - os problemas `legal_entity.receita_unavailable` (503) e `legal_entity.receita_not_found` (422);
+  - a ação de auditoria `legal_entity.receita_refreshed`;
+  - `formatCnae` (`8630506` → `8630-5/06`).
+- **O endereço da unidade:**
+  - `Unit.address` (`UnitAddress`: CEP, logradouro, número, complemento, bairro; a cidade e a UF já existiam);
+  - `CreateUnitRequest` e `UpdateUnitRequest` aceitam `postalCode`, `street`, `number`, `complement` e `district`. Vazio vira nulo; o CEP com hífen vira dígitos.
+- **O relatório `registry`** ("Cadastro das empresas e unidades", gerencial, sem período):
+  - por CNPJ (o agrupamento novo `legal_entity`, com as colunas `cnpj` e `corporateName`), os dados do cartão e o número de unidades;
+  - por unidade, o código, o CNPJ, o endereço, o CNES e a situação no sistema.
+  - As colunas de texto e de data não somam no total.
+
+## 0.20.2 — 2026-11-28 (M12 Relatórios, revisão da T-0040: as opções dos filtros)
+
+Pedido na revisão da T-0040. O Financeiro lê relatórios, mas não tem `packages.read`: a lista de pacotes do filtro dava erro de permissão. Um papel só com `reports.read` também não leria as vacinas.
+
+### Acrescentado
+- `GET /reports/options` (`reports.read` em alguma unidade) → `ReportOptions` (`{ vaccines: [{ id, name }], packages: [{ id, name }] }`): as vacinas e os pacotes ativos da rede, só id e nome, para os filtros dos relatórios.
+
+## 0.20.1 — 2026-11-28 (M12 Relatórios, C-30b: as rotas)
+
+### Acrescentado
+- As rotas dos relatórios, todas com a mesma consulta (`ReportQuerySchema`):
+  - `GET /reports/catalog` (`reports.read`) → `ReportCatalog`;
+  - `GET /reports/:code` (`reports.read`) → `ReportTable`;
+  - `GET /reports/:code/print` (`reports.export`, CSRF também na leitura) → `ReportTable` para a página de impressão;
+  - `GET /reports/:code/export` (`reports.export`, CSRF na leitura) → o CSV (`text/csv; charset=utf-8`, `Content-Disposition: attachment` com `reportFileName`, `no-store`).
+- A impressão e o CSV gravam `report.exported` e contam no limite por hora (`report.export_limit_reached`, 429, com `retryAfterSeconds`).
+- Respostas de erro: unidade fora do alcance `access.unit_not_allowed` (403); código desconhecido `resource.not_found` (404); regra do relatório `validation_failed`.
+- `applyReportQueryRules(code, consulta)`: as regras do relatório sobre a consulta que o esquema genérico já validou. A API valida em dois passos.
+- `ReportQueryInput`: o tipo da consulta depois do esquema genérico.
+
+### Mudado (ainda sem consumidor)
+- O formato saiu da consulta: `ReportExportQuerySchema` e `reportExportQuerySchema` foram retirados. A impressão e o CSV são rotas próprias, porque o CSV não passa pelo serializador de JSON. `REPORT_EXPORT_FORMATS` fica para a auditoria.
+
+## 0.20.0 — 2026-11-28 (M12 Relatórios, C-30a: catálogo, envelope, exportação e permissão)
+
+Pedido do proprietário de 28/11/2026 ("Em paralelo construa o módulo de relatórios"); decisões RL1 a RL4 e ADR-0021 (`.ai/architecture/M12-relatorios.md`, seção 16). Só agregados: nenhuma coluna traz nome, CPF, nascimento ou contato de paciente (RL4). As rotas entram na C-30b.
+
+### Acrescentado
+- `reports.ts`:
+  - `REPORT_CATALOG` com os oito operacionais da 1ª entrega (RL1): `applied-doses`, `stock-movement`, `expiry`, `losses`, `appointments`, `cash-sessions`, `packages` e `package-demand`. Cada um traz o trecho da URL (`slug`), a categoria, o período (`range` ou `none`), uma ou várias unidades, os agrupamentos (o padrão primeiro), os filtros, a comparação e as medidas;
+  - `reportColumns(code, groupBy, compare)`: as colunas de cada combinação. Com comparação, cada medida comparável ganha `<chave>Previous` e `<chave>Variation` (%);
+  - `reportQuerySchema(code)` e `reportExportQuerySchema(code)` (`format`: `csv` ou `print`). Recusam o período fora de ordem ou acima de `REPORT_MAX_DAYS` (366), o período no relatório sem período, a 2ª unidade no relatório de uma unidade, o agrupamento ou o filtro que o relatório não aceita e a comparação com agrupamento de tempo;
+  - `ReportTable`: o envelope comum, com a consulta resolvida, as unidades, as colunas tipadas, as linhas `{ key, values }`, os totais, as notas e `truncated` (acima de `REPORT_MAX_ROWS`). O esquema confere cada linha e os totais contra as colunas;
+  - `ReportCatalog` (`GET /reports/catalog`): por relatório, as unidades em que a pessoa vê e em que exporta;
+  - `reportComparedPeriod`, `reportVariation`, `reportPeriodDays`;
+  - `reportToCsv` (BOM UTF-8, `;`, CRLF, vírgula decimal, datas brasileiras, proteção contra fórmula, cabeçalho com os filtros) e `reportFileName` (sem dado pessoal).
+- Permissão `reports.export` (módulo `reports`, **sensível**, de unidade): exportar em CSV ou imprimir (RL3). O vínculo aos papéis do sistema vem na C-30b.
+- Ação de auditoria `report.exported` e o tipo de entidade `report` (o id é o código do relatório).
+- Problema `report.export_limit_reached` (429): o limite de `REPORT_EXPORTS_PER_HOUR` (30) exportações por pessoa em uma hora.
+
+## 0.19.5 — 2026-11-28 (M06, frente 1: a conferência posterior e a despesa fixa na lista de títulos)
+
+Pedido na revisão da T-0033: a tela de títulos lia o detalhe de cada título da página para mostrar o selo da conferência posterior e o vínculo com a despesa fixa e, com esses filtros, lia todas as páginas. A versão segue a maior do `develop` (0.19.4); o número 0.16.x desta frente ficou abaixo depois da integração.
+
+### Alterado
+- `FinanceTitleListItem` passa a trazer `postReviewed` (carimbo ou nulo) e `recurringPayableId` (id do modelo ou nulo), que eram só do detalhe. O detalhe (`FinanceTitle`) não muda.
+
+### Acrescentado
+- `GET /finance/titles?postReviewPending=true`: despesas já pagas (`paid_upfront`) ainda sem a conferência posterior, fora as canceladas.
+- `GET /finance/titles?recurringPayableId=`: os títulos gerados por uma despesa fixa mensal.
+
+## 0.19.4 — 2026-11-28 (M09: o pacote no item do agendamento)
+
+Pedido na revisão da T-0036: a agenda mostrava "Coberto pelo pacote" com uma leitura das doses por atendimento, e quem só lê a agenda (`appointments.read`) não via o selo.
+
+### Acrescentado
+- `AppointmentItem.package` (`{ packageId, packageName }` ou nulo): a dose vem de um pacote. Está na agenda e no detalhe do agendamento, sem outra leitura; é nulo na dose avulsa e na vacina a vender na chegada.
+
+## 0.19.3 — 2026-11-28 (M09 Pacotes, C-27b: envio oficial à RNDS com transmissor simulado)
+
+Pedido do proprietário de 28/11/2026 (seção 4; teste 9) e decisão Q4. Fila `rnds_outbox` da ADR-0013.
+
+### Acrescentado
+- `VaccineApplication.officialRecord` (`ApplicationOfficialRecord`, nulo nas aplicações anteriores à fila):
+  - a situação do envio do registro: `pending`, `processing`, `confirmed`, `error` ou `skipped`;
+  - o ambiente, o identificador devolvido, as tentativas, o último erro (código e mensagem) e a data da confirmação;
+  - `cancellation`: o mesmo para o cancelamento, depois de um estorno.
+- `officialRecordLabel()`: o rótulo da tela. "Envio confirmado" só com a confirmação de um ambiente real; o simulado diz "Envio simulado (sem valor oficial)".
+- `POST /applications/:id/official-record/retry` (`applications.write` na unidade da aplicação, `Idempotency-Key`): o envio com erro volta à fila na mesma linha, sem nova aplicação nem novo envio. Problema novo `application.official_record_not_retryable` (409).
+- Ações de auditoria `application.official_record_confirmed` e `application.official_record_failed` (sem ator) e `application.official_record_retried`.
+
+## 0.19.2 — 2026-11-28 (M09 Pacotes, C-27a: relatórios e a demanda para as compras)
+
+Pedido do proprietário de 28/11/2026 (seção 5). Só contagens e valores, sem nomes de pessoas.
+
+### Acrescentado
+- `GET /package-reports/summary?unitId&from&to[&packageId][&vaccineId]` (`sales.read` ou `reports.read` na unidade) → `PackageReport`:
+  - pacotes vendidos no período com o total, o recebido e o que falta receber;
+  - doses aplicadas no período e, hoje, as pendentes, agendadas e vencidas;
+  - pessoas a chamar: dose a aplicar, sem agendamento, com a previsão até o fim do período. Só a contagem; os nomes estão na lista "doses compradas" do CRM, que confere o consentimento;
+  - os mesmos números por pacote e por vacina. Até `PACKAGE_REPORT_MAX_DAYS` (366) dias.
+- `GET /package-reports/demand?from&to[&unitId][&vaccineId]` (`stock.read`, `sales.read` ou `reports.read`) → `PackageDemand`: por vacina, as doses a entregar (pacote e avulsa, sem as de pacote vencidas), as agendadas no período, o estoque disponível de cada unidade e o que falta para o agendado.
+
+## 0.19.1 — 2026-11-28 (M09 Pacotes, C-26: "Meus pacotes", estorno com descarte, pessoas por lote e a origem da dose)
+
+Pedido do proprietário de 28/11/2026 (seções 3, 4 e 5; teste 10). `.ai/architecture/M09-pacotes.md`, 6.6.
+
+### Acrescentado
+- `GET /patients/:id/packages?unitId=` (`sales.read` ou `applications.write` na unidade; leitura auditada `package.statement_viewed`) → `PatientPackageList`:
+  - os pacotes da pessoa vendidos na unidade e os que valem nela (Q1, mesmo CNPJ), do mais recente ao mais antigo;
+  - no topo de cada um: nome, compra (data e quem confirmou), pagador, contratadas, aplicadas, disponíveis e canceladas, próximo retorno (o agendamento mais próximo ou a menor previsão), o prazo e os valores (total, pago e a receber);
+  - uma linha por dose (`PatientPackageDose`): vacina, "2ª de 2", situação, previsão, agendamento em aberto e, aplicada, data, unidade, lote e profissional.
+- `ApplicationReversalRequest.lossReason` (opcional, `StockLossReason`): produto descartado sem aplicação. A pessoa recupera a dose e o lote registra a perda física (devolução +1 e perda −1 na mesma transação), no lugar de a dose voltar ao estoque.
+- `VaccineApplication.productDiscarded` e `VaccineApplication.origin` (`ApplicationOrigin`: `package` com o nome do pacote, ou `single`), também no histórico (`GET /patients/:id/applications`).
+- `GET /applications/by-lot?lotId=` (`applications.read`; leitura auditada `application.lot_patients_viewed`) → `ApplicationLotPatientList`: as pessoas vacinadas com o lote nas unidades de quem lê, com as estornadas e a origem.
+- Ações de auditoria `package.statement_viewed` e `application.lot_patients_viewed` (só contagens).
+
+## 0.19.0 — 2026-11-28 (M09 Pacotes, C-25: condições do modelo, prazo de uso e uso entre unidades)
+
+Pedido do proprietário de 28/11/2026 (módulo completo) e decisões Q1 e Q2 (`.ai/architecture/M09-pacotes.md`, 6.3). As versões 0.15.x são do M13 e as 0.16–0.18, do financeiro, em outras branches.
+
+### Acrescentado
+- `VaccinePackageVersion` grava as condições comerciais com a composição, para valerem as da data da venda:
+  - `usageMonths`: prazo de uso em meses a partir da confirmação (1 a 120; nulo = sem prazo, como no P3);
+  - `units`: unidades autorizadas a aplicar e agendar, além da unidade da venda (até 50). Só valem as do mesmo CNPJ da unidade da venda; entre CNPJs, só depois da Etapa 7.
+- `VaccinePackageCreateRequest` e `VaccinePackageVersionCreateRequest` aceitam `usageMonths` e `unitIds` (padrão: sem prazo e nenhuma unidade). Uma versão nova com a composição e as condições iguais às atuais é recusada.
+- `POST /vaccine-packages/:id/duplicate` (`packages.manage`, `VaccinePackageDuplicateRequest`): um pacote novo com a composição e as condições da versão atual de outro, com outro nome.
+- `GET /vaccine-packages/:id/pricing?unitId=` (`packages.read`) → `VaccinePackagePricing`: o preço avulso de cada vacina × as doses, a soma, o preço do pacote e o desconto em reais e percentual (zero quando o pacote custa mais que o avulso). Na unidade, pela versão atual.
+- `packageUsableUntil()`: o último dia de uso (a data da confirmação mais os meses; no mês mais curto, o último dia dele).
+- `DoseEntitlement.package.usableUntil` e `.expired` (prazo vencido no fuso da unidade da venda, com a dose a aplicar).
+- Alerta `package_expired`: pacote com o prazo vencido e dose a devolver pelo cancelamento (P4). Substitui o de dose atrasada nessas doses.
+- Problemas `package.expired` e `package.unit_not_allowed` (422), na aplicação (`/applications/options` e `POST /applications`) e no agendamento (criar; remarcar só o prazo).
+
+### Mudado
+- `GET /dose-entitlements` com `personId`: traz também as doses de pacote vendidas em outra unidade que valem na unidade pedida (o mesmo saldo nas duas).
+- A dose de pacote é aplicada e agendada na unidade autorizada do mesmo CNPJ; a venda continua da unidade de origem e o lote baixado é o da unidade que aplica.
+
+## 0.16.1 — 2026-11-28 (M06, revisão de 27/11, C-22b: receita recebida, despesa já paga e despesa fixa; decisões 36 e 37)
+
+### Acrescentado
+- Receita recebida e despesa já paga num passo só: `POST /finance/titles/received` e `POST /finance/titles/paid` (`FinanceTitleSettledCreateRequest`, `finance.write`) lançam o título manual (uma parcela) e a baixa na conta informada (banco ou cofre do CNPJ e da unidade), na data do dinheiro (até hoje), numa transação só. A receita recebida não aceita as categorias de venda. A despesa já paga nasce aprovada pela dispensa (`approval_waived`), com a marca nova `paid_upfront`.
+- Conferência posterior da despesa já paga: `POST /finance/titles/:id/post-review` (`finance.approve`, outra pessoa que não lançou; uma vez). `FinanceTitle.postReviewed`.
+- Despesa fixa mensal (`finance-recurring.ts`): `GET/POST /finance/recurring-payables`, `GET/PATCH /finance/recurring-payables/:id` e `POST …/:id/submit|approve|reject|end|cancel`; `FinanceRecurringPayable`, `FINANCE_RECURRING_STATUSES`, `FINANCE_RECURRING_LEAD_DAYS` (30). O modelo aprovado por outra pessoa (que não criou nem alterou por último) gera o título a pagar de cada mês 30 dias antes do vencimento, na aprovação e no job diário, já aprovado (`approval_waived`), com a origem `manual` e `FinanceTitle.recurringPayableId`; um título por modelo e vencimento. Alterar o ativo o devolve para "a aprovar".
+- Alertas `paid_upfront_to_review` e `recurring_to_approve`; auditoria `finance.title_post_reviewed` e `finance.recurring_*`; tipo de entidade `finance_recurring_payable`.
+
+### Mudado
+- O título a pagar pode nascer "aprovado" quando já vem com a dispensa da aprovação (sem `approved_at`): a despesa já paga e o título da despesa fixa.
+
+## 0.16.0 — 2026-11-28 (M06, revisão de 27/11, C-22a: receita extra e estorno no caixa; decisões 35 e 36)
+
+A 0.15.x fica com a NFS-e (M13), em outra sessão.
+
+### Acrescentado
+- Receita extra em dinheiro no caixa: `POST /cash/sessions/:id/incomes` (`CashIncomeCreateRequest`, `sales.cash.operate`, só o dono, sessão aberta e no dia), até o limite da unidade (`cash.income_over_limit`, 422) e com categoria de receita que não é de venda (`SALE_INCOME_CATEGORY_KEYS`). `CashIncome`; `CashSessionMine.incomes` e `CashSessionReport.incomes`. A sessão com receita extra vai para a conferência, como a despesa.
+- Pedido de estorno no caixa aberto (despesa, receita extra ou sangria ainda a receber): `POST /cash/sessions/:id/reversal-requests` (`CashReversalRequestCreate`), `GET /cash/reversal-requests` (`sales.approve`, cursor, sem os próprios), `GET /cash/reversal-requests/:id`, `POST /cash/reversal-requests/:id/approve|reject` (`CashReversalDecisionRequest`; outra pessoa; a recusa exige a nota) e `POST /cash/reversal-requests/:id/withdraw` (o autor). `CashReversalRequest`, `CASH_REVERSAL_TARGETS`, `CASH_REVERSAL_STATUSES` e rótulos; `CashSessionMine.reversalRequests` e `CashSessionReport.reversalRequests`. Problema `cash.reversal_pending` (409): o fechamento, o fechamento forçado e o recebimento da sangria esperam a decisão.
+- `POST /cash/transfers/:id/cancel`: o operador retira o pedido de suprimento ainda não entregue.
+- `CASH_TRANSFER_STATUSES` ganha `cancelled` (com `CASH_TRANSFER_STATUS_LABELS`); `CashTransfer.cancelled` (quem cancelou); `CashExpense.reversed`.
+- `CashOptions.incomeCategories` e `CashOptions.cashIncomeLimit`; `FinanceUnitSettings.cashIncomeLimit` (padrão `DEFAULT_CASH_INCOME_LIMIT`, R$ 500,00) e `FinanceUnitSettingsUpdateRequest.cashIncomeLimit` opcional (sem o campo, não muda; acima de R$ 1.000,00, só o Administrador).
+- Razão: o tipo `cash_income` (+) em `FINANCE_MOVEMENT_KINDS`; a categoria do sistema `other_income` ("Receitas extras"; o seed não falha se a rede já tem uma categoria com esse nome).
+- Auditoria: `cash.income`, `cash.reversal_requested|reversal_approved|reversal_rejected|reversal_withdrawn` e `cash.supply_cancelled`.
+
+### Mudado
+- O realizado do fluxo de caixa deixa de fora o estorno da sangria (movimento entre contas, como a própria sangria).
+
+## 0.15.0 — 2026-11-28 (M13: certificado A1 do CNPJ, ADR-0020)
+
+Decisão F3 (22/11) e pedido do proprietário de 27/11 ("integração com o NFSe"): o certificado A1 de cada CNPJ, guardado cifrado, para o emissor nacional.
+
+### Acrescentado
+- `GET`, `POST` e `DELETE /fiscal/settings/:legalEntityId/certificate` (`fiscal.settings.manage`, rede):
+  - `FiscalCertificateState` traz os metadados do certificado em uso, nunca o arquivo nem a senha;
+  - `FiscalCertificateUploadRequest` recebe o `.pfx` em Base64 (até 64 KB) e a senha, com `Idempotency-Key`. Enviar outro certificado encerra o anterior;
+  - `DELETE` remove o certificado em uso.
+- `FiscalCertificate`: status `active`, `replaced` ou `removed`, CNPJ do certificado, titular, emissora, série, SHA-256, validade, `expiresInDays`, quem enviou e quem encerrou.
+- Constantes `FISCAL_CERTIFICATE_STATUSES`, `FISCAL_CERTIFICATE_STATUS_LABELS`, `FISCAL_CERTIFICATE_EXPIRING_DAYS` (30) e `FISCAL_CERTIFICATE_MAX_BYTES`.
+- Problemas `fiscal.certificate_invalid`, `fiscal.certificate_expired`, `fiscal.certificate_without_cnpj` e `fiscal.certificate_cnpj_mismatch`.
+- `FiscalSettings.certificateExpiresAt` (opcional no contrato; a API sempre envia).
+
+### Alterado
+- `FiscalSettings.certificateConfigured` passa a refletir o certificado ativo. Antes era sempre `false`.
+
+## 0.14.3 — 2026-11-27 (M09: as vacinas da troca para quem vende)
+
+Achado na revisão da T-0027: o diálogo de troca de vacina lia o catálogo do estoque (`stock.read`), que a Recepção e o Caixa não têm.
+
+### Acrescentado
+- `GET /dose-entitlements/:id/package-swap-options` (`sales.write`) → `PackageSwapOptions`: as vacinas ativas da mesma linha do cartão da dose do pacote, menos a atual.
+
+## 0.14.2 — 2026-11-27 (M09 Pacotes, C-19b: troca, cancelamento com devolução, avisos e alertas, ADR-0016)
+
+### Acrescentado
+- Cancelamento do pacote: no pedido `cancellation`, o item de pacote informa as doses que saem (`items[].entitlementIds`; `quantity` é o número delas). O valor segue `packageRefundCents()` (P4 e P7): as doses aplicadas e as que ficam valem pelo preço avulso, nunca acima do pago. A devolução sai pela forma do pagamento, como os outros cancelamentos.
+- Troca de vacina (P6): `POST /sales/:id/package-swap` (`SalePackageSwapRequest`) cria o pedido `package_swap` (novo em `SALE_REQUEST_KINDS`), aprovado por outra pessoa em `/sale-requests/:id/approve`. A dose precisa estar pendente e a vacina nova tem de ser da mesma linha do cartão (`package.swap_other_line`, 422); o preço avulso e o rateio não mudam. `SaleRequest.swap` (opcional) mostra a dose e as duas vacinas.
+- `packageDueDates()`: a previsão de cada dose (a 1ª de cada vacina a partir da venda; as seguintes, da anterior mais o intervalo). `DoseEntitlement.package.dueAt` traz a previsão.
+- Alertas `package_dose_overdue` (previsão vencida há mais de 30 dias) e `package_stalled` (sem aplicação há mais de 90), com `PACKAGE_DOSE_OVERDUE_DAYS` e `PACKAGE_STALLED_DAYS`.
+- Avisos do rascunho, sem bloquear: `SaleItem.package.warnings` com `age_out_of_range` e `vaccine_already_taken` (`PACKAGE_SALE_WARNINGS` e rótulos).
+
+### Mudado
+- A troca de vacina tem rota própria, em vez de `kind: package_swap` em `POST /sales/:id/requests` (como o ADR-0016 previa): o pedido de cancelamento e o de correção não mudam de forma.
+
+## 0.14.1 — 2026-11-27 (M09 Pacotes, C-19a: o pacote no preço, na venda e na aplicação, ADR-0016)
+
+### Acrescentado
+- `SALE_ITEM_KINDS` ganha `package` (rótulo "Pacote de vacinação"): preço da rede e da unidade (`POST /sale-prices`, a lista vigente e o histórico) e item da venda a pessoa.
+- `SaleItemRequest` do pacote: quantidade 1, sem `intent`, com o beneficiário (venda a pessoa). Na venda à empresa, o pacote é recusado (`saleDraftIssues`).
+- `SaleItem.package` (opcional): a versão da composição e a do termo gravadas no item.
+- `DoseEntitlement.package` (opcional): o pacote, a posição da vacina na composição, quantas doses ela tem, o preço avulso da data da venda e a parte do total do item. No pacote, `doseIndex` é a dose daquela vacina.
+- Problemas `package.inactive`, `package.term_missing`, `package.vaccine_without_price` e `application.package_not_paid` (todos 422).
+- `CONTRACT_ITEM_KINDS` e `ContractItemKindSchema`: os preços do contrato da empresa continuam só com vacina e serviço.
+
+### Mudado
+- `CompanyContractPrice` e `CompanyContractPriceInput` usam `ContractItemKindSchema` (mesmos valores de antes).
+
+### Fica para a C-19b
+- A troca de vacina (`package_swap`), o cancelamento com `packageRefundCents()`, os avisos da venda (faixa etária e dose já tomada) e os alertas. Até lá, o pacote fica fora do cancelamento por item e da troca sem devolução (`validation_failed`).
+
+## 0.14.0 — 2026-11-27 (M09 Pacotes, C-18: catálogo, composição versionada e termo do pacote, ADR-0016)
+
+Decisões P1–P7 aprovadas pelo proprietário em 22/11/2026; retomada pedida em 27/11/2026. `.ai/architecture/M09-pacotes.md`, seção 3.
+
+### Acrescentado
+- `packages.ts`:
+  - catálogo da rede: `VaccinePackage` (com a composição atual), `VaccinePackageDetail` (com todas as versões), `VaccinePackagePage` e `VaccinePackageListQuery` (busca e situação);
+  - composição versionada: `VaccinePackageVersion` e `VaccinePackageItem` (vacina, doses de 1 a 10 e o intervalo sugerido, só com mais de uma dose);
+  - pedidos: `VaccinePackageCreateRequest` (com a primeira composição), `VaccinePackageUpdateRequest` (nome, descrição e faixa etária), `VaccinePackageVersionCreateRequest` (composição nova) e `VaccinePackageStatusRequest` (desativar e reativar);
+  - termo do pacote (P9): `PackageTerm`, `PackageTermList`, `PackageTermDraftRequest` e as situações rascunho e publicado;
+  - dinheiro do pacote, para a C-19 e a tela: `packageAllocationCents()` (rateio pelo preço avulso, pelo maior resto) e `packageRefundCents()` (a devolução do P4 e do P7).
+- Permissão `packages.manage` (rede, sensível): o Administrador gere o catálogo e o termo. A Recepção e o Caixa passam a ter `packages.read`.
+- Problema `package.name_duplicate` (409).
+- Auditoria: `package.created`, `package.updated`, `package.deactivated`, `package.reactivated`, `package.version_created`, `package_term.drafted` e `package_term.published`; entidades `vaccine_package` e `package_term`.
+
+### Fica para a C-19
+- O tipo de item `package` na venda e na tabela de preços, os pedidos `package_swap` e os problemas da venda (`package.inactive`, `package.vaccine_without_price`, `package.term_missing`, `package.swap_other_line` e `application.package_not_paid`). Entram juntos para a tela de vendas não receber um tipo que ainda não sabe tratar.
+
+## 0.13.2 — 2026-11-27 (M07a: próximas doses para agendar)
+
+Entrou no `develop` depois da 0.14.0 do M09, no mesmo dia. O pacote segue na 0.14.0; esta entrada registra o que a 0.13.2 acrescentou.
+
+Pendência da revisão da T-0028: a Recepção agenda, mas não tem `applications.read`, e a sugestão de data vinha do cartão de vacinas. Agora vem de uma leitura própria da agenda, que mostra só o necessário (LGPD).
+
+### Adicionado
+- `GET /appointments/next-doses?unitId&patientId` (`appointments.manage`, leitura auditada): `AppointmentNextDosesQuery`, `AppointmentNextDoses` e `AppointmentNextDose`. A resposta traz, para cada esquema, a linha do cartão, a dose, a situação (`due`/`upcoming`), `dueFrom`, a nota da regra e as vacinas ativas do catálogo naquela linha (`vaccineIds`). Não traz o histórico de aplicações, as doses de outro local nem os dados da pessoa.
+- Ação de auditoria `appointment.next_doses_viewed` (só a contagem de linhas em `changes`).
+
+### Mudado
+- O aviso `before_due_date` do agendamento e a leitura nova usam o mesmo cálculo (`patientVaccinationStatus`, na API).
+
+## 0.13.1 — 2026-11-23 (fornecedores sem AFE e sem licença sanitária)
+
+Pedido do proprietário em 23/11/2026: "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença". A decisão 5 do M03/M04 (licença vencida recusa pedido e põe o recebimento em quarentena) fica revogada.
+
+### Removido
+- `Supplier`, `SupplierListItem`, `SupplierCreateRequest` e `SupplierUpdateRequest`: `afeNumber`, `licenseNumber`, `licenseValidUntil` e `licenseStatus`. No pedido, os campos antigos são ignorados.
+- `SupplierListQuery.licenseStatus` (o filtro por situação da licença).
+- `SUPPLIER_LICENSE_STATUSES`, `SupplierLicenseStatusSchema`, `SUPPLIER_LICENSE_STATUS_LABELS`, `SUPPLIER_LICENSE_EXPIRING_DAYS`, `supplierLicenseStatus()` e `isSupplierLicenseBlocking()`.
+- `StockReceiptOptions.supplier.licenseStatus` e `.licenseValidUntil`.
+- Alertas `supplier_license_expiring` e `supplier_license_expired`.
+- Problema `supplier.license_expired`.
+
+### Mantido como histórico
+- `StockReceipt.quarantine` e a origem de bloqueio `quarantine` continuam, para os recebimentos e bloqueios antigos. Recebimentos novos vêm com `quarantine: false`.
+## 0.13.0 — 2026-11-23 (M07a Agendamentos: agenda na unidade, reserva de estoque e WhatsApp, ADR-0018 e ADR-0019)
+
+Fase A do M07 aprovada pelo proprietário em 23/11/2026 (AG1 a AG7); `.ai/architecture/M07-agendamentos.md`, seção 3. O M09 (pacotes), que tinha reservado a 0.13.0 na C-18 ainda não feita, passa para a **0.14.0**.
+
+### Acrescentado
+- `appointments.ts`:
+  - horários no fuso da unidade: `instantOf`, `localDateTimeOf`, `weekdayOf`, `addDays`, `daysFrom`, `minutesOf`, `timeOf` e `TimeOfDaySchema`;
+  - grade da unidade: `UnitScheduleUpdateRequest` → `UnitSchedule` (`PUT`/`GET /appointment-schedules/:unitId`), `openingHoursErrors`, `slotTimesOf` e as exceções por data (`ScheduleExceptionCreateRequest` → `ScheduleException`, lista e remoção);
+  - disponibilidade: `AppointmentAvailabilityQuery` → `AppointmentAvailability` (horários, vagas e o estoque que vale na data);
+  - agendamento: `AppointmentCreateRequest` (doses vendidas ou vacinas a vender), `AppointmentRescheduleRequest`, `AppointmentCancelRequest`, `AppointmentVersionRequest` (chegada e falta) → `AppointmentDetail` (com as mensagens, os contatos e os avisos); a lista `AppointmentListQuery` → `AppointmentList` (até 31 dias);
+  - situações (`APPOINTMENT_STATUSES`), motivos do encaixe (lista fechada) e do cancelamento, a reserva de cada dose (`reserved`, `waiting`, `no_stock`) e os avisos que não bloqueiam (`before_due_date`, `overbooked`);
+  - lista de pendências da recepção (`AppointmentFollowUpQuery` → `AppointmentFollowUpList`) com os motivos `APPOINTMENT_FOLLOW_UP_REASONS` e o modo do canal;
+  - contato da recepção (`AppointmentContactCreateRequest` → `AppointmentContact`), sem texto livre;
+  - mensagens (ADR-0019): `OUTBOUND_MESSAGE_TEMPLATES`, `OUTBOUND_MESSAGE_STATUSES`, `MESSAGE_REPLIES`, `MESSAGING_MODES`, `WHATSAPP_TEMPLATES` (os modelos para a Meta), `nextSendAt` e `inMessageWindow` (8h às 20h) e `firstNameOf`;
+  - FEFO como função pura (F14 da Etapa 3): `fefoPick` e `fefoCompare`, com o lote que vale na data; `withinReservationWindow` (7 dias).
+- Permissões `appointments.manage` (Recepção e Gerente) e `appointments.settings` (Gerente), de unidade e não sensíveis.
+- Problemas `appointment.schedule_not_configured` (422), `appointment.slot_unavailable` (409), `appointment.slot_full` (409), `appointment.entitlement_unavailable` (409), `appointment.patient_unavailable` (422) e `appointment.invalid_transition` (409).
+- Ações de auditoria `appointment.*` (grade, exceções, criado, remarcado, cancelado, chegada, falta, confirmado, contato, resposta, reservas liberadas e oposição às mensagens) e os tipos de entidade `appointment` e `schedule_exception`.
+- Alerta de estoque `appointment_doses_unreserved` (doses agendadas nos próximos 7 dias sem estoque para reservar).
+- `ApplicationLotOption.reserved`: o lote reservado pelo agendamento vem primeiro nas opções da aplicação (padrão `false`).
+- Rotas públicas `GET` e `POST /webhooks/whatsapp` (só no modo real; a assinatura substitui o CSRF).
+
+### Mudado
+- `sale.entitlement_not_cancellable`: a dose agendada também se cancela (sai do agendamento junto); a mensagem diz isso.
+
+## 0.12.0 — 2026-11-22 (M11 CRM, modo A: lista de contatos da recepção, ADR-0017)
+
+Decisões C9 a C12 aprovadas pelo proprietário em 22/11/2026 ("Comece a trabalhar o módulo Pacotes e CRM"); `.ai/architecture/M11-chatbot.md`, seção 3.1.
+
+### Acrescentado
+- `crm.ts`:
+  - as duas listas (`CRM_LISTS`: doses compradas e oportunidades) e a finalidade de cada uma (`CRM_LIST_PURPOSE`);
+  - `GET /crm/contact-list` (`CrmContactListQuery` → `CrmContactListPage`): a pessoa, quem atende (ela ou o responsável que autorizou), os canais autorizados, as linhas do cartão que ela já pode tomar (com o preço vigente nas oportunidades ou os direitos pendentes nas doses compradas) e o último contato;
+  - `POST /crm/contacts` (`CrmContactCreateRequest` → `CrmContact`), com os resultados `CRM_CONTACT_OUTCOMES`, sem texto livre;
+  - `GET /crm/contacts` (`CrmContactHistoryQuery` → `CrmContactPage`);
+  - `CRM_CONTACT_COOLDOWN_DAYS` (30) e `CRM_REACHED_OUTCOMES`.
+- Finalidade de consentimento `vaccine_history_offers` (rótulo "Ofertas pelo histórico vacinal"; lembretes e ofertas pelo histórico de vacinas, decisão C4). Sem termo publicado dela, ninguém a autoriza.
+- Origem de consentimento `crm_contact`: a revogação da finalidade inteira quando a pessoa diz no contato que não quer mais receber.
+- Permissão `crm.contact` (unidade). `crm.read` passa a dar a lista e o histórico. As duas não são sensíveis (decisão C11: a Recepção trabalha a lista).
+- Problemas `crm.not_in_list` (409) e `crm.channel_not_allowed` (422).
+- Ações de auditoria `crm.contact_list_viewed` e `crm.contact_registered`.
+
+## 0.8.0 — 2026-11-21 (M08 Registro de aplicações, ADR-0013; parte 1)
+
+Decisões D1–D7 do M08 aprovadas pelo proprietário em 21/11/2026 ("aprovo"). As rotas entram com a API, na parte 2.
+
+### Acrescentado
+- `applications.ts`:
+  - registro profissional (`ProfessionalRegistry`: conselho, número, UF) e o pedido que o altera;
+  - doses nos códigos do Ministério da Saúde (`APPLICATION_DOSES`), locais anatômicos e rótulos;
+  - triagem: `ScreeningQuestion` e `ScreeningQuestionnaire`, versionada;
+  - opções da aplicação: lotes na ordem FEFO, a triagem em vigor e as doses anteriores;
+  - `ApplicationCreateRequest`, `ApplicationReversalRequest`, `VaccineApplication` e a lista do histórico.
+- Permissões:
+  - `applications.write` (Aplicador e Gerente);
+  - `applications.reverse`: aprovação, sensível, só o Gerente e o Administrador;
+  - `applications.configure`: só de rede.
+- Problemas `application.*`: dose indisponível, lote indisponível, triagem desatualizada ou que impede, registro profissional, responsável do menor, estorno pela mesma pessoa e já estornada.
+
+## 0.7.0 — 2026-11-21 (consulta de CPF no cadastro, ADR-0012)
+
+Decisão do proprietário em 21/11/2026: o CPF vem primeiro no cadastro novo, e a fonte é o Serpro (oficial).
+
+### Acrescentado
+- `POST /patients/cpf-lookup` (`patients.write`), com `PatientCpfLookupRequest` (CPF e data de nascimento) e `PatientCpfLookupResult`.
+  - A resposta traz `matched`, `fullName`, `socialName`, `situation` e `source`.
+  - `matched: false` quando o CPF e o nascimento não conferem.
+- `CpfSituation` e `CPF_SITUATION_LABELS`; `CpfLookupSource` (`serpro` ou `simulated`).
+- Problema `patient.cpf_lookup_unavailable` (503): a consulta está desligada, fora do ar ou demorou. O cadastro segue à mão.
+- O limite próprio da consulta usa `patient.usage_limit_reached`, com `bucket: "cpf_lookup"` na auditoria.
+
+## 0.6.5 — 2026-11-20 (revisão final da 4b: F6 e F7)
+
+Decisão F7 aprovada pelo proprietário em 20/11/2026 ("aprovo a recomendação"); `.ai/reports/etapa4b-revisao-final.md`, seção 3.
+
+### Acrescentado
+- `settlementTitleChargesCents(direction, lines)`: o teto da decisão 29 somado nas linhas não estornadas do título e na nova (F6). O livre do desconto + retenções é 5 % do principal de cada linha, somado. O banco faz a mesma conta (migrações `20261120000000_m06_teto_acumulado` e `20261120010000_m06_desconto_a_pagar`).
+
+### Mudado
+- **Decisão 29, conta a pagar (F7):** o desconto até 5 % do principal continua livre; acima disso, entra inteiro no teto, somado com os juros e a multa, e só passa com a autorização de outra pessoa. A autorização a pagar passa a cobrir juros + multa + esse desconto.
+- `settlementLineChargesCents` vira o caso de uma linha só de `settlementTitleChargesCents` (mesma assinatura).
+- `finance.charges_not_authorized` a pagar aponta para `lines.N.interest` quando a linha tem juros ou multa; senão, para `lines.N.discount`.
+- Sem mudança no OpenAPI.
+
+## 0.6.4 — 2026-11-18 (revisão da T-0014-r3)
+
+### Acrescentado
+- **`SaleRequest`:**
+  - `customerKind`;
+  - `invoice`, a fatura atual da venda à empresa (vazia na venda a pessoa);
+  - `refundPlan[].receivedById`, quem recebeu o pagamento, que não decide a devolução dele (decisão 22).
+
+  A fila de aprovações deixa de ler as vendas.
+- **`FinanceTitle` (detalhe):** `amountChangedBy` (`userId`, `name`), quem mudou o valor na conferência, que não aprova (decisão 12).
+- O esquema `SaleInvoiceInstallment` passou para antes de `SaleRequest`. O conteúdo não mudou.
+
+## 0.6.3 — 2026-11-16 (pendências baixas da revisão da 4b)
+
+### Mudado
+- **`Idempotency-Key` obrigatória nas transições (S6):**
+  - títulos: `review`, `approve`, `cancel`, `not-received`, `write-off` e `charges-authorization`;
+  - contratos: `activate`, `end` e `cancel`;
+  - empresas: `deactivate` e `reactivate`.
+
+  O reenvio devolve o resultado da primeira execução, pelo id. As fachadas do web mandam a chave.
+- **Transferências e confirmação do depósito (S7):** a idempotência guarda só o id. A resposta tem nomes e notas, e agora é relida a cada reenvio.
+
+### Acrescentado
+- **`CashFlow.noDueIn` e `noDueOut` (N12):** os títulos em aberto sem vencimento (ex.: nota sem duplicatas), à parte da série.
+- **Auditoria (S8):** todo evento com unidade grava o CNPJ dela (`audit_events.legal_entity_id`). É só no banco; a resposta da auditoria não muda.
+
+### Não mudado (decisões)
+- **N8:** a conta bancária com unidade padrão continua só para os títulos daquela unidade. O movimento da baixa vai para a unidade da conta, e o extrato por unidade ficaria errado. A rede usa a conta sem unidade padrão para os títulos de várias unidades.
+- **"Vendido × recebido" das empresas:**
+  - o resumo de vendas conta a venda à empresa no vendido;
+  - o recebido por operador e por forma é o dinheiro do balcão;
+  - a baixa da fatura aparece no fluxo de caixa do Financeiro.
+
+## 0.6.2 — 2026-11-15 (decisões 29 a 32 do proprietário)
+
+Aprovadas em 15/11/2026 ("aprovo recomendações"); seção 5 de `.ai/architecture/M05-M06-vendas-financeiro.md` e seção 3 de `.ai/reports/etapa4b-revisao.md`.
+
+### Acrescentado
+- **Decisão 29 (teto da baixa):**
+  - `POST /finance/titles/:id/charges-authorization` (`FinanceTitleChargesAuthorizationRequest`: versão, valor máximo, motivo), com `finance.approve` de rede;
+  - `FinanceTitle.chargesAuthorization` mostra a autorização;
+  - `settlementLineChargesCents()` e `SETTLEMENT_FREE_DEDUCTION_PERCENT` (5 %) fazem a conta;
+  - problema novo `finance.charges_not_authorized` (422), no caminho `lines.N.interest` (a pagar) ou `lines.N.discount` (a receber).
+- **Decisão 31 (abatimento):**
+  - `POST /finance/titles/:id/write-off` (`FinanceTitleWriteOffRequest`: versão, motivo), com `finance.approve` de rede, por outra pessoa;
+  - `FinanceTitle.writtenOff` traz o valor, quem, quando e o motivo;
+  - o abatido sai do `openAmount`, e o título fica "baixado".
+- **Auditoria:** `finance.title_written_off` e `finance.title_charges_authorized`. A baixa registra os encargos e os descontos (`charges`).
+
+### Mudado
+- **Decisão 32:** a busca de empresas por texto vai para `POST /client-companies/search` (`ClientCompanySearchRequest`). O `q` sai de `ClientCompanyListQuery`. Na auditoria, o rótulo da empresa e do contrato leva o CNPJ mascarado, sem a razão social.
+- **Decisão 30:** a confirmação do depósito com diferença por quem o registrou responde `finance.self_approval`.
+
+## 0.6.1 — 2026-11-15 (Etapa 4b: pedidos da T-0014)
+
+Lacunas que o Codex apontou na T-0014 (`.ai/handoffs/T-0014-codex.md`, seção 5), conferidas pelo Claude.
+
+### Acrescentado
+- **`FinanceTitle` (detalhe):**
+  - `settlements`: as linhas de baixa do título, da mais antiga à mais nova. Cada linha traz o id (o estorno é por linha), o lote, a data, a conta, os valores e o estorno;
+  - `lateCharges`: na fatura de empresa, a multa (%) e os juros de mora (% ao mês) do contrato, só sugeridos na baixa (N24). Nulo nos outros títulos.
+
+  A lista (`FinanceTitleListItem`) não muda.
+- **`suggestLateCharges()`:** calcula a multa e os juros sugeridos para a baixa de um título vencido. A multa é uma vez sobre o que falta baixar. Os juros são por dia de atraso, num mês de 30 dias. O arredondamento é meio para cima, uma vez só.
+
+### Mudado
+- **`GET /sale-services`:** aceita também `companies.manage`. Quem gere os contratos monta a tabela de preços com os serviços sem precisar ler as vendas. O resto da tabela de vendas continua exigindo `sales.read`.
+- **`SaleListItem.companyName` e `payerName` da venda à empresa:** passam a trazer a razão social, como na lista mínima das empresas. O nome fantasia continua no detalhe (`Sale.company.tradeName`).
+
+### Não mudado (decisões)
+- **A regra do adquirente não é copiada no título:** o recebível de cartão guarda a taxa e o líquido (`feeAmount`, `netAmount`), calculados pela regra vigente na venda, e a data prevista no vencimento. A tela mostra esses valores.
+- **As contas bancárias sem unidade padrão** continuam aparecendo só para quem lê o financeiro de rede (S11). Para a unidade navegar até o extrato de uma conta bancária, a rede define a unidade padrão da conta.
+
+## 0.6.0 — 2026-11-14 (Etapa 4b: empresas clientes, contratos e venda à empresa)
+
+Proposta em `.ai/architecture/M05-M06-vendas-financeiro.md` (2.4.9) e decisões de implementação em `.ai/architecture/C-14-execucao.md`.
+
+### Acrescentado
+- **Permissões** (módulo `companies`): `companies.read` (lista mínima e os contratos das unidades com a permissão) e `companies.manage` (sensível, só de rede: cadastro, contato e contratos). O papel Financeiro passa a selecionar o módulo (decisão 8); o Gerente e o Auditor leem.
+- **Empresas clientes** (`companies.ts`): `ClientCompany` (detalhe), `ClientCompanyListItem` (lista mínima: CNPJ, razão social, nome fantasia, situação e versão), `ClientCompanyCreateRequest`, `ClientCompanyUpdateRequest` (o CNPJ não muda; `address` substitui o endereço inteiro) e `ClientCompanyListQuery` (`status`, `q`).
+  - O contato (`contact`) só vem a quem tem `companies.manage`; para os outros, nulo com `contactHidden`. A leitura do detalhe com contato fica na auditoria (`client_company.contact_viewed`).
+  - A busca fica em `GET /client-companies?q=` (CNPJ e razão social são dados da empresa, não pessoais), em vez do `POST …/search` da proposta.
+- **Contratos de empresa:** `CompanyContract` (com `prices`, carimbos de criação, ativação, encerramento e cancelamento), `CompanyContractListItem`, `CompanyContractCreateRequest` (nasce rascunho), `CompanyContractUpdateRequest` (só no rascunho; `prices` substitui a lista), `CompanyContractReasonRequest` (encerrar e cancelar) e `CompanyContractListQuery` (`companyId`, `unitId`, `status`).
+  - Situações `draft` → `active` → `ended`; `draft`/`active` → `cancelled` só sem venda. Modalidade `prepaid`.
+  - Prazo de 0 a 180 dias, de 1 a 12 parcelas, multa até 20 % e juros de mora até 10 % ao mês (sugeridos na baixa).
+  - `inForce`: ativo e com hoje (dia da unidade) dentro da vigência; `isContractInForce()` faz a mesma conta.
+- **Rotas:** `GET/POST /client-companies`, `GET/PATCH /client-companies/:id`, `POST /client-companies/:id/deactivate|reactivate`, `GET/POST /company-contracts`, `GET/PATCH /company-contracts/:id`, `POST /company-contracts/:id/activate|end|cancel`.
+- **Problemas:** `company.cnpj_duplicate`, `company.inactive`, `contract.inactive`, `contract.invalid_transition`, `contract.has_sales` (409); `contract.prices_required` e `contract.item_not_covered` (422).
+- **Auditoria:** `client_company.created|updated|deactivated|reactivated|contact_viewed` e `company_contract.created|updated|activated|ended|cancelled`; entidades `client_company` e `company_contract`.
+
+### Venda à empresa (parte 2)
+- **`SaleCreateRequest`:** `customerKind` (`person`, o padrão, ou `company`) e `contractId` (obrigatório na venda à empresa). `payerPersonId` passa a ser nulo na venda à empresa.
+  - O beneficiário da vacina é obrigatório na venda a pessoa e opcional na venda à empresa (decisão 9). A regra saiu do item (`SaleItemRequest`) para o pedido da venda (`saleDraftIssues`), com o mesmo caminho de erro (`items.N.beneficiaryPersonId`).
+  - A troca (`SaleExchangeRequest`) continua exigindo o beneficiário da vacina nova.
+- **`SaleUpdateRequest`:** sem `unitId`, `customerKind` e `contractId` (o tipo e o contrato ficam os da criação); `payerPersonId` nulo na venda à empresa.
+- **`Sale`:** `company` (empresa e contrato; nulo na venda a pessoa), `billing` (`counter` ou `invoice`) e `invoice` (parcelas da fatura: título, parcela, vencimento, valor, baixado e situação).
+- **`SaleListItem`:** `customerKind` e `companyName`. **`SaleListQuery`:** filtro `companyId`; `unpaidOver24h` só pega a venda de balcão.
+- **Regras na API:**
+  - a venda à empresa exige `companies.read` na unidade e o contrato da unidade, ativo e na vigência, com a empresa ativa (`contract.inactive`, `company.inactive`); preço do contrato (`contract.item_not_covered`);
+  - a confirmação trava o contrato e emite a fatura: o total nas parcelas do contrato (os centavos que sobram na primeira), vencendo no dia + prazo e depois mês a mês;
+  - sem pagamento no balcão (`sale.invalid_transition`); cancelamento total direto (sem nada baixado) ou pelo pedido com o plano de devolução vazio, que reduz a fatura a partir da última parcela.
+
+### Títulos (parte 3)
+- **`finance-titles.ts`:** `FinanceTitle` (detalhe, com os carimbos e a chave PIX mascarada da devolução), `FinanceTitleListItem`, `FinanceTitlePage`, `FinanceTitleList`, `FinanceTitleListQuery` (direção, situação, em aberto, vencidos, origem, unidade, vencimento, contraparte e venda por id), `FinanceTitleCreateRequest` (lançamento manual com parcelas), `FinanceTitleUpdateRequest`, `FinanceTitleCancelRequest` e `FinanceTitlePaymentKey`.
+  - Rótulos de direção, origem, contraparte e marcas (`FINANCE_TITLE_FLAGS`, usadas pelas notas da parte 5).
+  - `openAmount`, `overdue` (pelo dia da unidade) e `approvalRequired` (a pagar manual, de nota ou do sistema anterior, ainda sem aprovação; decisão 12).
+- **Rotas:** `GET/POST /finance/titles`, `GET/PATCH /finance/titles/:id`, `POST /finance/titles/:id/review|approve|cancel|payment-key`.
+- **Problema:** `finance.category_required` (422).
+- **Auditoria:** `finance.title_created|updated|reviewed|approved|cancelled`; entidade `finance_title`. A leitura da chave usa `finance.payment_key_viewed`.
+- **Regras na API e no banco:**
+  - edição só dos títulos do Financeiro (manual, nota, sistema anterior), sem baixa; o valor só "a conferir";
+  - aprovação só da conta a pagar, por outra pessoa que não lançou nem conferiu; cancelamento do manual e do sistema anterior, sem baixa, por outra pessoa e com motivo;
+  - a chave PIX da devolução vem com o nome de quem deve recebê-la (S5), e a leitura fica na auditoria.
+
+### Baixas, transferências e extrato (parte 4)
+- **`finance-settlements.ts`:**
+  - `SettlementBatchCreateRequest` (conta, data, linhas com principal, juros, multa, desconto e retenções; ajuste do adquirente com categoria e nota acima de R$ 1,00; referência), `SettlementBatch`, `Settlement` e `SettlementReversalRequest`; `settlementLineCents()`;
+  - `FinanceTransferCreateRequest` (`transfer` ou `deposit`), `FinanceDepositConfirmRequest`, `FinanceTransfer`, `FinanceTransferPage` e `FinanceTransferListQuery`;
+  - `FinanceStatement` (extrato com o saldo só para quem pode, S11), `FinanceMovement` e `FinanceMovementListQuery`.
+- **`FINANCE_MOVEMENT_KINDS`:** `settlement` e `settlement_reversal`. **`FINANCE_TITLE_ORIGINS`:** `sale_credit` (crédito da empresa no cancelamento). **`FINANCE_TITLE_FLAGS`:** `approval_waived` (para a parte 5).
+- **Rotas:** `POST /finance/settlement-batches`, `GET /finance/settlement-batches/:id`, `POST /finance/settlements/:id/reversal`, `GET/POST /finance/transfers`, `POST /finance/transfers/:id/confirm`, `GET /finance/accounts/:id/movements`.
+- **Problemas:** `finance.settlement_exceeds_open` (422) e `finance.title_not_approved` (409).
+- **Auditoria:** `finance.settlement_recorded|settlement_reversed|transfer_recorded|deposit_confirmed`; entidades `settlement_batch` e `finance_transfer`.
+- **Regras:**
+  - baixa agrupada só de uma mesma empresa, fornecedor ou adquirente; débito do adquirente negativo e ajuste só na baixa do adquirente;
+  - conta a pagar manual, de nota ou do sistema anterior só depois da aprovação; estorno por outra pessoa (`finance.approve`); a devolução já paga não se estorna;
+  - a baixa da fatura alimenta o "pago" da venda à empresa; no cancelamento, o que já foi pago e passa do novo total vira crédito a pagar à empresa (`sale_credit`), e o pedido de cancelamento da venda à empresa não tem plano de devolução;
+  - a baixa inteira da devolução por PIX ou transferência a conclui (N8); a do PIX e da transferência do balcão confirma o pagamento.
+
+### Contas a pagar das notas, fluxo de caixa e alertas (parte 5)
+- **`StockReceiptCreateRequest.installments`** (duplicatas da nota: número, vencimento e valor; padrão vazio) e `NfeDraft.installments` (o leitor do XML lê `cobr/dup`). A resposta do recebimento não muda (S20).
+- **`finance-reports.ts`:** `CashFlowQuery` e `CashFlow` (realizado, previsto, vencidos antes do período, trânsito e as vendas a pessoas só somadas; por dia, semana ou mês, até 400 dias) e `FinanceAlert` (`title_to_review`, `payable_to_approve`, `title_overdue`, `title_flagged`, `refund_to_pay`, `deposit_in_transit`, `counter_pix_unconfirmed`, `acquirer_debit_open`, `ledger_divergence`).
+- **Rotas:** `GET /finance/cash-flow` e `GET /finance/alerts`.
+- **Problema:** `finance.installments_mismatch` (422).
+- **Regras:**
+  - o recebimento cria as contas a pagar da nota "a conferir": uma por duplicata (a soma não passa do total; diferente dele, com a marca) ou uma com o total dos itens aceitos, sem vencimento; só bonificação, nenhuma;
+  - marcas: recusa na porta, quarentena ou bloqueio, devolução ao fornecedor aprovada, estorno com título pago;
+  - aprovação dispensada (decisão 12) quando todos os itens pagos têm pedido aprovado e o total não passa do preço do pedido mais 5 %: a conferência leva direto a "aprovado";
+  - o estorno aprovado do recebimento cancela os títulos não pagos.
+
+### Decisão 28: PIX ou transferência do balcão que nunca chegou
+- **`FinanceTitleNotReceivedRequest`** e a rota `POST /finance/titles/:id/not-received` (`finance.approve`, rede; outra pessoa, que não recebeu o pagamento).
+- **`FINANCE_TITLE_FLAGS`:** `not_received`. **`REFUND_STATUSES`:** `cancelled` (a devolução pendente sobre o pagamento não recebido).
+- **Auditoria:** `finance.payment_not_received`.
+- **Efeito:** o título é cancelado com a marca, o pagamento é anulado como correção e a devolução pendente é cancelada (com a chave apagada); a venda volta a ter saldo em aberto.
+
 ## 0.5.4 — 2026-11-14 (Etapa 4a, decisões 20 a 27 do proprietário)
 
 Decisões no documento da etapa (seção 5) e em `.ai/reports/etapa4a-revisao.md`.

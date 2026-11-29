@@ -1,0 +1,229 @@
+// M07a (T-0028, ADR-0018): E2E DE PONTA A PONTA da agenda, com a API real e o banco `sl_test` (ver README, "Testes
+// E2E"). Projeto `fullstack-appointments`: roda depois do applications-real.spec.ts e continua com a conta do
+// administrador do `bootstrap --demo` (support/fullstack-state.ts). Dados fictícios.
+//
+// 1. Pela API, o administrador abre a grade da unidade o dia inteiro, acha uma vacina com saldo (estoque do
+//    supplies-real), cria uma pessoa adulta e vende uma dose para agendar (direito pendente).
+// 2. Pela tela "Novo agendamento", agenda essa dose no próximo horário livre de hoje: a sugestão do cartão vem da
+//    leitura da agenda (`GET /appointments/next-doses`, 0.13.2) e a dose fica reservada no estoque (faltam menos de
+//    7 dias). A agenda do dia mostra a pessoa.
+// 3. No detalhe, registra a chegada; na agenda, o link "Aplicar" abre a aplicação daquela dose
+//    (`/aplicacoes?entitlementId=…`), com o lote reservado primeiro.
+// 4. Nenhum nome nem CPF da pessoa em URL.
+import { randomInt, randomUUID } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { CSRF_HEADER, CSRF_HEADER_VALUE, formatCpf, type SessionContext } from "@sl/contracts";
+import { WEB_ORIGIN } from "./support/env";
+import { readAdminState, writeAdminState, type FullstackAdminState } from "./support/fullstack-state";
+import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
+
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
+// IP de documentação (RFC 5737), diferente dos outros specs de ponta a ponta.
+const ADMIN_IP = "192.0.2.72";
+
+test.describe.configure({ mode: "serial" });
+
+const tag = randomUUID()
+  .replace(/[^a-f]/g, "")
+  .slice(0, 4)
+  .padEnd(4, "x")
+  .toUpperCase();
+const PERSON = `Pessoa Agendada ${tag}`;
+
+/** CPF fictício com os dígitos verificadores certos. */
+function fictitiousCpf(): string {
+  for (;;) {
+    const base = Array.from({ length: 9 }, () => randomInt(10));
+    const dv = (ds: number[]) => {
+      const r = (ds.reduce((acc, d, i) => acc + d * (ds.length + 1 - i), 0) * 10) % 11;
+      return r === 10 ? 0 : r;
+    };
+    const d1 = dv(base);
+    const cpf = `${base.join("")}${d1}${dv([...base, d1])}`;
+    if (!/^(\d)\1+$/.test(cpf)) return cpf;
+  }
+}
+const CPF = fictitiousCpf();
+
+let account: FullstackAdminState;
+let ctx: BrowserContext;
+let page: Page;
+let unitId = "";
+let vaccineName = "";
+const urls: string[] = [];
+
+test.beforeAll(async ({ browser }) => {
+  account = readAdminState();
+  ctx = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "pt-BR",
+    timezoneId: "America/Recife",
+    extraHTTPHeaders: { "X-Forwarded-For": ADMIN_IP },
+  });
+  ctx.on("request", (request) => urls.push(decodeURIComponent(request.url())));
+  page = await ctx.newPage();
+});
+test.afterAll(async () => {
+  await ctx?.close();
+});
+
+/** Próximo código TOTP aceitável (a API recusa repetir um passo); o passo usado fica gravado. */
+async function adminTotp(): Promise<string> {
+  let current = totpStep();
+  const step = Math.max(account.lastTotpStep + 1, current);
+  while (step > current + 1) {
+    await new Promise((resolve) => setTimeout(resolve, secondsLeftInStep() * 1000 + 200));
+    current = totpStep();
+  }
+  account.lastTotpStep = step;
+  writeAdminState(account);
+  return totpAtStep(account.secret, step);
+}
+
+/** Chamada direta à API pela origem do web (cookies da sessão + cabeçalho anti-CSRF). */
+function api() {
+  const headers = (extra: Record<string, string> = {}) => ({
+    [CSRF_HEADER]: CSRF_HEADER_VALUE,
+    Origin: WEB_ORIGIN,
+    ...(unitId ? { "X-Unit-Id": unitId } : {}),
+    ...extra,
+  });
+  const send = async <T>(method: "post" | "put" | "patch", path: string, body: object, status: number): Promise<T> => {
+    const res = await ctx.request[method](`/api/v1${path}`, {
+      headers: headers({ "Idempotency-Key": randomUUID() }),
+      data: body,
+    });
+    expect(res.status(), `${method.toUpperCase()} ${path}: ${await res.text()}`).toBe(status);
+    return (await res.json()) as T;
+  };
+  return {
+    get: async <T>(path: string): Promise<T> => {
+      const res = await ctx.request.get(`/api/v1${path}`, { headers: headers() });
+      expect(res.status(), `GET ${path}: ${await res.text()}`).toBe(200);
+      return (await res.json()) as T;
+    },
+    create: <T>(path: string, body: object) => send<T>("post", path, body, 201),
+    act: <T>(path: string, body: object = {}) => send<T>("post", path, body, 200),
+    put: <T>(path: string, body: object) => send<T>("put", path, body, 200),
+    patch: <T>(path: string, body: object) => send<T>("patch", path, body, 200),
+  };
+}
+
+test("o administrador abre a grade e vende uma dose para agendar", async () => {
+  test.setTimeout(120_000);
+  await page.goto("/login");
+  await page.getByLabel("E-mail", { exact: true }).fill(ADMIN_EMAIL);
+  await page.getByLabel("Senha", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).toHaveURL(/\/login\/mfa$/);
+  await page.getByLabel("Código do autenticador").fill(await adminTotp());
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  const me = await api().get<SessionContext>("/me");
+  unitId = me.activeUnitId!;
+  const a = api();
+  // A grade da unidade: todos os dias, das 0h às 23h30, para o teste não depender da hora em que roda.
+  const schedule = await a.get<{ version: number }>(`/appointment-schedules/${unitId}`);
+  await a.put(`/appointment-schedules/${unitId}`, {
+    version: schedule.version,
+    slotMinutes: 30,
+    capacityPerSlot: 2,
+    minNoticeMinutes: 0,
+    maxAdvanceDays: 60,
+    hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "00:00", end: "23:30" })),
+  });
+
+  const summary = await a.get<{ items: { vaccineId: string; vaccineName: string; available: number }[] }>(
+    `/stock/summary?unitId=${unitId}`,
+  );
+  const vaccine = summary.items.find((v) => v.available > 0);
+  expect(vaccine, "uma vacina com saldo na unidade (estoque do supplies-real)").toBeDefined();
+  vaccineName = vaccine!.vaccineName;
+  // A vacina entra na linha da gripe do cartão: a pessoa adulta sem dose dela "já pode tomar" (0.13.2).
+  const catalogVaccine = await a.get<{ version: number; cardGroup: string | null }>(`/vaccines/${vaccine!.vaccineId}`);
+  if (catalogVaccine.cardGroup !== "influenza") {
+    await a.patch(`/vaccines/${vaccine!.vaccineId}`, { version: catalogVaccine.version, cardGroup: "influenza" });
+  }
+  const current = await a.get<{ items: { itemId: string }[] } | { itemId: string }[]>(
+    `/sale-prices/current?unitId=${unitId}`,
+  );
+  const prices = Array.isArray(current) ? current : current.items;
+  if (!prices.some((p) => p.itemId === vaccine!.vaccineId)) {
+    await a.create("/sale-prices", { itemKind: "vaccine", itemId: vaccine!.vaccineId, unitId, price: "120.00" });
+  }
+  const born = new Date();
+  born.setFullYear(born.getFullYear() - 40);
+  const patientId = (
+    await a.create<{ id: string }>("/patients", {
+      fullName: PERSON,
+      birthDate: born.toISOString().slice(0, 10),
+      sex: "male",
+      cpf: CPF,
+      phones: [{ number: "82 98877-3344", whatsapp: true }],
+    })
+  ).id;
+  const sale = await a.create<{ id: string; version: number }>("/sales", {
+    unitId,
+    payerPersonId: patientId,
+    items: [
+      {
+        itemKind: "vaccine",
+        itemId: vaccine!.vaccineId,
+        beneficiaryPersonId: patientId,
+        quantity: 1,
+        intent: "scheduled",
+      },
+    ],
+  });
+  await a.act(`/sales/${sale.id}/confirm`, { version: sale.version });
+});
+
+test("agenda a dose vendida no próximo horário de hoje e a dose fica reservada", async () => {
+  test.setTimeout(120_000);
+  await page.goto("/agendamentos/novo");
+  await expect(page.getByRole("heading", { level: 1, name: "Novo agendamento" })).toBeVisible();
+  await page.getByLabel("Buscar pessoa por nome").fill(PERSON);
+  await page.getByRole("button", { name: new RegExp(`^${PERSON}`) }).click();
+  await page.getByRole("button", { name: new RegExp(`^Adicionar ${vaccineName} · Dose 1`) }).click();
+  // A sugestão vem da leitura própria da agenda (GET /appointments/next-doses), sem o cartão de vacinas.
+  await expect(page.getByText("Pelo cartão: já pode tomar").first()).toBeVisible();
+  const slots = page.getByRole("group", { name: "Horários disponíveis" });
+  await slots.locator("button:not([disabled])").first().click();
+  await page.getByRole("button", { name: "Confirmar agendamento" }).click();
+  await expect(page.getByRole("heading", { name: "Agendamento criado" })).toBeVisible();
+  await expect(page.getByText(/Dose reservada no lote/).first()).toBeVisible();
+
+  await page.goto("/agendamentos");
+  await expect(page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) })).toBeVisible();
+});
+
+test("registra a chegada e o link Aplicar abre a aplicação no lote reservado", async () => {
+  test.setTimeout(120_000);
+  await page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Detalhe do agendamento" })).toBeVisible();
+  await page.getByRole("button", { name: "Registrar chegada" }).click();
+  await expect(page.getByText("Chegou").first()).toBeVisible();
+
+  await page.goto("/agendamentos");
+  const apply = page.getByRole("link", { name: `Aplicar · ${vaccineName}` });
+  await expect(apply).toBeVisible();
+  await apply.click();
+  await expect(page).toHaveURL(/\/aplicacoes\?entitlementId=[0-9a-f-]{36}$/);
+  // O fluxo de aplicação abre direto naquela dose (ADR-0018: o lote da reserva vem primeiro no passo "Lote").
+  const flow = page.getByRole("dialog", { name: "Registrar aplicação" });
+  await expect(flow.getByText(PERSON, { exact: true })).toBeVisible();
+  await expect(flow.getByText(new RegExp(`^${vaccineName} · Venda nº \\d+$`))).toBeVisible();
+  const entitlementId = new URL(page.url()).searchParams.get("entitlementId")!;
+  const options = await api().get<{ lots: { reserved: boolean }[] }>(
+    `/applications/options?unitId=${unitId}&entitlementId=${entitlementId}`,
+  );
+  expect(options.lots[0]?.reserved).toBe(true);
+});
+
+test("nenhum nome nem CPF da pessoa em URL", () => {
+  const leaks = urls.filter(
+    (u) =>
+      u.includes(PERSON) || u.includes(PERSON.replaceAll(" ", "+")) || u.includes(CPF) || u.includes(formatCpf(CPF)),
+  );
+  expect(leaks).toEqual([]);
+});

@@ -221,3 +221,7 @@ it("caixa mostra erro de contrato em unidade sem campo visível", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(parsed.error!.issues[0]!.message);
   expect(open).not.toHaveBeenCalled();
 });
+
+vi.mock("@/features/fiscal/data", async () => ({
+  createFiscalData: (await import("@/mocks/fiscal/data")).createFiscalMock,
+}));

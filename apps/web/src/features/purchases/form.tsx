@@ -7,7 +7,6 @@ import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { LicenseBadge } from "@/features/suppliers/suppliers";
 import {
   allPages,
   Field,
@@ -185,10 +184,7 @@ function PurchaseFields({
   }, 0n);
   const totalValue = C.centsToMoney(total);
   const totalAboveLimit = !C.MoneyValueSchema.safeParse(totalValue).success;
-  const blocking =
-    supplierId !== order?.supplier.id &&
-    !!seller &&
-    (seller.status !== "active" || C.isSupplierLicenseBlocking(seller.licenseStatus));
+  const blocking = supplierId !== order?.supplier.id && !!seller && seller.status === "inactive";
   useEffect(() => onBlockingChange(blocking || totalAboveLimit), [blocking, totalAboveLimit, onBlockingChange]);
   return (
     <>
@@ -224,7 +220,6 @@ function PurchaseFields({
         />
         <Field name="expectedOn" label="Previsão de entrega" type="date" />
       </div>
-      {seller && <LicenseBadge status={seller.licenseStatus} />}
       <div className="space-y-4">
         <h2 className="text-lg font-semibold">Itens do pedido</h2>
         {fields.fields.map((field, index) => (
@@ -265,11 +260,9 @@ function PurchaseFields({
           {totalLimitMessage}
         </p>
       )}
-      {(blocking || seller?.status === "inactive") && (
+      {seller?.status === "inactive" && (
         <p role="alert" className="text-danger">
-          {seller?.status === "inactive"
-            ? "Fornecedor desativado: reative-o ou escolha outro"
-            : "Atualize a licença do fornecedor antes de criar ou enviar o pedido."}
+          Fornecedor desativado: reative-o ou escolha outro
         </p>
       )}
     </>

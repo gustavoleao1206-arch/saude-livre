@@ -10,6 +10,7 @@
 //   depender do prefixo do namespace.
 // - Grupos do item: `prod` (GTIN, descrição, unidade comercial, quantidade e valores), `rastro`
 //   (lote, quantidade, fabricação e validade — um ou mais por item) e `med` (código ANVISA).
+// - (4b) Duplicatas da cobrança: `cobr/dup` (número, vencimento e valor).
 // - Nenhum dado da nota vai para console, storage ou URL.
 import {
   type NfeDraft,
@@ -119,6 +120,18 @@ export function readNfeXml(xml: string): NfeDraft {
   });
   if (items.length === 0) warnings.push("A nota não tem itens (grupo det).");
 
+  // (4b) Duplicatas da cobrança (`cobr/dup`): viram as contas a pagar da nota, conferidas pelo Financeiro.
+  const cobr = first(infNFe, "cobr");
+  const installments = (cobr ? all(cobr, "dup") : []).flatMap((dup, i) => {
+    const dueOn = dateOf(text(dup, "dVenc"));
+    const amount = text(dup, "vDup");
+    if (!dueOn || !amount) {
+      warnings.push(`Duplicata ${String(i + 1)}: sem vencimento ou valor; confira com o Financeiro.`);
+      return [];
+    }
+    return [{ number: text(dup, "nDup") ?? String(i + 1).padStart(3, "0"), dueOn, amount }];
+  });
+
   return {
     accessKey,
     number: Number(text(ide, "nNF") ?? 0),
@@ -129,6 +142,7 @@ export function readNfeXml(xml: string): NfeDraft {
     recipientCnpj,
     total: money(icmsTot, "vNF"),
     items,
+    installments,
     warnings,
   };
 }

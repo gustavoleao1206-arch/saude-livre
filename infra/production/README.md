@@ -1,0 +1,123 @@
+# Produção — Coolify/Traefik (VPS)
+
+> **Decisão do proprietário (27/11/2026):** a VPS compartilhada (Hostinger, Brasil) hospeda a
+> **homologação** em https://ccasaude.com, **só com dados fictícios**. Dados reais de pacientes
+> exigem nova decisão e a lista "Antes de dados reais", no fim deste arquivo.
+
+Imagem única (`Dockerfile` na raiz) com o **web e a API no mesmo container**, a variante
+"mesmo container" de [README → Configuração de produção](../../README.md#configuração-de-produção-coolifytraefik):
+
+```
+navegador ──► Traefik (TLS, Let's Encrypt) ──► web :3100 ──► API 127.0.0.1:3333 ──► PostgreSQL 18
+              acrescenta o IP ao XFF           WEB_TRUSTED_PROXY_HOPS=1   TRUST_PROXY=loopback
+```
+
+- A API **não tem domínio, rota no Traefik nem porta na rede do Docker**: escuta só no loopback do
+  container, e ninguém fora dele a alcança.
+- O web escuta em `0.0.0.0:3100` na rede `coolify`, que é **compartilhada com os outros apps da
+  VPS**: um container vizinho comprometido alcança o web sem passar pelo Traefik e pode escrever o
+  `X-Forwarded-For` (escolher o IP que a API registra e usa nos limites e bloqueios por IP).
+  Risco aceito na homologação; ver "Antes de dados reais".
+- Processos: `start.sh` (PID 1, root) aplica as migrações e o seed como `node`, com o `sl_owner`, e
+  troca a si mesmo pelo `supervise.sh` **já sem a `DATABASE_MIGRATION_URL`**. O supervisor sobe a
+  API como `node` e o web como `slweb` (ambiente mínimo: não vê as chaves nem a URL do banco), ambos
+  sem capabilities e com `no_new_privs`. O health check e o `docker exec` rodam como root e recebem
+  o ambiente do container (inclusive a `DATABASE_MIGRATION_URL`); os usuários do app não o leem.
+- Health check: `node /app/infra/production/healthcheck.mjs` (a imagem não tem curl/wget).
+- **Uma réplica só**: os limites por IP ficam em memória e as rotinas de manutenção rodam no processo.
+
+## Aplicação no Coolify
+
+| Campo | Valor |
+|---|---|
+| Build pack | Dockerfile, base `/`, Dockerfile `/Dockerfile` |
+| Branch | `producao` (só recebe a `main` homologada; ver "Publicar uma versão") |
+| Porta exposta | `3100` (sem mapeamento de porta no host) |
+| Domínios | `https://<domínio>` e `https://www.<domínio>`, direção **non-www** (o www redireciona) |
+| Health check | comando `node /app/infra/production/healthcheck.mjs`; 15 s, timeout 10 s, 5 tentativas, início 90 s |
+| Recursos | memória 1280 MiB, 1,5 CPU |
+| Labels | gerados pelo Coolify (sem labels customizados) |
+
+Variáveis (runtime, **sem interpolação**, nenhuma de build):
+
+| Variável | Produção |
+|---|---|
+| `NODE_ENV` | `production` |
+| `APP_ORIGIN` | `https://<domínio>` — exatamente a origem pública (CSRF) |
+| `API_HOST` / `API_PORT` | `127.0.0.1` / `3333` |
+| `TRUST_PROXY` | `loopback` |
+| `API_INTERNAL_URL` | `http://127.0.0.1:3333` |
+| `WEB_TRUSTED_PROXY_HOPS` | `1` (o Traefik é o único salto; DNS sem proxy da Cloudflare) |
+| `LOG_LEVEL` | `info` |
+| `DATABASE_URL` | `postgresql://sl_app:<senha>@pg18:5432/saude_livre` |
+| `DATABASE_MIGRATION_URL` | `postgresql://sl_owner:<senha>@pg18:5432/saude_livre` |
+| `SESSION_PEPPER`, `DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` | 32 bytes aleatórios em base64, uma diferente para cada |
+| `MFA_SENSITIVE_ROLES` | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo |
+
+## Banco
+
+`postgres-bootstrap.sql`, uma vez, pelo superusuário do cluster (instruções no próprio arquivo).
+Os nomes `sl_owner`, `sl_app` e `sl_readonly` são obrigatórios (as migrações os citam). O backup
+precisa ser feito pelo superusuário: com `FORCE ROW LEVEL SECURITY`, o `pg_dump` do `sl_owner` falha.
+Restauração num servidor novo: papéis e banco primeiro (este arquivo), depois
+`pg_restore --no-owner --role=sl_owner` e `prisma migrate status`.
+
+## Chaves
+
+As três chaves ficam **fora do banco**. Perder a `DATA_ENCRYPTION_KEY` torna ilegíveis, para sempre,
+CPF/CNS/documentos, chaves PIX de estorno e todos os segredos de MFA; perder a `BLIND_INDEX_KEY`
+quebra a busca e a unicidade por documento. Guarde uma cópia fora do servidor (gerenciador de
+senhas) e nunca as regenere num redeploy.
+
+Na homologação elas ficam nas variáveis do Coolify, e por isso **viajam no backup noturno da VPS
+junto com o banco** (o dump do Coolify e a chave que o decifra vão no mesmo arquivo cifrado): quem
+abrir um desses backups lê os identificadores em claro. Isso contraria o ADR-0009 e só é aceitável
+com dados fictícios. Os backups com essas chaves ficam até 30 dias no armazenamento externo.
+
+## Primeiro acesso
+
+Banco migrado e vazio → `admin:bootstrap`, uma vez, dentro do container (o `docker exec` já recebe
+a `DATABASE_MIGRATION_URL` do ambiente do container):
+
+```bash
+docker exec -it -w /app/apps/api <container> ./node_modules/.bin/tsx src/scripts/admin-bootstrap.ts
+```
+
+Com terminal, a senha provisória aparece uma única vez na tela. Sem terminal, use
+`--non-interactive` com `--credentials-file /tmp/sl-admin.txt` (caminho absoluto: o código é somente
+leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com `rm`.
+`admin:recover` segue o mesmo formato.
+
+## Publicar uma versão
+
+1. Homologar na `develop` e fazer a release para a `main` (CLAUDE.md, "Git").
+2. Conferir a CI verde no SHA exato da `main` que vai subir.
+3. Se a versão traz migração: `pg_dump` do `saude_livre` antes (`docker exec pg18 pg_dump -U postgres
+   -Fc -d saude_livre > /root/pre-<sha>.dump`). As migrações rodam no start do container NOVO enquanto
+   o antigo ainda atende: precisam ser compatíveis com a versão anterior (expandir, depois contrair).
+   Voltar a imagem no Coolify **não** desfaz o schema. O `sl_owner` tem `lock_timeout` de 15 s: uma
+   migração que esbarre num lock falha rápido (o container novo não sobe e o antigo segue no ar).
+   Migração interrompida (erro P3009 no start): `docker exec -w /app/apps/api <container>
+   ./node_modules/.bin/prisma migrate resolve --rolled-back <migração>` e novo deploy.
+4. Levar a `main` para a `producao` com merge (nunca reset/force). O vigia da VPS publica em ~2–5 min.
+
+## Conferência depois de cada deploy
+
+1. `https://<domínio>/login` → 200 e `https://<domínio>/` → 307 para `/login`.
+2. `https://<domínio>/api/v1/health` → 200 com `database: up`.
+3. `http://` e `www.` redirecionam para `https://<domínio>`.
+4. Depois do login: "Meu perfil" → "Sessões ativas" mostra o IP público de quem acessou.
+
+## Antes de dados reais
+
+- Fechar os bloqueios do `DEVELOPMENT_STATUS.md` (documentos LGPD, "Exigir MFA de todos os
+  usuários", varredura de segurança, ambiente definido) e decidir o ambiente (o `ARCHITECTURE.md`
+  recomenda um separado desta VPS).
+- **Banco novo e chaves novas**, guardadas fora do backup do banco (ADR-0009): as atuais já estão nos
+  backups da homologação.
+- Restringir os papéis `sl_*` ao banco `saude_livre` no `pg_hba.conf` (o PostgreSQL compartilhado
+  já foi atualizado para a 18.7 em 27/11/2026) e mantê-lo na versão menor mais recente.
+- **Tirar `MFA_SENSITIVE_ROLES=off` do Coolify** (o MFA volta a ser obrigatório para os papéis
+  sensíveis) e ligar "Exigir MFA de todos os usuários".
+- Rede Docker exclusiva para o web (sem vizinhos alcançando a porta 3100) e cifra em disco.
+- Bloquear `/api/v1/health` para fora (hoje é público e mostra a versão e o estado do banco).

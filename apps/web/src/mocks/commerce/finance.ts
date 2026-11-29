@@ -1,5 +1,8 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
+import { createTitleOperations } from "./titles";
+import { createSettlementOperations } from "./settlements";
+import { createReportOperations } from "./reports";
 import {
   atomic,
   authorize,
@@ -121,7 +124,7 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     async accounts(input) {
       await authorize(s, "finance.read");
       const q = parse(C.FinanceAccountListQuerySchema, input);
-      if (q.unitId) unit(s, q.unitId, "finance.read");
+
       return {
         items: db()
           .accounts.filter(
@@ -198,7 +201,7 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     async openings(input) {
       await authorize(s, "finance.read");
       const q = parse(C.FinanceOpeningListQuerySchema, input);
-      if (q.unitId) unit(s, q.unitId, "finance.read");
+
       return page(
         db().openings.filter((r) => {
           const a = find(db().accounts, r.account.id);
@@ -433,5 +436,38 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     },
     deactivateCategory: (key, v) => changeCategory(key, v, "inactive"),
     reactivateCategory: (key, v) => changeCategory(key, v, "active"),
+
+    ...createTitleOperations(s),
+    ...createSettlementOperations(s),
+    ...createReportOperations(s),
+    async alerts(input) {
+      const result = await createReportOperations(s).alerts(input);
+      const q = parse(C.FinanceAlertQuerySchema, input);
+      const visible = (unitId: string) =>
+        (!q.unitId || unitId === q.unitId) &&
+        (s.networkPermissions.includes("finance.approve") ||
+          (s.permissions.includes("finance.approve") && unitId === s.activeUnitId));
+      for (const t of db().titles.filter(
+        (t) => visible(t.unitId) && t.meta?.flags.includes("paid_upfront") && !t.meta.postReviewed,
+      )) {
+        result.items.push({
+          kind: "paid_upfront_to_review",
+          message: "Despesa já paga aguardando conferência posterior.",
+          unitId: t.unitId,
+          refId: t.id,
+          createdAt: t.meta!.createdAt,
+        });
+      }
+      for (const r of db().recurring.filter((r) => visible(r.unitId) && r.status === "pending_approval")) {
+        result.items.push({
+          kind: "recurring_to_approve",
+          message: "Despesa fixa aguardando aprovação.",
+          unitId: r.unitId,
+          refId: r.id,
+          createdAt: r.created.at,
+        });
+      }
+      return parse(C.FinanceAlertListSchema, result);
+    },
   };
 }

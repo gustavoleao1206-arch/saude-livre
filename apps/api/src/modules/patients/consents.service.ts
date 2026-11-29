@@ -443,6 +443,51 @@ export class ConsentsService {
     await this.systemEvent(tx, auth, client, patientId, purpose, channels, latest, latest.givenByGuardianId);
   }
 
+  /**
+   * CRM (M11 modo A, ADR-0017): a pessoa disse no contato que não quer mais receber. Revoga a finalidade
+   * inteira (todos os canais), com a autoria do último registro e a origem `crm_contact`. A pessoa já está
+   * travada pelo chamador. Devolve o registro gravado.
+   */
+  async revokeFromCrm(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    patientId: string,
+    purpose: ConsentPurpose,
+  ): Promise<string> {
+    const latest = (await this.latestByPurpose(tx, patientId)).get(purpose);
+    if (!latest || latest.channels.length === 0) throw new ProblemException('crm.not_in_list');
+    const event = await tx.consentEvent.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        patientId,
+        purpose,
+        channels: [],
+        termId: null,
+        givenBy: latest.givenBy,
+        givenByGuardianId: latest.givenBy === 'guardian' ? latest.givenByGuardianId : null,
+        method: latest.method ?? 'verbal_in_person',
+        origin: 'crm_contact',
+        recordedBy: auth.user.id,
+        unitId: auth.requestUnitId ?? auth.activeUnitId,
+        recordedAt: this.clock.now(),
+      },
+      select: { id: true },
+    });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'patient.consent_recorded',
+        entityType: 'patient',
+        entityId: patientId,
+        entityLabel: null,
+        changes: { purpose, channels: [], givenBy: latest.givenBy, method: latest.method, origin: 'crm_contact' },
+      },
+      tx,
+    );
+    return event.id;
+  }
+
   /** Reativação de um duplicado (S6): revoga tudo o que ele ainda tinha (os vigentes estão no correto). */
   async revokeAll(
     tx: TenantTransactionClient,

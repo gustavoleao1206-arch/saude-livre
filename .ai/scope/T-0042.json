@@ -1,0 +1,23 @@
+{
+  "$comment": "T-0042 (ADR-0022, pedido do proprietário de 28/11/2026): o cartão CNPJ no cadastro do CNPJ, com 'Atualizar pela Receita', e o endereço no cadastro da unidade. A fachada features/admin/data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/admin/organization.tsx",
+    "apps/web/src/features/admin/components/**",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/app/(app)/unidades/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/features/reports/**",
+    "apps/web/src/features/dashboard/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

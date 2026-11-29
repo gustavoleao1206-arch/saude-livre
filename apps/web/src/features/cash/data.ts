@@ -39,6 +39,20 @@ export interface CashData {
   expense(sessionId: string, input: C.CashExpenseCreateRequest): Promise<C.CashSessionMine>;
   /** `POST /cash/sessions/:id/submit`: fechamento cego (fecha sozinho dentro da tolerância). */
   submit(sessionId: string, input: C.CashSessionSubmitRequest): Promise<C.CashSessionMine>;
+  /**
+   * (0.16.0, decisão 36) `POST /cash/sessions/:id/incomes`: receita extra em dinheiro (até o limite da unidade;
+   * categoria de receita que não é de venda). A sessão com receita extra vai para a conferência.
+   */
+  income(sessionId: string, input: C.CashIncomeCreateRequest): Promise<C.CashSessionMine>;
+  /**
+   * (0.16.0, decisão 35) `POST /cash/sessions/:id/reversal-requests`: pede o estorno da despesa, da receita extra
+   * ou da sangria ainda a receber; outra pessoa decide. O fechamento espera a decisão (`cash.reversal_pending`).
+   */
+  requestReversal(sessionId: string, input: C.CashReversalRequestCreate): Promise<C.CashSessionMine>;
+  /** (0.16.0) `POST /cash/reversal-requests/:id/withdraw`: o operador retira o próprio pedido pendente. */
+  withdrawReversal(id: string): Promise<C.CashSessionMine>;
+  /** (0.16.0) `POST /cash/transfers/:id/cancel`: o operador retira o pedido de suprimento ainda não entregue. */
+  cancelSupply(transferId: string): Promise<C.CashSessionMine>;
 
   // --- Quem confere (`sales.approve`) ---
   /** `GET /cash/sessions` (cursor). */
@@ -59,6 +73,14 @@ export interface CashData {
   transfers(query: C.CashTransferListQuery): Promise<C.CashTransferPage>;
   /** `POST /cash/transfers/:id/receive`: confirma o valor que chegou no cofre (outra pessoa). */
   receiveTransfer(id: string, input: C.CashTransferReceiveRequest): Promise<C.CashTransfer>;
+  /** (0.16.0) `GET /cash/reversal-requests` (cursor): pedidos de estorno da unidade, menos os próprios. */
+  reversals(query: C.CashReversalListQuery): Promise<C.CashReversalRequestPage>;
+  /** (0.16.0) `GET /cash/reversal-requests/:id`: para quem confere ou para quem pediu. */
+  reversal(id: string): Promise<C.CashReversalRequest>;
+  /** (0.16.0) `POST /cash/reversal-requests/:id/approve`: outra pessoa aprova; o estorno é lançado. */
+  approveReversal(id: string, input: C.CashReversalDecisionRequest): Promise<C.CashReversalRequest>;
+  /** (0.16.0) `POST /cash/reversal-requests/:id/reject`: outra pessoa recusa, com motivo. */
+  rejectReversal(id: string, input: C.CashReversalDecisionRequest): Promise<C.CashReversalRequest>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -122,6 +144,32 @@ export function createCashData(session: C.SessionContext): CashData {
           body: parseInput(C.CashSessionSubmitRequestSchema, input),
         }),
       ),
+    income: async (sessionId, input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/incomes", {
+          params: once(sessionId),
+          body: parseInput(C.CashIncomeCreateRequestSchema, input),
+        }),
+      ),
+    requestReversal: async (sessionId, input) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/sessions/{id}/reversal-requests", {
+          params: once(sessionId),
+          body: parseInput(C.CashReversalRequestCreateSchema, input),
+        }),
+      ),
+    withdrawReversal: async (id) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/reversal-requests/{id}/withdraw", { params: once(id) }),
+      ),
+    cancelSupply: async (transferId) =>
+      parseData(
+        C.CashSessionMineSchema,
+        await browserApi.POST("/api/v1/cash/transfers/{id}/cancel", { params: once(transferId) }),
+      ),
 
     sessions: async (query) =>
       parseData(
@@ -182,6 +230,34 @@ export function createCashData(session: C.SessionContext): CashData {
         await browserApi.POST("/api/v1/cash/transfers/{id}/receive", {
           params: once(id),
           body: parseInput(C.CashTransferReceiveRequestSchema, input),
+        }),
+      ),
+    reversals: async (query) =>
+      parseData(
+        C.CashReversalRequestPageSchema,
+        await browserApi.GET("/api/v1/cash/reversal-requests", {
+          params: { query: queryOf(C.CashReversalListQuerySchema, query), header },
+        }),
+      ),
+    reversal: async (id) =>
+      parseData(
+        C.CashReversalRequestSchema,
+        await browserApi.GET("/api/v1/cash/reversal-requests/{id}", { params: byId(id) }),
+      ),
+    approveReversal: async (id, input) =>
+      parseData(
+        C.CashReversalRequestSchema,
+        await browserApi.POST("/api/v1/cash/reversal-requests/{id}/approve", {
+          params: once(id),
+          body: parseInput(C.CashReversalDecisionRequestSchema, input),
+        }),
+      ),
+    rejectReversal: async (id, input) =>
+      parseData(
+        C.CashReversalRequestSchema,
+        await browserApi.POST("/api/v1/cash/reversal-requests/{id}/reject", {
+          params: once(id),
+          body: parseInput(C.CashReversalDecisionRequestSchema, input),
         }),
       ),
   };

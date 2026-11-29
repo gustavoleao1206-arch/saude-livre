@@ -1,0 +1,22 @@
+{
+  "$comment": "T-0020 (logotipo oficial nas telas: barra lateral, login e ícone da aba, com os arquivos de public/brand/ extraídos da letra-caixa enviada pelo proprietário). As fachadas, src/lib/**, src/test/** e os E2E são do Claude.",
+  "allowed": [
+    "apps/web/src/components/shell/**",
+    "apps/web/src/app/(auth)/layout.tsx",
+    "apps/web/src/app/icon.png",
+    "apps/web/src/app/favicon.ico",
+    "apps/web/src/app/globals.css",
+    "apps/web/src/features/demo/**",
+    "apps/web/tests/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/public/**",
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**"
+  ]
+}

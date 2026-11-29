@@ -1,4 +1,5 @@
 "use client";
+import { PackageCancelFields, packageRefund } from "@/features/packages/refund";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import { useCallback, useState, useEffect } from "react";
@@ -9,6 +10,7 @@ import { z } from "zod";
 import * as C from "@sl/contracts";
 import {
   Field,
+  allPages,
   GroupError,
   Notice,
   useCommerce,
@@ -19,13 +21,25 @@ import {
   PersonField,
   PixKeyField,
 } from "./shared";
+import { InvoiceTable } from "./invoice";
 import { ItemsFields, itemInput, newItem } from "./form";
 const cancelRows = z
-  .array(z.object({ itemId: z.string(), quantity: z.number().int().min(0) }))
+  .array(
+    z.object({ itemId: z.string(), quantity: z.number().int().min(0), entitlementIds: z.array(z.string()).optional() }),
+  )
   .transform((v) => v.filter((i) => i.quantity > 0));
 export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () => void }) {
-  const { sales } = useCommerce();
-  const items = sale.items.filter((i) => i.quantity > i.cancelledQuantity),
+  const { sales, unitId } = useCommerce();
+  const doses = useLoad(
+    useCallback(
+      () =>
+        sale.items.some((i) => i.package)
+          ? allPages((cursor) => sales.entitlements({ unitId, saleId: sale.id, cursor, limit: 100 }))
+          : Promise.resolve([] as C.DoseEntitlement[]),
+      [sales, unitId, sale.id, sale.items],
+    ),
+  );
+  const items = sale.items.filter((i) => i.package || i.quantity > i.cancelledQuantity),
     payments = sale.payments.filter((p) => !p.corrected);
   const schema = z
     .object({
@@ -57,11 +71,12 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
     <CommerceForm
       schema={schema}
       defaults={{
-        items: items.map((i) => ({ itemId: i.id, quantity: 0 })),
+        items: items.map((i) => ({ itemId: i.id, quantity: 0, ...(i.package ? { entitlementIds: [] } : {}) })),
         refundPlan: payments.map(() => ({ amount: "0,00" })),
         pixKey: "",
         reason: "",
       }}
+      disabled={sale.items.some((i) => i.package) && (doses.loading || !!doses.error)}
       label="Enviar pedido de cancelamento"
       onSave={async (v) => {
         await sales.createRequest(sale.id, v);
@@ -69,27 +84,40 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
       }}
     >
       <Notice>
-        Selecione as doses a cancelar. Outra pessoa confere os itens, o novo total e todo o plano de devolução.
+        {sale.billing === "invoice"
+          ? "A fatura será reduzida a partir da última parcela, sem plano de devolução. O excedente já pago vira crédito a pagar à empresa."
+          : "Selecione as doses a cancelar. Outra pessoa confere os itens, o novo total e todo o plano de devolução."}
       </Notice>
+      <LoadState state={doses} />
       {items.map((i, index) => (
         <fieldset key={i.id} className="space-y-3 rounded-lg border p-3">
           <legend>
             {i.itemName} · {i.beneficiary?.name}
           </legend>
           <p>
-            {i.quantity - i.cancelledQuantity} restantes · {formatMoney(i.total)}
+            {i.package ? "Pacote · total vigente" : `${i.quantity - i.cancelledQuantity} restantes`} ·{" "}
+            {formatMoney(i.total)}
           </p>
-          <Field
-            name={`items.${index}.quantity`}
-            label={`Doses a cancelar de ${i.itemName}`}
-            type="number"
-            help="Zero mantém este item."
-          />
+          {i.package ? (
+            <PackageCancelFields
+              item={i}
+              index={index}
+              doses={doses.data ?? []}
+              paid={["paid", "partially_refunded"].includes(sale.paymentStatus)}
+            />
+          ) : (
+            <Field
+              name={`items.${index}.quantity`}
+              label={`Doses a cancelar de ${i.itemName}`}
+              type="number"
+              help="Zero mantém este item."
+            />
+          )}
         </fieldset>
       ))}
       <GroupError name="items" />
-      <CancellationPreview sale={sale} />
-      <h3 className="font-semibold">Plano de devolução por pagamento</h3>
+      <CancellationPreview sale={sale} doses={doses.data ?? []} />
+      {sale.billing === "counter" && <h3 className="font-semibold">Plano de devolução por pagamento</h3>}
       <GroupError name="refundPlan" />
       {payments.map((p, index) => (
         <fieldset key={p.id} className="space-y-3 rounded-lg border p-3">
@@ -104,7 +132,7 @@ export function CancellationForm({ sale, onSave }: { sale: C.Sale; onSave: () =>
           <p>Forma original: {C.REFUND_METHOD_LABELS[refundMethod(p.method)]}</p>
         </fieldset>
       ))}
-      <RefundKey payments={payments} />
+      {sale.billing === "counter" && <RefundKey payments={payments} />}
       <Field name="reason" label="Motivo do cancelamento" type="textarea" />
     </CommerceForm>
   );
@@ -127,15 +155,21 @@ function RefundKey({ payments }: { payments: C.SalePayment[] }) {
     <PixKeyField help="Use a chave do titular do pagamento. Após o envio, somente a máscara ficará visível." />
   ) : null;
 }
-function CancellationPreview({ sale }: { sale: C.Sale }) {
+function CancellationPreview({ sale, doses }: { sale: C.Sale; doses: C.DoseEntitlement[] }) {
   const { control } = useFormContext();
-  const items = useWatch({ control, name: "items" }) as { itemId: string; quantity: number }[];
+  const items = useWatch({ control, name: "items" }) as {
+    itemId: string;
+    quantity: number;
+    entitlementIds?: string[];
+  }[];
   let value = 0n;
   try {
     for (const v of items) {
       if (v.quantity > 0) {
         const i = sale.items.find((i) => i.id === v.itemId)!;
-        value += C.cancelledDosesValue(C.moneyToCents(i.total), i.quantity - i.cancelledQuantity, v.quantity);
+        value += i.package
+          ? packageRefund(i, doses, v.entitlementIds ?? [])
+          : C.cancelledDosesValue(C.moneyToCents(i.total), i.quantity - i.cancelledQuantity, v.quantity);
       }
     }
   } catch {
@@ -148,6 +182,7 @@ function CancellationPreview({ sale }: { sale: C.Sale }) {
       C.moneyToCents(sale.refundPendingTotal),
       next,
     );
+  if (sale.billing === "invoice") return <InvoiceTable sale={sale} newTotal={C.centsToMoney(next)} />;
   return (
     <div role="status" className="rounded-lg bg-muted p-4">
       <p>Novo total: {formatMoney(C.centsToMoney(next))}</p>
@@ -182,7 +217,7 @@ export function ExchangeForm({
           schema={schema}
           defaults={{
             cancel: sale.items
-              .filter((i) => i.quantity > i.cancelledQuantity)
+              .filter((i) => !i.package && i.quantity > i.cancelledQuantity)
               .map((i) => ({ itemId: i.id, quantity: 0 })),
             add: [newItem()],
             reason: "",
@@ -210,7 +245,7 @@ export function ExchangeForm({
             cancelamento com devolução na tela anterior.
           </Notice>
           {sale.items
-            .filter((i) => i.quantity > i.cancelledQuantity)
+            .filter((i) => !i.package && i.quantity > i.cancelledQuantity)
             .map((i, index) => (
               <Field
                 key={i.id}
@@ -221,7 +256,8 @@ export function ExchangeForm({
               />
             ))}
           <GroupError name="cancel" />
-          <ItemsFields prices={prices.data.items} name="add" />
+          <Notice>As doses do pacote saem pelo cancelamento</Notice>
+          <ItemsFields prices={prices.data.items.filter((p) => p.itemKind !== "package")} name="add" excludePackages />
           <GroupError name="add" />
           <Field name="reason" label="Motivo da troca" type="textarea" />
         </CommerceForm>

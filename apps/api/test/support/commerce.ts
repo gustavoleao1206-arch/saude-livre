@@ -27,10 +27,25 @@ export interface Comercial {
   readonly pagamentoId: string;
   /** Sangria de R$ 10 a receber no cofre. */
   readonly sangriaId: string;
+  /** (0.16.0) Pedido de estorno da sangria, retirado pelo próprio operador (não trava a sessão). */
+  readonly estornoCaixaId: string;
   /** Pedido de cancelamento (1 dose) pendente, com devolução em dinheiro no plano. */
   readonly pedidoId: string;
   /** Devolução pendente (gravada direto no banco: a aprovação exigiria outra pessoa). */
   readonly devolucaoId: string;
+  /** (Etapa 4b) Empresa cliente (com contato) e contrato ativo da unidade, com preço da vacina. */
+  readonly empresaId: string;
+  readonly empresaNome: string;
+  readonly empresaCnpj: string;
+  readonly contratoId: string;
+  /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
+  readonly tituloId: string;
+  /** (0.16.1) Despesa fixa mensal em rascunho (contraparte em texto, categoria de despesa). */
+  readonly despesaFixaId: string;
+  /** (Etapa 4b, parte 4) Baixa de um título manual a receber na conta bancária, a linha e uma transferência. */
+  readonly baixaId: string;
+  readonly linhaBaixaId: string;
+  readonly transferenciaId: string;
 }
 
 async function created<T>(promise: Promise<{ status: number; body: unknown }>, what: string): Promise<T> {
@@ -87,6 +102,86 @@ export async function semearComercial(
     nav.post('/finance/openings', { accountId: cofre.id, amount: '10.00' }, chave()),
     'saldo inicial',
   );
+  // (Etapa 4b) Empresa e contrato ativo, pela API.
+  const empresaNome = `Empresa Cliente ${rotulo} Ltda`;
+  const empresaCnpj = rotulo === 'A' ? '91734526000150' : '62841739000183';
+  const empresa = await created<{ id: string }>(
+    nav.post(
+      '/client-companies',
+      { cnpj: empresaCnpj, corporateName: empresaNome, contactName: `Contato ${rotulo}` },
+      chave(),
+    ),
+    'empresa cliente',
+  );
+  const contrato = await created<{ id: string; version: number }>(
+    nav.post(
+      '/company-contracts',
+      {
+        companyId: empresa.id,
+        unitId,
+        startsOn: '2026-01-01',
+        paymentTermDays: 30,
+        prices: [{ itemKind: 'vaccine', itemId: vacinaId, price: '120.00' }],
+      },
+      chave(),
+    ),
+    'contrato',
+  );
+  const ativado = await nav.post(`/company-contracts/${contrato.id}/activate`, { version: contrato.version }, chave());
+  if (ativado.status !== 200)
+    throw new Error(`ativação do contrato: ${ativado.status} ${JSON.stringify(ativado.body)}`);
+  const titulos = await created<{ items: { id: string }[] }>(
+    nav.post(
+      '/finance/titles',
+      {
+        direction: 'payable',
+        unitId,
+        counterparty: { kind: 'other', name: `Concessionária ${rotulo}` },
+        categoryId: categoria.id,
+        description: `Conta de energia ${rotulo}`,
+        dueOn: '2026-12-31',
+        amount: '50.00',
+      },
+      chave(),
+    ),
+    'conta a pagar manual',
+  );
+  const receita = await created<{ id: string }>(
+    nav.post('/finance/categories', { direction: 'income', name: `Receitas ${rotulo}` }, chave()),
+    'categoria de receita',
+  );
+  const aReceber = await created<{ items: { id: string }[] }>(
+    nav.post(
+      '/finance/titles',
+      {
+        direction: 'receivable',
+        unitId,
+        counterparty: { kind: 'company', companyId: empresa.id },
+        categoryId: receita.id,
+        description: `Aluguel da sala ${rotulo}`,
+        dueOn: '2026-01-02',
+        amount: '40.00',
+      },
+      chave(),
+    ),
+    'conta a receber manual',
+  );
+  const baixa = await created<{ id: string; lines: { id: string }[] }>(
+    nav.post(
+      '/finance/settlement-batches',
+      { accountId: banco.id, settledOn: '2026-01-02', lines: [{ titleId: aReceber.items[0]!.id, principal: '40.00' }] },
+      chave(),
+    ),
+    'baixa',
+  );
+  const transferencia = await created<{ id: string }>(
+    nav.post(
+      '/finance/transfers',
+      { kind: 'transfer', fromAccountId: banco.id, toAccountId: cofre.id, amount: '1.00' },
+      chave(),
+    ),
+    'transferência',
+  );
   // (C-13) Caixa, sessão, venda, pagamento, sangria e pedido, pela API.
   const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unitId } });
   const caixa = await created<{ id: string }>(
@@ -131,6 +226,18 @@ export async function semearComercial(
     nav.post(`/cash/sessions/${sessao.id}/withdrawals`, { amount: '10.00', note: 'Para o cofre' }, naUnidade()),
     'sangria',
   );
+  const estorno = await created<{ reversalRequests: { id: string }[] }>(
+    nav.post(
+      `/cash/sessions/${sessao.id}/reversal-requests`,
+      { target: 'withdrawal', targetId: sangria.withdrawals[0]!.id, reason: `Estorno sintético ${rotulo}` },
+      naUnidade(),
+    ),
+    'pedido de estorno',
+  );
+  const estornoCaixaId = estorno.reversalRequests[0]!.id;
+  const retirado = await nav.post(`/cash/reversal-requests/${estornoCaixaId}/withdraw`, {}, naUnidade());
+  if (retirado.status !== 200)
+    throw new Error(`retirada do estorno: ${retirado.status} ${JSON.stringify(retirado.body)}`);
   const pedido = await created<{ id: string }>(
     nav.post(
       `/sales/${rascunho.id}/requests`,
@@ -161,8 +268,34 @@ export async function semearComercial(
     direitoId: direitos.items[0]!.id,
     pagamentoId: paga.payments[0]!.id,
     sangriaId: sangria.withdrawals[0]!.id,
+    estornoCaixaId,
     pedidoId: pedido.id,
     devolucaoId: '',
+    empresaId: empresa.id,
+    empresaNome,
+    empresaCnpj,
+    contratoId: contrato.id,
+    tituloId: titulos.items[0]!.id,
+    despesaFixaId: (
+      await created<{ id: string }>(
+        nav.post(
+          '/finance/recurring-payables',
+          {
+            unitId,
+            counterparty: { kind: 'other', name: `Imobiliária ${rotulo}` },
+            categoryId: categoria.id,
+            description: `Aluguel da unidade ${rotulo}`,
+            amount: '1000.00',
+            firstDueOn: '2026-12-10',
+          },
+          chave(),
+        ),
+        'despesa fixa',
+      )
+    ).id,
+    baixaId: baixa.id,
+    linhaBaixaId: baixa.lines[0]!.id,
+    transferenciaId: transferencia.id,
   };
 }
 
@@ -200,6 +333,14 @@ export const idsComerciais = (c: Comercial): string[] => [
   c.direitoId,
   c.pagamentoId,
   c.sangriaId,
+  c.estornoCaixaId,
   c.pedidoId,
   c.devolucaoId,
+  c.empresaId,
+  c.contratoId,
+  c.tituloId,
+  c.despesaFixaId,
+  c.baixaId,
+  c.linhaBaixaId,
+  c.transferenciaId,
 ];

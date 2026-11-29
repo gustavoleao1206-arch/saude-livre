@@ -452,9 +452,10 @@ export class SalePaymentsService {
               .filter((i) => i.quantity > i.cancelledQuantity)
               .map((item) => ({ item, quantity: item.quantity - item.cancelledQuantity, amount: m2(item.total) }))
         ).map(({ item, quantity, amount }) => {
-          const hidden = item.itemKind === 'vaccine' && !visible.has(item.beneficiaryPersonId ?? '');
+          // M09: o pacote também revela a vacina da pessoa (dado de saúde).
+          const hidden = item.itemKind !== 'service' && !visible.has(item.beneficiaryPersonId ?? '');
           return {
-            itemName: hidden ? 'Vacina' : (names.item.get((item.vaccineId ?? item.serviceId)!) ?? ''),
+            itemName: hidden ? 'Vacina' : (names.item.get((item.vaccineId ?? item.serviceId ?? item.packageId)!) ?? ''),
             beneficiaryName:
               hidden || !item.beneficiaryPersonId ? null : (names.person.get(item.beneficiaryPersonId) ?? null),
             quantity,

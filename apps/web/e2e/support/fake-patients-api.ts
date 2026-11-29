@@ -26,6 +26,8 @@ const ROUTES = [
   route("POST", "patients/search", 200, (api, _ids, body) => api.search(body)),
   route("GET", "patients/recent", 200, (api) => api.recent()),
   route("POST", "patients/duplicate-check", 200, (api, _ids, body) => api.duplicateCheck(body)),
+  // ADR-0012 (T-0025): a consulta de CPF simulada, com as regras do mock.
+  route("POST", "patients/cpf-lookup", 200, (api, _ids, body) => api.cpfLookup(body)),
   route("POST", "patients", 201, (api, _ids, body) => api.create(body), true),
   route("GET", "patients/:id", 200, (api, [id]) => api.get(id!)),
   route("PATCH", "patients/:id", 200, (api, [id], body) => api.update(id!, body)),

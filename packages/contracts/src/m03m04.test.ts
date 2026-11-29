@@ -26,7 +26,7 @@ import {
   StockLossCreateRequestSchema,
   StockReceiptCreateRequestSchema,
   StockRecallCreateRequestSchema,
-  supplierLicenseStatus,
+  SupplierCreateRequestSchema,
   TemperatureReadingCreateRequestSchema,
   ticksToUnitPrice,
   unitPriceToTicks,
@@ -154,11 +154,15 @@ describe('catálogo e fornecedores', () => {
     expect(normalizeCatalogName('FEBRE   amarela')).toBe('febre amarela');
   });
 
-  it('situação da licença do fornecedor', () => {
-    expect(supplierLicenseStatus(null, '2026-11-12')).toBe('missing');
-    expect(supplierLicenseStatus('2026-11-11', '2026-11-12')).toBe('expired');
-    expect(supplierLicenseStatus('2026-12-12', '2026-11-12')).toBe('expiring');
-    expect(supplierLicenseStatus('2026-12-13', '2026-11-12')).toBe('valid');
+  it('fornecedor sem AFE nem licença (0.13.1): os campos antigos são ignorados no cadastro', () => {
+    const r = SupplierCreateRequestSchema.parse({
+      cnpj: '11.444.777/0001-61',
+      corporateName: 'Distribuidora Sintética',
+      afeNumber: '1.23456-7',
+      licenseValidUntil: '2099-12-31',
+    });
+    expect(r).not.toHaveProperty('afeNumber');
+    expect(r).not.toHaveProperty('licenseValidUntil');
   });
 });
 

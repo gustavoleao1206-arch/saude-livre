@@ -84,8 +84,8 @@ A mesma tabela fica em `FINANCE_MOVEMENT_SIGNS`, no `@sl/contracts`.
 ### 6. Ordem global das travas
 
 1. estoque (só no recebimento do M04, que cria títulos e nunca chama `finance_post`);
-2. contrato;
-3. venda;
+2. venda;
+3. contrato (`FOR SHARE` na confirmação e na aprovação do desconto; `FOR NO KEY UPDATE` no encerramento e no cancelamento, que não travam venda);
 4. número;
 5. pedido da venda;
 6. sessão de caixa;
@@ -94,7 +94,8 @@ A mesma tabela fica em `FINANCE_MOVEMENT_SIGNS`, no `@sl/contracts`.
 9. saldos das contas (crescente).
 
 - As leituras de configuração (regra do adquirente, conta de recebimento, categoria) não travam.
-- A baixa agrupada do adquirente nunca lê nem atualiza vendas.
+- A baixa agrupada do adquirente nunca lê nem atualiza vendas: a baixa trava só as vendas da fatura, do crédito, da devolução e do PIX do balcão (revisão da 4b, D9/N14).
+- _Revisão da 4b (15/11/2026, D9):_ a ordem acima é a da implementação (venda antes do contrato). Nenhum caminho trava contrato → venda nem título → venda sem a venda antes, então não há ciclo.
 
 ### 7. Conferência
 

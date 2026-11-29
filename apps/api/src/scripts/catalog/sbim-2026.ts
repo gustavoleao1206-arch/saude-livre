@@ -1,0 +1,109 @@
+import type { VaccineCreateRequest } from '@sl/contracts';
+
+/**
+ * Vacinas dos Calendários de Vacinação SBIm 2026/2027 disponíveis nos serviços PRIVADOS de vacinação
+ * (coluna "Serviços privados de vacinação" dos calendários prematuro, criança, adolescente, adulto,
+ * gestante e idoso). Lista aprovada pelo proprietário em 21/11/2026 ("só as 26").
+ *
+ * Ficaram de fora:
+ * - só da rede pública: Covid-19, imunoglobulinas (IGHAHB, IGHAVZ, IGHAT), pentavalente e tríplice de
+ *   células inteiras, dT, VIP isolada, Hib isolada, rotavírus monovalente, HPV4 e VPC10;
+ * - BCG: só da rede pública no calendário (decisão do proprietário em 22/11: fica de fora).
+ *
+ * Em 22/11/2026 o proprietário incluiu a raiva (pré-exposição) e os anticorpos monoclonais contra o VSR
+ * (nirsevimabe e clesrovimabe), que estão na rede privada. Os anticorpos entram na linha VSR do cartão.
+ *
+ * `cardGroup` (22/11/2026, 0.9.0): a linha do cartão de vacinas impresso, a validar pelo responsável técnico.
+ * Sem linha no cartão ("Outras vacinas"): a meningocócica C e a hepatites A e B combinada.
+ * `alsoCovers` (0.10.0): as combinadas contam também para outras linhas nos esquemas (hexavalente → hepatite B,
+ * tetraviral → varicela, hepatites A e B → as duas).
+ */
+export const SBIM_2026_PRIVATE_VACCINES: readonly VaccineCreateRequest[] = [
+  { name: 'Hepatite B', abbreviation: 'HepB', route: 'intramuscular', cardGroup: 'hepatitis_b' },
+  {
+    name: 'Hexavalente acelular (DTPa-HB-VIP-Hib)',
+    abbreviation: 'Hexa',
+    route: 'intramuscular',
+    cardGroup: 'hexa_penta',
+    alsoCovers: ['hepatitis_b'],
+  },
+  {
+    name: 'Pentavalente acelular (DTPa-VIP-Hib)',
+    abbreviation: 'Penta acelular',
+    route: 'intramuscular',
+    cardGroup: 'hexa_penta',
+  },
+  {
+    name: 'Tríplice bacteriana acelular infantil',
+    abbreviation: 'DTPa',
+    route: 'intramuscular',
+    cardGroup: 'dtpa_ipv',
+  },
+  { name: 'Tetravalente acelular com pólio', abbreviation: 'DTPa-VIP', route: 'intramuscular', cardGroup: 'dtpa_ipv' },
+  {
+    name: 'Tríplice bacteriana acelular do tipo adulto',
+    abbreviation: 'dTpa',
+    route: 'intramuscular',
+    cardGroup: 'dtpa_adult',
+  },
+  {
+    name: 'Tríplice bacteriana adulto com pólio',
+    abbreviation: 'dTpa-VIP',
+    route: 'intramuscular',
+    cardGroup: 'dtpa_adult',
+  },
+  { name: 'Rotavírus pentavalente', abbreviation: 'RV5', route: 'oral', cardGroup: 'rotavirus' },
+  {
+    name: 'Pneumocócica conjugada 20-valente',
+    abbreviation: 'VPC20',
+    route: 'intramuscular',
+    cardGroup: 'pneumococcal',
+  },
+  {
+    name: 'Pneumocócica conjugada 15-valente',
+    abbreviation: 'VPC15',
+    route: 'intramuscular',
+    cardGroup: 'pneumococcal',
+  },
+  { name: 'Meningocócica C conjugada', abbreviation: 'MenC', route: 'intramuscular', cardGroup: null },
+  { name: 'Meningocócica ACWY conjugada', abbreviation: 'MenACWY', route: 'intramuscular', cardGroup: 'meningo_acwy' },
+  { name: 'Meningocócica B', abbreviation: 'MenB', route: 'intramuscular', cardGroup: 'meningo_b' },
+  { name: 'Influenza trivalente', abbreviation: 'Influenza 3V', route: 'intramuscular', cardGroup: 'influenza' },
+  { name: 'Influenza quadrivalente', abbreviation: 'Influenza 4V', route: 'intramuscular', cardGroup: 'influenza' },
+  { name: 'Influenza trivalente de alta dose', abbreviation: 'HD3V', route: 'intramuscular', cardGroup: 'influenza' },
+  { name: 'Febre amarela', abbreviation: 'FA', route: 'subcutaneous', cardGroup: 'yellow_fever' },
+  { name: 'Hepatite A', abbreviation: 'HepA', route: 'intramuscular', cardGroup: 'hepatitis_a' },
+  {
+    name: 'Hepatites A e B',
+    abbreviation: 'HepA+B',
+    route: 'intramuscular',
+    cardGroup: null,
+    alsoCovers: ['hepatitis_a', 'hepatitis_b'],
+  },
+  { name: 'Tríplice viral (sarampo, caxumba e rubéola)', abbreviation: 'SCR', route: 'subcutaneous', cardGroup: 'mmr' },
+  {
+    name: 'Tetraviral (sarampo, caxumba, rubéola e varicela)',
+    abbreviation: 'SCRV',
+    route: 'subcutaneous',
+    cardGroup: 'mmr',
+    alsoCovers: ['varicella'],
+  },
+  { name: 'Varicela', abbreviation: 'VZ', route: 'subcutaneous', cardGroup: 'varicella' },
+  { name: 'HPV nonavalente', abbreviation: 'HPV9', route: 'intramuscular', cardGroup: 'hpv' },
+  { name: 'Herpes-zóster recombinante', abbreviation: 'VZR', route: 'intramuscular', cardGroup: 'zoster' },
+  { name: 'Dengue (Qdenga)', abbreviation: 'Dengue', route: 'subcutaneous', cardGroup: 'dengue' },
+  { name: 'Vírus sincicial respiratório', abbreviation: 'VSR', route: 'intramuscular', cardGroup: 'rsv' },
+  { name: 'Raiva (inativada)', abbreviation: 'Raiva', route: 'intramuscular', cardGroup: null },
+  {
+    name: 'Nirsevimabe (anticorpo monoclonal contra o VSR)',
+    abbreviation: 'Nirsevimabe',
+    route: 'intramuscular',
+    cardGroup: 'rsv',
+  },
+  {
+    name: 'Clesrovimabe (anticorpo monoclonal contra o VSR)',
+    abbreviation: 'Clesrovimabe',
+    route: 'intramuscular',
+    cardGroup: 'rsv',
+  },
+];

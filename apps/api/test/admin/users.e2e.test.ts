@@ -307,14 +307,15 @@ describe('administração: usuários e vínculos (sl_test)', () => {
     });
 
     it('operador com menos permissões: não gerencia nem concede além do que tem (3.6.2/3.6.4)', async () => {
-      // Papel personalizado: gerencia usuários, mas só tem o que o Caixa tem (painel, vendas, caixa e a
-      // consulta de pacientes da decisão 14 da Etapa 4).
+      // Papel personalizado: gerencia usuários, mas só tem o que o Caixa tem (painel, vendas, caixa, a
+      // consulta de pacientes da decisão 14 da Etapa 4 e a de pacotes do M09).
       const res = await admin.post('/roles', {
         name: 'Supervisor de caixa',
         scope: 'unit',
         permissions: [
           'admin.users.manage',
           'dashboard.view',
+          'packages.read',
           'patients.read',
           'sales.read',
           'sales.write',

@@ -60,6 +60,8 @@ scripts/        setup, check, scope guard, codex-task, backup, hooks
 
 - **Estoque**: livro-razão imutável (`StockMovement`: ENTRY, RESERVE, RELEASE, CONSUME, LOSS, BLOCK, UNBLOCK, TRANSFER_OUT/IN, ADJUST) + `StockBalance (unit, lot)` com `on_hand`, `reserved`, `blocked` e `CHECK` impedindo negativo; disponível = on_hand − reserved − blocked; lock `FOR UPDATE` em ordem determinística; **FEFO** entre lotes elegíveis (não vencidos na data de aplicação, não bloqueados).
 - **Vendas/pacotes/aplicações**: eventos distintos — `Sale` (unidade de venda), `Payment` (unidade de recebimento), `DoseEntitlement` (uma linha por dose contratada; PENDENTE → AGENDADA → RESERVADA → APLICADA | CANCELADA | EXPIRADA), `Appointment`, `Reservation`, `Application` (registro clínico, unidade executora). Venda antecipada **não** baixa estoque; a baixa ocorre no consumo, na unidade executora.
+- **Agenda (M07a, ADR-0018)**: grade por unidade no fuso dela; a reserva de estoque (a 7 dias da data, no lote que vale na data, FEFO puro em `@sl/contracts`) aponta os movimentos `reserve`/`release`/`consume` do razão, sem coluna nova nele; a soma das reservas abertas confere com o `reserved` de cada saldo.
+- **Mensagens do serviço (ADR-0019)**: um canal por adaptador (simulado, desligado ou o WhatsApp oficial), fila só de inclusão, sem o texto da mensagem; o webhook só existe no modo real e confere a assinatura antes de qualquer efeito.
 - **Convenções**: UUIDv7, `timestamptz` UTC (fuso por unidade), `numeric(14,2)`, lock otimista (`version`), exclusão lógica em cadastros, estorno em vez de UPDATE/DELETE em razões, `Idempotency-Key` em POSTs críticos.
 
 ## 6. Segurança
@@ -76,4 +78,5 @@ Detalhes em ADR-0004 e ADR-0005. Resumo:
 |---|---|
 | Desenvolvimento local | PostgreSQL em Docker (127.0.0.1:5433), API :3333, web :3100 |
 | CI | GitHub Actions com PostgreSQL efêmero |
-| Homologação/produção | **A definir com o proprietário** (recomendação: ambiente separado da VPS atual, no Brasil, por se tratar de dados de saúde) |
+| Homologação | VPS compartilhada (Hostinger, Brasil; Coolify/Traefik) em https://ccasaude.com, **só com dados fictícios** — decisão do proprietário em 27/11/2026. Imagem e operação em `infra/production/` |
+| Produção (dados reais) | **A definir com o proprietário** (recomendação mantida: ambiente separado da VPS atual, no Brasil, por se tratar de dados de saúde). Pré-requisitos em `infra/production/README.md` |

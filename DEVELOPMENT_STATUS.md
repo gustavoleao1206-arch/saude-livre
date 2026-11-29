@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 14/11/2026 pelo Claude._
+_Atualizado em 27/11/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -113,7 +113,160 @@ _Atualizado em 14/11/2026 pelo Claude._
 - **Decisões 20 a 27** aprovadas pelo proprietário em 14/11/2026 ("Aprovo"):
   - API e banco: contratos 0.5.4 e migração `20261114190000_m05_decisoes_4a`;
   - telas: T-0016 (Codex, aprovada na rodada 1; `.ai/reports/T-0016-review.md`).
-- **Próximo:** release da 4a na `main` (merge do `develop`, com a confirmação do proprietário para o push); depois a 4b (C-14: contratos 0.6.0, empresas, títulos, baixas e fluxo de caixa).
+- **Release da 4a na `main`** (1e17c94), com a CI verde.
+- **Etapa 4b iniciada** em 14/11/2026 ("Pode começar"). Plano e decisões de implementação em `.ai/architecture/C-14-execucao.md`.
+  - **C-14, parte 1 concluída:** contratos 0.6.0 (empresas clientes e contratos); permissões `companies.read` e `companies.manage` (o Financeiro passa a gerir as empresas); migração `20261114210000_m05_empresas_contratos` (3 tabelas, regras de transição no banco, FKs das colunas de empresa e contrato da 4a); API `/client-companies` e `/company-contracts` (12 rotas, na matriz de isolamento); `test/commerce/companies.e2e.test.ts`.
+  - **C-14, parte 2 concluída:** venda à empresa pelo contrato (preço do contrato, beneficiário opcional, `companies.read` na unidade), fatura na confirmação (títulos `sale_invoice` nas parcelas e no prazo do contrato), cancelamento que reduz a fatura a partir da última parcela; migração `20261114220000_m05_venda_empresa` (contexto da fatura, contrato vigente na confirmação, fatura × total no commit e na conferência do razão); `test/commerce/company-sales.e2e.test.ts`. O mock do web só compila com o contrato (a venda à empresa nas telas vem na T-0014).
+  - **C-14, parte 3 concluída:** títulos a receber e a pagar (`/finance/titles`, 8 rotas): lista por vencimento, lançamento manual com parcelas, edição só dos títulos do Financeiro, conferência, aprovação e cancelamento por outra pessoa, chave PIX da devolução com o titular (S5, auditada); migração `20261114230000_m06_titulos`; `test/commerce/finance-titles.e2e.test.ts`.
+  - **C-14, parte 4 concluída:** baixas simples e agrupadas (empresa, fornecedor, adquirente com débito e ajuste), estorno por outra pessoa, crédito da empresa no cancelamento da venda já paga, devolução por PIX concluída pela baixa (N8), PIX do balcão confirmado pela baixa, transferências, depósito pelo trânsito e extrato por unidade (S11); migração `20261115000000_m06_baixas`; `test/commerce/settlements.e2e.test.ts`.
+  - **C-14, parte 5 concluída:** contas a pagar das notas do M04 (duplicatas, marcas, aprovação dispensada pela decisão 12, estorno do recebimento), fluxo de caixa (`/finance/cash-flow`) e alertas da 4b (`/finance/alerts`); S12 pelo alerta do débito do adquirente. **C-14 concluída.**
+  - **Decisão 28** (N2, PIX do balcão que nunca chegou) aprovada em 15/11/2026 ("aprovo") e implementada: `POST /finance/titles/:id/not-received`, migração `20261115010000_m06_pix_nao_recebido`.
+  - **T-0014** (telas da 4b, Codex):
+    - **rodada 1:** aprovada com correções (`.ai/reports/T-0014-review.md`). As 5 falhas do E2E eram de localizadores;
+    - **revisão independente:** nenhum vazamento de LGPD. Os achados viraram a rodada 2;
+    - **rodada 2:** interrompida pelo limite de uso do Codex. A parte feita está salva no WIP `076e384`, e a rodada **retoma em 18/11**, como o proprietário decidiu.
+  - **Contratos 0.6.1** (pedidos da T-0014):
+    - o detalhe do título traz as baixas e a multa e os juros do contrato (`suggestLateCharges()`);
+    - os serviços passam a ser visíveis para quem gere empresas;
+    - a lista de vendas mostra a razão social.
+  - **Achados da revisão na API, corrigidos:**
+    - o estorno que gerava 500 agora responde 409;
+    - a linha de baixa negativa é recusada;
+    - o alerta de vencido usa o dia da unidade.
+  - **Decisão 28 estendida** em 15/11/2026 ("estender"): a devolução com o Financeiro ainda não paga cai junto com o "não recebido". Migração `20261115020000_m06_nao_recebido_devolucao`.
+  - **Homologação:** a NF-e sintética com duplicatas está em `docs/homologacao/`. O roteiro da 4b no README fica para depois da rodada 2.
+  - **Revisão independente da API da 4b** (15/11/2026; `.ai/reports/etapa4b-revisao.md`):
+    - **achados ALTA corrigidos:**
+      - extrato do caixa em uso;
+      - dispensa de aprovação depois da mudança de valor;
+      - cancelamento com parcela paga em parte;
+      - linha num lote já lançado;
+    - **migração:** `20261115030000_m06_revisao_4b`;
+    - **decisões do proprietário:** seção 3 do relatório;
+    - **prompt da rodada 3 da T-0014:** traz as regras novas para o mock.
+  - **Decisões 29 a 33** aprovadas em 15/11/2026 ("aprovo recomendações"). As de 29 a 32 já estão implementadas (contratos 0.6.2, migração `20261115040000_m06_decisoes_29_32`):
+    - **29:** teto da baixa, com a autorização de outra pessoa;
+    - **30:** depósito com diferença confirmado por outra pessoa;
+    - **31:** abatimento;
+    - **32:** busca de empresa no corpo e CNPJ mascarado na auditoria.
+
+    A 33 (reparcelamento) fica para depois.
+  - **Pendências baixas da revisão** (16/11/2026; contratos 0.6.3): S6, S7, S8, N12 e D9 resolvidos; N8 e "vendido × recebido" decididos sem mudança.
+  - **Pendências da revisão, 17/11/2026:**
+    - S9, D5/S11 e D12 (em parte) resolvidos, com a migração `20261117000000_m06_travas_marcas_devolucao`;
+    - ficam pendentes o estorno do ajuste do adquirente e o cancelamento por origem no banco.
+  - **T-0014 aprovada na rodada 3** (18/11/2026):
+    - commit `9b9e030`, mesclado no `develop` em `9ec4e96`;
+    - E2E com 215 de 215;
+    - os ajustes do revisor seguem na T-0017, com os contratos 0.6.4.
+  - **T-0017 aprovada** (19/11/2026; `.ai/reports/T-0017-review.md`):
+    - commit `9ae564c`, mesclado no `develop` em `992bb0a`;
+    - fila de aprovações sem ler vendas, botões de decisão pelos contratos 0.6.4, depósito com diferença sem o botão, baixa estável e o teste instável de CNPJ corrigido;
+    - web 1.719 testes, API 958 e E2E com 215 de 215.
+  - **C-15b:** o roteiro "Testar a Etapa 4b sozinho" está no README (`300101e`), com os rótulos reais das telas e as decisões 28 a 31.
+  - **C-15b concluída:** E2E de ponta a ponta da 4b (`apps/web/e2e/finance-real.spec.ts`, projeto `fullstack-finance`):
+    - empresa e contrato pela tela, venda à empresa com fatura, baixa agrupada e estorno por outra pessoa;
+    - conta a pagar com o teto de juros (decisão 29) e o abatimento (decisão 31);
+    - depósito com diferença confirmado por outra pessoa (decisão 30), extrato, fluxo de caixa e alertas;
+    - 51 de 51 no `sl_test`, numa worktree à parte.
+  - **Revisão final da 4b** (20/11/2026; `.ai/reports/etapa4b-revisao-final.md`), com um revisor funcional:
+    - 12 achados, 10 no roteiro e 2 nas regras de dinheiro;
+    - o roteiro foi corrigido: o Gerente recebe a nota, o fornecedor da Etapa 3 vem antes, o débito da maquininha entra sozinho, e o fluxo de caixa e os alertas estão como a tela mostra;
+    - o teto da decisão 29 passou a somar as baixas do título (migração `20261120000000_m06_teto_acumulado`);
+    - F7 aprovado pelo proprietário (20/11): na conta a pagar, o desconto acima de 5 % do principal entra no teto (contratos 0.6.5, migração `20261120010000_m06_desconto_a_pagar`);
+    - as telas e o mock seguiram na T-0018.
+  - **T-0018 aprovada** (21/11/2026; `.ai/reports/T-0018-review.md`):
+    - o aviso do teto nas telas e o mock somam as baixas do título e contam o desconto a pagar (F6/F7);
+    - o aviso "Você alterou o valor" fica só antes da aprovação;
+    - web 1.729 testes, API 958 e E2E com 215 de 215.
+  - **T-0019 aprovada** (21/11/2026, rodada 2; `.ai/reports/T-0019-review.md`):
+    - identidade visual do manual da marca: cores, degradê e fonte Cabin;
+    - marca em texto até chegarem os arquivos oficiais do logotipo;
+    - web 1.760 testes, API 958 e E2E com 215 de 215.
+  - **Consulta de CPF no cadastro** (21/11/2026, ADR-0012; contratos 0.7.0):
+    - feita a API: rota `POST /patients/cpf-lookup`, fornecedor simulado fora de produção, limite próprio e auditoria sem o CPF;
+    - telas feitas na T-0025 (22/11, `.ai/reports/T-0025-review.md`): o novo cadastro começa pelo CPF e pelo nascimento, e a consulta preenche o nome;
+    - faltam a contratação do Serpro pelo proprietário e o adaptador real.
+  - **Catálogo SBIm 2026/2027** (21/11/2026): comando `catalog:import-vaccines` com as 26 vacinas da rede privada aprovadas pelo proprietário ("só as 26").
+    - Importadas no `sl_dev`.
+    - BCG, raiva e os anticorpos contra o VSR esperam a decisão dele.
+  - **T-0020 aprovada** (21/11/2026): logotipo oficial, extraído da letra-caixa, na barra lateral, no login e no ícone da aba. A aprovação do departamento de publicidade fica com o proprietário.
+  - **Novos módulos em análise** (21/11/2026, a pedido do proprietário):
+    - M08 Registro de aplicações (`.ai/architecture/M08-aplicacoes.md`): D1–D7 aprovadas;
+      - contratos 0.8.0, banco e API commitados (ADR-0013); o fluxo de aplicar e estornar tem teste de ponta a ponta;
+      - telas na T-0021, aprovada em 22/11;
+      - C-17 feita em 22/11: E2E de ponta a ponta (`applications-real.spec.ts`) e roteiro "Testar a Etapa 5 sozinho" no README;
+        - a fila da sala de vacina lê `GET /dose-entitlements` também com `applications.write` (ADR-0013 §4), sem ver as vendas;
+        - API com 987 testes e E2E de ponta a ponta com 56 de 56;
+      - **cartão de vacinas** (22/11, pedido do proprietário):
+        - base do Claude `24b71b1` (contratos 0.9.0, `vaccines.card_group`, `placeOnVaccinationCard`, catálogo SBIm com a linha);
+        - telas na T-0022, aprovada na rodada 2 (`.ai/reports/T-0022-review.md`): aba na ficha, impressão A4 e campo no catálogo;
+        - web 1.808 testes, API 988, E2E com 215 de 215 e de ponta a ponta com 56 de 56 (o cartão com a dose da gripe e o estorno);
+      - **doses de outro local e situação vacinal** (22/11; o proprietário quer o cartão como registro de tudo o que a pessoa tomou e base do chatbot):
+        - base do Claude `dfe30bf` (ADR-0014, contratos 0.10.0): `external_doses`, `vaccines.also_covers`, regras SBIm v1 em `vaccinationStatus` e a leitura `GET /patients/:id/vaccination-record`;
+        - telas na T-0023, aprovada (`.ai/reports/T-0023-review.md`);
+        - web 1.818 testes, API 995, E2E com 215 de 215 e de ponta a ponta com 56 de 56;
+      - falta a validação da triagem, das linhas do cartão e das regras da situação vacinal pelo responsável técnico;
+    - **Fornecedores sem AFE e sem licença sanitária** (23/11, "No cadastro de fornecedores pode excluir: Número da AFE, Número da licença sanitária e a validade da licença"):
+      - contratos 0.13.1 e migração `20261123110000_fornecedores_sem_afe_e_licenca`, que tira as três colunas de `suppliers`;
+      - a decisão 5 do M03/M04 fica revogada: a licença não recusa mais pedido nem põe o recebimento em quarentena; os recebimentos e bloqueios antigos com quarentena continuam no histórico;
+      - telas na T-0030, aprovada (`.ai/reports/T-0030-review.md`);
+      - contratos 177, web 1.856, API 1.077, E2E 215 de 215 e de ponta a ponta 56 de 56;
+    - M07 Agendamentos (`.ai/architecture/M07-agendamentos.md`): Fase A feita em 23/11 ("Continue o módulo de agendamento");
+      - AG1, AG2, AG3, AG5 e AG6 aprovadas como recomendadas: grade com vagas por horário, agendar sem venda (vende na chegada), reserva a 7 dias da data, falta volta a pendente, Recepção e Gerente agendam;
+      - AG4: confirmação automática pelo WhatsApp oficial, com emissor simulado até a contratação (custo a aprovar pelo proprietário);
+      - AG7: domicílio incluído (parte M07b); AG8–AG10 respondidas em 24/11 (AG8 e AG10 como recomendadas; AG9 sem limite fixo de área nem de visitas por turno); o RT ainda confere as regras da vacinação em domicílio;
+      - **Fase B e C-20 (M07a) feitas em 23/11**, sem push (ADR-0018, ADR-0019, contratos 0.13.0, migração `20261123100000_m07a_agendamentos`; seção 3 do documento):
+        - grade da unidade com exceções; agendamento com doses vendidas ou a vender na chegada; remarcar, cancelar, chegada e falta; lista de pendências e o contato sem texto livre;
+        - reserva no razão sem coluna nova: `appointment_reservations` aponta os movimentos `reserve`/`release`/`consume`, FEFO puro (`fefoPick`) no lote que vale na data, conferência `appointment_reservation_divergences()`; bloqueio e recolhimento trocam a reserva de lote; a entrada de estoque reserva o que faltava;
+        - M05: a venda confirmada entra na dose "a vender"; o cancelamento tira a dose do agendamento; M08: consome a reserva; CRM: a lista "Doses compradas" só mostra a pendente;
+        - canal do WhatsApp (simulado, desligado em produção, oficial só com a contratação), fila só de inclusão das 8h às 20h, webhook com a assinatura conferida, respostas "Confirmar", "Preciso remarcar" e "SAIR";
+        - job de hora em hora: falta, fim do dia, reservas a 7 dias e confirmação da véspera;
+        - `appointments.manage` (Recepção e Gerente) e `appointments.settings` (Gerente) pela regra do papel (não precisou de `ROLE_RULE_ROLLOUTS`: os códigos são novos);
+        - testes: contratos 188, API 1.077 (2 pulados), web 1.864, E2E com mocks 215 de 215 e de ponta a ponta 56 de 56 (no `sl_test`, numa worktree temporária);
+        - **telas na T-0028, aprovada em 24/11** (`.ai/reports/T-0028-review.md`, três rodadas): agenda do dia e da semana, novo agendamento, detalhe com chegada e venda, pendências, grade, cartões do painel e a fila de aplicação com a dose agendada ou reservada (aberta pelo link "Aplicar");
+        - testes depois da T-0028: contratos 188, API 1.077 (2 pulados), web 1.911, E2E com mocks 225 (10 novos) e de ponta a ponta 60 de 60 (4 novos, no `sl_test`);
+        - **próxima dose para a Recepção (27/11)**: `GET /appointments/next-doses` (contratos 0.13.2, `appointments.manage`, leitura auditada, sem o histórico do cartão); o aviso "antes do intervalo" e a leitura usam o mesmo cálculo; tela na T-0031, aprovada (`.ai/reports/T-0031-review.md`); testes com o M09 (C-18) já no `develop`: contratos 206, API 1.099 (2 pulados), web 1.927; antes da integração, E2E com mocks 225 de 225 e de ponta a ponta 60 de 60;
+        - pendente: a contratação do WhatsApp oficial (custo, Meta, modelos, contrato de operador) e o RT antes do M07b;
+    - M11 CRM comercial, chatbot e ofertas pelo cartão (`.ai/architecture/M11-chatbot.md`): análise feita em 22/11, decisões C1–C8 com o jurídico;
+      - **modo A, lista de contatos da recepção** (22/11, "Comece a trabalhar o módulo Pacotes e CRM"; C9–C12 aprovadas como recomendadas):
+        - API do Claude (ADR-0017, contratos 0.12.0, migração `20261122040000_m11_crm_lista_de_contatos`):
+          - finalidade de consentimento nova `vaccine_history_offers`;
+          - `GET /crm/contact-list`, calculada sob demanda pelo cartão, em duas listas: doses compradas e oportunidades;
+          - `POST /crm/contacts`, sem texto livre; "não quer mais receber" revoga a finalidade;
+          - `GET /crm/contacts`;
+          - `crm.contact` para a Recepção e o Gerente;
+        - testes: `test/crm/crm.e2e.test.ts` (3 casos), a matriz de isolamento com as 3 rotas e a de RLS com `crm_contacts`;
+        - desempenho com 5 mil pessoas: p95 355 ms;
+        - telas na T-0026, aprovada em 27/11 (`.ai/reports/T-0026-review.md`): as duas listas da unidade, o registro do contato sem texto livre e o histórico, com o aviso do termo na aba Oportunidades; E2E `e2e/crm.spec.ts` (7 casos);
+        - para o uso da lista de oportunidades, falta o termo aprovado pelo jurídico (`.ai/legal/termo-historico-vacinal-minuta.md`);
+    - M09 Pacotes de vacinação (`.ai/architecture/M09-pacotes.md`):
+      - Fase A e decisões P1–P7 aprovadas em 22/11, como recomendadas;
+      - Fase B e ADR-0016 feitos em 22/11: o pacote é item da venda, com o preço avulso e o rateio gravados em cada dose e a devolução por `packageRefund()`;
+      - minuta do termo do pacote para o jurídico (`.ai/legal/termo-pacote-vacinas-minuta.md`);
+      - C-18 feita em 27/11 (contratos 0.14.0): catálogo da rede com a composição versionada (só inclusão, conferida no banco), termo do pacote (rascunho e publicação), permissão `packages.manage` (Administrador) e `packages.read` para a Recepção e o Caixa; testes `test/packages/packages.e2e.test.ts` (4 casos), as 10 rotas na matriz de isolamento e as 4 tabelas na de RLS;
+      - C-19a feita em 27/11 (contratos 0.14.1): o pacote na tabela de preços e na venda a pessoa (versão e termo gravados), doses com o preço avulso e o rateio conferido no banco, e a 1ª dose só com o pacote pago; testes `test/packages/package-sale.e2e.test.ts` (2 casos);
+      - C-19b feita em 27/11 (contratos 0.14.2): troca de vacina pela mesma linha (pedido `package_swap`, aprovado por outra pessoa), cancelamento das doses escolhidas com a devolução do P4 pela forma do pagamento, avisos do rascunho (faixa etária e vacina já tomada), previsão das doses e alertas de dose atrasada e de pacote parado; testes `test/packages/package-changes.e2e.test.ts` (3 casos) e a rota nova na matriz de isolamento;
+      - T-0027 aprovada em 27/11 (`.ai/reports/T-0027-review.md`): telas do catálogo com as versões, do termo, do pacote no preço e na venda (composição, economia e avisos), das doses com a previsão, da troca de vacina e do cancelamento pelo P4; a leitura das vacinas da troca para quem vende (contratos 0.14.3); E2E `e2e/packages.spec.ts` (8 casos, axe e largura em 375/768/1440, claro e escuro);
+      - pedido de 28/11 (módulo completo, decisões Q1–Q4; plano na seção 6 do M09):
+        - C-25 feita em 28/11 (contratos 0.19.0): prazo de uso e unidades autorizadas gravados na versão; duplicar o modelo; resumo comercial na unidade; o prazo de cada dose na confirmação; a dose vencida não é aplicada nem agendada (alerta `package_expired`); a unidade autorizada do mesmo CNPJ vê o mesmo saldo, aplica e agenda (migrações `20261128200000_m09_condicoes_do_pacote` e `20261128200100_m09_agenda_entre_unidades`); testes `test/packages/package-conditions.e2e.test.ts` (3 casos) e as 2 rotas novas na matriz de isolamento;
+        - C-26 feita em 28/11 (contratos 0.19.1): a leitura "Meus pacotes" (resumo e uma linha por dose, com o agendamento e a aplicação), o estorno com o produto descartado (a pessoa recupera a dose e o lote registra a perda; migração `20261128210000_m09_estorno_com_descarte`), as pessoas vacinadas com um lote e a origem da dose (pacote ou avulsa) no histórico; testes `test/packages/package-statement.e2e.test.ts` (3 casos) e as 2 rotas novas na matriz de isolamento;
+        - C-27a feita em 28/11 (contratos 0.19.2): o resumo dos pacotes da unidade (vendidos, recebido e a receber, doses aplicadas, pendentes, agendadas e vencidas, pessoas a chamar, por pacote e por vacina) e a demanda para as compras (a entregar, agendadas e o estoque por unidade); teste `test/packages/package-reports.e2e.test.ts` e as 2 rotas na matriz de isolamento;
+        - C-27b feita em 28/11 (contratos 0.19.3): o envio oficial à RNDS pela fila `rnds_outbox` (ADR-0013), com o transmissor simulado (`RNDS_PROVIDER`, desligado em produção): situação, identificador, erro e reprocessar sem duplicar, e o cancelamento no estorno (migração `20261128220000_m09_rnds_envio_simulado`; a tabela nas duas listas e na matriz de RLS); teste `test/packages/package-official-record.e2e.test.ts` (2 casos);
+        - C-28 feita em 28/11: os 10 testes de aceite do pedido automatizados (`test/packages/package-acceptance.e2e.test.ts`), 10 de 10, com o resultado observado em `.ai/reports/M09-aceite-2026-11-28.md` e o roteiro de acesso na seção 6.9 do M09;
+        - T-0036 aprovada em 28/11 (`.ai/reports/T-0036-review.md`): as telas do modelo (condições, duplicar e resumo comercial), a aba "Meus pacotes" e o extrato, "Coberto pelo pacote" (pelo item do agendamento, contratos 0.19.4), o estorno com descarte, as pessoas por lote, os relatórios, a demanda e o envio oficial; E2E `e2e/packages-complete.spec.ts` (7 casos, axe e largura em 375/768/1440, claro e escuro);
+      - P8 (a lista de pacotes do SuaERPWeb) e P10 (o contador) pendentes; o jurídico aprova o termo do pacote antes do uso;
+    - M13 Fiscal (`.ai/architecture/M13-fiscal.md`, decisões F1–F7):
+      - Fase B iniciada em 22/11 ("pode começar", com o emissor simulado);
+      - base do Claude `b4c7ff2` (ADR-0015, contratos 0.11.0): configuração por CNPJ, a NFS-e entra na fila quando a venda fica paga, processamento a cada 30 s e emissor simulado (desligado em produção);
+      - telas na T-0024, aprovada (`.ai/reports/T-0024-review.md`): notas da unidade, configuração e a nota na venda;
+      - faltam F3 (certificado A1 e o emissor nacional) e F6 (exportação contábil);
+    - **Revisão do financeiro, "Alterar e Excluir" e painel gerencial** (27/11, pedido do proprietário; `.ai/architecture/M06-revisao-financeiro.md`):
+      - o caixa, as despesas e as receitas já cobrem a maior parte do pedido; as lacunas G1–G15 estão na seção 2 (estorno no caixa aberto, receita extra no caixa, receita recebida e despesa já paga em um passo, despesa fixa mensal, estorno de transferência, padrão "Alterar" e "Excluir", painel gerencial);
+      - decisões 34 a 41 aprovadas como recomendadas em 27/11;
+      - plano: C-22 e T-0033 (caixa e despesas, contratos 0.16.0), C-23 e T-0034 ("Alterar" e "Excluir", 0.17.0), C-24 e T-0035 (painel gerencial, 0.18.0);
+      - **C-22a feita em 28/11** (branch `feature/claude-financeiro-gerencial`, sem merge no `develop`): receita extra em dinheiro no caixa e pedido de estorno (despesa, receita extra, sangria a receber) decidido por outra pessoa, suprimento retirado pelo operador; contratos 0.16.0, migração `20261128000000_m06_caixa_receita_e_estorno`; testes no banco próprio `sl_fin_test`: contratos 210, API 1.117 (2 pulados), web 2.028; E2E ainda não rodados (vão com a T-0033). **C-22b feita em 28/11** (mesma branch): receita recebida e despesa já paga num passo só, conferência posterior por outra pessoa e despesa fixa mensal (modelo aprovado que gera o título de cada mês); contratos 0.16.1, migração `20261128010000_m06_receita_recebida_despesa_paga_e_fixa`. **T-0033 aprovada em 28/11** (rodada 2; `.ai/reports/T-0033-review.md`): as telas da frente 1 (receita extra e pedido de estorno no caixa, retirada do suprimento, estornos na conferência, receita recebida, despesa já paga com a conferência posterior e despesas fixas), commit `a23583e`, e o E2E com mocks `e2e/finance-front-one.spec.ts`; na revisão, a lista de títulos passou a trazer a conferência posterior e o modelo, com os filtros (contratos 0.19.5, `4cf2c40`). A seguir, a frente 2 (C-23 e T-0034, "Alterar" e "Excluir");
+  - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

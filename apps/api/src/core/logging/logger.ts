@@ -48,6 +48,8 @@ export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-csrf-token"]',
+  // (ADR-0019) Assinatura do webhook do WhatsApp.
+  'req.headers["x-hub-signature-256"]',
   'res.headers["set-cookie"]',
   ...SENSITIVE_LOG_KEYS,
   ...SENSITIVE_LOG_KEYS.map((key) => `*.${key}`),

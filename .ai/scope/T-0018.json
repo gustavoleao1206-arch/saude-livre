@@ -1,0 +1,19 @@
+{
+  "$comment": "T-0018 (aviso do teto da decisão 29 somado no título e com o desconto a pagar do F7, mock alinhado à API e o aviso \"Você alterou o valor\" só antes da aprovação). As fachadas, src/lib/**, src/test/**, e2e/support/** e os E2E de ponta a ponta são do Claude.",
+  "allowed": [
+    "apps/web/src/features/finance/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/tests/commerce/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/finance/data.ts",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**"
+  ]
+}

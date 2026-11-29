@@ -1,4 +1,7 @@
+import { packageDraft, packagePrices, addPackageDoses } from "./packages";
 import * as C from "@sl/contracts";
+import { saleContract } from "./companies";
+import { issueInvoice } from "./invoice";
 import { ProblemError } from "@/lib/api/problem";
 import {
   cents,
@@ -22,7 +25,9 @@ export function priceItems(
   unitId: string,
   items: C.SaleItemRequest[],
   saleDiscount: C.DiscountRequest | null = null,
+  contractId?: string | null,
 ): C.SaleItem[] {
+  const contract = contractId ? saleContract(db, s, contractId, unitId) : null;
   const discount = (base: bigint, d: C.DiscountRequest | null | undefined, path: string) => {
     const amount = !d ? 0n : d.kind === "amount" ? cents(d.value) : C.percentOfCents(base, d.value);
     if (amount > base) fail("validation_failed", path, "O desconto não pode ultrapassar o valor dos itens.");
@@ -32,13 +37,18 @@ export function priceItems(
     let p: C.SaleCurrentPrice;
     let beneficiary: C.SaleItem["beneficiary"] = null;
     try {
-      p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
+      if (contract) {
+        const price =
+          contract.prices.find((p) => p.itemKind === v.itemKind && p.itemId === v.itemId) ??
+          fail("contract.item_not_covered", `items.${i}.itemId`);
+        p = { ...price, source: "network", validFrom: contract.createdAt, unitPriceOlderThanNetwork: false };
+      } else p = currentPrice(db, s, unitId, v.itemKind, v.itemId);
     } catch (e) {
-      if (e instanceof ProblemError && e.code === "sale.price_not_found")
+      if (e instanceof ProblemError && ["sale.price_not_found", "package.inactive"].includes(e.code))
         fail(e.code, `items.${i}.itemId`, e.problem.detail);
       throw e;
     }
-    if (v.itemKind === "vaccine") {
+    if (v.itemKind !== "service" && (!contract || v.beneficiaryPersonId)) {
       try {
         beneficiary = person(s, v.beneficiaryPersonId!, true);
       } catch (e) {
@@ -49,8 +59,12 @@ export function priceItems(
     }
     const gross = cents(p.price) * BigInt(v.quantity),
       d = discount(gross, v.discount, `items.${i}.discount`);
+    const key = id();
+    const pack = v.itemKind === "package" ? packageDraft(db, s, unitId, v, i) : undefined;
+    if (pack) db.packageSnapshots[key] = packagePrices(db, s, unitId, find(db.packages, v.itemId).current);
     return {
-      id: id(),
+      id: key,
+      ...(pack ? { package: pack } : {}),
       itemKind: v.itemKind,
       itemId: v.itemId,
       itemName: p.itemName,
@@ -85,7 +99,8 @@ export function exceedsLimit(
 }
 export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sale.items) {
   for (const i of items)
-    if (i.itemKind === "vaccine")
+    if (i.package) addPackageDoses(db, sale, i);
+    else if (i.itemKind === "vaccine")
       for (let dose = 1; dose <= i.quantity; dose++)
         db.entitlements.push({
           id: id(),
@@ -105,11 +120,13 @@ export function addEntitlements(db: CommerceStore, sale: StoredSale, items = sal
         });
 }
 export function confirmSale(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
+  if (sale.company) saleContract(db, s, sale.company.contractId, sale.unitId, false);
   sale.number = Math.max(0, ...db.sales.filter((r) => r.unitId === sale.unitId).map((r) => r.number ?? 0)) + 1;
   sale.status = "confirmed";
   sale.confirmed = stamp(s);
   sale.version++;
   addEntitlements(db, sale);
+  issueInvoice(db, s, sale);
 }
 export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleRequestKind): C.SaleRequest {
   return {
@@ -120,7 +137,9 @@ export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleR
     kind,
     status: "pending",
     saleVersion: sale.version,
-    payerName: sale.payer!.name,
+    customerKind: sale.customerKind,
+    invoice: sale.customerKind === "company" ? sale.invoice : [],
+    payerName: sale.payer?.name ?? sale.company!.corporateName,
     grossTotal: sale.grossTotal,
     discountTotal: sale.discountTotal,
     total: sale.total,
@@ -139,10 +158,47 @@ export function requestBase(s: C.SessionContext, sale: StoredSale, kind: C.SaleR
     decisionNote: null,
   };
 }
-export function cancellation(db: CommerceStore, sale: StoredSale, items: { itemId: string; quantity: number }[]) {
+export function cancellation(
+  db: CommerceStore,
+  sale: StoredSale,
+  items: { itemId: string; quantity: number; entitlementIds?: string[] }[],
+) {
   return items.map((v, index) => {
     const i = find(sale.items, v.itemId),
       remaining = i.quantity - i.cancelledQuantity;
+    if (i.package) {
+      const doses = db.entitlements.filter((d) => d.saleItemId === i.id && d.package);
+      const chosen = v.entitlementIds ?? [];
+      if (
+        !chosen.length ||
+        chosen.length !== v.quantity ||
+        new Set(chosen).size !== chosen.length ||
+        chosen.some((key) => !doses.some((d) => d.id === key && d.status === "pending"))
+      )
+        fail("sale.entitlement_not_cancellable", `items.${index}.entitlementIds`);
+      const original = cents(i.listPrice) - cents(i.discountAmount);
+      const amount = C.packageRefundCents({
+        itemTotalCents: original,
+        alreadyRefundedCents: original - cents(i.total),
+        doses: doses.map((d) => ({
+          listPriceCents: cents(d.package!.listPrice),
+          state:
+            d.status === "applied"
+              ? "applied"
+              : d.status === "cancelled" || chosen.includes(d.id)
+                ? "cancelled"
+                : "kept",
+        })),
+      });
+      return {
+        itemId: i.id,
+        itemName: i.itemName,
+        beneficiaryName: i.beneficiary?.name ?? null,
+        quantity: chosen.length,
+        amount: money(amount),
+        entitlementIds: chosen,
+      };
+    }
     if (v.quantity > remaining) fail("sale.entitlement_not_cancellable", `items.${index}.quantity`);
     if (
       i.itemKind === "vaccine" &&
@@ -158,19 +214,27 @@ export function cancellation(db: CommerceStore, sale: StoredSale, items: { itemI
     };
   });
 }
-export function applyCancellation(db: CommerceStore, sale: StoredSale, items: C.SaleRequest["items"]) {
+export function applyCancellation(
+  db: CommerceStore,
+  sale: StoredSale,
+  items: (C.SaleRequest["items"][number] & { entitlementIds?: string[] })[],
+) {
   for (const v of items) {
     const i = find(sale.items, v.itemId);
-    i.cancelledQuantity += v.quantity;
+    if (!i.package) i.cancelledQuantity += v.quantity;
     i.total = money(cents(i.total) - cents(v.amount));
     // Preserve the original discount, as the API does; cancellation reports use the original item value.
     db.entitlements
-      .filter((e) => e.saleItemId === i.id && e.status === "pending")
+      .filter(
+        (e) => e.saleItemId === i.id && e.status === "pending" && (!i.package || v.entitlementIds?.includes(e.id)),
+      )
       .slice(0, v.quantity)
       .forEach((e) => {
         e.status = "cancelled";
         e.cancelledAt = now();
       });
+    if (i.package && db.entitlements.filter((e) => e.saleItemId === i.id).every((e) => e.status === "cancelled"))
+      i.cancelledQuantity = 1;
   }
 }
 export function validateRefundPlan(
@@ -185,6 +249,15 @@ export function validateRefundPlan(
     cents(sale.refundPendingTotal),
     newTotal,
   );
+  if (sale.customerKind === "company") {
+    if (plan.length)
+      fail(
+        "validation_failed",
+        "refundPlan",
+        "Na venda à empresa, o que passar do novo total vira crédito no Financeiro",
+      );
+    return { newTotal: money(newTotal), refundTotal: "0.00", refundPlan: [] };
+  }
   if (sum(plan.map((p) => p.amount)) !== due)
     fail("sale.refund_plan_mismatch", "refundPlan", `O plano deve somar exatamente ${money(due)} reais.`);
   const result = plan.map((p, index) => {
@@ -203,7 +276,12 @@ export function validateRefundPlan(
     );
     if (cents(p.amount) <= 0n || cents(p.amount) + used > cents(payment.amount))
       fail("sale.refund_plan_mismatch", `refundPlan.${index}.amount`);
-    return { ...p, amount: money(cents(p.amount)), paymentMethod: payment.method };
+    return {
+      ...p,
+      amount: money(cents(p.amount)),
+      paymentMethod: payment.method,
+      receivedById: payment.received.userId ?? null,
+    };
   });
   return { newTotal: money(newTotal), refundTotal: money(due), refundPlan: result };
 }

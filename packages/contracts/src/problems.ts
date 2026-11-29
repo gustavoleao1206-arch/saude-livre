@@ -165,6 +165,12 @@ export const PROBLEM_CODES = [
     field: 'code',
   },
   {
+    code: 'organization.unit_cnes_duplicate',
+    status: 409,
+    message: 'Este CNES já está em outra unidade ativa da rede. Confira o número.',
+    field: 'cnes',
+  },
+  {
     code: 'organization.legal_entity_inactive',
     status: 409,
     message: 'A pessoa jurídica (CNPJ) está desativada. Reative-a antes de continuar.',
@@ -240,6 +246,235 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Você atingiu o limite de consultas a cadastros. Tente de novo mais tarde ou fale com o administrador.',
   },
+  // ------------------------------------------------------------------ cartão CNPJ (0.21.0, ADR-0022)
+  {
+    code: 'legal_entity.receita_unavailable',
+    status: 503,
+    message: 'A consulta à Receita está indisponível agora. O cadastro não mudou; tente de novo em instantes.',
+  },
+  {
+    code: 'legal_entity.receita_not_found',
+    status: 422,
+    message: 'A Receita não encontrou este CNPJ.',
+  },
+  /** (0.20.0, M12) Exportações de relatório por pessoa em uma hora (`REPORT_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
+  {
+    code: 'report.export_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de exportações de relatórios desta hora. Tente de novo mais tarde.',
+  },
+  // ------------------------------------------------------------------ aplicações (0.8.0, ADR-0013)
+  {
+    code: 'application.entitlement_unavailable',
+    status: 409,
+    message: 'Esta dose não está disponível para aplicar: já foi aplicada, foi cancelada ou é de outra unidade.',
+    field: 'entitlementId',
+  },
+  {
+    code: 'application.lot_unavailable',
+    status: 422,
+    message: 'Lote indisponível: vencido, bloqueado, sem dose ou de outra vacina. Escolha outro lote.',
+    field: 'lotId',
+  },
+  {
+    code: 'application.screening_outdated',
+    status: 409,
+    message: 'As perguntas da triagem mudaram. Abra a aplicação de novo e responda a triagem atual.',
+  },
+  {
+    code: 'application.screening_blocked',
+    status: 422,
+    message: 'Uma resposta da triagem impede a aplicação agora. Procure o responsável técnico.',
+    field: 'screening',
+  },
+  {
+    code: 'application.registry_required',
+    status: 422,
+    message: 'Cadastre o seu registro profissional (por exemplo, o COREN) antes de aplicar.',
+  },
+  {
+    code: 'application.guardian_required',
+    status: 422,
+    message: 'Informe o responsável presente: a pessoa é menor de idade.',
+    field: 'guardianId',
+  },
+  {
+    code: 'application.self_reversal',
+    status: 403,
+    message: 'Quem registrou a aplicação não a estorna. Peça a outra pessoa.',
+  },
+  {
+    code: 'application.already_reversed',
+    status: 409,
+    message: 'Esta aplicação já foi estornada.',
+  },
+  /** (0.10.0, ADR-0014) Dose de outro local já anulada. */
+  {
+    code: 'external_dose.already_voided',
+    status: 409,
+    message: 'Esta dose já foi anulada.',
+  },
+  /** (0.11.0, ADR-0015) Fiscal. */
+  {
+    code: 'fiscal.not_configured',
+    status: 422,
+    message: 'A emissão de notas não está ligada para o CNPJ desta venda.',
+  },
+  {
+    code: 'fiscal.sale_not_paid',
+    status: 422,
+    message: 'A nota só é emitida para venda paga.',
+    field: 'saleId',
+  },
+  {
+    code: 'fiscal.document_exists',
+    status: 409,
+    message: 'Esta venda já tem nota fiscal válida ou na fila.',
+  },
+  {
+    code: 'fiscal.invalid_status',
+    status: 409,
+    message: 'A situação da nota não permite esta ação.',
+  },
+  {
+    code: 'fiscal.provider_unavailable',
+    status: 503,
+    message: 'O emissor de notas está indisponível agora. Tente de novo mais tarde.',
+  },
+  /** (0.15.0, ADR-0020) Certificado A1. */
+  {
+    code: 'fiscal.certificate_invalid',
+    status: 422,
+    message: 'Não foi possível abrir o certificado: confira o arquivo .pfx e a senha.',
+    field: 'password',
+  },
+  {
+    code: 'fiscal.certificate_expired',
+    status: 422,
+    message: 'Este certificado está fora da validade.',
+    field: 'pfxBase64',
+  },
+  {
+    code: 'fiscal.certificate_without_cnpj',
+    status: 422,
+    message: 'Este certificado não traz o CNPJ do padrão ICP-Brasil (e-CNPJ A1).',
+    field: 'pfxBase64',
+  },
+  {
+    code: 'fiscal.certificate_cnpj_mismatch',
+    status: 422,
+    message: 'O CNPJ do certificado não é desta empresa nem de uma filial dela.',
+    field: 'pfxBase64',
+  },
+  /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
+  {
+    code: 'crm.not_in_list',
+    status: 409,
+    message:
+      'Esta pessoa não está mais na lista desta unidade (contato recente, autorização retirada ou nada a oferecer). Atualize a lista.',
+  },
+  {
+    code: 'crm.channel_not_allowed',
+    status: 422,
+    message: 'Este canal não está autorizado para esta pessoa.',
+    field: 'channel',
+  },
+  /** (0.14.0, ADR-0016) Pacotes de vacinação: catálogo e termo. */
+  { code: 'package.name_duplicate', status: 409, message: 'Já existe um pacote com este nome.', field: 'name' },
+  /** (0.14.1) Venda e aplicação do pacote. */
+  {
+    code: 'package.inactive',
+    status: 422,
+    message: 'Este pacote está desativado e não entra em venda nova.',
+    field: 'items',
+  },
+  {
+    code: 'package.vaccine_without_price',
+    status: 422,
+    message:
+      'Uma vacina do pacote está sem preço avulso nesta unidade. Cadastre o preço dela: a devolução do pacote depende dele.',
+    field: 'items',
+  },
+  {
+    code: 'package.term_missing',
+    status: 422,
+    message: 'Ainda não há termo do pacote publicado. Peça ao administrador para publicá-lo antes de vender.',
+    field: 'items',
+  },
+  {
+    code: 'package.swap_other_line',
+    status: 422,
+    message:
+      'A troca no pacote é por uma vacina da mesma linha do cartão. Para outra vacina, cancele a dose e venda a outra à parte.',
+    field: 'vaccineId',
+  },
+  /** (0.19.0) Condições do pacote: prazo de uso (Q2) e unidades autorizadas do mesmo CNPJ (Q1). */
+  {
+    code: 'package.expired',
+    status: 422,
+    message:
+      'O prazo de uso deste pacote venceu. A dose não é mais aplicada nem agendada; o valor volta pelo cancelamento.',
+  },
+  {
+    code: 'package.unit_not_allowed',
+    status: 422,
+    message:
+      'Este pacote não pode ser usado nesta unidade. Ele vale na unidade da venda e nas autorizadas do mesmo CNPJ.',
+  },
+  {
+    code: 'application.official_record_not_retryable',
+    status: 409,
+    message: 'Só o envio com erro é reprocessado. Os outros seguem na fila ou já foram concluídos.',
+  },
+  {
+    code: 'application.package_not_paid',
+    status: 422,
+    message: 'A dose do pacote só é aplicada com o pacote pago.',
+  },
+  /** (0.13.0, ADR-0018) Agendamentos. */
+  {
+    code: 'appointment.schedule_not_configured',
+    status: 422,
+    message: 'Esta unidade ainda não tem grade de agendamento. Peça ao gerente para configurá-la.',
+    field: 'unitId',
+  },
+  {
+    code: 'appointment.slot_unavailable',
+    status: 409,
+    message:
+      'Este horário não está disponível: fora da grade da unidade, no passado ou fora da antecedência permitida.',
+    field: 'startsAt',
+  },
+  {
+    code: 'appointment.slot_full',
+    status: 409,
+    message: 'Este horário não tem mais vagas. Escolha outro ou faça um encaixe com o motivo.',
+    field: 'startsAt',
+  },
+  {
+    code: 'appointment.entitlement_unavailable',
+    status: 409,
+    message:
+      'Esta dose não pode ser agendada: já está em outro agendamento, foi aplicada, cancelada, é de outra pessoa ou de outra unidade.',
+    field: 'items',
+  },
+  {
+    code: 'appointment.patient_unavailable',
+    status: 422,
+    message: 'Só se agenda para pessoa com cadastro ativo.',
+    field: 'patientId',
+  },
+  {
+    code: 'appointment.invalid_transition',
+    status: 409,
+    message: 'A situação deste agendamento não permite esta ação. Atualize a página.',
+  },
+  /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
+  {
+    code: 'patient.cpf_lookup_unavailable',
+    status: 503,
+    message: 'A consulta de CPF está indisponível agora. Preencha os dados à mão.',
+  },
 
   // ------------------------------------------------------------------ consentimentos (0.3.0)
   {
@@ -285,12 +520,6 @@ export const PROBLEM_CODES = [
     code: 'supplier.inactive',
     status: 409,
     message: 'Este fornecedor está desativado.',
-    field: 'supplierId',
-  },
-  {
-    code: 'supplier.license_expired',
-    status: 409,
-    message: 'A licença sanitária deste fornecedor está vencida ou sem validade. Atualize o cadastro antes do pedido.',
     field: 'supplierId',
   },
 
@@ -432,7 +661,7 @@ export const PROBLEM_CODES = [
   {
     code: 'sale.entitlement_not_cancellable',
     status: 409,
-    message: 'Só se cancelam doses ainda a aplicar.',
+    message: 'Só se cancelam doses ainda a aplicar (as agendadas saem do agendamento junto).',
   },
   {
     code: 'sale.price_changed',
@@ -559,6 +788,19 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Há um suprimento esperando a confirmação de outra pessoa. Peça a entrega ou a recusa antes de fechar.',
   },
+  // 0.16.0 (decisão 36): receita extra acima do limite por lançamento da unidade.
+  {
+    code: 'cash.income_over_limit',
+    status: 422,
+    message: 'A receita extra passa do limite por lançamento da unidade.',
+    field: 'amount',
+  },
+  // 0.16.0 (decisão 35): o pedido de estorno é decidido antes de fechar o caixa ou de receber a sangria.
+  {
+    code: 'cash.reversal_pending',
+    status: 409,
+    message: 'Há um pedido de estorno esperando a decisão de outra pessoa. Ele precisa ser decidido antes.',
+  },
   // 0.5.4 (decisão 20): o fechamento forçado não tira das mãos de quem está trabalhando.
   {
     code: 'cash.session_active',
@@ -612,6 +854,76 @@ export const PROBLEM_CODES = [
     code: 'finance.self_approval',
     status: 403,
     message: 'Quem pediu não pode aprovar. Peça a outra pessoa.',
+  },
+
+  // ------------------------------------------------------------------ empresas e contratos (0.6.0, Etapa 4b)
+  {
+    code: 'company.cnpj_duplicate',
+    status: 409,
+    message: 'Já existe uma empresa com este CNPJ.',
+    field: 'cnpj',
+  },
+  {
+    code: 'company.inactive',
+    status: 409,
+    message: 'Esta empresa está desativada.',
+    field: 'companyId',
+  },
+  {
+    code: 'contract.inactive',
+    status: 409,
+    message: 'O contrato não está ativo ou está fora da vigência.',
+    field: 'contractId',
+  },
+  {
+    code: 'contract.invalid_transition',
+    status: 409,
+    message: 'Esta ação não vale para o contrato na situação atual. Recarregue a página.',
+  },
+  {
+    code: 'contract.has_sales',
+    status: 409,
+    message: 'O contrato já tem vendas: não pode ser cancelado. Encerre o contrato.',
+  },
+  {
+    code: 'contract.prices_required',
+    status: 422,
+    message: 'Informe ao menos um item com preço antes de ativar o contrato.',
+    field: 'prices',
+  },
+  {
+    code: 'contract.item_not_covered',
+    status: 422,
+    message: 'Este item não está no contrato.',
+  },
+  {
+    code: 'finance.settlement_exceeds_open',
+    status: 422,
+    message: 'A baixa passa do que falta no título.',
+  },
+  {
+    code: 'finance.title_not_approved',
+    status: 409,
+    message: 'Esta conta a pagar ainda precisa da aprovação de outra pessoa antes do pagamento.',
+  },
+  {
+    // Decisão 29 (0.6.2).
+    code: 'finance.charges_not_authorized',
+    status: 422,
+    message:
+      'Os juros, a multa, o desconto ou as retenções passam do que foi autorizado para este título. Peça a autorização de outra pessoa com aprovação no financeiro.',
+  },
+  {
+    code: 'finance.installments_mismatch',
+    status: 422,
+    message: 'A soma das duplicatas passa do total da nota.',
+    field: 'installments',
+  },
+  {
+    code: 'finance.category_required',
+    status: 422,
+    message: 'Informe a categoria do título antes de seguir.',
+    field: 'categoryId',
   },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 

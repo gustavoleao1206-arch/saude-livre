@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0026 (telas do M11 CRM modo A: a lista de contatos da recepção com as duas listas, o registro do contato e o histórico; ADR-0017). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/crm/**",
+    "apps/web/src/features/crm/**",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/mocks/crm/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/crm/**",
+    "apps/web/tests/admin/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

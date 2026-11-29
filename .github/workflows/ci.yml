@@ -19,7 +19,8 @@ jobs:
   qualidade:
     name: Qualidade (lint, tipos, testes, contratos, E2E)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A suíte cresceu com a Etapa 4b (o E2E de ponta a ponta passou de 30 min em 16/11/2026).
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18.6-alpine3.24
@@ -113,7 +114,7 @@ jobs:
           bash scripts/e2e-seed.sh "$CREDENTIALS"
           # TRUST_PROXY=loopback: a API confia só no salto do web; no passo de ponta a ponta o teste
           # faz o papel do proxy de borda (IP do cliente).
-          (cd apps/api && NODE_ENV=production TRUST_PROXY=loopback node dist/main.js > ../../api.log 2>&1 &)
+          (cd apps/api && NODE_ENV=production TRUST_PROXY=loopback CNPJ_LOOKUP_PROVIDER=disabled node dist/main.js > ../../api.log 2>&1 &)
           pnpm test:e2e
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3333/api/v1/health > /dev/null
           E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE="$CREDENTIALS" pnpm test:e2e

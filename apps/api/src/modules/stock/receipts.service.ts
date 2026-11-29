@@ -7,7 +7,6 @@ import {
   costPerDoseTicks,
   dosesPerCommercialUnit,
   INVOICE_TOTAL_TOLERANCE_CENTS,
-  isSupplierLicenseBlocking,
   moneyToCents,
   priceVariancePercent,
   type PurchaseOrderStatus,
@@ -22,7 +21,6 @@ import {
   type StockReceiptOptionsQueryParsed,
   type StockReceiptPage,
   type StockRefusalReason,
-  supplierLicenseStatus,
   ticksToUnitPrice,
   unitPriceToTicks,
 } from '@sl/contracts';
@@ -36,8 +34,10 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { issueReceiptPayables } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { reserveDueItems } from '../appointments/reservations.js';
 import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import {
@@ -110,18 +110,19 @@ const RECEIPT_SELECT = {
 } as const satisfies Prisma.StockReceiptSelect;
 type ReceiptRow = Prisma.StockReceiptGetPayload<{ select: typeof RECEIPT_SELECT }>;
 
-/** Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa, quarentena). */
-function entryBlockOrigin(recall: boolean, outOfRange: boolean, quarantine: boolean): StockBlockOrigin | null {
+/**
+ * Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa). A quarentena
+ * pela licença do fornecedor saiu na 0.13.1 (decisão 5 revogada em 23/11/2026).
+ */
+function entryBlockOrigin(recall: boolean, outOfRange: boolean): StockBlockOrigin | null {
   if (recall) return 'recall';
   if (outOfRange) return 'arrival_temperature';
-  if (quarantine) return 'quarantine';
   return null;
 }
 
 const BLOCK_REASON: Record<string, string> = {
   recall: 'Lote em recolhimento na rede',
   arrival_temperature: 'Chegou fora da faixa de conservação',
-  quarantine: 'Fornecedor com licença sanitária vencida ou sem validade (quarentena)',
 };
 
 /**
@@ -213,21 +214,17 @@ export class ReceiptsService {
    */
   async options(auth: RequestAuth, query: StockReceiptOptionsQueryParsed): Promise<StockReceiptOptions> {
     const unit = requireUnit(auth, query.unitId, 'stock.receive', 'receber vacinas');
-    const today = todayIn(unit.timezone, this.clock.now());
     return this.db.run(async (tx) => {
       const supplier = await tx.supplier.findFirst({
         where: { cnpj: query.issuerCnpj },
-        select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true, licenseValidUntil: true },
+        select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true },
       });
       if (!supplier) return { supplier: null, orderItems: [] };
-      const licenseValidUntil = dateOrNull(supplier.licenseValidUntil);
       const view = {
         id: supplier.id,
         name: supplier.tradeName ?? supplier.corporateName,
         cnpj: supplier.cnpj,
         status: supplier.status as ActiveStatus,
-        licenseStatus: supplierLicenseStatus(licenseValidUntil, today),
-        licenseValidUntil,
       };
       if (supplier.status !== 'active') return { supplier: view, orderItems: [] };
       const orders = await tx.purchaseOrder.findMany({
@@ -291,17 +288,14 @@ export class ReceiptsService {
     const now = this.clock.now();
     const today = todayIn(unit.timezone, now);
     const tenantId = auth.session.tenantId;
-    return this.db.run(async (tx) => {
+    const created = await this.db.run(async (tx) => {
       // ---- fornecedor, CNPJs e chave
       const supplier = await tx.supplier.findUnique({
         where: { id: input.supplierId },
-        select: { id: true, cnpj: true, status: true, licenseValidUntil: true },
+        select: { id: true, cnpj: true, status: true, corporateName: true },
       });
       if (!supplier) throw fieldError('validation_failed', 'supplierId', 'Selecione um fornecedor cadastrado');
       if (supplier.status !== 'active') throw new ProblemException('supplier.inactive');
-      const quarantine = isSupplierLicenseBlocking(
-        supplierLicenseStatus(dateOrNull(supplier.licenseValidUntil), today),
-      );
       if (input.invoice.recipientCnpj !== unit.legalEntityCnpj)
         throw new ProblemException('stock.receipt_recipient_mismatch');
       if (input.invoice.issuerCnpj !== supplier.cnpj) throw new ProblemException('stock.receipt_issuer_mismatch');
@@ -510,7 +504,8 @@ export class ReceiptsService {
             invoiceTotal: input.invoice.total,
             arrivalTemperatureC: input.arrivalTemperatureC,
             arrivalOutOfRange,
-            quarantine,
+            // Histórico: a quarentena pela licença saiu na 0.13.1.
+            quarantine: false,
             storageEquipmentId: input.storageEquipmentId,
             withoutOrder,
             withoutOrderReason: withoutOrder ? input.withoutOrderReason : null,
@@ -583,7 +578,7 @@ export class ReceiptsService {
             unitId: unit.id,
             doses: lotInput.doses,
             itemLotId: itemLot.id,
-            origin: entryBlockOrigin(recall !== undefined, outOfRange, quarantine),
+            origin: entryBlockOrigin(recall !== undefined, outOfRange),
             recallId: recall?.id ?? null,
           });
         }
@@ -640,6 +635,36 @@ export class ReceiptsService {
       // ---- situação dos pedidos (recebido em parte / recebido)
       await this.refreshOrders(tx, orderIds);
 
+      // ---- (4b) contas a pagar da nota, "a conferir" pelo Financeiro (a resposta não as traz; S20)
+      const paid = planned.filter((x) => !x.item.isBonus);
+      const approvedCents = paid.every((x) => x.item.orderItemId !== null)
+        ? paid.reduce((sum, x) => {
+            const oi = orderItemOf.get(x.item.orderItemId!)!;
+            const ticks = (unitPriceToTicks(oi.packPrice.toFixed(4)) * BigInt(x.doses)) / BigInt(oi.dosesPerPack);
+            return sum + (ticks + 50n) / 100n;
+          }, 0n)
+        : null;
+      await issueReceiptPayables(tx, {
+        tenantId,
+        unitId: unit.id,
+        legalEntityId: unit.legalEntityId,
+        supplierId: supplier.id,
+        supplierName: supplier.corporateName,
+        receiptId: receipt.id,
+        invoiceNumber: input.invoice.number,
+        invoiceSeries: input.invoice.series,
+        invoiceTotal: input.invoice.total,
+        issuedOn: dateColumn(input.invoice.issuedOn),
+        installments: input.installments,
+        acceptedCents: paid.reduce((sum, x) => sum + x.costCents, 0n),
+        approvedCents: paid.length ? approvedCents : null,
+        flags: [
+          ...(input.refusals.length ? (['door_refusal'] as const) : []),
+          ...(entries.some((e) => e.origin !== null) ? (['quarantine'] as const) : []),
+        ],
+        by: auth.user.id,
+      });
+
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -655,7 +680,6 @@ export class ReceiptsService {
             doses: planned.reduce((s, x) => s + x.doses, 0),
             itemCount: planned.length,
             withoutOrder,
-            quarantine,
             arrivalOutOfRange,
             priceAboveOrder: planned.some((x) => x.variance !== null && x.variance > PRICE_VARIANCE_ALERT_PERCENT),
           },
@@ -664,6 +688,20 @@ export class ReceiptsService {
       );
       return this.view(tx, auth, receipt.id);
     });
+    // M07a (AG3): a entrada de estoque dá a reserva às doses agendadas para os próximos 7 dias que estavam sem. Fora da
+    // transação do recebimento: uma falha aqui não desfaz a entrada (o job da agenda tenta de novo).
+    await this.db
+      .run((tx) =>
+        reserveDueItems(tx, {
+          tenantId,
+          unitId: unit.id,
+          timezone: unit.timezone,
+          now: this.clock.now(),
+          recordedBy: auth.user.id,
+        }),
+      )
+      .catch(() => undefined);
+    return created;
   }
 
   // ---------------------------------------------------------------- apoio

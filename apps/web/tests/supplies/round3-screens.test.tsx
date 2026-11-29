@@ -120,17 +120,15 @@ it.each(["detail", "form", "list"])("compras %s usa fornecedor sem contato e pre
     ),
   );
   if (kind === "detail") {
-    await screen.findByText(C.SUPPLIER_LICENSE_STATUS_LABELS.valid);
-    expect(screen.getByText("Fornecedor Fantasia")).toBeVisible();
+    expect(await screen.findByText("Fornecedor Fantasia")).toBeVisible();
   } else {
     await screen.findByRole("option", {
       name: kind === "form" ? "Fornecedor Fantasia (desativado)" : "Fornecedor Fantasia",
     });
   }
-  if (kind !== "list") expect(list).toHaveBeenCalledWith({ q: seller.cnpj, limit: 5 });
+  if (kind === "form") expect(list).toHaveBeenCalledWith({ q: seller.cnpj, limit: 5 });
   if (kind === "form") {
     expect(screen.getByText("Fornecedor desativado: reative-o ou escolha outro")).toBeVisible();
-    expect(screen.queryByText(/Atualize a licença/)).not.toBeInTheDocument();
   }
   expect(get).not.toHaveBeenCalled();
 });

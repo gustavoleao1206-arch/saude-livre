@@ -2,6 +2,8 @@
 
 > **Etapa 4a HOMOLOGADA pelo proprietário em 14/11/2026** ("Homologado"). A 4b começa pela C-14.
 
+> **Revisão de 27/11/2026** (pedido do proprietário): lacunas do caixa, das receitas e das despesas, o padrão "Alterar" e "Excluir" e o painel gerencial em `.ai/architecture/M06-revisao-financeiro.md`, com as **decisões 34 a 41** (aprovadas como recomendadas). A decisão 37 ajusta a 12 em dois casos: despesa fixa mensal e despesa já paga.
+
 > **Fases A (análise), B (arquitetura) e C (contratos) — APROVADAS pelo proprietário em 14/11/2026**, com as 19 decisões da seção 5 exatamente como recomendadas. A etapa é dividida em 4a e 4b (decisão 18). Execução a partir da C-12 (seção 6).
 >
 > **C-12 concluída em 14/11/2026** (ADR-0011 aceito; contratos 0.5.0; migração `20261114100000_m05_m06_vendas_caixa_base`). Ajustes de implementação em relação a esta proposta:
@@ -747,6 +749,12 @@ Aprovadas pelo proprietário em 14/11/2026, todas como recomendadas.
 | 25 | **Tetos da configuração** (S11) | **Tolerância do caixa até R$ 10,00 e limite da despesa até R$ 1.000,00**; acima disso, só o Administrador da rede (`admin.settings.manage`). |
 | 26 | **Recibo com vacina e beneficiário** (S15, LGPD) | O nome da vacina e o beneficiário aparecem **só quando o beneficiário é o próprio pagador ou dependente dele** (o pagador é responsável ativo no cadastro). Para outra pessoa, "Vacina" e a quantidade de doses. |
 | 27 | **24/12 e 31/12** (N13) | **Sem expediente bancário** na previsão do recebível do cartão. |
+| 28 | **PIX ou transferência do balcão que nunca chegou** (N2; aprovada em 15/11/2026, "aprovo") | O Financeiro (outra pessoa com `finance.approve`, que não recebeu o pagamento) marca o título como **"não recebido"**: o título é cancelado com a marca, o pagamento é anulado como uma correção (a venda volta a ter saldo em aberto) e a devolução pendente sobre ele é cancelada junto. O alerta `counter_pix_unconfirmed` (3 dias) avisa antes. Auditado (`finance.payment_not_received`). **Estendida em 15/11/2026 ("estender"):** a devolução que já está com o Financeiro e ainda não foi paga também é cancelada, com o título a pagar dela; a devolução já paga impede a marcação. |
+| 29 | **Teto de juros, multa, desconto e retenções na baixa** (S3/D3 da revisão da 4b; aprovada em 15/11/2026, "aprovo recomendações") | Acima do teto, a baixa exige a **autorização de outra pessoa** com `finance.approve`, dada antes no próprio título (`POST /finance/titles/:id/charges-authorization`, com o valor máximo e o motivo). Quem registra a baixa não pode ser quem autorizou. O teto: na conta a pagar, juros + multa acima de zero (fornecedor e nota não trazem encargos) e, desde 20/11/2026 (F7 da revisão final, "aprovo a recomendação"), o desconto acima de 5 % do principal, que então entra inteiro; na conta a receber, desconto + retenções acima de 5 % do principal. O teto soma as baixas não estornadas do título (F6). Os encargos e descontos entram na auditoria da baixa. |
+| 30 | **Depósito com diferença** (S10; aprovada em 15/11/2026) | A confirmação de um depósito com valor diferente do enviado é feita por **outra pessoa**, que não registrou o depósito. Sem diferença, quem enviou pode confirmar. |
+| 31 | **Abatimento do saldo** (N9; aprovada em 15/11/2026) | O saldo que sobra de um título pago em parte se encerra por um **abatimento** com motivo, sem dinheiro. Quem faz é outra pessoa com `finance.approve`, que não lançou o título nem registrou as baixas dele. Vale só para os títulos do Financeiro (manual, nota e sistema anterior); os de venda mudam pela venda. |
+| 32 | **Busca de empresa e MEI** (S12; aprovada em 15/11/2026) | A busca por texto vai para `POST /client-companies/search` (o texto fora da URL, como na busca de pessoas). Na auditoria, o rótulo da empresa é o CNPJ mascarado, sem a razão social (a de MEI costuma trazer nome e CPF). |
+| 33 | **Reparcelar a nota na conferência** (N7; aprovada em 15/11/2026 como melhoria) | Fica para depois da homologação: dividir o título sem vencimento ou juntar duplicatas, fechando com o total da nota. |
 
 Sem dependência nova: `numeric`, `Decimal`, a cifragem do ADR-0009 e a leitura do XML no navegador já existem. Sem serviço pago.
 

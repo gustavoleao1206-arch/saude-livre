@@ -79,13 +79,11 @@ test("dashboard e shell sem dados fictícios: blocos honestos, sessão real, sin
 }) => {
   await page.goto("/dashboard");
   const main = page.getByRole("main");
-  for (const name of [
-    "Vendas e caixa (M05)",
-    "Registro de aplicações (M08)",
-    "Agendamentos (M07)",
-    "Estoque de vacinas (M04)",
-  ])
+  for (const name of ["Vendas e caixa (M05)", "Registro de aplicações (M08)", "Estoque de vacinas (M04)"])
     await expect(main.getByText(`Disponível quando o módulo de ${name} for implantado.`)).toBeVisible();
+  // M07a (T-0028): a agenda já está no painel, só com as contagens (sem nomes nem vacinas).
+  for (const name of ["Agendamentos de hoje", "Próximos agendamentos"])
+    await expect(main.getByRole("heading", { name, exact: true })).toBeVisible();
   // Dados da sessão (GET /me da API fictícia), não números inventados.
   const access = main.locator('[data-slot="card"]').filter({ has: page.getByRole("heading", { name: "Seu acesso" }) });
   await expect(access.getByText("Rede Saúde Livre · Demo", { exact: true })).toBeVisible();

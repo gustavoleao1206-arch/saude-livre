@@ -1,0 +1,23 @@
+{
+  "$comment": "T-0041 (pedido do proprietário de 28/11/2026: \"Pacotes · Relatórios\" sai do menu e mora em Gestão › Relatórios; \"Pacotes · Demanda para compras\" vira uma aba da tela Pacotes). Só telas e menu: sem API, contratos nem permissões novas. As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/app/(app)/pacotes/**",
+    "apps/web/src/features/packages/**",
+    "apps/web/src/components/shell/**",
+    "apps/web/tests/packages/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/features/reports/**",
+    "apps/web/src/features/dashboard/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

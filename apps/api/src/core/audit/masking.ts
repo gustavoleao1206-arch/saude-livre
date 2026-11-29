@@ -11,6 +11,8 @@ export const MASK = '[oculto]';
  * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
  * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
  */
+/** (ADR-0022) O endereço da unidade. */
+const UNIT_ADDRESS_FIELDS = ['street', 'number', 'complement', 'district', 'postalCode'];
 const PRODUCT_FIELDS = [
   'manufacturer',
   'tradeName',
@@ -22,7 +24,23 @@ const PRODUCT_FIELDS = [
   'storageMinC',
   'storageMaxC',
 ];
-const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'afeNumber', 'licenseNumber', 'licenseValidUntil'];
+const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName'];
+/** Empresa cliente (4b): dados da empresa; o contato só como lista dos campos alterados. */
+const COMPANY_FIELDS = ['corporateName', 'tradeName', 'stateRegistration', 'municipalRegistration', 'billingEmail'];
+/** Termos do contrato (as notas livres ficam de fora). */
+const CONTRACT_FIELDS = [
+  'unitId',
+  'startsOn',
+  'endsOn',
+  'paymentTermDays',
+  'installments',
+  'lateFinePercent',
+  'lateInterestPercent',
+  'modality',
+  'prices.itemKind',
+  'prices.itemId',
+  'prices.price',
+];
 
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
@@ -58,9 +76,23 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'legal_entity.updated': ['before.corporateName', 'before.tradeName', 'after.corporateName', 'after.tradeName'],
   'legal_entity.deactivated': [],
   'legal_entity.reactivated': [],
-  'unit.created': ['origin', 'legalEntityId', 'name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'],
+  'unit.created': [
+    'origin',
+    'legalEntityId',
+    'name',
+    'unitCode',
+    'city',
+    'uf',
+    'timezone',
+    'cnes',
+    // ADR-0022: o endereço da unidade (dado da empresa).
+    ...UNIT_ADDRESS_FIELDS,
+  ],
   'unit.updated': [
-    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes', ...UNIT_ADDRESS_FIELDS].flatMap((f) => [
+      `before.${f}`,
+      `after.${f}`,
+    ]),
   ],
   'unit.deactivated': [],
   'unit.reactivated': [],
@@ -75,6 +107,98 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'memberships.unitName',
   ],
   'user.updated': ['before.name', 'after.name'],
+  // M08 (ADR-0013): o conselho e a UF; o número é dado público do conselho, mas não precisa estar aqui.
+  'user.professional_registry_updated': ['council', 'uf', 'cnsChanged', 'removed'],
+  // Sem o nome da pessoa, o texto dos motivos ou as respostas da triagem.
+  'application.created': ['dose', 'route', 'site', 'alerts', 'screeningVersion'],
+  // M09 (C-26): o estorno diz se o produto foi descartado (perda no lote), sem o motivo do estorno.
+  'application.reversed': ['productDiscarded', 'lossReason', 'lossMovementId'],
+  'application.history_viewed': ['results', 'externalDoses'],
+  'external_dose.recorded': ['dose', 'place', 'source'],
+  'external_dose.voided': [],
+  // M13 (ADR-0015): configuração do CNPJ e a vida da nota (sem o tomador nem o motivo do cancelamento).
+  'fiscal.settings_updated': [
+    'enabled',
+    'taxRegime',
+    'municipalityCode',
+    'serviceCode',
+    'issRate',
+    'cbsRate',
+    'ibsRate',
+  ],
+  'fiscal.document_queued': ['amount'],
+  'fiscal.document_authorized': ['number', 'environment'],
+  'fiscal.document_rejected': ['code'],
+  'fiscal.document_retried': [],
+  'fiscal.document_cancelled': [],
+  // ADR-0020: só metadados do certificado; nunca o arquivo nem a senha.
+  'fiscal.certificate_uploaded': ['cnpj', 'serialNumber', 'fingerprint', 'notAfter', 'replacedCertificateId'],
+  'fiscal.certificate_removed': ['cnpj', 'fingerprint'],
+  // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
+  // M09 Pacotes (0.14.0): catálogo da rede, sem dado pessoal.
+  'package.created': [
+    'name',
+    'ageFromMonths',
+    'ageToMonths',
+    'usageMonths',
+    'unitIds',
+    'duplicatedFromId',
+    ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
+  ],
+  'package.updated': ['name', 'description', 'ageFromMonths', 'ageToMonths'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'package.deactivated': [],
+  'package.reactivated': [],
+  'package.version_created': [
+    'number',
+    'usageMonths',
+    'unitIds',
+    ...['vaccineId', 'vaccineName', 'doses', 'intervalDays'].map((f) => `items.${f}`),
+  ],
+  'package_term.drafted': ['version'],
+  'package_term.published': ['version'],
+  // M09 (C-26): leituras da ficha e do lote, só contagens.
+  'package.statement_viewed': ['packages', 'doses'],
+  'application.lot_patients_viewed': ['results'],
+  // M09 (C-27b): o envio à RNDS, sem dado da pessoa (o tipo, o ambiente, o código do erro e as tentativas).
+  'application.official_record_confirmed': ['kind', 'environment', 'attempts'],
+  'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
+  'application.official_record_retried': ['kind', 'attempts'],
+  'crm.contact_list_viewed': ['list', 'results'],
+  'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],
+  // M07a (0.13.0, ADR-0018 e ADR-0019): sem nome, sem as vacinas e sem contato; só datas, contagens e códigos.
+  'appointment.schedule_updated': ['slotMinutes', 'capacityPerSlot', 'minNoticeMinutes', 'maxAdvanceDays', 'periods'],
+  'appointment.schedule_exception_created': ['date', 'kind', 'affectedAppointments'],
+  'appointment.schedule_exception_removed': ['date', 'kind'],
+  'appointment.created': ['date', 'time', 'items', 'toSell', 'overbookReason', 'reserved', 'beforeDueDate'],
+  'appointment.rescheduled': ['fromId', 'date', 'time', 'overbookReason'],
+  'appointment.cancelled': ['reason', 'releasedDoses'],
+  'appointment.checked_in': ['withoutReservation'],
+  'appointment.no_show': ['releasedDoses', 'byJob'],
+  'appointment.confirmed': ['via'],
+  'appointment.contact_registered': ['channel', 'outcome'],
+  'appointment.reply_received': ['reply', 'template'],
+  'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
+  'appointment.service_messages_opted_out': ['origin', 'channel'],
+  'appointment.next_doses_viewed': ['results'],
+  // ADR-0022: a consulta do cartão CNPJ (dado de pessoa jurídica): a fonte, a situação e os nomes dos campos que mudaram.
+  'legal_entity.receita_refreshed': ['source', 'receitaStatus', 'changed'],
+  // M12 (ADR-0021): os filtros e o tamanho da exportação, nunca o conteúdo (os relatórios só têm agregados).
+  'report.exported': [
+    'format',
+    'unitIds',
+    'from',
+    'to',
+    'groupBy',
+    'compare',
+    'vaccineId',
+    'packageId',
+    'lossReason',
+    'rows',
+    'truncated',
+  ],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
@@ -114,7 +238,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ---------------------------------------------------------------- pacientes (M02 2.4.11)
   // NUNCA nome, identificador, telefone, data de nascimento nem o termo da busca: o evento guarda
   // o id do paciente (`entity_id`) e só metadados. Textos livres (observação, motivo) não entram.
-  'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter'],
+  // (ADR-0012) `result` e `source` da consulta de CPF: nunca o CPF, o nascimento ou o nome.
+  'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter', 'result', 'source'],
   'patient.created': ['isPatient', 'isMinor', 'identifiers', 'guardians', 'consents', 'acknowledgedDuplicates'],
   // Só a lista dos campos alterados, sem os valores.
   'patient.updated': ['fields'],
@@ -142,8 +267,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route'],
-  'vaccine.updated': ['name', 'abbreviation', 'route'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'],
+  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
   'vaccine.deactivated': [],
   'vaccine.reactivated': [],
   'vaccine_product.created': ['vaccineId', ...PRODUCT_FIELDS],
@@ -243,6 +371,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'cash.supply': ['transferId', 'amount'],
   'cash.supply_confirmed': ['transferId', 'amount', 'receivedAmount'],
   'cash.expense': ['expenseId', 'amount', 'categoryId'],
+  'cash.income': ['incomeId', 'amount', 'categoryId'],
+  'cash.reversal_requested': ['requestId', 'target', 'targetId', 'amount', 'reason'],
+  'cash.reversal_approved': ['requestId', 'target', 'targetId', 'amount', 'note'],
+  'cash.reversal_rejected': ['requestId', 'target', 'targetId', 'amount', 'note'],
+  'cash.reversal_withdrawn': ['requestId', 'target', 'targetId'],
+  'cash.supply_cancelled': ['transferId', 'amount'],
   'cash.session_submitted': ['counted', 'closeKind', 'difference'],
   'cash.session_confirmed': ['counted', 'expected', 'difference', 'note'],
   'cash.session_recount': ['note'],
@@ -257,10 +391,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.opening_requested': ['accountId', 'amount'],
   'finance.opening_approved': ['accountId', 'amount'],
   'finance.opening_rejected': ['accountId', 'amount', 'reason'],
-  'finance.unit_settings_updated': ['receivingAccountId', 'cashTolerance', 'cashExpenseLimit'].flatMap((f) => [
-    `before.${f}`,
-    `after.${f}`,
-  ]),
+  'finance.unit_settings_updated': [
+    'receivingAccountId',
+    'cashTolerance',
+    'cashExpenseLimit',
+    'cashIncomeLimit',
+  ].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'finance.acquirer_created': ['name', 'settlementAccountId'],
   'finance.acquirer_updated': ['name', 'settlementAccountId'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'finance.acquirer_deactivated': [],
@@ -281,6 +417,57 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.category_reactivated': [],
   'finance.payment_key_viewed': ['refundId'],
   'finance.ledger_divergence': ['count', 'checks'],
+  // ---------------------------------------------------------------- Etapa 4b: empresas e contratos
+  'client_company.created': ['cnpj', ...COMPANY_FIELDS, 'contactFieldsChanged'],
+  'client_company.updated': [...COMPANY_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]), 'contactFieldsChanged'],
+  'client_company.deactivated': [],
+  'client_company.reactivated': [],
+  'client_company.contact_viewed': [],
+  'company_contract.created': [...CONTRACT_FIELDS, 'companyId'],
+  'company_contract.updated': CONTRACT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'company_contract.activated': [],
+  'company_contract.ended': ['reason'],
+  'company_contract.cancelled': ['reason'],
+  // Títulos (parte 3): valores, ids e motivo; a descrição e a contraparte em texto ficam de fora.
+  'finance.title_created': [
+    'direction',
+    'origin',
+    'unitId',
+    'amount',
+    'installments',
+    'categoryId',
+    'counterpartyKind',
+    'titleIds',
+    // 0.16.1: receita recebida ou despesa já paga
+    'mode',
+  ],
+  'finance.title_updated': ['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'finance.title_reviewed': ['amount'],
+  'finance.title_approved': ['amount'],
+  'finance.title_cancelled': ['amount', 'reason'],
+  'finance.title_written_off': ['amount', 'reason'],
+  'finance.title_post_reviewed': ['amount'],
+  'finance.recurring_created': ['unitId', 'amount', 'categoryId', 'counterpartyKind', 'firstDueOn', 'lastDueOn'],
+  'finance.recurring_updated': ['amount', 'categoryId', 'firstDueOn', 'lastDueOn', 'expectedAccountId'].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'finance.recurring_submitted': ['amount'],
+  'finance.recurring_approved': ['amount'],
+  'finance.recurring_rejected': ['reason'],
+  'finance.recurring_ended': ['reason'],
+  'finance.recurring_cancelled': ['reason'],
+  'finance.recurring_generated': ['recurringId', 'titleIds', 'dueOn'],
+  'finance.title_charges_authorized': ['amount', 'reason'],
+  // Baixas e transferências (parte 4): contas, valores e ids.
+  'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
+  'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
+  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
+  'finance.deposit_confirmed': ['amount', 'receivedAmount'],
+  'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],
 };
 
 /**

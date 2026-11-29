@@ -11,8 +11,17 @@ import {
   TENANT_TABLES,
   type TenantTable,
 } from '../support/db.js';
-import { fakeInvoiceKey } from '../support/stock.js';
-import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture } from '../support/fixtures.js';
+import { fakeInvoiceKey, postStock } from '../support/stock.js';
+import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
+import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
+import { cnpjFrom } from '../support/admin.js';
+
+/** A rede de teste com as linhas do M08 (ADR-0013). */
+type TenantFixture = BaseFixture & ApplicationFixture;
+const withApplications = async (client: PrismaClient, label: string): Promise<TenantFixture> => {
+  const base = await createTenantFixture(client, label);
+  return { ...base, ...(await addApplicationRows(client, base)) };
+};
 
 /**
  * Suíte de isolamento entre tenants no BANCO (ADR-0004), conectada como sl_app.
@@ -33,8 +42,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     owner = createOwnerClient();
     app = createAppClient();
     await resetTenantData(owner);
-    a = await createTenantFixture(app, 'a');
-    b = await createTenantFixture(app, 'b');
+    a = await withApplications(app, 'a');
+    b = await withApplications(app, 'b');
   });
 
   afterAll(async () => {
@@ -153,6 +162,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'sale_prices',
       'card_fee_rules',
       'cash_expenses',
+      'cash_incomes',
+      'cash_reversal_requests',
+      'finance_recurring_payables',
       'finance_balances',
       'finance_movements',
       'sales',
@@ -164,11 +176,60 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_transfers',
       'finance_openings',
       'finance_titles',
+      // Etapa 4b: a lista de preços do rascunho é substituída (sem UPDATE).
+      'company_contract_prices',
+      // Etapa 4b: a baixa é só de inclusão (a linha só ganha as colunas do estorno).
+      'finance_settlement_batches',
+      'finance_settlements',
+      // M08 (ADR-0013): triagem e respostas só de inclusão; a aplicação só ganha as colunas do estorno.
+      'screening_questionnaires',
+      'screening_questions',
+      'vaccine_applications',
+      'application_screening_answers',
+      // ADR-0014: a dose de outro local só ganha as colunas da anulação.
+      'external_doses',
+      // M13 (ADR-0015): a nota só muda as colunas da situação (privilégio por coluna).
+      'fiscal_documents',
+      // M13 (ADR-0020): o certificado só muda as colunas do encerramento (privilégio por coluna).
+      'fiscal_certificates',
+      // M11 (ADR-0017): o contato do CRM é só de inclusão.
+      'crm_contacts',
+      // M09 (ADR-0016): versões e itens do pacote são só de inclusão; o termo só muda a publicação (por coluna).
+      'vaccine_package_versions',
+      'vaccine_package_items',
+      'package_terms',
+      // M09 C-27b: o envio à RNDS só muda as colunas da fila (privilégio por coluna).
+      'rnds_outbox',
+      // M07a (ADR-0018 e ADR-0019): nenhuma tabela da agenda deixa mudar o tenant (privilégio por coluna ou só
+      // inclusão); a grade troca os horários e as exceções por exclusão e inclusão.
+      'unit_schedule_settings',
+      'unit_opening_hours',
+      'unit_schedule_exceptions',
+      'appointments',
+      'appointment_items',
+      'appointment_reservations',
+      'appointment_contacts',
+      'outbound_messages',
+      'outbound_message_events',
+      'service_message_opt_outs',
     ];
-    // M05/M06: só a alçada de desconto e os itens do rascunho se apagam.
+    // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
-      ...M05_NO_UPDATE.filter((t) => t !== 'sale_items'),
+      ...M05_NO_UPDATE.filter(
+        (t) =>
+          t !== 'sale_items' &&
+          t !== 'company_contract_prices' &&
+          // M07a: os horários e as exceções da grade se apagam (a grade é trocada inteira; a exceção é removida).
+          t !== 'unit_opening_hours' &&
+          t !== 'unit_schedule_exceptions',
+      ),
+      // M13 (ADR-0015): a configuração fiscal não se apaga (desliga-se).
+      'fiscal_settings',
+      'client_companies',
+      'company_contracts',
       'sale_services',
+      // M09 (ADR-0016): o pacote se desativa.
+      'vaccine_packages',
       'cash_sessions',
       'finance_accounts',
       'finance_unit_settings',
@@ -253,7 +314,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         purchase_approval_limits: 1,
         purchase_orders: 1,
         purchase_order_items: 1,
-        stock_lots: 1,
+        // o lote da rede de teste e o do M08
+        stock_lots: 2,
         stock_recalls: 1,
         stock_receipts: 1,
         stock_receipt_items: 1,
@@ -261,8 +323,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_receipt_refusals: 1,
         stock_requests: 1,
         stock_blocks: 1,
-        stock_balances: 1,
-        stock_movements: 3,
+        stock_balances: 2,
+        // entrada, saldo inicial e bloqueio; o saldo inicial e o consumo do lote do M08; o saldo inicial e a reserva
+        // do M07a
+        stock_movements: 7,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -273,24 +337,61 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         sale_discount_limits: 1,
         sales: 1,
         sale_items: 1,
-        dose_entitlements: 1,
+        // a aplicada (M08) e a pendente de reserva
+        dose_entitlements: 2,
         sale_requests: 1,
         sale_payments: 2,
         sale_refunds: 1,
         cash_sessions: 1,
         cash_expenses: 1,
+        cash_incomes: 1,
+        cash_reversal_requests: 1,
+        finance_recurring_payables: 1,
         // banco, caixa, cofre e a conta de trânsito criada pela sangria
         finance_accounts: 4,
-        finance_balances: 3,
-        // saldo inicial, pagamento, despesa e os dois lados da sangria
-        finance_movements: 5,
+        // caixa, cofre, trânsito e o banco (da baixa)
+        finance_balances: 4,
+        // saldo inicial, pagamento, despesa, receita extra, os dois lados da sangria e a baixa
+        finance_movements: 7,
         finance_transfers: 1,
         finance_openings: 1,
         finance_unit_settings: 1,
-        finance_categories: 1,
+        // despesa e receita (0.16.0)
+        finance_categories: 2,
         card_acquirers: 1,
         card_fee_rules: 1,
-        finance_titles: 1,
+        // recebível do cartão (baixado em parte) e o lançamento manual
+        finance_titles: 2,
+        client_companies: 1,
+        company_contracts: 1,
+        company_contract_prices: 1,
+        finance_settlement_batches: 1,
+        finance_settlements: 1,
+        professional_registries: 1,
+        screening_questionnaires: 1,
+        screening_questions: 2,
+        vaccine_applications: 1,
+        application_screening_answers: 1,
+        external_doses: 1,
+        fiscal_settings: 1,
+        fiscal_documents: 1,
+        fiscal_certificates: 1,
+        crm_contacts: 1,
+        vaccine_packages: 1,
+        vaccine_package_versions: 1,
+        vaccine_package_items: 1,
+        package_terms: 1,
+        rnds_outbox: 1,
+        unit_schedule_settings: 1,
+        unit_opening_hours: 1,
+        unit_schedule_exceptions: 1,
+        appointments: 1,
+        appointment_items: 2,
+        appointment_reservations: 1,
+        appointment_contacts: 1,
+        outbound_messages: 1,
+        outbound_message_events: 2,
+        service_message_opt_outs: 1,
       });
     });
 
@@ -680,6 +781,34 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.expenseCategoryId,
         t.userId,
       ],
+      cash_incomes: (t) => [
+        `INSERT INTO cash_incomes (tenant_id, session_id, unit_id, amount, category_id, description, document_number, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, $4::uuid, 'Receita intrusa', '9', $5::uuid)`,
+        t.tenantId,
+        t.cashSessionId,
+        t.unitId,
+        t.incomeCategoryId,
+        t.userId,
+      ],
+      finance_recurring_payables: (t) => [
+        `INSERT INTO finance_recurring_payables (tenant_id, unit_id, legal_entity_id, counterparty_kind, counterparty_name,
+           category_id, description, amount, first_due_on, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'other', 'Intrusa', $4::uuid, 'Despesa intrusa', 1, DATE '2026-12-10', $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.expenseCategoryId,
+        t.userId,
+      ],
+      cash_reversal_requests: (t) => [
+        `INSERT INTO cash_reversal_requests (tenant_id, session_id, unit_id, target, income_id, reason, requested_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'income', $4::uuid, 'Estorno intruso', $5::uuid)`,
+        t.tenantId,
+        t.cashSessionId,
+        t.unitId,
+        t.cashIncomeId,
+        t.userId,
+      ],
       finance_accounts: (t) => [
         `INSERT INTO finance_accounts (tenant_id, legal_entity_id, unit_id, kind, name, name_key)
          VALUES ($1::uuid, $2::uuid, $3::uuid, 'cash_register', 'Caixa intruso 2', 'caixa intruso 2')`,
@@ -737,6 +866,239 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.legalEntityId,
       ],
+      client_companies: (t) => [
+        `INSERT INTO client_companies (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, '45723174000110', 'Intrusa Ltda')`,
+        t.tenantId,
+      ],
+      company_contracts: (t) => [
+        `INSERT INTO company_contracts (tenant_id, number, company_id, unit_id, starts_on, payment_term_days)
+         VALUES ($1::uuid, 99, $2::uuid, $3::uuid, current_date, 30)`,
+        t.tenantId,
+        t.companyId,
+        t.unitId,
+      ],
+      // O contrato da fixture está em rascunho: o gatilho aceita a inclusão no próprio tenant.
+      finance_settlement_batches: (t) => [
+        `INSERT INTO finance_settlement_batches (tenant_id, direction, account_id, legal_entity_id, settled_on, amount, recorded_by)
+         VALUES ($1::uuid, 'receivable', $2::uuid, $3::uuid, current_date, 1, $4::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      // O título manual da fixture está em aberto. O controle troca o lote por um novo, ainda não lançado.
+      finance_settlements: (t) => [
+        `INSERT INTO finance_settlements (tenant_id, batch_id, title_id, principal, amount, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
+        t.tenantId,
+        t.settlementBatchId,
+        t.manualTitleId,
+        t.userId,
+      ],
+      company_contract_prices: (t) => [
+        `INSERT INTO company_contract_prices (tenant_id, contract_id, item_kind, service_id, price)
+         VALUES ($1::uuid, $2::uuid, 'service', $3::uuid, 1)`,
+        t.tenantId,
+        t.contractId,
+        t.saleServiceId,
+      ],
+      // M08 (ADR-0013)
+      professional_registries: (t) => [
+        `INSERT INTO professional_registries (tenant_id, user_id, council, number, uf)
+         VALUES ($1::uuid, $2::uuid, 'COREN', '654321', 'AL')`,
+        t.tenantId,
+        t.user2Id,
+      ],
+      screening_questionnaires: (t) => [
+        `INSERT INTO screening_questionnaires (tenant_id, version) VALUES ($1::uuid, 2)`,
+        t.tenantId,
+      ],
+      screening_questions: (t) => [
+        `INSERT INTO screening_questions (tenant_id, version, position, text, risk_answer, blocking)
+         VALUES ($1::uuid, 1, 3, 'Pergunta de controle', 'yes', false)`,
+        t.tenantId,
+      ],
+      vaccine_applications: (t) => [
+        `INSERT INTO vaccine_applications (tenant_id, unit_id, patient_person_id, entitlement_id, vaccine_id, product_id,
+           lot_id, dose, route, site, applied_by, vaccinator_council, vaccinator_number, vaccinator_uf,
+           screening_version, stock_movement_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid, 'D2', 'intramuscular',
+           'right_deltoid', $8::uuid, 'COREN', '123456', 'AL', 1, $9::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.spareEntitlementId,
+        t.vaccineId,
+        t.productId,
+        t.applicationLotId,
+        t.userId,
+        t.consumeMovementId,
+      ],
+      application_screening_answers: (t) => [
+        `INSERT INTO application_screening_answers (tenant_id, application_id, question_id, answer)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'no')`,
+        t.tenantId,
+        t.applicationId,
+        t.spareQuestionId,
+      ],
+      fiscal_settings: (t) => [
+        `INSERT INTO fiscal_settings (tenant_id, legal_entity_id, updated_by) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_certificates: (t) => [
+        `INSERT INTO fiscal_certificates (tenant_id, legal_entity_id, cnpj, subject_name, issuer_name, serial_number,
+           fingerprint_sha256, not_before, not_after, pfx_sealed, password_sealed, uploaded_by)
+         VALUES ($1::uuid, $2::uuid, '11222333000181', 'Controle', 'AC de controle', '02', repeat('b', 64),
+           now() - interval '1 day', now() + interval '1 year', decode(repeat('00', 40), 'hex'),
+           decode(repeat('00', 40), 'hex'), $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_documents: (t) => [
+        `INSERT INTO fiscal_documents (tenant_id, sale_id, unit_id, legal_entity_id, taker_kind, taker_person_id,
+           taker_name, amount, iss_rate, iss_amount, cbs_rate, cbs_amount, ibs_rate, ibs_amount, service_code)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'person', $5::uuid, 'Controle', 10.00, 2.00, 0.20, 0.90,
+           0.09, 0.10, 0.01, '040301')`,
+        t.tenantId,
+        t.saleId,
+        t.unitId,
+        t.legalEntityId,
+        t.patientId,
+      ],
+      crm_contacts: (t) => [
+        `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,
+           card_groups, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $3::uuid, 'purchased', 'whatsapp', 'will_come', ARRAY['hpv'],
+           $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.userId,
+      ],
+      vaccine_packages: (t) => [
+        `INSERT INTO vaccine_packages (tenant_id, name, name_key, created_by, updated_by)
+         VALUES ($1::uuid, 'Pacote de controle', 'pacote de controle', $2::uuid, $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      // A versão 2 é a seguinte da versão 1 do fixture (o gatilho confere a sequência).
+      vaccine_package_versions: (t) => [
+        `INSERT INTO vaccine_package_versions (tenant_id, package_id, number, created_by)
+         VALUES ($1::uuid, $2::uuid, 2, $3::uuid)`,
+        t.tenantId,
+        t.packageId,
+        t.userId,
+      ],
+      // O item entra só junto com uma versão da mesma transação: o controle cria a versão antes (abaixo).
+      vaccine_package_items: (t) => [
+        `INSERT INTO vaccine_package_items (tenant_id, version_id, position, vaccine_id, doses)
+         VALUES ($1::uuid, $2::uuid, 1, $3::uuid, 1)`,
+        t.tenantId,
+        t.packageVersionId,
+        t.vaccineId,
+      ],
+      package_terms: (t) => [
+        `INSERT INTO package_terms (tenant_id, version, body, created_by)
+         VALUES ($1::uuid, 2, 'Termo de controle da matriz de RLS.', $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      // A aplicação é a do fixture (ataque); no controle, uma aplicação nova da mesma transação (uma por aplicação).
+      rnds_outbox: (t) => [
+        `INSERT INTO rnds_outbox (tenant_id, application_id, unit_id, kind) VALUES ($1::uuid, $2::uuid, $3::uuid, 'register')`,
+        t.tenantId,
+        t.applicationId,
+        t.unitId,
+      ],
+      unit_schedule_settings: (t) => [
+        `INSERT INTO unit_schedule_settings (tenant_id, unit_id, slot_minutes, capacity_per_slot, updated_by)
+         VALUES ($1::uuid, $2::uuid, 15, 1, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
+      unit_opening_hours: (t) => [
+        `INSERT INTO unit_opening_hours (tenant_id, unit_id, weekday, start_minute, end_minute)
+         VALUES ($1::uuid, $2::uuid, 2, 600, 660)`,
+        t.tenantId,
+        t.unitId,
+      ],
+      unit_schedule_exceptions: (t) => [
+        `INSERT INTO unit_schedule_exceptions (tenant_id, unit_id, date, kind, reason, created_by)
+         VALUES ($1::uuid, $2::uuid, DATE '2099-12-31', 'closed', 'Controle', $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
+      appointments: (t) => [
+        `INSERT INTO appointments (tenant_id, unit_id, patient_id, starts_at, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, TIMESTAMPTZ '2099-02-02 12:00:00Z', $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.patientId,
+        t.userId,
+      ],
+      appointment_items: (t) => [
+        `INSERT INTO appointment_items (tenant_id, appointment_id, position, vaccine_id)
+         VALUES ($1::uuid, $2::uuid, 3, $3::uuid)`,
+        t.tenantId,
+        t.appointmentId,
+        t.vaccineId,
+      ],
+      appointment_reservations: (t) => [
+        `INSERT INTO appointment_reservations (tenant_id, item_id, unit_id, lot_id, reserve_movement_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.spareAppointmentItemId,
+        t.unitId,
+        t.applicationLotId,
+        t.consumeMovementId,
+      ],
+      appointment_contacts: (t) => [
+        `INSERT INTO appointment_contacts (tenant_id, appointment_id, unit_id, patient_id, contacted_person_id, channel,
+           outcome, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $4::uuid, 'phone_call', 'confirmed', $5::uuid)`,
+        t.tenantId,
+        t.appointmentId,
+        t.unitId,
+        t.patientId,
+        t.userId,
+      ],
+      outbound_messages: (t) => [
+        `INSERT INTO outbound_messages (tenant_id, unit_id, appointment_id, patient_id, recipient_person_id, template,
+           not_before, expires_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $4::uuid, 'appointment_cancelled',
+           TIMESTAMPTZ '2099-01-04 11:00:00Z', TIMESTAMPTZ '2099-01-05 12:00:00Z')`,
+        t.tenantId,
+        t.unitId,
+        t.appointmentId,
+        t.patientId,
+      ],
+      outbound_message_events: (t) => [
+        `INSERT INTO outbound_message_events (tenant_id, message_id, kind) VALUES ($1::uuid, $2::uuid, 'delivered')`,
+        t.tenantId,
+        t.outboundMessageId,
+      ],
+      service_message_opt_outs: (t) => [
+        `INSERT INTO service_message_opt_outs (tenant_id, person_id, origin, created_by)
+         VALUES ($1::uuid, $2::uuid, 'reception', $3::uuid)`,
+        t.tenantId,
+        t.guardianPatientId,
+        t.userId,
+      ],
+      external_doses: (t) => [
+        `INSERT INTO external_doses (tenant_id, patient_person_id, vaccine_name, card_group, dose, applied_on, place,
+           source, recorded_unit_id, recorded_by)
+         VALUES ($1::uuid, $2::uuid, 'Febre amarela', 'yellow_fever', 'D1', DATE '2019-05-01', 'public_network',
+           'vaccination_card', $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.patientId,
+        t.unitId,
+        t.userId,
+      ],
     };
     const insertable = TENANT_TABLES.filter((t): t is Exclude<TenantTable, LedgerTable> => !LEDGER_POST_ONLY.has(t));
 
@@ -763,6 +1125,84 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         const rollback = new Error('rollback');
         const error = await dbError(
           asTenant(b, async (tx) => {
+            // A linha de baixa entra só num lote ainda não lançado (revisão da 4b, D2): o controle cria o lote.
+            // A aplicação aponta um consumo novo (cada consumo é de uma aplicação, ADR-0013).
+            if (table === 'vaccine_applications') {
+              params[8] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'consume',
+                onHand: -1,
+                recordedBy: b.userId,
+              });
+            }
+            // M09 C-27b: o envio é de uma aplicação nova (a do fixture já tem o seu).
+            if (table === 'rnds_outbox') {
+              const [appSql, ...appParams] = inserts.vaccine_applications(b);
+              appParams[8] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'consume',
+                onHand: -1,
+                recordedBy: b.userId,
+              });
+              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${appSql} RETURNING id`, ...appParams);
+              params[1] = created!.id;
+            }
+            // M09: o item do pacote entra só junto com uma versão nova da mesma transação (a 2, seguinte à do fixture).
+            if (table === 'vaccine_package_items') {
+              const [version] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO vaccine_package_versions (tenant_id, package_id, number, created_by)
+                 VALUES ($1::uuid, $2::uuid, 2, $3::uuid) RETURNING id`,
+                b.tenantId,
+                b.packageId,
+                b.userId,
+              );
+              params[1] = version!.id;
+            }
+            // A configuração fiscal é uma por CNPJ: o controle usa um CNPJ novo (desfeito com o resto).
+            if (table === 'fiscal_settings') {
+              const [entity] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, $2, 'CNPJ de controle')
+                 RETURNING id`,
+                b.tenantId,
+                cnpjFrom('CONTROLEFISC'),
+              );
+              params[1] = entity!.id;
+            }
+            // A grade é uma por unidade: o controle cria a unidade (desfeita com o resto).
+            if (table === 'unit_schedule_settings') {
+              const [unit] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO units (tenant_id, legal_entity_id, name, code, city, uf, timezone)
+                 VALUES ($1::uuid, $2::uuid, 'Controle', 'CTL-01', 'Recife', 'PE', 'America/Recife') RETURNING id`,
+                b.tenantId,
+                b.legalEntityId,
+              );
+              params[1] = unit!.id;
+            }
+            // A reserva aponta uma dose reservada agora no lote (cada reserva, o seu movimento).
+            if (table === 'appointment_reservations') {
+              await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'opening',
+                onHand: 1,
+                requestId: b.stockRequestId,
+                recordedBy: b.userId,
+              });
+              params[4] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'reserve',
+                reserved: 1,
+                recordedBy: b.userId,
+              });
+            }
+            if (table === 'finance_settlements') {
+              const [batchSql, ...batchParams] = inserts.finance_settlement_batches(b);
+              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(`${batchSql} RETURNING id`, ...batchParams);
+              params[1] = created!.id;
+            }
             await tx.$executeRawUnsafe(sql, ...params);
             throw rollback;
           }),

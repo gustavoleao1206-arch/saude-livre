@@ -18,6 +18,9 @@ import {
   PatientConsentsSchema,
   PatientCreateRequestSchema,
   type PatientCreateRequestParsed,
+  type PatientCpfLookupResult,
+  PatientCpfLookupRequestSchema,
+  PatientCpfLookupResultSchema,
   PatientDuplicateCheckRequestSchema,
   type PatientDuplicateCheckResult,
   PatientDuplicateCheckResultSchema,
@@ -47,7 +50,7 @@ import { IdempotencyService } from '../../core/idempotency/idempotency.service.j
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { ConsentsService } from './consents.service.js';
-import { type DuplicateCheckInput, PatientsService } from './patients.service.js';
+import { type CpfLookupInput, type DuplicateCheckInput, PatientsService } from './patients.service.js';
 
 /** Leituras de paciente também exigem o cabeçalho anti-CSRF (3.5). */
 const READ_PROBLEMS = [...ADMIN_READ_PROBLEMS, 'auth.csrf_failed'] as const;
@@ -129,6 +132,27 @@ export class PatientsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<PatientDuplicateCheckResult> {
     return this.patients.duplicateCheck(auth, meta.client, body);
+  }
+
+  @Post('cpf-lookup')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('patients.write')
+  @ApiOperation({
+    operationId: 'lookupPatientCpf',
+    summary: 'Consulta o CPF com a data de nascimento para preencher o cadastro (ADR-0012)',
+    description:
+      'Fonte oficial (Serpro, Consulta CPF v3) ou simulada fora de produção. `matched: false` quando o CPF e o ' +
+      'nascimento não conferem. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. ' +
+      '`patient.cpf_lookup_unavailable` (503): consulta desligada, fora do ar ou demorada; o cadastro segue à mão.',
+  })
+  @ResponseSchema(PatientCpfLookupResultSchema, { description: 'Resultado da consulta' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'patient.usage_limit_reached', 'patient.cpf_lookup_unavailable')
+  cpfLookup(
+    @Body({ schema: PatientCpfLookupRequestSchema }) body: CpfLookupInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<PatientCpfLookupResult> {
+    return this.patients.cpfLookup(auth, meta.client, body);
   }
 
   @Post()
@@ -253,6 +277,7 @@ export class PatientsController {
     'patient.inactive',
     'patient.invalid_duplicate_target',
     'patient.last_legal_guardian',
+    'appointment.invalid_transition',
   )
   inactivate(
     @Param('id', { schema: UuidSchema }) id: string,

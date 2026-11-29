@@ -3,8 +3,8 @@
 // Fachada de dados de fornecedores da rede (M03 2.4.3, rotas da seção 4.1). Ler: `suppliers.read`;
 // gerir: `suppliers.manage` de rede.
 //
-// - `licenseStatus` vem calculado (`supplierLicenseStatus`, fuso da unidade): licença vencida ou sem
-//   validade recusa pedido novo (`supplier.license_expired`) e põe o recebimento em quarentena.
+// - Sem AFE, licença sanitária ou validade da licença desde a 0.13.1 (proprietário, 23/11/2026): a
+//   licença não recusa mais pedido nem põe o recebimento em quarentena (decisão 5 revogada).
 // - O contato comercial é dado de pessoa natural (LGPD): só na tela do fornecedor, nunca em URL,
 //   console ou storage.
 //
@@ -20,7 +20,7 @@ import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params"
 import { parseData, parseInput } from "@/lib/api/response";
 
 export interface SuppliersData {
-  /** `GET /suppliers` (cursor; situação, licença e busca por razão social, nome fantasia ou CNPJ). */
+  /** `GET /suppliers` (cursor; situação e busca por razão social, nome fantasia ou CNPJ). */
   list(query: C.SupplierListQuery): Promise<C.SupplierPage>;
   /** `GET /suppliers/:id`. */
   get(id: string): Promise<C.Supplier>;

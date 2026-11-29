@@ -19,6 +19,7 @@ import {
   formatMoney,
   Filter,
   useLoad,
+  LoadState,
 } from "./shared";
 import { RequestDetails } from "./detail";
 import { RerouteForm } from "./requests";
@@ -57,34 +58,24 @@ function Approvals() {
             next = page.nextCursor ?? undefined;
           } while (next);
         }
-        const items = await Promise.all(
-          rows.items.map(async (r) => {
-            const payments =
-              r.kind === "payment_correction"
-                ? r.payment
-                  ? [r.payment]
-                  : []
-                : r.kind === "cancellation"
-                  ? (await sales.get(r.saleId)).payments.filter((p) =>
-                      r.refundPlan.some((plan) => plan.paymentId === p.id),
-                    )
-                  : [];
-            return {
-              ...r,
-              eligible: eligible.has(r.id),
-              receivedOwn: payments.some((p) => p.received.userId === session.user.id),
-            };
-          }),
-        );
+        const items = rows.items.map((r) => ({
+          ...r,
+          invoiceUnavailable: r.kind === "cancellation" && r.customerKind === "company" && !r.invoice.length,
+          eligible: eligible.has(r.id),
+          receivedOwn:
+            (r.kind === "payment_correction" && r.payment?.received.userId === session.user.id) ||
+            (r.kind === "cancellation" && r.refundPlan.some((p) => p.receivedById === session.user.id)),
+        }));
         return { ...rows, items };
       },
       [sales, unitId, mine, kind, session.user.id],
     ),
   );
   const refunds = useCursor(useCallback((cursor?: string) => sales.refunds({ unitId, cursor }), [sales, unitId]));
-  const [decision, setDecision] = useState<{ r: C.SaleRequest; action: "approve" | "reject" | "withdraw" } | null>(
-      null,
-    ),
+  const [decision, setDecision] = useState<{
+      r: C.SaleRequest;
+      action: "approve" | "reject" | "withdraw";
+    } | null>(null),
     [refund, setRefund] = useState<C.SaleRefund | null>(null),
     [result, setResult] = useState("");
   return (
@@ -108,7 +99,9 @@ function Approvals() {
               {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {r.saleNumber ? `Venda ${r.saleNumber}` : "Rascunho"}
             </h3>
             <RequestDetails request={r} />
+            {r.invoiceUnavailable && <Notice>Fatura indisponível. Consulte a fatura na venda antes de decidir.</Notice>}
             {stale[r.id] && <Notice>{stale[r.id]}</Notice>}
+            {r.receivedOwn && <Notice>Você recebeu este pagamento: outra pessoa decide.</Notice>}
             <div className="flex flex-wrap gap-2">
               {r.requested.userId === session.user.id ? (
                 <>
@@ -119,11 +112,6 @@ function Approvals() {
                 </>
               ) : r.eligible ? (
                 <>
-                  {r.receivedOwn && (
-                    <Notice>
-                      Você recebeu este pagamento: a correção ou a devolução dele é decidida por outra pessoa.
-                    </Notice>
-                  )}
                   {!stale[r.id] && !r.receivedOwn && (
                     <Button onClick={() => setDecision({ r, action: "approve" })}>Aprovar pedido</Button>
                   )}
@@ -150,7 +138,9 @@ function Approvals() {
                 {C.REFUND_STATUS_LABELS[r.status]}
               </p>
               {r.pixKeyMasked && <p>Chave: {r.pixKeyMasked}</p>}
-              <RerouteAction refund={r} onClick={() => setRefund(r)} />
+              <Button variant="outline" onClick={() => setRefund(r)}>
+                Trocar forma da devolução da venda {r.saleNumber}
+              </Button>
             </article>
           ))}
         <ListState list={refunds} />
@@ -200,7 +190,7 @@ function Approvals() {
       )}
       {refund && (
         <Modal title="Trocar forma de devolução" onClose={() => setRefund(null)}>
-          <RerouteForm
+          <RerouteAction
             refund={refund}
             onSave={() => {
               setRefund(null);
@@ -220,7 +210,7 @@ export const PRICE_CHANGED_MESSAGE =
 export const STALE_REQUEST_MESSAGE =
   "A venda mudou depois do pedido (por exemplo, um pagamento). Rejeite este pedido; quem pediu pode retirar e pedir de novo.";
 
-function RerouteAction({ refund, onClick }: { refund: C.SaleRefund; onClick: () => void }) {
+function RerouteAction({ refund, onSave }: { refund: C.SaleRefund; onSave: () => void }) {
   const { sales, session } = useCommerce();
   const state = useLoad(useCallback(() => sales.get(refund.saleId), [sales, refund.saleId]));
   const sale = state.data;
@@ -233,11 +223,17 @@ function RerouteAction({ refund, onClick }: { refund: C.SaleRefund; onClick: () 
         (r.requested.userId === session.user.id || r.decided?.userId === session.user.id) &&
         r.refundPlan.some((p) => p.paymentId === refund.paymentId),
     );
-  return sale && !own ? (
-    <Button disabled={state.loading} variant="outline" onClick={onClick}>
-      Trocar forma da devolução da venda {refund.saleNumber}
-    </Button>
-  ) : (
-    <Notice>Outra pessoa deve trocar a forma desta devolução.</Notice>
+  return (
+    <>
+      <LoadState state={state} />
+      {sale &&
+        !state.loading &&
+        !state.error &&
+        (own ? (
+          <Notice>Outra pessoa deve trocar a forma desta devolução.</Notice>
+        ) : (
+          <RerouteForm refund={refund} onSave={onSave} />
+        ))}
+    </>
   );
 }

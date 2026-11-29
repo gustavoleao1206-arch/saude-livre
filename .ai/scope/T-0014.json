@@ -1,0 +1,43 @@
+{
+  "$comment": "T-0014 (telas da Etapa 4b: empresas e contratos, venda à empresa, a receber e a pagar, baixas, contas e extratos, transferências e depósitos, fluxo de caixa e alertas; duplicatas no recebimento do M04). As fachadas features/{companies,finance,sales,cash,stock}/data.ts, src/lib/**, src/test/**, e2e/support/** e os E2E de ponta a ponta são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/vendas/**",
+    "apps/web/src/app/(app)/financeiro/**",
+    "apps/web/src/app/(app)/empresas/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/companies/**",
+    "apps/web/src/features/stock/receipt-form.tsx",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/src/mocks/session.ts",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/tests/commerce/**",
+    "apps/web/tests/stock/receipt-installments.test.tsx",
+    "apps/web/e2e/commerce*.spec.ts",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/sales/data.ts",
+    "apps/web/src/features/cash/data.ts",
+    "apps/web/src/features/finance/data.ts",
+    "apps/web/src/features/companies/data.ts",
+    "apps/web/src/features/stock/data.ts",
+    "apps/web/src/features/catalog/data.ts",
+    "apps/web/src/features/patients/data.ts",
+    "apps/web/src/features/suppliers/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/features/auth/**",
+    "apps/web/src/mocks/admin/**",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/src/mocks/patients/**",
+    "apps/web/src/mocks/supplies/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/e2e/support/**",
+    "apps/web/e2e/*-real.spec.ts",
+    "apps/web/tests/api/**"
+  ]
+}

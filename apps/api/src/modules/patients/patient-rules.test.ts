@@ -126,7 +126,8 @@ describe('regras do M02 (funções puras)', () => {
       contact: { phone: true, whatsapp: true, email: false },
     };
     const status = consentStatuses(latest, facts);
-    expect(status).toHaveLength(8);
+    // 3 finalidades (0.12.0: lembretes e ofertas pelo histórico de vacinas) × 4 canais.
+    expect(status).toHaveLength(12);
     const of = (s: typeof status, purpose: string, channel: string) =>
       s.find((x) => x.purpose === purpose && x.channel === channel)!;
     expect(of(status, 'vaccination_reminders', 'whatsapp')).toMatchObject({ canContact: true, blockedBy: null });

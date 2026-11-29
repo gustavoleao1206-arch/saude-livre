@@ -26,6 +26,7 @@ export function createAdminStore() {
       tradeName: "Saúde Livre Alagoas",
       status: "active",
       unitCount: 2,
+      receita: null,
       createdAt: timestamp,
       updatedAt: timestamp,
     },
@@ -36,15 +37,27 @@ export function createAdminStore() {
       tradeName: "Saúde Livre Nordeste",
       status: "active",
       unitCount: 3,
+      receita: null,
       createdAt: timestamp,
       updatedAt: timestamp,
     },
   ]);
   const units = C.UnitSchema.array().parse(
-    session.units.map((unit) => ({
+    session.units.map((unit, index) => ({
       ...unit,
       status: "active",
       cnes: null,
+      // Endereço fictício em uma unidade; as demais exercitam o estado vazio.
+      address:
+        index === 0
+          ? {
+              postalCode: "57073470",
+              street: "Rua de Exemplo",
+              number: "42",
+              complement: "Sala 1",
+              district: "Bairro Demo",
+            }
+          : { postalCode: null, street: null, number: null, complement: null, district: null },
       createdAt: timestamp,
       updatedAt: timestamp,
     })),

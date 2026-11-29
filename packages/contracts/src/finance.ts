@@ -215,6 +215,8 @@ export const FinanceUnitSettingsSchema = z
     cashTolerance: MoneyValueSchema,
     /** Limite por lançamento da despesa paga pelo caixa (decisão 19; padrão R$ 100,00). */
     cashExpenseLimit: MoneyValueSchema,
+    /** (0.16.0) Limite por lançamento da receita extra do caixa (decisão 36; padrão R$ 500,00). */
+    cashIncomeLimit: MoneyValueSchema,
     version: z.number().int().min(1),
   })
   .meta({ id: 'FinanceUnitSettings' });
@@ -225,6 +227,8 @@ export const FinanceUnitSettingsUpdateRequestSchema = z
     receivingAccountId: z.uuid({ error: 'Selecione a conta' }).nullable(),
     cashTolerance: MoneySchema,
     cashExpenseLimit: MoneySchema,
+    /** (0.16.0) Sem o campo, o limite da receita extra não muda. Acima de R$ 1.000,00, só o Administrador. */
+    cashIncomeLimit: MoneySchema.optional(),
     version: VersionSchema,
   })
   .meta({ id: 'FinanceUnitSettingsUpdateRequest' });
@@ -233,6 +237,8 @@ export type FinanceUnitSettingsUpdateRequest = z.input<typeof FinanceUnitSetting
 /** Padrões das decisões 6 e 19. */
 export const DEFAULT_CASH_TOLERANCE = '1.00';
 export const DEFAULT_CASH_EXPENSE_LIMIT = '100.00';
+/** (0.16.0) Padrão do limite da receita extra do caixa. */
+export const DEFAULT_CASH_INCOME_LIMIT = '500.00';
 
 // ---------------------------------------------------------------- adquirentes e taxas (2.4.10)
 
@@ -353,8 +359,19 @@ export const FINANCE_SYSTEM_CATEGORIES = [
   { key: 'cash_difference', direction: 'expense', name: 'Diferença de caixa' },
   { key: 'cash_expenses', direction: 'expense', name: 'Despesas pagas pelo caixa' },
   { key: 'withheld_taxes', direction: 'expense', name: 'Tributos retidos' },
+  // 0.16.0: a receita extra do caixa e a receita recebida precisam de ao menos uma categoria que não é de venda.
+  { key: 'other_income', direction: 'income', name: 'Receitas extras' },
 ] as const satisfies readonly { key: string; direction: FinanceCategoryDirection; name: string }[];
 export type FinanceSystemCategoryKey = (typeof FINANCE_SYSTEM_CATEGORIES)[number]['key'];
+/**
+ * (0.16.0) Categorias de receita que só os lançamentos automáticos usam (e as filhas delas): a receita extra do
+ * caixa e a receita recebida não as aceitam — venda entra pela venda.
+ */
+export const SALE_INCOME_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = [
+  'sale_vaccines',
+  'sale_services',
+  'acquirer_adjustment',
+];
 
 export const FinanceCategorySchema = z
   .object({
@@ -400,10 +417,15 @@ export const FINANCE_MOVEMENT_KINDS = [
   'sale_payment',
   'sale_refund',
   'cash_expense',
+  // 0.16.0: receita extra do caixa (decisão 36).
+  'cash_income',
   'transfer_out',
   'transfer_in',
   'cash_difference',
   'reversal',
+  // 4b: baixa de títulos (lote) e o estorno de uma linha.
+  'settlement',
+  'settlement_reversal',
 ] as const;
 export const FinanceMovementKindSchema = z.enum(FINANCE_MOVEMENT_KINDS);
 export type FinanceMovementKind = z.infer<typeof FinanceMovementKindSchema>;
@@ -412,10 +434,13 @@ export const FINANCE_MOVEMENT_KIND_LABELS: Record<FinanceMovementKind, string> =
   sale_payment: 'Recebimento de venda',
   sale_refund: 'Devolução ao cliente',
   cash_expense: 'Despesa do caixa',
+  cash_income: 'Receita extra do caixa',
   transfer_out: 'Saída por transferência',
   transfer_in: 'Entrada por transferência',
   cash_difference: 'Diferença de caixa',
   reversal: 'Estorno',
+  settlement: 'Baixa de títulos',
+  settlement_reversal: 'Estorno de baixa',
 };
 /**
  * Sinal de cada tipo (mesma tabela do CHECK do banco): `+` entrada, `-` saída, `±` qualquer um,
@@ -426,10 +451,14 @@ export const FINANCE_MOVEMENT_SIGNS: Record<FinanceMovementKind, '+' | '-' | '±
   sale_payment: '+',
   sale_refund: '-',
   cash_expense: '-',
+  cash_income: '+',
   transfer_out: '-',
   transfer_in: '+',
   cash_difference: '±',
   reversal: 'reverse',
+  // + na baixa a receber, − na a pagar; o estorno, o oposto.
+  settlement: '±',
+  settlement_reversal: '±',
 };
 
 // ---------------------------------------------------------------- títulos (criados na 4a, geridos na 4b)
@@ -437,6 +466,8 @@ export const FINANCE_MOVEMENT_SIGNS: Record<FinanceMovementKind, '+' | '-' | '±
 /** Origem dos títulos. Na 4a nascem `card`, `counter_pix` e `counter_transfer`, pelos pagamentos do balcão. */
 export const FINANCE_TITLE_ORIGINS = [
   'sale_invoice',
+  // 4b: o que a empresa já pagou e passa do novo total, no cancelamento (a pagar à empresa).
+  'sale_credit',
   'card',
   'counter_pix',
   'counter_transfer',
