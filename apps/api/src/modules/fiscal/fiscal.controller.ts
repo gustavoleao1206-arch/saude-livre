@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { ApiOkResponse, ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
   type FiscalCertificateState,
   FiscalCertificateStateSchema,
@@ -21,6 +22,7 @@ import {
   UuidSchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
+import { RequireCsrfOnRead } from '../../core/auth/csrf.guard.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
@@ -157,6 +159,72 @@ export class FiscalController {
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
   get(@Param('id', { schema: UuidSchema }) id: string, @CurrentAuth() auth: RequestAuth): Promise<FiscalDocument> {
     return this.fiscal.get(auth, id);
+  }
+
+  @Get('documents/:id/xml')
+  @RequirePermission('fiscal.read')
+  @RequireCsrfOnRead()
+  @ApiOperation({
+    operationId: 'downloadFiscalDocumentXml',
+    summary: 'XML autorizado da NFS-e do emissor nacional (guardado cifrado; auditado)',
+  })
+  @ApiProduces('application/xml')
+  @ApiOkResponse({
+    description: 'XML da NFS-e (`attachment`, `no-store`)',
+    content: { 'application/xml': { schema: { type: 'string' } } },
+  })
+  @ApiProblems(
+    ...ADMIN_READ_PROBLEMS,
+    'auth.csrf_failed',
+    'resource.not_found',
+    'fiscal.document_without_xml',
+    'fiscal.provider_unavailable',
+  )
+  async downloadXml(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+    @Res() res: Response,
+  ): Promise<void> {
+    const file = await this.fiscal.xml(auth, meta.client, id);
+    res.status(200);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(Buffer.from(file.xml, 'utf8'));
+  }
+
+  @Get('documents/:id/danfse')
+  @RequirePermission('fiscal.read')
+  @RequireCsrfOnRead()
+  @ApiOperation({
+    operationId: 'downloadFiscalDocumentDanfse',
+    summary: 'DANFSe (PDF) da NFS-e, pedido ao ADN na hora e não guardado (auditado)',
+  })
+  @ApiProduces('application/pdf')
+  @ApiOkResponse({
+    description: 'PDF do DANFSe (`attachment`, `no-store`)',
+    content: { 'application/pdf': { schema: { type: 'string', format: 'binary' } } },
+  })
+  @ApiProblems(
+    ...ADMIN_READ_PROBLEMS,
+    'auth.csrf_failed',
+    'resource.not_found',
+    'fiscal.document_without_xml',
+    'fiscal.provider_unavailable',
+  )
+  async downloadDanfse(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+    @Res() res: Response,
+  ): Promise<void> {
+    const file = await this.fiscal.danfse(auth, meta.client, id);
+    res.status(200);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.pdf);
   }
 
   @Post('documents')

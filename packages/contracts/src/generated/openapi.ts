@@ -2428,6 +2428,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/documents/{id}/xml': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** XML autorizado da NFS-e do emissor nacional (guardado cifrado; auditado) */
+    get: operations['downloadFiscalDocumentXml'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/documents/{id}/danfse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** DANFSe (PDF) da NFS-e, pedido ao ADN na hora e não guardado (auditado) */
+    get: operations['downloadFiscalDocumentDanfse'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/documents/{id}/retry': {
     parameters: {
       query?: never;
@@ -5153,6 +5187,7 @@ export interface components {
         | 'fiscal.certificate_cnpj_mismatch'
         | 'fiscal.national_certificate_required'
         | 'fiscal.national_production_locked'
+        | 'fiscal.document_without_xml'
         | 'fiscal.cancel_rejected'
         | 'crm.not_in_list'
         | 'crm.void_not_allowed'
@@ -6445,6 +6480,8 @@ export interface components {
         | 'fiscal.document_cancelled'
         | 'fiscal.certificate_uploaded'
         | 'fiscal.certificate_removed'
+        | 'fiscal.document_xml_downloaded'
+        | 'fiscal.document_danfse_downloaded'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
         | 'crm.contact_voided'
@@ -16640,6 +16677,8 @@ export interface operations {
           | 'fiscal.document_cancelled'
           | 'fiscal.certificate_uploaded'
           | 'fiscal.certificate_removed'
+          | 'fiscal.document_xml_downloaded'
+          | 'fiscal.document_danfse_downloaded'
           | 'crm.contact_list_viewed'
           | 'crm.contact_registered'
           | 'crm.contact_voided'
@@ -25207,6 +25246,146 @@ export interface operations {
         content: {
           'application/problem+json': components['schemas']['Problem'];
           'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadFiscalDocumentXml: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description XML da NFS-e (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.document_without_xml` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.provider_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadFiscalDocumentDanfse: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description PDF do DANFSe (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.document_without_xml` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.provider_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
         };
       };
     };

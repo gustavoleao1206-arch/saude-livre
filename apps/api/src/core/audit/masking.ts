@@ -139,6 +139,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.document_rejected': ['code'],
   'fiscal.document_retried': [],
   'fiscal.document_cancelled': [],
+  // ADR-0020 §5: de onde veio o arquivo (guardado ou consultado na hora), nunca o conteúdo.
+  'fiscal.document_xml_downloaded': ['source'],
+  'fiscal.document_danfse_downloaded': [],
   // ADR-0020: só metadados do certificado; nunca o arquivo nem a senha.
   'fiscal.certificate_uploaded': ['cnpj', 'serialNumber', 'fingerprint', 'notAfter', 'replacedCertificateId'],
   'fiscal.certificate_removed': ['cnpj', 'fingerprint'],

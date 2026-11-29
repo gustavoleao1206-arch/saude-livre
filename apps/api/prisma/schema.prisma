@@ -2544,6 +2544,9 @@ model FiscalDocument {
   dpsSeries           String?   @map("dps_series")
   dpsNumber           BigInt?   @map("dps_number")
   dpsId               String?   @map("dps_id")
+  /// XML autorizado da NFS-e, cifrado (ADR-0020 §5, subchave sl:fiscal-doc:v1); gravado uma vez.
+  nfseXmlSealed       Bytes?    @map("nfse_xml_sealed")
+  nfseXmlStoredAt     DateTime? @map("nfse_xml_stored_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 

@@ -23,6 +23,13 @@ export type FakeEmitBehavior = 'ok' | 'drop' | 'reject' | 'unavailable' | 'dupli
 
 export interface FakeSefin {
   readonly url: string;
+  /** URL base do ADN falso (mesmo servidor, prefixo /adn). */
+  readonly adnUrl: string;
+  /** A emissão responde sem o XML, e a consulta da NFS-e falha (o XML fica para o download). */
+  omitXml: boolean;
+  /** O que o ADN faz com o pedido do DANFSe. */
+  danfseBehavior: 'ok' | 'missing' | 'error';
+  readonly danfseRequests: { accessKey: string; clientFingerprint: string }[];
   /** Arquivo PEM da AC do servidor (para `NFSE_SEFIN_CA_FILE`). */
   readonly caFile: string;
   /** Comportamentos dos próximos POST /nfse (vazio: `ok`). */
@@ -111,6 +118,9 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     eventsReceived: [] as { xml: string; accessKey: string }[],
     issued: new Map<string, { accessKey: string; number: number; xml: string }>(),
     dpsLookups: [] as string[],
+    omitXml: false,
+    danfseBehavior: 'ok' as 'ok' | 'missing' | 'error',
+    danfseRequests: [] as { accessKey: string; clientFingerprint: string }[],
   };
 
   const issue = (dpsXml: string) => {
@@ -123,7 +133,8 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     const accessKey = `${cMun}22${cnpj}${String(sequence).padStart(13, '0')}2611${String(sequence).padStart(9, '0')}7`;
     const xml =
       `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${accessKey}">` +
-      `<nNFSe>${sequence}</nNFSe><dhProc>2026-11-29T10:00:00-03:00</dhProc></infNFSe></NFSe>`;
+      `<nNFSe>${sequence}</nNFSe><dhProc>2026-11-29T10:00:00-03:00</dhProc>` +
+      `${/<toma>.*?<\/toma>/.exec(dpsXml)?.[0] ?? ''}</infNFSe></NFSe>`;
     state.issued.set(id, { accessKey, number: sequence, xml });
     return { id, accessKey, number: sequence, xml };
   };
@@ -138,11 +149,19 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     const clientPem = `-----BEGIN CERTIFICATE-----\n${peer.raw.toString('base64')}\n-----END CERTIFICATE-----`;
     const clientFingerprint = createHash('sha256').update(peer.raw).digest('hex');
     const chunks: Buffer[] = [];
+    let m: RegExpExecArray | null;
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
-      const path = new URL(req.url ?? '/', 'https://x').pathname.replace(/^\/SefinNacional/, '');
+      const fullPath = new URL(req.url ?? '/', 'https://x').pathname;
+      if (req.method === 'GET' && (m = /^\/adn\/danfse\/([0-9A-Z]+)$/.exec(fullPath))) {
+        state.danfseRequests.push({ accessKey: m[1]!, clientFingerprint });
+        if (state.danfseBehavior === 'missing') return reply(404, { erros: [{ codigo: 'E2240', descricao: 'Nada.' }] });
+        if (state.danfseBehavior === 'error') return reply(500, null);
+        res.writeHead(200, { 'Content-Type': 'application/pdf' });
+        return res.end(Buffer.from(`%PDF-1.4\n% DANFSe falso da chave ${m[1]}\n%%EOF\n`, 'latin1'));
+      }
+      const path = fullPath.replace(/^\/SefinNacional/, '');
       const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, string>) : {};
-      let m: RegExpExecArray | null;
       if (req.method === 'POST' && path === '/nfse') {
         const xml = gunzipBase64(body[SEFIN_FIELDS.dpsRequest] ?? '');
         const errors = check(xml, 'DPS_v1.01.xsd', work, clientPem);
@@ -160,7 +179,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
         return reply(201, {
           idDps: nota.id,
           [SEFIN_FIELDS.accessKey]: nota.accessKey,
-          [SEFIN_FIELDS.nfseXml]: gzipBase64(nota.xml),
+          ...(state.omitXml ? {} : { [SEFIN_FIELDS.nfseXml]: gzipBase64(nota.xml) }),
         });
       }
       if (req.method === 'GET' && (m = /^\/dps\/([0-9A-Z]+)$/.exec(path))) {
@@ -169,6 +188,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
         return nota ? reply(200, { idDps: m[1], [SEFIN_FIELDS.accessKey]: nota.accessKey }) : reply(404, null);
       }
       if (req.method === 'GET' && (m = /^\/nfse\/([0-9A-Z]+)$/.exec(path))) {
+        if (state.omitXml) return reply(503, null);
         const nota = [...state.issued.values()].find((n) => n.accessKey === m![1]);
         return nota
           ? reply(200, { [SEFIN_FIELDS.accessKey]: nota.accessKey, [SEFIN_FIELDS.nfseXml]: gzipBase64(nota.xml) })
@@ -194,6 +214,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
 
   return Object.assign(state, {
     url: `https://127.0.0.1:${port}/SefinNacional`,
+    adnUrl: `https://127.0.0.1:${port}/adn`,
     caFile,
     close: () =>
       new Promise<void>((ok) => {

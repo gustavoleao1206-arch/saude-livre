@@ -28,7 +28,9 @@ import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { FISCAL_PROVIDER, type FiscalProvider } from './fiscal-provider.js';
-import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
+import { NationalFiscalProvider, NationalNotReady, type NfseDocumentRef } from './national/national-fiscal-provider.js';
+import { SefinTransportError } from './national/sefin-client.js';
+import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
 
 export type FiscalSettingsInput = z.output<typeof FiscalSettingsUpdateRequestSchema>;
 type FiscalSettingsRow = Prisma.FiscalSettingsGetPayload<object>;
@@ -80,6 +82,7 @@ export class FiscalService {
     private readonly cursors: CursorCodec,
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
     private readonly national: NationalFiscalProvider,
+    private readonly xmlCipher: FiscalDocumentCipher,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NFSE_PRODUCTION_ENABLED'>,
   ) {}
 
@@ -261,6 +264,112 @@ export class FiscalService {
       if (!row || !hasAt(auth.grants, row.unitId, 'fiscal.read')) throw new ProblemException('resource.not_found');
       return (await this.views(tx, [row]))[0]!;
     });
+  }
+
+  // ================================================================ XML e DANFSe (ADR-0020 §5)
+
+  /**
+   * O XML autorizado da NFS-e: decifrado do banco ou, se ainda não foi guardado, consultado na Sefin e guardado
+   * cifrado na hora. Só a nota do emissor nacional; `fiscal.read` na unidade; auditado sem o conteúdo.
+   */
+  async xml(auth: RequestAuth, client: ClientInfo, id: string): Promise<{ fileName: string; xml: string }> {
+    const doc = await this.downloadable(auth, id);
+    const owner = { tenantId: auth.session.tenantId, legalEntityId: doc.legalEntityId, documentId: doc.id };
+    const source: 'stored' | 'sefin' = doc.nfseXmlSealed ? 'stored' : 'sefin';
+    const xml = doc.nfseXmlSealed
+      ? this.xmlCipher.open(owner, doc.nfseXmlSealed)
+      : await this.fromNational(() => this.national.fetchXml(this.refOf(auth, doc)));
+    if (!xml) throw new ProblemException('fiscal.document_without_xml', { detail: 'A Sefin não devolveu o XML.' });
+    await this.db.run(async (tx) => {
+      if (source === 'sefin') {
+        await tx.fiscalDocument.updateMany({
+          where: { id, nfseXmlSealed: null },
+          data: { nfseXmlSealed: this.xmlCipher.seal(owner, xml), nfseXmlStoredAt: this.clock.now() },
+        });
+      }
+      await this.recordDownload(auth, client, doc, 'fiscal.document_xml_downloaded', { source }, tx);
+    });
+    return { fileName: `NFSe-${doc.number ?? 'sem-numero'}.xml`, xml };
+  }
+
+  /** O PDF do DANFSe, pedido ao ADN só agora (não é guardado). Só a nota do emissor nacional; auditado. */
+  async danfse(auth: RequestAuth, client: ClientInfo, id: string): Promise<{ fileName: string; pdf: Buffer }> {
+    const doc = await this.downloadable(auth, id);
+    const pdf = await this.fromNational(() => this.national.fetchDanfse(this.refOf(auth, doc)));
+    if (!pdf) throw new ProblemException('fiscal.document_without_xml', { detail: 'O ADN ainda não tem esta nota.' });
+    await this.db.run((tx) => this.recordDownload(auth, client, doc, 'fiscal.document_danfse_downloaded', {}, tx));
+    return { fileName: `DANFSe-${doc.number ?? 'sem-numero'}.pdf`, pdf };
+  }
+
+  private async downloadable(auth: RequestAuth, id: string) {
+    const doc = await this.db.run((tx) =>
+      tx.fiscalDocument.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          unitId: true,
+          legalEntityId: true,
+          status: true,
+          environment: true,
+          number: true,
+          accessKey: true,
+          nfseXmlSealed: true,
+        },
+      }),
+    );
+    if (!doc || !hasAt(auth.grants, doc.unitId, 'fiscal.read')) throw new ProblemException('resource.not_found');
+    const national = doc.environment === 'homologation' || doc.environment === 'production';
+    if (!national || !doc.accessKey || (doc.status !== 'authorized' && doc.status !== 'cancelled')) {
+      throw new ProblemException('fiscal.document_without_xml');
+    }
+    return doc;
+  }
+
+  private refOf(
+    auth: RequestAuth,
+    doc: { legalEntityId: string; environment: string | null; accessKey: string | null },
+  ): NfseDocumentRef {
+    return {
+      tenantId: auth.session.tenantId,
+      legalEntityId: doc.legalEntityId,
+      environment: doc.environment === 'production' ? 'production' : 'homologation',
+      accessKey: doc.accessKey!,
+    };
+  }
+
+  /** Chamada à Sefin ou ao ADN: sem A1 ou fora do ar viram `fiscal.provider_unavailable` (sem dado pessoal). */
+  private async fromNational<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof NationalNotReady) {
+        throw new ProblemException('fiscal.provider_unavailable', { detail: error.message });
+      }
+      if (error instanceof SefinTransportError) throw new ProblemException('fiscal.provider_unavailable');
+      throw error;
+    }
+  }
+
+  private recordDownload(
+    auth: RequestAuth,
+    client: ClientInfo,
+    doc: { id: string; unitId: string; number: string | null },
+    action: 'fiscal.document_xml_downloaded' | 'fiscal.document_danfse_downloaded',
+    changes: Record<string, unknown>,
+    tx: TenantTransactionClient,
+  ) {
+    return this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: doc.unitId,
+        action,
+        entityType: 'fiscal_document',
+        entityId: doc.id,
+        entityLabel: doc.number,
+        changes,
+      },
+      tx,
+    );
   }
 
   /** Põe na fila a nota de uma venda paga sem nota válida (venda antiga ou depois de uma cancelada). */
