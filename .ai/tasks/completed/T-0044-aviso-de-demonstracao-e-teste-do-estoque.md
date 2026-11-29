@@ -30,3 +30,4 @@ Os caminhos `allowed` de `.ai/scope/T-0044.json`.
 ## Histórico
 - 2026-11-29 — criada (pending).
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0044` a partir da `feature/claude-m12-relatorios` (b5aeac2, sobre o develop 29a8957).
+- 2026-11-29 — **aprovada** na rodada 1 (`.ai/reports/T-0044-review.md`): Codex `beea989`, E2E do Claude `9e50e18` e `d3a8f48`, merge `4ab96ba`.
