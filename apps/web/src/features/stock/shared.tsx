@@ -16,6 +16,7 @@ export const doseLabel = (n: number) => `${new Intl.NumberFormat("pt-BR").format
 export const stockLinks = [
   ["", "Visão geral"],
   ["/recebimentos", "Recebimentos"],
+  ["/transferencias", "Transferências"],
   ["/aprovacoes", "Aprovações"],
   ["/bloqueios", "Bloqueios"],
   ["/recolhimentos", "Recolhimentos"],

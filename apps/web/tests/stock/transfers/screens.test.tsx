@@ -1,0 +1,399 @@
+import { createRequire } from "node:module";
+import type { ReactNode } from "react";
+import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import * as C from "@sl/contracts";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { TransfersPage } from "@/features/stock/transfers/list";
+import { TransferCreatePage } from "@/features/stock/transfers/create";
+import { TransferPage } from "@/features/stock/transfers/detail";
+import { installBrowserMocks } from "../../browser-mocks";
+import { id, unitId, units, balances, session, transfer } from "./fixtures";
+import { key } from "../fixtures";
+const calls = vi.hoisted(() => ({
+  units: vi.fn(),
+  list: vi.fn(),
+  get: vi.fn(),
+  request: vi.fn(),
+  dispatchDirect: vi.fn(),
+  dispatch: vi.fn(),
+  receive: vi.fn(),
+  resolve: vi.fn(),
+  cancel: vi.fn(),
+  reject: vi.fn(),
+  balances: vi.fn(),
+  products: vi.fn(),
+  push: vi.fn(),
+}));
+vi.mock("@/features/stock/transfers-data", () => ({ createStockTransfersData: () => calls }));
+vi.mock("@/features/stock/data", () => ({ createStockData: () => ({ balances: calls.balances }) }));
+vi.mock("@/features/catalog/data", () => ({ createCatalogData: () => ({ listProducts: calls.products }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: calls.push }),
+  usePathname: () => "/estoque/transferencias",
+}));
+vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
+beforeAll(installBrowserMocks);
+beforeEach(() => {
+  vi.clearAllMocks();
+  calls.units.mockResolvedValue({ items: units });
+  calls.list.mockResolvedValue({ items: [transfer({ crossEntity: true })], nextCursor: null });
+  calls.get.mockResolvedValue(transfer());
+  calls.balances.mockResolvedValue({ items: balances, nextCursor: null });
+  calls.products.mockResolvedValue({ items: [{ id: id(20), tradeName: "Apresentação sintética" }], nextCursor: null });
+  for (const op of ["request", "dispatchDirect", "dispatch", "receive", "resolve", "cancel", "reject"] as const)
+    calls[op].mockResolvedValue(transfer());
+});
+afterEach(() => document.documentElement.classList.remove("dark"));
+function mount(node: ReactNode, s = session()) {
+  return render(<SessionProvider session={s}>{node}</SessionProvider>);
+}
+const change = (name: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(name, { exact: true }), { target: { value } });
+const click = (name: string) => userEvent.setup().click(screen.getByRole("button", { name }));
+async function receiving() {
+  const t = transfer({
+    items: [{ productId: id(20), tradeName: "Não mostrar pedido", vaccineName: "Oculta", doses: 91234 }],
+    dispatchNote: "Não mostrar observação: 87 doses",
+    can: { ...transfer().can, receive: true },
+  });
+  t.lines.forEach((l) => {
+    l.dosesSent = null;
+  });
+  calls.get.mockResolvedValue(t);
+  mount(<TransferPage id={t.id} />);
+  await screen.findByRole("button", { name: "Receber vacinas" });
+  return t;
+}
+async function fillCounts() {
+  change("Contagem do lote SINTETICO-1", "5");
+  change("Contagem do lote SINTETICO-2", "0");
+  change("Temperatura da caixa na chegada (°C)", "4,5");
+}
+async function discrepancy() {
+  const t = transfer({ status: "discrepancy", can: { ...transfer().can, resolve: true } });
+  t.lines = t.lines.map((l, i) => ({
+    ...l,
+    dosesCounted: 3,
+    dosesReceived: i === 1 ? 0 : 3,
+    expiredInTransit: i === 1,
+  }));
+  calls.get.mockResolvedValue(t);
+  mount(<TransferPage id={t.id} />);
+  await screen.findByRole("button", { name: "Resolver a diferença" });
+  await click("Resolver a diferença");
+  return t;
+}
+it("lista filtra abas, apresenta situação por texto, selo e paginação", async () => {
+  mount(<TransfersPage />);
+  await screen.findByText("Entre CNPJs");
+  expect(screen.getByText("Em trânsito")).toBeVisible();
+  expect(calls.list).toHaveBeenLastCalledWith(expect.objectContaining({ unitId, direction: "incoming", open: "true" }));
+  await userEvent.setup().click(screen.getByRole("tab", { name: "Enviadas" }));
+  await waitFor(() => expect(calls.list).toHaveBeenLastCalledWith(expect.objectContaining({ direction: "outgoing" })));
+  await userEvent.setup().click(screen.getByRole("tab", { name: "Todas" }));
+  await waitFor(() => expect(calls.list).toHaveBeenLastCalledWith({ unitId, cursor: undefined }));
+  expect(screen.getByRole("link", { name: "Transferência 321" })).toHaveAttribute(
+    "href",
+    `/estoque/transferencias/${id(10)}`,
+  );
+});
+it("não mostra soma das doses quando uma linha veio nula", async () => {
+  const t = transfer();
+  t.lines[0]!.dosesSent = null;
+  calls.list.mockResolvedValue({ items: [t], nextCursor: null });
+  mount(<TransfersPage />);
+  await screen.findByText("2 lotes");
+  expect(screen.queryByText(/174 doses|87 doses/)).not.toBeInTheDocument();
+});
+it("pedido exclui unidade ativa da origem e envia itens para destino ativo", async () => {
+  mount(<TransferCreatePage request />);
+  const origin = await screen.findByLabelText("Origem");
+  expect(within(origin).queryByRole("option", { name: "Serraria" })).not.toBeInTheDocument();
+  change("Origem", id(2));
+  change("Apresentação 1", id(20));
+  change("Doses 1", "12");
+  await click("Confirmar pedido");
+  await waitFor(() =>
+    expect(calls.request).toHaveBeenCalledWith({
+      fromUnitId: id(2),
+      toUnitId: unitId,
+      items: [{ productId: id(20), doses: 12 }],
+      note: null,
+    }),
+  );
+});
+async function dispatchForm() {
+  mount(<TransferCreatePage />);
+  await screen.findByLabelText("Destino");
+  change("Destino", id(2));
+  change("Lote 1", id(101));
+  change("Doses do lote 1", "9");
+}
+it("envio valida temperatura e validade curta antes do resumo e da confirmação", async () => {
+  await dispatchForm();
+  expect(screen.getByText(/Validade curta: lote/)).toBeVisible();
+  expect(screen.queryByLabelText("Chave da NF-e de transferência")).not.toBeInTheDocument();
+  change("Temperatura da caixa na saída (°C)", "9,2");
+  expect(screen.getByText(/A temperatura está fora da faixa/)).toBeVisible();
+  await click("Revisar envio");
+  expect(calls.dispatchDirect).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  change("Temperatura da caixa na saída (°C)", "4,5");
+  await click("Revisar envio");
+  const modal = await screen.findByRole("dialog");
+  expect(within(modal).getByText(/9 doses/)).toBeVisible();
+  expect(within(modal).getByText(/4,5 °C/)).toBeVisible();
+  expect(calls.dispatchDirect).not.toHaveBeenCalled();
+  await click("Confirmar envio");
+  await waitFor(() =>
+    expect(calls.dispatchDirect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fromUnitId: unitId,
+        toUnitId: id(2),
+        temperature: 4.5,
+        lines: [{ lotId: id(101), doses: 9 }],
+      }),
+    ),
+  );
+});
+it("NF-e só aparece entre CNPJs, é obrigatória e aceita espaços", async () => {
+  await dispatchForm();
+  change("Destino", id(3));
+  change("Temperatura da caixa na saída (°C)", "4");
+  expect(screen.getByLabelText("Chave da NF-e de transferência")).toBeVisible();
+  await click("Revisar envio");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  change("Chave da NF-e de transferência", key().replace(/(.{4})/g, "$1 "));
+  await click("Revisar envio");
+  await screen.findByRole("dialog");
+  await click("Confirmar envio");
+  await waitFor(() =>
+    expect(calls.dispatchDirect).toHaveBeenCalledWith(expect.objectContaining({ nfeKey: key(), toUnitId: id(3) })),
+  );
+});
+it("não envia lote com menos de dois dias de validade nem doses acima do disponível", async () => {
+  calls.balances.mockResolvedValue({ items: [{ ...balances[0], daysToExpiry: 1 }], nextCursor: null });
+  await dispatchForm();
+  change("Temperatura da caixa na saída (°C)", "4");
+  change("Doses do lote 1", "101");
+  await click("Revisar envio");
+  expect(screen.getAllByText(/pelo menos 2 dias de validade/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Quantidade maior que o disponível/).length).toBeGreaterThan(0);
+  expect(calls.dispatchDirect).not.toHaveBeenCalled();
+});
+it("recebimento cego oculta enviado, pedido e observações e exige todos os lotes", async () => {
+  await receiving();
+  expect(screen.queryByText(/91234|87 doses|Não mostrar pedido|Enviado:/)).not.toBeInTheDocument();
+  await click("Receber vacinas");
+  expect(screen.getByText("Conte sem olhar a nota. A diferença vai para outra pessoa resolver.")).toBeVisible();
+  change("Contagem do lote SINTETICO-1", "5");
+  change("Temperatura da caixa na chegada (°C)", "4,5");
+  await click("Confirmar recebimento");
+  expect(calls.receive).not.toHaveBeenCalled();
+  change("Contagem do lote SINTETICO-2", "0");
+  await click("Confirmar recebimento");
+  await waitFor(() =>
+    expect(calls.receive).toHaveBeenCalledWith(id(10), {
+      version: 1,
+      temperature: 4.5,
+      counts: [
+        { lineId: id(201), doses: 5 },
+        { lineId: id(202), doses: 0 },
+      ],
+    }),
+  );
+});
+it.each([
+  "stock.transfer_count_above_sent",
+  "stock.transfer_counts_incomplete",
+  "stock.transfer_self",
+  "resource.version_conflict",
+  "stock.transfer_state",
+] as const)("recebimento apresenta %s e permite recarregar", async (code) => {
+  await receiving();
+  calls.receive.mockRejectedValue(new ProblemError(problemFromCode(code)));
+  await click("Receber vacinas");
+  await fillCounts();
+  await click("Confirmar recebimento");
+  expect((await screen.findAllByText(C.problemCodeInfo(code).message)).length).toBeGreaterThan(0);
+  await click("Recarregar");
+  await waitFor(() => expect(calls.get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+it("recebimento fora da faixa avisa bloqueio sem impedir a contagem", async () => {
+  await receiving();
+  await click("Receber vacinas");
+  await fillCounts();
+  change("Temperatura da caixa na chegada (°C)", "9,1");
+  expect(screen.getByText(/ficarão bloqueadas/)).toBeVisible();
+  await click("Confirmar recebimento");
+  await waitFor(() =>
+    expect(calls.receive).toHaveBeenCalledWith(id(10), expect.objectContaining({ temperature: 9.1 })),
+  );
+});
+it("resolução oferece três destinos, só perda para vencido e exige motivo", async () => {
+  await discrepancy();
+  const first = screen.getByLabelText("Destino da diferença do lote SINTETICO-1");
+  const expired = screen.getByLabelText("Destino da diferença do lote SINTETICO-2");
+  expect(within(first).getAllByRole("option")).toHaveLength(4);
+  expect(within(expired).queryByRole("option", { name: "Encontrada no destino" })).not.toBeInTheDocument();
+  change("Destino da diferença do lote SINTETICO-1", "returned");
+  await click("Confirmar resolução");
+  expect(calls.resolve).not.toHaveBeenCalled();
+  change("Motivo", "Conferência por outra pessoa");
+  await click("Confirmar resolução");
+  await waitFor(() =>
+    expect(calls.resolve).toHaveBeenCalledWith(id(10), {
+      version: 1,
+      note: "Conferência por outra pessoa",
+      lines: [
+        { lineId: id(201), resolution: "returned" },
+        { lineId: id(202), resolution: "lost" },
+      ],
+    }),
+  );
+});
+it.each([
+  ["dispatch", "Enviar vacinas"],
+  ["receive", "Receber vacinas"],
+  ["resolve", "Resolver a diferença"],
+  ["reject", "Recusar pedido"],
+  ["cancel", "Cancelar envio"],
+] as const)("somente can.%s habilita a ação", async (action, label) => {
+  calls.get.mockResolvedValue(transfer({ can: { ...transfer().can, [action]: true } }));
+  mount(<TransferPage id={id(10)} />);
+  await screen.findByRole("button", { name: label });
+  const actions = [
+    "Enviar vacinas",
+    "Receber vacinas",
+    "Resolver a diferença",
+    "Recusar pedido",
+    "Cancelar envio",
+  ].filter((s) => s !== label);
+  for (const other of actions) expect(screen.queryByRole("button", { name: other })).not.toBeInTheDocument();
+});
+it.each(["reject", "cancel"] as const)("%s exige motivo e inclui versão", async (action) => {
+  const t = transfer({ status: "requested", lines: [], can: { ...transfer().can, [action]: true } });
+  calls.get.mockResolvedValue(t);
+  mount(<TransferPage id={t.id} />);
+  const label = action === "reject" ? "Recusar pedido" : "Desistir do pedido";
+  await screen.findByRole("button", { name: label });
+  await click(label);
+  const modal = within(screen.getByRole("dialog"));
+  await userEvent.setup().click(modal.getByRole("button", { name: label }));
+  expect(calls[action]).not.toHaveBeenCalled();
+  change("Motivo", "Decisão sintética");
+  await userEvent.setup().click(modal.getByRole("button", { name: label }));
+  await waitFor(() => expect(calls[action]).toHaveBeenCalledWith(t.id, { version: 1, reason: "Decisão sintética" }));
+});
+it("cancelamento em trânsito explica a devolução à origem", async () => {
+  calls.get.mockResolvedValue(transfer({ can: { ...transfer().can, cancel: true } }));
+  mount(<TransferPage id={id(10)} />);
+  await screen.findByRole("button", { name: "Cancelar envio" });
+  await click("Cancelar envio");
+  expect(screen.getByText("As doses voltam para a origem")).toBeVisible();
+});
+const require = createRequire(import.meta.url);
+const axe = createRequire(require.resolve("@axe-core/playwright"))("axe-core") as {
+  run: (node: Element, options: object) => Promise<{ violations: unknown[] }>;
+};
+it.each(["claro", "escuro"])("axe nas telas de transferência no tema %s", async (theme) => {
+  document.documentElement.classList.toggle("dark", theme === "escuro");
+  for (const node of [
+    <TransfersPage key="list" />,
+    <TransferCreatePage key="request" request />,
+    <TransferCreatePage key="dispatch" />,
+    <TransferPage key="detail" id={id(10)} />,
+  ]) {
+    const view = mount(node);
+    await waitFor(() => expect(screen.queryAllByText(/Carregando (dados|registros)…/)).toHaveLength(0));
+    expect((await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).violations).toEqual([]);
+    view.unmount();
+  }
+});
+it.each(["receive", "resolve"] as const)("axe no formulário de %s nos dois temas", async (action) => {
+  for (const theme of ["claro", "escuro"]) {
+    document.documentElement.classList.toggle("dark", theme === "escuro");
+    if (action === "receive") {
+      await receiving();
+      await click("Receber vacinas");
+    } else await discrepancy();
+    expect(
+      (await axe.run(screen.getByRole("dialog"), { rules: { "color-contrast": { enabled: false } } })).violations,
+    ).toEqual([]);
+    const { cleanup } = await import("@testing-library/react");
+    cleanup();
+  }
+});
+
+it("envio de pedido sugere doses por FEFO e permite ajustar antes de confirmar", async () => {
+  const t = transfer({
+    status: "requested",
+    lines: [],
+    toUnit: units[1],
+    items: [{ productId: id(20), vaccineName: "Vacina sintética", tradeName: "Apresentação sintética", doses: 120 }],
+    can: { ...transfer().can, dispatch: true },
+  });
+  calls.get.mockResolvedValue(t);
+  mount(<TransferPage id={t.id} />);
+  await screen.findByRole("button", { name: "Enviar vacinas" });
+  await click("Enviar vacinas");
+  await screen.findByLabelText("Doses do lote 2");
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(100);
+  expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(20);
+  change("Doses do lote 1", "90");
+  change("Temperatura da caixa na saída (°C)", "4,2");
+  await click("Revisar envio");
+  await screen.findByRole("dialog", { name: "Confirmar envio" });
+  await click("Confirmar envio");
+  await waitFor(() =>
+    expect(calls.dispatch).toHaveBeenCalledWith(
+      t.id,
+      expect.objectContaining({
+        version: t.version,
+        temperature: 4.2,
+        lines: [
+          { lotId: id(101), doses: 90 },
+          { lotId: id(102), doses: 20 },
+        ],
+      }),
+    ),
+  );
+  expect(calls.dispatchDirect).not.toHaveBeenCalled();
+});
+it("somente leitura não oferece ações de criação e sem stock.read não monta a lista", async () => {
+  const view = mount(<TransfersPage />, { ...session(), permissions: ["stock.read"] });
+  await screen.findByText("Em trânsito");
+  expect(screen.queryByRole("link", { name: "Pedir vacinas" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Enviar vacinas" })).not.toBeInTheDocument();
+  view.unmount();
+  calls.list.mockClear();
+  mount(<TransfersPage />, { ...session(), permissions: [] });
+  expect(screen.getByText("Você não tem acesso a esta área")).toBeVisible();
+  expect(calls.list).not.toHaveBeenCalled();
+});
+it("auditoria apresenta campos novos e resolve nomes das unidades", async () => {
+  const { describeChanges } = await import("@/features/admin/audit-changes");
+  const rows = describeChanges(
+    {
+      number: 321,
+      fromUnitId: unitId,
+      toUnitId: id(2),
+      saleUnitId: id(2),
+      crossEntity: true,
+      nfeKey: key(),
+      temperature: 4.5,
+      outOfRange: false,
+      discrepancy: true,
+      lines: [{ lotId: id(101), counted: 3, received: 0, expired: true, resolution: "lost" }],
+    },
+    { units },
+  );
+  expect(rows).toContainEqual({ label: "Unidade da venda", value: "Ponta Verde" });
+  expect(rows).toContainEqual({ label: "Unidade de origem", value: "Serraria" });
+  expect(rows).toContainEqual({ label: "Temperatura da caixa (°C)", value: "4,5" });
+  expect(rows.find((r) => r.label === "Lotes")?.value).toContain("Destino da diferença: Perda em trânsito");
+});
