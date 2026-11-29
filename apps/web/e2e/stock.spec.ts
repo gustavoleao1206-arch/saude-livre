@@ -5,6 +5,9 @@ import { useProfile } from "./support/env";
 test.use({ reducedMotion: "reduce" });
 async function axe(page: Page) {
   await page.mouse.move(0, 0);
+  // Volta ao topo: o foco na mensagem de resultado rola a página, e o menu do estoque passa por baixo da barra fixa,
+  // onde o axe (target-size) conta os botões da barra como obstrução (CI 46317021604, 375 px).
+  await page.evaluate(() => window.scrollTo(0, 0));
   await expect(async () => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" && !a.pending));
