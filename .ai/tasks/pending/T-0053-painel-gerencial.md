@@ -26,3 +26,4 @@ Os caminhos `allowed` de `.ai/scope/T-0053.json`.
 ## Histórico
 - 2026-11-29 — criada (pending). A sessão principal pediu as telas depois do backend, com a cota abaixo de 85% (80%).
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0053` a partir de b8b4191.
+- 2026-11-29 — **parada** e de volta a pending: o Codex respondeu que o limite de uso da conta acabou até 02/12/2026, 12h54 (sem compra de créditos: serviço pago). Nada foi feito na worktree `codex-T-0053`, que fica limpa para a retomada (`pnpm codex:task T-0053`). O backend (C-24, `5d24e0f`) está pronto.
