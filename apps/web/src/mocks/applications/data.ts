@@ -318,7 +318,74 @@ export function createApplicationsData(
       a.officialRecord.updatedAt = db.now;
       return C.VaccineApplicationSchema.parse(a);
     },
+    // (0.24.1) Painel dos envios à RNDS: o envio do registro de cada aplicação da unidade ativa (id = id da aplicação).
+    async officialRecords(query = {}) {
+      can("applications.read");
+      const v = parse(C.OfficialRecordListQuerySchema, { ...query, unitId: session.activeUnitId });
+      const items = officialItems()
+        .filter((i) => (!v.status || i.status === v.status) && (!v.kind || i.kind === v.kind))
+        .filter((i) => v.late !== "true" || i.late)
+        .filter((i) => (!v.from || i.appliedAt.slice(0, 10) >= v.from) && (!v.to || i.appliedAt.slice(0, 10) <= v.to));
+      return C.OfficialRecordPageSchema.parse({ items, nextCursor: null });
+    },
+    async officialRecordSummary() {
+      can("applications.read");
+      const items = officialItems();
+      const count = (s: C.OfficialRecordStatus) => items.filter((i) => i.status === s).length;
+      const open = items.filter((i) => ["pending", "processing", "error"].includes(i.status));
+      return C.OfficialRecordSummarySchema.parse({
+        pending: count("pending"),
+        processing: count("processing"),
+        error: count("error"),
+        confirmed: count("confirmed"),
+        skipped: count("skipped"),
+        late: items.filter((i) => i.late).length,
+        oldestUnconfirmedAt: open.map((i) => i.appliedAt).sort()[0] ?? null,
+      });
+    },
+    async retryOfficialRecords(outboxIds) {
+      can("applications.write");
+      const v = parse(C.OfficialRecordRetryRequestSchema, { unitId: session.activeUnitId, outboxIds });
+      const ids = [...new Set(v.outboxIds)];
+      const rows = ids.map((id) => db.applications.find((a) => a.id === id && a.unit.id === session.activeUnitId));
+      if (rows.some((a) => !a?.officialRecord)) return fail("resource.not_found");
+      let retried = 0;
+      for (const a of rows) {
+        if (a?.officialRecord?.status !== "error") continue;
+        a.officialRecord.status = "pending";
+        a.officialRecord.updatedAt = db.now;
+        retried += 1;
+      }
+      return C.OfficialRecordRetryResponseSchema.parse({ retried, skipped: ids.length - retried });
+    },
   };
+
+  function officialItems(): C.OfficialRecordItem[] {
+    const deadline = Date.parse(db.now) - C.OFFICIAL_RECORD_DEADLINE_HOURS * 3_600_000;
+    return db.applications
+      .filter((a) => a.officialRecord && a.unit.id === session.activeUnitId)
+      .map((a) => {
+        const r = a.officialRecord!;
+        return {
+          outboxId: a.id,
+          kind: "register" as const,
+          status: r.status,
+          environment: r.environment,
+          externalId: r.externalId,
+          attempts: r.attempts,
+          error: r.error,
+          late: ["pending", "processing", "error"].includes(r.status) && Date.parse(a.applied.at) < deadline,
+          applicationId: a.id,
+          appliedAt: a.applied.at,
+          patient: a.patient,
+          vaccine: { id: a.vaccine.id, name: a.vaccine.name },
+          vaccinator: { id: a.applied.userId ?? session.user.id, name: a.applied.name },
+          confirmedAt: r.confirmedAt,
+          updatedAt: r.updatedAt,
+        };
+      })
+      .sort((x, y) => y.appliedAt.localeCompare(x.appliedAt));
+  }
 }
 /** Adaptador da operação já existente na fachada de vendas; compartilha o consumo do mock M08. */
 export async function entitlements(

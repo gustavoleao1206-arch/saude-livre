@@ -1,0 +1,28 @@
+{
+  "$comment": "T-0045 (painel dos envios à RNDS, CNS do vacinador e códigos da RNDS no catálogo; .ai/architecture/M08-datasus.md). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude. As telas do caixa, do financeiro, do fiscal e do comércio estão com outras sessões: fora do escopo.",
+  "allowed": [
+    "apps/web/src/app/(app)/aplicacoes/**",
+    "apps/web/src/features/applications/**",
+    "apps/web/src/features/catalog/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/src/mocks/applications/**",
+    "apps/web/src/mocks/supplies/catalog.ts",
+    "apps/web/src/mocks/supplies/store.ts",
+    "apps/web/tests/applications/**",
+    "apps/web/tests/supplies/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/mocks/commerce/**",
+    "apps/web/src/features/cash/**",
+    "apps/web/src/features/finance/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
