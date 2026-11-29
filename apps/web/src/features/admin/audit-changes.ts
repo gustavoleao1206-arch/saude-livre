@@ -407,6 +407,11 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
 
 function formatItem(key: string, item: unknown, ctx: ChangeContext): string {
   if (!isRecord(item)) return formatScalar(key, item, ctx);
+  const routine = C.NotificationRoutineSchema.safeParse(item.routine);
+  if (key === "items" && routine.success) {
+    const label = C.NOTIFICATION_ROUTINE_CATALOG[routine.data].label;
+    return `${label}: ${item.enabled ? "Ligada" : "Desligada"}${typeof item.days === "number" ? `; Antecedência: ${item.days} dias` : ""}`;
+  }
   // Vínculo (papel × unidade): "Recepção (Ponta Verde)"; vínculo de rede: "(rede inteira)".
   if (typeof item.roleName === "string")
     return `${item.roleName} (${typeof item.unitName === "string" ? item.unitName : "rede inteira"})`;
@@ -425,13 +430,17 @@ function formatValue(key: string, value: unknown, ctx: ChangeContext): string {
 function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, ctx: ChangeContext) {
   if (isEmpty(value) && !(key === "cardGroup" && value === null)) return;
   const contextualLabel =
-    key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
-      ? "Tipo de exceção"
-      : key === "via" &&
-          typeof value === "string" &&
-          ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
-        ? "Confirmação por"
-        : labelOf(key);
+    key === "items" &&
+    Array.isArray(value) &&
+    value.some((item) => isRecord(item) && C.NotificationRoutineSchema.safeParse(item.routine).success)
+      ? "Rotinas de avisos"
+      : key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
+        ? "Tipo de exceção"
+        : key === "via" &&
+            typeof value === "string" &&
+            ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
+          ? "Confirmação por"
+          : labelOf(key);
   const label = [...prefix, contextualLabel].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;

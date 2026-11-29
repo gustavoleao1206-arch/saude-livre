@@ -43,6 +43,8 @@ import {
   type ProblemCode,
   type SessionContext,
   UNIT_HEADER,
+  NOTIFICATION_ROUTINE_CATALOG,
+  NOTIFICATION_ROUTINES,
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
 import { ProblemError } from "../../src/lib/api/problem";
@@ -316,6 +318,19 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       const token = readCookie(req, names.session);
       return json({ request: echoHeaders(req), lastMe: (token && lastMe.get(token)) ?? null });
     }
+
+    // M14 (ADR-0025): a central de avisos da API fictícia não tem alertas; as rotinas vêm com o padrão do catálogo.
+    if (method === "GET" && path === "/api/v1/notifications") return json({ items: [], unseen: 0 });
+    if (method === "POST" && path === "/api/v1/notifications/seen") return json({ marked: 0 });
+    if (method === "GET" && path === "/api/v1/notification-settings")
+      return json({
+        items: NOTIFICATION_ROUTINES.map((routine) => ({
+          routine,
+          enabled: true,
+          days: NOTIFICATION_ROUTINE_CATALOG[routine].days?.default ?? null,
+          updatedAt: null,
+        })),
+      });
 
     if (method === "GET" && path === "/api/v1/me") {
       const token = readCookie(req, names.session);
