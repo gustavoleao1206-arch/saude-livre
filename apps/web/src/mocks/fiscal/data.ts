@@ -231,6 +231,9 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
       row.certificateExpiresAt = certificate.notAfter;
       return parse(C.FiscalCertificateStateSchema, clone({ certificate }));
     },
+    // Provisório (Claude): o download entra de verdade no mock na T-0049.
+    downloadXml: async () => fail("fiscal.document_without_xml"),
+    downloadDanfse: async () => fail("fiscal.document_without_xml"),
     removeCertificate: async (legalEntityId) => {
       allow("fiscal.settings.manage", true);
       const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
