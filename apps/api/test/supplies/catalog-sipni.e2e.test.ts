@@ -94,9 +94,14 @@ describe('catálogo: código do SI-PNI na vacina e na apresentação (sl_test)',
         orderBy: { occurredAt: 'asc' },
       }),
     );
-    expect(eventos.map((e) => e.changes)).toEqual([
-      { before: { sipniCode: '107' }, after: { sipniCode: null } },
-      { before: { sipniCode: '55' }, after: { sipniCode: '83' } },
-    ]);
+    // A ordem por occurredAt não é garantida entre requisições muito próximas (relógio do banco e da API).
+    const mudancas = eventos.map((e) => e.changes);
+    expect(mudancas).toHaveLength(2);
+    expect(mudancas).toEqual(
+      expect.arrayContaining([
+        { before: { sipniCode: '107' }, after: { sipniCode: null } },
+        { before: { sipniCode: '55' }, after: { sipniCode: '83' } },
+      ]),
+    );
   });
 });
