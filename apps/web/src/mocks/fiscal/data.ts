@@ -169,6 +169,13 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
       Object.assign(d, { status: "cancelled", cancelled: { ...stamp(session), reason: value.reason } });
       return parse(C.FiscalDocumentSchema, clone(d));
     },
+    // Provisório (Claude, C-21c): o certificado A1 entra de verdade no mock na T-0048.
+    certificate: async () => {
+      allow("fiscal.settings.manage", true);
+      return { certificate: null };
+    },
+    uploadCertificate: async () => fail("fiscal.certificate_invalid"),
+    removeCertificate: async () => fail("resource.not_found"),
   };
 }
 /** Controle exclusivo de teste: simula o trabalho assíncrono do emissor, sem temporizadores ou rede. */

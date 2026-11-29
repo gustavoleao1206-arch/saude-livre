@@ -1,0 +1,19 @@
+{
+  "$comment": "T-0048 (telas do emissor nacional da NFS-e: certificado A1 e configuração nacional por CNPJ, o motivo do cancelamento; ADR-0020, C-21a a C-21c). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/fiscal/**",
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/mocks/fiscal/**",
+    "apps/web/tests/fiscal/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
