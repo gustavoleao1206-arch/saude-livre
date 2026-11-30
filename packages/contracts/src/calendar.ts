@@ -42,7 +42,7 @@ export const AppointmentCalendarDaySchema = z
     date: z.iso.date(),
     /** Horários ativos (agendado, confirmado e chegou). */
     active: z.number().int().min(0),
-    byStatus: z.record(z.enum(APPOINTMENT_STATUSES), z.number().int().min(0)),
+    byStatus: z.partialRecord(z.enum(APPOINTMENT_STATUSES), z.number().int().min(0)),
   })
   .meta({ id: 'AppointmentCalendarDay' });
 export type AppointmentCalendarDay = z.infer<typeof AppointmentCalendarDaySchema>;

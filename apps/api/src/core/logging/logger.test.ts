@@ -23,6 +23,9 @@ function appWithLogs(): { app: express.Express; lines: () => string[] } {
     req.log.warn({ email: 'paciente@exemplo.test' }, 'aviso durante a requisição');
     res.json({ ok: true });
   });
+  app.get('/api/v1/calendar-feeds/:file', (_req, res) => {
+    res.type('text/calendar').send('BEGIN:VCALENDAR');
+  });
   app.post('/api/v1/sales/x/requests', (req, res) => {
     // Um erro que carregue o corpo do pedido de cancelamento (chave PIX) e do pagamento (E2E, NSU).
     req.log.error(
@@ -39,6 +42,15 @@ function appWithLogs(): { app: express.Express; lines: () => string[] } {
 }
 
 describe('logs sem dados pessoais', () => {
+  it('(M07) o token do link de assinatura .ics não vai para o log', async () => {
+    const { app, lines } = appWithLogs();
+    const token = 'TokenSinteticoDoFeed_0123456789abcdefghijkl';
+    await request(app).get(`/api/v1/calendar-feeds/${token}.ics`);
+    const all = lines().join('\n');
+    expect(all).not.toContain(token);
+    expect(all).toContain('/api/v1/calendar-feeds/[oculto].ics');
+  });
+
   it('a URL vai para o log sem a query string (pode ter nome, e-mail ou CPF)', async () => {
     const { app, lines } = appWithLogs();
     await request(app).get('/api/v1/users?q=Maria%20da%20Silva&cpf=12345678909&email=paciente%40exemplo.test');

@@ -114,6 +114,8 @@ export const TENANT_TABLES = [
   'service_message_opt_outs',
   // MIG-01 (ADR-0023): o código do paciente no sistema de origem (só inclusão).
   'patient_legacy_refs',
+  // M07 (calendário externo): o link de assinatura .ics.
+  'calendar_feeds',
   // M10a (ADR-0024): transferência entre unidades
   'stock_transfers',
   'stock_transfer_items',

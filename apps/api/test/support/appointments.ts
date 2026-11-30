@@ -7,6 +7,8 @@ export interface AgendaSemeada {
   /** Um horário livre da grade (daqui a 3 dias, 9h na unidade). */
   readonly horario: string;
   readonly agendamentoId: string;
+  /** O link de assinatura .ics de quem semeou (M07, 0.31.0). */
+  readonly linkId: string;
   readonly excecaoId: string;
 }
 
@@ -62,5 +64,10 @@ export async function semearAgenda(
     201,
     'agendamento',
   );
-  return { horario, agendamentoId: agendamento.id, excecaoId: excecao.id };
+  const link = await ok<{ feed: { id: string } }>(
+    nav.post('/calendar-feeds', { unitId }, { headers: { ...chave().headers, 'X-Unit-Id': unitId } }),
+    201,
+    'link da agenda',
+  );
+  return { horario, agendamentoId: agendamento.id, excecaoId: excecao.id, linkId: link.feed.id };
 }

@@ -2970,3 +2970,25 @@ model NotificationSetting {
   @@id([tenantId, routine])
   @@map("notification_settings")
 }
+
+/// M07 (M07-calendario-externo.md): o link de assinatura .ics de um funcionário numa unidade. Só o HMAC do token.
+/// Relações, o índice único global do hash e a função de busca estão na migração.
+model CalendarFeed {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  unitId        String    @map("unit_id") @db.Uuid
+  tokenHash     Bytes     @unique(map: "calendar_feeds_token_hash_key") @map("token_hash")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy     String?   @map("revoked_by") @db.Uuid
+  /// user | admin | renewed | access_lost
+  revokeReason  String?   @map("revoke_reason")
+  lastFetchedAt DateTime? @map("last_fetched_at") @db.Timestamptz(6)
+  fetchCount    Int       @default(0) @map("fetch_count")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId, createdAt(sort: Desc)], map: "calendar_feeds_user_idx")
+  @@map("calendar_feeds")
+}

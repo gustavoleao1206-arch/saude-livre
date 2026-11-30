@@ -5,6 +5,10 @@ import {
   type AppointmentAvailabilityQuery,
   AppointmentAvailabilityQuerySchema,
   AppointmentAvailabilitySchema,
+  type AppointmentCalendar,
+  type AppointmentCalendarQuery,
+  AppointmentCalendarQuerySchema,
+  AppointmentCalendarSchema,
   AppointmentCancelRequestSchema,
   type AppointmentContact,
   AppointmentContactCreateRequestSchema,
@@ -102,6 +106,21 @@ export class AppointmentsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<AppointmentNextDoses> {
     return this.appointments.nextDoses(auth, meta.client, query);
+  }
+
+  @Get('calendar')
+  @RequirePermission('appointments.read')
+  @ApiOperation({
+    operationId: 'getAppointmentCalendar',
+    summary: 'Mês do calendário: quantos horários por dia e por situação, sem nomes (até 42 dias)',
+  })
+  @ResponseSchema(AppointmentCalendarSchema, { description: 'Contagens por dia' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  calendar(
+    @Query({ schema: AppointmentCalendarQuerySchema }) query: AppointmentCalendarQuery,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<AppointmentCalendar> {
+    return this.appointments.calendar(auth, query);
   }
 
   @Get('follow-up')

@@ -4643,6 +4643,68 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     ),
     contencao: na(SEM_ALVO),
   },
+  'GET /appointments/calendar': {
+    acesso: AG_LER,
+    inocua: () => ({
+      caminho: `/appointments/calendar?unitId=${rnd()}&from=2026-01-01&to=2026-01-31`,
+      status: [400],
+    }),
+    tenant: listaDaUnidade(
+      'GET /appointments/calendar',
+      (u) => `/appointments/calendar?unitId=${u}&from=2099-01-01&to=2099-01-31`,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /calendar-feeds': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: '/calendar-feeds', status: [200] }),
+    tenant: na('lista só os links do próprio usuário da sessão (filtro pelo userId, sob a RLS do tenant)'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: '/calendar-feeds', corpo: { unitId: rnd() }, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'gerar o link da agenda com a unidade de outro tenant',
+        (unitId) => atk.admin.post('/calendar-feeds', { unitId }, chave()),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds/{id}/renew': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/calendar-feeds/${rnd()}/renew`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /calendar-feeds/:id/renew',
+      'post',
+      (id) => `/calendar-feeds/${id}/renew`,
+      (vic) => vic.agenda.linkId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds/{id}/revoke': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/calendar-feeds/${rnd()}/revoke`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /calendar-feeds/:id/revoke',
+      'post',
+      (id) => `/calendar-feeds/${id}/revoke`,
+      (vic) => vic.agenda.linkId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /calendar-feeds/{file}': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: `/calendar-feeds/${'a'.repeat(43)}.ics`, status: [404] }),
+    tenant: na(
+      'pública: a rede vem do hash do token (função SECURITY DEFINER), nunca da requisição; link de outra rede, revogado ou vencido responde como inexistente',
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /appointments/follow-up': {
     acesso: AG_LER,
     inocua: () => ({ caminho: `/appointments/follow-up?unitId=${rnd()}`, status: [400] }),

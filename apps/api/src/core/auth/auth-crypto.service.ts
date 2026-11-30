@@ -13,6 +13,8 @@ export type { Bytes } from '../crypto/secret-box.js';
  */
 export type TokenPurpose =
   | 'session'
+  /** (M07) O link de assinatura .ics da agenda. */
+  | 'calendar_feed'
   | 'trusted_device'
   | 'recovery_code'
   | 'login_email'
@@ -44,7 +46,7 @@ export class TokenHasher {
     this.pepper = Buffer.from(env.SESSION_PEPPER, 'base64');
   }
 
-  issue(purpose: 'session' | 'trusted_device'): IssuedToken {
+  issue(purpose: 'session' | 'trusted_device' | 'calendar_feed'): IssuedToken {
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     return { token, hash: this.hash(purpose, token) };
   }

@@ -221,6 +221,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'service_message_opt_outs',
       // MIG-01 (ADR-0023): o código de origem é só de inclusão.
       'patient_legacy_refs',
+      'calendar_feeds',
       // M10a (ADR-0024): a transferência e a linha só mudam colunas dos passos; itens e ligações são só de inclusão.
       'stock_transfers',
       'stock_transfer_items',
@@ -253,6 +254,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_categories',
       'card_acquirers',
       'patient_legacy_refs',
+      'calendar_feeds',
     ];
     const NO_UPDATE = new Set<TenantTable>([
       'audit_events',
@@ -412,6 +414,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         outbound_message_events: 2,
         service_message_opt_outs: 1,
         patient_legacy_refs: 1,
+        calendar_feeds: 1,
         // a transferência em trânsito e o pedido
         stock_transfers: 2,
         stock_transfer_items: 1,
@@ -1155,6 +1158,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.guardianPatientId,
         t.userId,
+      ],
+      calendar_feeds: (t) => [
+        `INSERT INTO calendar_feeds (tenant_id, user_id, unit_id, token_hash, expires_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, sha256(random()::text::bytea), now() + interval '90 days')`,
+        t.tenantId,
+        t.userId,
+        t.unitId,
       ],
       patient_legacy_refs: (t) => [
         `INSERT INTO patient_legacy_refs (tenant_id, source, source_unit_id, legacy_code, patient_id, created_by)
