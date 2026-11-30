@@ -98,6 +98,16 @@ export const CalendarFeedCreatedSchema = z
 export type CalendarFeedCreated = z.infer<typeof CalendarFeedCreatedSchema>;
 
 export const CalendarFeedListSchema = z.object({ items: z.array(CalendarFeedSchema) }).meta({ id: 'CalendarFeedList' });
+
+/** `GET /calendar-feeds/network` (`admin.users.manage`): os links em vigor das unidades que o administrador cuida. */
+export const CalendarFeedAdminItemSchema = CalendarFeedSchema.extend({
+  user: z.object({ id: UuidSchema, name: z.string() }),
+}).meta({ id: 'CalendarFeedAdminItem' });
+export type CalendarFeedAdminItem = z.infer<typeof CalendarFeedAdminItemSchema>;
+export const CalendarFeedAdminListSchema = z
+  .object({ items: z.array(CalendarFeedAdminItemSchema) })
+  .meta({ id: 'CalendarFeedAdminList' });
+export type CalendarFeedAdminList = z.infer<typeof CalendarFeedAdminListSchema>;
 export type CalendarFeedList = z.infer<typeof CalendarFeedListSchema>;
 
 // ---------------------------------------------------------------- iCalendar (RFC 5545), gerado à mão

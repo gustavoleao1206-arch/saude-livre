@@ -4697,6 +4697,24 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     ),
     contencao: na(SEM_ALVO),
   },
+  'GET /calendar-feeds/network': {
+    acesso: permissao('admin.users.manage'),
+    inocua: () => ({ caminho: '/calendar-feeds/network', status: [200] }),
+    tenant: na('lista só os links das unidades do administrador, sob a RLS do tenant da sessão'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds/network/{id}/revoke': {
+    acesso: permissao('admin.users.manage'),
+    inocua: () => ({ caminho: `/calendar-feeds/network/${rnd()}/revoke`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /calendar-feeds/network/:id/revoke',
+      'post',
+      (id) => `/calendar-feeds/network/${id}/revoke`,
+      (vic) => vic.agenda.linkId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /calendar-feeds/{file}': {
     acesso: { tipo: 'publica' },
     inocua: () => ({ caminho: `/calendar-feeds/${'a'.repeat(43)}.ics`, status: [404] }),

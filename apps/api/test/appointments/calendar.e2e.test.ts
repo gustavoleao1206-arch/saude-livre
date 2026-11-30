@@ -1,4 +1,10 @@
-import { AppointmentCalendarSchema, CalendarFeedCreatedSchema, CalendarFeedListSchema, addDays } from '@sl/contracts';
+import {
+  AppointmentCalendarSchema,
+  CalendarFeedAdminListSchema,
+  CalendarFeedCreatedSchema,
+  CalendarFeedListSchema,
+  addDays,
+} from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, TestBrowser, type TestApp } from '../support/auth-app.js';
@@ -137,6 +143,30 @@ describe('M07: calendário do mês e link de assinatura .ics (sl_test)', () => {
       tx.calendarFeed.findUniqueOrThrow({ where: { id: gerado.feed.id } }),
     );
     expect(link.revokeReason).toBe('access_lost');
+  });
+
+  it('o administrador lista os links da rede sem o token e revoga, com o motivo na auditoria', async () => {
+    const recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const gerado = CalendarFeedCreatedSchema.parse(
+      (await recepcao.post('/calendar-feeds', { unitId: unidade }, naUnidade(unidade))).body,
+    );
+    const token = new URL(gerado.url).pathname.split('/').pop()!.replace('.ics', '');
+    const admin = await signInAdmin(t, net);
+    const lista = await admin.get('/calendar-feeds/network');
+    expectStatus(lista, 200);
+    expect(CalendarFeedAdminListSchema.parse(lista.body).items).toEqual([
+      expect.objectContaining({ id: gerado.feed.id, user: expect.objectContaining({ id: net.reception.id }) }),
+    ]);
+    expect(JSON.stringify(lista.body)).not.toContain(token);
+    // A Recepção não administra: não vê nem revoga os links dos outros.
+    expectStatus(await recepcao.get('/calendar-feeds/network'), 403);
+    expectStatus(await admin.post(`/calendar-feeds/network/${gerado.feed.id}/revoke`, {}, chave()), 200);
+    const caminho = new URL(gerado.url).pathname.replace(/^\/api\/v1/, '');
+    expectProblem(await new TestBrowser(t).get(caminho), 404, 'resource.not_found');
+    const [evento] = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'calendar_feed.revoked', entityId: gerado.feed.id } }),
+    );
+    expect(evento).toMatchObject({ actorUserId: net.admin.id, changes: { reason: 'admin' } });
   });
 
   it('revogar pelo próprio funcionário; o link de outra pessoa não aparece', async () => {

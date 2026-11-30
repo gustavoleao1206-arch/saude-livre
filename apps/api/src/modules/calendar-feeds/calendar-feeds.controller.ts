@@ -2,6 +2,8 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type CalendarFeed,
+  type CalendarFeedAdminList,
+  CalendarFeedAdminListSchema,
   type CalendarFeedCreated,
   type CalendarFeedCreateRequest,
   CalendarFeedCreateRequestSchema,
@@ -123,6 +125,47 @@ export class CalendarFeedsController {
         required: true,
       },
       () => this.feeds.revoke(auth, meta.client, id),
+    );
+  }
+
+  @Get('network')
+  @RequirePermission('admin.users.manage')
+  @ApiUnitHeader()
+  @ApiOperation({
+    operationId: 'listNetworkCalendarFeeds',
+    summary: 'Os links de assinatura em vigor das unidades que o administrador cuida (sem o endereço)',
+  })
+  @ResponseSchema(CalendarFeedAdminListSchema, { description: 'Links em vigor' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS)
+  networkList(@CurrentAuth() auth: RequestAuth): Promise<CalendarFeedAdminList> {
+    return this.feeds.networkList(auth);
+  }
+
+  @Post('network/:id/revoke')
+  @RequirePermission('admin.users.manage')
+  @ApiUnitHeader()
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({ operationId: 'revokeNetworkCalendarFeed', summary: 'O administrador revoga o link de outra pessoa' })
+  @ResponseSchema(CalendarFeedSchema, { description: 'Link revogado' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'resource.not_found')
+  adminRevoke(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CalendarFeed> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body: {},
+        statusCode: 200,
+        storeResponse: true,
+        required: true,
+      },
+      () => this.feeds.adminRevoke(auth, meta.client, id),
     );
   }
 

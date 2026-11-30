@@ -9,6 +9,7 @@ import {
   type CalendarFeed,
   type CalendarFeedCreated,
   type CalendarFeedCreateRequest,
+  type CalendarFeedAdminList,
   type CalendarFeedList,
   calendarEventSummary,
 } from '@sl/contracts';
@@ -27,7 +28,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { CalendarFeed as FeedRow } from '../../generated/prisma/client.js';
 import { ACTIVE } from '../appointments/appointment-rules.js';
-import { hasAt } from '../purchases/purchase-rules.js';
+import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 
 const DAY = 86_400_000;
@@ -90,6 +91,57 @@ export class CalendarFeedsService {
           entityId: feed.id,
           entityLabel: null,
           changes: { unitId: feed.unitId, reason: 'user' },
+        },
+        tx,
+      );
+      return this.view(auth, updated);
+    });
+  }
+
+  /** Os links em vigor das unidades em que o administrador tem `admin.users.manage` (sem o token, só o hash existe). */
+  async networkList(auth: RequestAuth): Promise<CalendarFeedAdminList> {
+    const units = unitsWith(auth.grants, auth.units, 'admin.users.manage');
+    return this.db.run(async (tx) => {
+      const rows = await tx.calendarFeed.findMany({
+        where: { unitId: { in: units }, revokedAt: null, expiresAt: { gt: this.clock.now() } },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      });
+      const users = new Map(
+        (
+          await tx.user.findMany({
+            where: { id: { in: [...new Set(rows.map((r) => r.userId))] } },
+            select: { id: true, name: true },
+          })
+        ).map((u) => [u.id, u]),
+      );
+      return {
+        items: rows.map((r) => ({
+          ...this.view(auth, r),
+          user: { id: r.userId, name: users.get(r.userId)?.name ?? '' },
+        })),
+      };
+    });
+  }
+
+  /** O administrador revoga o link de outra pessoa (motivo "admin", na auditoria). */
+  async adminRevoke(auth: RequestAuth, client: ClientInfo, id: string): Promise<CalendarFeed> {
+    const units = unitsWith(auth.grants, auth.units, 'admin.users.manage');
+    return this.db.run(async (tx) => {
+      const feed = await tx.calendarFeed.findFirst({ where: { id, revokedAt: null } });
+      if (!feed || !units.includes(feed.unitId)) throw new ProblemException('resource.not_found');
+      const updated = await tx.calendarFeed.update({
+        where: { id: feed.id },
+        data: { revokedAt: this.clock.now(), revokedBy: auth.user.id, revokeReason: 'admin' },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'calendar_feed.revoked',
+          entityType: 'calendar_feed',
+          entityId: feed.id,
+          entityLabel: null,
+          changes: { unitId: feed.unitId, reason: 'admin' },
         },
         tx,
       );
