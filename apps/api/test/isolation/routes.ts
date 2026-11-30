@@ -250,6 +250,7 @@ const transferenciaDe = (lado: Lado): string => lado.suprimentos.transferenciaId
 const VENDAS_LER = permissao('sales.read');
 const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
 const FIN_LER = permissao('finance.read');
+const PAINEL = permissao('dashboard.management.read');
 const FIN_ESCREVER = permissao('finance.write');
 const FIN_APROVAR = permissao('finance.approve', 'network');
 const FIN_CONFIG = permissao('finance.settings.manage', 'network');
@@ -725,6 +726,56 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
 
   // ---------------------------------------------------------------- meu perfil
+  // M14b (decisão M14-2): a sugestão de compra.
+  'GET /purchase-suggestions': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: '/purchase-suggestions', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'sugestão de compra de uma unidade de outro tenant',
+        (id) => atk.admin.get(`/purchase-suggestions?unitId=${id}`),
+        vic.unitId,
+      );
+      v.problema('sugestão de compra de uma unidade de outro tenant', alvo, 'validation_failed', 'unitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // M14 (ADR-0025): a central de avisos e as rotinas prontas.
+  'GET /notifications': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/notifications', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await comoInexistente(
+        v,
+        'avisos de uma unidade de outro tenant',
+        (id) => atk.admin.get(`/notifications?unitId=${id}`),
+        vic.unitId,
+      );
+      v.problema('avisos de uma unidade de outro tenant', alvo, 'validation_failed', 'unitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /notifications/seen': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/notifications/seen', corpo: {}, status: [400], idempotente: true }),
+    tenant: na(
+      'grava só as marcas de "visto" da própria pessoa, no próprio tenant: a chave é texto e não abre nenhum registro',
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /notification-settings': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/notification-settings', status: [200] }),
+    tenant: na('a configuração é da rede da sessão: não recebe id, filtro nem referência de outro tenant'),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /notification-settings': {
+    acesso: ALCADAS,
+    inocua: () => ({ caminho: '/notification-settings', corpo: {}, status: [400] }),
+    tenant: na('a configuração é da rede da sessão: não recebe id, filtro nem referência de outro tenant'),
+    contencao: na(SEM_ALVO),
+  },
   'GET /me': {
     acesso: { tipo: 'sessao' },
     inocua: () => ({ caminho: '/me', status: [200] }),
@@ -4126,6 +4177,30 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       semRastro(v, 'GET /fiscal/documents/:id', atk.admin, 'get', (id) => `/fiscal/documents/${id}`, rnd()),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0020 §5: o XML (cifrado em repouso) e o DANFSe (do ADN, na hora), auditados.
+  'GET /fiscal/documents/{id}/xml': {
+    acesso: FISCAL_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/xml`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(v, 'GET /fiscal/documents/:id/xml', atk.admin, 'get', (id) => `/fiscal/documents/${id}/xml`, rnd()),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/documents/{id}/danfse': {
+    acesso: FISCAL_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/danfse`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'GET /fiscal/documents/:id/danfse',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/documents/${id}/danfse`,
+        rnd(),
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /fiscal/documents': {
     acesso: FISCAL_ESCREVER,
     inocua: () => ({ caminho: '/fiscal/documents', corpo: {}, status: [400], idempotente: true }),
@@ -7470,6 +7545,52 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
 
+  'GET /dashboard/management': {
+    acesso: PAINEL,
+    inocua: () => ({ caminho: '/dashboard/management?from=2026-01-01&to=2026-01-31', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /dashboard/management',
+        await atk.admin.get('/dashboard/management?from=2026-01-01&to=2026-12-31'),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'painel gerencial da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/dashboard/management?unitId=${unitId}&from=2026-01-01&to=2026-12-31`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /dashboard/management/breakdown': {
+    acesso: PAINEL,
+    inocua: () => ({
+      caminho: '/dashboard/management/breakdown?from=2026-01-01&to=2026-01-31&indicator=net_revenue&dimension=unit',
+      status: [200],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /dashboard/management/breakdown',
+        await atk.admin.get(
+          '/dashboard/management/breakdown?from=2026-01-01&to=2026-12-31&indicator=expenses&dimension=category',
+        ),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'detalhamento do painel da unidade de outro tenant',
+        (unitId) =>
+          atk.admin.get(
+            `/dashboard/management/breakdown?unitId=${unitId}&from=2026-01-01&to=2026-12-31&indicator=net_revenue&dimension=unit`,
+          ),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /finance/cash-flow': {
     acesso: FIN_LER,
     inocua: () => ({ caminho: '/finance/cash-flow?from=2026-01-01&to=2026-01-31', status: [200] }),

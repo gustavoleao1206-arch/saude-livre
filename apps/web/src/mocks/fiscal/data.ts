@@ -21,6 +21,13 @@ interface FiscalStore {
   certificates: Record<string, C.FiscalCertificate>;
   cancelRejections: Record<string, string>;
   cancelReasons: Record<string, C.FiscalCancelReasonCode>;
+  /** Controle de teste por nota e formato; remova a entrada para permitir nova tentativa. */
+  downloadRejections: Record<
+    string,
+    Partial<
+      Record<"xml" | "danfse", { code: "fiscal.provider_unavailable" | "fiscal.document_without_xml"; detail: string }>
+    >
+  >;
 }
 const stores = new Map<string, FiscalStore>();
 export function resetFiscalStore() {
@@ -29,7 +36,15 @@ export function resetFiscalStore() {
 export function getFiscalStore(session: C.SessionContext): FiscalStore {
   let store = stores.get(session.tenant.id);
   if (!store) {
-    store = { settings: [], documents: [], sequences: {}, certificates: {}, cancelRejections: {}, cancelReasons: {} };
+    store = {
+      settings: [],
+      documents: [],
+      sequences: {},
+      certificates: {},
+      cancelRejections: {},
+      cancelReasons: {},
+      downloadRejections: {},
+    };
     stores.set(session.tenant.id, store);
   }
   const entities = [
@@ -92,6 +107,17 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     const settings = db().settings.find((s) => s.legalEntityId === legalEntityId);
     if (!settings?.enabled || !settings.serviceCode) fail("fiscal.not_configured");
     return settings;
+  }
+  function downloadable(id: string, format: "xml" | "danfse") {
+    const d = document(id, "fiscal.read");
+    if (
+      (d.environment !== "homologation" && d.environment !== "production") ||
+      (d.status !== "authorized" && d.status !== "cancelled")
+    )
+      fail("fiscal.document_without_xml");
+    const rejection = db().downloadRejections[id]?.[format];
+    if (rejection) fail(rejection.code, undefined, rejection.detail);
+    return d;
   }
   return {
     settings: async () => {
@@ -231,6 +257,24 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
       row.certificateExpiresAt = certificate.notAfter;
       return parse(C.FiscalCertificateStateSchema, clone({ certificate }));
     },
+    downloadXml: async (id) => {
+      const d = downloadable(id, "xml");
+      return {
+        fileName: `NFSe-${d.number}.xml`,
+        blob: new Blob(['<?xml version="1.0" encoding="UTF-8"?><NFSe>Documento fictício, sem valor fiscal.</NFSe>'], {
+          type: "application/xml",
+        }),
+      };
+    },
+    downloadDanfse: async (id) => {
+      const d = downloadable(id, "danfse");
+      return {
+        fileName: `DANFSe-${d.number}.pdf`,
+        blob: new Blob(["%PDF-1.4\n% DANFSe fictício para testes, sem valor fiscal.\n%%EOF"], {
+          type: "application/pdf",
+        }),
+      };
+    },
     removeCertificate: async (legalEntityId) => {
       allow("fiscal.settings.manage", true);
       const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
@@ -252,7 +296,8 @@ export function processFiscalQueue(session: C.SessionContext) {
       d.rejection = { code: "E0312", message: "Código de tributação nacional inválido para o município (simulação)." };
     } else {
       d.status = "authorized";
-      d.environment = "simulated";
+      const environment = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national?.environment;
+      d.environment = environment && environment !== "disabled" ? environment : "simulated";
       d.number = String((db.sequences[d.legalEntity.id] = (db.sequences[d.legalEntity.id] ?? 0) + 1));
       d.accessKey = `SIM${d.id.replaceAll("-", "").toUpperCase()}`;
       d.issuedAt = now();

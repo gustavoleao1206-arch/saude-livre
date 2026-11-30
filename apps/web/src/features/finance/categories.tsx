@@ -1,4 +1,6 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { contractInput } from "@/features/sales/validation";
 import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -31,6 +33,7 @@ function Categories() {
   const state = useLoad(useCallback(() => finance.categories({}), [finance]));
   const [edit, setEdit] = useState<C.FinanceCategory | "new" | null>(null),
     [toggle, setToggle] = useState<C.FinanceCategory | null>(null),
+    [remove, setRemove] = useState<C.FinanceCategory | null>(null),
     [result, setResult] = useState("");
   const manage = network("finance.settings.manage");
   return (
@@ -49,15 +52,37 @@ function Categories() {
               <td>{c.parentName ?? "Primeiro nível"}</td>
               <td>{c.status === "active" ? "Ativa" : "Desativada"}</td>
               <td>
-                {manage && !c.systemKey && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => setEdit(c)}>
-                      Editar {c.name}
-                    </Button>
-                    <Button variant="outline" onClick={() => setToggle(c)}>
-                      {c.status === "active" ? "Desativar" : "Reativar"} {c.name}
-                    </Button>
-                  </div>
+                <RecordActions
+                  label={c.name}
+                  items={[
+                    {
+                      key: "edit",
+                      label: "Alterar",
+                      disabledReason: c.systemKey
+                        ? "Categoria do sistema: não se altera nem se exclui."
+                        : !manage
+                          ? "Sem permissão de rede para gerir categorias."
+                          : null,
+                      onSelect: () => setEdit(c),
+                    },
+                    {
+                      key: "delete",
+                      label: "Excluir",
+                      tone: "danger",
+                      disabledReason:
+                        (c.systemKey
+                          ? "Categoria do sistema: não se altera nem se exclui."
+                          : !manage
+                            ? "Sem permissão de rede para gerir categorias."
+                            : null) ?? (c.status !== "active" ? "Registro já inativo: use Reativar." : null),
+                      onSelect: () => setRemove(c),
+                    },
+                  ]}
+                />
+                {manage && !c.systemKey && c.status !== "active" && (
+                  <Button variant="outline" onClick={() => setToggle(c)}>
+                    Reativar {c.name}
+                  </Button>
                 )}
               </td>
             </tr>
@@ -102,14 +127,27 @@ function Categories() {
           </CommerceForm>
         </Modal>
       )}
+      {remove && (
+        <DeleteDialog
+          effect="deactivate"
+          recordName="esta categoria"
+          description="Ela sai das listas e continua no histórico. Você pode reativá-la depois."
+          onClose={() => setRemove(null)}
+          onConfirm={async () => {
+            await finance.deactivateCategory(remove.id, { version: remove.version });
+            state.reload();
+            setResult("Situação da categoria atualizada.");
+          }}
+        />
+      )}
       {toggle && (
         <Modal title="Alterar situação da categoria" onClose={() => setToggle(null)}>
           <CommerceForm
             schema={C.FinanceVersionRequestSchema}
             defaults={{ version: toggle.version }}
-            label={toggle.status === "active" ? "Desativar categoria" : "Reativar categoria"}
+            label="Reativar categoria"
             onSave={async (v) => {
-              await finance[toggle.status === "active" ? "deactivateCategory" : "reactivateCategory"](toggle.id, v);
+              await finance.reactivateCategory(toggle.id, v);
               setToggle(null);
               state.reload();
               setResult("Situação da categoria atualizada.");

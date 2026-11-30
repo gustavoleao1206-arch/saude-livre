@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -49,7 +50,7 @@ async function correction(session = getMockSession("aplicador")) {
 it("Aplicador corrige pela tela e Gerente confirma pelo diálogo padrão; histórico recarrega", async () => {
   const eq = getStockState(admin()).equipments[0]!;
   const first = mount(<ReadingsPage id={eq.id} />, getMockSession("aplicador"));
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Corrigir leitura" }));
+  await selectRecordAction("Alterar", /^Ações: Leitura/);
   change("Temperatura atual (°C)", "5");
   change("Temperatura máxima (°C)", "7");
   change("Motivo da correção", "Erro de digitação");

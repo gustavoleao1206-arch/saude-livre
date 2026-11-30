@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0052 (telas do M14a e M14c, ADR-0025): o sino na barra de cima, a lista dos avisos e a configuração das rotinas prontas. A fachada features/notifications/data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. Espera a T-0051 (financeiro) liberar apps/web/src/app/(app)/**.",
+  "allowed": [
+    "apps/web/src/components/shell/**",
+    "apps/web/src/app/(app)/avisos/**",
+    "apps/web/src/app/(app)/configuracoes/avisos/**",
+    "apps/web/src/features/notifications/**",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/tests/notifications/**",
+    "apps/web/tests/shell/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/notifications/data.ts",
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

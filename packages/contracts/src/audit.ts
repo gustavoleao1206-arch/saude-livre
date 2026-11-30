@@ -41,6 +41,8 @@ export const AUDIT_ACTIONS = [
   'role.updated',
   'role.deleted',
   'settings.security_updated',
+  // M14c (0.28.0, ADR-0025): as rotinas prontas da central de avisos.
+  'notifications.settings_updated',
   // M02 — pacientes e consentimentos (0.3.0). Sem nome do paciente no evento (`entityLabel` nulo).
   'patient.searched',
   'patient.created',
@@ -227,6 +229,9 @@ export const AUDIT_ACTIONS = [
   // 0.15.0 (ADR-0020): certificado A1 do CNPJ.
   'fiscal.certificate_uploaded',
   'fiscal.certificate_removed',
+  // ADR-0020 §5: o XML e o DANFSe da NFS-e baixados (sem o conteúdo).
+  'fiscal.document_xml_downloaded',
+  'fiscal.document_danfse_downloaded',
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
@@ -370,6 +375,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'role.updated': 'Papel alterado',
   'role.deleted': 'Papel excluído',
   'settings.security_updated': 'Configurações de segurança alteradas',
+  'notifications.settings_updated': 'Rotinas da central de avisos alteradas',
   'patient.searched': 'Busca de pacientes',
   'patient.created': 'Paciente cadastrado',
   'patient.updated': 'Cadastro de paciente alterado',
@@ -544,6 +550,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.document_cancelled': 'Nota fiscal cancelada',
   'fiscal.certificate_uploaded': 'Certificado A1 do CNPJ enviado',
   'fiscal.certificate_removed': 'Certificado A1 do CNPJ removido',
+  'fiscal.document_xml_downloaded': 'XML da nota fiscal baixado',
+  'fiscal.document_danfse_downloaded': 'DANFSe da nota fiscal baixado',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
   'crm.contact_voided': 'Registro de contato do CRM anulado',

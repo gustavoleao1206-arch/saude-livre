@@ -110,7 +110,7 @@ function Detail({ id }: { id: string }) {
                 {C.APPOINTMENT_CANCEL_REASON_LABELS[a.cancelled.reason]}
               </p>
             )}
-            <AppointmentActions appointment={a} timezone={unit.timezone} reload={state.reload} />
+            <AppointmentActions appointment={a} timezone={unit.timezone} reload={state.reload} variant="detail" />
             <Button variant="outline" onClick={state.reload}>
               Atualizar agendamento
             </Button>

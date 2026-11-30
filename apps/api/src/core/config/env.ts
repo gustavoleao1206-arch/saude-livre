@@ -181,6 +181,9 @@ const EnvSchema = z
      */
     NFSE_SEFIN_URL_HOMOLOGATION: z.url().default('https://sefin.producaorestrita.nfse.gov.br/SefinNacional'),
     NFSE_SEFIN_URL_PRODUCTION: z.url().default('https://sefin.nfse.gov.br/SefinNacional'),
+    /** (ADR-0020 §5) URL base do ADN por ambiente, para o DANFSe pedido sob demanda. */
+    NFSE_ADN_URL_HOMOLOGATION: z.url().default('https://adn.producaorestrita.nfse.gov.br'),
+    NFSE_ADN_URL_PRODUCTION: z.url().default('https://adn.nfse.gov.br'),
     /**
      * (ADR-0020) Arquivo PEM com uma AC extra para conferir o servidor da Sefin, além das raízes do Node (a cadeia
      * ICP-Brasil, se o TLS da Sefin a usar; o servidor falso nos testes).

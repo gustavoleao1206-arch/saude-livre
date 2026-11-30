@@ -51,6 +51,7 @@ import { FinanceTitlesService } from './finance-titles.service.js';
     FinanceReportsService,
     FinanceRecurringService,
   ],
-  exports: [FinanceConfigService],
+  // M14a (ADR-0025): a central de avisos lê os alertas do financeiro.
+  exports: [FinanceConfigService, FinanceReportsService],
 })
 export class FinanceModule {}

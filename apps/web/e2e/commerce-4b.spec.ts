@@ -82,7 +82,8 @@ test("cadastra empresa, contrato, ativa e vende com fatura", async ({ page, cont
   const contractId = new URL(page.url()).pathname.split("/").at(-1)!;
   await page.getByRole("button", { name: "Ativar contrato", exact: true }).click();
   await confirm(page.getByRole("dialog"));
-  await expect(page.getByRole("button", { name: "Encerrar contrato", exact: true })).toBeVisible();
+  // T-0051: o encerramento é o "Excluir" do contrato ativo.
+  await expect(page.getByRole("button", { name: "Excluir", exact: true })).toBeEnabled();
   await page.goto("/vendas/nova");
   await page.getByLabel("Cliente da venda", { exact: true }).selectOption("company");
   await page.getByLabel("Contrato ativo da unidade", { exact: true }).selectOption(contractId);
@@ -119,12 +120,19 @@ test("baixa agrupada de fatura no banco e estorno por outra pessoa", async ({ pa
     .click();
   await expect(page).toHaveURL(/\/financeiro\/baixas\/[^/]+$/);
   const batchUrl = page.url();
-  await expect(page.getByRole("button", { name: "Estornar linha", exact: true })).toHaveCount(0);
+  // Quem registrou a baixa vê o "Excluir" (estornar) desabilitado, com o motivo (T-0049).
+  const lineActions = page.getByRole("table", { name: "Linhas do lote" }).getByRole("button", { name: /^Ações: / });
+  await lineActions.first().click();
+  await expect(page.getByRole("menuitem", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await page.goto("about:blank");
   await useProfile(context, "financeiro");
   await page.goto(batchUrl);
-  await page.getByRole("button", { name: "Estornar linha", exact: true }).first().click();
-  await page.getByLabel("Motivo do estorno", { exact: true }).fill("Baixa duplicada no extrato sintético");
-  await confirm(page.getByRole("dialog"));
+  await lineActions.first().click();
+  await page.getByRole("menuitem", { name: "Excluir" }).click();
+  const reverse = page.getByRole("dialog");
+  await reverse.getByLabel("Motivo", { exact: true }).fill("Baixa duplicada no extrato sintético");
+  await reverse.getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(page.getByText("Linha estornada por um novo movimento. Título atualizado.")).toBeVisible();
   await axe(page);
 });

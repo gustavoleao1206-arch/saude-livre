@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -78,15 +79,32 @@ function TransferDetail({ id }: { id: string }) {
             )}
             {!blind && t.requestNote && <p>Observação do pedido: {t.requestNote}</p>}
             {!blind && t.dispatchNote && <p>Observação do envio: {t.dispatchNote}</p>}
+            <RecordControls
+              label={`Transferência ${t.number}`}
+              variant="detail"
+              remove={{
+                effect: t.status === "in_transit" ? "reverse" : "cancel",
+                recordName: "esta transferência",
+                reason: { kind: "text" },
+                description:
+                  t.status === "in_transit"
+                    ? "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico."
+                    : "O pedido será cancelado com o motivo e fica no histórico.",
+                disabledReason: !t.can.cancel
+                  ? "A situação ou sua permissão nesta unidade não permite cancelar esta transferência."
+                  : null,
+                onConfirm: async (reason) => {
+                  await data.cancel(t.id, { version: t.version, reason });
+                  saved();
+                },
+              }}
+            />
             <div className="flex flex-wrap gap-3">
               {(Object.keys(labels) as (keyof typeof labels)[]).map(
                 (key) =>
+                  key !== "cancel" &&
                   t.can[key] && (
-                    <Button
-                      key={key}
-                      variant={key === "cancel" || key === "reject" ? "outline" : "default"}
-                      onClick={() => setAction(key)}
-                    >
+                    <Button key={key} variant={key === "reject" ? "outline" : "default"} onClick={() => setAction(key)}>
                       {labels[key]}
                     </Button>
                   ),

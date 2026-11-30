@@ -1,0 +1,178 @@
+import { DashboardBreakdownSchema, DashboardManagementSchema } from '@sl/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
+import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
+import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
+import { semearComercial } from '../support/commerce.js';
+import { createOwnerClient } from '../support/db.js';
+import { type Familia, semearFamilia } from '../support/patients.js';
+import { semearSuprimentos } from '../support/supplies.js';
+
+const dia = (d: Date, delta: number) => new Date(d.getTime() + delta * 86_400_000).toISOString().slice(0, 10);
+const centavos = (v: string | null) => Math.round(Number(v ?? '0') * 100);
+
+/**
+ * C-24 (0.29.0, decisões 38 a 40): o painel gerencial soma a competência sem pessoa; o detalhamento fecha com o total;
+ * sem unidade, as unidades em que a pessoa tem a permissão; o Gerente só nas dele; Recepção e Auditor sem acesso.
+ */
+describe('painel gerencial (sl_test)', () => {
+  let owner: PrismaClient;
+  let t: TestApp;
+  let net: NetworkFixture;
+  let admin: TestBrowser;
+  let unidade: string;
+  let familia: Familia;
+
+  beforeAll(() => {
+    owner = createOwnerClient();
+  });
+  beforeEach(async () => {
+    t = await createTestApp();
+    net = await seedNetwork(owner, t.clock.now());
+    admin = await signInAdmin(t, net);
+    unidade = net.manager.unitIds[0]!;
+    const legalEntityId = (
+      await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: unidade } }))
+    ).legalEntityId;
+    familia = await semearFamilia(admin, 'A', t.clock.now());
+    const sup = await semearSuprimentos(admin, 'A', unidade, t.clock.now());
+    await semearComercial(admin, 'A', unidade, legalEntityId, sup.vacinaId, familia);
+  });
+  afterEach(async () => {
+    expectNoInternalFields(admin.responses);
+    await t.close();
+  });
+  afterAll(async () => {
+    await owner.$disconnect();
+  });
+
+  it('indicadores da competência conferidos pelo banco, detalhamento que fecha com o total e sem pessoa', async () => {
+    const hoje = t.clock.now();
+    const periodo = `from=${dia(hoje, -200)}&to=${dia(hoje, 100)}`;
+    const res = await admin.get(`/dashboard/management?${periodo}&groupBy=month&compare=last_year`);
+    expectStatus(res, 200);
+    const painel = DashboardManagementSchema.parse(res.body);
+    const valor = (key: string) => painel.indicators.find((i) => i.key === key)!;
+    expect(painel.indicators).toHaveLength(10);
+    expect(painel.comparedPeriod.from).toBe(
+      `${String(Number(dia(hoje, -200).slice(0, 4)) - 1)}${dia(hoje, -200).slice(4)}`,
+    );
+
+    // A receita: o valor vigente das vendas confirmadas, as receitas extras não estornadas e as receitas do Financeiro.
+    const banco = await inTenant(owner, net.tenantId, async (tx) => {
+      const vendas = await tx.sale.findMany({
+        where: { status: { not: 'cancelled' }, confirmedAt: { not: null } },
+        select: { total: true, customerKind: true },
+      });
+      const receitas = await tx.cashIncome.findMany({ select: { id: true, amount: true } });
+      const estornadas = new Set(
+        (await tx.cashReversalRequest.findMany({ where: { status: 'approved' }, select: { incomeId: true } })).map(
+          (r) => r.incomeId,
+        ),
+      );
+      const titulos = await tx.financeTitle.findMany({
+        where: { direction: 'receivable', origin: 'manual', status: { not: 'cancelled' } },
+        select: { amount: true },
+      });
+      const direitos = await tx.doseEntitlement.count({ where: { cancelledAt: null } });
+      const soma = (xs: { toString(): string }[]) => xs.reduce<number>((acc, x) => acc + centavos(x.toString()), 0);
+      return {
+        receita:
+          soma(vendas.map((v) => v.total)) +
+          soma(receitas.filter((r) => !estornadas.has(r.id)).map((r) => r.amount)) +
+          soma(titulos.map((x) => x.amount)),
+        vendas: vendas.length,
+        direitos,
+      };
+    });
+    expect(centavos(valor('net_revenue').current)).toBe(banco.receita);
+    expect(Number(valor('sales_count').current)).toBe(banco.vendas);
+    expect(Number(valor('doses_sold').current)).toBe(banco.direitos);
+    // O resultado é a receita menos o custo e as despesas; a margem, o resultado sobre a receita.
+    expect(centavos(valor('result').current)).toBe(
+      centavos(valor('net_revenue').current) -
+        centavos(valor('vaccine_cost').current) -
+        centavos(valor('expenses').current),
+    );
+    expect(painel.series.map((s) => s.key)).toEqual([
+      'net_revenue',
+      'vaccine_cost',
+      'expenses',
+      'result',
+      'doses_sold',
+      'doses_applied',
+    ]);
+    const serie = painel.series.find((s) => s.key === 'net_revenue')!;
+    expect(serie.points.reduce((acc, p) => acc + centavos(p.value), 0)).toBe(banco.receita);
+
+    // O detalhamento fecha com o total do indicador, em cada dimensão.
+    for (const [indicator, dimension] of [
+      ['net_revenue', 'unit'],
+      ['net_revenue', 'payment_method'],
+      ['net_revenue', 'day'],
+      ['expenses', 'category'],
+      ['doses_sold', 'vaccine'],
+    ] as const) {
+      const det = await admin.get(
+        `/dashboard/management/breakdown?${periodo}&indicator=${indicator}&dimension=${dimension}`,
+      );
+      expectStatus(det, 200);
+      const quebra = DashboardBreakdownSchema.parse(det.body);
+      expect(quebra.total).toBe(valor(indicator).current);
+      expect(quebra.rows.reduce((acc, r) => acc + centavos(r.value), 0)).toBe(centavos(quebra.total));
+    }
+    expectProblem(
+      await admin.get(`/dashboard/management/breakdown?${periodo}&indicator=net_revenue&dimension=vaccine`),
+      400,
+      'validation_failed',
+    );
+    expectProblem(
+      await admin.get(`/dashboard/management?from=${dia(hoje, -500)}&to=${dia(hoje, 0)}`),
+      400,
+      'validation_failed',
+    );
+
+    // Nenhuma pessoa nas respostas do painel.
+    const json = JSON.stringify(
+      admin.responses.filter((r) => r.route.includes('/dashboard/')).map((r) => r.res.body as unknown),
+    );
+    expect(json).not.toContain(familia.nomeMae);
+    expect(json).not.toContain(familia.maeCpf);
+  });
+
+  it('a rede para o Administrador e o Financeiro; o Gerente só nas unidades dele; Recepção e Auditor sem acesso', async () => {
+    const hoje = t.clock.now();
+    const periodo = `from=${dia(hoje, -30)}&to=${dia(hoje, 0)}`;
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const financeiro = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true })
+    ).browser!;
+    expectStatus(await financeiro.get(`/dashboard/management?${periodo}`), 200);
+
+    const gerente = await signInWith(t, net.manager.email, net.manager.password);
+    const naUnidade = { headers: { 'X-Unit-Id': unidade } };
+    // Sem unidade, o consolidado das unidades do vínculo; a unidade de fora do vínculo é recusada.
+    expectStatus(await gerente.get(`/dashboard/management?${periodo}`, naUnidade), 200);
+    const fora = net.units.map((u) => u.id).find((id) => !net.manager.unitIds.includes(id))!;
+    expect(
+      expectProblem(
+        await gerente.get(`/dashboard/management?${periodo}&unitId=${fora}`, naUnidade),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('unitId');
+    expectStatus(await gerente.get(`/dashboard/management?${periodo}&unitId=${unidade}`, naUnidade), 200);
+
+    const recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    expectProblem(
+      await recepcao.get(`/dashboard/management?${periodo}&unitId=${unidade}`, naUnidade),
+      403,
+      'access.forbidden',
+    );
+    const auditor = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.auditor, unitId: null }] }, { login: true })
+    ).browser!;
+    expectProblem(await auditor.get(`/dashboard/management?${periodo}`), 403, 'access.forbidden');
+  });
+});

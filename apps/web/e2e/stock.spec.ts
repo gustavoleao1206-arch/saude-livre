@@ -5,6 +5,9 @@ import { useProfile } from "./support/env";
 test.use({ reducedMotion: "reduce" });
 async function axe(page: Page) {
   await page.mouse.move(0, 0);
+  // Volta ao topo: o foco na mensagem de resultado rola a página, e o menu do estoque passa por baixo da barra fixa,
+  // onde o axe (target-size) conta os botões da barra como obstrução (CI 46317021604, 375 px).
+  await page.evaluate(() => window.scrollTo(0, 0));
   await expect(async () => {
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" && !a.pending));
@@ -70,7 +73,8 @@ for (const theme of ["light", "dark"])
         await page.goto("/estoque");
         await settled(page);
         const lot = page.locator("article").filter({ has: page.getByRole("heading", { name: /· DEMO-1$/ }) });
-        await lot.getByRole("button", { name: "Registrar perda — lote DEMO-1", exact: true }).click();
+        await lot.getByRole("button", { name: /^Ações: Lote DEMO-1/ }).click();
+        await page.getByRole("menuitem", { name: "Excluir" }).click();
         await page.getByLabel("Quantidade de doses", { exact: true }).fill("11");
         await confirm(page);
         await expect(page.getByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
@@ -97,8 +101,9 @@ for (const theme of ["light", "dark"])
         await page
           .locator("article")
           .filter({ hasText: "Conferência E2E" })
-          .getByRole("button", { name: "Liberar", exact: true })
+          .getByRole("button", { name: /^Ações: / })
           .click();
+        await page.getByRole("menuitem", { name: "Excluir" }).click();
         await page.getByLabel("Motivo da liberação", { exact: true }).fill("Conferência concluída");
         await confirm(page);
         await expect(page.locator("article").filter({ hasText: "Conferência E2E" })).toHaveCount(0);
@@ -164,7 +169,11 @@ for (const theme of ["light", "dark"])
         await useProfile(context, "aplicador");
         await page.goto("/estoque/cadeia-de-frio");
         await page.getByRole("link", { name: "Câmara sintética 1", exact: true }).click();
-        await page.getByRole("button", { name: "Corrigir leitura", exact: true }).click();
+        await page
+          .getByRole("button", { name: /^Ações: Leitura/ })
+          .first()
+          .click();
+        await page.getByRole("menuitem", { name: "Alterar" }).click();
         await page.getByLabel("Temperatura atual (°C)", { exact: true }).fill("5");
         await page.getByLabel("Temperatura máxima (°C)", { exact: true }).fill("7");
         await page.getByLabel("Motivo da correção", { exact: true }).fill("Erro de digitação na leitura");

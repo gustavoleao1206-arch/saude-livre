@@ -145,3 +145,32 @@ for (const theme of ["light", "dark"] as const)
       await fits(page);
       await axe(page);
     });
+
+// T-0049 (parte 2, o financeiro): o menu de ações aberto nas telas do financeiro, com axe e sem rolagem horizontal.
+for (const [theme, width] of [
+  ["light", 375],
+  ["dark", 1440],
+] as const)
+  test(`financeiro: menu de ações ${theme} ${String(width)}px, axe e largura`, async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+    await useProfile(context, "admin");
+    for (const url of [
+      "/financeiro/contas",
+      "/financeiro/categorias",
+      "/financeiro/adquirentes",
+      "/financeiro/pagar",
+    ]) {
+      await page.goto(url);
+      await settled(page);
+      await page
+        .getByRole("button", { name: /^Ações: / })
+        .first()
+        .click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await fits(page);
+      await axe(page);
+      await page.keyboard.press("Escape");
+    }
+  });

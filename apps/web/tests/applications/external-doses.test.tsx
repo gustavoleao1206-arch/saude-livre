@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { StrictMode, type ReactNode } from "react";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
@@ -92,12 +93,11 @@ it("registra fora do catálogo na linha escolhida, recarrega, anula com motivo e
   expect(slot.getByText("20/11/2026")).toBeVisible();
   expect(slot.getByText("Outro local · Rede pública (SUS)")).toBeVisible();
   expect(calls.create).toHaveBeenCalledWith(p.id, expect.objectContaining(input));
-  await user.click(screen.getByRole("button", { name: "Anular BCG sintética" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar anulação" }));
-  expect(await screen.findByText(/Informe o motivo da anulação/)).toBeVisible();
+  await selectRecordAction("Excluir", /^Ações: BCG sintética/);
+  expect(screen.getByRole("button", { name: "Confirmar exclusão" })).toBeDisabled();
   expect(calls.void).not.toHaveBeenCalled();
-  await user.type(screen.getByLabelText("Motivo da anulação"), "Registro duplicado sintético");
-  await user.click(screen.getByRole("button", { name: "Confirmar anulação" }));
+  await user.type(screen.getByLabelText("Motivo"), "Registro duplicado sintético");
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   expect(await screen.findByText("Dose anulada")).toBeVisible();
   expect(calls.record).toHaveBeenCalledTimes(3);
   expect(within(screen.getByRole("group", { name: /^BCG/ })).queryByText("Outro local")).not.toBeInTheDocument();

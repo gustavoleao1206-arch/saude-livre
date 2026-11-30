@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
@@ -115,6 +116,31 @@ function Approvals() {
           <p>
             <Stamp value={r.requested} />
           </p>
+          {["loss", "opening"].includes(r.kind) && (
+            <RecordControls
+              label={`${C.STOCK_REQUEST_KIND_LABELS[r.kind]} · ${r.unitName}`}
+              remove={{
+                effect: "cancel",
+                recordName: "este pedido",
+                reason: { kind: "text" },
+                description:
+                  "O pedido será rejeitado com o motivo, sem apagar o histórico nem lançar saldo. Na perda pendente, a rejeição libera o bloqueio do pedido.",
+                disabledReason:
+                  r.status !== "pending"
+                    ? "Este pedido já foi decidido."
+                    : !r.canDecide
+                      ? r.requested.userId === session.user.id
+                        ? "Quem pediu não pode decidir o próprio pedido."
+                        : "Precisa da permissão de ajuste."
+                      : null,
+                onConfirm: async (reason) => {
+                  await stock.rejectRequest(r.id, { reason });
+                  setResult("Pedido rejeitado");
+                  list.reload();
+                },
+              }}
+            />
+          )}
           {r.canDecide ? (
             <div className="flex gap-2">
               <Button
@@ -123,13 +149,15 @@ function Approvals() {
               >
                 Aprovar
               </Button>
-              <Button
-                aria-label={`Rejeitar pedido ${r.id} — ${r.unitName}`}
-                variant="outline"
-                onClick={() => setDecision({ row: r, approve: false })}
-              >
-                Rejeitar
-              </Button>
+              {!["loss", "opening"].includes(r.kind) && (
+                <Button
+                  aria-label={`Rejeitar pedido ${r.id} — ${r.unitName}`}
+                  variant="outline"
+                  onClick={() => setDecision({ row: r, approve: false })}
+                >
+                  Rejeitar
+                </Button>
+              )}
             </div>
           ) : (
             r.status === "pending" && (
@@ -365,13 +393,17 @@ function Recalls() {
           <SupplyBadge warning={r.active}>{r.active ? "Ativo" : "Encerrado"}</SupplyBadge>
           <p>{r.affectedBalances} saldos afetados</p>
           <Stamp value={r.created} />
-          {can && r.active && (
-            <div>
-              <Button variant="outline" onClick={() => setEdit(r)}>
-                Encerrar
-              </Button>
-            </div>
-          )}
+          <RecordControls
+            label={`Recolhimento ${r.lotNumber}`}
+            remove={{
+              onSelect: () => setEdit(r),
+              disabledReason: !can
+                ? "Sem permissão para gerir recolhimentos."
+                : !r.active
+                  ? "Este recolhimento já foi encerrado."
+                  : null,
+            }}
+          />
         </article>
       ))}
       {edit && (
@@ -535,6 +567,7 @@ function Minimums() {
       {data.data &&
         (can("stock.settings.manage") ? (
           <StockForm
+            key={JSON.stringify(data.data.items)}
             schema={schema}
             defaults={{ values: data.data.items }}
             onSave={async (v) => {
@@ -549,15 +582,47 @@ function Minimums() {
             {data.data.items.map((m, i) => (
               <div key={m.vaccineId} id={m.vaccineId}>
                 <Field name={`values.${i}.minDoses`} label={`${m.vaccineName} — mínimo em doses`} type="number" />
+                <RecordControls
+                  label={m.vaccineName}
+                  edit={{ onSelect: () => document.getElementById(m.vaccineId)?.querySelector("input")?.focus() }}
+                  remove={{
+                    effect: "cancel",
+                    recordName: "este mínimo",
+                    description: "O mínimo desta vacina será zerado. O histórico de estoque permanece preservado.",
+                    disabledReason:
+                      m.minDoses === 0 || m.minDoses === null ? "Não há mínimo positivo para zerar." : null,
+                    onConfirm: async () => {
+                      const current = await stock.minimums({ unitId });
+                      await stock.updateMinimums({
+                        unitId,
+                        minimums: current.items
+                          .filter((v) => v.minDoses !== null)
+                          .map((v) => ({
+                            vaccineId: v.vaccineId,
+                            minDoses: v.vaccineId === m.vaccineId ? 0 : v.minDoses!,
+                          })),
+                      });
+                      setResult("Tabela de mínimos salva");
+                      data.reload();
+                    },
+                  }}
+                />
               </div>
             ))}
           </StockForm>
         ) : (
-          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo"]}>
+          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo", "Ações"]}>
             {data.data.items.map((m) => (
               <tr key={m.vaccineId}>
                 <td>{m.vaccineName}</td>
                 <td>{m.minDoses === null ? "Sem mínimo" : doseLabel(m.minDoses)}</td>
+                <td>
+                  <RecordControls
+                    label={m.vaccineName}
+                    edit={{ onSelect: () => {}, disabledReason: "Sem permissão para gerir mínimos." }}
+                    remove={{ onSelect: () => {}, disabledReason: "Sem permissão para gerir mínimos." }}
+                  />
+                </td>
               </tr>
             ))}
           </Table>

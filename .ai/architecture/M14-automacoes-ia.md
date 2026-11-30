@@ -135,3 +135,32 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 | M14b | Claude | Sugestão de compra e o rascunho do pedido |
 | Telas | Codex | Sino e lista de avisos, sugestão de compra, configuração das rotinas |
 | Integração | Claude | Fachadas na API real, E2E de ponta a ponta e o roteiro no README |
+
+### 9.1 M14a e M14c: como ficou (29/11/2026, contratos 0.28.0 provisório, ADR-0025 aceito)
+
+- **Leitura na hora:** `GET /notifications?unitId` junta os alertas do estoque (`stock.read`), do financeiro (`finance.read`) e de vendas e caixa (`sales.read`) da pessoa na unidade. Cada aviso tem a chave `módulo:tipo:entidade`, a mensagem pronta (sem pessoas), a gravidade, a data, a entidade e o "visto". Os não vistos vêm primeiro.
+- **"Visto":** `POST /notifications/seen` grava as marcas da própria pessoa em `notification_seen`. O `sl_app` só inclui; a limpeza operacional apaga as marcas com mais de 90 dias por `cleanup_seen_notifications()`.
+- **Rotinas prontas:**
+  - `GET` e `PUT /notification-settings`, com `admin.settings.manage` (só de rede) e auditoria (`notifications.settings_updated`);
+  - as rotinas: temperatura sem registro, lote perto do vencimento (1 a 90 dias, padrão 30), transferência a receber, dose de pacote atrasada, título vencido e caixa aberto de um dia anterior;
+  - a desligada some para a rede inteira.
+- **Banco:** migração `20261129140000_m14_central_de_avisos`. As duas tabelas estão nas listas de limpeza e na matriz de RLS, e as quatro rotas na matriz de isolamento.
+- **Testes:**
+  - `test/notifications/notifications.e2e.test.ts` (2 casos);
+  - desempenho em `test/perf/notifications.perf.test.ts`: p95 de 30 ms com 9 avisos, numa meta de 500 ms;
+  - a suíte da API inteira com 1.286 de 1.286.
+- **Telas:** T-0052 aprovada (`.ai/reports/T-0052-review.md`): o sino na barra de cima, `/avisos` e `/configuracoes/avisos`. O web passou nos 2.491 testes, o E2E com dados simulados ficou verde e o de ponta a ponta deu 12 de 12.
+- **Visto só da pessoa, também no banco:** a política restritiva `own_user_only` (migração `20261129141000`), testada em `notifications.e2e`.
+- **Ficam para depois:** o rascunho de compra semanal (depende do M14b) e os títulos "vencendo em N dias" (consulta nova no financeiro).
+
+### 9.2 M14b: como ficou (29/11/2026, contratos 0.28.1 provisório)
+
+- **Rota:** `GET /purchase-suggestions?unitId&coverageDays`, com `purchases.write` na unidade; a cobertura vai de 7 a 180 dias, padrão 30.
+- **Conta, por vacina ativa:**
+  - consumo do razão nos últimos 90 dias × cobertura;
+  - mais as doses agendadas na cobertura, as vendidas sem agendamento e o mínimo;
+  - menos o disponível (físico menos bloqueado, nos lotes não vencidos), os pedidos em aberto (submetidos, aprovados, enviados ou em recebimento, menos o já recebido) e as transferências em trânsito para a unidade;
+  - nunca negativa. Também traz as embalagens de cada apresentação ativa.
+- **Rascunho do pedido:** a tela cria pela rota de pedidos de sempre (`POST /purchase-orders`). O Gerente é o autor e as alçadas não mudam; nada é aprovado nem enviado sozinho.
+- **Testes:** `test/supplies/purchase-suggestions.e2e.test.ts` (2 casos), a rota na matriz de isolamento e a suíte da API com 1.289 de 1.289.
+- **Telas:** na T-0054, com o Codex, se a cota permitir; senão, depois da junção com o financeiro.

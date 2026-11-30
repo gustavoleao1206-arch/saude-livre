@@ -71,8 +71,16 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     sefin.dpsLookups.length = 0;
     sefin.issued.clear();
     sefin.eventBehavior = 'ok';
+    sefin.omitXml = false;
+    sefin.danfseBehavior = 'ok';
+    sefin.danfseRequests.length = 0;
     t = await createTestApp({
-      env: { FISCAL_PROVIDER: 'disabled', NFSE_SEFIN_URL_HOMOLOGATION: sefin.url, NFSE_SEFIN_CA_FILE: sefin.caFile },
+      env: {
+        FISCAL_PROVIDER: 'disabled',
+        NFSE_SEFIN_URL_HOMOLOGATION: sefin.url,
+        NFSE_ADN_URL_HOMOLOGATION: sefin.adnUrl,
+        NFSE_SEFIN_CA_FILE: sefin.caFile,
+      },
     });
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);
@@ -231,6 +239,9 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     expect((await nota(id)).status).toBe('authorized');
 
     sefin.eventBehavior = 'ok';
+    sefin.omitXml = false;
+    sefin.danfseBehavior = 'ok';
+    sefin.danfseRequests.length = 0;
     const res = await admin.post(
       `/fiscal/documents/${id}/cancel`,
       { reason: 'Serviço não foi prestado ao paciente', reasonCode: '2' },
@@ -260,5 +271,90 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     expect(await fila()).toMatchObject({ authorized: 0, rejected: 0, postponed: 0 });
     expect((await nota(id)).status).toBe('queued');
     expect(sefin.dpsReceived).toHaveLength(0);
+  });
+
+  // ---------------------------------------------------------------- ADR-0020 §5: XML cifrado e DANFSe
+
+  const eventos = (action: string) =>
+    inTenant(owner, net.tenantId, (tx) => tx.auditEvent.findMany({ where: { action }, orderBy: { id: 'asc' } }));
+
+  it('guarda o XML autorizado cifrado (sem o CPF em claro) e o devolve no download, auditado sem o conteúdo', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    await fila();
+    const emitida = [...sefin.issued.values()][0]!;
+    expect(emitida.xml).toContain(familia.maeCpf);
+
+    const row = await linha(id);
+    expect(row.nfseXmlStoredAt).not.toBeNull();
+    const guardado = Buffer.from(row.nfseXmlSealed!);
+    expect(guardado.includes(Buffer.from(familia.maeCpf))).toBe(false);
+    expect(guardado.includes(Buffer.from('NFSe'))).toBe(false);
+
+    const res = await admin.get(`/fiscal/documents/${id}/xml`, naUnidade());
+    expectStatus(res, 200);
+    expect(res.headers['content-type']).toContain('application/xml');
+    expect(res.headers['content-disposition']).toBe(`attachment; filename="NFSe-${emitida.number}.xml"`);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.text).toBe(emitida.xml);
+    const [evento] = await eventos('fiscal.document_xml_downloaded');
+    expect(evento).toMatchObject({ entityId: id, changes: { source: 'stored' } });
+    expect(JSON.stringify(evento)).not.toContain(familia.maeCpf);
+  });
+
+  it('o XML que não veio na emissão é consultado na Sefin no primeiro download e guardado cifrado', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    sefin.omitXml = true;
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect((await linha(id)).nfseXmlSealed).toBeNull();
+    // A Sefin fora do ar no download: indisponível, nada guardado.
+    expectProblem(await admin.get(`/fiscal/documents/${id}/xml`, naUnidade()), 503, 'fiscal.provider_unavailable');
+
+    sefin.omitXml = false;
+    const primeiro = await admin.get(`/fiscal/documents/${id}/xml`, naUnidade());
+    expectStatus(primeiro, 200);
+    expect(primeiro.text).toBe([...sefin.issued.values()][0]!.xml);
+    expect((await linha(id)).nfseXmlSealed).not.toBeNull();
+    expectStatus(await admin.get(`/fiscal/documents/${id}/xml`, naUnidade()), 200);
+    expect((await eventos('fiscal.document_xml_downloaded')).map((e) => e.changes)).toEqual([
+      { source: 'sefin' },
+      { source: 'stored' },
+    ]);
+  });
+
+  it('DANFSe pedido ao ADN na hora, com o A1 do CNPJ, sem guardar; recusas sem dado pessoal', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    await fila();
+    const { accessKey, number } = await nota(id);
+
+    const res = await admin.get(`/fiscal/documents/${id}/danfse`, naUnidade());
+    expectStatus(res, 200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe(`attachment; filename="DANFSe-${number}.pdf"`);
+    expect(
+      Buffer.from(res.body as Buffer)
+        .subarray(0, 5)
+        .toString(),
+    ).toBe('%PDF-');
+    expect(sefin.danfseRequests).toEqual([{ accessKey, clientFingerprint: fingerprint }]);
+    expect(await eventos('fiscal.document_danfse_downloaded')).toHaveLength(1);
+
+    sefin.danfseBehavior = 'missing';
+    expectProblem(await admin.get(`/fiscal/documents/${id}/danfse`, naUnidade()), 409, 'fiscal.document_without_xml');
+    sefin.danfseBehavior = 'error';
+    expectProblem(await admin.get(`/fiscal/documents/${id}/danfse`, naUnidade()), 503, 'fiscal.provider_unavailable');
+    expect(await eventos('fiscal.document_danfse_downloaded')).toHaveLength(1);
+  });
+
+  it('nota rejeitada ou fora do emissor nacional não tem XML nem DANFSe', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    sefin.emitPlan.push('reject');
+    await fila();
+    expectProblem(await admin.get(`/fiscal/documents/${id}/xml`, naUnidade()), 409, 'fiscal.document_without_xml');
+    expectProblem(await admin.get(`/fiscal/documents/${id}/danfse`, naUnidade()), 409, 'fiscal.document_without_xml');
+    expect(sefin.danfseRequests).toHaveLength(0);
   });
 });

@@ -33,6 +33,7 @@ import { LookupsModule } from './modules/lookups/lookups.module.js';
 import { MeModule } from './modules/me/me.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { CashModule } from './modules/cash/cash.module.js';
@@ -50,6 +51,8 @@ import { AppointmentsModule } from './modules/appointments/appointments.module.j
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purchase-suggestions.module.js';
 
 @Module({
   imports: [
@@ -79,6 +82,8 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     LookupsModule,
     AuditEventsModule,
     SettingsModule,
+    NotificationsModule,
+    PurchaseSuggestionsModule,
     PatientsModule,
     CatalogModule,
     SuppliersModule,
@@ -93,6 +98,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
     MessagingModule,
     AppointmentsModule,
     FinanceModule,
+    DashboardModule,
     SalesModule,
     CashModule,
     CompaniesModule,

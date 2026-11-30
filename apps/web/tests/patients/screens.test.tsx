@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,6 +27,7 @@ const routing = vi.hoisted(() => ({
   reactivateForbidden: false,
   duplicateCheck: vi.fn(),
   inactivate: vi.fn(),
+  endGuardian: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => routing }));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
@@ -43,6 +45,11 @@ vi.mock("@/features/patients/data", async () => {
       data.duplicateCheck = (input) => {
         routing.duplicateCheck(input);
         return duplicateCheck(input);
+      };
+      const endGuardian = data.endGuardian;
+      data.endGuardian = (id, linkId, input) => {
+        routing.endGuardian(id, linkId, input);
+        return endGuardian(id, linkId, input);
       };
       const inactivate = data.inactivate;
       data.inactivate = (id, input) => {
@@ -212,30 +219,36 @@ it("auditor vê o detalhe sem revelar nem editar", async () => {
   mount(<PatientDetailPage id={patientId(1)} />, "auditor");
   await screen.findByRole("heading", { name: "Ana Família Exemplo" });
   expect(screen.queryByRole("button", { name: "Mostrar completo" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Editar" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Alterar" })).toHaveAccessibleDescription(
+    "Sem permissão para alterar cadastros.",
+  );
+  expect(screen.getByRole("button", { name: "Excluir" })).toHaveAccessibleDescription(
+    "Sem permissão para inativar cadastros.",
+  );
 });
 it("inativa e reativa no detalhe", async () => {
   mount(<PatientDetailPage id={patientId(20)} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Inativar" }));
+  await user.click(await screen.findByRole("button", { name: "Excluir" }));
   await user.click(screen.getByRole("button", { name: "Confirmar inativação" }));
   await user.click(await screen.findByRole("button", { name: "Reativar" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
-  expect(await screen.findByRole("button", { name: "Inativar" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Excluir" })).toBeVisible();
 });
 it("recusa encerrar o último responsável legal e mantém o vínculo", async () => {
   mount(<PatientDetailPage id={patientId(4)} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: /Encerrar vínculo/ }));
-  await user.type(screen.getByLabelText(/^Motivo do encerramento/), "Encerrar teste");
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  await selectRecordAction("Excluir", /^Ações: Vínculo de/);
+  await user.type(screen.getByLabelText("Motivo"), "Encerrar teste");
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar exclusão" }));
   expect(await screen.findByText(C.problemCodeInfo("patient.last_legal_guardian").message)).toBeVisible();
   expect(getPatientStore().links.find((l) => l.id === patientId(102))?.endedAt).toBeNull();
+  expect(routing.endGuardian).toHaveBeenCalledWith(patientId(4), patientId(102), { reason: "Encerrar teste" });
 });
 it("marca como duplicado escolhendo o cadastro correto pela busca", async () => {
   mount(<PatientDetailPage id={patientId(20)} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Inativar" }));
+  await user.click(await screen.findByRole("button", { name: "Excluir" }));
   await user.selectOptions(screen.getByLabelText("Motivo", { exact: true }), "duplicate");
   await user.type(screen.getByLabelText("Buscar pessoa"), "Ana Família");
   await user.click(screen.getByRole("button", { name: "Buscar" }));
@@ -305,7 +318,7 @@ it("edição troca CPF por documento completo sem reenviar a máscara", async ()
 it("Enter nos filtros da busca no diálogo nunca confirma a inativação", async () => {
   mount(<PatientDetailPage id={patientId(20)} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Inativar" }));
+  await user.click(await screen.findByRole("button", { name: "Excluir" }));
   await user.selectOptions(screen.getByLabelText("Motivo", { exact: true }), "duplicate");
   await user.type(screen.getByLabelText("Buscar pessoa", { selector: "input" }), "Ana Família");
   await user.click(screen.getByRole("button", { name: "Buscar" }));

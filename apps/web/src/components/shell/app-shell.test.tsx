@@ -18,6 +18,9 @@ vi.mock("next/navigation", () => ({
 // Chamadas reais da API substituídas: o shell recebe a sessão do servidor por propriedade.
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 vi.mock("@/features/auth/data", () => ({ logout: vi.fn() }));
+vi.mock("@/features/notifications/data", () => ({
+  createNotificationsData: () => ({ list: vi.fn().mockResolvedValue({ items: [], unseen: 0 }) }),
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.clearAllMocks();
@@ -153,11 +156,11 @@ describe("App Shell", () => {
       await waitFor(() => expect(localStorage.getItem("theme")).toBe(value));
     }
   });
-  it("notificações: estado vazio, sem itens fictícios (ainda não há API de notificações)", async () => {
+  it("avisos: estado vazio retornado pela API, sem itens fictícios", async () => {
     const user = userEvent.setup();
     render(<Shell />);
-    await user.click(screen.getByRole("button", { name: "Notificações" }));
-    expect(screen.getByText("Nenhuma notificação")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Avisos: 0 não vistos" }));
+    expect(await screen.findByText("Nenhum aviso nesta unidade.")).toBeVisible();
     expect(screen.queryByText(/Lotes próximos do vencimento|Sua agenda de hoje/)).not.toBeInTheDocument();
   });
   it("menu sem contadores fixos (o antigo “24” de Agendamentos)", () => {

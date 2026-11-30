@@ -1,12 +1,13 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
+import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { FISCAL_PROVIDER, type FiscalProvider, type NfseEmission } from './fiscal-provider.js';
-import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
+import { NationalFiscalProvider, nfseBelongsTo } from './national/national-fiscal-provider.js';
 
 const INTERVAL_MS = 30_000;
 const BATCH = 20;
@@ -42,6 +43,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     private readonly clock: ClockService,
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
     private readonly national: NationalFiscalProvider,
+    private readonly xmlCipher: FiscalDocumentCipher,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NODE_ENV'>,
   ) {}
 
@@ -138,6 +140,16 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
             rejectionMessage: null,
             processingStartedAt: null,
             updatedAt: now,
+            // ADR-0020 §5: o XML autorizado (com o tomador) só em repouso cifrado.
+            ...(outcome.xml && nfseBelongsTo(outcome.xml, outcome.accessKey)
+              ? {
+                  nfseXmlSealed: this.xmlCipher.seal(
+                    { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId, documentId: doc.documentId },
+                    outcome.xml,
+                  ),
+                  nfseXmlStoredAt: now,
+                }
+              : {}),
           },
         });
         await this.record(doc, 'fiscal.document_authorized', { number, environment: outcome.environment }, tx);

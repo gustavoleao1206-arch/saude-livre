@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
@@ -6,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { VaccinationCard, PrintVaccinationCard } from "./vaccination-card";
 import { ApplicationRecord } from "./record";
-import { ErrorNotice, Field, Modal, useApplications } from "./shared";
+import { dateTime, ErrorNotice, Field, Modal, useApplications } from "./shared";
 import { ExternalDoseForm, ExternalDoses, VoidExternalDose } from "./external-doses";
 import { VaccinationStatus } from "./vaccination-status";
 import "./print.css";
@@ -102,16 +103,21 @@ function History({ patient }: { patient: C.Patient }) {
                 return (
                   <li key={a.id} className="space-y-3 rounded-lg border p-4">
                     <ApplicationRecord application={a} timezone={timezone} onReload={() => void open()} />
-                    {!a.reversed && self && (
-                      <p className="text-sm text-muted-foreground">
-                        Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada.
-                      </p>
-                    )}
-                    {!a.reversed && !self && canReverse && (
-                      <Button variant="outline" disabled={busy} onClick={() => setReversing(a)}>
-                        Estornar<span className="sr-only"> {a.vaccine.name}</span>
-                      </Button>
-                    )}
+                    <RecordControls
+                      label={`${a.vaccine.name} · ${dateTime(a.applied.at, timezone)}`}
+                      remove={{
+                        onSelect: () => setReversing(a),
+                        disabledReason: a.reversed
+                          ? "Esta aplicação já foi estornada."
+                          : self
+                            ? "Quem registrou esta aplicação não pode estorná-la. Peça a outra pessoa autorizada."
+                            : !canReverse
+                              ? "Sem permissão para estornar aplicações nesta unidade."
+                              : busy
+                                ? "Aguarde o carregamento."
+                                : null,
+                      }}
+                    />
                   </li>
                 );
               })}

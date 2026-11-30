@@ -14,7 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { problemMessage } from "@/lib/api/problem";
 
 type Effect = "deactivate" | "reverse" | "cancel" | "delete";
-type Reason = { kind: "text" } | { kind: "options"; options: readonly { value: string; label: string }[] };
+type Reason =
+  { kind: "text" } | { kind: "options"; label?: string; options: readonly { value: string; label: string }[] };
 const descriptions: Record<Effect, string> = {
   deactivate: "Ele sai das listas e continua no histórico. Você pode reativá-lo depois.",
   reverse: "Será lançado um estorno com o motivo, e outra pessoa precisa aprovar.",
@@ -129,7 +130,7 @@ export function DeleteDialog({
           )}
           {reason?.kind === "options" && (
             <div className="space-y-2">
-              <p id={`${id}-label`}>Motivo da anulação</p>
+              <p id={`${id}-label`}>{reason.label ?? "Motivo da anulação"}</p>
               <RadioGroup
                 aria-labelledby={`${id}-label`}
                 name={`${id}-reason`}

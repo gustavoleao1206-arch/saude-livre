@@ -2544,6 +2544,9 @@ model FiscalDocument {
   dpsSeries           String?   @map("dps_series")
   dpsNumber           BigInt?   @map("dps_number")
   dpsId               String?   @map("dps_id")
+  /// XML autorizado da NFS-e, cifrado (ADR-0020 §5, subchave sl:fiscal-doc:v1); gravado uma vez.
+  nfseXmlSealed       Bytes?    @map("nfse_xml_sealed")
+  nfseXmlStoredAt     DateTime? @map("nfse_xml_stored_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
@@ -2939,4 +2942,31 @@ model StockTransferMovement {
   @@id([tenantId, movementId])
   @@index([tenantId, lineId])
   @@map("stock_transfer_movements")
+}
+
+// ============================================================ M14a e M14c (ADR-0025): central de avisos
+
+/// Aviso visto por pessoa (só inclusão pelo sl_app; a limpeza apaga as marcas com mais de 90 dias).
+model NotificationSeen {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  notificationKey String   @map("notification_key")
+  seenAt          DateTime @default(now()) @map("seen_at") @db.Timestamptz(6)
+
+  @@id([tenantId, userId, notificationKey])
+  @@index([seenAt])
+  @@map("notification_seen")
+}
+
+/// Rotina pronta da central de avisos, por rede (a linha ausente vale o padrão do catálogo).
+model NotificationSetting {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  routine   String
+  enabled   Boolean
+  days      Int?
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String   @map("updated_by") @db.Uuid
+
+  @@id([tenantId, routine])
+  @@map("notification_settings")
 }

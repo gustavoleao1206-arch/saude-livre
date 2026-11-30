@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/ds/form-field";
 import { SupplyForm } from "@/features/sales/form-errors";
+import { FiscalDownloads } from "./downloads";
 import {
   FiscalPage,
   FiscalBadges,
@@ -136,6 +137,7 @@ function FiscalDetail({ id }: { id: string }) {
               </div>
             </dl>
           </Section>
+          <FiscalDownloads document={d} />
           {d.rejection && (
             <Section title="Rejeição">
               <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">

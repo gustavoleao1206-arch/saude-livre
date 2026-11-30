@@ -61,6 +61,7 @@ sl_wipe_tenant_data() {
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
       "service_message_opt_outs", "patient_legacy_refs",
       "stock_transfers", "stock_transfer_items", "stock_transfer_lines", "stock_transfer_movements",
+      "notification_seen", "notification_settings",
       "login_attempts"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });

@@ -13,7 +13,30 @@
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+
+/** Arquivo baixado da nota (XML ou DANFSe): o conteúdo e o nome que a API deu (só o número da nota). */
+export interface FiscalFile {
+  readonly fileName: string;
+  readonly blob: Blob;
+}
+
+const FILE_NAME = /filename="([^"]+)"/;
+
+/** Salva no navegador o arquivo baixado da nota, com o nome que a API deu. */
+export function saveFiscalFile(file: FiscalFile): void {
+  const url = URL.createObjectURL(file.blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.fileName;
+  link.rel = "noopener";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Revogar na hora pode cancelar o download no Safari e no Firefox: espera o navegador começar (como no cadastro).
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export interface FiscalData {
   /** `GET /fiscal/settings` (`fiscal.settings.manage`, rede): todos os CNPJs, com a configuração. */
@@ -43,6 +66,17 @@ export interface FiscalData {
   uploadCertificate(legalEntityId: string, input: C.FiscalCertificateUploadRequest): Promise<C.FiscalCertificateState>;
   /** `DELETE` → 200: encerra o certificado em uso (fica no histórico como removido). */
   removeCertificate(legalEntityId: string): Promise<C.FiscalCertificateState>;
+  /**
+   * `GET /fiscal/documents/:id/xml` (`fiscal.read`): o XML autorizado da NFS-e do emissor nacional (guardado cifrado
+   * na API). Auditado. Recusas: `fiscal.document_without_xml` (nota sem XML) e `fiscal.provider_unavailable` (Sefin
+   * fora do ar ou sem certificado).
+   */
+  downloadXml(id: string): Promise<FiscalFile>;
+  /**
+   * `GET /fiscal/documents/:id/danfse` (`fiscal.read`): o PDF do DANFSe, pedido ao ADN na hora. Auditado. Recusas:
+   * `fiscal.document_without_xml` (o ADN ainda não tem a nota) e `fiscal.provider_unavailable` (ADN fora do ar).
+   */
+  downloadDanfse(id: string): Promise<FiscalFile>;
 }
 
 export function createFiscalData(session: C.SessionContext): FiscalData {
@@ -109,6 +143,24 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
           body: parseInput(C.FiscalCertificateUploadRequestSchema, input),
         }),
       ),
+    downloadXml: async (id) => {
+      const result = await browserApi.GET("/api/v1/fiscal/documents/{id}/xml", {
+        params: { path: { id: pathId(id) }, header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "NFSe.xml";
+      return { fileName, blob: result.data };
+    },
+    downloadDanfse: async (id) => {
+      const result = await browserApi.GET("/api/v1/fiscal/documents/{id}/danfse", {
+        params: { path: { id: pathId(id) }, header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "DANFSe.pdf";
+      return { fileName, blob: result.data };
+    },
     removeCertificate: async (legalEntityId) =>
       parseData(
         C.FiscalCertificateStateSchema,

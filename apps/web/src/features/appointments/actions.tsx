@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
@@ -23,11 +24,13 @@ export function AppointmentActions({
   timezone,
   reload,
   contact = false,
+  variant = "list",
 }: {
   appointment: C.Appointment;
   timezone: string;
   reload: () => void;
   contact?: boolean;
+  variant?: "list" | "detail";
 }) {
   const { api, can } = useAppointments();
   const now = useAppointmentClock();
@@ -35,11 +38,37 @@ export function AppointmentActions({
   const [result, setResult] = useState<C.AppointmentDetail>();
   const action = useMutation(reload);
   const open = a.status === "scheduled" || a.status === "confirmed";
-  if (!can("appointments.manage")) return null;
+  const blocked = !can("appointments.manage")
+    ? "Sem permissão para gerir agendamentos."
+    : !open
+      ? "Somente agendamentos marcados ou confirmados podem ser alterados ou cancelados."
+      : null;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {open && (
+        <RecordControls
+          label={`${date(a.date)} às ${a.time} · ${a.patient.name}`}
+          variant={variant}
+          edit={{ onSelect: () => setDialog("reschedule"), disabledReason: blocked }}
+          remove={{
+            effect: "cancel",
+            recordName: "este agendamento",
+            disabledReason: blocked,
+            reason: {
+              kind: "options",
+              label: "Motivo",
+              options: (["patient_request", "unit_request", "other"] as const).map((value) => ({
+                value,
+                label: C.APPOINTMENT_CANCEL_REASON_LABELS[value],
+              })),
+            },
+            onConfirm: async (reason) => {
+              await api.cancel(a.id, C.AppointmentCancelRequestSchema.parse({ version: a.version, reason }));
+              reload();
+            },
+          }}
+        />
+        {open && can("appointments.manage") && (
           <>
             {a.date === C.localDateTimeOf(now, timezone).date && (
               <Button
@@ -59,12 +88,6 @@ export function AppointmentActions({
                 Registrar falta
               </Button>
             )}
-            <Button variant="outline" onClick={() => setDialog("reschedule")}>
-              Remarcar
-            </Button>
-            <Button variant="outline" onClick={() => setDialog("cancel")}>
-              Cancelar
-            </Button>
             {contact && <Button onClick={() => setDialog("contact")}>Registrar contato</Button>}
           </>
         )}

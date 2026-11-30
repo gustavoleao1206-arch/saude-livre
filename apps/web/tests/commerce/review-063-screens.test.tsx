@@ -209,11 +209,11 @@ it.each([false, true])("0.6.4: cancelamento depende de quem lançou, criador=%s"
   mount(<TitleDetailPage id={raw.id} />);
   await screen.findByText(raw.meta!.description);
   expect(screen.queryByRole("button", { name: "Aprovar pagamento" })).not.toBeInTheDocument();
-  if (creator) expect(screen.queryByRole("button", { name: "Cancelar título" })).not.toBeInTheDocument();
+  if (creator) expect(screen.getByRole("button", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
   else {
-    await userEvent.click(screen.getByRole("button", { name: "Cancelar título" }));
+    await userEvent.click(screen.getByRole("button", { name: "Excluir" }));
     change("Motivo", "Lançamento duplicado");
-    await confirm("Confirmar");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
     await waitFor(() =>
       expect(cancel).toHaveBeenCalledWith(raw.id, expect.objectContaining({ reason: "Lançamento duplicado" })),
     );

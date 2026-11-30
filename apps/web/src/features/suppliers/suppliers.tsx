@@ -1,6 +1,8 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { DeferredRecordControls } from "@/components/ds/record-controls";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
@@ -31,6 +33,7 @@ function SuppliersList() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("active");
   const [create, setCreate] = useState(false);
+  const [editing, setEditing] = useState<C.Supplier>();
   const [message, setMessage] = useState("");
   const list = useCursor(
     useCallback(
@@ -77,11 +80,49 @@ function SuppliersList() {
                 </p>
               </div>
               <StatusBadge status={s.status === "active" ? "Ativo" : "Desativado"} />
+              <DeferredRecordControls label={s.corporateName} load={() => suppliers.get(s.id)}>
+                {(record) => ({
+                  edit: {
+                    onSelect: () => setEditing(record),
+                    disabledReason: !manage ? "Sem permissão para gerir fornecedores." : null,
+                  },
+                  remove: {
+                    effect: "deactivate",
+                    recordName: "este fornecedor",
+                    disabledReason: !manage
+                      ? "Sem permissão para gerir fornecedores."
+                      : record.status !== "active"
+                        ? "Este fornecedor já está inativo."
+                        : null,
+                    onConfirm: async () => {
+                      await suppliers.deactivate(record.id, { version: record.version });
+                      setMessage("Situação atualizada com sucesso.");
+                      list.reload();
+                    },
+                  },
+                })}
+              </DeferredRecordControls>
             </div>
           </li>
         ))}
       </ul>
       <ListState list={list} />
+      {editing && (
+        <Modal title="Editar fornecedor" onClose={() => setEditing(undefined)}>
+          <SupplierForm
+            supplier={editing}
+            onReload={() => {
+              setEditing(undefined);
+              list.reload();
+            }}
+            onSaved={() => {
+              setEditing(undefined);
+              list.reload();
+              setMessage("Fornecedor atualizado com sucesso.");
+            }}
+          />
+        </Modal>
+      )}
       {create && (
         <Modal title="Novo fornecedor" onClose={() => setCreate(false)}>
           <SupplierForm
@@ -155,18 +196,35 @@ function SupplierDetail({ id }: { id: string }) {
             </div>
           ))}
         </dl>
-        {manage && (
-          <div className="flex flex-wrap gap-3">
-            <Button onClick={() => setEdit(true)}>Editar fornecedor</Button>
-            <Button
-              variant="outline"
-              aria-label={`${s.status === "active" ? "Desativar" : "Reativar"} ${s.corporateName}`}
-              onClick={() => setConfirm(true)}
-            >
-              {s.status === "active" ? "Desativar" : "Reativar"}
+        <div className="flex flex-wrap gap-3">
+          <RecordControls
+            label={s.corporateName}
+            variant="detail"
+            edit={{
+              onSelect: () => setEdit(true),
+              disabledReason: !manage ? "Sem permissão para gerir fornecedores." : null,
+            }}
+            remove={{
+              effect: "deactivate",
+              recordName: "este fornecedor",
+              disabledReason: !manage
+                ? "Sem permissão para gerir fornecedores."
+                : s.status !== "active"
+                  ? "Este fornecedor já está inativo."
+                  : null,
+              onConfirm: async () => {
+                await suppliers.deactivate(s.id, { version: s.version });
+                reload();
+                setMessage("Situação atualizada com sucesso.");
+              },
+            }}
+          />
+          {manage && s.status !== "active" && (
+            <Button variant="outline" aria-label={`Reativar ${s.corporateName}`} onClick={() => setConfirm(true)}>
+              Reativar
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </section>
       <p role="status" tabIndex={-1} data-supply-result className="text-success">
         {message}

@@ -276,9 +276,10 @@ it("3.1: histórico mostra valores e permite estorno por linha com confirmação
   ])
     expect(within(table).getByRole("columnheader", { name: label })).toBeVisible();
   expect(table).toHaveTextContent("entrada / crédito");
-  await userEvent.click(within(table).getByRole("button", { name: "Estornar" }));
-  fireEvent.change(screen.getByLabelText("Motivo do estorno"), { target: { value: "Baixa duplicada" } });
-  await confirm("Confirmar estorno");
+  await userEvent.click(within(table).getByRole("button", { name: /^Ações:/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+  fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Baixa duplicada" } });
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await waitFor(() => expect(reverse).toHaveBeenCalledWith(cid(1031), { reason: "Baixa duplicada" }));
   await waitFor(() =>
     expect(screen.getByRole("table", { name: "Baixas do título" })).toHaveTextContent("Baixa duplicada"),
@@ -313,9 +314,12 @@ it("3.1/4.1: estorno recusado por crédito mostra detail sem remover histórico"
   const titleId = db().batches.find((b) => b.id === cid(1030))!.lines[0]!.titleId;
   mount(<TitleDetailPage id={titleId} />);
   await loaded();
-  await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
-  fireEvent.change(screen.getByLabelText("Motivo do estorno"), { target: { value: "Estorno solicitado" } });
-  await confirm("Confirmar estorno");
+  await userEvent.click(
+    within(screen.getByRole("table", { name: "Baixas do título" })).getByRole("button", { name: /^Ações:/ }),
+  );
+  await userEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
+  fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Estorno solicitado" } });
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   expect(
     await screen.findByText(
       "A venda já tem crédito ou devolução sobre este valor; resolva-os antes de estornar a baixa.",
@@ -377,7 +381,7 @@ it("3.2: sem encargos contratuais, multa e juros começam zerados", async () => 
 it("3.3: Financeiro inclui serviços nos preços do contrato", async () => {
   mount(<ContractDetailPage id={cid(1010)} />, getMockSession("financeiro"));
   await loaded();
-  await userEvent.click(screen.getByRole("button", { name: "Editar rascunho" }));
+  await userEvent.click(screen.getByRole("button", { name: "Alterar" }));
   await userEvent.click(screen.getByRole("button", { name: "Adicionar preço" }));
   fireEvent.change(screen.getByLabelText("Tipo do item 1", { exact: true }), { target: { value: "service" } });
   expect(await screen.findByRole("option", { name: "Taxa domiciliar sintética" })).toBeInTheDocument();

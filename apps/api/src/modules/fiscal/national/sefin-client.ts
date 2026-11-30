@@ -22,6 +22,30 @@ export interface SefinResponse {
   readonly body: unknown;
 }
 
+/** Resposta binária (o PDF do DANFSe no ADN). */
+export interface SefinBinaryResponse {
+  readonly status: number;
+  readonly contentType: string;
+  readonly bytes: Buffer;
+}
+
+interface RawResponse {
+  readonly status: number;
+  readonly contentType: string;
+  readonly bytes: Buffer;
+}
+
+const json = (raw: RawResponse): SefinResponse => {
+  const text = raw.bytes.toString('utf8');
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
+  return { status: raw.status, body };
+};
+
 /** Falha de transporte (rede, TLS, tempo esgotado): a nota volta à fila, e o reenvio consulta a DPS antes. */
 export class SefinTransportError extends Error {
   override readonly name = 'SefinTransportError';
@@ -47,19 +71,24 @@ export class SefinClient {
     });
   }
 
-  get(path: string): Promise<SefinResponse> {
-    return this.send('GET', path, null);
+  async get(path: string): Promise<SefinResponse> {
+    return json(await this.send('GET', path, null, 'application/json'));
   }
 
-  post(path: string, body: Record<string, string>): Promise<SefinResponse> {
-    return this.send('POST', path, JSON.stringify(body));
+  async post(path: string, body: Record<string, string>): Promise<SefinResponse> {
+    return json(await this.send('POST', path, JSON.stringify(body), 'application/json'));
+  }
+
+  /** GET de um arquivo (PDF): o corpo como veio, até o limite de tamanho. */
+  getBinary(path: string, accept: string): Promise<SefinBinaryResponse> {
+    return this.send('GET', path, null, accept);
   }
 
   close(): void {
     this.agent.destroy();
   }
 
-  private send(method: 'GET' | 'POST', path: string, payload: string | null): Promise<SefinResponse> {
+  private send(method: 'GET' | 'POST', path: string, payload: string | null, accept: string): Promise<RawResponse> {
     const url = new URL(this.baseUrl.replace(/\/+$/, '') + path);
     return new Promise((resolve, reject) => {
       const req = request(
@@ -68,7 +97,7 @@ export class SefinClient {
           method,
           agent: this.agent,
           headers: {
-            Accept: 'application/json',
+            Accept: accept,
             ...(payload === null
               ? {}
               : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }),
@@ -82,16 +111,13 @@ export class SefinClient {
             if (size > MAX_BODY_BYTES) req.destroy(new SefinTransportError('resposta grande demais'));
             else chunks.push(chunk);
           });
-          res.on('end', () => {
-            const text = Buffer.concat(chunks).toString('utf8');
-            let body: unknown = null;
-            try {
-              body = text ? JSON.parse(text) : null;
-            } catch {
-              body = null;
-            }
-            resolve({ status: res.statusCode ?? 0, body });
-          });
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              contentType: String(res.headers['content-type'] ?? ''),
+              bytes: Buffer.concat(chunks),
+            }),
+          );
           res.on('error', (error) => reject(new SefinTransportError(error.message)));
         },
       );

@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { RecordActions } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -100,15 +101,32 @@ function Prices() {
                   <h3 className="font-semibold">{r.name}</h3>
                   <p>{r.description}</p>
                   <p>{r.status === "active" ? "Ativo" : "Desativado"}</p>
-                  {manage && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => setService(r)}>
-                        Editar {r.name}
-                      </Button>
-                      <Button variant="outline" onClick={() => setToggle(r)}>
-                        {r.status === "active" ? "Desativar" : "Reativar"} {r.name}
-                      </Button>
-                    </div>
+                  <RecordControls
+                    label={r.name}
+                    edit={{
+                      onSelect: () => setService(r),
+                      disabledReason: !manage ? "Sem permissão para gerir serviços." : null,
+                    }}
+                    remove={{
+                      effect: "deactivate",
+                      recordName: "este serviço",
+                      disabledReason: !manage
+                        ? "Sem permissão para gerir serviços."
+                        : r.status !== "active"
+                          ? "Este serviço já está inativo."
+                          : null,
+                      onConfirm: async () => {
+                        await sales.deactivateService(r.id, { version: r.version });
+                        services.reload();
+                        state.reload();
+                        setResult("Situação do serviço atualizada.");
+                      },
+                    }}
+                  />
+                  {manage && r.status !== "active" && (
+                    <Button variant="outline" onClick={() => setToggle(r)}>
+                      Reativar {r.name}
+                    </Button>
                   )}
                 </article>
               ))}

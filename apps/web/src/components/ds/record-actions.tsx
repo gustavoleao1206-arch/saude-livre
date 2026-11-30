@@ -20,10 +20,12 @@ export function RecordActions({
   label,
   items,
   variant = "list",
+  onOpenChange,
 }: {
   label: string;
   items: RecordAction[];
   variant?: "list" | "detail";
+  onOpenChange?: (open: boolean) => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -73,7 +75,7 @@ export function RecordActions({
       </div>
     );
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button ref={trigger} variant="outline" aria-label={`Ações: ${label}`}>
           Ações

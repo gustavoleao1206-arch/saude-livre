@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useState } from "react";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -15,7 +16,7 @@ export function SessionMovements({
   session: C.CashSessionMine;
   onDone: (r: C.CashSessionMine, message: string) => void;
 }) {
-  const { cash } = useCommerce();
+  const { cash, can } = useCommerce();
   const [action, setAction] = useState<{
     kind: "request" | "withdraw" | "supply";
     id: string;
@@ -82,33 +83,44 @@ export function SessionMovements({
             </p>
             {request?.status === "pending" && <Notice>Estorno pedido — aguardando decisão</Notice>}
             {request?.status === "rejected" && <p>Estorno recusado: {request.decisionNote}</p>}
-            {r.status === "open" &&
-              row.eligible &&
-              (request?.status === "pending" ? (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    setAction({ kind: "withdraw", id: request.id, description: row.description, amount: row.amount })
-                  }
-                >
-                  Retirar pedido
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    setAction({
-                      kind: row.type === "supply" ? "supply" : "request",
-                      id: row.id,
-                      target: row.type === "supply" ? undefined : row.type,
-                      description: row.description,
-                      amount: row.amount,
-                    })
-                  }
-                >
-                  {row.type === "supply" ? "Retirar pedido" : "Pedir estorno"}
-                </Button>
-              ))}
+            {request?.status === "pending" && r.status === "open" && row.eligible && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  setAction({ kind: "withdraw", id: request.id, description: row.description, amount: row.amount })
+                }
+              >
+                Retirar pedido
+              </Button>
+            )}
+            <RecordControls
+              label={`${row.type === "supply" ? "Suprimento" : C.CASH_REVERSAL_TARGET_LABELS[row.type]} · ${row.description}`}
+              remove={{
+                effect: row.type === "supply" ? "cancel" : "reverse",
+                recordName: "este lançamento",
+                reason: row.type === "supply" ? undefined : { kind: "text" },
+                description:
+                  row.type === "supply"
+                    ? "O pedido de suprimento será retirado. Nenhum dinheiro saiu do cofre. O histórico permanece registrado."
+                    : "Será pedido um estorno com o motivo; outra pessoa precisa aprovar enquanto a sessão estiver aberta. O lançamento original fica no histórico.",
+                disabledReason: !can("sales.cash.operate")
+                  ? "Sem permissão para operar o caixa."
+                  : r.status !== "open"
+                    ? "A sessão precisa estar aberta."
+                    : !row.eligible
+                      ? "Este lançamento já foi estornado, retirado ou recebido."
+                      : request?.status === "pending"
+                        ? "Já há um pedido de estorno aguardando decisão."
+                        : null,
+                onConfirm: async (reason) => {
+                  const updated =
+                    row.type === "supply"
+                      ? await cash.cancelSupply(row.id)
+                      : await cash.requestReversal(r.id, { target: row.type, targetId: row.id, reason });
+                  onDone(updated, row.type === "supply" ? "Pedido retirado." : "Estorno pedido — aguardando decisão");
+                },
+              }}
+            />
           </article>
         );
       })}

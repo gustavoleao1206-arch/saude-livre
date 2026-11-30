@@ -29,6 +29,8 @@ export type NfseResult =
       readonly number: string | null;
       readonly accessKey: string;
       readonly issuedAt: Date;
+      /** XML autorizado da NFS-e (emissor nacional), para guardar cifrado. */
+      readonly xml?: string | null;
     }
   | { readonly ok: false; readonly retryable: boolean; readonly code: string; readonly message: string };
 

@@ -60,6 +60,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(byKey.unit_manager).toEqual(
       sorted([
         'dashboard.view',
+        // C-24 (0.29.0, decisão 39): o painel gerencial das unidades do vínculo (sensível; o Gerente já exige MFA).
+        'dashboard.management.read',
         'admin.users.manage',
         ...READS_BY_UNIT,
         ...PATIENT_WRITES,
@@ -85,6 +87,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(byKey.finance).toEqual(
       sorted([
         'dashboard.view',
+        // C-24 (0.29.0, decisão 39): o painel gerencial da rede e de cada unidade.
+        'dashboard.management.read',
         'finance.read',
         'finance.write',
         'finance.approve',

@@ -1,13 +1,15 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { PackageDoses, SwapRequestSummary } from "@/features/packages/doses";
 import { PackageWarnings } from "@/features/packages/shared";
 import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
-import { ProblemError } from "@/lib/api/problem";
+import { problemMessage, ProblemError } from "@/lib/api/problem";
 import {
   CommercePage,
   useCommerce,
@@ -152,7 +154,6 @@ function SaleDetail({ id }: { id: string }) {
     [correction, setCorrection] = useState<C.SalePayment | null>(null),
     [refund, setRefund] = useState<C.SaleRefund | null>(null),
     [receipt, setReceipt] = useState<C.SaleReceipt | null>(null),
-    [withdraw, setWithdraw] = useState<C.SaleRequest | null>(null),
     [result, setResult] = useState(""),
     [error, setError] = useState<unknown>();
   const done = (message: string) => {
@@ -160,7 +161,6 @@ function SaleDetail({ id }: { id: string }) {
     setBeneficiary(null);
     setCorrection(null);
     setRefund(null);
-    setWithdraw(null);
     state.reload();
     entitlements.reload();
     setResult(message);
@@ -213,7 +213,11 @@ function SaleDetail({ id }: { id: string }) {
               </p>
             </div>
             {sale.notes && <p>{sale.notes}</p>}
-            <SaleActions disabled={state.loading} sale={sale} onChange={() => done("Venda atualizada com sucesso.")} />
+            <SaleActions
+              disabled={state.loading}
+              sale={sale}
+              onChange={(_, message) => done(message ?? "Venda atualizada com sucesso.")}
+            />
             {can("sales.write") && sale.status === "confirmed" && (
               <div className="flex flex-wrap gap-2">
                 {sale.billing === "counter" && C.moneyToCents(sale.openBalance) > 0n && (
@@ -221,14 +225,6 @@ function SaleDetail({ id }: { id: string }) {
                     Receber
                   </Button>
                 )}
-                {sale.billing === "counter" && (
-                  <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("exchange")}>
-                    Trocar item ou vacina
-                  </Button>
-                )}
-                <Button disabled={state.loading || pending} variant="outline" onClick={() => setAction("cancel")}>
-                  {sale.billing === "invoice" ? "Pedir cancelamento da fatura" : "Pedir cancelamento com devolução"}
-                </Button>
               </div>
             )}
             {pending && <Notice>Há um pedido pendente. Aguarde a decisão ou retire seu próprio pedido.</Notice>}
@@ -293,11 +289,21 @@ function SaleDetail({ id }: { id: string }) {
                     {e.vaccineName} · dose {e.doseIndex} · {e.beneficiary?.name} ·{" "}
                     {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
                   </p>
-                  {sale.customerKind === "person" && can("sales.write") && e.status === "pending" && (
-                    <Button disabled={state.loading} variant="outline" onClick={() => setBeneficiary(e)}>
-                      Trocar beneficiário de {e.vaccineName}, dose {e.doseIndex}
-                    </Button>
-                  )}
+                  <RecordControls
+                    label={`${e.vaccineName}, dose ${e.doseIndex}`}
+                    edit={{
+                      onSelect: () => setBeneficiary(e),
+                      disabledReason: !can("sales.write")
+                        ? "Sem permissão para alterar vendas."
+                        : sale.customerKind !== "person"
+                          ? "A troca de beneficiário é para vendas de pessoa física."
+                          : e.status !== "pending"
+                            ? "Somente doses pendentes permitem trocar o beneficiário."
+                            : state.loading
+                              ? "Aguarde a atualização."
+                              : null,
+                    }}
+                  />
                 </div>
               ))}
             <ListState list={entitlements} />
@@ -385,11 +391,27 @@ function SaleDetail({ id }: { id: string }) {
                   {C.SALE_REQUEST_KIND_LABELS[r.kind]} · {C.SALE_REQUEST_STATUS_LABELS[r.status]}
                 </h3>
                 <RequestDetails request={r} reviewSale={sale} />
-                {can("sales.write") && r.status === "pending" && r.requested.userId === session.user.id && (
-                  <Button disabled={state.loading} variant="outline" onClick={() => setWithdraw(r)}>
-                    Retirar pedido
-                  </Button>
-                )}
+                <RecordControls
+                  label={`${C.SALE_REQUEST_KIND_LABELS[r.kind]} da venda`}
+                  remove={{
+                    effect: "cancel",
+                    recordName: "este pedido",
+                    description: "O próprio pedido será retirado. A venda e seu histórico permanecem registrados.",
+                    disabledReason: !can("sales.write")
+                      ? "Sem permissão para retirar pedidos."
+                      : r.status !== "pending"
+                        ? "Este pedido já foi decidido."
+                        : r.requested.userId !== session.user.id
+                          ? "Só quem pediu pode retirar o pedido."
+                          : state.loading
+                            ? "Aguarde a atualização."
+                            : null,
+                    onConfirm: async () => {
+                      await sales.withdrawRequest(r.id);
+                      done("Pedido retirado.");
+                    },
+                  }}
+                />
               </article>
             ))}
           </Section>
@@ -462,22 +484,6 @@ function SaleDetail({ id }: { id: string }) {
               />
             </Modal>
           )}
-          {withdraw && (
-            <Modal title="Retirar pedido" onClose={() => setWithdraw(null)}>
-              <CommerceForm
-                key={sale.version}
-                schema={C.SaleVersionRequestSchema}
-                defaults={{ version: sale.version }}
-                label="Confirmar retirada"
-                onSave={async () => {
-                  await sales.withdrawRequest(withdraw.id);
-                  done("Pedido retirado.");
-                }}
-              >
-                <RequestDetails request={withdraw} reviewSale={sale} />
-              </CommerceForm>
-            </Modal>
-          )}
         </>
       )}
       {receipt && <Receipt receipt={receipt} onClose={() => setReceipt(null)} />}
@@ -491,40 +497,25 @@ export function SaleActions({
   disabled = false,
 }: {
   sale: C.Sale;
-  onChange: (r: C.Sale) => void;
+  onChange: (r: C.Sale, message?: string) => void;
   onPriceChange?: () => void;
   disabled?: boolean;
 }) {
   const { sales, can } = useCommerce();
   const [payerIncomplete, setPayerIncomplete] = useState(false);
   const [action, setAction] = useState<"confirm" | "discard" | "cancel" | null>(null);
-  if (!can("sales.write")) return null;
+
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        {sale.status === "draft" && (
+        <SaleRecordControls sale={sale} detail={sale} variant="detail" disabled={disabled} onChange={onChange} />
+        {sale.status === "draft" && can("sales.write") && (
           <>
-            <Button asChild variant="outline">
-              <Link href={`/vendas/${sale.id}/editar`}>Editar rascunho</Link>
-            </Button>
             <Button disabled={disabled} onClick={() => setAction("confirm")}>
               Confirmar venda
             </Button>
-            <Button disabled={disabled} variant="outline" onClick={() => setAction("discard")}>
-              Descartar rascunho
-            </Button>
           </>
         )}
-        {sale.status === "confirmed" &&
-          sale.paidTotal === "0.00" &&
-          !sale.payments.some((p) => !p.corrected) &&
-          sale.entitlements.cancelled === 0 &&
-          sale.entitlements.other === 0 &&
-          !sale.requests.some((r) => r.status === "pending") && (
-            <Button disabled={disabled} variant="outline" onClick={() => setAction("cancel")}>
-              Cancelar sem pagamento
-            </Button>
-          )}
       </div>
       {action && (
         <Modal
@@ -590,6 +581,124 @@ export function SaleActions({
             )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}
           </CommerceForm>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export function SaleRecordControls({
+  sale,
+  detail,
+  variant = "list",
+  disabled,
+  onChange,
+}: {
+  sale: Pick<C.Sale, "id" | "number">;
+  detail?: C.Sale;
+  variant?: "list" | "detail";
+  disabled?: boolean;
+  onChange: (sale: C.Sale, message?: string) => void;
+}) {
+  const { sales, can } = useCommerce();
+  const router = useRouter();
+  const [loaded, setLoaded] = useState<C.Sale>();
+  const [error, setError] = useState<string>();
+  const [action, setAction] = useState<"exchange" | "cancel">();
+  const s = detail ?? loaded;
+  const pending = s?.requests.some((r) => r.status === "pending");
+  const blocked = !can("sales.write")
+    ? "Sem permissão para alterar vendas."
+    : disabled
+      ? "Aguarde a atualização da venda."
+      : !s
+        ? (error ?? "Carregando as ações desta venda…")
+        : pending
+          ? "Há um pedido pendente. Aguarde a decisão ou retire seu próprio pedido."
+          : !["draft", "confirmed"].includes(s.status)
+            ? "A situação desta venda não permite alteração ou cancelamento."
+            : null;
+  const simple =
+    s?.status === "confirmed" &&
+    s.paidTotal === "0.00" &&
+    !s.payments.some((p) => !p.corrected) &&
+    s.entitlements.cancelled === 0 &&
+    s.entitlements.other === 0;
+  const done = (message: string) => {
+    setAction(undefined);
+    if (s) onChange(s, message);
+  };
+  return (
+    <>
+      <RecordControls
+        label={sale.number ? `Venda ${sale.number}` : "Rascunho"}
+        variant={variant}
+        onOpenChange={
+          detail
+            ? undefined
+            : (open) => {
+                if (open) {
+                  setLoaded(undefined);
+                  setError(undefined);
+                  void sales
+                    .get(sale.id)
+                    .then(setLoaded)
+                    .catch((e: unknown) => setError(problemMessage(e)));
+                }
+              }
+        }
+        edit={{
+          onSelect: () => {
+            if (s?.status === "draft") router.push(`/vendas/${s.id}/editar`);
+            else setAction("exchange");
+          },
+          disabledReason:
+            blocked ??
+            (s?.status === "confirmed" && s.billing !== "counter"
+              ? "Venda faturada: use Excluir para pedir cancelamento da fatura e criar outra venda."
+              : null),
+        }}
+        remove={
+          s?.status === "draft" || simple
+            ? {
+                effect: s?.status === "draft" ? "delete" : "cancel",
+                recordName: s?.status === "draft" ? "este rascunho" : "esta venda",
+                disabledReason: blocked,
+                reason: simple ? { kind: "text" } : undefined,
+                description: simple
+                  ? "A venda será cancelada com o motivo. O lançamento original fica no histórico."
+                  : "O rascunho será descartado. Esta ação não pode ser desfeita.",
+                onConfirm: async (reason) => {
+                  if (!s) return;
+                  onChange(
+                    s.status === "draft"
+                      ? await sales.discard(s.id, { version: s.version })
+                      : await sales.cancel(s.id, { version: s.version, reason }),
+                  );
+                },
+              }
+            : { onSelect: () => setAction("cancel"), disabledReason: blocked }
+        }
+      />
+      {action && s && (
+        <Modal
+          title={action === "exchange" ? "Trocar item ou vacina" : "Pedir cancelamento com devolução"}
+          onClose={() => setAction(undefined)}
+        >
+          {action === "exchange" ? (
+            <ExchangeForm
+              key={s.version}
+              sale={s}
+              onSave={() => done("Troca realizada e direitos de dose atualizados.")}
+              onRequestCancellation={() => setAction("cancel")}
+            />
+          ) : (
+            <CancellationForm
+              key={s.version}
+              sale={s}
+              onSave={() => done("Pedido de cancelamento enviado para aprovação.")}
+            />
+          )}
         </Modal>
       )}
     </>

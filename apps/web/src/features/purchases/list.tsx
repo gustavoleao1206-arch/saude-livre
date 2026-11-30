@@ -1,4 +1,6 @@
 "use client";
+import { DeferredRecordControls } from "@/components/ds/record-controls";
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
@@ -28,6 +30,7 @@ export function PurchasesPage() {
 }
 function PurchaseList() {
   const session = useSession();
+  const router = useRouter();
   const { purchases, suppliers } = useSupplies();
   const [status, setStatus] = useState("");
   const [supplierId, setSupplierId] = useState("");
@@ -126,7 +129,7 @@ function PurchaseList() {
         <Table>
           <TableHeader>
             <TableRow>
-              {["Pedido", "Unidade", "Fornecedor", "Situação", "Total", "Previsão", "Criado em"].map((h) => (
+              {["Pedido", "Unidade", "Fornecedor", "Situação", "Total", "Previsão", "Criado em", "Ações"].map((h) => (
                 <TableHead key={h}>{h}</TableHead>
               ))}
             </TableRow>
@@ -150,6 +153,35 @@ function PurchaseList() {
                 <TableCell>{dateLabel(o.expectedOn)}</TableCell>
                 <TableCell>
                   {dateTime(o.createdAt, session.units.find((u) => u.id === session.activeUnitId)!.timezone)}
+                </TableCell>
+                <TableCell>
+                  <DeferredRecordControls label={`Pedido ${o.number}`} load={() => purchases.get(o.id)}>
+                    {(record) => ({
+                      edit: {
+                        onSelect: () => router.push(`/compras/${record.id}/editar`),
+                        disabledReason: !session.permissions.includes("purchases.write")
+                          ? "Sem permissão para alterar pedidos."
+                          : record.status !== "draft"
+                            ? "Somente o rascunho pode ser alterado."
+                            : null,
+                      },
+                      remove: {
+                        effect: "cancel",
+                        recordName: "este pedido",
+                        reason: { kind: "text" },
+                        description: "O pedido será cancelado com o motivo. O número e o histórico serão preservados.",
+                        disabledReason: !session.permissions.includes("purchases.write")
+                          ? "Sem permissão para cancelar pedidos."
+                          : !record.allowedActions.includes("cancel")
+                            ? "A situação deste pedido não permite cancelamento."
+                            : null,
+                        onConfirm: async (reason) => {
+                          await purchases.cancel(record.id, { version: record.version, reason });
+                          list.reload();
+                        },
+                      },
+                    })}
+                  </DeferredRecordControls>
                 </TableCell>
               </TableRow>
             ))}
