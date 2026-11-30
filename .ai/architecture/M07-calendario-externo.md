@@ -1,6 +1,6 @@
 # M07 — Calendário no sistema e nos calendários do Google e da Apple
 
-> **Fase A aprovada em 30/11/2026:** o proprietário respondeu "Aceito todas" às decisões CE1 a CE5, todas como recomendadas (seção 5). Backend na branch `feature/claude-calendario-externo`, contratos 0.31.0 (provisório). As telas ficam com o Codex, depois de 02/12/2026, às 12h54.
+> **Fase A aprovada em 30/11/2026:** o proprietário respondeu "Aceito todas" às decisões CE1 a CE5, todas como recomendadas (seção 5). Backend na branch `feature/claude-calendario-externo`, contratos 0.31.0 (provisório). **Backend feito em 30/11 (5536f58):** a contagem do mês, a tabela `calendar_feeds`, as rotas do link e o feed público, com o token fora dos logs. Faltam a revogação pelo administrador, a revogação na troca de senha, as telas (Codex, depois de 02/12/2026, às 12h54) e conferir que o proxy da produção (Traefik) não registra o caminho do feed.
 
 ## 1. O pedido
 
