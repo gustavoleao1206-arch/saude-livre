@@ -1,11 +1,13 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
+import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { FISCAL_PROVIDER, type FiscalProvider, type NfseEmission } from './fiscal-provider.js';
+import { NationalFiscalProvider, nfseBelongsTo } from './national/national-fiscal-provider.js';
 
 const INTERVAL_MS = 30_000;
 const BATCH = 20;
@@ -21,7 +23,7 @@ export interface FiscalQueueResult {
   postponed: number;
 }
 
-type Claimed = NfseEmission & { readonly tenantId: string; readonly legalEntityId: string; readonly attempts: number };
+type Claimed = NfseEmission & { readonly attempts: number; readonly nationalEnvironment: string };
 
 /**
  * Processa a fila de NFS-e (ADR-0015) a cada 30 s, por rede: reserva até 20 notas (`processing`), emite fora da
@@ -40,11 +42,14 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     private readonly audit: AuditService,
     private readonly clock: ClockService,
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
+    private readonly national: NationalFiscalProvider,
+    private readonly xmlCipher: FiscalDocumentCipher,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NODE_ENV'>,
   ) {}
 
   onApplicationBootstrap(): void {
-    if (this.env.NODE_ENV === 'test' || this.provider.name === 'disabled') return;
+    // Roda mesmo com o FISCAL_PROVIDER desligado: um CNPJ pode ter o emissor nacional ligado (ADR-0020).
+    if (this.env.NODE_ENV === 'test') return;
     this.timer = setInterval(() => void this.runOnce().catch(() => undefined), INTERVAL_MS);
     this.timer.unref();
   }
@@ -55,7 +60,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
 
   async runOnce(): Promise<FiscalQueueResult> {
     const result: FiscalQueueResult = { tenants: 0, authorized: 0, rejected: 0, postponed: 0 };
-    if (this.provider.name === 'disabled' || this.running) return result;
+    if (this.running) return result;
     this.running = true;
     try {
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
@@ -77,13 +82,17 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       await tx.$executeRaw`
         UPDATE fiscal_documents SET status = 'queued', processing_started_at = NULL, updated_at = ${now}
          WHERE status = 'processing' AND processing_started_at < ${new Date(now.getTime() - STALE_MINUTES * 60_000)}`;
+      // Com o emissor padrão desligado, só as notas dos CNPJs com o emissor nacional ligado saem da fila.
+      const fallback = this.provider.name !== 'disabled';
       return tx.$queryRaw<Claimed[]>`
         WITH picked AS (
-          SELECT id FROM fiscal_documents
-           WHERE status = 'queued' AND next_attempt_at <= ${now}
-           ORDER BY created_at
+          SELECT f.id FROM fiscal_documents f
+            JOIN fiscal_settings fs ON fs.tenant_id = f.tenant_id AND fs.legal_entity_id = f.legal_entity_id
+           WHERE f.status = 'queued' AND f.next_attempt_at <= ${now}
+             AND (${fallback} OR fs.national_environment <> 'disabled')
+           ORDER BY f.created_at
            LIMIT ${BATCH}
-           FOR UPDATE SKIP LOCKED
+           FOR UPDATE OF f SKIP LOCKED
         )
         UPDATE fiscal_documents d
            SET status = 'processing', attempts = d.attempts + 1, processing_started_at = ${now}, updated_at = ${now}
@@ -91,7 +100,8 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
          WHERE d.id = picked.id AND e.tenant_id = d.tenant_id AND e.id = d.legal_entity_id
            AND s.tenant_id = d.tenant_id AND s.legal_entity_id = d.legal_entity_id
         RETURNING d.tenant_id AS "tenantId", d.id AS "documentId", d.legal_entity_id AS "legalEntityId",
-                  d.attempts AS "attempts", e.cnpj AS "cnpj",
+                  d.attempts AS "attempts", e.cnpj AS "cnpj", d.created_at AS "createdAt",
+                  s.national_environment AS "nationalEnvironment",
                   coalesce(s.municipal_registration, '') AS "municipalRegistration",
                   coalesce(s.municipality_code, '') AS "municipalityCode", d.service_code AS "serviceCode",
                   coalesce(s.service_description, '') AS "serviceDescription", d.amount::text AS "amount",
@@ -100,7 +110,8 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async process(doc: Claimed, result: FiscalQueueResult): Promise<void> {
-    const outcome = await this.provider
+    const provider = doc.nationalEnvironment !== 'disabled' ? this.national : this.provider;
+    const outcome = await provider
       .emit(doc, this.clock.now())
       .catch(
         (error: unknown) =>
@@ -129,6 +140,16 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
             rejectionMessage: null,
             processingStartedAt: null,
             updatedAt: now,
+            // ADR-0020 §5: o XML autorizado (com o tomador) só em repouso cifrado.
+            ...(outcome.xml && nfseBelongsTo(outcome.xml, outcome.accessKey)
+              ? {
+                  nfseXmlSealed: this.xmlCipher.seal(
+                    { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId, documentId: doc.documentId },
+                    outcome.xml,
+                  ),
+                  nfseXmlStoredAt: now,
+                }
+              : {}),
           },
         });
         await this.record(doc, 'fiscal.document_authorized', { number, environment: outcome.environment }, tx);

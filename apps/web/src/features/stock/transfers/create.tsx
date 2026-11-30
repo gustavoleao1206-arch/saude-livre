@@ -1,0 +1,325 @@
+"use client";
+import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
+import * as C from "@sl/contracts";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import {
+  StockPage,
+  useStock,
+  useSupplies,
+  useLoad,
+  LoadState,
+  allPages,
+  Field,
+  Section,
+  Notice,
+  Modal,
+  dateLabel,
+  temperatureLabel,
+} from "../shared";
+import { TransferForm, useTransfers, withTemperature } from "./shared";
+export function TransferCreatePage({ request = false }: { request?: boolean }) {
+  return (
+    <StockPage
+      title={request ? "Pedir vacinas" : "Enviar vacinas"}
+      permission={request ? "stock.transfer.request" : "stock.transfer"}
+    >
+      <TransferCreate request={request} />
+    </StockPage>
+  );
+}
+export function TransferCreate({
+  request = false,
+  transfer,
+  onSaved,
+  onReload,
+}: {
+  request?: boolean;
+  transfer?: C.StockTransfer;
+  onSaved?: (t: C.StockTransfer) => void;
+  onReload?: () => void;
+}) {
+  const data = useTransfers();
+  const { stock, unitId } = useStock();
+  const { catalog } = useSupplies();
+  const router = useRouter();
+  const state = useLoad(
+    useCallback(
+      async () => ({
+        units: (await data.units()).items,
+        products: request ? await allPages((cursor) => catalog.listProducts({ status: "active", cursor })) : [],
+        balances: request
+          ? []
+          : (await allPages((cursor) => stock.balances({ unitId, cursor })))
+              .filter((b) => b.available > 0 && !b.expired && !b.recallActive)
+              .sort((a, b) => a.lot.expiresOn.localeCompare(b.lot.expiresOn)),
+      }),
+      [data, catalog, stock, unitId, request],
+    ),
+  );
+  const [draft, setDraft] = useState<C.StockTransferDispatchCreate>();
+  const done = (t: C.StockTransfer) => {
+    if (onSaved) onSaved(t);
+    else router.push(`/estoque/transferencias/${t.id}`);
+  };
+  const units = state.data?.units ?? [];
+  const dispatchSchema = z.preprocess((value) => {
+    if (!value || typeof value !== "object") return value;
+    const v = value as Record<string, unknown>;
+    const from = units.find((u) => u.id === unitId),
+      to = units.find((u) => u.id === v.toUnitId);
+    return { ...v, nfeKey: from && to && from.legalEntityId === to.legalEntityId ? null : v.nfeKey || null };
+  }, C.StockTransferDispatchCreateSchema);
+  const schema = withTemperature(dispatchSchema).superRefine((v, ctx) => {
+    if (!C.isTransferTemperatureInRange(v.temperature))
+      ctx.addIssue({
+        code: "custom",
+        path: ["temperature"],
+        message: `A caixa deve sair entre ${C.STOCK_TRANSFER_TEMPERATURE_RANGE.minC} °C e ${C.STOCK_TRANSFER_TEMPERATURE_RANGE.maxC} °C`,
+      });
+    const from = units.find((u) => u.id === unitId),
+      to = units.find((u) => u.id === v.toUnitId);
+    if (from && to && from.legalEntityId !== to.legalEntityId && !v.nfeKey)
+      ctx.addIssue({ code: "custom", path: ["nfeKey"], message: "Informe a chave da NF-e de transferência" });
+    v.lines.forEach((line, i) => {
+      const b = state.data?.balances.find((b) => b.lot.id === line.lotId);
+      if (b && line.doses > b.available)
+        ctx.addIssue({ code: "custom", path: ["lines", i, "doses"], message: "Quantidade maior que o disponível" });
+      if (b && b.daysToExpiry < C.STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY)
+        ctx.addIssue({
+          code: "custom",
+          path: ["lines", i, "lotId"],
+          message: `O lote precisa de pelo menos ${C.STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY} dias de validade`,
+        });
+    });
+  });
+  return (
+    <>
+      <LoadState state={state} />
+      {state.data &&
+        (request ? (
+          <TransferForm
+            schema={C.StockTransferRequestCreateSchema}
+            defaults={{ fromUnitId: "", toUnitId: unitId, items: [{ productId: "", doses: null }], note: "" }}
+            label="Confirmar pedido"
+            onSave={async (v) => done(await data.request(v))}
+          >
+            <p>Destino: {units.find((u) => u.id === unitId)?.name}</p>
+            <Field
+              name="fromUnitId"
+              label="Origem"
+              required
+              options={Object.fromEntries(units.filter((u) => u.id !== unitId).map((u) => [u.id, u.name]))}
+            />
+            <RequestLines products={state.data.products} />
+            <Field name="note" label="Observação" type="textarea" />
+          </TransferForm>
+        ) : (
+          <TransferForm
+            schema={schema}
+            defaults={{
+              fromUnitId: unitId,
+              toUnitId: transfer?.toUnit.id ?? "",
+              lines: initialLines(transfer, state.data.balances),
+              temperature: "",
+              nfeKey: null,
+              note: "",
+            }}
+            label="Revisar envio"
+            onSave={async (v) => setDraft(v)}
+          >
+            <p>Origem: {units.find((u) => u.id === unitId)?.name}</p>
+            {transfer && (
+              <Notice>
+                Pedido para {transfer.toUnit.name}. Ajuste os lotes e as doses conforme o disponível.{" "}
+                {transfer.items.map((i) => `${i.tradeName}: ${i.doses} doses`).join(" · ")}
+              </Notice>
+            )}
+            <DispatchFields
+              units={units}
+              balances={state.data.balances}
+              unitId={unitId}
+              fixedDestination={transfer?.toUnit.id}
+            />
+          </TransferForm>
+        ))}
+      {draft && (
+        <Modal title="Confirmar envio" onClose={() => setDraft(undefined)}>
+          <p>
+            Destino: <strong>{units.find((u) => u.id === draft.toUnitId)?.name}</strong>
+          </p>
+          <ul className="space-y-2">
+            {draft.lines.map((l) => {
+              const b = state.data?.balances.find((b) => b.lot.id === l.lotId);
+              return (
+                <li key={l.lotId}>
+                  {b?.lot.product.tradeName} · Lote {b?.lot.lotNumber} · {l.doses} doses
+                </li>
+              );
+            })}
+          </ul>
+          <p>Temperatura: {temperatureLabel(draft.temperature)} °C</p>
+          <TransferForm
+            schema={z.object({})}
+            defaults={{}}
+            label="Confirmar envio"
+            onReload={onReload}
+            onSave={async () =>
+              done(
+                transfer
+                  ? await data.dispatch(transfer.id, { ...draft, version: transfer.version })
+                  : await data.dispatchDirect(draft),
+              )
+            }
+          >
+            <p>Confirme os lotes, as doses e a temperatura acima.</p>
+          </TransferForm>
+        </Modal>
+      )}
+    </>
+  );
+}
+function initialLines(t: C.StockTransfer | undefined, balances: C.StockBalance[]) {
+  const lines: { lotId: string; doses: number | null }[] = [];
+  for (const item of t?.items ?? []) {
+    let left = item.doses;
+    for (const b of balances.filter(
+      (b) => b.lot.product.id === item.productId && b.daysToExpiry >= C.STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY,
+    )) {
+      if (left <= 0 || lines.length >= C.STOCK_TRANSFER_MAX_LINES) break;
+      const doses = Math.min(left, b.available);
+      lines.push({ lotId: b.lot.id, doses });
+      left -= doses;
+    }
+  }
+  return lines.length ? lines : [{ lotId: "", doses: null }];
+}
+function RequestLines({ products }: { products: C.VaccineProduct[] }) {
+  const { control } = useFormContext();
+  const { fields, append, remove } = useFieldArray({ control, name: "items" });
+  return (
+    <Section title="Vacinas">
+      {fields.map((f, i) => (
+        <fieldset key={f.id} className="min-w-0 space-y-3 rounded-lg border p-3">
+          <legend>Vacina {i + 1}</legend>
+          <Field
+            name={`items.${i}.productId`}
+            label={`Apresentação ${i + 1}`}
+            options={Object.fromEntries(products.map((p) => [p.id, p.tradeName]))}
+          />
+          <Field name={`items.${i}.doses`} label={`Doses ${i + 1}`} type="number" />
+          <Button type="button" variant="ghost" disabled={fields.length === 1} onClick={() => remove(i)}>
+            Remover vacina {i + 1}
+          </Button>
+        </fieldset>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={fields.length >= C.STOCK_TRANSFER_MAX_LINES}
+        onClick={() => append({ productId: "", doses: null })}
+      >
+        Adicionar vacina
+      </Button>
+    </Section>
+  );
+}
+function DispatchFields({
+  units,
+  balances,
+  unitId,
+  fixedDestination,
+}: {
+  units: C.StockTransferUnitOption[];
+  balances: C.StockBalance[];
+  unitId: string;
+  fixedDestination?: string;
+}) {
+  const { control } = useFormContext();
+  const values = useWatch({ control });
+  const { fields, append, remove } = useFieldArray({ control, name: "lines" });
+  const from = units.find((u) => u.id === unitId),
+    to = units.find((u) => u.id === values.toUnitId);
+  const temperature = temperatureInputValue(values.temperature);
+  return (
+    <>
+      <Field
+        name="toUnitId"
+        label="Destino"
+        options={Object.fromEntries(
+          units
+            .filter((u) => u.id !== unitId && (!fixedDestination || u.id === fixedDestination))
+            .map((u) => [u.id, u.name]),
+        )}
+      />
+      <Section title="Lotes em ordem de validade (FEFO)">
+        {!balances.length && <Notice>Nenhum lote disponível na origem.</Notice>}
+        {fields.map((f, i) => {
+          const b = balances.find((b) => b.lot.id === values.lines?.[i]?.lotId);
+          return (
+            <fieldset key={f.id} className="min-w-0 space-y-3 rounded-lg border p-3">
+              <legend>Lote {i + 1}</legend>
+              <Field
+                name={`lines.${i}.lotId`}
+                label={`Lote ${i + 1}`}
+                options={Object.fromEntries(
+                  balances.map((b) => [
+                    b.lot.id,
+                    `${b.lot.product.tradeName} · ${b.lot.lotNumber} · ${dateLabel(b.lot.expiresOn)} · ${b.available} disponíveis`,
+                  ]),
+                )}
+              />
+              {b && (
+                <p>
+                  {b.lot.product.vaccineName} · {b.available} doses disponíveis
+                </p>
+              )}
+              {b && b.daysToExpiry < C.STOCK_SHORT_EXPIRY_DAYS && (
+                <Notice>
+                  Validade curta: lote {b.lot.lotNumber} vence em {b.daysToExpiry} dias.
+                </Notice>
+              )}
+              <Field name={`lines.${i}.doses`} label={`Doses do lote ${i + 1}`} type="number" />
+              <Button type="button" variant="ghost" disabled={fields.length === 1} onClick={() => remove(i)}>
+                Remover lote {i + 1}
+              </Button>
+            </fieldset>
+          );
+        })}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={fields.length >= C.STOCK_TRANSFER_MAX_LINES}
+          onClick={() => append({ lotId: "", doses: null })}
+        >
+          Adicionar lote
+        </Button>
+      </Section>
+      <Field
+        name="temperature"
+        label="Temperatura da caixa na saída (°C)"
+        help="Informe com até 1 casa decimal, por exemplo 4,5."
+      />
+      {temperature !== null && !C.isTransferTemperatureInRange(temperature) && (
+        <Notice>A temperatura está fora da faixa de 2 °C a 8 °C. Ajuste antes de enviar.</Notice>
+      )}
+      {from && to && from.legalEntityId !== to.legalEntityId && (
+        <Field
+          name="nfeKey"
+          label="Chave da NF-e de transferência"
+          required
+          format={(s) => s.replace(/\s/g, "")}
+          help="A NF-e de transferência é emitida fora do sistema, pelo ERP ou pelo contador."
+        />
+      )}
+      <Field name="note" label="Observação" type="textarea" />
+    </>
+  );
+}
+export function temperatureInputValue(value: unknown) {
+  return typeof value === "string" && value.trim() && Number.isFinite(Number(value.replace(",", ".")))
+    ? Number(value.replace(",", "."))
+    : null;
+}

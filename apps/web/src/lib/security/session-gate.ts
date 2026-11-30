@@ -13,6 +13,8 @@ export const SESSION_ROUTE_SEGMENTS = [
   "agendamentos",
   "aplicacoes",
   "auditoria",
+  // M14 (ADR-0025, T-0052): a lista completa da central de avisos.
+  "avisos",
   "catalogo",
   "compras",
   "configuracoes",

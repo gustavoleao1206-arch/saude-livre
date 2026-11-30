@@ -18,6 +18,16 @@ interface FiscalStore {
   settings: C.FiscalSettings[];
   documents: C.FiscalDocument[];
   sequences: Record<string, number>;
+  certificates: Record<string, C.FiscalCertificate>;
+  cancelRejections: Record<string, string>;
+  cancelReasons: Record<string, C.FiscalCancelReasonCode>;
+  /** Controle de teste por nota e formato; remova a entrada para permitir nova tentativa. */
+  downloadRejections: Record<
+    string,
+    Partial<
+      Record<"xml" | "danfse", { code: "fiscal.provider_unavailable" | "fiscal.document_without_xml"; detail: string }>
+    >
+  >;
 }
 const stores = new Map<string, FiscalStore>();
 export function resetFiscalStore() {
@@ -26,7 +36,15 @@ export function resetFiscalStore() {
 export function getFiscalStore(session: C.SessionContext): FiscalStore {
   let store = stores.get(session.tenant.id);
   if (!store) {
-    store = { settings: [], documents: [], sequences: {} };
+    store = {
+      settings: [],
+      documents: [],
+      sequences: {},
+      certificates: {},
+      cancelRejections: {},
+      cancelReasons: {},
+      downloadRejections: {},
+    };
     stores.set(session.tenant.id, store);
   }
   const entities = [
@@ -52,6 +70,8 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
         cbsRate: "0.90",
         ibsRate: "0.10",
         certificateConfigured: false,
+        certificateExpiresAt: null,
+        national: C.FiscalNationalSettingsUpdateSchema.parse({}),
         version: 0,
         updated: null,
       }),
@@ -88,6 +108,17 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     if (!settings?.enabled || !settings.serviceCode) fail("fiscal.not_configured");
     return settings;
   }
+  function downloadable(id: string, format: "xml" | "danfse") {
+    const d = document(id, "fiscal.read");
+    if (
+      (d.environment !== "homologation" && d.environment !== "production") ||
+      (d.status !== "authorized" && d.status !== "cancelled")
+    )
+      fail("fiscal.document_without_xml");
+    const rejection = db().downloadRejections[id]?.[format];
+    if (rejection) fail(rejection.code, undefined, rejection.detail);
+    return d;
+  }
   return {
     settings: async () => {
       allow("fiscal.settings.manage", true);
@@ -98,8 +129,23 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
       const value = parse(C.FiscalSettingsUpdateRequestSchema, input);
       const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
       version(row, value);
+      if (value.national) {
+        if (value.national.environment === "production") fail("fiscal.national_production_locked");
+        if (value.national.environment !== "disabled") {
+          const certificate = db().certificates[legalEntityId];
+          if (!certificate || new Date(certificate.notAfter).getTime() <= Date.now())
+            fail("fiscal.national_certificate_required");
+        }
+        if (value.national.dpsSeries === row.national?.dpsSeries)
+          value.national.dpsNextNumber = Math.max(value.national.dpsNextNumber, row.national.dpsNextNumber);
+        if (value.national.approximateTaxes) {
+          for (const tax of ["federal", "state", "municipal"] as const)
+            value.national.approximateTaxes[tax] = Number(value.national.approximateTaxes[tax]).toFixed(2);
+        }
+      }
       const enabledAt = value.enabled ? (row.enabledAt ?? now()) : null;
       Object.assign(row, value, {
+        national: value.national ?? row.national,
         version: row.version + 1,
         configured: true,
         enabledAt,
@@ -166,8 +212,77 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
       const d = document(id, "fiscal.write");
       const value = parse(C.FiscalDocumentCancelRequestSchema, input);
       if (d.status !== "authorized") fail("fiscal.invalid_status");
+      if (db().cancelRejections[id]) fail("fiscal.cancel_rejected", undefined, db().cancelRejections[id]);
+      db().cancelReasons[id] = value.reasonCode;
       Object.assign(d, { status: "cancelled", cancelled: { ...stamp(session), reason: value.reason } });
       return parse(C.FiscalDocumentSchema, clone(d));
+    },
+    certificate: async (legalEntityId) => {
+      allow("fiscal.settings.manage", true);
+      if (!db().settings.some((s) => s.legalEntityId === legalEntityId)) fail("resource.not_found");
+      const certificate = db().certificates[legalEntityId];
+      return parse(C.FiscalCertificateStateSchema, {
+        certificate: certificate
+          ? clone({
+              ...certificate,
+              expiresInDays: Math.floor((new Date(certificate.notAfter).getTime() - Date.now()) / 86_400_000),
+            })
+          : null,
+      });
+    },
+    uploadCertificate: async (legalEntityId, input) => {
+      allow("fiscal.settings.manage", true);
+      const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
+      if (!input.pfxBase64) fail("fiscal.certificate_invalid", "pfxBase64");
+      const value = parse(C.FiscalCertificateUploadRequestSchema, input);
+      if (value.password !== "senha-de-teste") fail("fiscal.certificate_invalid");
+      // Bytes fictícios não são abertos nem armazenados. Só metadados permanecem no mock.
+      const certificate = parse(C.FiscalCertificateSchema, {
+        id: id(),
+        legalEntityId,
+        status: "active",
+        cnpj: row.cnpj,
+        subjectName: "Titular fictício do certificado A1",
+        issuerName: "Emissora fictícia de testes",
+        serialNumber: "SERIE-FICTICIA",
+        fingerprint: "0".repeat(64),
+        notBefore: now(),
+        notAfter: new Date(Date.now() + 365 * 86_400_000).toISOString(),
+        expiresInDays: 365,
+        uploaded: stamp(session),
+        ended: null,
+      });
+      db().certificates[legalEntityId] = certificate;
+      row.certificateConfigured = true;
+      row.certificateExpiresAt = certificate.notAfter;
+      return parse(C.FiscalCertificateStateSchema, clone({ certificate }));
+    },
+    downloadXml: async (id) => {
+      const d = downloadable(id, "xml");
+      return {
+        fileName: `NFSe-${d.number}.xml`,
+        blob: new Blob(['<?xml version="1.0" encoding="UTF-8"?><NFSe>Documento fictício, sem valor fiscal.</NFSe>'], {
+          type: "application/xml",
+        }),
+      };
+    },
+    downloadDanfse: async (id) => {
+      const d = downloadable(id, "danfse");
+      return {
+        fileName: `DANFSe-${d.number}.pdf`,
+        blob: new Blob(["%PDF-1.4\n% DANFSe fictício para testes, sem valor fiscal.\n%%EOF"], {
+          type: "application/pdf",
+        }),
+      };
+    },
+    removeCertificate: async (legalEntityId) => {
+      allow("fiscal.settings.manage", true);
+      const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
+      if (!db().certificates[legalEntityId]) fail("resource.not_found");
+      delete db().certificates[legalEntityId];
+      row.certificateConfigured = false;
+      row.certificateExpiresAt = null;
+      return { certificate: null };
     },
   };
 }
@@ -181,7 +296,8 @@ export function processFiscalQueue(session: C.SessionContext) {
       d.rejection = { code: "E0312", message: "Código de tributação nacional inválido para o município (simulação)." };
     } else {
       d.status = "authorized";
-      d.environment = "simulated";
+      const environment = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national?.environment;
+      d.environment = environment && environment !== "disabled" ? environment : "simulated";
       d.number = String((db.sequences[d.legalEntity.id] = (db.sequences[d.legalEntity.id] ?? 0) + 1));
       d.accessKey = `SIM${d.id.replaceAll("-", "").toUpperCase()}`;
       d.issuedAt = now();

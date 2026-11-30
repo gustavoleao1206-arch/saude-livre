@@ -9,6 +9,8 @@ import { StockAlertsService } from './stock-alerts.service.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { StockReadsService } from './stock-reads.service.js';
 import { StockReconciliationService } from './stock-reconciliation.service.js';
+import { StockTransfersController } from './stock-transfers.controller.js';
+import { StockTransfersService } from './stock-transfers.service.js';
 
 /**
  * M04 — estoque de vacinas (ADR-0010: a `stock_post` é o único escritor do saldo e do razão), com a
@@ -16,7 +18,7 @@ import { StockReconciliationService } from './stock-reconciliation.service.js';
  */
 @Module({
   imports: [MaintenanceModule],
-  controllers: [StockController, StockInventoriesController, ColdEquipmentsController],
+  controllers: [StockController, StockInventoriesController, ColdEquipmentsController, StockTransfersController],
   providers: [
     StockReadsService,
     ReceiptsService,
@@ -25,6 +27,9 @@ import { StockReconciliationService } from './stock-reconciliation.service.js';
     ColdChainService,
     StockAlertsService,
     StockReconciliationService,
+    StockTransfersService,
   ],
+  // M14a (ADR-0025): a central de avisos lê os alertas do estoque.
+  exports: [StockAlertsService],
 })
 export class StockModule {}

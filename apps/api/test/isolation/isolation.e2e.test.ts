@@ -779,8 +779,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const familiaA = await semearFamilia(admin, 'A', t.clock.now());
   const familiaB = await semearFamilia(adminB, 'B', t.clock.now());
   // (M03/M04) Vacina, apresentação e fornecedor em cada rede, pela API.
-  const suprimentosA = await semearSuprimentos(admin, 'A', un.MCZ, t.clock.now());
-  const suprimentosB = await semearSuprimentos(adminB, 'B', redeB.unidades.BEL, t.clock.now());
+  const suprimentosA = await semearSuprimentos(admin, 'A', un.MCZ, t.clock.now(), un.REC);
+  const suprimentosB = await semearSuprimentos(adminB, 'B', redeB.unidades.BEL, t.clock.now(), redeB.unidades.MAO);
   // (Etapa 4a) Configuração comercial e financeira em cada rede, pela API.
   const comercialA = await semearDevolucao(
     owner,

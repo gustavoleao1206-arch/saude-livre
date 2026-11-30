@@ -64,7 +64,9 @@ async function main(): Promise<number> {
     );
     out(`Banco: ${databaseNameOf(url)} · Rede: ${tenant.name}`);
     out(`Novas (${preview.created.length}): ${preview.created.join('; ') || '—'}`);
-    out(`Recebem a linha do cartão (${preview.grouped.length}): ${preview.grouped.join('; ') || '—'}`);
+    out(
+      `Recebem a linha do cartão ou o código do SI-PNI (${preview.grouped.length}): ${preview.grouped.join('; ') || '—'}`,
+    );
     out(`Já existem (${preview.skipped.length}): ${preview.skipped.join('; ') || '—'}`);
     const changes = preview.created.length + preview.grouped.length;
     if (values['dry-run'] || changes === 0) return 0;
@@ -85,7 +87,7 @@ async function main(): Promise<number> {
       importVaccines(tx, tenant.id, SBIM_2026_PRIVATE_VACCINES),
     );
     out(
-      `Cadastradas: ${result.created.length} · com a linha do cartão: ${result.grouped.length} · sem mudança: ${result.skipped.length}.`,
+      `Cadastradas: ${result.created.length} · com a linha do cartão ou o código do SI-PNI: ${result.grouped.length} · sem mudança: ${result.skipped.length}.`,
     );
     return 0;
   } finally {

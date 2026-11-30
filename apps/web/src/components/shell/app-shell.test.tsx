@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { beforeAll, beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "next-themes";
@@ -18,12 +18,16 @@ vi.mock("next/navigation", () => ({
 // Chamadas reais da API substituídas: o shell recebe a sessão do servidor por propriedade.
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 vi.mock("@/features/auth/data", () => ({ logout: vi.fn() }));
+vi.mock("@/features/notifications/data", () => ({
+  createNotificationsData: () => ({ list: vi.fn().mockResolvedValue({ items: [], unseen: 0 }) }),
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.clearAllMocks();
   document.cookie = "sidebar_state=; max-age=0; path=/";
   localStorage.clear();
 });
+afterEach(() => vi.unstubAllEnvs());
 function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolean; profile?: MockProfile }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="light">
@@ -37,6 +41,23 @@ function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolea
   );
 }
 describe("App Shell", () => {
+  it.each([true, false])("omite os avisos e o rodapé lateral em produção (menu aberto: %s)", (defaultOpen) => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { container } = render(<Shell defaultOpen={defaultOpen} />);
+    expect(screen.queryByText("Ambiente de demonstração")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Dados fictícios para demonstração/)).not.toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(/^SAÚDE LIVRE CRM$/);
+    expect(container.querySelector('[data-slot="sidebar-footer"]')).not.toBeInTheDocument();
+    expect(container.querySelector(".lucide-flask-conical")).not.toBeInTheDocument();
+  });
+  it("mantém os avisos e o ícone de demonstração no ambiente de teste", () => {
+    const { container } = render(<Shell />);
+    expect(screen.getByText("Ambiente de demonstração")).toBeVisible();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent(/^SAÚDE LIVRE CRM · Dados fictícios para demonstração$/);
+    const sidebarFooter = container.querySelector('[data-slot="sidebar-footer"]');
+    expect(sidebarFooter).toHaveTextContent("Ambiente de demonstração");
+    expect(sidebarFooter?.querySelector(".lucide-flask-conical")).toBeInTheDocument();
+  });
   it("recolhe, expande e persiste a preferência em cookie", async () => {
     const user = userEvent.setup();
     const { container, unmount } = render(<Shell />);
@@ -135,11 +156,11 @@ describe("App Shell", () => {
       await waitFor(() => expect(localStorage.getItem("theme")).toBe(value));
     }
   });
-  it("notificações: estado vazio, sem itens fictícios (ainda não há API de notificações)", async () => {
+  it("avisos: estado vazio retornado pela API, sem itens fictícios", async () => {
     const user = userEvent.setup();
     render(<Shell />);
-    await user.click(screen.getByRole("button", { name: "Notificações" }));
-    expect(screen.getByText("Nenhuma notificação")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Avisos: 0 não vistos" }));
+    expect(await screen.findByText("Nenhum aviso nesta unidade.")).toBeVisible();
     expect(screen.queryByText(/Lotes próximos do vencimento|Sua agenda de hoje/)).not.toBeInTheDocument();
   });
   it("menu sem contadores fixos (o antigo “24” de Agendamentos)", () => {

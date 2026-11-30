@@ -1,10 +1,11 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import Link from "next/link";
 import { useCallback, useState, useEffect, useMemo } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
-import { Button } from "@/components/ui/button";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import {
@@ -14,7 +15,6 @@ import {
   Section,
   Table,
   Field,
-  Modal,
   Notice,
   Result,
   dateLabel,
@@ -399,18 +399,30 @@ export function BatchResult({
               <SignedMoney value={l.amount} />
             </td>
             <td>
-              {l.reversed ? (
+              {l.reversed && (
                 <>
                   <Stamp value={l.reversed} />
                   <p>{l.reversed.reason}</p>
                 </>
-              ) : network("finance.approve") && batch.recorded.userId !== session.user.id ? (
-                <Button variant="outline" onClick={() => setReverse(l)}>
-                  Estornar linha
-                </Button>
-              ) : (
-                "Outra pessoa pode estornar"
               )}
+              <RecordActions
+                label={l.titleDescription}
+                items={[
+                  {
+                    key: "delete",
+                    label: "Excluir",
+                    tone: "danger",
+                    disabledReason: l.reversed
+                      ? "Baixa já estornada."
+                      : !network("finance.approve")
+                        ? "Sem permissão de rede para estornar baixas."
+                        : batch.recorded.userId === session.user.id
+                          ? "Quem registrou a baixa não estorna: peça a outra pessoa."
+                          : null,
+                    onSelect: () => setReverse(l),
+                  },
+                ]}
+              />
             </td>
           </tr>
         ))}
@@ -419,23 +431,17 @@ export function BatchResult({
         Abrir extrato da conta
       </Link>
       {reverse && (
-        <Modal title="Estornar linha da baixa" onClose={() => setReverse(null)}>
-          <CommerceForm
-            schema={C.SettlementReversalRequestSchema}
-            defaults={{ reason: "" }}
-            onSave={async (v) => {
-              onChange(await finance.reverseSettlement(reverse.id, v));
-              setReverse(null);
-              setResult("Linha estornada por um novo movimento. Título atualizado.");
-            }}
-          >
-            <p>
-              {reverse.titleDescription} · {formatMoney(reverse.principal)}
-            </p>
-            <Notice>A devolução já paga não se estorna. O estorno precisa ser registrado por outra pessoa.</Notice>
-            <Field name="reason" label="Motivo do estorno" type="textarea" />
-          </CommerceForm>
-        </Modal>
+        <DeleteDialog
+          effect="reverse"
+          recordName="esta baixa"
+          description="Será lançado um estorno com o motivo; o título volta a ficar em aberto."
+          reason={{ kind: "text" }}
+          onClose={() => setReverse(null)}
+          onConfirm={async (reason) => {
+            onChange(await finance.reverseSettlement(reverse.id, { reason }));
+            setResult("Linha estornada por um novo movimento. Título atualizado.");
+          }}
+        />
       )}
     </Section>
   );
@@ -497,44 +503,51 @@ export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; o
               <Stamp value={line.recorded} />
             </td>
             <td>
-              {line.reversed ? (
+              {line.reversed && (
                 <>
                   <Stamp value={line.reversed} />
                   <p>{line.reversed.reason}</p>
                 </>
-              ) : title.origin !== "refund" &&
-                !title.writtenOff &&
-                network("finance.approve") &&
-                line.recorded.userId !== session.user.id ? (
-                <Button variant="outline" onClick={() => setReverse(line)}>
-                  Estornar
-                </Button>
-              ) : (
-                "—"
               )}
+              <RecordActions
+                label={`${title.description}: ${dateLabel(line.settledOn)}`}
+                items={[
+                  {
+                    key: "delete",
+                    label: "Excluir",
+                    tone: "danger",
+                    disabledReason: line.reversed
+                      ? "Baixa já estornada."
+                      : title.origin === "refund"
+                        ? "Devolução já paga: não se estorna."
+                        : title.writtenOff
+                          ? "Título com saldo abatido: não se estorna."
+                          : !network("finance.approve")
+                            ? "Sem permissão de rede para estornar baixas."
+                            : line.recorded.userId === session.user.id
+                              ? "Quem registrou a baixa não estorna: peça a outra pessoa."
+                              : null,
+                    onSelect: () => setReverse(line),
+                  },
+                ]}
+              />
             </td>
           </tr>
         ))}
       </Table>
       {!title.settlements.length && <p>Nenhuma baixa registrada.</p>}
       {reverse && (
-        <Modal title="Estornar baixa do título" onClose={() => setReverse(null)}>
-          <CommerceForm
-            schema={C.SettlementReversalRequestSchema}
-            defaults={{ reason: "" }}
-            label="Confirmar estorno"
-            onSave={async (v) => {
-              await finance.reverseSettlement(reverse.id, v);
-              setReverse(null);
-              onChange();
-            }}
-          >
-            <p>
-              {title.description} · {dateLabel(reverse.settledOn)} · {formatMoney(reverse.principal)}
-            </p>
-            <Field name="reason" label="Motivo do estorno" type="textarea" />
-          </CommerceForm>
-        </Modal>
+        <DeleteDialog
+          effect="reverse"
+          recordName="esta baixa"
+          description="Será lançado um estorno com o motivo; o título volta a ficar em aberto."
+          reason={{ kind: "text" }}
+          onClose={() => setReverse(null)}
+          onConfirm={async (reason) => {
+            await finance.reverseSettlement(reverse.id, { reason });
+            onChange();
+          }}
+        />
       )}
     </Section>
   );

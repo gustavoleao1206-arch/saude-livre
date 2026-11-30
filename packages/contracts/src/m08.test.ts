@@ -11,6 +11,12 @@ import {
   PERMISSION_CATALOG,
   problemCodeInfo,
   maskCns,
+  RNDS_DOSE_CODES,
+  RNDS_IMMUNOBIOLOGICALS,
+  RNDS_PRIVATE_SERVICE_STRATEGY,
+  RNDS_ROUTE_CODES,
+  RNDS_SITE_CODES,
+  SipniCodeSchema,
   ProfessionalRegistrySchema,
   ProfessionalRegistryUpdateRequestSchema,
   ProfessionalRegistryViewSchema,
@@ -45,6 +51,16 @@ describe('M08 (0.8.0): registro de aplicações (ADR-0013)', () => {
     });
     expect(ProfessionalRegistrySchema.safeParse({ council: 'COREN', number: '12', uf: 'AL' }).success).toBe(false);
     expect(ProfessionalRegistrySchema.safeParse({ council: 'COREN', number: '12345', uf: 'XX' }).success).toBe(false);
+  });
+
+  it('códigos da RNDS (0.22.2): só imunobiológico ativo da tabela; dose, via e local com código para cada valor', () => {
+    expect(SipniCodeSchema.parse(' 107 ')).toBe('107');
+    for (const code of ['18', '999', '', 'VPC20']) expect(SipniCodeSchema.safeParse(code).success).toBe(false);
+    expect(new Set(RNDS_IMMUNOBIOLOGICALS.map((i) => i.code)).size).toBe(RNDS_IMMUNOBIOLOGICALS.length);
+    expect(Object.keys(RNDS_DOSE_CODES)).toEqual([...APPLICATION_DOSES]);
+    expect(Object.keys(RNDS_SITE_CODES).sort()).toEqual([...APPLICATION_SITES].sort());
+    expect(RNDS_ROUTE_CODES.intramuscular.code).toBe('10890');
+    expect(RNDS_PRIVATE_SERVICE_STRATEGY.code).toBe('8');
   });
 
   it('CNES repetido entre as unidades ativas (0.22.1): 409 no campo cnes', () => {

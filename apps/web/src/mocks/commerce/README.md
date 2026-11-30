@@ -49,3 +49,16 @@ Mantidos os comportamentos 4a: alçada efetiva calculada na confirmação; reedi
 - Modelos mensais ficam em `recurring`: rascunho, a aprovar, ativo, encerrado ou cancelado. Alterar o ativo exige nova aprovação e preserva os títulos. A geração usa o dia original, ajusta meses curtos, respeita início/fim e não repete modelo/vencimento. O mock simula o job na aprovação e nas consultas de modelos ativos, com o relógio `commerceMockControls.now`; não existe temporizador em segundo plano.
 - Os alertas `paid_upfront_to_review` e `recurring_to_approve` são acrescentados em `finance.ts`, após as verificações e os alertas existentes de `reports.ts`.
 - `front-one.test.ts` cobre as regras e invariantes; `front-one-screens.test.tsx` troca as fachadas no próprio arquivo e cobre os fluxos de interface. Fachadas, contratos e adaptador E2E continuam sob responsabilidade do Claude.
+
+## Exclusão com histórico — T-0034 / contratos 0.23.0
+
+- `reverseTransfer` exige `finance.approve` em ambas as contas (rede para a conta sem unidade); falta de alcance responde `resource.not_found`. Só outra pessoa, que não registrou nem confirmou, estorna uma transferência concluída ou um depósito em trânsito/concluído.
+- `post("transfer_reversal")` acrescenta estornos do último movimento ao primeiro: destino, saída do trânsito, diferença, entrada no trânsito e origem. Cada estorno referencia o movimento original e aparece no extrato com a transferência e o novo carimbo. O rollback preserva o registro e o razão se algum saldo protegido ficaria negativo.
+- `cancelPrice` exige gestão de preços de rede, aceita só preço futuro e é idempotente quando já cancelado. O preço permanece no histórico, mas não participa do preço vigente nem ocupa a vigência para um novo cadastro.
+- Os testes `tests/commerce/record-deletion*.test.*` exercitam permissões, situações, carimbos, concorrência, razão, diferenças de chegada e fachadas das telas.
+
+## Ações do financeiro e fluxo realizado — T-0049
+
+- As telas usam `RecordActions` e `DeleteDialog`, preservando as operações das fachadas. As ações indisponíveis explicam situação, autoria ou permissão. Rascunho de despesa fixa usa a transição de cancelamento disponível, com motivo; o registro permanece no histórico.
+- O fluxo realizado exclui saldo inicial, transferências e estornos vinculados a transferências. Quando o estorno referencia um pedido de sangria, o vínculo é encontrado pelo movimento original. Na conta de trânsito entram somente a diferença de chegada e seu estorno, que devolve a perda ou sobra sem contar a volta entre contas.
+- `tests/commerce/finance-record-actions.test.tsx` cobre as telas com fachadas espionadas; `record-deletion.test.ts` verifica transferências, depósitos com diferença para menos/mais e estorno da sangria no fluxo realizado.

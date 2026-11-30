@@ -99,12 +99,14 @@ function AppSidebar() {
           ))}
         </nav>
       </SidebarContent>
-      <SidebarFooter className="border-t border-sidebar-border p-4">
-        <div className="flex items-center gap-2 text-xs text-sidebar-foreground">
-          <FlaskConical className="size-4 shrink-0" />
-          {!compact && <span>Ambiente de demonstração</span>}
-        </div>
-      </SidebarFooter>
+      {process.env.NODE_ENV !== "production" && (
+        <SidebarFooter className="border-t border-sidebar-border p-4">
+          <div className="flex items-center gap-2 text-xs text-sidebar-foreground">
+            <FlaskConical className="size-4 shrink-0" />
+            {!compact && <span>Ambiente de demonstração</span>}
+          </div>
+        </SidebarFooter>
+      )}
     </Sidebar>
   );
 }
@@ -196,7 +198,7 @@ export function AppShell({
             {children}
           </main>
           <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
-            SAÚDE LIVRE CRM · Dados fictícios para demonstração
+            SAÚDE LIVRE CRM{process.env.NODE_ENV !== "production" && " · Dados fictícios para demonstração"}
           </footer>
         </div>
       </SidebarProvider>

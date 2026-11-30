@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,6 +22,7 @@ import { visibleNavigation } from "@/config/navigation";
 const calls = vi.hoisted(() => ({
   replace: vi.fn(),
   apply: vi.fn(),
+  reverse: vi.fn(),
   options: vi.fn(),
   record: vi.fn(),
   statement: vi.fn(),
@@ -41,6 +43,10 @@ vi.mock("@/features/applications/data", async () => {
         record: async (id: string) => {
           calls.record(id);
           return api.record(id);
+        },
+        reverse: async (id: string, input: C.ApplicationReversalRequest) => {
+          calls.reverse(id, input);
+          return api.reverse(id, input);
         },
         apply: async (input: C.ApplicationCreateRequest) => {
           calls.apply(input);
@@ -464,7 +470,9 @@ describe("Cartão e registro profissional", () => {
   it("usa a leitura compartilhada e oculta estorno de quem aplicou", async () => {
     const a = await applied();
     mount(<PatientApplications patient={await cardPatient(a)} />);
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Ações:/ }))[0]!);
     expect(await screen.findByText(/Quem registrou esta aplicação não pode/)).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: /^Estornar/ })).not.toBeInTheDocument();
     expect(db.recordReads).toEqual([a.patient.personId]);
   });
@@ -476,12 +484,13 @@ describe("Cartão e registro profissional", () => {
     mount(<PatientApplications patient={await cardPatient(a)} />, session);
     const slot = await screen.findByRole("group", { name: "Hepatite B · 1ª dose" });
     expect(within(slot).getByText("LOTE-TESTE-1")).toBeVisible();
-    await user.click(await screen.findByRole("button", { name: /^Estornar/ }));
+    await selectRecordAction("Excluir");
     await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
     expect(await screen.findByText(/Informe o motivo do estorno/)).toBeVisible();
     await user.type(screen.getByLabelText("Motivo do estorno"), "Correção de registro sintético.");
     await user.click(screen.getByRole("button", { name: "Confirmar estorno" }));
     expect(await screen.findByText("Aplicação estornada")).toBeVisible();
+    expect(calls.reverse).toHaveBeenCalledWith(a.id, { reason: "Correção de registro sintético." });
     expect(screen.getByText("Ana Exemplo · Vacina de demonstração").parentElement).toHaveClass("line-through");
     expect(
       within(screen.getByRole("group", { name: "Hepatite B · 1ª dose" })).getByText("sem registro"),
@@ -607,7 +616,7 @@ describe("M09: origem, descarte e envio simulado", () => {
     const s = getMockSession();
     s.user.id = applicationId(302);
     mount(<PatientApplications patient={await cardPatient(a)} />, s);
-    await userEvent.click(await screen.findByRole("button", { name: /^Estornar/ }));
+    await selectRecordAction("Excluir");
     await userEvent.type(screen.getByLabelText("Motivo do estorno"), "Produto descartado no teste");
     await userEvent.click(screen.getByLabelText("O produto foi descartado (não volta ao estoque)"));
     await userEvent.click(screen.getByRole("button", { name: "Confirmar estorno" }));

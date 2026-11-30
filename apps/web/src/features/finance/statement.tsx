@@ -17,6 +17,7 @@ import {
   dateLabel,
   formatMoney,
 } from "@/features/sales/shared";
+import { AccountActions } from "./accounts";
 import { SignedMoney } from "./shared";
 export function StatementPage({ id }: { id: string }) {
   return (
@@ -40,6 +41,7 @@ function Statement({ id }: { id: string }) {
         finance.statement(id, { limit: 1 }),
       ]);
       return {
+        details,
         name: details?.name ?? "Movimentos da conta",
         kind: details?.kind ?? "bank",
         balance: details?.kind === "cash_register" && details.balance === null ? null : statement.balance,
@@ -62,6 +64,16 @@ function Statement({ id }: { id: string }) {
         </Notice>
       )}
       <Section title={account.data?.name ?? "Movimentos da conta"}>
+        {account.data?.details && (
+          <AccountActions
+            variant="detail"
+            account={account.data.details}
+            onDone={() => {
+              account.reload();
+              list.reload();
+            }}
+          />
+        )}
         {account.data && (
           <>
             <p className="text-lg font-semibold">

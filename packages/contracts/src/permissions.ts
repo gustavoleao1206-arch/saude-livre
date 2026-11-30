@@ -12,6 +12,15 @@
  */
 export const PERMISSION_CATALOG = [
   { code: 'dashboard.view', module: 'core', sensitive: false, networkOnly: false, description: 'Ver o painel inicial' },
+  // (0.29.0, C-24, decisão 39) O painel gerencial: somas, contagens e médias, sem pessoa. Sensível (MFA): o Administrador e o
+  // Financeiro de rede (a rede e cada unidade) e o Gerente (as unidades do vínculo).
+  {
+    code: 'dashboard.management.read',
+    module: 'dashboard',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Ver o painel gerencial (receita, custo, despesas, resultado, vendas, estoque e inadimplência)',
+  },
   {
     code: 'patients.read',
     module: 'patients',
@@ -167,6 +176,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Registrar o contato com a pessoa da lista do CRM',
   },
+  // (0.23.0, C-23) Anular o registro de contato de outra pessoa, ou passadas 24 horas (o autor anula o próprio antes).
+  // Sensível: fica com o Gerente e o Administrador; a Recepção (sem MFA obrigatório) anula só o próprio, no prazo.
+  {
+    code: 'crm.void',
+    module: 'crm',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Anular o registro de contato do CRM de outra pessoa ou depois de 24 horas',
+  },
   {
     code: 'stock.read',
     module: 'stock',
@@ -230,6 +248,28 @@ export const PERMISSION_CATALOG = [
     sensitive: false,
     networkOnly: false,
     description: 'Registrar e corrigir leituras de temperatura',
+  },
+  // M10a (ADR-0024): transferência entre unidades. Códigos novos entram pela regra do papel.
+  {
+    code: 'stock.transfer',
+    module: 'stock',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Enviar e receber transferências de vacinas entre unidades (contagem cega no recebimento)',
+  },
+  {
+    code: 'stock.transfer.request',
+    module: 'stock',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Pedir vacinas a outra unidade e recusar os pedidos recebidos',
+  },
+  {
+    code: 'stock.transfer.resolve',
+    module: 'stock',
+    sensitive: true,
+    networkOnly: false,
+    description: 'Resolver a diferença de uma transferência (perda em trânsito, encontrada ou ficou na origem)',
   },
   {
     code: 'stock.recall.manage',

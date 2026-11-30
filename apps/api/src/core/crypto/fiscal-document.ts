@@ -1,0 +1,40 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { Inject, Injectable } from '@nestjs/common';
+import { APP_ENV } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
+import { AeadBox, type Bytes, deriveSubkey } from './secret-box.js';
+
+/** Finalidade HKDF da subchave do XML das notas (separada da do certificado A1 e da dos dados pessoais). */
+export const FISCAL_DOCUMENT_HKDF_INFO = 'sl:fiscal-doc:v1';
+
+/** Nota dona do XML: a rede, o CNPJ emitente e a linha de `fiscal_documents`. */
+export interface FiscalDocumentOwner {
+  readonly tenantId: string;
+  readonly legalEntityId: string;
+  readonly documentId: string;
+}
+
+const aadOf = (owner: FiscalDocumentOwner): string =>
+  `fiscal_document:${owner.tenantId}:${owner.legalEntityId}:${owner.documentId}:nfse_xml`;
+
+/**
+ * XML autorizado da NFS-e em repouso (ADR-0020 §5): traz o CPF ou o CNPJ e o nome do tomador. Mesmo esquema do
+ * certificado A1 (AES-256-GCM, subchave HKDF da `DATA_ENCRYPTION_KEY`), com finalidade própria e os dados associados
+ * presos à rede, ao CNPJ e à nota (um cifrado não serve em outra linha). Compactado (GZip) antes de cifrar.
+ */
+@Injectable()
+export class FiscalDocumentCipher {
+  private readonly box: AeadBox;
+
+  constructor(@Inject(APP_ENV) env: Pick<Env, 'DATA_ENCRYPTION_KEY'>) {
+    this.box = new AeadBox(deriveSubkey(env.DATA_ENCRYPTION_KEY, FISCAL_DOCUMENT_HKDF_INFO));
+  }
+
+  seal(owner: FiscalDocumentOwner, xml: string): Bytes {
+    return this.box.seal(gzipSync(Buffer.from(xml, 'utf8')), aadOf(owner));
+  }
+
+  open(owner: FiscalDocumentOwner, sealed: Uint8Array): string {
+    return gunzipSync(this.box.open(sealed, aadOf(owner))).toString('utf8');
+  }
+}

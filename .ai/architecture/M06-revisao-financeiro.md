@@ -191,13 +191,17 @@ Legenda: ✅ a API já faz · 🆕 a API nova desta rodada · — não se aplica
 | CRM › contatos | — (sem texto livre) | **anular o registro** com motivo (fica no histórico, marcado) | 🆕 (G12) |
 | Fiscal (NFS-e) | — | cancelar, pelas regras do M13 | ✅ (sessão do M13; fora desta frente) |
 
-### 5.3 API nova desta frente (contratos 0.17.0)
+### 5.3 API nova desta frente (contratos 0.23.0; reservados como 0.17.0)
+
+Feita na C-23 (29/11/2026; `.ai/contracts/CHANGELOG.md`, 0.23.0). O "Gerente" da anulação do contato é a permissão nova `crm.void` (sensível; Gerente e Administrador pela regra dos papéis).
 
 - **Estorno de transferência e depósito** (G6): `POST /finance/transfers/:id/reversal` — `finance.approve`, outra pessoa que não registrou nem confirmou; movimentos `reversal` dos dois lados (ou do trânsito, no depósito ainda não confirmado). Recusa se a conta de destino ficaria negativa (cofre e caixa).
 - **Cancelar preço agendado** (G7): `POST /sale-prices/:id/cancel` — `sales.prices.manage`, só antes da vigência; a linha fica com a marca de cancelada (a tabela continua só de inclusão no valor).
 - **Anular contato do CRM** (G12): `POST /crm/contacts/:id/void` — `crm.contact`, o autor nas primeiras 24 h ou o Gerente; motivo de uma lista fechada (sem texto livre, como o registro). Se o contato tinha "não quer mais receber", a anulação **não** devolve o consentimento: isso só pela autorização do titular.
 
-## 6. Frente 3 — Painel gerencial (contratos 0.18.0)
+## 6. Frente 3 — Painel gerencial (contratos 0.29.0, provisório; reservado como 0.18.0)
+
+**Backend feito na C-24 (29/11/2026; `.ai/contracts/CHANGELOG.md`, 0.29.0).** A receita líquida usa o valor vigente da venda (a cancelada sai do período em que foi confirmada), porque a venda não guarda o total da data da confirmação. Caixa por unidade e cartões ficaram fora desta versão (já têm telas próprias). Desempenho com 60 mil aplicações e 20 mil vendas em 365 dias: p95 de 220 ms no painel da rede por mês (meta de 500 ms).
 
 ### 6.1 Permissão (decisão 39)
 
@@ -247,7 +251,7 @@ Protocolo do CLAUDE.md §3 em cada passo: contrato antes da tela; tarefa e promp
 |---|---|---|---|
 | C-22 | Claude | Frente 1: migração, API, testes e as fachadas do web | 0.16.0 |
 | T-0033 | Codex | Telas do caixa (receita extra, pedido de estorno, retirada do suprimento, conferência), receita recebida, despesa já paga e despesas fixas | — |
-| C-23 | Claude | Frente 2: estorno de transferência, cancelar preço agendado, anular contato do CRM | 0.17.0 |
+| C-23 | Claude | Frente 2: estorno de transferência, cancelar preço agendado, anular contato do CRM | 0.23.0 (feita em 29/11) |
 | T-0034 | Codex | O padrão "Alterar" e "Excluir" e o mapa da seção 5.2 em todas as telas (menos o fiscal) | — |
 | C-24 | Claude | Frente 3: permissão, seed, API de agregação e detalhamento, desempenho | 0.18.0 |
 | T-0035 | Codex | Painel gerencial no Dashboard e os blocos do dia | — |

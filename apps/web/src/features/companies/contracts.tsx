@@ -1,6 +1,8 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { Filter } from "@/features/finance/shared";
 import Link from "next/link";
+import { DeferredRecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -46,6 +48,7 @@ export function Contracts({ companyId }: { companyId?: string }) {
     [status, setStatus] = useState(""),
     [create, setCreate] = useState(false),
     [result, setResult] = useState("");
+  const [editing, setEditing] = useState<C.CompanyContract>();
   const options = useLoad(useCallback(() => allPages((cursor) => companies.companies({ cursor })), [companies]));
   const list = useCursor(
     useCallback(
@@ -95,7 +98,7 @@ export function Contracts({ companyId }: { companyId?: string }) {
         </div>
         <Table
           caption="Contratos"
-          labels={["Número", "Empresa", "Unidade", "Vigência", "Situação", "Vigente hoje", "Vendas"]}
+          labels={["Número", "Empresa", "Unidade", "Vigência", "Situação", "Vigente hoje", "Vendas", "Ações"]}
         >
           {list.items.map((c) => (
             <tr key={c.id}>
@@ -112,11 +115,46 @@ export function Contracts({ companyId }: { companyId?: string }) {
               <td>{C.COMPANY_CONTRACT_STATUS_LABELS[c.status]}</td>
               <td>{c.inForce ? "Sim" : "Não"}</td>
               <td>{c.salesCount}</td>
+              <td>
+                <DeferredRecordControls label={`Contrato nº ${c.number}`} load={() => companies.contract(c.id)}>
+                  {(record) =>
+                    contractControls(
+                      record,
+                      network("companies.manage"),
+                      () => setEditing(record),
+                      async (reason) => {
+                        await companies[record.salesCount === 0 ? "cancelContract" : "endContract"](record.id, {
+                          version: record.version,
+                          reason,
+                        });
+                        list.reload();
+                        setResult("Situação do contrato atualizada.");
+                      },
+                    )
+                  }
+                </DeferredRecordControls>
+              </td>
             </tr>
           ))}
         </Table>
         <ListState list={list} />
       </Section>
+      {editing && (
+        <Modal title="Editar contrato" onClose={() => setEditing(undefined)}>
+          <ContractForm
+            contract={editing}
+            onConflict={() => {
+              setEditing(undefined);
+              list.reload();
+            }}
+            onDone={() => {
+              setEditing(undefined);
+              list.reload();
+              setResult("Contrato atualizado.");
+            }}
+          />
+        </Modal>
+      )}
       {create && (
         <Modal title="Novo contrato" onClose={() => setCreate(false)}>
           <ContractForm
@@ -203,21 +241,25 @@ function ContractDetail({ id }: { id: string }) {
                 </div>
               ))}
             </dl>
-            {network("companies.manage") && (
-              <div className="flex flex-wrap gap-2">
-                {c.status === "draft" && (
-                  <>
-                    <Button onClick={() => setAction("edit")}>Editar rascunho</Button>
-                    <Button onClick={() => setAction("activate")}>Ativar contrato</Button>
-                  </>
-                )}
-                {c.status === "active" && <Button onClick={() => setAction("end")}>Encerrar contrato</Button>}
-                {["draft", "active"].includes(c.status) && (
-                  <Button variant="outline" onClick={() => setAction("cancel")}>
-                    Cancelar contrato
-                  </Button>
-                )}
-              </div>
+            <RecordControls
+              label={`Contrato nº ${c.number}`}
+              variant="detail"
+              {...contractControls(
+                c,
+                network("companies.manage"),
+                () => setAction("edit"),
+                async (reason) => {
+                  await companies[c.salesCount === 0 ? "cancelContract" : "endContract"](id, {
+                    version: c.version,
+                    reason,
+                  });
+                  state.reload();
+                  setResult("Situação do contrato atualizada.");
+                },
+              )}
+            />
+            {network("companies.manage") && c.status === "draft" && (
+              <Button onClick={() => setAction("activate")}>Ativar contrato</Button>
             )}
           </Section>
           {action && (
@@ -419,4 +461,39 @@ function ContractPrices({ initial }: { initial: C.CompanyContractPrice[] }) {
       </Button>
     </fieldset>
   );
+}
+
+function contractControls(
+  c: C.CompanyContract,
+  manage: boolean,
+  edit: () => void,
+  remove: (reason: string) => Promise<void>,
+) {
+  return {
+    edit: {
+      onSelect: edit,
+      disabledReason: !manage
+        ? "Sem permissão para gerir contratos."
+        : c.status !== "draft"
+          ? "Somente o rascunho pode ser alterado."
+          : null,
+    },
+    remove: {
+      effect: "cancel" as const,
+      recordName: "este contrato",
+      reason: { kind: "text" as const },
+      description:
+        c.salesCount === 0
+          ? "O contrato sem vendas será cancelado com o motivo e permanece no histórico."
+          : "O contrato será encerrado com o motivo. As doses já vendidas continuam valendo. Nenhuma dose expira automaticamente ao encerrar o contrato.",
+      disabledReason: !manage
+        ? "Sem permissão para gerir contratos."
+        : !["draft", "active"].includes(c.status)
+          ? "Este contrato já foi encerrado ou cancelado."
+          : c.salesCount > 0 && c.status !== "active"
+            ? "Somente contratos ativos podem ser encerrados."
+            : null,
+      onConfirm: remove,
+    },
+  };
 }

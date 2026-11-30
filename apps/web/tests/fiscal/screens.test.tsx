@@ -118,7 +118,7 @@ it("configuração exige campos ao ligar e salva os dados corrigidos", async () 
     fireEvent.change(screen.getAllByLabelText(label!)[0]!, { target: { value } });
   await userEvent.click(screen.getAllByRole("button", { name: "Salvar configuração" })[0]!);
   await screen.findByText(/Emissão ligada desde/);
-  expect(screen.getByText(/a forma de envio está em definição/)).toBeVisible();
+  expect(screen.getAllByText("Nenhum certificado enviado. Necessário para o emissor nacional.")[0]).toBeVisible();
 });
 it("mostra o detalhe do erro junto ao campo e recarrega em conflito de versão", async () => {
   await configured();

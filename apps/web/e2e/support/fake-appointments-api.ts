@@ -11,7 +11,7 @@
 // Como a API real:
 // - `X-Unit-Id` precisa ser uma unidade da sessão (`access.unit_not_allowed`) e vira a unidade da requisição;
 // - `Idempotency-Key` é obrigatório nas ações (`validation_failed`); a repetição não é simulada.
-import { localDateTimeOf, PERMISSION_CODES, type SessionContext } from "@sl/contracts";
+import { instantOf, localDateTimeOf, PERMISSION_CODES, type SessionContext } from "@sl/contracts";
 import type { AppointmentsData } from "../../src/features/appointments/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import {
@@ -79,14 +79,28 @@ export function createFakeAppointmentsApi(tenantOf: (world: string) => string) {
     const timezone = store.schedules[0]!.timezone;
     const seed = createAppointmentsMock({ ...session, permissions: [...PERMISSION_CODES] }, store);
     const today = localDateTimeOf(new Date(), timezone).date;
-    const free = (await seed.availability({ unitId, date: today })).slots.find((s) => s.bookable && s.available > 0);
-    if (free) {
-      await seed.create({
-        unitId,
-        patientId: appointmentMockId(1),
-        startsAt: free.startsAt,
-        items: [{ entitlementId: appointmentMockId(3) }],
-      });
+    const book = async () => {
+      const free = (await seed.availability({ unitId, date: today })).slots.find((s) => s.bookable && s.available > 0);
+      if (free) {
+        await seed.create({
+          unitId,
+          patientId: appointmentMockId(1),
+          startsAt: free.startsAt,
+          items: [{ entitlementId: appointmentMockId(3) }],
+        });
+      }
+      return !!free;
+    };
+    if (!(await book())) {
+      // Perto da meia-noite não sobra horário hoje com a antecedência mínima, e o mundo nasceria sem o agendamento de
+      // hoje (os E2E da agenda falhavam depois das 23h). Semeia com o relógio do mundo no começo do dia e devolve o real.
+      const clock = store.now;
+      store.now = () => instantOf(today, "00:00", timezone);
+      try {
+        await book();
+      } finally {
+        store.now = clock;
+      }
     }
     return store;
   }

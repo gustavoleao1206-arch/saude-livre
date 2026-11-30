@@ -1,10 +1,12 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useId, useState } from "react";
 import * as C from "@sl/contracts";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
+import { RndsCodeField, RndsCodes } from "./rnds-codes";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -178,24 +180,40 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                 )}
               </>
             )}
-            {manage && (
-              <div className="flex flex-wrap gap-2">
+            <RndsCodes row={row} vaccines={vaccines.data ?? []} />
+            <div className="flex flex-wrap gap-2">
+              <RecordControls
+                label={"tradeName" in row ? row.tradeName : row.name}
+                edit={{
+                  onSelect: () => setEditing(row),
+                  disabledReason: !manage ? "Sem permissão para gerir o catálogo." : null,
+                }}
+                remove={{
+                  effect: "deactivate",
+                  recordName: "este cadastro",
+                  disabledReason: !manage
+                    ? "Sem permissão para gerir o catálogo."
+                    : row.status !== "active"
+                      ? "Este cadastro já está inativo."
+                      : null,
+                  onConfirm: async () => {
+                    await (kind === "vaccines" ? catalog.deactivateVaccine : catalog.deactivateProduct)(row.id, {
+                      version: row.version,
+                    });
+                    done("Situação atualizada com sucesso.");
+                  },
+                }}
+              />
+              {manage && row.status !== "active" && (
                 <Button
                   variant="outline"
-                  onClick={() => setEditing(row)}
-                  aria-label={`Editar ${"tradeName" in row ? row.tradeName : row.name}`}
-                >
-                  Editar
-                </Button>
-                <Button
-                  variant="outline"
-                  aria-label={`${row.status === "active" ? "Desativar" : "Reativar"} ${"tradeName" in row ? row.tradeName : row.name}`}
                   onClick={() => setChanging(row)}
+                  aria-label={`Reativar ${"tradeName" in row ? row.tradeName : row.name}`}
                 >
-                  {row.status === "active" ? "Desativar" : "Reativar"}
+                  Reativar
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
           </li>
         ))}
       </ul>
@@ -353,7 +371,16 @@ export function VaccineForm({
     <SupplyForm
       preventUnchanged={!!vaccine}
       schema={C.VaccineCreateRequestSchema}
-      defaults={vaccine ?? { name: "", abbreviation: "", route: "intramuscular", cardGroup: null, alsoCovers: [] }}
+      defaults={
+        vaccine ?? {
+          name: "",
+          abbreviation: "",
+          route: "intramuscular",
+          cardGroup: null,
+          alsoCovers: [],
+          sipniCode: null,
+        }
+      }
       onReload={onReload}
       onSave={async (data) => {
         if (vaccine) {
@@ -372,6 +399,7 @@ export function VaccineForm({
       <Field name="name" label="Nome da vacina" required />
       <Field name="abbreviation" label="Sigla" />
       <Field name="route" label="Via de administração" options={C.VACCINE_ROUTE_LABELS} required />
+      <RndsCodeField name="sipniCode" label="Código no SI-PNI (RNDS)" />
       <CardGroupField />
       <AlsoCoversField />
     </SupplyForm>
@@ -396,6 +424,8 @@ export function ProductForm({
       defaults={
         product ?? {
           vaccineId: "",
+          sipniCode: null,
+          rndsManufacturerCode: null,
           manufacturer: "",
           tradeName: "",
           anvisaRegistration: "",
@@ -427,6 +457,16 @@ export function ProductForm({
             vaccines.map((v) => [v.id, `${v.name}${v.status === "inactive" ? " (desativada)" : ""}`]),
           )}
           required
+        />
+        <RndsCodeField
+          name="sipniCode"
+          label="Código no SI-PNI desta apresentação"
+          help="Use quando a apresentação tem código próprio, como hepatite A infantil ou adulto, VSR com ou sem adjuvante e nirsevimabe 0,5 ou 1,0 ml. Sem ele, vale o da vacina."
+        />
+        <RndsCodeField
+          name="rndsManufacturerCode"
+          label="Fabricante na RNDS"
+          help="Escolha o detentor do registro no Brasil ou a fábrica da bula"
         />
         <Field name="manufacturer" label="Fabricante" required />
         <Field name="tradeName" label="Nome comercial" required />

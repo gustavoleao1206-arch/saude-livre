@@ -14,13 +14,20 @@ import {
 import { fakeInvoiceKey, postStock } from '../support/stock.js';
 import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
 import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
+import { addTransferRows, type TransferFixture } from '../support/transfers.js';
+import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
 import { cnpjFrom } from '../support/admin.js';
 
-/** A rede de teste com as linhas do M08 (ADR-0013). */
-type TenantFixture = BaseFixture & ApplicationFixture;
+/** A rede de teste com as linhas do M08 (ADR-0013) e do M10a (ADR-0024). */
+type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture & NotificationFixture;
 const withApplications = async (client: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
-  return { ...base, ...(await addApplicationRows(client, base)) };
+  return {
+    ...base,
+    ...(await addApplicationRows(client, base)),
+    ...(await addTransferRows(client, base)),
+    ...(await addNotificationRows(client, base)),
+  };
 };
 
 /**
@@ -212,6 +219,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'outbound_messages',
       'outbound_message_events',
       'service_message_opt_outs',
+      // MIG-01 (ADR-0023): o código de origem é só de inclusão.
+      'patient_legacy_refs',
+      // M10a (ADR-0024): a transferência e a linha só mudam colunas dos passos; itens e ligações são só de inclusão.
+      'stock_transfers',
+      'stock_transfer_items',
+      'stock_transfer_lines',
+      'stock_transfer_movements',
+      // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
+      'notification_seen',
+      'notification_settings',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -235,6 +252,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_unit_settings',
       'finance_categories',
       'card_acquirers',
+      'patient_legacy_refs',
     ];
     const NO_UPDATE = new Set<TenantTable>([
       'audit_events',
@@ -290,7 +308,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       expect(total).toMatchObject({
         tenants: 1,
         legal_entities: 1,
-        units: 1,
+        // a da rede de teste e o destino da transferência (M10a)
+        units: 2,
         users: 2,
         roles: 2,
         role_permissions: 2,
@@ -314,8 +333,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         purchase_approval_limits: 1,
         purchase_orders: 1,
         purchase_order_items: 1,
-        // o lote da rede de teste e o do M08
-        stock_lots: 2,
+        // o lote da rede de teste, o do M08 e o do M10a
+        stock_lots: 3,
         stock_recalls: 1,
         stock_receipts: 1,
         stock_receipt_items: 1,
@@ -323,10 +342,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_receipt_refusals: 1,
         stock_requests: 1,
         stock_blocks: 1,
-        stock_balances: 2,
+        stock_balances: 3,
         // entrada, saldo inicial e bloqueio; o saldo inicial e o consumo do lote do M08; o saldo inicial e a reserva
-        // do M07a
-        stock_movements: 7,
+        // do M07a; o saldo inicial e a saída da transferência do M10a
+        stock_movements: 9,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -392,6 +411,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         outbound_messages: 1,
         outbound_message_events: 2,
         service_message_opt_outs: 1,
+        patient_legacy_refs: 1,
+        // a transferência em trânsito e o pedido
+        stock_transfers: 2,
+        stock_transfer_items: 1,
+        stock_transfer_lines: 1,
+        stock_transfer_movements: 1,
+        notification_seen: 1,
+        notification_settings: 1,
       });
     });
 
@@ -1057,6 +1084,46 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.applicationLotId,
         t.consumeMovementId,
       ],
+      stock_transfers: (t) => [
+        `INSERT INTO stock_transfers (tenant_id, number, from_unit_id, to_unit_id, from_legal_entity_id,
+           to_legal_entity_id, status, requested_at, requested_by)
+         VALUES ($1::uuid, 99, $2::uuid, $3::uuid, $4::uuid, $4::uuid, 'requested', now(), $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.transferUnitId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      stock_transfer_items: (t) => [
+        `INSERT INTO stock_transfer_items (tenant_id, transfer_id, product_id, doses) VALUES ($1::uuid, $2::uuid, $3::uuid, 1)`,
+        t.tenantId,
+        t.requestedTransferId,
+        t.productId,
+      ],
+      stock_transfer_lines: (t) => [
+        `INSERT INTO stock_transfer_lines (tenant_id, transfer_id, lot_id, doses_sent) VALUES ($1::uuid, $2::uuid, $3::uuid, 1)`,
+        t.tenantId,
+        t.transferId,
+        t.lotId,
+      ],
+      stock_transfer_movements: (t) => [
+        `INSERT INTO stock_transfer_movements (tenant_id, movement_id, line_id, role) VALUES ($1::uuid, $2::uuid, $3::uuid, 'dispatch')`,
+        t.tenantId,
+        t.transferMovementId,
+        t.transferLineId,
+      ],
+      notification_seen: (t) => [
+        `INSERT INTO notification_seen (tenant_id, user_id, notification_key) VALUES ($1::uuid, $2::uuid, $3)`,
+        t.tenantId,
+        t.userId,
+        `stock:recall_active:${t.recallId}`,
+      ],
+      notification_settings: (t) => [
+        `INSERT INTO notification_settings (tenant_id, routine, enabled, days, updated_by)
+         VALUES ($1::uuid, 'lot_expiring', true, 15, $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
       appointment_contacts: (t) => [
         `INSERT INTO appointment_contacts (tenant_id, appointment_id, unit_id, patient_id, contacted_person_id, channel,
            outcome, created_by)
@@ -1086,6 +1153,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         `INSERT INTO service_message_opt_outs (tenant_id, person_id, origin, created_by)
          VALUES ($1::uuid, $2::uuid, 'reception', $3::uuid)`,
         t.tenantId,
+        t.guardianPatientId,
+        t.userId,
+      ],
+      patient_legacy_refs: (t) => [
+        `INSERT INTO patient_legacy_refs (tenant_id, source, source_unit_id, legacy_code, patient_id, created_by)
+         VALUES ($1::uuid, 'suaerpweb', $2::uuid, 'RLS-2', $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.unitId,
         t.guardianPatientId,
         t.userId,
       ],
@@ -1195,6 +1270,25 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 lotId: b.applicationLotId,
                 kind: 'reserve',
                 reserved: 1,
+                recordedBy: b.userId,
+              });
+            }
+            // M10a: o item entra num pedido novo (o do fixture já tem a apresentação); a ligação aponta uma saída nova.
+            if (table === 'stock_transfer_items') {
+              const [requestSql, ...requestParams] = inserts.stock_transfers(b);
+              const [created] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `${requestSql} RETURNING id`,
+                ...requestParams,
+              );
+              params[1] = created!.id;
+            }
+            if (table === 'stock_transfer_movements') {
+              params[1] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.transferLotId,
+                kind: 'transfer_out',
+                onHand: -1,
+                reason: 'transfer',
                 recordedBy: b.userId,
               });
             }

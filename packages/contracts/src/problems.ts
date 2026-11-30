@@ -366,12 +366,41 @@ export const PROBLEM_CODES = [
     message: 'O CNPJ do certificado não é desta empresa nem de uma filial dela.',
     field: 'pfxBase64',
   },
+  /** (0.24.0, ADR-0020) Emissor nacional por CNPJ. */
+  {
+    code: 'fiscal.national_certificate_required',
+    status: 422,
+    message: 'Envie o certificado A1 desta empresa antes de ligar o emissor nacional.',
+    field: 'national.environment',
+  },
+  {
+    code: 'fiscal.national_production_locked',
+    status: 422,
+    message: 'A produção do emissor nacional ainda não foi liberada. Use a Produção Restrita até a homologação.',
+    field: 'national.environment',
+  },
+  {
+    code: 'fiscal.document_without_xml',
+    status: 409,
+    message: 'Esta nota não tem XML nem DANFSe: só a nota autorizada pelo emissor nacional tem.',
+  },
+  {
+    code: 'fiscal.cancel_rejected',
+    status: 422,
+    message: 'O emissor nacional recusou o cancelamento desta nota. Veja o motivo no detalhe.',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',
     status: 409,
     message:
       'Esta pessoa não está mais na lista desta unidade (contato recente, autorização retirada ou nada a oferecer). Atualize a lista.',
+  },
+  /** (0.23.0, C-23) Anulação do registro: o autor nas primeiras 24 horas; depois, ou de outra pessoa, o Gerente. */
+  {
+    code: 'crm.void_not_allowed',
+    status: 403,
+    message: 'Passadas 24 horas, ou num registro de outra pessoa, só o Gerente anula o contato.',
   },
   {
     code: 'crm.channel_not_allowed',
@@ -635,6 +664,68 @@ export const PROBLEM_CODES = [
     message:
       'Este lote está em recolhimento: as doses continuam bloqueadas até o recolhimento ser encerrado. O descarte continua permitido.',
   },
+  // M10b (0.27.0): dose avulsa em outra unidade do mesmo CNPJ (decisão M10-2).
+  {
+    code: 'dose.other_entity',
+    status: 409,
+    message:
+      'Esta dose foi vendida por outra empresa (CNPJ) da rede. Agende e aplique numa unidade do mesmo CNPJ da venda.',
+  },
+  // M10a (0.27.0, ADR-0024): transferência entre unidades.
+  {
+    code: 'stock.transfer_same_unit',
+    status: 422,
+    message: 'Escolha uma unidade de destino diferente da origem.',
+    field: 'toUnitId',
+  },
+  {
+    code: 'stock.transfer_state',
+    status: 409,
+    message: 'Esta transferência mudou de situação. Recarregue a página.',
+  },
+  {
+    code: 'stock.transfer_temperature',
+    status: 422,
+    message: 'A caixa térmica precisa estar entre 2 °C e 8 °C para sair. Ajuste a caixa antes de enviar.',
+    field: 'temperature',
+  },
+  {
+    code: 'stock.transfer_nfe_required',
+    status: 422,
+    message: 'Entre unidades de CNPJs diferentes, informe a chave da NF-e de transferência (44 posições).',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_lot_short_expiry',
+    status: 422,
+    message: 'Um dos lotes vence em menos de 2 dias e não pode ser transferido.',
+    field: 'lines',
+  },
+  {
+    code: 'stock.transfer_counts_incomplete',
+    status: 422,
+    message: 'Conte todos os lotes da transferência (zero, se o lote não chegou).',
+    field: 'counts',
+  },
+  {
+    code: 'stock.transfer_count_above_sent',
+    status: 422,
+    message: 'A contagem de um lote passou do que foi enviado. Conte de novo.',
+    field: 'counts',
+  },
+  {
+    code: 'stock.transfer_self',
+    status: 403,
+    message:
+      'Quem enviou não confirma o recebimento, e quem enviou ou recebeu não resolve a diferença. Peça a outra pessoa.',
+  },
+  {
+    code: 'stock.transfer_resolution_invalid',
+    status: 422,
+    message:
+      'Resolva cada lote com diferença, e só eles. O lote que venceu na viagem só pode ser registrado como perda em trânsito.',
+    field: 'lines',
+  },
   {
     code: 'stock.equipment_locked',
     status: 409,
@@ -667,6 +758,12 @@ export const PROBLEM_CODES = [
     code: 'sale.price_changed',
     status: 409,
     message: 'A tabela de preços mudou desde o rascunho. Confira os novos valores e confirme de novo.',
+  },
+  /** (0.23.0, C-23) Cancelar preço: só o agendado, antes da vigência. */
+  {
+    code: 'sale.price_in_effect',
+    status: 409,
+    message: 'Este preço já está em vigor. Para trocá-lo, cadastre um preço novo.',
   },
   {
     code: 'sale.duplicate_payment_reference',
@@ -717,7 +814,8 @@ export const PROBLEM_CODES = [
   {
     code: 'sale.unit_mismatch',
     status: 422,
-    message: 'Nesta etapa, o pagamento é recebido na unidade da venda.',
+    message:
+      'Faça esta operação na unidade da venda. O pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.',
     field: 'unitId',
   },
   {

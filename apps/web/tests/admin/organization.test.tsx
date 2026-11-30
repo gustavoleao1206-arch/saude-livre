@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { createRequire } from "node:module";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -68,11 +69,11 @@ const rowWith = (text: string) =>
 async function editEntity(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("tab", { name: "Pessoas jurídicas (CNPJ)" }));
   const row = await rowWith(db.entities[0]!.corporateName);
-  await user.click(within(row).getByRole("button", { name: "Editar" }));
+  await selectRecordAction("Alterar", row);
 }
 async function editUnit(user: ReturnType<typeof userEvent.setup>, index = 0) {
   const row = await rowWith(db.units[index]!.name);
-  await user.click(within(row).getByRole("button", { name: "Editar" }));
+  await selectRecordAction("Alterar", row);
 }
 async function newUnit(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByText(db.units[0]!.name);

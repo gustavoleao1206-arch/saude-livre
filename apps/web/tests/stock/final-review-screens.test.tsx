@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -140,7 +141,7 @@ it("correção tardia fixa horário exato e remove oferta da leitura corrigida",
   });
   suppliesMockControls.now = "2026-11-16T15:00:00Z";
   mount(<ReadingsPage id={eq.id} />);
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Corrigir leitura" }));
+  await selectRecordAction("Alterar", /^Ações: Leitura/);
   expect(screen.getByLabelText("Horário da medição")).toHaveAttribute("readonly");
   expect(screen.getByLabelText("Horário da medição")).toHaveValue("2026-11-13T11:00");
   change("Temperatura atual (°C)", "5");
@@ -157,7 +158,7 @@ it("recolhimento esconde liberação, mantém descarte e exibe erro se iniciado 
     lot = db.lots[1]!;
   const block = await api.createBlock({ unitId, lotId: lot.id, doses: 3, origin: "manual", reason: "Conferência" });
   const first = mount(<LotActions balance={balance(db, admin(), unitId, lot)} block={block} onDone={() => {}} />);
-  await userEvent.setup().click(screen.getByRole("button", { name: "Liberar" }));
+  await selectRecordAction("Excluir", /^Ações: Lote/);
   await api.createRecall({
     vaccineId: lot.product.vaccineId,
     lotNumber: lot.lotNumber,

@@ -1,4 +1,7 @@
 "use client";
+import { DeferredRecordControls } from "@/components/ds/record-controls";
+import { useRouter } from "next/navigation";
+import { InactivateForm } from "./detail";
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
@@ -6,7 +9,7 @@ import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ds/empty-state";
-import { PatientError, PatientPage, PersonList, selectClass, usePatients } from "./shared";
+import { PatientDialog, PatientError, PatientPage, PersonList, selectClass, usePatients } from "./shared";
 
 export function PatientSearch({
   onSelect,
@@ -17,6 +20,9 @@ export function PatientSearch({
   excludeId?: string;
   recent?: boolean;
 }) {
+  const router = useRouter();
+  const session = useSession();
+  const [inactivating, setInactivating] = useState<C.Patient>();
   const api = usePatients(),
     id = useId();
   const [query, setQuery] = useState("");
@@ -194,6 +200,28 @@ export function PatientSearch({
           </Button>
         </div>
       </div>
+      {inactivating && (
+        <PatientDialog
+          title="Inativar cadastro"
+          description="O cadastro sai das buscas ativas e permanece no histórico. Confira o motivo antes de confirmar."
+          onClose={() => setInactivating(undefined)}
+        >
+          <InactivateForm
+            patient={inactivating}
+            onDone={() => {
+              setResult((previous) =>
+                previous
+                  ? {
+                      ...previous,
+                      items: previous.items.map((p) => (p.id === inactivating.id ? { ...p, status: "inactive" } : p)),
+                    }
+                  : null,
+              );
+              setInactivating(undefined);
+            }}
+          />
+        </PatientDialog>
+      )}
       <PatientError error={error} />
       {busy && <p role="status">Buscando cadastros…</p>}
       {!busy && result && (
@@ -212,7 +240,36 @@ export function PatientSearch({
             </p>
           )}
           {result.items.filter((p) => p.id !== excludeId).length ? (
-            <PersonList items={result.items.filter((p) => p.id !== excludeId)} onSelect={onSelect} />
+            <PersonList
+              items={result.items.filter((p) => p.id !== excludeId)}
+              onSelect={onSelect}
+              actions={
+                onSelect
+                  ? undefined
+                  : (p) => (
+                      <DeferredRecordControls label={p.displayName} load={() => api.get(p.id)}>
+                        {(record) => ({
+                          edit: {
+                            onSelect: () => router.push(`/pacientes/${record.id}/editar`),
+                            disabledReason: !session.permissions.includes("patients.write")
+                              ? "Sem permissão para alterar cadastros."
+                              : record.status !== "active"
+                                ? "Reative o cadastro antes de alterá-lo."
+                                : null,
+                          },
+                          remove: {
+                            onSelect: () => setInactivating(record),
+                            disabledReason: !session.permissions.includes("patients.write")
+                              ? "Sem permissão para inativar cadastros."
+                              : record.status !== "active"
+                                ? "Este cadastro já está inativo."
+                                : null,
+                          },
+                        })}
+                      </DeferredRecordControls>
+                    )
+              }
+            />
           ) : (
             <EmptyState
               title={searched ? "Nenhum cadastro encontrado" : "Nenhum cadastro aberto ainda"}

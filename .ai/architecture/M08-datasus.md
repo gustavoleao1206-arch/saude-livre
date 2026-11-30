@@ -283,20 +283,43 @@ Não há custo, porque o certificado já existe.
     - a aplicação guarda a cópia do texto cifrado (`vaccinator_cns_ciphertext`), conferida pela guarda do banco;
     - a auditoria só registra se o CNS mudou.
   - **Fica para depois:** o campo na tela entra com o Codex, junto com o painel (F3).
-- **F1.2, os códigos do SI-PNI no catálogo:** a fazer. Falta uma fonte oficial que dê para ler.
-  - **Onde estão as tabelas:** o modelo computacional do RIA-R 2.0, no guia da RNDS (`rnds-guia.saude.gov.br/docs/ria-rotina/mc-ria-r/`), aponta seis tabelas no projeto oficial "Rede Nacional de Dados em Saúde" do Simplifier: imunobiológico, fabricante, dose, via, local de aplicação e estratégia.
-  - **Situação em 28/11:** as páginas abrem "não existe ou privada" sem login.
-  - **O que não serve:**
-    - o endereço canônico (`saude.gov.br/fhir/r4/CodeSystem/BRImunobiologico`) só redireciona para o portal;
-    - no registro público de pacotes FHIR há só um pacote comunitário (UFG), que não é fonte oficial.
-  - **Caminhos possíveis, a decidir com o Luis:**
-    - entrar no Simplifier com uma conta, o que exige a autorização dele e a senha digitada por ele;
-    - ler as tabelas depois do credenciamento, pelo Portal de Serviços;
-    - pedir a tabela à Sua Tecnologia, que já envia.
+- **F1.2, os códigos do SI-PNI no catálogo (contratos 0.22.2):**
+  - **A fonte:** os CodeSystems da RNDS (endereços `http://www.saude.gov.br/fhir/r4/CodeSystem/...`), lidos em 29/11 no guia público da SES-GO (REDS-GO 1.1.0, `fhir.saude.go.gov.br/r4/reds-go/`), que os republica sem alteração. O projeto do Ministério no Simplifier pede login. Nenhum arquivo foi baixado.
+  - **Nos contratos:** a tabela fica em `packages/contracts/src/rnds-terminology.ts`, com as traduções de dose, via, local e estratégia ("Serviço Privado").
+  - **No cadastro:** a vacina tem `sipniCode`, e a apresentação tem o próprio código quando ele difere do da vacina.
+  - **Na importação:** `catalog:import-vaccines` preenche 23 das 29 vacinas SBIm, só onde ainda falta o código.
+  - **Ainda sem código:**
+    - hepatite A, hepatites A e B, VSR e nirsevimabe: o código vai na apresentação;
+    - raiva: a tabela tem dois códigos ativos (37 e 92);
+    - clesrovimabe: ainda não está na tabela.
+  - **A conferir com o responsável técnico:**
+    - o mapeamento;
+    - `DA`, que no CRM é "Dose anual" e na RNDS é "Dose Adicional";
+    - o local do braço na subcutânea;
+    - o nariz, que vai como "Outro".
 - **F1.3, o CNES da unidade (contratos 0.22.1, sobre o M12 do `develop` f7bbef7):**
   - **O que já existia desde o M01:** o campo `cnes` da unidade, com 7 dígitos, com ou sem pontuação, na API e na tela de unidades.
   - **O que entrou agora:** o CNES não se repete entre as unidades **ativas** da rede, com o erro `organization.unit_cnes_duplicate` (409, no campo `cnes`). A unidade desativada libera o número, e reativá-la com o número em uso é recusado.
   - **No banco real:** nenhum número foi gravado no `sl_real`. O 2941090 entra na Ponta Verde só depois de o Luis confirmar que o CNES passou para a CCA. A Serraria fica vazia até ter CNES.
+
+- **F2, o envio no modelo RIA-R 2.0 (29/11):**
+  - **Montador** (`official-records/ria-bundle.ts`): o `Bundle` com a `Composition` e a `Immunization`, pelo guia oficial. A pessoa vai pelo CPF ou, sem ele, pelo CNS. O cancelamento leva o mesmo identificador local, `entered-in-error` e `relatesTo`. Nunca monta documento incompleto: diz o que falta.
+  - **Leitura do banco** (`ria-assembler.ts`): lê a aplicação numa transação da rede e decifra os documentos só em memória.
+  - **Transmissor** (`rnds-fhir-provider.ts`):
+    - pede o token com o certificado e o reaproveita por 30 min;
+    - envia o `POST` do Bundle, com o CNS do vacinador no cabeçalho;
+    - guarda o identificador que volta no `Location`;
+    - erro 5xx, 429 ou de rede é passageiro; 4xx é definitivo, com a mensagem sem números longos;
+    - só usa https, a não ser em endereço local.
+  - **Fabricante:** o código da apresentação na tabela BRFabricantePNI (0.26.0), com os 52 fabricantes de vacinas.
+  - **Testes:** contra um servidor falso local, só com dados fictícios.
+  - **Configuração:** o transmissor **não** está ligado (`RNDS_PROVIDER` continua `simulated` ou `disabled`). Liga-se com a credencial, o certificado, o identificador do solicitante e o OK do Luis.
+  - **A confirmar na homologação:** os perfis 2.0 e o formato do cancelamento.
+
+- **F3, o painel dos envios (API, 0.26.1, 29/11):**
+  - **Rotas:** a lista por unidade com filtros e a leitura auditada, as contagens com os atrasados de mais de 24 h, e o reprocessar em lote (só os com erro, até 100).
+  - **Matriz de isolamento:** as três rotas estão nela.
+  - **Falta:** as telas, pelo Codex (tarefa a criar).
 
 ## 9. Fontes
 

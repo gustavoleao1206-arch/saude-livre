@@ -24,13 +24,24 @@ const READS_BY_UNIT = [
 /** M02 (decisão 5): Recepção e Gerente cadastram e mostram o CPF completo; o Auditor só lê. */
 const PATIENT_WRITES = ['patients.identifiers.reveal', 'patients.write'];
 /** M03/M04 (2.3): o dia a dia do estoque (Aplicador e Gerente). */
-const STOCK_DAILY = ['stock.block', 'stock.count', 'stock.loss', 'stock.receive', 'stock.temperature.record'];
+const STOCK_DAILY = [
+  'stock.block',
+  'stock.count',
+  'stock.loss',
+  'stock.receive',
+  'stock.temperature.record',
+  // M10a (ADR-0024): enviar e receber transferências.
+  'stock.transfer',
+];
 /** M03/M04 (2.3): o que só o Gerente tem na unidade (qualidade, ajustes, mínimos e equipamentos, compras). */
 const MANAGER_SUPPLIES = [
   ...STOCK_DAILY,
   'stock.adjust',
   'stock.quality.release',
   'stock.settings.manage',
+  // M10a: pedir a outra unidade e resolver a diferença (sensível).
+  'stock.transfer.request',
+  'stock.transfer.resolve',
   'purchases.approve',
   'purchases.write',
 ];
@@ -49,6 +60,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(byKey.unit_manager).toEqual(
       sorted([
         'dashboard.view',
+        // C-24 (0.29.0, decisão 39): o painel gerencial das unidades do vínculo (sensível; o Gerente já exige MFA).
+        'dashboard.management.read',
         'admin.users.manage',
         ...READS_BY_UNIT,
         ...PATIENT_WRITES,
@@ -62,6 +75,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'fiscal.write',
         // M11 modo A (0.12.0, C11): registrar o contato da lista do CRM.
         'crm.contact',
+        // C-23 (0.23.0): anular o registro de contato de outra pessoa ou depois de 24 horas (sensível).
+        'crm.void',
         // M07a (0.13.0, AG6): agendar e cuidar da grade da unidade.
         'appointments.manage',
         'appointments.settings',
@@ -72,6 +87,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(byKey.finance).toEqual(
       sorted([
         'dashboard.view',
+        // C-24 (0.29.0, decisão 39): o painel gerencial da rede e de cada unidade.
+        'dashboard.management.read',
         'finance.read',
         'finance.write',
         'finance.approve',

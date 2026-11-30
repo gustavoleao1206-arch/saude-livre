@@ -1,0 +1,449 @@
+import { Injectable } from '@nestjs/common';
+import {
+  DASHBOARD_INDICATOR_KINDS,
+  DASHBOARD_OVERDUE_BUCKETS,
+  type DashboardBreakdown,
+  type DashboardBreakdownQueryParsed,
+  type DashboardIndicator,
+  type DashboardIndicatorValue,
+  type DashboardManagement,
+  type DashboardManagementQueryParsed,
+  PAYMENT_METHOD_LABELS,
+  type PaymentMethod,
+} from '@sl/contracts';
+import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { ClockService } from '../../core/clock/clock.service.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
+import { type Sql, sql } from '../../core/tenancy/sql.js';
+import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { unitsWith } from '../purchases/purchase-rules.js';
+
+const CODE = 'dashboard.management.read';
+type Num = { toString(): string } | number | bigint | null;
+const n = (v: Num): number => (v === null ? 0 : Number(v.toString()));
+const money = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+const count = (v: number) => String(Math.round(v));
+const pct = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+
+/** Os fatos de cada indicador: uma linha por evento, com a data local da unidade, as dimensões e o valor. */
+type Fact = 'revenue' | 'expenses' | 'applied_cost' | 'losses_cost' | 'doses_applied' | 'doses_sold';
+const FACT_COLUMNS = sql`d, unit_id, vaccine_id, category_id, method, v, zero_cost`;
+/** Junta as consultas de fatos (o `sql` do núcleo não tem `join`). */
+const unionAll = (parts: Sql[]): Sql => parts.reduce((acc, part) => sql`${acc} UNION ALL ${part}`);
+
+/** Custo médio por dose de cada lote, ponderado pelos recebimentos (lote sem custo fica nulo). */
+const LOT_COST = sql`(
+  SELECT il.lot_id, sum(ri.unit_cost_per_dose * il.doses) / nullif(sum(il.doses), 0) AS cost
+    FROM stock_receipt_item_lots il
+    JOIN stock_receipt_items ri ON ri.tenant_id = il.tenant_id AND ri.id = il.receipt_item_id
+   GROUP BY il.lot_id)`;
+
+/** A data local da unidade e o recorte grosso pelo índice (um dia de folga de cada lado). */
+const localDay = (col: Sql) => sql`(${col} AT TIME ZONE u.timezone)::date`;
+const inPeriod = (col: Sql, from: string, to: string) =>
+  sql`${col} >= (${from}::date - 1) AND ${col} < (${to}::date + 2)
+    AND ${localDay(col)} BETWEEN ${from}::date AND ${to}::date`;
+
+function facts(fact: Fact, units: string[], from: string, to: string): Sql {
+  const U = sql`${units}::uuid[]`;
+  switch (fact) {
+    case 'revenue':
+      // Competência (decisão 38): o valor vigente das vendas confirmadas no período, as receitas extras do caixa (fora as
+      // estornadas) e as receitas lançadas no Financeiro (fora as canceladas).
+      return sql`
+        SELECT ${localDay(sql`s.confirmed_at`)} AS d, s.unit_id, NULL::uuid AS vaccine_id,
+               NULL::uuid AS category_id, 'sale'::text AS method, s.total AS v, false AS zero_cost
+          FROM sales s JOIN units u ON u.tenant_id = s.tenant_id AND u.id = s.unit_id
+         WHERE s.unit_id = ANY(${U}) AND s.status <> 'cancelled' AND s.confirmed_at IS NOT NULL
+           AND ${inPeriod(sql`s.confirmed_at`, from, to)}
+        UNION ALL
+        SELECT ${localDay(sql`i.recorded_at`)}, i.unit_id, NULL, i.category_id, 'cash_income', i.amount, false
+          FROM cash_incomes i JOIN units u ON u.tenant_id = i.tenant_id AND u.id = i.unit_id
+         WHERE i.unit_id = ANY(${U}) AND ${inPeriod(sql`i.recorded_at`, from, to)}
+           AND NOT EXISTS (SELECT 1 FROM cash_reversal_requests q
+                            WHERE q.tenant_id = i.tenant_id AND q.income_id = i.id AND q.status = 'approved')
+        UNION ALL
+        SELECT t.issued_on, t.unit_id, NULL, t.category_id, 'finance_income', t.amount, false
+          FROM finance_titles t
+         WHERE t.unit_id = ANY(${U}) AND t.direction = 'receivable' AND t.origin = 'manual' AND t.status <> 'cancelled'
+           AND t.issued_on BETWEEN ${from}::date AND ${to}::date`;
+    case 'expenses':
+      // As despesas do caixa (fora as estornadas), os títulos a pagar do Financeiro (manuais, fixos e já pagos; fora os
+      // cancelados; as notas de vacina não entram) e as taxas de cartão.
+      return sql`
+        SELECT ${localDay(sql`x.recorded_at`)} AS d, x.unit_id, NULL::uuid AS vaccine_id,
+               x.category_id, 'cash_expense'::text AS method, x.amount AS v, false AS zero_cost
+          FROM cash_expenses x JOIN units u ON u.tenant_id = x.tenant_id AND u.id = x.unit_id
+         WHERE x.unit_id = ANY(${U}) AND ${inPeriod(sql`x.recorded_at`, from, to)}
+           AND NOT EXISTS (SELECT 1 FROM cash_reversal_requests q
+                            WHERE q.tenant_id = x.tenant_id AND q.expense_id = x.id AND q.status = 'approved')
+        UNION ALL
+        SELECT t.issued_on, t.unit_id, NULL, t.category_id, 'finance_expense', t.amount, false
+          FROM finance_titles t
+         WHERE t.unit_id = ANY(${U}) AND t.direction = 'payable' AND t.origin = 'manual' AND t.status <> 'cancelled'
+           AND t.issued_on BETWEEN ${from}::date AND ${to}::date
+        UNION ALL
+        SELECT t.issued_on, t.unit_id, NULL, NULL, 'card_fee', t.fee_amount, false
+          FROM finance_titles t
+         WHERE t.unit_id = ANY(${U}) AND t.origin = 'card' AND t.status <> 'cancelled' AND t.fee_amount > 0
+           AND t.issued_on BETWEEN ${from}::date AND ${to}::date`;
+    case 'applied_cost':
+    case 'doses_applied':
+      return sql`
+        SELECT ${localDay(sql`a.applied_at`)} AS d, a.unit_id, a.vaccine_id, NULL::uuid AS category_id,
+               NULL::text AS method, ${fact === 'doses_applied' ? sql`1::numeric` : sql`coalesce(c.cost, 0)`} AS v,
+               coalesce(c.cost, 0) = 0 AS zero_cost
+          FROM vaccine_applications a JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+          LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
+         WHERE a.unit_id = ANY(${U}) AND a.reversed_at IS NULL AND ${inPeriod(sql`a.applied_at`, from, to)}`;
+    case 'losses_cost':
+      // As perdas lançadas no razão do estoque (aprovadas), a custo.
+      return sql`
+        SELECT ${localDay(sql`m.recorded_at`)} AS d, m.unit_id, p.vaccine_id, NULL::uuid AS category_id,
+               NULL::text AS method, (-m.on_hand_delta) * coalesce(c.cost, 0) AS v, coalesce(c.cost, 0) = 0 AS zero_cost
+          FROM stock_movements m JOIN units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
+          JOIN stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
+          JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+          LEFT JOIN ${LOT_COST} c ON c.lot_id = m.lot_id
+         WHERE m.unit_id = ANY(${U}) AND m.kind = 'loss' AND ${inPeriod(sql`m.recorded_at`, from, to)}`;
+    case 'doses_sold':
+      return sql`
+        SELECT ${localDay(sql`e.created_at`)} AS d, e.sold_unit_id AS unit_id, e.vaccine_id,
+               NULL::uuid AS category_id, NULL::text AS method, 1::numeric AS v, false AS zero_cost
+          FROM dose_entitlements e JOIN units u ON u.tenant_id = e.tenant_id AND u.id = e.sold_unit_id
+         WHERE e.sold_unit_id = ANY(${U}) AND e.cancelled_at IS NULL AND ${inPeriod(sql`e.created_at`, from, to)}`;
+  }
+}
+
+const ALL_FACTS: Fact[] = ['revenue', 'applied_cost', 'losses_cost', 'expenses', 'doses_sold', 'doses_applied'];
+
+/** O indicador do contrato → os fatos que o compõem (o custo das vacinas soma as aplicações e as perdas). */
+const FACTS_OF: Partial<Record<DashboardIndicator, Fact[]>> = {
+  net_revenue: ['revenue'],
+  expenses: ['expenses'],
+  vaccine_cost: ['applied_cost', 'losses_cost'],
+  losses_cost: ['losses_cost'],
+  doses_applied: ['doses_applied'],
+  doses_sold: ['doses_sold'],
+};
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (iso: string, days: number) => isoDay(new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000));
+const minusYear = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y - 1, m, 0)).getUTCDate();
+  return `${String(y - 1)}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+};
+
+interface Totals {
+  revenue: number;
+  appliedCost: number;
+  lossesCost: number;
+  expenses: number;
+  dosesApplied: number;
+  dosesSold: number;
+  sales: number;
+  personSales: number;
+  personRevenue: number;
+}
+
+@Injectable()
+export class DashboardManagementService {
+  constructor(
+    private readonly db: TenantDb,
+    private readonly clock: ClockService,
+  ) {}
+
+  /**
+   * As unidades da leitura: a pedida (com a permissão nela) ou, sem unidade, todas em que a pessoa tem a permissão (a rede,
+   * para quem a tem de rede; para o Gerente, o consolidado das unidades do vínculo), como no fluxo de caixa.
+   */
+  private units(auth: RequestAuth, unitId: string | undefined): string[] {
+    const allowed = unitsWith(auth.grants, auth.units, CODE);
+    if (unitId) {
+      if (!allowed.includes(unitId)) {
+        throw new ProblemException('validation_failed', {
+          errors: [{ path: 'unitId', message: 'Selecione uma unidade em que você vê o painel gerencial' }],
+        });
+      }
+      return [unitId];
+    }
+    return allowed;
+  }
+
+  /** Os seis fatos marcados pelo tipo, numa consulta só (uma ida ao banco para o período). */
+  private tagged(units: string[], from: string, to: string): Sql {
+    return unionAll(
+      ALL_FACTS.map((f) => sql`SELECT ${f}::text AS fact, x.d, x.v FROM (${facts(f, units, from, to)}) x`),
+    );
+  }
+
+  private async salesOf(tx: TenantTransactionClient, units: string[], from: string, to: string) {
+    const [sales] = await tx.$queryRaw<{ sales: Num; person_sales: Num; person_revenue: Num }[]>`
+      SELECT count(*) AS sales, count(*) FILTER (WHERE s.customer_kind = 'person') AS person_sales,
+             sum(s.total) FILTER (WHERE s.customer_kind = 'person') AS person_revenue
+        FROM sales s JOIN units u ON u.tenant_id = s.tenant_id AND u.id = s.unit_id
+       WHERE s.unit_id = ANY(${units}::uuid[]) AND s.status <> 'cancelled' AND s.confirmed_at IS NOT NULL
+         AND ${inPeriod(sql`s.confirmed_at`, from, to)}`;
+    return {
+      sales: n(sales?.sales ?? null),
+      personSales: n(sales?.person_sales ?? null),
+      personRevenue: n(sales?.person_revenue ?? null),
+    };
+  }
+
+  private static totalsOf(
+    sum: (f: Fact) => number,
+    sales: Pick<Totals, 'sales' | 'personSales' | 'personRevenue'>,
+  ): Totals {
+    return {
+      revenue: sum('revenue'),
+      appliedCost: sum('applied_cost'),
+      lossesCost: sum('losses_cost'),
+      expenses: sum('expenses'),
+      dosesApplied: sum('doses_applied'),
+      dosesSold: sum('doses_sold'),
+      ...sales,
+    };
+  }
+
+  private async totals(tx: TenantTransactionClient, units: string[], from: string, to: string): Promise<Totals> {
+    const rows = await tx.$queryRaw<{ fact: Fact; v: Num }[]>`
+      SELECT f.fact, sum(f.v) AS v FROM (${this.tagged(units, from, to)}) f GROUP BY f.fact`;
+    const of = new Map(rows.map((r) => [r.fact, n(r.v)]));
+    return DashboardManagementService.totalsOf((f) => of.get(f) ?? 0, await this.salesOf(tx, units, from, to));
+  }
+
+  private indicators(cur: Totals, cmp: Totals): DashboardIndicatorValue[] {
+    const derived = (t: Totals): Record<DashboardIndicator, number | null> => {
+      const cost = t.appliedCost + t.lossesCost;
+      const result = t.revenue - cost - t.expenses;
+      return {
+        net_revenue: t.revenue,
+        vaccine_cost: cost,
+        expenses: t.expenses,
+        result,
+        margin: t.revenue === 0 ? null : (result / t.revenue) * 100,
+        sales_count: t.sales,
+        average_ticket: t.personSales === 0 ? null : t.personRevenue / t.personSales,
+        doses_sold: t.dosesSold,
+        doses_applied: t.dosesApplied,
+        losses_cost: t.lossesCost,
+      };
+    };
+    const a = derived(cur);
+    const b = derived(cmp);
+    return (Object.keys(DASHBOARD_INDICATOR_KINDS) as DashboardIndicator[]).map((key) => {
+      const kind = DASHBOARD_INDICATOR_KINDS[key];
+      const fmt = (v: number | null) =>
+        v === null ? null : kind === 'count' ? count(v) : kind === 'money' ? money(v) : pct(v);
+      const x = a[key];
+      const y = b[key];
+      return {
+        key,
+        kind,
+        current: fmt(x),
+        compared: fmt(y),
+        variation: x === null || y === null || y === 0 ? null : pct(((x - y) / Math.abs(y)) * 100),
+      };
+    });
+  }
+
+  async management(auth: RequestAuth, q: DashboardManagementQueryParsed): Promise<DashboardManagement> {
+    const units = this.units(auth, q.unitId);
+    const days = (Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / 86_400_000;
+    const compared =
+      q.compare === 'previous'
+        ? { from: addDays(q.from, -days - 1), to: addDays(q.from, -1) }
+        : { from: minusYear(q.from), to: minusYear(q.to) };
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const cmp = await this.totals(tx, units, compared.from, compared.to);
+      // As séries do período atual, por dia, semana ou mês, numa consulta só; os totais do período saem delas.
+      const rows = await tx.$queryRaw<{ fact: Fact; p: Date; v: Num }[]>`
+        SELECT f.fact, date_trunc(${q.groupBy}::text, f.d::timestamp)::date AS p, sum(f.v) AS v
+          FROM (${this.tagged(units, q.from, q.to)}) f
+         GROUP BY 1, 2 ORDER BY 2`;
+      const seriesOf = (fs: Fact[]) => {
+        const m = new Map<string, number>();
+        for (const r of rows.filter((x) => fs.includes(x.fact))) {
+          m.set(isoDay(r.p), (m.get(isoDay(r.p)) ?? 0) + n(r.v));
+        }
+        return m;
+      };
+      const [rev, cost, exp, sold, applied] = [
+        seriesOf(['revenue']),
+        seriesOf(['applied_cost', 'losses_cost']),
+        seriesOf(['expenses']),
+        seriesOf(['doses_sold']),
+        seriesOf(['doses_applied']),
+      ];
+      const cur = DashboardManagementService.totalsOf(
+        (f) => rows.filter((r) => r.fact === f).reduce((acc, r) => acc + n(r.v), 0),
+        await this.salesOf(tx, units, q.from, q.to),
+      );
+      const periods = [
+        ...new Set([...rev.keys(), ...cost.keys(), ...exp.keys(), ...sold.keys(), ...applied.keys()]),
+      ].sort();
+      const points = (m: Map<string, number>, fmt: (v: number) => string) =>
+        periods.map((period) => ({ period, value: fmt(m.get(period) ?? 0) }));
+      const result = new Map(
+        periods.map((p) => [p, (rev.get(p) ?? 0) - (cost.get(p) ?? 0) - (exp.get(p) ?? 0)] as const),
+      );
+
+      const overdue = await tx.$queryRaw<{ bucket: string; amount: Num }[]>`
+        SELECT CASE WHEN current_date - t.due_on <= 30 THEN '1_30' WHEN current_date - t.due_on <= 60 THEN '31_60'
+                    WHEN current_date - t.due_on <= 90 THEN '61_90' ELSE 'over_90' END AS bucket,
+               sum(coalesce(t.net_amount, t.amount) - t.settled_amount - t.written_off_amount) AS amount
+          FROM finance_titles t
+         WHERE t.unit_id = ANY(${units}::uuid[]) AND t.direction = 'receivable'
+           AND t.status IN ('to_review', 'open', 'approved', 'partially_settled') AND t.due_on < current_date
+         GROUP BY 1`;
+      const overdueOf = new Map(overdue.map((r) => [r.bucket, n(r.amount)]));
+      const [people] = await tx.$queryRaw<{ total: Num }[]>`
+        SELECT sum(greatest(s.total - (s.paid_total - s.refunded_total - s.refund_pending_total), 0)) AS total
+          FROM sales s
+         WHERE s.unit_id = ANY(${units}::uuid[]) AND s.customer_kind = 'person' AND s.status = 'confirmed'
+           AND s.confirmed_at < ${now}::timestamptz - interval '30 days'`;
+      // O estoque de hoje: vacinas abaixo do mínimo (lotes válidos e não bloqueados) e os lotes vencendo.
+      const [stock] = await tx.$queryRaw<{ below: Num; d30: Num; c30: Num; d60: Num; c60: Num }[]>`
+        WITH avail AS (
+          SELECT b.unit_id, p.vaccine_id, b.lot_id, l.expires_on, (b.on_hand - b.blocked) AS doses
+            FROM stock_balances b
+            JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
+            JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+           WHERE b.unit_id = ANY(${units}::uuid[]) AND b.on_hand > 0)
+        SELECT
+          (SELECT count(*) FROM stock_minimums m
+            WHERE m.unit_id = ANY(${units}::uuid[]) AND m.min_doses > 0
+              AND coalesce((SELECT sum(a.doses) FROM avail a WHERE a.unit_id = m.unit_id AND a.vaccine_id = m.vaccine_id
+                              AND a.expires_on >= current_date), 0) < m.min_doses) AS below,
+          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN current_date AND current_date + 30) AS d30,
+          (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
+            WHERE a.expires_on BETWEEN current_date AND current_date + 30) AS c30,
+          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN current_date AND current_date + 60) AS d60,
+          (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
+            WHERE a.expires_on BETWEEN current_date AND current_date + 60) AS c60`;
+
+      return {
+        unitId: q.unitId ?? null,
+        period: { from: q.from, to: q.to },
+        comparedPeriod: compared,
+        groupBy: q.groupBy,
+        compare: q.compare,
+        indicators: this.indicators(cur, cmp),
+        series: [
+          { key: 'net_revenue', points: points(rev, money) },
+          { key: 'vaccine_cost', points: points(cost, money) },
+          { key: 'expenses', points: points(exp, money) },
+          { key: 'result', points: points(result, money) },
+          { key: 'doses_sold', points: points(sold, count) },
+          { key: 'doses_applied', points: points(applied, count) },
+        ],
+        receivables: {
+          overdue: DASHBOARD_OVERDUE_BUCKETS.map((bucket) => ({ bucket, amount: money(overdueOf.get(bucket) ?? 0) })),
+          personSalesOpenOver30Days: money(n(people?.total ?? null)),
+        },
+        stock: {
+          belowMinimum: n(stock?.below ?? null),
+          expiring30: { doses: n(stock?.d30 ?? null), cost: money(n(stock?.c30 ?? null)) },
+          expiring60: { doses: n(stock?.d60 ?? null), cost: money(n(stock?.c60 ?? null)) },
+        },
+        generatedAt: now.toISOString(),
+      };
+    });
+  }
+
+  async breakdown(auth: RequestAuth, q: DashboardBreakdownQueryParsed): Promise<DashboardBreakdown> {
+    const units = this.units(auth, q.unitId);
+    const fs = FACTS_OF[q.indicator] ?? [];
+    const kind = DASHBOARD_INDICATOR_KINDS[q.indicator];
+    const fmt = kind === 'count' ? count : money;
+    return this.db.run(async (tx) => {
+      const all = unionAll(fs.map((fact) => sql`SELECT ${FACT_COLUMNS} FROM (${facts(fact, units, q.from, q.to)}) x`));
+      const dim =
+        q.dimension === 'unit'
+          ? sql`f.unit_id::text`
+          : q.dimension === 'vaccine'
+            ? sql`f.vaccine_id::text`
+            : q.dimension === 'category'
+              ? sql`coalesce(f.category_id::text, f.method)`
+              : q.dimension === 'day'
+                ? sql`f.d::text`
+                : sql`f.method`;
+      let rows = await tx.$queryRaw<{ k: string | null; v: Num; zero: boolean }[]>`
+        SELECT ${dim} AS k, sum(f.v) AS v, bool_or(f.zero_cost) AS zero FROM (${all}) f GROUP BY 1`;
+
+      // Forma de pagamento: as vendas se abrem nos pagamentos recebidos delas; o que falta é "em aberto ou faturado".
+      if (q.dimension === 'payment_method') {
+        const sales = rows.find((r) => r.k === 'sale');
+        const paid = await tx.$queryRaw<{ k: string; v: Num }[]>`
+          SELECT p.method AS k, sum(p.amount) AS v
+            FROM sale_payments p
+            JOIN sales s ON s.tenant_id = p.tenant_id AND s.id = p.sale_id
+            JOIN units u ON u.tenant_id = s.tenant_id AND u.id = s.unit_id
+           WHERE s.unit_id = ANY(${units}::uuid[]) AND s.status <> 'cancelled' AND s.confirmed_at IS NOT NULL
+             AND ${inPeriod(sql`s.confirmed_at`, q.from, q.to)} AND p.corrected_at IS NULL
+           GROUP BY 1`;
+        const paidTotal = paid.reduce((acc, r) => acc + n(r.v), 0);
+        rows = [
+          ...rows.filter((r) => r.k !== 'sale'),
+          ...paid.map((r) => ({ k: r.k, v: r.v, zero: false })),
+          ...(sales && n(sales.v) - paidTotal > 0.004 ? [{ k: 'open', v: n(sales.v) - paidTotal, zero: false }] : []),
+        ];
+      }
+
+      const ids = rows.map((r) => r.k).filter((k): k is string => !!k && /^[0-9a-f-]{36}$/.test(k));
+      const names = new Map<string, string>();
+      if (ids.length && q.dimension === 'unit') {
+        for (const u of await tx.unit.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }))
+          names.set(u.id, u.name);
+      } else if (ids.length && q.dimension === 'vaccine') {
+        for (const v of await tx.vaccine.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }))
+          names.set(v.id, v.name);
+      } else if (ids.length && q.dimension === 'category') {
+        const cats = await tx.financeCategory.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, name: true, parentId: true },
+        });
+        const parents = await tx.financeCategory.findMany({
+          where: { id: { in: cats.flatMap((c) => (c.parentId ? [c.parentId] : [])) } },
+          select: { id: true, name: true },
+        });
+        const parentName = new Map(parents.map((p) => [p.id, p.name]));
+        for (const c of cats) names.set(c.id, c.parentId ? `${parentName.get(c.parentId) ?? ''} › ${c.name}` : c.name);
+      }
+      const FIXED: Record<string, string> = {
+        cash_income: 'Receitas extras do caixa',
+        finance_income: 'Receitas lançadas no Financeiro',
+        cash_expense: 'Despesas do caixa sem categoria',
+        finance_expense: 'Títulos a pagar sem categoria',
+        card_fee: 'Taxas de cartão',
+        open: 'Em aberto ou faturado',
+      };
+      const label = (k: string | null) => {
+        if (k === null) return 'Sem classificação';
+        if (q.dimension === 'day') return k.split('-').reverse().join('/');
+        if (q.dimension === 'payment_method' && k in PAYMENT_METHOD_LABELS)
+          return PAYMENT_METHOD_LABELS[k as PaymentMethod];
+        return names.get(k) ?? FIXED[k] ?? k;
+      };
+      const out = rows
+        .map((r) => ({ key: r.k ?? 'none', label: label(r.k), value: n(r.v), zero: r.zero }))
+        .sort((a, b) => (q.dimension === 'day' ? a.key.localeCompare(b.key) : b.value - a.value));
+      return {
+        indicator: q.indicator,
+        dimension: q.dimension,
+        kind,
+        rows: out.map((r) => ({
+          key: r.key,
+          label: r.label,
+          value: fmt(r.value),
+          ...(q.indicator === 'vaccine_cost' || q.indicator === 'losses_cost' ? { zeroCost: r.zero } : {}),
+        })),
+        total: fmt(out.reduce((acc, r) => acc + r.value, 0)),
+      };
+    });
+  }
+}

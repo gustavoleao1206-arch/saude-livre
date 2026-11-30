@@ -100,7 +100,9 @@ test("o Gerente muda as vagas da grade e cria e remove uma exceção", async ({ 
   await dialog.getByRole("button", { name: "Criar exceção" }).click();
   await expect(page.getByText("Exceção criada.")).toBeVisible();
   const [y, m, d] = day.split("-");
-  await page.getByRole("button", { name: `Remover exceção de ${d}/${m}/${y}` }).click();
+  await page.getByRole("button", { name: `Ações: Exceção de ${d}/${m}/${y}` }).click();
+  await page.getByRole("menuitem", { name: "Excluir" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(page.getByText("Exceção removida.")).toBeVisible();
 });
 

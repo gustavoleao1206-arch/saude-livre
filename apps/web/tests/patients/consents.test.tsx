@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -101,14 +102,14 @@ it("salva revogação parcial e total com o conjunto completo e recarrega histó
   });
   mount(<PatientConsents patient={await api().get(patientId(1))} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await selectRecordAction("Excluir", "Ações: Lembretes de vacinação");
   expect(screen.getByRole("checkbox", { name: "SMS" })).toBeChecked();
   await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(calls.record).toHaveBeenLastCalledWith(expect.objectContaining({ channels: ["whatsapp"] }));
-  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await selectRecordAction("Excluir", "Ações: Lembretes de vacinação");
   await user.click(screen.getByRole("checkbox", { name: "WhatsApp" }));
   expect(screen.queryByLabelText("Versão do termo *")).not.toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
@@ -136,7 +137,7 @@ it("sem responsável efetivo não oferece autorização e permite retirar todos,
   calls.termsError = true;
   mount(<PatientConsents patient={await api().get(patientId(3))} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await selectRecordAction("Excluir", "Ações: Lembretes de vacinação");
   expect(screen.queryByRole("button", { name: /^Autorizar/ })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Quem autorizou *")).not.toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: "SMS" })).not.toBeInTheDocument();
@@ -273,7 +274,7 @@ it("aos 18 retirar SMS preserva mãe e termo sem reativar contato; autorizar exi
   mount(<PatientConsents patient={await api().get(patientId(3))} />);
   const user = userEvent.setup();
   expect(await screen.findByText(/A autorização dada por Ana Família Exemplo perdeu efeito/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await selectRecordAction("Excluir", "Ações: Lembretes de vacinação");
   expect(screen.getByText(/Autorização registrada por Ana Família Exemplo.*termo versão 1/)).toBeVisible();
   expect(screen.queryByRole("checkbox", { name: "Ligação" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Versão do termo *")).not.toBeInTheDocument();
@@ -293,7 +294,7 @@ it("aos 18 retirar SMS preserva mãe e termo sem reativar contato; autorizar exi
     }),
   );
   expect((await api().consents(patientId(3))).current.every((s) => !s.canContact)).toBe(true);
-  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  await selectRecordAction("Alterar", "Ações: Lembretes de vacinação");
   for (const box of screen.getAllByRole("checkbox")) expect(box).not.toBeChecked();
   expect(screen.getByLabelText("Quem autorizou *")).toHaveValue("self");
   expect(screen.getByLabelText("Forma *")).toHaveValue("");
@@ -316,7 +317,8 @@ it("pessoa inativa mostra perda de efeito pelo histórico apesar de blockedBy in
   mount(<PatientConsents patient={await api().get(patientId(3))} />);
   expect(await screen.findByText(/A autorização dada por Ana Família Exemplo perdeu efeito/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /^Autorizar/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Retirar canais — lembretes de vacinação" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Ações: Lembretes de vacinação" }));
+  expect(screen.getByRole("menuitem", { name: "Excluir" })).toHaveAttribute("aria-disabled", "false");
 });
 it("revogação parcial não depende dos termos; revogação total permite antigo responsável ou titular", async () => {
   await api().recordConsent(patientId(3), {
@@ -333,7 +335,7 @@ it("revogação parcial não depende dos termos; revogação total permite antig
   calls.termsError = true;
   mount(<PatientConsents patient={await api().get(patientId(3))} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await selectRecordAction("Excluir", "Ações: Lembretes de vacinação");
   await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
   await user.click(screen.getByRole("button", { name: "Salvar registro" }));
@@ -341,7 +343,7 @@ it("revogação parcial não depende dos termos; revogação total permite antig
   expect(calls.record).toHaveBeenLastCalledWith(
     expect.objectContaining({ channels: ["whatsapp"], givenByGuardianId: patientId(1), termId: patientId(200) }),
   );
-  await user.click(await screen.findByRole("button", { name: "Retirar canais — lembretes de vacinação" }));
+  await selectRecordAction("Excluir", "Ações: Lembretes de vacinação");
   await user.click(screen.getByRole("button", { name: "Retirar todos" }));
   expect(screen.getByLabelText("Quem solicitou *")).toHaveValue(patientId(1));
   await user.selectOptions(screen.getByLabelText("Quem solicitou *"), "self");
@@ -399,7 +401,7 @@ it("cadastro guarda o nome exibido do responsável escolhido na busca para o con
 it("autorizar pelo mesmo titular preserva WhatsApp ao acrescentar SMS", async () => {
   mount(<PatientConsents patient={await api().get(patientId(1))} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  await selectRecordAction("Alterar", "Ações: Lembretes de vacinação");
   expect(screen.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
   await user.click(screen.getByRole("checkbox", { name: "SMS" }));
   await user.selectOptions(screen.getByLabelText("Forma *"), "digital");
@@ -411,7 +413,7 @@ it("autorizar pelo mesmo titular preserva WhatsApp ao acrescentar SMS", async ()
 it("trocar o autor limpa os canais, inclusive ao voltar ao autor original", async () => {
   mount(<PatientConsents patient={await api().get(patientId(3))} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  await selectRecordAction("Alterar", "Ações: Lembretes de vacinação");
   expect(screen.getByLabelText("Quem autorizou *")).toHaveValue(patientId(1));
   expect(screen.getByRole("checkbox", { name: "WhatsApp" })).toBeChecked();
   await user.selectOptions(screen.getByLabelText("Quem autorizou *"), patientId(2));
@@ -510,7 +512,7 @@ it.each([0, 2])("Autorizar prioriza versões publicadas pelo CNPJ da unidade ati
     </SessionProvider>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Autorizar — lembretes de vacinação" }));
+  await selectRecordAction("Alterar", "Ações: Lembretes de vacinação");
   const select = screen.getByLabelText("Versão do termo *");
   expect(select).toHaveValue(newerCovered.id);
   expect(

@@ -112,6 +112,16 @@ export const TENANT_TABLES = [
   'outbound_messages',
   'outbound_message_events',
   'service_message_opt_outs',
+  // MIG-01 (ADR-0023): o código do paciente no sistema de origem (só inclusão).
+  'patient_legacy_refs',
+  // M10a (ADR-0024): transferência entre unidades
+  'stock_transfers',
+  'stock_transfer_items',
+  'stock_transfer_lines',
+  'stock_transfer_movements',
+  // M14 (ADR-0025): a central de avisos
+  'notification_seen',
+  'notification_settings',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

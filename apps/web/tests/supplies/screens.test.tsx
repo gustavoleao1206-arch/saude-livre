@@ -1,5 +1,6 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
@@ -78,11 +79,11 @@ it("cria vacina, reporta duplicidade no campo e confirma desativação", async (
   await user.click(screen.getByRole("button", { name: "Salvar" }));
   await screen.findByText("Vacina salva com sucesso.");
   const row = (await screen.findByText("Vacina criada no teste")).closest("li")!;
-  await user.click(within(row).getByRole("button", { name: /Desativar/ }));
+  await selectRecordAction("Excluir", row);
   expect(getSuppliesStore(getMockSession()).vaccines.find((v) => v.name === "Vacina criada no teste")?.status).toBe(
     "active",
   );
-  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await screen.findByText("Situação atualizada com sucesso.");
   expect(getSuppliesStore(getMockSession()).vaccines.find((v) => v.name === "Vacina criada no teste")?.status).toBe(
     "inactive",
@@ -212,7 +213,7 @@ it.each([
   ["approve", 302, "Aprovar", false],
   ["reject", 302, "Rejeitar", true],
   ["send", 303, "Marcar como enviado", false],
-  ["cancel", 301, "Cancelar pedido", true],
+  ["cancel", 301, "Excluir", true],
   ["close", 305, "Encerrar saldo pendente", true],
 ] as const)("%s exige confirmação e motivo quando aplicável", async (action, id, label, reason) => {
   mount(<PurchaseDetailPage id={supplyId(id)} />);
@@ -221,11 +222,14 @@ it.each([
   const order = getSuppliesStore(getMockSession()).orders.find((o) => o.id === supplyId(id))!;
   expect(order.version).toBe(1);
   if (reason) {
-    await user.click(screen.getByRole("button", { name: "Confirmar" }));
-    expect(screen.getByLabelText("Motivo")).toHaveAttribute("aria-invalid", "true");
+    if (action === "cancel") expect(screen.getByRole("button", { name: "Confirmar exclusão" })).toBeDisabled();
+    else {
+      await user.click(screen.getByRole("button", { name: "Confirmar" }));
+      expect(screen.getByLabelText("Motivo")).toHaveAttribute("aria-invalid", "true");
+    }
     await user.type(screen.getByLabelText("Motivo"), "Motivo sintético confirmado");
   }
-  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await user.click(screen.getByRole("button", { name: action === "cancel" ? "Confirmar exclusão" : "Confirmar" }));
   await screen.findByText("Ação realizada com sucesso.");
   expect(order.status).toBe(C.PURCHASE_ORDER_TRANSITIONS[action].to);
 });
@@ -334,14 +338,14 @@ it("apresentação desativada após a carga responde no item correto", async () 
 it("fornecedor exige confirmação para desativar e reativar", async () => {
   mount(<SupplierDetailPage id={supplyId(201)} />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: /Desativar/ }));
+  await user.click(await screen.findByRole("button", { name: "Excluir" }));
   const db = getSuppliesStore(getMockSession());
   expect(db.suppliers[0]!.status).toBe("active");
-  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await user.click(await screen.findByRole("button", { name: /Reativar/ }));
   expect(db.suppliers[0]!.status).toBe("inactive");
   await user.click(screen.getByRole("button", { name: "Confirmar" }));
-  await screen.findByRole("button", { name: /Desativar/ });
+  await screen.findByRole("button", { name: "Excluir" });
   expect(db.suppliers[0]!.status).toBe("active");
 });
 it("Financeiro gerencia fornecedor e aprova sem criar pedidos nem gerenciar catálogo", async () => {

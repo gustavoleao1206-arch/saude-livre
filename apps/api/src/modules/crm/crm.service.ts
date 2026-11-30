@@ -9,6 +9,7 @@ import {
   type CrmContactListQueryParsed,
   type CrmContactOutcome,
   type CrmContactPage,
+  type CrmContactVoidReason,
   type CrmDueLine,
   type CrmList,
   type CrmPurchasedDose,
@@ -16,6 +17,7 @@ import {
   type GuardianRelationship,
   type ScheduleDose,
   type VaccineCardGroup,
+  CRM_CONTACT_VOID_WINDOW_HOURS,
   CRM_LIST_PURPOSE,
   CrmContactCreateRequestSchema,
   VACCINATION_SCHEDULE_VERSION,
@@ -41,7 +43,7 @@ import {
   type LatestConsent,
   todayIn,
 } from '../patients/patient-rules.js';
-import { unitsWith } from '../purchases/purchase-rules.js';
+import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { currentPrices, priceKey } from '../sales/sales-config.service.js';
 import { compareItems, type ContactData, contactFacts, inCooldown, sortKeyOf, visibleContact } from './crm-rules.js';
 
@@ -209,6 +211,50 @@ export class CrmService {
         tx,
       );
       return (await this.views(tx, [row]))[0]!;
+    });
+  }
+
+  /**
+   * Anula o registro do contato (0.23.0, C-23, G12): o autor nas primeiras 24 horas; depois, ou num registro de
+   * outra pessoa, quem tem `crm.void` na unidade. Motivo de lista fechada; o registro fica no histórico, marcado,
+   * e sai da lista e do resfriamento. A revogação gravada junto não volta (só pela autorização do titular).
+   */
+  async voidContact(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    reason: CrmContactVoidReason,
+  ): Promise<CrmContact> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM crm_contacts WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.crmContact.findUnique({ where: { id } });
+      if (!row || !unitsWith(auth.grants, auth.units, 'crm.contact').includes(row.unitId)) {
+        throw new ProblemException('resource.not_found');
+      }
+      if (row.voidedAt) return (await this.views(tx, [row]))[0]!;
+      const byAuthor =
+        row.createdBy === auth.user.id &&
+        now.getTime() - row.createdAt.getTime() <= CRM_CONTACT_VOID_WINDOW_HOURS * 60 * 60 * 1000;
+      if (!byAuthor && !hasAt(auth.grants, row.unitId, 'crm.void')) throw new ProblemException('crm.void_not_allowed');
+      const voided = await tx.crmContact.update({
+        where: { id },
+        data: { voidedAt: now, voidedBy: auth.user.id, voidReason: reason },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: row.unitId,
+          unitName: null,
+          action: 'crm.contact_voided',
+          entityType: 'patient',
+          entityId: row.patientId,
+          entityLabel: null,
+          changes: { contactId: id, list: row.list, outcome: row.outcome, reason, byAuthor },
+        },
+        tx,
+      );
+      return (await this.views(tx, [voided]))[0]!;
     });
   }
 
@@ -421,13 +467,14 @@ export class CrmService {
     >`
       SELECT DISTINCT ON (patient_id) patient_id AS "patientId", outcome, channel, created_at AS "createdAt"
         FROM crm_contacts
-       WHERE patient_id = ANY(${ids}::uuid[])
+       WHERE patient_id = ANY(${ids}::uuid[]) AND voided_at IS NULL
        ORDER BY patient_id, created_at DESC, id DESC`;
     const recentReached = await tx.crmContact.findMany({
       where: {
         patientId: { in: ids },
         outcome: { in: ['will_come', 'bought', 'not_interested'] },
         createdAt: { gte: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000) },
+        voidedAt: null,
       },
       select: { patientId: true, outcome: true, createdAt: true },
     });
@@ -599,7 +646,7 @@ export class CrmService {
     const users = new Map(
       (
         await tx.user.findMany({
-          where: { id: { in: [...new Set(rows.map((r) => r.createdBy))] } },
+          where: { id: { in: [...new Set(rows.flatMap((r) => [r.createdBy, ...(r.voidedBy ? [r.voidedBy] : [])]))] } },
           select: { id: true, name: true },
         })
       ).map((u) => [u.id, u.name]),
@@ -619,6 +666,15 @@ export class CrmService {
       groups: r.cardGroups as VaccineCardGroup[],
       consentRevoked: r.consentEventId !== null,
       created: { at: r.createdAt.toISOString(), userId: r.createdBy, name: users.get(r.createdBy) ?? '' },
+      voided:
+        r.voidedAt && r.voidedBy && r.voidReason
+          ? {
+              at: r.voidedAt.toISOString(),
+              userId: r.voidedBy,
+              name: users.get(r.voidedBy) ?? '',
+              reason: r.voidReason as CrmContactVoidReason,
+            }
+          : null,
     }));
   }
 }

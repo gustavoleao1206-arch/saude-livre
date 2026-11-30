@@ -48,6 +48,151 @@ const municipalityCode = z
   .trim()
   .regex(/^\d{7}$/, 'Use os 7 dígitos do código IBGE do município');
 
+/*
+ * Emissor nacional por CNPJ (0.24.0, ADR-0020, C-21b): os campos da DPS v1.01 que a configuração ainda não tinha.
+ * O código de tributação nacional (cTribNac) é o `serviceCode`; o município (cLocEmi e local da prestação) é o
+ * `municipalityCode`; a inscrição municipal (IM) é a `municipalRegistration`.
+ */
+export const FISCAL_NATIONAL_ENVIRONMENTS = ['disabled', 'homologation', 'production'] as const;
+export const FiscalNationalEnvironmentSchema = z.enum(FISCAL_NATIONAL_ENVIRONMENTS, {
+  error: 'Selecione o ambiente do emissor nacional',
+});
+export type FiscalNationalEnvironment = z.infer<typeof FiscalNationalEnvironmentSchema>;
+export const FISCAL_NATIONAL_ENVIRONMENT_LABELS: Record<FiscalNationalEnvironment, string> = {
+  disabled: 'Desligado',
+  homologation: 'Produção Restrita (testes, sem valor fiscal)',
+  production: 'Produção (nota com valor fiscal)',
+};
+
+/** Regime especial de tributação municipal (regEspTrib). */
+export const FISCAL_SPECIAL_TAX_REGIMES = ['0', '1', '2', '3', '4', '5', '6', '9'] as const;
+export const FiscalSpecialTaxRegimeSchema = z.enum(FISCAL_SPECIAL_TAX_REGIMES, {
+  error: 'Selecione o regime especial de tributação',
+});
+export type FiscalSpecialTaxRegime = z.infer<typeof FiscalSpecialTaxRegimeSchema>;
+export const FISCAL_SPECIAL_TAX_REGIME_LABELS: Record<FiscalSpecialTaxRegime, string> = {
+  '0': 'Nenhum',
+  '1': 'Ato cooperado (cooperativa)',
+  '2': 'Estimativa',
+  '3': 'Microempresa municipal',
+  '4': 'Notário ou registrador',
+  '5': 'Profissional autônomo',
+  '6': 'Sociedade de profissionais',
+  '9': 'Outros',
+};
+
+/**
+ * Indicador da operação (cIndOp) sugerido para a vacinação: "serviço prestado fisicamente sobre a pessoa",
+ * fornecido no estabelecimento do prestador (tabela do Anexo I). O contador confirma.
+ */
+export const FISCAL_SUGGESTED_OPERATION_INDICATOR = '030101';
+/** Maior número de DPS (15 dígitos). */
+export const FISCAL_DPS_MAX_NUMBER = 999_999_999_999_999;
+
+const digits = (n: number, label: string) =>
+  z
+    .string({ error: `Informe ${label}` })
+    .trim()
+    .regex(new RegExp(`^\\d{${n}}$`), `Use os ${n} dígitos d${label}`);
+
+/** Percentuais aproximados dos tributos (Lei 12.741; pTotTrib da DPS), por esfera. */
+export const FiscalApproximateTaxesSchema = z.object({
+  federal: PercentSchema,
+  state: PercentSchema,
+  municipal: PercentSchema,
+});
+const FiscalApproximateTaxesValueSchema = z.object({
+  federal: PercentValueSchema,
+  state: PercentValueSchema,
+  municipal: PercentValueSchema,
+});
+
+/** Classificação do IBS e da CBS (NT 009): CST, cClassTrib e, quando há tributação a declarar, o cIndOp. */
+const FiscalIbsCbsValueSchema = z.object({
+  cst: z.string().nullable(),
+  classCode: z.string().nullable(),
+  operationIndicator: z.string().nullable(),
+});
+
+/** Resposta: o emissor nacional do CNPJ. */
+export const FiscalNationalSettingsSchema = z
+  .object({
+    environment: FiscalNationalEnvironmentSchema,
+    /** Código NBS do serviço (cNBS, 9 dígitos), obrigatório com o grupo IBS/CBS (E0322). */
+    nbsCode: z.string().nullable(),
+    specialTaxRegime: FiscalSpecialTaxRegimeSchema,
+    /** Série da DPS (até 5 dígitos), da faixa do aplicativo do contribuinte. */
+    dpsSeries: z.string().nullable(),
+    /** Próximo número de DPS da série (sequencial por CNPJ e série; avança a cada nota emitida). */
+    dpsNextNumber: z.number().int().min(1),
+    /** Informar a alíquota do ISS (pAliq) na DPS: só quando o convênio do município não está ativo (E0617, E0619). */
+    sendIssRate: z.boolean(),
+    approximateTaxes: FiscalApproximateTaxesValueSchema.nullable(),
+    ibsCbs: FiscalIbsCbsValueSchema,
+  })
+  .meta({ id: 'FiscalNationalSettings' });
+export type FiscalNationalSettings = z.infer<typeof FiscalNationalSettingsSchema>;
+
+/**
+ * Pedido: o emissor nacional do CNPJ. Fora do `disabled`, o serviço exige ainda o município, o serviço, a descrição,
+ * o certificado A1 ativo e um regime fora do Simples (F7); a produção só liga com a trava do servidor aberta.
+ */
+export const FiscalNationalSettingsUpdateSchema = z
+  .object({
+    environment: FiscalNationalEnvironmentSchema.default('disabled'),
+    nbsCode: digits(9, 'o código NBS').nullable().default(null),
+    specialTaxRegime: FiscalSpecialTaxRegimeSchema.default('0'),
+    dpsSeries: z
+      .string({ error: 'Informe a série da DPS' })
+      .trim()
+      .regex(/^(?:\d{1,4}|[0-8]\d{4})$/, 'A série vai de 1 a 5 dígitos (até 89999)')
+      .refine((v) => Number(v) > 0, 'A série não pode ser zero')
+      .nullable()
+      .default(null),
+    /**
+     * Só avança: na mesma série, um número menor que o gravado é ignorado (os anteriores já podem ter virado nota,
+     * E0014). Serve para continuar a numeração de outro emissor.
+     */
+    dpsNextNumber: z
+      .number({ error: 'Informe o próximo número da DPS' })
+      .int('Use um número inteiro')
+      .min(1, 'O número começa em 1')
+      .max(FISCAL_DPS_MAX_NUMBER, 'O número da DPS tem até 15 dígitos')
+      .default(1),
+    sendIssRate: z.boolean().default(false),
+    approximateTaxes: FiscalApproximateTaxesSchema.nullable().default(null),
+    ibsCbs: z
+      .object({
+        cst: digits(3, 'o CST do IBS e da CBS').nullable().default(null),
+        classCode: digits(6, 'a classificação tributária (cClassTrib)').nullable().default(null),
+        operationIndicator: digits(6, 'o indicador da operação (cIndOp)').nullable().default(null),
+      })
+      .default({ cst: null, classCode: null, operationIndicator: null }),
+  })
+  .superRefine((v, ctx) => {
+    if (v.ibsCbs.cst && v.ibsCbs.classCode && !v.ibsCbs.classCode.startsWith(v.ibsCbs.cst)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ibsCbs', 'classCode'],
+        message: 'Os 3 primeiros dígitos da classificação são o CST (E0959)',
+      });
+    }
+    if (v.environment === 'disabled') return;
+    const required: [readonly (string | number)[], unknown][] = [
+      [['nbsCode'], v.nbsCode],
+      [['dpsSeries'], v.dpsSeries],
+      [['approximateTaxes'], v.approximateTaxes],
+      [['ibsCbs', 'cst'], v.ibsCbs.cst],
+      [['ibsCbs', 'classCode'], v.ibsCbs.classCode],
+    ];
+    for (const [path, value] of required) {
+      if (value === null)
+        ctx.addIssue({ code: 'custom', path: [...path], message: 'Obrigatório para ligar o emissor nacional' });
+    }
+  })
+  .meta({ id: 'FiscalNationalSettingsUpdate' });
+export type FiscalNationalSettingsUpdate = z.input<typeof FiscalNationalSettingsUpdateSchema>;
+
 /** Configuração fiscal de um CNPJ (`GET /fiscal/settings`). `configured: false` = ainda sem configuração. */
 export const FiscalSettingsSchema = z
   .object({
@@ -73,6 +218,11 @@ export const FiscalSettingsSchema = z
      * quebrar clientes e mocks anteriores à 0.15.0.
      */
     certificateExpiresAt: IsoDateTimeSchema.nullable().optional(),
+    /**
+     * Emissor nacional do CNPJ (0.24.0). A API sempre envia; opcional no contrato para não quebrar clientes e mocks
+     * anteriores à 0.24.0.
+     */
+    national: FiscalNationalSettingsSchema.optional(),
     version: z.number().int().min(0),
     updated: PersonStampSchema.nullable(),
   })
@@ -99,8 +249,23 @@ export const FiscalSettingsUpdateRequestSchema = z
     issRate: PercentSchema.refine((v) => Number(v) <= 5, 'O ISS vai de 0 a 5%'),
     cbsRate: PercentSchema.default('0.90'),
     ibsRate: PercentSchema.default('0.10'),
+    /** Emissor nacional (0.24.0). Ausente: mantém o que está gravado (clientes anteriores à 0.24.0). */
+    national: FiscalNationalSettingsUpdateSchema.optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.national && v.national.environment !== 'disabled') {
+      if (v.taxRegime === 'simples_nacional') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['national', 'environment'],
+          message: 'O emissor nacional ainda não atende o Simples Nacional',
+        });
+      }
+      for (const field of ['municipalityCode', 'serviceCode', 'serviceDescription'] as const) {
+        if (!v[field])
+          ctx.addIssue({ code: 'custom', path: [field], message: 'Obrigatório para ligar o emissor nacional' });
+      }
+    }
     if (!v.enabled) return;
     for (const field of ['municipalRegistration', 'municipalityCode', 'serviceCode', 'serviceDescription'] as const) {
       if (!v[field]) ctx.addIssue({ code: 'custom', path: [field], message: 'Obrigatório para ligar a emissão' });
@@ -236,9 +401,23 @@ export const FiscalDocumentCreateRequestSchema = z
   .meta({ id: 'FiscalDocumentCreateRequest' });
 export type FiscalDocumentCreateRequest = z.input<typeof FiscalDocumentCreateRequestSchema>;
 
-/** `POST /fiscal/documents/:id/cancel` (`fiscal.write`): motivo de 15 a 255 caracteres (padrão nacional). */
+/** Código da justificativa do cancelamento no padrão nacional (cMotivo do evento 101101). */
+export const FISCAL_CANCEL_REASON_CODES = ['1', '2', '9'] as const;
+export const FiscalCancelReasonCodeSchema = z.enum(FISCAL_CANCEL_REASON_CODES, { error: 'Selecione o motivo' });
+export type FiscalCancelReasonCode = z.infer<typeof FiscalCancelReasonCodeSchema>;
+export const FISCAL_CANCEL_REASON_LABELS: Record<FiscalCancelReasonCode, string> = {
+  '1': 'Erro na emissão',
+  '2': 'Serviço não prestado',
+  '9': 'Outros',
+};
+
+/**
+ * `POST /fiscal/documents/:id/cancel` (`fiscal.write`): motivo de 15 a 255 caracteres (padrão nacional) e, desde a
+ * C-21c, o código da justificativa (`9`, "Outros", quando ausente). O emissor nacional pode recusar
+ * (`fiscal.cancel_rejected`, com o código e a mensagem da Sefin no `detail`), por exemplo fora do prazo do município.
+ */
 export const FiscalDocumentCancelRequestSchema = z
-  .object({ reason: cleanText(15, 255) })
+  .object({ reason: cleanText(15, 255), reasonCode: FiscalCancelReasonCodeSchema.default('9') })
   .meta({ id: 'FiscalDocumentCancelRequest' });
 export type FiscalDocumentCancelRequest = z.input<typeof FiscalDocumentCancelRequestSchema>;
 

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { PRODUCTION_BUILD } from "./support/env";
 // Login de verdade (pela API fictícia): começa sem a sessão padrão dos outros specs.
 test.use({ storageState: { cookies: [], origins: [] } });
 async function audit(page: Page) {
@@ -66,6 +67,18 @@ for (const width of [375, 768, 1440])
       });
     });
   }
+
+// T-0044: o build de produção (CI=1) não mostra o aviso de demonstração, nem no login nem na área logada.
+test("build de produção sem o aviso de demonstração", async ({ page }) => {
+  test.skip(!PRODUCTION_BUILD, "o aviso só some no build de produção");
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+  await expect(page.getByText(/Ambiente de demonstração|dados fictícios/i)).toHaveCount(0);
+  await login(page, "opcional@example.test", "AcessoDemo123!");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("contentinfo")).toHaveText("SAÚDE LIVRE CRM");
+  await expect(page.getByText(/Ambiente de demonstração|dados fictícios/i)).toHaveCount(0);
+});
 
 test("Meu perfil: ativar o MFA opcional pede a senha atual antes do QR (S2)", async ({ page }) => {
   await page.goto("/login");

@@ -6,7 +6,9 @@ import type {
   FiscalDocumentPage,
   FiscalDocumentStatus,
   FiscalEnvironment,
+  FiscalNationalEnvironment,
   FiscalSettings,
+  FiscalSpecialTaxRegime,
   FiscalSettingsList,
   FiscalSettingsUpdateRequestSchema,
   FiscalTaxRegime,
@@ -23,9 +25,15 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { APP_ENV } from '../../core/config/config.module.js';
+import type { Env } from '../../core/config/env.js';
 import { FISCAL_PROVIDER, type FiscalProvider } from './fiscal-provider.js';
+import { NationalFiscalProvider, NationalNotReady, type NfseDocumentRef } from './national/national-fiscal-provider.js';
+import { SefinTransportError } from './national/sefin-client.js';
+import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
 
 export type FiscalSettingsInput = z.output<typeof FiscalSettingsUpdateRequestSchema>;
+type FiscalSettingsRow = Prisma.FiscalSettingsGetPayload<object>;
 export type FiscalDocumentListQueryParsed = z.output<typeof FiscalDocumentListQuerySchema>;
 export type FiscalDocumentCancelInput = z.output<typeof FiscalDocumentCancelRequestSchema>;
 
@@ -73,7 +81,49 @@ export class FiscalService {
     private readonly clock: ClockService,
     private readonly cursors: CursorCodec,
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
+    private readonly national: NationalFiscalProvider,
+    private readonly xmlCipher: FiscalDocumentCipher,
+    @Inject(APP_ENV) private readonly env: Pick<Env, 'NFSE_PRODUCTION_ENABLED'>,
   ) {}
+
+  /** Colunas do emissor nacional a partir do pedido. Na mesma série, o próximo número só avança. */
+  private nationalData(input: NonNullable<FiscalSettingsInput['national']>, current: FiscalSettingsRow | null) {
+    const sameSeries = current?.dpsSeries === input.dpsSeries;
+    const requested = BigInt(input.dpsNextNumber);
+    return {
+      nationalEnvironment: input.environment,
+      nbsCode: input.nbsCode,
+      specialTaxRegime: input.specialTaxRegime,
+      dpsSeries: input.dpsSeries,
+      dpsNextNumber: sameSeries && current && current.dpsNextNumber > requested ? current.dpsNextNumber : requested,
+      sendIssRate: input.sendIssRate,
+      approxTaxFederal: input.approximateTaxes?.federal ?? null,
+      approxTaxState: input.approximateTaxes?.state ?? null,
+      approxTaxMunicipal: input.approximateTaxes?.municipal ?? null,
+      ibsCbsCst: input.ibsCbs.cst,
+      ibsCbsClassCode: input.ibsCbs.classCode,
+      ibsCbsOperationIndicator: input.ibsCbs.operationIndicator,
+    };
+  }
+
+  /**
+   * Com o emissor nacional ligado, a DPS precisa do município, do serviço e da descrição, de um regime fora do Simples
+   * (F7) e da inscrição municipal com até 15 caracteres. Vale também quando o pedido não traz `national` (cliente
+   * anterior à 0.24.0) e o emissor já está ligado.
+   */
+  private checkNationalReady(input: FiscalSettingsInput): void {
+    const errors: { path: string; message: string }[] = [];
+    for (const field of ['municipalityCode', 'serviceCode', 'serviceDescription'] as const) {
+      if (!input[field]) errors.push({ path: field, message: 'Obrigatório para o emissor nacional ligado' });
+    }
+    if (input.taxRegime === 'simples_nacional') {
+      errors.push({ path: 'taxRegime', message: 'O emissor nacional ainda não atende o Simples Nacional' });
+    }
+    if ((input.municipalRegistration?.length ?? 0) > 15) {
+      errors.push({ path: 'municipalRegistration', message: 'A DPS aceita até 15 caracteres na inscrição municipal' });
+    }
+    if (errors.length > 0) throw new ProblemException('validation_failed', { errors });
+  }
 
   // ================================================================ configuração
 
@@ -116,7 +166,19 @@ export class FiscalService {
         where: { tenantId_legalEntityId: { tenantId: auth.session.tenantId, legalEntityId } },
       });
       if ((current?.version ?? 0) !== input.version) throw new ProblemException('resource.version_conflict');
+      const national = input.national ? this.nationalData(input.national, current) : null;
+      const environment = national?.nationalEnvironment ?? current?.nationalEnvironment ?? 'disabled';
+      if (environment !== 'disabled') {
+        this.checkNationalReady(input);
+        if (environment === 'production' && !this.env.NFSE_PRODUCTION_ENABLED) {
+          throw new ProblemException('fiscal.national_production_locked');
+        }
+        if (!(await this.activeCertificates(tx, legalEntityId)).has(legalEntityId)) {
+          throw new ProblemException('fiscal.national_certificate_required');
+        }
+      }
       const data = {
+        ...national,
         enabled: input.enabled,
         enabledAt: input.enabled ? (current?.enabled ? current.enabledAt : this.clock.now()) : null,
         municipalRegistration: input.municipalRegistration,
@@ -151,6 +213,15 @@ export class FiscalService {
             issRate: input.issRate,
             cbsRate: input.cbsRate,
             ibsRate: input.ibsRate,
+            ...(national
+              ? {
+                  nationalEnvironment: national.nationalEnvironment,
+                  nbsCode: national.nbsCode,
+                  dpsSeries: national.dpsSeries,
+                  dpsNextNumber: Number(national.dpsNextNumber),
+                  ibsCbsClassCode: national.ibsCbsClassCode,
+                }
+              : {}),
           },
         },
         tx,
@@ -193,6 +264,112 @@ export class FiscalService {
       if (!row || !hasAt(auth.grants, row.unitId, 'fiscal.read')) throw new ProblemException('resource.not_found');
       return (await this.views(tx, [row]))[0]!;
     });
+  }
+
+  // ================================================================ XML e DANFSe (ADR-0020 §5)
+
+  /**
+   * O XML autorizado da NFS-e: decifrado do banco ou, se ainda não foi guardado, consultado na Sefin e guardado
+   * cifrado na hora. Só a nota do emissor nacional; `fiscal.read` na unidade; auditado sem o conteúdo.
+   */
+  async xml(auth: RequestAuth, client: ClientInfo, id: string): Promise<{ fileName: string; xml: string }> {
+    const doc = await this.downloadable(auth, id);
+    const owner = { tenantId: auth.session.tenantId, legalEntityId: doc.legalEntityId, documentId: doc.id };
+    const source: 'stored' | 'sefin' = doc.nfseXmlSealed ? 'stored' : 'sefin';
+    const xml = doc.nfseXmlSealed
+      ? this.xmlCipher.open(owner, doc.nfseXmlSealed)
+      : await this.fromNational(() => this.national.fetchXml(this.refOf(auth, doc)));
+    if (!xml) throw new ProblemException('fiscal.document_without_xml', { detail: 'A Sefin não devolveu o XML.' });
+    await this.db.run(async (tx) => {
+      if (source === 'sefin') {
+        await tx.fiscalDocument.updateMany({
+          where: { id, nfseXmlSealed: null },
+          data: { nfseXmlSealed: this.xmlCipher.seal(owner, xml), nfseXmlStoredAt: this.clock.now() },
+        });
+      }
+      await this.recordDownload(auth, client, doc, 'fiscal.document_xml_downloaded', { source }, tx);
+    });
+    return { fileName: `NFSe-${doc.number ?? 'sem-numero'}.xml`, xml };
+  }
+
+  /** O PDF do DANFSe, pedido ao ADN só agora (não é guardado). Só a nota do emissor nacional; auditado. */
+  async danfse(auth: RequestAuth, client: ClientInfo, id: string): Promise<{ fileName: string; pdf: Buffer }> {
+    const doc = await this.downloadable(auth, id);
+    const pdf = await this.fromNational(() => this.national.fetchDanfse(this.refOf(auth, doc)));
+    if (!pdf) throw new ProblemException('fiscal.document_without_xml', { detail: 'O ADN ainda não tem esta nota.' });
+    await this.db.run((tx) => this.recordDownload(auth, client, doc, 'fiscal.document_danfse_downloaded', {}, tx));
+    return { fileName: `DANFSe-${doc.number ?? 'sem-numero'}.pdf`, pdf };
+  }
+
+  private async downloadable(auth: RequestAuth, id: string) {
+    const doc = await this.db.run((tx) =>
+      tx.fiscalDocument.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          unitId: true,
+          legalEntityId: true,
+          status: true,
+          environment: true,
+          number: true,
+          accessKey: true,
+          nfseXmlSealed: true,
+        },
+      }),
+    );
+    if (!doc || !hasAt(auth.grants, doc.unitId, 'fiscal.read')) throw new ProblemException('resource.not_found');
+    const national = doc.environment === 'homologation' || doc.environment === 'production';
+    if (!national || !doc.accessKey || (doc.status !== 'authorized' && doc.status !== 'cancelled')) {
+      throw new ProblemException('fiscal.document_without_xml');
+    }
+    return doc;
+  }
+
+  private refOf(
+    auth: RequestAuth,
+    doc: { legalEntityId: string; environment: string | null; accessKey: string | null },
+  ): NfseDocumentRef {
+    return {
+      tenantId: auth.session.tenantId,
+      legalEntityId: doc.legalEntityId,
+      environment: doc.environment === 'production' ? 'production' : 'homologation',
+      accessKey: doc.accessKey!,
+    };
+  }
+
+  /** Chamada à Sefin ou ao ADN: sem A1 ou fora do ar viram `fiscal.provider_unavailable` (sem dado pessoal). */
+  private async fromNational<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof NationalNotReady) {
+        throw new ProblemException('fiscal.provider_unavailable', { detail: error.message });
+      }
+      if (error instanceof SefinTransportError) throw new ProblemException('fiscal.provider_unavailable');
+      throw error;
+    }
+  }
+
+  private recordDownload(
+    auth: RequestAuth,
+    client: ClientInfo,
+    doc: { id: string; unitId: string; number: string | null },
+    action: 'fiscal.document_xml_downloaded' | 'fiscal.document_danfse_downloaded',
+    changes: Record<string, unknown>,
+    tx: TenantTransactionClient,
+  ) {
+    return this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: doc.unitId,
+        action,
+        entityType: 'fiscal_document',
+        entityId: doc.id,
+        entityLabel: doc.number,
+        changes,
+      },
+      tx,
+    );
   }
 
   /** Põe na fila a nota de uma venda paga sem nota válida (venda antiga ou depois de uma cancelada). */
@@ -327,9 +504,27 @@ export class FiscalService {
       if (row.status !== 'authorized') throw new ProblemException('fiscal.invalid_status');
       return row;
     });
-    if (this.provider.environment !== doc.environment) throw new ProblemException('fiscal.provider_unavailable');
-    const result = await this.provider.cancel({ documentId: doc.id, accessKey: doc.accessKey!, reason: input.reason });
-    if (!result.ok) throw new ProblemException('fiscal.provider_unavailable');
+    // Nota do emissor nacional (ADR-0020) cancela por evento na Sefin; a simulada, no simulado.
+    const national = doc.environment === 'homologation' || doc.environment === 'production';
+    const provider = national ? this.national : this.provider;
+    if (!national && this.provider.environment !== doc.environment) {
+      throw new ProblemException('fiscal.provider_unavailable');
+    }
+    const result = await provider.cancel({
+      tenantId: auth.session.tenantId,
+      legalEntityId: doc.legalEntityId,
+      documentId: doc.id,
+      accessKey: doc.accessKey!,
+      environment: doc.environment as FiscalEnvironment,
+      reason: input.reason,
+      reasonCode: input.reasonCode,
+    });
+    if (!result.ok) {
+      if (result.retryable) throw new ProblemException('fiscal.provider_unavailable');
+      throw new ProblemException('fiscal.cancel_rejected', {
+        detail: `${result.code}: ${result.message}`.slice(0, 500),
+      });
+    }
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id);
       if (row.status !== 'authorized') throw new ProblemException('fiscal.invalid_status');
@@ -408,6 +603,27 @@ export class FiscalService {
       ibsRate: row ? money(row.ibsRate) : '0.10',
       certificateConfigured: certificateNotAfter !== null,
       certificateExpiresAt: certificateNotAfter?.toISOString() ?? null,
+      national: {
+        environment: (row?.nationalEnvironment ?? 'disabled') as FiscalNationalEnvironment,
+        nbsCode: row?.nbsCode ?? null,
+        specialTaxRegime: (row?.specialTaxRegime ?? '0') as FiscalSpecialTaxRegime,
+        dpsSeries: row?.dpsSeries ?? null,
+        dpsNextNumber: Number(row?.dpsNextNumber ?? 1),
+        sendIssRate: row?.sendIssRate ?? false,
+        approximateTaxes:
+          row && row.approxTaxFederal !== null && row.approxTaxState !== null && row.approxTaxMunicipal !== null
+            ? {
+                federal: money(row.approxTaxFederal),
+                state: money(row.approxTaxState),
+                municipal: money(row.approxTaxMunicipal),
+              }
+            : null,
+        ibsCbs: {
+          cst: row?.ibsCbsCst ?? null,
+          classCode: row?.ibsCbsClassCode ?? null,
+          operationIndicator: row?.ibsCbsOperationIndicator ?? null,
+        },
+      },
       version: row?.version ?? 0,
       updated: row
         ? { at: row.updatedAt.toISOString(), userId: row.updatedBy, name: users.get(row.updatedBy) ?? '' }

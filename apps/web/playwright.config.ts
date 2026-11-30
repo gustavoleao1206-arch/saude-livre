@@ -28,6 +28,8 @@ const APPLICATIONS_REAL_SPEC = /applications-real\.spec\.ts$/;
 const APPOINTMENTS_REAL_SPEC = /appointments-real\.spec\.ts$/;
 // M12 (T-0040): os relatórios, com a conta do administrador e a massa dos specs anteriores.
 const REPORTS_REAL_SPEC = /reports-real\.spec\.ts$/;
+const MULTIUNIT_REAL_SPEC = /multiunit-real\.spec\.ts$/;
+const NOTIFICATIONS_REAL_SPEC = /notifications-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -96,6 +98,20 @@ export default defineConfig({
           dependencies: ["fullstack-appointments"],
           use: { ...devices["Desktop Chrome"] },
         },
+        // M10 (ADR-0024): só precisa do primeiro acesso do administrador (fluxo-real).
+        {
+          name: "fullstack-multiunit",
+          testMatch: MULTIUNIT_REAL_SPEC,
+          dependencies: ["fullstack"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+        // M14 (ADR-0025): só precisa do primeiro acesso do administrador (fluxo-real).
+        {
+          name: "fullstack-notifications",
+          testMatch: NOTIFICATIONS_REAL_SPEC,
+          dependencies: ["fullstack"],
+          use: { ...devices["Desktop Chrome"] },
+        },
       ]
     : [
         {
@@ -110,6 +126,8 @@ export default defineConfig({
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,
             REPORTS_REAL_SPEC,
+            MULTIUNIT_REAL_SPEC,
+            NOTIFICATIONS_REAL_SPEC,
           ],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },

@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -131,11 +132,10 @@ it.each(["expense", "income", "withdrawal"] as const)(
     const row = (await screen.findByText(target === "withdrawal" ? "Sangria de teste" : "Receita de teste")).closest(
       "article",
     )!;
-    await userEvent.click(within(row).getByRole("button", { name: "Pedir estorno" }));
-    await confirm("Confirmar pedido");
-    expect(screen.getByLabelText("Motivo do estorno")).toHaveAttribute("aria-invalid", "true");
-    change("Motivo do estorno", "Valor incorreto");
-    await confirm("Confirmar pedido");
+    await selectRecordAction("Excluir", row);
+    expect(screen.getByRole("button", { name: "Confirmar exclusão" })).toBeDisabled();
+    change("Motivo", "Valor incorreto");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
     await disappeared();
     expect(screen.getByRole("button", { name: "Fechar caixa" })).toBeDisabled();
     expect(screen.getByText(/Há pedido de estorno aguardando decisão/)).toBeVisible();
@@ -159,9 +159,9 @@ it.each([true, false])("operador vê estado decidido, aprovado=%s", async (appro
 it("retira suprimento com confirmação", async () => {
   await createCashMock(reception()).supply(cid(600), { amount: "10", note: "Troco" });
   mount(<CashPage />, reception());
-  await userEvent.click(await screen.findByRole("button", { name: "Retirar pedido" }));
+  await selectRecordAction("Excluir", /^Ações: Suprimento/);
   expect(screen.getByText(/Nenhum dinheiro saiu do cofre/)).toBeVisible();
-  await confirm("Confirmar pedido");
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await disappeared();
   expect(screen.getByText(/R\$ 10,00 · Cancelada/)).toBeVisible();
 });
@@ -392,7 +392,7 @@ it("envia modelo, esconde decisão do criador, outro aprova, título tem link e 
   await confirm("Confirmar ação");
   await disappeared();
   expect(await screen.findByText("Ativa")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+  await userEvent.click(screen.getByRole("button", { name: "Alterar" }));
   expect(
     await screen.findByText("A alteração volta o modelo para a aprovação. Os títulos já gerados não mudam."),
   ).toBeVisible();
@@ -414,16 +414,20 @@ it.each(["reject", "end", "cancel"] as const)("modelo %s exige motivo e mostra l
   mount(<RecurringDetailPage id={r.id} />);
   await userEvent.click(
     await screen.findByRole("button", {
-      name: { reject: "Recusar", end: "Encerrar", cancel: "Cancelar" }[action],
+      name: { reject: "Recusar", end: "Excluir", cancel: "Excluir" }[action],
     }),
   );
-  await confirm("Confirmar ação");
-  expect(screen.getByLabelText("Motivo")).toHaveAttribute("aria-invalid", "true");
+  if (action === "reject") {
+    await confirm("Confirmar ação");
+    expect(screen.getByLabelText("Motivo")).toHaveAttribute("aria-invalid", "true");
+  } else expect(screen.getByRole("button", { name: "Confirmar exclusão" })).toBeDisabled();
   change("Motivo", "Motivo sintético");
-  await confirm("Confirmar ação");
+  if (action === "reject") await confirm("Confirmar ação");
+  else await userEvent.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await disappeared();
   expect(await screen.findByText("Motivo: Motivo sintético")).toBeVisible();
-  if (action !== "reject") expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+  if (action !== "reject")
+    expect(screen.getByRole("button", { name: "Alterar" })).toHaveAttribute("aria-disabled", "true");
 });
 it("alertas apontam para as listas novas", async () => {
   await createFinanceMock(fin()).createPaidTitle(bill());

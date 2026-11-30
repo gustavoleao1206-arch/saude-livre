@@ -21,6 +21,26 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  previousStatus: "Situação anterior",
+  itemKind: "Tipo do item",
+  itemId: "Item",
+  price: "Preço",
+  validFrom: "Início da vigência",
+  contactId: "Registro de contato",
+  byAuthor: "Anulado pelo autor",
+  resolution: "Destino da diferença",
+  expired: "Venceu na viagem",
+  received: "Doses recebidas",
+  counted: "Doses contadas",
+  discrepancy: "Diferença na conferência",
+  lines: "Lotes",
+  outOfRange: "Temperatura fora da faixa",
+  temperature: "Temperatura da caixa (°C)",
+  nfeKey: "Chave da NF-e de transferência",
+  crossEntity: "Entre CNPJs",
+  toUnitId: "Unidade de destino",
+  fromUnitId: "Unidade de origem",
+  saleUnitId: "Unidade da venda",
   cashIncomeLimit: "Limite de receita extra no caixa",
   mode: "Modo do lançamento",
   postReviewedAt: "Conferência posterior em",
@@ -214,6 +234,8 @@ const KEY_LABELS: Record<string, string> = {
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
+  itemKind: C.SALE_ITEM_KIND_LABELS,
+  previousStatus: { in_transit: "Em trânsito", done: "Concluída", reversed: "Estornada" },
   overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
   channel: C.CONSENT_CHANNEL_LABELS,
   list: C.CRM_LIST_LABELS,
@@ -227,6 +249,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   action: C.AUDIT_ACTION_LABELS,
   kind: {
     ...C.SCHEDULE_EXCEPTION_KIND_LABELS,
+    ...C.FINANCE_TRANSFER_KIND_LABELS,
     name: "Nome",
     cpf: "CPF",
     cpf_lookup: "Consulta de CPF",
@@ -317,13 +340,20 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     unit_out_of_scope: "Unidade fora do seu alcance",
     network_role: "Papel de rede",
   },
-  status: { active: "Ativo", inactive: "Inativo", disabled: "Desativado", ...C.PACKAGE_TERM_STATUS_LABELS },
+  resolution: C.STOCK_TRANSFER_RESOLUTION_LABELS,
+  status: {
+    ...C.STOCK_TRANSFER_STATUS_LABELS,
+    active: "Ativo",
+    inactive: "Inativo",
+    disabled: "Desativado",
+    ...C.PACKAGE_TERM_STATUS_LABELS,
+  },
   rolesAdded: { network_admin: "Administrador da rede" },
 };
 
 const PERMISSION_KEYS = new Set(["permission", "permissions", "permissionsAdded", "permissionsRemoved"]);
 /** Chaves cujo valor é o id de uma unidade (`from`/`to`: troca de unidade ativa). */
-const UNIT_KEYS = new Set(["unitId", "requestedUnitId", "from", "to"]);
+const UNIT_KEYS = new Set(["unitId", "requestedUnitId", "from", "to", "fromUnitId", "toUnitId", "saleUnitId"]);
 const PERMISSION_LABELS = new Map<string, string>(PERMISSION_CATALOG.map((p) => [p.code, p.description]));
 const PROBLEM_CODE_SET = new Set<string>(PROBLEM_CODES.map((p) => p.code));
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
@@ -356,6 +386,10 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
   if (typeof value === "boolean") return value ? "Sim" : "Não";
   if (typeof value === "number") return formatNumber(value);
   if (typeof value !== "string") return JSON.stringify(value);
+  if (key === "reason" && ctx.crmList) {
+    const reason = C.CrmContactVoidReasonSchema.safeParse(value);
+    if (reason.success) return C.CRM_CONTACT_VOID_REASON_LABELS[reason.data];
+  }
   if (key === "outcome" && ctx.crmList) {
     const outcome = C.CrmContactOutcomeSchema.safeParse(value);
     if (outcome.success) return C.CRM_CONTACT_OUTCOME_LABELS[outcome.data];
@@ -373,6 +407,11 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
 
 function formatItem(key: string, item: unknown, ctx: ChangeContext): string {
   if (!isRecord(item)) return formatScalar(key, item, ctx);
+  const routine = C.NotificationRoutineSchema.safeParse(item.routine);
+  if (key === "items" && routine.success) {
+    const label = C.NOTIFICATION_ROUTINE_CATALOG[routine.data].label;
+    return `${label}: ${item.enabled ? "Ligada" : "Desligada"}${typeof item.days === "number" ? `; Antecedência: ${item.days} dias` : ""}`;
+  }
   // Vínculo (papel × unidade): "Recepção (Ponta Verde)"; vínculo de rede: "(rede inteira)".
   if (typeof item.roleName === "string")
     return `${item.roleName} (${typeof item.unitName === "string" ? item.unitName : "rede inteira"})`;
@@ -391,13 +430,17 @@ function formatValue(key: string, value: unknown, ctx: ChangeContext): string {
 function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, ctx: ChangeContext) {
   if (isEmpty(value) && !(key === "cardGroup" && value === null)) return;
   const contextualLabel =
-    key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
-      ? "Tipo de exceção"
-      : key === "via" &&
-          typeof value === "string" &&
-          ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
-        ? "Confirmação por"
-        : labelOf(key);
+    key === "items" &&
+    Array.isArray(value) &&
+    value.some((item) => isRecord(item) && C.NotificationRoutineSchema.safeParse(item.routine).success)
+      ? "Rotinas de avisos"
+      : key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
+        ? "Tipo de exceção"
+        : key === "via" &&
+            typeof value === "string" &&
+            ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
+          ? "Confirmação por"
+          : labelOf(key);
   const label = [...prefix, contextualLabel].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;

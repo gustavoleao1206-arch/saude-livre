@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -172,7 +173,8 @@ describe("Regras apresentadas na interface", () => {
     await screen.findByRole("heading", { name: "Marina Exemplo" });
     await user.click(screen.getByRole("button", { name: "Salvar vínculos" }));
     expect((await screen.findAllByText(message("access.cannot_edit_own_memberships"))).length).toBeGreaterThan(0);
-    await confirm(user, "Desativar usuário");
+    await user.click(screen.getByRole("button", { name: "Excluir" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
     expect(await screen.findByText(message("access.last_admin"))).toBeVisible();
   });
   it("mostra contenção de gerente no detalhe de alvo com vínculo de rede", async () => {
@@ -213,12 +215,15 @@ describe("Regras apresentadas na interface", () => {
     const user = userEvent.setup();
     mount(<RolesPage />);
     await screen.findByText("Administrador da rede");
-    expect(
-      screen.getAllByRole("button", { name: "Excluir" }).every((button) => (button as HTMLButtonElement).disabled),
-    ).toBe(true);
-    await user.click(screen.getAllByRole("button", { name: "Editar" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: /^Ações:/ })[0]!);
+    expect(screen.getByRole("menuitem", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Excluir" })).toHaveAccessibleDescription(
+      "Papéis do sistema não podem ser excluídos.",
+    );
+    await user.keyboard("{Escape}");
+    await selectRecordAction("Alterar");
     expect(screen.queryByLabelText("Nome do papel")).not.toBeInTheDocument();
-    expect(screen.getByText(/nome e a descrição deste papel do sistema são protegidos/)).toBeVisible();
+    expect(await screen.findByText(/nome e a descrição deste papel do sistema são protegidos/)).toBeVisible();
   });
   it("valida período máximo da auditoria na tela", async () => {
     const user = userEvent.setup();

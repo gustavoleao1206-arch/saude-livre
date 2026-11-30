@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { PendingAuthStep, SessionContext, SessionList, TrustedDeviceList } from "@sl/contracts";
@@ -185,22 +186,25 @@ export function ProfileScreen() {
                       <p className="text-sm text-muted-foreground">IP: {item.ipHint ?? "Não informado"}</p>
                       <p className="text-sm text-muted-foreground">Última atividade: {date(item.lastSeenAt)}</p>
                     </div>
-                    <Button
-                      variant="outline"
-                      aria-label={`Encerrar sessão: ${item.userAgent ?? "dispositivo"}`}
-                      onClick={() =>
-                        ask({
-                          title: item.current ? "Encerrar esta sessão?" : "Encerrar sessão?",
-                          description: item.current
-                            ? "Você voltará à tela de login."
-                            : "Esse dispositivo precisará entrar novamente.",
-                          run: () => data.revokeSession(item.id),
-                          exit: item.current,
-                        })
-                      }
-                    >
-                      Encerrar
-                    </Button>
+                    <RecordControls
+                      label={`Sessão: ${item.userAgent ?? "dispositivo"}`}
+                      remove={{
+                        effect: "cancel",
+                        recordName: "esta sessão",
+                        title: "Encerrar sessão?",
+                        description: item.current
+                          ? "A sessão será encerrada. Você voltará à tela de login."
+                          : "A sessão será encerrada. Esse dispositivo precisará entrar novamente.",
+                        onConfirm: async () => {
+                          await data.revokeSession(item.id);
+                          if (item.current) router.replace("/login");
+                          else {
+                            setNotice("Alteração concluída.");
+                            await refresh();
+                          }
+                        },
+                      }}
+                    />
                   </li>
                 ))}
               </ul>
@@ -240,19 +244,21 @@ export function ProfileScreen() {
                       <p className="text-sm text-muted-foreground">Último uso: {date(item.lastUsedAt)}</p>
                       <p className="text-sm text-muted-foreground">Válido até: {date(item.expiresAt)}</p>
                     </div>
-                    <Button
-                      variant="outline"
-                      aria-label={`Remover dispositivo: ${item.userAgent ?? "dispositivo"}`}
-                      onClick={() =>
-                        ask({
-                          title: "Remover dispositivo confiável?",
-                          description: "O código MFA será solicitado no próximo login nesse dispositivo.",
-                          run: () => data.revokeTrustedDevice(item.id),
-                        })
-                      }
-                    >
-                      Remover
-                    </Button>
+                    <RecordControls
+                      label={`Dispositivo: ${item.userAgent ?? "dispositivo"}`}
+                      remove={{
+                        effect: "cancel",
+                        recordName: "este dispositivo",
+                        title: "Encerrar confiança neste dispositivo?",
+                        description:
+                          "A confiança será encerrada. O código MFA será solicitado no próximo login nesse dispositivo.",
+                        onConfirm: async () => {
+                          await data.revokeTrustedDevice(item.id);
+                          setNotice("Alteração concluída.");
+                          await refresh();
+                        },
+                      }}
+                    />
                   </li>
                 ))}
               </ul>

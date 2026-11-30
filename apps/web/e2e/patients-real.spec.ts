@@ -177,7 +177,8 @@ test("cadastra uma criança com a mãe no mesmo envio e vê o dependente do lado
 test("consentimento: a mãe autoriza pela criança e depois só o SMS é retirado, mantendo a autoria", async () => {
   await admin.goto(`/pacientes/${childId}`);
   const section = admin.getByRole("region", { name: "Consentimentos de comunicação", exact: true });
-  await section.getByRole("button", { name: "Autorizar — lembretes de vacinação" }).click();
+  await section.getByRole("button", { name: /^Ações: .*lembretes de vacinação/i }).click();
+  await admin.getByRole("menuitem", { name: "Alterar" }).click();
   let dialog = admin.getByRole("dialog", { name: "Autorizar", exact: true });
   await dialog.getByLabel("WhatsApp", { exact: true }).check();
   await dialog.getByLabel("SMS", { exact: true }).check();
@@ -199,7 +200,8 @@ test("consentimento: a mãe autoriza pela criança e depois só o SMS é retirad
   });
   await expect(dialog).toHaveCount(0);
 
-  await section.getByRole("button", { name: "Retirar canais — lembretes de vacinação" }).click();
+  await section.getByRole("button", { name: /^Ações: .*lembretes de vacinação/i }).click();
+  await admin.getByRole("menuitem", { name: "Excluir" }).click();
   dialog = admin.getByRole("dialog", { name: "Retirar canais" });
   await dialog.getByLabel("SMS", { exact: true }).uncheck();
   await dialog.getByLabel("Forma *").selectOption("verbal_in_person");

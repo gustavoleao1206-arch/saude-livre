@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -211,7 +212,7 @@ it("perda acima do limite mostra pedido pendente e aprovação exige outra pesso
   const api = createStockMock(admin()),
     b = (await api.balances({ unitId })).items.find((v) => !v.expired && v.available > 11)!;
   mount(<LotActions balance={b} onDone={() => {}} />);
-  await userEvent.setup().click(screen.getByRole("button", { name: /^Registrar perda/ }));
+  await selectRecordAction("Excluir", /^Ações: Lote/);
   change("Quantidade de doses", "11");
   await confirm();
   expect(await screen.findByText(/Acima do limite de 10 doses no dia/)).toBeVisible();
@@ -232,8 +233,7 @@ it("equipamento mantém faixa travada na edição", async () => {
   const db = getStockState(admin()),
     e = db.equipments[0]!;
   mount(<ColdChainPage />);
-  const user = userEvent.setup();
-  await user.click((await screen.findAllByRole("button", { name: "Editar equipamento" }))[0]!);
+  await selectRecordAction("Alterar");
   expect(screen.getByLabelText("Faixa mínima (°C)")).toBeDisabled();
   expect(screen.getByLabelText("Faixa máxima (°C)")).toBeDisabled();
   expect(e.locked).toBe(true);
@@ -293,7 +293,7 @@ it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar
   expect(
     getStockState(admin()).blocks.some((b) => b.origin === "temperature_excursion" && b.lot.lotNumber === "DEMO-1"),
   ).toBe(true);
-  await user.click(screen.getByRole("button", { name: "Corrigir leitura" }));
+  await selectRecordAction("Alterar", /^Ações: Leitura/);
   change("Temperatura atual (°C)", "5");
   change("Temperatura máxima (°C)", "7");
   change("Motivo da correção", "Digitação incorreta");
@@ -398,7 +398,7 @@ it("salvar e submeter em seguida usa retorno novo, bloqueando ações durante sa
   await confirm("Salvar contagem parcial");
   const sub = screen.getByRole("button", { name: "Submeter contagem" });
   expect(sub).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Cancelar inventário" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Excluir" })).toHaveAttribute("aria-disabled", "true");
   finishSave();
   await screen.findByText("Contagem parcial salva");
   expect(sub).toBeDisabled();
@@ -452,9 +452,8 @@ it.each(["release", "loss", "partial"])("resultado de %s persiste na página e r
   mount(<BlocksPage />);
   const reason = await screen.findByText(/restantes · Bloqueio para teste/);
   const card = reason.closest("article")!;
-  await userEvent
-    .setup()
-    .click(within(card).getByRole("button", { name: mode !== "loss" ? "Liberar" : /^Descartar doses bloqueadas/ }));
+  if (mode !== "loss") await selectRecordAction("Excluir", card);
+  else await userEvent.click(within(card).getByRole("button", { name: /^Descartar doses bloqueadas/ }));
   if (mode !== "loss") change("Motivo da liberação", "Conferência concluída");
   if (mode === "partial") change("Quantidade de doses", "1");
   await confirm();
@@ -482,7 +481,7 @@ it("hash abre pedido próprio, desliga minha decisão e rola após montagem", as
     mount(<ApprovalsPage />);
     await screen.findByText("Quem pediu não aprova");
     expect(screen.getByLabelText("Aguardando minha decisão")).not.toBeChecked();
-    expect(scroll).toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
   } finally {
     window.history.replaceState(null, "", "/");
   }

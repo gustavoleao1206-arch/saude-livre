@@ -1,3 +1,4 @@
+import { selectRecordAction } from "../components/record-action-test-utils";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -247,7 +248,7 @@ it("transição inválida exibe erro e permite recarregar estado atual", async (
 it("mantém dados durante recarga e devolve foco ao botão de editar fornecedor", async () => {
   mount(<SupplierDetailPage id={supplyId(201)} />);
   const user = userEvent.setup();
-  const origin = await screen.findByRole("button", { name: "Editar fornecedor" });
+  const origin = await screen.findByRole("button", { name: "Alterar" });
   await user.click(origin);
   await user.type(screen.getByLabelText("Razão social"), " atualizado");
   suppliesMockControls.latencyMs = 30;
@@ -271,8 +272,8 @@ it("foco vai ao resultado anunciado quando ação deixa de existir", async () =>
 it("ação de catálogo tem nome do registro e foco segue para resultado quando linha some", async () => {
   mount(<CatalogPage />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Desativar Influenza sintética" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await selectRecordAction("Excluir", "Ações: Influenza sintética");
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Influenza sintética" })).not.toBeInTheDocument());
   await waitFor(() => expect(screen.getByText("Situação atualizada com sucesso.")).toHaveFocus());
 });

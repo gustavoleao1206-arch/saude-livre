@@ -51,6 +51,8 @@ const VACCINATOR_STOCK_CODES = new Set([
   'stock.block',
   'stock.count',
   'stock.temperature.record',
+  // M10a (ADR-0024): envia e recebe as transferências da unidade.
+  'stock.transfer',
 ]);
 /** Papéis com MFA opcional (seção 2.3) nunca recebem permissão sensível. */
 const nonSensitive = (pick: (e: CatalogEntry) => boolean) => (e: CatalogEntry) => !e.sensitive && pick(e);
@@ -115,6 +117,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       // M13 (ADR-0015): notas fiscais e a configuração de cada CNPJ.
       e.module === 'fiscal' ||
       e.code === 'reports.read' ||
+      // C-24 (0.29.0, decisão 39): o painel gerencial da rede e de cada unidade.
+      e.code === 'dashboard.management.read' ||
       // M12 (ADR-0021, RL3): exporta os relatórios da rede.
       e.code === 'reports.export' ||
       FINANCE_SUPPLY_CODES.has(e.code),
@@ -162,7 +166,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     name: 'Auditor',
     description: 'Somente leitura da rede, inclusive a auditoria.',
     scope: 'network',
-    select: (e) => isDashboard(e) || isRead(e),
+    // C-24 (decisão 39): o painel gerencial fica com o Administrador, o Financeiro e o Gerente.
+    select: (e) => isDashboard(e) || (isRead(e) && e.code !== 'dashboard.management.read'),
   },
 ];
 

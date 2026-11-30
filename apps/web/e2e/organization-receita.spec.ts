@@ -30,7 +30,8 @@ for (const theme of ["light", "dark"] as const)
       await page.goto("/unidades");
       await page.getByRole("tab", { name: "Pessoas jurídicas (CNPJ)" }).click();
       const row = page.getByRole("row").filter({ hasText: "Saúde Livre Alagoas · CNPJ demo 01" });
-      await row.getByRole("button", { name: "Editar" }).click();
+      await row.getByRole("button", { name: /^Ações: / }).click();
+      await page.getByRole("menuitem", { name: "Alterar" }).click();
       const sheet = page.getByRole("dialog");
       // A massa do administrador é a mesma nos casos que rodam em paralelo: o CNPJ pode já ter sido consultado.
       await sheet.getByRole("button", { name: "Atualizar pela Receita" }).click();

@@ -1,0 +1,19 @@
+{
+  "$comment": "T-0050 (os botões de download do XML e do DANFSe da NFS-e do emissor nacional; ADR-0020 §5). As fachadas features/*/data.ts, src/lib/**, src/test/**, e2e/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/fiscal/**",
+    "apps/web/src/mocks/fiscal/**",
+    "apps/web/tests/fiscal/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/app/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

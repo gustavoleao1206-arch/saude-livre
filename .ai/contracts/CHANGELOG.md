@@ -1,5 +1,179 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.29.0 — 2026-11-29 (M06, frente 3: o painel gerencial — C-24, decisões 38 a 40)
+
+### Acrescentado
+- Permissão `dashboard.management.read` (módulo `dashboard`, sensível). Pela regra dos papéis, vai ao Administrador, ao Financeiro de rede e ao Gerente (as unidades do vínculo). O Auditor fica de fora (decisão 39), e a Recepção, o Caixa e o Aplicador não a recebem, por ser sensível.
+- `GET /dashboard/management` (`DashboardManagementQuery`: `unitId?`, `from`, `to` até 400 dias, `groupBy` dia, semana ou mês, `compare` período anterior ou ano anterior) → `DashboardManagement`. Traz:
+  - os 10 indicadores (`DASHBOARD_INDICATORS`) com o atual, o comparado e a variação;
+  - as séries (receita, custo, despesas, resultado, doses vendidas e aplicadas);
+  - o a receber vencido por faixa e o saldo das vendas a pessoas há mais de 30 dias;
+  - o estoque de hoje: vacinas abaixo do mínimo e lotes vencendo em 30 e 60 dias, em doses e a custo.
+  - Sem `unitId`, todas as unidades em que a pessoa tem a permissão: a rede, para quem a tem de rede; para o Gerente, o consolidado das unidades do vínculo (como no fluxo de caixa). A unidade sem a permissão dá `validation_failed` em `unitId`.
+- `GET /dashboard/management/breakdown` (`indicator` e `dimension` pelas combinações de `DASHBOARD_BREAKDOWNS`) → `DashboardBreakdown`, com as linhas do maior para o menor e o total. Combinação fora da lista: `validation_failed` em `dimension`.
+- Nenhuma resposta traz pessoa.
+
+### Definições (competência, decisão 38)
+- **Receita líquida:** o valor vigente das vendas confirmadas no período (a cancelada sai; a cancelada em parte entra pelo que restou), mais as receitas extras do caixa não estornadas e as receitas lançadas no Financeiro.
+- **Custo das vacinas:** as doses aplicadas e não estornadas, pelo custo médio por dose do lote (ponderado pelos recebimentos), mais as perdas lançadas no razão, a custo. Lote sem custo entra a zero e vem marcado (`zeroCost`) no detalhamento.
+- **Despesas:** as do caixa não estornadas, os títulos a pagar do Financeiro (manuais, fixos e já pagos, pela emissão, fora os cancelados) e as taxas de cartão. As notas de vacina não entram.
+- **Resultado:** receita − custo − despesas. **Margem:** resultado ÷ receita. **Ticket médio:** a receita das vendas a pessoas ÷ o número delas.
+- **Fora desta versão:** caixa por unidade e cartões (previsto × recebido). Eles já têm telas próprias (extrato e conferência).
+
+## 0.28.1 — 2026-11-29 (M14b: sugestão de compra)
+
+Decisão M14-2 do proprietário.
+
+### Acrescentado
+- `purchase-suggestions.ts`: `GET /purchase-suggestions?unitId&coverageDays` (`purchases.write`). Por vacina, traz:
+  - o consumo de 90 dias e a necessidade na cobertura;
+  - as agendadas, as vendidas sem agendamento e o mínimo;
+  - o disponível, os pedidos em aberto e as transferências a chegar;
+  - a sugestão em doses e em embalagens de cada apresentação ativa.
+- O rascunho do pedido usa a rota de pedidos que já existe (`POST /purchase-orders`), com as alçadas de sempre.
+
+## 0.28.0 — 2026-11-29 (M14a e M14c, ADR-0025: central de avisos e rotinas prontas)
+
+### Acrescentado
+- `notifications.ts`:
+  - `Notification`, por fonte (`stock`, `finance`, `sales`), com o tipo do alerta do módulo, a chave `módulo:tipo:entidade`, a mensagem pronta, a entidade e o "visto";
+  - `NotificationList`, com a contagem dos não vistos;
+  - o catálogo das rotinas prontas (`NOTIFICATION_ROUTINE_CATALOG`) e os esquemas da configuração.
+- Rotas:
+  - `GET /notifications?unitId`, com a sessão completa (cada módulo entra só com a leitura dele na unidade);
+  - `POST /notifications/seen`, com `Idempotency-Key`;
+  - `GET` e `PUT /notification-settings`, com `admin.settings.manage`.
+- Ação de auditoria `notifications.settings_updated`.
+
+## 0.27.1 — 2026-11-29 (M13, ADR-0020 §5: o XML da NFS-e cifrado e o DANFSe sob demanda)
+
+Pedido do proprietário de 27/11/2026, retomado em 29/11 ("Continue").
+
+### Acrescentado
+- `GET /fiscal/documents/:id/xml` (`fiscal.read` na unidade, CSRF na leitura): o XML autorizado da NFS-e (`application/xml`, `attachment`, `no-store`). Vem do banco, decifrado; se ainda não foi guardado, é consultado na Sefin e guardado cifrado na hora.
+- `GET /fiscal/documents/:id/danfse` (a mesma permissão): o PDF do DANFSe, pedido ao ADN na hora e não guardado.
+- Problema `fiscal.document_without_xml` (409): a nota não é do emissor nacional, não foi autorizada, ou a Sefin ou o ADN não a têm (o `detail` diz qual).
+- Ações de auditoria `fiscal.document_xml_downloaded` (com `source`: `stored` ou `sefin`) e `fiscal.document_danfse_downloaded`, sem o conteúdo.
+
+### Banco e segurança
+- `fiscal_documents.nfse_xml_sealed` e `nfse_xml_stored_at`: o XML compactado e cifrado (AES-256-GCM, subchave HKDF `sl:fiscal-doc:v1` da `DATA_ENCRYPTION_KEY`, dados associados presos à rede, ao CNPJ e à nota). Gravado uma vez, na autorização ou no primeiro download; a guarda não deixa trocar nem apagar.
+- Variáveis `NFSE_ADN_URL_HOMOLOGATION` e `NFSE_ADN_URL_PRODUCTION`.
+
+## 0.27.0 — 2026-11-29 (M10a, ADR-0024: transferência de estoque entre unidades)
+
+Decisões M10-1, M10-4 e M10-6 do proprietário (`.ai/architecture/M10-multiunidade.md`).
+
+### Acrescentado
+- `stock-transfers.ts`:
+  - `StockTransfer`, as linhas por lote (`dosesSent` nulo na conferência cega) e os itens do pedido;
+  - pedidos de criação, envio, recusa, cancelamento, recebimento com a contagem e resolução da diferença;
+  - constantes da faixa da caixa térmica (2 °C a 8 °C) e do vencimento mínimo para transferir (2 dias).
+- Rotas:
+  - `GET /stock/transfers/units` (`StockTransferUnitOptionList`: as unidades ativas da rede, com o CNPJ, para escolher origem e destino);
+  - `GET /stock/transfers` e `GET /stock/transfers/:id`;
+  - `POST /stock/transfers/requests`, `POST /stock/transfers` (envio direto);
+  - `POST /stock/transfers/:id/dispatch`, `/reject`, `/cancel`, `/receive` e `/resolve`.
+- Permissões, pela regra do papel:
+  - `stock.transfer` (Gerente e Aplicador);
+  - `stock.transfer.request` (Gerente);
+  - `stock.transfer.resolve` (Gerente, sensível).
+- Problemas `stock.transfer_same_unit`, `stock.transfer_state`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_lot_short_expiry`, `stock.transfer_counts_incomplete`, `stock.transfer_count_above_sent`, `stock.transfer_self` e `stock.transfer_resolution_invalid`.
+- M10b (decisões M10-2 e M10-3):
+  - `GET /sales/other-units` (`SaleOtherUnitQuery`, `SaleOtherUnitList`): o caixa acha a venda de outra unidade do mesmo CNPJ;
+  - `POST /sales/:id/payments` aceita a unidade do caixa do mesmo CNPJ;
+  - problema `dose.other_entity` (409) na agenda e na aplicação;
+  - ação de auditoria `sale.viewed_from_other_unit`.
+- O texto de `sale.unit_mismatch` mudou: a operação é na unidade da venda, mas o pagamento também pode ser recebido no caixa de outra unidade do mesmo CNPJ.
+- Alertas do estoque `transfer_to_receive` e `transfer_discrepancy`, com a entidade `stock_transfer` (o link da visão geral veio na T-0047).
+
+## 0.26.1 — 2026-11-29 (envio ao DataSUS/RNDS, F3: o painel dos envios)
+
+A Portaria GM/MS 5.663/2024 pede o envio em até 24 horas. O painel mostra os envios da unidade, o que passou do prazo e reprocessa os erros em lote. As telas virão do Codex.
+
+### Acrescentado
+- `GET /official-records?unitId=` (`applications.read`), com a leitura auditada (`application.official_records_listed`, sem nomes):
+  - a página dos envios (`OfficialRecordItem`), com a pessoa, a vacina, o vacinador, a situação, o erro e `late`;
+  - filtros: situação, tipo (registro ou cancelamento), `late=true` e o período pela data da aplicação, no fuso da unidade.
+- `GET /official-records/summary?unitId=`: as contagens por situação, os atrasados e a aplicação mais antiga sem confirmação.
+- `POST /official-records/retry` (`applications.write`, `Idempotency-Key`), com `{ unitId, outboxIds }` (até 100):
+  - devolve à fila só os envios com erro e conta os demais em `skipped`;
+  - um envio de outra unidade ou rede dá `resource.not_found`;
+  - auditoria `application.official_record_retried` com `batch: true`.
+- `OFFICIAL_RECORD_DEADLINE_HOURS` (24).
+
+## 0.26.0 — 2026-11-29 (envio ao DataSUS/RNDS, F2: o fabricante da apresentação)
+
+O RIA-R exige o fabricante pela tabela BRFabricantePNI da RNDS, lida em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0), como na 0.22.2.
+
+### Acrescentado
+- `RNDS_MANUFACTURERS` e `RndsManufacturerCodeSchema`: os 52 fabricantes de vacinas da tabela. Ficam de fora os laboratórios veterinários, de hemoderivados e de diagnóstico.
+- `VaccineProduct.rndsManufacturerCode` (nulo por padrão), no cadastro e na edição da apresentação, com auditoria. A RNDS identifica o fabricante pelo detentor do registro ou pela fábrica (a GSK, por exemplo, tem códigos do Brasil, da Bélgica e da França), e quem cadastra escolhe o código certo.
+
+## 0.25.0 — 2026-11-29 (M13, ADR-0020, C-21c e T-0048: envio, consulta e cancelamento no emissor nacional)
+
+O adaptador `national` (TLS mútuo com o A1, DPS assinada, consulta antes de reenviar, cancelamento por evento), testado só contra uma Sefin falsa local. A emissão real depende da homologação do proprietário.
+
+### Acrescentado
+- `POST /fiscal/documents/:id/cancel` aceita `reasonCode` (cMotivo: `1` erro na emissão, `2` serviço não prestado, `9` outros; padrão `9`), com `FISCAL_CANCEL_REASON_LABELS`.
+- Problema `fiscal.cancel_rejected` (422): a Sefin recusou o cancelamento; o `detail` traz o código e a mensagem dela (por exemplo, E0822, fora do prazo).
+
+### Banco e segurança
+- `fiscal_documents`: `dps_series`, `dps_number` e `dps_id` (único por rede), reservados uma vez pelo emissor nacional; a guarda aceita só essa reserva. Variáveis `NFSE_SEFIN_URL_HOMOLOGATION`, `NFSE_SEFIN_URL_PRODUCTION` e `NFSE_SEFIN_CA_FILE`.
+- A fila roda mesmo com `FISCAL_PROVIDER=disabled`: a nota do CNPJ com o emissor nacional ligado vai ao adaptador `national`; as demais seguem o emissor padrão.
+
+## 0.24.0 — 2026-11-29 (M13, ADR-0020, C-21b: o emissor nacional na configuração do CNPJ)
+
+Pedido do proprietário de 27/11/2026 ("ao fazer a venda já sai a nota fiscal"), retomado em 29/11. Os campos da DPS v1.01 (Produção Restrita) que a configuração fiscal ainda não tinha. O código de tributação nacional (cTribNac) continua sendo o `serviceCode`, o município o `municipalityCode` e a inscrição municipal a `municipalRegistration`.
+
+### Acrescentado
+- `FiscalSettings.national` (`FiscalNationalSettings`), opcional no contrato para não quebrar clientes e mocks anteriores (a API sempre envia):
+  - `environment`: `disabled` (padrão), `homologation` (Produção Restrita) ou `production`;
+  - `nbsCode` (cNBS, 9 dígitos), `specialTaxRegime` (regEspTrib, `0` a `9`);
+  - `dpsSeries` (até 5 dígitos, até 89999) e `dpsNextNumber` (até 15 dígitos; na mesma série só avança);
+  - `sendIssRate` (pAliq na DPS, só quando o convênio do município não está ativo);
+  - `approximateTaxes` (pTotTrib federal, estadual e municipal, Lei 12.741);
+  - `ibsCbs`: `cst`, `classCode` (cClassTrib, começa pelo CST) e `operationIndicator` (cIndOp; sugerido `FISCAL_SUGGESTED_OPERATION_INDICATOR` = `030101`).
+- `PUT /fiscal/settings/:legalEntityId` aceita `national` (`FiscalNationalSettingsUpdate`). Ausente: mantém o gravado. Fora do `disabled` exige NBS, série, tributos aproximados, CST e classificação, mais o município, o serviço e a descrição, e recusa o Simples Nacional.
+- Problemas `fiscal.national_certificate_required` (422: ligar sem o A1 ativo) e `fiscal.national_production_locked` (422: a produção só liga com `NFSE_PRODUCTION_ENABLED=true` no servidor).
+- Rótulos `FISCAL_NATIONAL_ENVIRONMENT_LABELS` e `FISCAL_SPECIAL_TAX_REGIME_LABELS`.
+
+### Banco e segurança
+- `fiscal_settings`: colunas do emissor nacional, com as guardas de formato e a `fiscal_settings_national_ready_check` (fora do `disabled`, a DPS tem tudo).
+- Auditoria `fiscal.settings_updated`: ganha o ambiente, o NBS, a série, o próximo número e a classificação.
+- Variáveis da API: `NFSE_PRODUCTION_ENABLED` (padrão `false`) e `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`).
+
+## 0.23.0 — 2026-11-29 (M06, frente 2: o "Excluir" que faltava na API — C-23, decisão 34)
+
+Os três casos do mapa por tela (`.ai/architecture/M06-revisao-financeiro.md`, 5.2 e 5.3) que a API ainda não fazia. Nada é apagado: o livro-razão recebe o estorno e os cadastros ficam com a marca.
+
+### Acrescentado
+- `POST /finance/transfers/:id/reversal` (`finance.approve` nas contas, `Idempotency-Key` obrigatória, corpo `FinanceTransferReversalRequest` com `reason`): estorna a transferência entre contas ou o depósito, em trânsito ou já confirmado. Outra pessoa, que não registrou nem confirmou (`finance.self_approval`). Todos os lançamentos voltam por movimento `reversal`, do último ao primeiro; o cofre que ficaria negativo recusa (`finance.insufficient_balance`). A sangria e o suprimento do caixa continuam pelo caixa (0.16.0).
+- `FinanceTransfer.reversed` (quem, quando e o motivo) e a situação `reversed` em `FinanceTransferStatus` (também no filtro da lista).
+- `POST /sale-prices/:id/cancel` (`sales.prices.manage` de rede, sem corpo): cancela o preço agendado antes da vigência. Repetir devolve o mesmo preço. O preço em vigor recusa (`sale.price_in_effect`, 409). `SalePriceEntry.cancelled` traz a marca. O preço cancelado não vale para a venda e não ocupa a vigência: pode-se cadastrar outro para o mesmo início.
+- `POST /crm/contacts/:id/void` (`crm.contact` na unidade, corpo `CrmContactVoidRequest` com o motivo de `CRM_CONTACT_VOID_REASONS`): anula o registro do contato. O autor anula o próprio nas primeiras 24 horas; depois, ou num registro de outra pessoa, só com `crm.void` (`crm.void_not_allowed`, 403). Repetir devolve o mesmo registro. O anulado fica no histórico (`CrmContact.voided`) e sai da lista e dos 30 dias fora da lista. A revogação gravada junto ("não quer mais receber") **não** volta.
+- Permissão `crm.void` (módulo `crm`, sensível): pela regra dos papéis, vai ao Gerente e ao Administrador; a Recepção não recebe.
+- Auditoria: `finance.transfer_reversed`, `sale_price.cancelled` e `crm.contact_voided`.
+- Banco: migração `20261129100000_m06_frente2_estornos_e_anulacoes`. `finance_post` ganha `transfer_reversal`; `finance_transfers` ganha `reversed_*`; `sale_prices` ganha `cancelled_*` e uma guarda própria no lugar do só inclusão (o valor e a vigência não mudam); `crm_contacts` ganha `voided_*` e `void_reason`.
+
+## 0.22.2 — 2026-11-29 (envio ao DataSUS/RNDS, F1: os códigos do SI-PNI no catálogo)
+
+Fonte: os CodeSystems da RNDS (endereços canônicos `http://www.saude.gov.br/fhir/r4/CodeSystem/...`), lidos em 29/11/2026 no guia público da SES-GO (REDS-GO 1.1.0, https://fhir.saude.go.gov.br/r4/reds-go/), que os republica sem alteração. O projeto do Ministério no Simplifier pede login. Nenhum arquivo foi baixado.
+
+### Acrescentado
+- `rnds-terminology.ts`:
+  - `RNDS_IMMUNOBIOLOGICALS`: as vacinas, sem as da covid-19, e os anticorpos monoclonais do BRImunobiologico;
+  - `SipniCodeSchema`: aceita só os códigos ativos;
+  - as traduções de dose (`RNDS_DOSE_CODES`), via (`RNDS_ROUTE_CODES`) e local (`RNDS_SITE_CODES`);
+  - a estratégia "Serviço Privado" e os endereços dos CodeSystems.
+- `Vaccine.sipniCode` e `VaccineProduct.sipniCode` (nulo por padrão), no cadastro e na edição. O da apresentação vale quando difere do da vacina, como na hepatite A infantil ou adulto, no vírus sincicial com ou sem adjuvante e no nirsevimabe de 0,5 ou 1,0 ml.
+- `catalog:import-vaccines`: preenche o código das vacinas SBIm só onde ele ainda falta. Ficam sem código a hepatite A, a hepatites A e B, o VSR, a raiva (dois códigos ativos: 37 e 92) e os dois monoclonais (o clesrovimabe ainda não está na tabela).
+
+### A conferir com o responsável técnico antes do envio real
+- O mapeamento das 23 vacinas com código (`apps/api/src/scripts/catalog/sbim-2026.ts`).
+- `DA`: no CRM é "Dose anual"; na RNDS é "Dose Adicional" (código 37).
+- O braço da subcutânea, enviado como a face externa superior do braço.
+- O nariz, enviado como "Outro".
+
 ## 0.22.1 — 2026-11-28 (envio ao DataSUS/RNDS, F1: o CNES único entre as unidades ativas)
 
 O CNES identifica o estabelecimento no Registro de Imunobiológico Administrado. O campo `cnes` da unidade já existia desde o M01 (7 dígitos, com ou sem pontuação); agora não se repete na rede.

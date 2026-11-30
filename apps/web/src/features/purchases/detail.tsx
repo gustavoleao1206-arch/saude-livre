@@ -1,6 +1,8 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,7 @@ export function PurchaseDetailPage({ id }: { id: string }) {
 }
 function PurchaseDetail({ id }: { id: string }) {
   const { purchases } = useSupplies();
+  const router = useRouter();
   const session = useSession();
   const load = useLoad(useCallback(() => purchases.get(id), [purchases, id]));
   const [action, setAction] = useState<C.PurchaseOrderAction | null>(null);
@@ -90,12 +93,36 @@ function PurchaseDetail({ id }: { id: string }) {
       </p>
       <section aria-label="Ações do pedido" className="space-y-3">
         <div className="flex flex-wrap gap-3">
-          {o.status === "draft" && session.permissions.includes("purchases.write") && (
-            <Button asChild variant="outline">
-              <Link href={`/compras/${o.id}/editar`}>Editar rascunho</Link>
-            </Button>
-          )}
+          <RecordControls
+            label={`Pedido ${o.number}`}
+            variant="detail"
+            edit={{
+              onSelect: () => router.push(`/compras/${o.id}/editar`),
+              disabledReason: !session.permissions.includes("purchases.write")
+                ? "Sem permissão para alterar pedidos."
+                : o.status !== "draft"
+                  ? "Somente o rascunho pode ser alterado."
+                  : null,
+            }}
+            remove={{
+              effect: "cancel",
+              recordName: "este pedido",
+              reason: { kind: "text" },
+              description: "O pedido será cancelado com o motivo. O número e o histórico serão preservados.",
+              disabledReason: !session.permissions.includes("purchases.write")
+                ? "Sem permissão para cancelar pedidos."
+                : !o.allowedActions.includes("cancel")
+                  ? "A situação deste pedido não permite cancelamento."
+                  : null,
+              onConfirm: async (reason) => {
+                await purchases.cancel(o.id, { version: o.version, reason });
+                setMessage("Ação realizada com sucesso.");
+                reload();
+              },
+            }}
+          />
           {o.allowedActions
+            .filter((a) => a !== "cancel")
             .filter((a) =>
               session.permissions.includes(["approve", "reject"].includes(a) ? "purchases.approve" : "purchases.write"),
             )
@@ -103,10 +130,10 @@ function PurchaseDetail({ id }: { id: string }) {
               <Button
                 key={a}
                 className="h-auto min-h-11 whitespace-normal"
-                variant={a === "cancel" || a === "reject" ? "outline" : "default"}
+                variant={a === "reject" ? "outline" : "default"}
                 onClick={() => setAction(a)}
               >
-                {a === "cancel" ? "Cancelar pedido" : C.PURCHASE_ORDER_ACTION_LABELS[a]}
+                {C.PURCHASE_ORDER_ACTION_LABELS[a]}
               </Button>
             ))}
           {o.status === "submitted" &&

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/ds/form-field";
 import { SupplyForm } from "@/features/sales/form-errors";
+import { FiscalDownloads } from "./downloads";
 import {
   FiscalPage,
   FiscalBadges,
@@ -17,6 +18,7 @@ import {
   Result,
   SupplyError,
   Modal,
+  Field,
   dateTime,
   formatMoney,
   rateLabel,
@@ -135,9 +137,10 @@ function FiscalDetail({ id }: { id: string }) {
               </div>
             </dl>
           </Section>
+          <FiscalDownloads document={d} />
           {d.rejection && (
             <Section title="Rejeição">
-              <p className="break-words">
+              <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {d.rejection.code} · {d.rejection.message}
               </p>
             </Section>
@@ -175,19 +178,22 @@ function FiscalDetail({ id }: { id: string }) {
               onClose={() => setCancelling(false)}
               description="Informe o motivo. O cancelamento ficará registrado no histórico da nota."
             >
-              <SupplyForm
-                schema={C.FiscalDocumentCancelRequestSchema}
-                defaults={{ reason: "" }}
-                label="Confirmar cancelamento"
-                onSave={async (input) => {
-                  await api.cancel(id, input);
-                  setCancelling(false);
-                  setMessage("Nota cancelada.");
-                  state.reload();
-                }}
-              >
-                <CancellationReason />
-              </SupplyForm>
+              <div className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                <SupplyForm
+                  schema={C.FiscalDocumentCancelRequestSchema}
+                  defaults={{ reason: "", reasonCode: "9" }}
+                  label="Confirmar cancelamento"
+                  onSave={async (input) => {
+                    await api.cancel(id, input);
+                    setCancelling(false);
+                    setMessage("Nota cancelada.");
+                    state.reload();
+                  }}
+                >
+                  <Field name="reasonCode" label="Motivo no padrão nacional" options={C.FISCAL_CANCEL_REASON_LABELS} />
+                  <CancellationReason />
+                </SupplyForm>
+              </div>
             </Modal>
           )}
         </>

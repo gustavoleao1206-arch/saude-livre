@@ -1,4 +1,6 @@
 "use client";
+import { RecordActions } from "@/components/ds/record-actions";
+import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Filter, ResponsiveFinanceTable } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState, useMemo } from "react";
@@ -234,6 +236,7 @@ function Titles({
             "Baixado",
             "Saldo",
             "Situação / marcas",
+            "Ações",
           ]}
         >
           {list.items.map((t) => (
@@ -276,6 +279,9 @@ function Titles({
                 {C.FINANCE_TITLE_STATUS_LABELS[t.status]}
                 <Flags flags={t.flags} />
                 <TitleFrontOne title={t} />
+              </td>
+              <td>
+                <TitleListActions key={t.version} title={t} options={options.data} onDone={list.reload} />
               </td>
             </tr>
           ))}
@@ -430,17 +436,7 @@ function TitleDetail({ id }: { id: string }) {
   const state = useLoad(useCallback(() => finance.title(id), [finance, id]));
   const options = useFinanceOptions();
   const [action, setAction] = useState<
-      | "postReview"
-      | "edit"
-      | "review"
-      | "approve"
-      | "cancel"
-      | "notReceived"
-      | "settle"
-      | "key"
-      | "writeOff"
-      | "charges"
-      | null
+      "postReview" | "review" | "approve" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | null
     >(null),
     [result, setResult] = useState(""),
     [batch, setBatch] = useState<C.SettlementBatch | null>(null);
@@ -463,6 +459,7 @@ function TitleDetail({ id }: { id: string }) {
       {t && (
         <>
           <Section title={C.FINANCE_TITLE_STATUS_LABELS[t.status]}>
+            <TitleActions title={t} options={options.data} onDone={done} onConflict={reload} variant="detail" />
             <TitleSummary title={t} />
             {t.origin === "refund" && (
               <>
@@ -493,13 +490,6 @@ function TitleDetail({ id }: { id: string }) {
                 )}
               {canAt(t.unitId, "finance.write") && (
                 <>
-                  {["manual", "stock_receipt", "legacy"].includes(t.origin) &&
-                    t.settledAmount === "0.00" &&
-                    t.status !== "cancelled" && (
-                      <Button variant="outline" onClick={() => setAction("edit")}>
-                        Editar título
-                      </Button>
-                    )}
                   {t.status === "to_review" && <Button onClick={() => setAction("review")}>Conferir título</Button>}
                   {!t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status) && (
                     <Button onClick={() => setAction("settle")}>Baixar título</Button>
@@ -528,14 +518,6 @@ function TitleDetail({ id }: { id: string }) {
                     t.amountChangedBy?.userId !== session.user.id &&
                     t.approvalRequired &&
                     t.status === "open" && <Button onClick={() => setAction("approve")}>Aprovar pagamento</Button>}
-                  {t.created?.userId !== session.user.id &&
-                    ["manual", "legacy"].includes(t.origin) &&
-                    t.settledAmount === "0.00" &&
-                    ["open", "approved", "to_review"].includes(t.status) && (
-                      <Button variant="outline" onClick={() => setAction("cancel")}>
-                        Cancelar título
-                      </Button>
-                    )}
                   {other && ["counter_pix", "counter_transfer"].includes(t.origin) && t.status === "open" && (
                     <Button variant="outline" onClick={() => setAction("notReceived")}>
                       Não recebido
@@ -550,16 +532,16 @@ function TitleDetail({ id }: { id: string }) {
               </Link>
             )}
           </Section>
-          <TitleSettlements title={t} onChange={done} />
+          <div id="baixas">
+            <TitleSettlements title={t} onChange={done} />
+          </div>
           {action && (
             <Modal
               title={
                 {
                   postReview: "Conferir despesa já paga",
-                  edit: "Editar título",
                   review: "Conferir título",
                   approve: "Aprovar pagamento",
-                  cancel: "Cancelar título",
                   notReceived: "Pagamento não recebido",
                   settle: "Baixar título",
                   key: "Chave PIX da devolução",
@@ -612,16 +594,6 @@ function TitleDetail({ id }: { id: string }) {
                 </CommerceForm>
               ) : action === "key" ? (
                 <PaymentKey titleId={id} />
-              ) : action === "edit" ? (
-                options.data && (
-                  <TitleForm
-                    title={t}
-                    direction={t.direction}
-                    options={options.data}
-                    onDone={done}
-                    onConflict={reload}
-                  />
-                )
               ) : action === "settle" ? (
                 options.data && (
                   <SettlementForm
@@ -636,7 +608,7 @@ function TitleDetail({ id }: { id: string }) {
               ) : (
                 <CommerceForm
                   schema={
-                    action === "cancel" || action === "notReceived"
+                    action === "notReceived"
                       ? C.FinanceTitleCancelRequestSchema
                       : C.FinanceVersionRequestSchema.extend({ categoryId: z.string().optional() })
                   }
@@ -663,9 +635,7 @@ function TitleDetail({ id }: { id: string }) {
                           ? finance.reviewTitle(id, { version: currentVersion })
                           : action === "approve"
                             ? finance.approveTitle(id, v)
-                            : action === "cancel"
-                              ? finance.cancelTitle(id, C.FinanceTitleCancelRequestSchema.parse(v))
-                              : finance.markTitleNotReceived(id, C.FinanceTitleNotReceivedRequestSchema.parse(v));
+                            : finance.markTitleNotReceived(id, C.FinanceTitleNotReceivedRequestSchema.parse(v));
                     await withConflict(op, reload);
                     done();
                   }}
@@ -693,9 +663,7 @@ function TitleDetail({ id }: { id: string }) {
                       help="Escolha a categoria para conferir este título."
                     />
                   )}
-                  {(action === "cancel" || action === "notReceived") && (
-                    <Field name="reason" label="Motivo" type="textarea" />
-                  )}
+                  {action === "notReceived" && <Field name="reason" label="Motivo" type="textarea" />}
                 </CommerceForm>
               )}
             </Modal>
@@ -714,6 +682,156 @@ function TitleDetail({ id }: { id: string }) {
     </>
   );
 }
+function TitleListActions({
+  title,
+  options,
+  onDone,
+}: {
+  title: C.FinanceTitleListItem;
+  options?: FinanceOptions;
+  onDone: () => void;
+}) {
+  const { finance } = useCommerce();
+  const [opened, setOpened] = useState(false);
+  const id = title.id;
+  const detail = useLoad(
+    useCallback(() => (opened ? finance.title(id) : Promise.resolve(null)), [finance, id, opened]),
+  );
+  return (
+    <>
+      <TitleActions
+        title={title}
+        detail={detail.data ?? undefined}
+        options={options}
+        onOpenChange={(open) => {
+          if (open) {
+            setOpened(true);
+            if (detail.error) detail.reload();
+          }
+        }}
+        onDone={() => {
+          detail.reload();
+          onDone();
+        }}
+        loadError={!!detail.error}
+      />
+      {detail.error && <LoadState state={detail} />}
+    </>
+  );
+}
+function TitleActions({
+  title,
+  detail,
+  options,
+  onDone,
+  onConflict = onDone,
+  variant = "list",
+  onOpenChange,
+  loadError = false,
+}: {
+  title: C.FinanceTitleListItem;
+  detail?: C.FinanceTitle;
+  options?: FinanceOptions;
+  onDone: () => void;
+  onConflict?: () => void;
+  variant?: "list" | "detail";
+  onOpenChange?: (open: boolean) => void;
+  loadError?: boolean;
+}) {
+  const { finance, canAt, network, session } = useCommerce();
+  const [action, setAction] = useState<"edit" | "delete" | null>(null);
+  const t = detail ?? ("settlements" in title ? (title as C.FinanceTitle) : undefined);
+  const current = t ?? title;
+  const originReason = !["manual", "legacy"].includes(current.origin)
+    ? `Título gerado por ${C.FINANCE_TITLE_ORIGIN_LABELS[current.origin]}: altere na origem.`
+    : null;
+  const loading = !t
+    ? loadError
+      ? "Não foi possível carregar o título. Abra o menu novamente para tentar."
+      : "Carregando dados do título."
+    : null;
+  const editReason =
+    originReason ??
+    (!canAt(current.unitId, "finance.write")
+      ? "Sem permissão para alterar títulos nesta unidade."
+      : current.status === "cancelled"
+        ? "Título cancelado: não pode ser alterado."
+        : current.settledAmount !== "0.00"
+          ? "Título com baixa: não pode ser alterado."
+          : (loading ?? (!options ? "Carregando opções do título." : null)));
+  const deleteReason =
+    current.settledAmount !== "0.00"
+      ? "Título com baixa: estorne a baixa em Baixas."
+      : (originReason ??
+        (!network("finance.approve")
+          ? "Sem permissão de rede para cancelar títulos."
+          : !["open", "approved", "to_review"].includes(current.status)
+            ? "A situação do título não permite cancelamento."
+            : (loading ??
+              (t?.created?.userId === session.user.id
+                ? "Quem criou o título não cancela: peça a outra pessoa."
+                : null))));
+  const done = () => {
+    setAction(null);
+    onDone();
+  };
+  const settlement = t?.settlements.find((line) => !line.reversed);
+  return (
+    <>
+      <RecordActions
+        variant={variant}
+        onOpenChange={onOpenChange}
+        label={current.description}
+        items={[
+          { key: "edit", label: "Alterar", disabledReason: editReason, onSelect: () => setAction("edit") },
+          {
+            key: "delete",
+            label: "Excluir",
+            tone: "danger",
+            disabledReason: deleteReason,
+            onSelect: () => setAction("delete"),
+          },
+        ]}
+      />
+      {current.settledAmount !== "0.00" && (
+        <Link
+          className="inline-flex min-h-11 items-center underline"
+          href={settlement ? `/financeiro/baixas/${settlement.batchId}` : `/financeiro/titulos/${current.id}#baixas`}
+        >
+          Ver baixa
+        </Link>
+      )}
+      {action === "edit" && t && options && (
+        <Modal title="Alterar título" onClose={() => setAction(null)}>
+          <TitleForm
+            title={t}
+            direction={t.direction}
+            options={options}
+            onDone={done}
+            onConflict={() => {
+              setAction(null);
+              onConflict();
+            }}
+          />
+        </Modal>
+      )}
+      {action === "delete" && t && (
+        <DeleteDialog
+          effect="cancel"
+          recordName="este título"
+          description="O título será cancelado com o motivo e continua no histórico. Nenhuma baixa será lançada."
+          reason={{ kind: "text" }}
+          onClose={() => setAction(null)}
+          onConfirm={async (reason) => {
+            await finance.cancelTitle(t.id, { version: t.version, reason });
+            onDone();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function PaymentKey({ titleId }: { titleId: string }) {
   const { finance } = useCommerce();
   const [key, setKey] = useState<C.FinanceTitlePaymentKey | null>(null),

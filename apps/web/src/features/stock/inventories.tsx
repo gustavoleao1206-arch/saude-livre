@@ -1,4 +1,5 @@
 "use client";
+import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -56,6 +57,37 @@ function Inventories() {
           </h2>
           <p>{C.STOCK_INVENTORY_STATUS_LABELS[r.status]}</p>
           <Stamp value={r.opened} />
+          <RecordControls
+            label={`Inventário ${r.unitName}`}
+            edit={{
+              onSelect: () => router.push(`/estoque/inventarios/${r.id}#contagem`),
+              disabledReason:
+                r.unitId !== unitId
+                  ? "Troque para a unidade do inventário."
+                  : !can("stock.count")
+                    ? "Sem permissão para contar."
+                    : r.status !== "open"
+                      ? "A contagem só pode ser alterada no inventário aberto."
+                      : null,
+            }}
+            remove={{
+              effect: "cancel",
+              recordName: "este inventário",
+              reason: { kind: "text" },
+              disabledReason:
+                r.unitId !== unitId
+                  ? "Troque para a unidade do inventário."
+                  : !(can("stock.count") || can("stock.adjust"))
+                    ? "Sem permissão para cancelar inventários."
+                    : !["open", "submitted"].includes(r.status)
+                      ? "Este inventário não pode mais ser cancelado."
+                      : null,
+              onConfirm: async (reason) => {
+                await stock.cancelInventory(r.id, { version: r.version, reason });
+                list.reload();
+              },
+            }}
+          />
         </article>
       ))}
       {open && (
@@ -139,6 +171,42 @@ function Inventory({ id }: { id: string }) {
           <p>
             {r.unitName} · <Stamp value={r.opened} />
           </p>
+          <RecordControls
+            label={`Inventário ${r.unitName}`}
+            variant="detail"
+            edit={{
+              onSelect: () => document.getElementById("contagem")?.querySelector("input")?.focus(),
+              disabledReason: readOnly
+                ? "Troque para a unidade do inventário."
+                : !can("stock.count")
+                  ? "Sem permissão para contar."
+                  : r.status !== "open"
+                    ? "A contagem só pode ser alterada no inventário aberto."
+                    : busy
+                      ? "Aguarde a operação em andamento."
+                      : null,
+            }}
+            remove={{
+              effect: "cancel",
+              recordName: "este inventário",
+              reason: { kind: "text" },
+              disabledReason: readOnly
+                ? "Troque para a unidade do inventário."
+                : !(can("stock.count") || can("stock.adjust"))
+                  ? "Sem permissão para cancelar inventários."
+                  : !["open", "submitted"].includes(r.status)
+                    ? "Este inventário não pode mais ser cancelado."
+                    : busy
+                      ? "Aguarde a operação em andamento."
+                      : null,
+              onConfirm: async (reason) => {
+                setUpdated(await stock.cancelInventory(id, { version: r.version, reason }));
+                setResult("Inventário cancelado");
+                data.reload();
+              },
+            }}
+          />
+
           {readOnly && <Notice>Para contar ou decidir, troque para a unidade {r.unitName}</Notice>}
           {r.status === "open" ? (
             <>
@@ -157,52 +225,58 @@ function Inventory({ id }: { id: string }) {
                 </ul>
               )}
               {!readOnly && can("stock.count") && lots.data && (
-                <StockForm
-                  key={r.version}
-                  disabled={busy}
-                  schema={schema}
-                  label="Salvar contagem parcial"
-                  defaults={{
-                    version: r.version,
-                    existing: lots.data.lots.map((l) => ({
-                      lotId: l.id,
-                      countedDoses: r.counts.find((c) => c.lot.id === l.id)?.countedDoses ?? null,
-                    })),
-                    found: r.counts
-                      .filter((c) => c.foundLot && !lots.data!.lots.some((l) => l.id === c.lot.id))
-                      .map((c) => ({
-                        newLot: { productId: c.lot.product.id, lotNumber: c.lot.lotNumber, expiresOn: c.lot.expiresOn },
-                        countedDoses: c.countedDoses,
+                <div id="contagem">
+                  <StockForm
+                    key={r.version}
+                    disabled={busy}
+                    schema={schema}
+                    label="Salvar contagem parcial"
+                    defaults={{
+                      version: r.version,
+                      existing: lots.data.lots.map((l) => ({
+                        lotId: l.id,
+                        countedDoses: r.counts.find((c) => c.lot.id === l.id)?.countedDoses ?? null,
                       })),
-                  }}
-                  onSave={async (v) => {
-                    setSaving(true);
-                    try {
-                      setUpdated(await stock.saveCounts(id, { ...v, version: r.version }));
-                      setResult("Contagem parcial salva");
-                      data.reload();
-                      lots.reload();
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
-                >
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {lots.data.lots.map((l, i) => (
-                      <div key={l.id} className="rounded-lg border p-4">
-                        <p>
-                          {l.product.vaccineName} · {dateLabel(l.expiresOn)}
-                        </p>
-                        <Field
-                          name={`existing.${i}.countedDoses`}
-                          label={`Lote ${l.lotNumber} — ${l.product.vaccineName} ${l.product.tradeName} — doses contadas`}
-                          type="number"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <FoundLots products={lots.data.products} />
-                </StockForm>
+                      found: r.counts
+                        .filter((c) => c.foundLot && !lots.data!.lots.some((l) => l.id === c.lot.id))
+                        .map((c) => ({
+                          newLot: {
+                            productId: c.lot.product.id,
+                            lotNumber: c.lot.lotNumber,
+                            expiresOn: c.lot.expiresOn,
+                          },
+                          countedDoses: c.countedDoses,
+                        })),
+                    }}
+                    onSave={async (v) => {
+                      setSaving(true);
+                      try {
+                        setUpdated(await stock.saveCounts(id, { ...v, version: r.version }));
+                        setResult("Contagem parcial salva");
+                        data.reload();
+                        lots.reload();
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                  >
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {lots.data.lots.map((l, i) => (
+                        <div key={l.id} className="rounded-lg border p-4">
+                          <p>
+                            {l.product.vaccineName} · {dateLabel(l.expiresOn)}
+                          </p>
+                          <Field
+                            name={`existing.${i}.countedDoses`}
+                            label={`Lote ${l.lotNumber} — ${l.product.vaccineName} ${l.product.tradeName} — doses contadas`}
+                            type="number"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <FoundLots products={lots.data.products} />
+                  </StockForm>
+                </div>
               )}
               {!readOnly && can("stock.count") && (
                 <Button disabled={busy} variant="outline" onClick={() => setAction("submit")}>
@@ -253,11 +327,6 @@ function Inventory({ id }: { id: string }) {
                 )
               )}
             </>
-          )}
-          {!readOnly && (can("stock.count") || can("stock.adjust")) && ["open", "submitted"].includes(r.status) && (
-            <Button disabled={busy} variant="outline" onClick={() => setAction("cancel")}>
-              Cancelar inventário
-            </Button>
           )}
         </Section>
       )}

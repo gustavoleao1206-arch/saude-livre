@@ -92,7 +92,10 @@ export class FinanceReportsService {
            AND m.kind NOT IN ('transfer_in', 'transfer_out', 'opening')
            -- 0.16.0: o estorno de uma sangria (volta do trânsito ao caixa) também é movimento entre contas
            AND NOT (m.kind = 'reversal' AND m.transfer_id IS NOT NULL)
-           AND (a.kind <> 'transit' OR m.kind = 'cash_difference')
+           -- 0.23.0 (C-23): o estorno da diferença de chegada (depósito estornado) desfaz a perda ou a sobra
+           AND (a.kind <> 'transit' OR m.kind = 'cash_difference'
+                OR (m.kind = 'reversal' AND EXISTS (SELECT 1 FROM finance_movements o
+                                                     WHERE o.id = m.reverses_id AND o.kind = 'cash_difference')))
            AND (m.unit_id = ANY(${units}::uuid[]) OR (${withoutUnit} AND m.unit_id IS NULL))
          GROUP BY m.business_date`;
       const forecast = await tx.$queryRaw<{ d: Date; inflow: Num; outflow: Num }[]>`
