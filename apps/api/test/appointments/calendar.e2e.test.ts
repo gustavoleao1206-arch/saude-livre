@@ -118,6 +118,27 @@ describe('M07: calendário do mês e link de assinatura .ics (sl_test)', () => {
     expect(JSON.stringify(eventos)).not.toContain(caminho.split('/').pop()!.replace('.ics', ''));
   });
 
+  it('a troca de senha derruba o link junto com as sessões', async () => {
+    const recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const gerado = CalendarFeedCreatedSchema.parse(
+      (await recepcao.post('/calendar-feeds', { unitId: unidade }, naUnidade(unidade))).body,
+    );
+    const caminho = new URL(gerado.url).pathname.replace(/^\/api\/v1/, '');
+    expectStatus(await new TestBrowser(t).get(caminho), 200);
+    expectStatus(
+      await recepcao.put('/me/password', {
+        currentPassword: net.reception.password,
+        newPassword: 'Uma senha nova e longa do calendario 2026',
+      }),
+      204,
+    );
+    expectProblem(await new TestBrowser(t).get(caminho), 404, 'resource.not_found');
+    const link = await inTenant(owner, net.tenantId, (tx) =>
+      tx.calendarFeed.findUniqueOrThrow({ where: { id: gerado.feed.id } }),
+    );
+    expect(link.revokeReason).toBe('access_lost');
+  });
+
   it('revogar pelo próprio funcionário; o link de outra pessoa não aparece', async () => {
     const recepcao = await signInWith(t, net.reception.email, net.reception.password);
     const gerado = CalendarFeedCreatedSchema.parse(

@@ -66,6 +66,15 @@ export function preAuthWindow(now: Date): { idleExpiresAt: Date; expiresAt: Date
  * confirmada). Decide se o cadastro do MFA precisa da senha atual (revisão final do M01, S2) e é
  * limpo no rebaixamento: a sessão rebaixada precisa provar a senha de novo.
  */
+/** Motivos de encerramento das sessões que também revogam os links .ics do usuário (M07). */
+const FEED_REVOKE_REASONS = new Set<string>([
+  'password_changed',
+  'password_reset_by_admin',
+  'user_disabled',
+  'email_changed',
+  'mfa_reset',
+]);
+
 @Injectable()
 export class SessionService {
   constructor(
@@ -218,6 +227,14 @@ export class SessionService {
       },
       data: { revokedAt: this.clock.now(), revokeReason: reason },
     });
+    // (M07) O link de assinatura .ics cai junto quando o acesso cai: troca ou reset de senha, desativação, e-mail
+    // e reset de MFA ("encerrar outras sessões" e o cadastro do MFA não derrubam o link).
+    if (FEED_REVOKE_REASONS.has(reason)) {
+      await tx.calendarFeed.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: this.clock.now(), revokeReason: 'access_lost' },
+      });
+    }
     return result.count;
   }
 
