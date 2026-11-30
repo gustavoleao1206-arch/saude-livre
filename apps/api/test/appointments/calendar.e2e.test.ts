@@ -154,9 +154,8 @@ describe('M07: calendário do mês e link de assinatura .ics (sl_test)', () => {
     const admin = await signInAdmin(t, net);
     const lista = await admin.get('/calendar-feeds/network');
     expectStatus(lista, 200);
-    expect(CalendarFeedAdminListSchema.parse(lista.body).items).toEqual([
-      expect.objectContaining({ id: gerado.feed.id, user: expect.objectContaining({ id: net.reception.id }) }),
-    ]);
+    const itens = CalendarFeedAdminListSchema.parse(lista.body).items;
+    expect(itens.map((f) => [f.id, f.user.id])).toEqual([[gerado.feed.id, net.reception.id]]);
     expect(JSON.stringify(lista.body)).not.toContain(token);
     // A Recepção não administra: não vê nem revoga os links dos outros.
     expectStatus(await recepcao.get('/calendar-feeds/network'), 403);
