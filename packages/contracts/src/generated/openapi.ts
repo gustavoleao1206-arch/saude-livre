@@ -6769,19 +6769,21 @@ export interface components {
       | {
           /** @enum {string} */
           source: 'finance';
-          /** @enum {string} */
           kind:
-            | 'title_to_review'
-            | 'payable_to_approve'
-            | 'title_overdue'
-            | 'title_flagged'
-            | 'refund_to_pay'
-            | 'deposit_in_transit'
-            | 'counter_pix_unconfirmed'
-            | 'acquirer_debit_open'
-            | 'ledger_divergence'
-            | 'paid_upfront_to_review'
-            | 'recurring_to_approve';
+            | (
+                | 'title_to_review'
+                | 'payable_to_approve'
+                | 'title_overdue'
+                | 'title_flagged'
+                | 'refund_to_pay'
+                | 'deposit_in_transit'
+                | 'counter_pix_unconfirmed'
+                | 'acquirer_debit_open'
+                | 'ledger_divergence'
+                | 'paid_upfront_to_review'
+                | 'recurring_to_approve'
+              )
+            | 'title_due_soon';
           /** @enum {string|null} */
           entityType: null;
           key: string;
@@ -6825,6 +6827,25 @@ export interface components {
           refId: string | null;
           at: string;
           seen: boolean;
+        }
+      | {
+          /** @enum {string} */
+          source: 'purchases';
+          /** @enum {string} */
+          kind: 'purchase_suggestion';
+          /** @enum {string|null} */
+          entityType: null;
+          key: string;
+          /** @enum {string} */
+          severity: 'info' | 'warning' | 'critical';
+          /** Format: uuid */
+          unitId: string | null;
+          unitName: string | null;
+          message: string;
+          /** Format: uuid */
+          refId: string | null;
+          at: string;
+          seen: boolean;
         };
     NotificationSeenRequest: {
       keys: string[];
@@ -6843,7 +6864,9 @@ export interface components {
         | 'transfer_to_receive'
         | 'package_dose_overdue'
         | 'title_overdue'
-        | 'cash_session_day_over';
+        | 'cash_session_day_over'
+        | 'title_due_soon'
+        | 'purchase_suggestion_weekly';
       enabled: boolean;
       days: number | null;
       /** Format: date-time */
@@ -6858,7 +6881,9 @@ export interface components {
           | 'transfer_to_receive'
           | 'package_dose_overdue'
           | 'title_overdue'
-          | 'cash_session_day_over';
+          | 'cash_session_day_over'
+          | 'title_due_soon'
+          | 'purchase_suggestion_weekly';
         enabled: boolean;
         days?: number | null;
       }[];

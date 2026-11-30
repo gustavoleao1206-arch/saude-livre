@@ -46341,7 +46341,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -46402,19 +46402,29 @@
                 ]
               },
               "kind": {
-                "type": "string",
-                "enum": [
-                  "title_to_review",
-                  "payable_to_approve",
-                  "title_overdue",
-                  "title_flagged",
-                  "refund_to_pay",
-                  "deposit_in_transit",
-                  "counter_pix_unconfirmed",
-                  "acquirer_debit_open",
-                  "ledger_divergence",
-                  "paid_upfront_to_review",
-                  "recurring_to_approve"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "title_to_review",
+                      "payable_to_approve",
+                      "title_overdue",
+                      "title_flagged",
+                      "refund_to_pay",
+                      "deposit_in_transit",
+                      "counter_pix_unconfirmed",
+                      "acquirer_debit_open",
+                      "ledger_divergence",
+                      "paid_upfront_to_review",
+                      "recurring_to_approve"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "title_due_soon"
+                    ]
+                  }
                 ]
               },
               "entityType": {
@@ -46427,7 +46437,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -46513,7 +46523,83 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning",
+                  "critical"
+                ]
+              },
+              "unitId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "unitName": {
+                "nullable": true,
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "refId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string"
+              },
+              "seen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "kind",
+              "entityType",
+              "key",
+              "severity",
+              "unitId",
+              "unitName",
+              "message",
+              "refId",
+              "at",
+              "seen"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "purchases"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "purchase_suggestion"
+                ]
+              },
+              "entityType": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^(stock|finance|sales|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -46576,7 +46662,7 @@
             "items": {
               "type": "string",
               "maxLength": 120,
-              "pattern": "^(stock|finance|sales):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+              "pattern": "^(stock|finance|sales|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
             }
           }
         },
@@ -46624,7 +46710,9 @@
               "transfer_to_receive",
               "package_dose_overdue",
               "title_overdue",
-              "cash_session_day_over"
+              "cash_session_day_over",
+              "title_due_soon",
+              "purchase_suggestion_weekly"
             ]
           },
           "enabled": {
@@ -46655,8 +46743,8 @@
         "type": "object",
         "properties": {
           "items": {
-            "minItems": 6,
-            "maxItems": 6,
+            "minItems": 8,
+            "maxItems": 8,
             "type": "array",
             "items": {
               "type": "object",
@@ -46669,7 +46757,9 @@
                     "transfer_to_receive",
                     "package_dose_overdue",
                     "title_overdue",
-                    "cash_session_day_over"
+                    "cash_session_day_over",
+                    "title_due_soon",
+                    "purchase_suggestion_weekly"
                   ]
                 },
                 "enabled": {

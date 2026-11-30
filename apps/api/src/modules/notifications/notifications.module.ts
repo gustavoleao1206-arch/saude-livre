@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PurchaseSuggestionsModule } from '../purchase-suggestions/purchase-suggestions.module.js';
 import { FinanceModule } from '../finance/finance.module.js';
 import { SalesModule } from '../sales/sales.module.js';
 import { StockModule } from '../stock/stock.module.js';
@@ -7,7 +8,7 @@ import { NotificationsService } from './notifications.service.js';
 
 /** M14a e M14c (ADR-0025): a central de avisos, calculada na hora pelos alertas dos módulos. */
 @Module({
-  imports: [StockModule, FinanceModule, SalesModule],
+  imports: [StockModule, FinanceModule, SalesModule, PurchaseSuggestionsModule],
   controllers: [NotificationsController, NotificationSettingsController],
   providers: [NotificationsService],
 })

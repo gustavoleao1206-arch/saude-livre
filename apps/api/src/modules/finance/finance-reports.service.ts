@@ -183,6 +183,42 @@ export class FinanceReportsService {
   }
 
   /** Alertas do Financeiro (4b), das unidades com `finance.read`; a divergência do razão, só para a rede. */
+  /**
+   * (0.30.1, ADR-0025, M14c) Os títulos em aberto que vencem de amanhã até `days` dias, pelo dia de cada unidade, para a
+   * rotina `title_due_soon` da central de avisos. A data do aviso é o vencimento. A lista de alertas do Financeiro
+   * (`alerts`) não muda: o vencido continua lá (`title_overdue`).
+   */
+  async dueSoon(
+    auth: RequestAuth,
+    unitId: string,
+    days: number,
+  ): Promise<{ unitId: string; refId: string; message: string; dueOn: string }[]> {
+    const { units } = this.scope(auth, unitId);
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { id: string; unit_id: string; direction: string; description: string; due_on: Date }[]
+      >`
+        SELECT t.id::text, t.unit_id::text, t.direction, t.description, t.due_on
+          FROM finance_titles t JOIN units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id
+         WHERE t.unit_id = ANY(${units}::uuid[])
+           AND t.status IN ('to_review', 'open', 'approved', 'partially_settled')
+           AND t.due_on > (${now}::timestamptz AT TIME ZONE u.timezone)::date
+           AND t.due_on <= (${now}::timestamptz AT TIME ZONE u.timezone)::date + ${days}::int
+         ORDER BY t.due_on, t.id
+         LIMIT ${ALERTS_PER_KIND}`;
+      return rows.map((t) => {
+        const due = t.due_on.toISOString().slice(0, 10);
+        return {
+          unitId: t.unit_id,
+          refId: t.id,
+          dueOn: due,
+          message: `${t.direction === 'payable' ? 'A pagar' : 'A receber'}: ${t.description} vence em ${due.split('-').reverse().join('/')}`,
+        };
+      });
+    });
+  }
+
   async alerts(auth: RequestAuth, q: FinanceAlertQueryParsed): Promise<FinanceAlertList> {
     const { units, withoutUnit: network } = this.scope(auth, q.unitId);
     const now = this.clock.now();

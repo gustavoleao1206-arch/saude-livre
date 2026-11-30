@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  PURCHASE_SUGGESTION_DEFAULT_COVERAGE_DAYS,
   NOTIFICATION_ROUTINE_CATALOG,
   NOTIFICATION_ROUTINES,
   type Notification,
@@ -17,6 +18,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { FinanceReportsService } from '../finance/finance-reports.service.js';
+import { PurchaseSuggestionsService } from '../purchase-suggestions/purchase-suggestions.service.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { SalesReportsService } from '../sales/sales-reports.service.js';
 import { StockAlertsService } from '../stock/stock-alerts.service.js';
@@ -29,6 +31,21 @@ interface Effective {
 }
 
 const RANK = { critical: 0, warning: 1, info: 2 } as const;
+
+/** A semana ISO do dia (`2026w48`) e a segunda-feira dela: a chave e a data do aviso semanal da sugestão de compra. */
+export function isoWeekOf(day: string): { id: string; monday: string } {
+  const DAY = 86_400_000;
+  const d = Date.parse(`${day}T00:00:00Z`);
+  const monday = d - ((new Date(d).getUTCDay() + 6) % 7) * DAY;
+  const year = new Date(monday + 3 * DAY).getUTCFullYear();
+  const jan4 = Date.UTC(year, 0, 4);
+  const firstMonday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * DAY;
+  const week = 1 + Math.round((monday - firstMonday) / (7 * DAY));
+  return {
+    id: `${String(year)}w${String(week).padStart(2, '0')}`,
+    monday: new Date(monday).toISOString().slice(0, 10),
+  };
+}
 
 /**
  * Central de avisos (ADR-0025): junta, na hora, os alertas que os módulos já calculam para quem lê, na unidade pedida.
@@ -44,6 +61,7 @@ export class NotificationsService {
     private readonly stock: StockAlertsService,
     private readonly finance: FinanceReportsService,
     private readonly sales: SalesReportsService,
+    private readonly suggestions: PurchaseSuggestionsService,
   ) {}
 
   async list(auth: RequestAuth, unitId: string): Promise<NotificationList> {
@@ -56,6 +74,8 @@ export class NotificationsService {
     const can = (code: string) => hasAt(auth.grants, unitId, code);
     const unitName = (id: string | null) => (id ? (auth.units.find((u) => u.id === id)?.name ?? null) : null);
     const items: Notification[] = [];
+    const settings = await this.effective();
+    const today = todayIn(unit.timezone, this.clock.now());
 
     if (can('stock.read')) {
       for (const a of (await this.quiet(() => this.stock.list(auth, unitId)))?.items ?? []) {
@@ -90,6 +110,51 @@ export class NotificationsService {
           seen: false,
         });
       }
+      // M14c (0.30.1): o título que vence de amanhã até o prazo da rotina (a data do aviso é o vencimento).
+      const dueSoon = settings.get('title_due_soon');
+      if (dueSoon?.enabled && dueSoon.days) {
+        const days = dueSoon.days;
+        for (const a of (await this.quiet(() => this.finance.dueSoon(auth, unitId, days))) ?? []) {
+          items.push({
+            source: 'finance',
+            kind: 'title_due_soon',
+            entityType: null,
+            key: `finance:title_due_soon:${a.refId}`,
+            severity: 'info',
+            unitId: a.unitId,
+            unitName: unitName(a.unitId),
+            message: a.message,
+            refId: a.refId,
+            at: a.dueOn,
+            seen: false,
+          });
+        }
+      }
+    }
+    // M14c (0.30.1): a sugestão de compra da semana, para quem faz pedidos na unidade (a rotina nasce desligada). A chave
+    // leva a semana: o aviso volta na semana seguinte se ainda houver compra sugerida. Sem pessoa: só a contagem.
+    const weekly = settings.get('purchase_suggestion_weekly');
+    if (weekly?.enabled && can('purchases.write')) {
+      const suggestion = await this.quiet(() =>
+        this.suggestions.list(auth, { unitId, coverageDays: PURCHASE_SUGGESTION_DEFAULT_COVERAGE_DAYS }),
+      );
+      const vaccines = suggestion?.items.filter((i) => i.suggestedDoses > 0).length ?? 0;
+      if (vaccines > 0) {
+        const week = isoWeekOf(today);
+        items.push({
+          source: 'purchases',
+          kind: 'purchase_suggestion',
+          entityType: null,
+          key: `purchases:purchase_suggestion:${week.id}-${unitId.slice(0, 28)}`,
+          severity: 'info',
+          unitId,
+          unitName: unit.name,
+          message: `Sugestão de compra da semana: ${String(vaccines)} ${vaccines === 1 ? 'vacina' : 'vacinas'} com compra sugerida. Confira a sugestão e gere o rascunho do pedido.`,
+          refId: null,
+          at: week.monday,
+          seen: false,
+        });
+      }
     }
     if (can('sales.read')) {
       for (const a of (await this.quiet(() => this.sales.alerts(auth, unitId)))?.items ?? []) {
@@ -109,9 +174,7 @@ export class NotificationsService {
       }
     }
 
-    // Rotinas prontas da rede: a desligada some; o lote perto do vencimento só dentro do prazo.
-    const settings = await this.effective();
-    const today = todayIn(unit.timezone, this.clock.now());
+    // Rotinas prontas da rede: a desligada some; as que têm prazo (o lote e o título vencendo), só dentro dele.
     const visible = new Map<string, Notification>();
     for (const n of items) {
       const routine = NOTIFICATION_ROUTINES.find(
@@ -165,7 +228,7 @@ export class NotificationsService {
         const days = NOTIFICATION_ROUTINE_CATALOG[routine].days;
         return {
           routine,
-          enabled: row?.enabled ?? true,
+          enabled: row?.enabled ?? NOTIFICATION_ROUTINE_CATALOG[routine].enabledByDefault,
           days: days ? (row?.days ?? days.default) : null,
           updatedAt: row ? row.updatedAt.toISOString() : null,
         };

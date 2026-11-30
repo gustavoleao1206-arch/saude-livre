@@ -15,7 +15,7 @@ const api = () => createNotificationsData(session);
 const items = C.NOTIFICATION_ROUTINES.map((routine) => ({
   routine,
   enabled: true,
-  days: routine === "lot_expiring" ? 30 : null,
+  days: C.NOTIFICATION_ROUTINE_CATALOG[routine].days?.default ?? null,
 }));
 
 const CASES = [

@@ -105,14 +105,15 @@ describe('Central de avisos (ADR-0025)', () => {
 
   it('as rotinas prontas da rede desligam o aviso e são só do Administrador, com auditoria', async () => {
     const padrao = NotificationSettingListSchema.parse((await admin.get('/notification-settings')).body);
-    expect(padrao.items).toHaveLength(6);
+    expect(padrao.items).toHaveLength(8);
     expect(padrao.items.find((s) => s.routine === 'lot_expiring')).toMatchObject({ enabled: true, days: 30 });
-    expect(padrao.items.every((s) => s.enabled)).toBe(true);
+    // M14c (0.30.1): a sugestão de compra da semana nasce desligada; as outras, ligadas.
+    expect(padrao.items.filter((s) => !s.enabled).map((s) => s.routine)).toEqual(['purchase_suggestion_weekly']);
 
     const items = padrao.items.map((s) => ({
       routine: s.routine,
       enabled: s.routine !== 'transfer_to_receive',
-      days: s.routine === 'lot_expiring' ? 15 : null,
+      days: s.routine === 'lot_expiring' ? 15 : s.routine === 'title_due_soon' ? 7 : null,
     }));
     const salvo = await admin.put('/notification-settings', { items });
     expectStatus(salvo, 200);
@@ -136,6 +137,83 @@ describe('Central de avisos (ADR-0025)', () => {
       403,
       'access.forbidden',
     );
+  });
+
+  it('M14c: o título que vence dentro do prazo e a sugestão de compra da semana, que nasce desligada', async () => {
+    const hoje = t.clock.now();
+    const dia = (n: number) => new Date(hoje.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+    const naMcz = () => ({ headers: { ...chave().headers, 'X-Unit-Id': mcz } });
+    const categoria = await admin.post(
+      '/finance/categories',
+      { direction: 'expense', name: 'Energia sintética' },
+      chave(),
+    );
+    expectStatus(categoria, 201);
+    const categoryId = (categoria.body as { id: string }).id;
+    const titulo = async (description: string, dueOn: string) => {
+      const res = await admin.post(
+        '/finance/titles',
+        {
+          direction: 'payable',
+          unitId: mcz,
+          counterparty: { kind: 'other', name: 'Fornecedor sintético' },
+          categoryId,
+          description,
+          dueOn,
+          amount: '80.00',
+        },
+        naMcz(),
+      );
+      expectStatus(res, 201);
+      return (res.body as { items: { id: string }[] }).items[0]!.id;
+    };
+    const perto = await titulo('Energia de dezembro', dia(5));
+    const longe = await titulo('Aluguel do semestre', dia(20));
+
+    // Prazo padrão de 7 dias: só o que vence em 5 dias, com a data do vencimento.
+    let vencendo = (await avisos(admin, mcz)).items.filter((n) => n.kind === 'title_due_soon');
+    expect(vencendo.map((n) => n.key)).toEqual([`finance:title_due_soon:${perto}`]);
+    expect(vencendo[0]).toMatchObject({ source: 'finance', severity: 'info', refId: perto, at: dia(5) });
+    expect(vencendo[0]!.message).toMatch(/^A pagar: Energia de dezembro vence em \d{2}\/\d{2}\/\d{4}$/);
+    expect((await avisos(admin, mcz)).items.some((n) => n.source === 'purchases')).toBe(false);
+
+    // O prazo vai de 1 a 30 dias; com 30, o outro título entra. A sugestão de compra é ligada.
+    const padrao = NotificationSettingListSchema.parse((await admin.get('/notification-settings')).body);
+    const com = (days: number) =>
+      padrao.items.map((s) => ({
+        routine: s.routine,
+        enabled: s.routine === 'purchase_suggestion_weekly' ? true : s.enabled,
+        days: s.routine === 'title_due_soon' ? days : s.days,
+      }));
+    expectProblem(await admin.put('/notification-settings', { items: com(31) }), 400, 'validation_failed');
+    expectStatus(await admin.put('/notification-settings', { items: com(30) }), 200);
+    vencendo = (await avisos(admin, mcz)).items.filter((n) => n.kind === 'title_due_soon');
+    expect(vencendo.map((n) => n.refId).sort()).toEqual([perto, longe].sort());
+
+    // A sugestão positiva (mínimo acima do disponível) dá um aviso da semana, sem pessoa, para quem faz pedidos.
+    expectStatus(
+      await admin.put(
+        '/stock/minimums',
+        { unitId: mcz, minimums: [{ vaccineId: sup.vacinaId, minDoses: 500 }] },
+        naMcz(),
+      ),
+      200,
+    );
+    const compra = (await avisos(admin, mcz)).items.find((n) => n.source === 'purchases')!;
+    expect(compra).toMatchObject({ kind: 'purchase_suggestion', severity: 'info', refId: null, unitId: mcz });
+    expect(compra.key).toMatch(/^purchases:purchase_suggestion:\d{4}w\d{2}-[0-9a-f-]{28}$/);
+    expect(compra.message).toMatch(/^Sugestão de compra da semana: 1 vacina com compra sugerida\./);
+    expect((await avisos(aplRec, rec)).items.some((n) => n.source === 'purchases')).toBe(false);
+    // O visto da chave nova passa na CHECK do banco; o prazo na rotina sem prazo, não.
+    expectStatus(await admin.post('/notifications/seen', { keys: [compra.key] }, chave()), 200);
+    expect((await avisos(admin, mcz)).items.find((n) => n.key === compra.key)!.seen).toBe(true);
+    await expect(
+      inTenant(
+        owner,
+        net.tenantId,
+        (tx) => tx.$executeRaw`UPDATE notification_settings SET days = 3 WHERE routine = 'purchase_suggestion_weekly'`,
+      ),
+    ).rejects.toThrow(/notification_settings_days_check/);
   });
 
   it('o "visto" é só da pessoa, também no banco: B não lê nem grava as marcas de A', async () => {

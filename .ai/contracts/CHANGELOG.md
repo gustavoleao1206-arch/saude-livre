@@ -1,5 +1,16 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.1 — 2026-11-29 (M14c, ADR-0025: as duas rotinas da central de avisos que faltavam; número provisório, a renumerar na junção)
+
+### Acrescentado
+- Rotina `title_due_soon` (o título vencendo nos próximos dias). Origem `finance`, tipo `title_due_soon`, prazo de 1 a 30 dias (padrão 7), ligada por padrão. Para quem tem `finance.read` na unidade, a central traz os títulos em aberto que vencem de amanhã até o prazo, pelo dia da unidade. A data do aviso (`at`) é o vencimento. A lista de alertas do Financeiro (`GET /finance/alerts`) não muda: o tipo novo só existe na central (`NotificationFinanceKindSchema`).
+- Rotina `purchase_suggestion_weekly` (a sugestão de compra da semana). Origem nova `purchases`, tipo `purchase_suggestion`, sem prazo, **desligada por padrão**.
+  - Para quem tem `purchases.write` na unidade, quando a sugestão de compra (`GET /purchase-suggestions`, cobertura padrão) tem alguma vacina com compra sugerida, a central traz um aviso com a contagem das vacinas, sem pessoa.
+  - A chave leva a semana ISO (`purchases:purchase_suggestion:2026w48-<unidade>`), e o aviso volta na semana seguinte se ainda houver compra sugerida. A data do aviso é a segunda-feira da semana.
+- `NOTIFICATION_SOURCES` ganha `purchases` (rótulo "Compras"); `NOTIFICATION_KEY_PATTERN` aceita a origem nova.
+- `NOTIFICATION_ROUTINE_CATALOG` ganha `enabledByDefault` em cada rotina.
+- Banco: migração `20261129200000_m14c_avisos_titulo_e_compra`. Ela troca a CHECK da chave do visto (`notification_seen_key_check`), a das rotinas (`notification_settings_routine_check`) e a do prazo (`notification_settings_days_check`: o lote de 1 a 90 dias, o título de 1 a 30). A migração da central não muda.
+
 ## 0.29.0 — 2026-11-29 (M06, frente 3: o painel gerencial — C-24, decisões 38 a 40)
 
 ### Acrescentado
