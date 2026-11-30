@@ -124,14 +124,19 @@ export const icsDate = (d: Date): string =>
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}/, '');
 
+/** Octetos de um caractere em UTF-8 (sem depender do TextEncoder, que os contratos não tipam). */
+const utf8Length = (ch: string): number => {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+};
+
 /** Linhas de até 75 octetos, continuadas com CRLF + espaço (RFC 5545, 3.1), sem partir um caractere UTF-8. */
 export function icsFold(line: string): string {
-  const encoder = new TextEncoder();
   const parts: string[] = [];
   let current = '';
   let size = 0;
   for (const ch of line) {
-    const bytes = encoder.encode(ch).length;
+    const bytes = utf8Length(ch);
     const limit = parts.length === 0 ? 75 : 74;
     if (size + bytes > limit) {
       parts.push(current);
