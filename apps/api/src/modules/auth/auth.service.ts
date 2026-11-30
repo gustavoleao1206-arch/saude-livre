@@ -101,6 +101,15 @@ export class AuthService implements OnModuleInit {
       await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client);
       throw new ProblemException('auth.account_disabled');
     }
+    // M15a: a rede suspensa pela plataforma não entra (a senha já conferiu: a resposta específica não vaza nada).
+    const tenantStatus = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, (tx) =>
+      tx.tenant.findUnique({ where: { id: account.tenantId }, select: { status: true } }),
+    );
+    if (tenantStatus?.status !== 'active') {
+      await this.attempts.releaseLogin(input.email, account.id, reservation.origin);
+      await this.auditLoginFailure(account.tenantId, account.id, 'tenant_suspended', client);
+      throw new ProblemException('auth.tenant_suspended');
+    }
 
     const outcome = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
       const state = await this.state.load(tx, account.tenantId, account.id);

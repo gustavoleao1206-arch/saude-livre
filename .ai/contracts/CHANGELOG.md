@@ -1,5 +1,14 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.0 — 2026-11-29 (M15a e M15c: comandos da plataforma — ADR-0026)
+
+### Acrescentado
+- Problema `auth.tenant_suspended` (403): a rede suspensa pela plataforma.
+  - No login, só depois de a senha conferir (a senha errada recebe o `auth.invalid_credentials` de sempre).
+  - Em qualquer rota com sessão: a sessão aberta é encerrada e a resposta é essa, inclusive para quem volta com a sessão já encerrada pelo comando.
+  - Documentado nas rotas de sessão completa (`ADMIN_READ_PROBLEMS`) e em `/me`.
+- Nenhuma rota nova: os comandos da plataforma (criar, suspender, reativar e listar as redes) rodam só no servidor (`pnpm --filter @sl/api platform`), com o papel de migração.
+
 ## 0.29.0 — 2026-11-29 (M06, frente 3: o painel gerencial — C-24, decisões 38 a 40)
 
 ### Acrescentado

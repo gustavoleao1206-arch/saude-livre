@@ -4,6 +4,8 @@ import type { ProblemCode } from '@sl/contracts';
 export const ADMIN_READ_PROBLEMS = [
   'auth.unauthenticated',
   'auth.session_expired',
+  // M15a: a rede suspensa pela plataforma encerra a sessão na próxima requisição.
+  'auth.tenant_suspended',
   'auth.mfa_required',
   'auth.password_change_required',
   'auth.mfa_enrollment_required',

@@ -31,10 +31,17 @@ const ORIGIN = { origin: 'admin:bootstrap' } as const;
  * Recusa (`BootstrapRefusedError`) se já existir qualquer tenant — verificação feita sob
  * trava consultiva, na mesma transação da criação (duas execuções simultâneas não passam).
  */
+/** (M15a) Opções do comando da plataforma: criar ao lado de outras redes e registrar a rede de fora do grupo. */
+export interface BootstrapPlatformOptions {
+  readonly allowExistingTenants?: boolean;
+  readonly external?: { readonly saasContractRef: string; readonly lgpdDocsRef: string } | null;
+}
+
 export async function runBootstrap(
   owner: PrismaClient,
   plan: BootstrapPlan,
   now: Date = new Date(),
+  platform: BootstrapPlatformOptions = {},
 ): Promise<BootstrapResult> {
   const permissions = await seedPermissionCatalog(owner);
 
@@ -55,14 +62,25 @@ export async function runBootstrap(
       // Política `owner_bootstrap_check`: o dono enxerga todos os tenants só para esta checagem.
       const [state] = await tx.$queryRaw<{ any_tenant: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM tenants) AS any_tenant`;
-      if (state?.any_tenant) {
+      if (state?.any_tenant && !platform.allowExistingTenants) {
         throw new BootstrapRefusedError(
           'Já existe uma rede (tenant) neste banco: o bootstrap só roda em banco vazio. Nada foi gravado.',
         );
       }
 
       const tenant = await tx.tenant.create({
-        data: { id: tenantId, name: plan.tenant.name, slug: plan.tenant.slug },
+        data: {
+          id: tenantId,
+          name: plan.tenant.name,
+          slug: plan.tenant.slug,
+          ...(platform.external
+            ? {
+                external: true,
+                saasContractRef: platform.external.saasContractRef,
+                lgpdDocsRef: platform.external.lgpdDocsRef,
+              }
+            : {}),
+        },
         select: { id: true, name: true, slug: true },
       });
 

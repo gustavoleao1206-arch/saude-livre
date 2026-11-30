@@ -1,0 +1,158 @@
+import type { PrismaClient } from '../../generated/prisma/client.js';
+import { runInTenantTransaction } from '../../core/tenancy/tenant-transaction.js';
+import type { BootstrapPlan } from '../bootstrap/bootstrap-plan.js';
+import { type BootstrapResult, runBootstrap } from '../bootstrap/run-bootstrap.js';
+
+// M15a e M15c (decisões M15-1 e M15-3): as operações da plataforma, chamadas pelos comandos no servidor com o papel de
+// migração. Nenhuma lê dado de negócio das redes: só a tabela de redes, contagens e a auditoria da plataforma.
+
+export class PlatformRefusedError extends Error {
+  override readonly name = 'PlatformRefusedError';
+}
+
+type PlatformAction = 'tenant.created' | 'tenant.suspended' | 'tenant.reactivated' | 'tenants.listed';
+
+async function record(
+  owner: PrismaClient,
+  operator: string,
+  action: PlatformAction,
+  tenantId: string | null,
+  details: Record<string, unknown>,
+): Promise<void> {
+  await owner.platformEvent.create({ data: { operator, action, tenantId, details: details as never } });
+}
+
+function requireOperator(operator: string): string {
+  const value = operator.trim();
+  if (value.length < 2 || value.length > 120) {
+    throw new PlatformRefusedError('Informe quem está operando (--operator, de 2 a 120 caracteres).');
+  }
+  return value;
+}
+
+/** A rede pelo identificador curto (`slug`); o dono enxerga as redes pela política `owner_bootstrap_check`. */
+async function tenantBySlug(owner: PrismaClient, slug: string) {
+  const [row] = await owner.$queryRaw<{ id: string; name: string; status: string }[]>`
+    SELECT id, name, status FROM tenants WHERE slug = ${slug}`;
+  if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
+  return row;
+}
+
+export interface CreateTenantOptions {
+  readonly operator: string;
+  /** Rede de fora do grupo (M15-1): só com as referências do contrato SaaS e dos documentos da LGPD. */
+  readonly external?: boolean;
+  readonly saasContractRef?: string | null;
+  readonly lgpdDocsRef?: string | null;
+}
+
+/** Cria uma rede ao lado das que já existem (o `admin:bootstrap` só cria a primeira). */
+export async function createTenant(
+  owner: PrismaClient,
+  plan: BootstrapPlan,
+  options: CreateTenantOptions,
+  now: Date = new Date(),
+): Promise<BootstrapResult> {
+  const operator = requireOperator(options.operator);
+  const contract = options.saasContractRef?.trim() ?? '';
+  const docs = options.lgpdDocsRef?.trim() ?? '';
+  if (options.external && (!contract || !docs)) {
+    throw new PlatformRefusedError(
+      'Rede de fora do grupo só entra com o contrato SaaS e os documentos da LGPD (decisão M15-1): informe ' +
+        '--saas-contract e --lgpd-docs. Nada foi gravado.',
+    );
+  }
+  const result = await runBootstrap(owner, plan, now, {
+    allowExistingTenants: true,
+    external: options.external ? { saasContractRef: contract, lgpdDocsRef: docs } : null,
+  });
+  await record(owner, operator, 'tenant.created', result.tenant.id, {
+    slug: result.tenant.slug,
+    external: !!options.external,
+    saasContractRef: options.external ? contract : null,
+    lgpdDocsRef: options.external ? docs : null,
+    legalEntities: result.legalEntities.length,
+    units: result.units.length,
+  });
+  return result;
+}
+
+/** Suspende a rede: o login é recusado e as sessões abertas caem; as rotinas param (`job_tenant_ids`). */
+export async function suspendTenant(
+  owner: PrismaClient,
+  input: { slug: string; reason: string; operator: string },
+  now: Date = new Date(),
+): Promise<{ tenantId: string; sessionsRevoked: number }> {
+  const operator = requireOperator(input.operator);
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 500)
+    throw new PlatformRefusedError('Informe o motivo (de 3 a 500 caracteres).');
+  const tenant = await tenantBySlug(owner, input.slug);
+  if (tenant.status !== 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está suspensa.`);
+  const revoked = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    await tx.tenant.update({
+      where: { id: tenant.id },
+      data: { status: 'inactive', suspendedAt: now, suspendReason: reason },
+    });
+    // Filtro explícito pela rede (a política do dono lê as sessões de todas as redes para o login).
+    const sessions = await tx.session.updateMany({
+      where: { tenantId: tenant.id, revokedAt: null },
+      data: { revokedAt: now, revokeReason: 'tenant_suspended' },
+    });
+    return sessions.count;
+  });
+  await record(owner, operator, 'tenant.suspended', tenant.id, { slug: input.slug, reason, sessionsRevoked: revoked });
+  return { tenantId: tenant.id, sessionsRevoked: revoked };
+}
+
+export async function reactivateTenant(
+  owner: PrismaClient,
+  input: { slug: string; operator: string },
+): Promise<{ tenantId: string }> {
+  const operator = requireOperator(input.operator);
+  const tenant = await tenantBySlug(owner, input.slug);
+  if (tenant.status === 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
+  await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+    tx.tenant.update({ where: { id: tenant.id }, data: { status: 'active', suspendedAt: null, suspendReason: null } }),
+  );
+  await record(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug });
+  return { tenantId: tenant.id };
+}
+
+export interface TenantSummary {
+  slug: string;
+  name: string;
+  status: string;
+  external: boolean;
+  suspendedAt: Date | null;
+  units: number;
+  activeUsers: number;
+  people: number;
+}
+
+/** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
+export async function listTenants(owner: PrismaClient, operator: string): Promise<TenantSummary[]> {
+  const who = requireOperator(operator);
+  const tenants = await owner.$queryRaw<
+    { id: string; slug: string; name: string; status: string; external: boolean; suspended_at: Date | null }[]
+  >`SELECT id, slug, name, status, external, suspended_at FROM tenants ORDER BY slug`;
+  const out: TenantSummary[] = [];
+  for (const t of tenants) {
+    const counts = await runInTenantTransaction(owner, { tenantId: t.id }, async (tx) => ({
+      // Filtro explícito pela rede: o papel dono tem políticas próprias (consulta do login) que alcançam todas.
+      units: await tx.unit.count({ where: { tenantId: t.id, status: 'active' } }),
+      activeUsers: await tx.user.count({ where: { tenantId: t.id, status: 'active' } }),
+      people: await tx.patient.count({ where: { tenantId: t.id } }),
+    }));
+    out.push({
+      slug: t.slug,
+      name: t.name,
+      status: t.status,
+      external: t.external,
+      suspendedAt: t.suspended_at,
+      ...counts,
+    });
+  }
+  await record(owner, who, 'tenants.listed', null, { tenants: out.length });
+  return out;
+}

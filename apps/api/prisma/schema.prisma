@@ -44,6 +44,13 @@ model Tenant {
   mfaReauthIdleHours            Int      @default(4) @map("mfa_reauth_idle_hours")
   /// (M02, decisão 8) MFA exigido de todos os usuários, além dos papéis sensíveis.
   mfaRequiredForAll             Boolean  @default(false) @map("mfa_required_for_all")
+  /// (M15-1) Rede de fora do grupo: só com as referências do contrato SaaS e dos documentos da LGPD.
+  external                      Boolean   @default(false)
+  saasContractRef               String?   @map("saas_contract_ref")
+  lgpdDocsRef                   String?   @map("lgpd_docs_ref")
+  /// (M15a) Suspensa pela plataforma: status 'inactive' com a data e o motivo.
+  suspendedAt                   DateTime? @map("suspended_at") @db.Timestamptz(6)
+  suspendReason                 String?   @map("suspend_reason")
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")
@@ -2969,4 +2976,19 @@ model NotificationSetting {
 
   @@id([tenantId, routine])
   @@map("notification_settings")
+}
+
+// ============================================================ M15c: auditoria da plataforma (global, sem RLS)
+
+/// Evento da plataforma (comandos no servidor). Só inclusão; o sl_app não lê nem grava.
+model PlatformEvent {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  operator   String
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  action     String
+  details    Json     @default("{}")
+
+  @@index([tenantId, occurredAt])
+  @@map("platform_events")
 }

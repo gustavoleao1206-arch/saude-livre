@@ -50,6 +50,12 @@ export const PROBLEM_CODES = [
     status: 403,
     message: 'Este usuário está desativado. Procure o administrador da sua unidade.',
   },
+  // M15a (0.30.0): a rede suspensa pela plataforma (comando no servidor).
+  {
+    code: 'auth.tenant_suspended',
+    status: 403,
+    message: 'Esta rede está suspensa. Fale com a equipe responsável pelo sistema.',
+  },
   { code: 'auth.session_expired', status: 401, message: 'Sua sessão expirou. Entre novamente.' },
   { code: 'auth.unauthenticated', status: 401, message: 'Entre com seu e-mail e senha para continuar.' },
   {

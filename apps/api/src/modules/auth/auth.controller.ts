@@ -60,6 +60,7 @@ export class AuthController {
     'auth.invalid_credentials',
     'auth.temporary_password_expired',
     'auth.account_disabled',
+    'auth.tenant_suspended',
     'auth.csrf_failed',
     'auth.account_locked',
     'auth.rate_limited',

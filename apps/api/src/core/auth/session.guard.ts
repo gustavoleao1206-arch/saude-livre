@@ -23,7 +23,8 @@ export const STEP_PROBLEM: Readonly<Record<PendingAuthStep, ProblemCode>> = {
 
 const MINUTE = 60_000;
 
-type LoadResult = { kind: 'ok'; auth: RequestAuth } | { kind: 'invalid' } | { kind: 'disabled' };
+type LoadResult =
+  { kind: 'ok'; auth: RequestAuth } | { kind: 'invalid' } | { kind: 'disabled' } | { kind: 'suspended' };
 
 /**
  * Primeiro guard das rotas protegidas (ordem: Throttler → Session → Csrf → Permission → UnitScope).
@@ -76,13 +77,15 @@ export class SessionGuard implements CanActivate {
     const now = this.clock.now();
     if (found.revokedAt !== null || now >= found.expiresAt || now >= found.idleExpiresAt) {
       this.cookies.clearSession(res);
-      throw new ProblemException('auth.session_expired');
+      // M15a: o comando de suspensão encerra as sessões da rede; quem volta com elas lê o motivo certo.
+      const suspended = found.revokedAt !== null && (await this.tenantSuspended(found.tenantId, found.userId));
+      throw new ProblemException(suspended ? 'auth.tenant_suspended' : 'auth.session_expired');
     }
 
     const result = await this.load(found.tenantId, found.userId, found.id, this.cookies.readTrustedDevice(req));
     if (result.kind !== 'ok') {
       this.cookies.clearSession(res);
-      throw new ProblemException('auth.session_expired');
+      throw new ProblemException(result.kind === 'suspended' ? 'auth.tenant_suspended' : 'auth.session_expired');
     }
     const allowed = this.reflector.getAllAndOverride<AuthStatus[] | undefined>(ALLOWED_AUTH_STEPS, targets) ?? [
       'authenticated',
@@ -93,6 +96,13 @@ export class SessionGuard implements CanActivate {
     }
     setRequestAuth(req, result.auth);
     return true;
+  }
+
+  private async tenantSuspended(tenantId: string, userId: string): Promise<boolean> {
+    const tenant = await this.db.runAs({ tenantId, userId }, (tx) =>
+      tx.tenant.findUnique({ where: { id: tenantId }, select: { status: true } }),
+    );
+    return tenant !== null && tenant.status !== 'active';
   }
 
   private load(tenantId: string, userId: string, sessionId: string, deviceToken: string | null): Promise<LoadResult> {
@@ -135,9 +145,18 @@ export class SessionGuard implements CanActivate {
           sessionMaxHours: true,
           mfaReauthIdleHours: true,
           mfaRequiredForAll: true,
+          status: true,
         },
       });
       if (!session || !user || !tenant || session.revokedAt !== null) return { kind: 'invalid' };
+      // M15a: a rede suspensa pela plataforma encerra as sessões abertas na próxima requisição.
+      if (tenant.status !== 'active') {
+        await tx.session.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { revokedAt: this.clock.now(), revokeReason: 'tenant_suspended' },
+        });
+        return { kind: 'suspended' };
+      }
       if (user.status !== 'active') {
         await tx.session.updateMany({
           where: { id: session.id, revokedAt: null },
