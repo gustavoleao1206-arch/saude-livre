@@ -1,6 +1,6 @@
 # M07 — Calendário no sistema e nos calendários do Google e da Apple
 
-> **Fase A (análise e decisões), proposta em 30/11/2026.** Aguarda as decisões CE1 a CE5 do proprietário (seção 5). Ainda não há código. As telas ficam com o Codex, depois de 02/12/2026, às 12h54.
+> **Fase A aprovada em 30/11/2026:** o proprietário respondeu "Aceito todas" às decisões CE1 a CE5, todas como recomendadas (seção 5). Backend na branch `feature/claude-calendario-externo`, contratos 0.31.0 (provisório). As telas ficam com o Codex, depois de 02/12/2026, às 12h54.
 
 ## 1. O pedido
 
@@ -116,5 +116,13 @@ O token não é dado pessoal, mas é um segredo: quem tem o link vê os horário
 | CE3 | Quais agendamentos entram em cada link? | **Os da unidade escolhida** · os de todas as unidades do funcionário · os da rede inteira (só gerente e administrador) | **Os da unidade escolhida.** Um link por unidade, e o funcionário assina os que precisar |
 | CE4 | Quem pode gerar o link? | **Quem vê a agenda** (Recepção, Aplicador e Gerente) · só Gerente e administrador · ninguém por enquanto (só o calendário dentro do sistema) | **Quem vê a agenda**, cada um para si, com aviso e auditoria |
 | CE5 | Por quanto tempo o link vale? | **90 dias, renovável** · 1 ano · sem prazo, até revogar | **90 dias.** Um link vazado deixa de funcionar sozinho; renovar é um clique |
+
+**Respostas do proprietário (30/11/2026):** "Aceito todas". Todas ficaram como recomendadas:
+
+- CE1: link de assinatura `.ics`;
+- CE2: "Agendamento · Unidade", sem nome;
+- CE3: só a unidade escolhida;
+- CE4: quem vê a agenda gera o próprio link;
+- CE5: 90 dias, renovável.
 
 Os pontos 2.2 e 2.3, o calendário dentro do sistema, não dependem dessas decisões e podem começar assim que o proprietário aprovar esta análise.
