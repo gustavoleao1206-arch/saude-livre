@@ -1155,6 +1155,67 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Esta exportação já foi baixada o número máximo de vezes. Confirme o recebimento ou cancele e peça outra.',
   },
+  // ------------------------------------------------------------------ importação de planilhas (0.34.0, ADR-0033)
+  // Nenhum destes cita valores da planilha: o `detail`, quando há, diz só a linha, a coluna esperada ou o limite.
+  {
+    code: 'data_import.file_invalid',
+    status: 422,
+    message: 'Não foi possível ler a planilha. Envie o arquivo .xlsx do Excel (sem senha) ou um .csv.',
+    field: 'file',
+  },
+  {
+    code: 'data_import.header_invalid',
+    status: 422,
+    message: 'A primeira linha da planilha não tem as colunas esperadas. Confira o cabeçalho e envie de novo.',
+    field: 'file',
+  },
+  {
+    code: 'data_import.no_rows',
+    status: 422,
+    message: 'A planilha não tem nenhuma linha preenchida abaixo do cabeçalho.',
+    field: 'file',
+  },
+  {
+    code: 'data_import.too_many_rows',
+    status: 422,
+    message: 'A planilha tem mais de 10.000 linhas. Divida o arquivo e envie em partes.',
+    field: 'file',
+  },
+  {
+    code: 'data_import.unit_required',
+    status: 422,
+    message: 'Escolha a unidade dos pacientes (a unidade ativa, no topo da tela) antes de enviar a planilha.',
+  },
+  {
+    code: 'data_import.real_data_not_ready',
+    status: 409,
+    message:
+      'O servidor ainda não está preparado para dados reais de pacientes. Siga os passos de "Antes de dados reais" ' +
+      'do roteiro de produção antes de importar pacientes. A planilha de fornecedores pode ser enviada.',
+  },
+  {
+    code: 'data_import.already_open',
+    status: 409,
+    message:
+      'Já existe uma importação em andamento na rede. Cadastre, cancele ou espere a atual terminar antes de enviar outra.',
+  },
+  {
+    code: 'data_import.not_ready',
+    status: 409,
+    message:
+      'Esta importação não está com a prévia pronta para cadastrar (ainda conferindo, já cadastrada ou vencida).',
+  },
+  {
+    code: 'data_import.not_cancelable',
+    status: 409,
+    message: 'Esta importação já começou a cadastrar ou terminou: não dá mais para cancelar.',
+  },
+  {
+    code: 'data_import.not_owner',
+    status: 403,
+    message:
+      'Só quem enviou a planilha pode confirmar o cadastro. Cancele esta importação e envie de novo, se preciso.',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

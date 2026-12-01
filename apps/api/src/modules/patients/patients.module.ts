@@ -28,6 +28,7 @@ import { PatientsService } from './patients.service.js';
         env.CPF_LOOKUP_PROVIDER === 'simulated' ? new SimulatedCpfLookupProvider() : new DisabledCpfLookupProvider(),
     },
   ],
-  exports: [ConsentsService, PatientStore],
+  // (ADR-0033) O serviço também vai para a importação de planilhas pela tela.
+  exports: [ConsentsService, PatientStore, PatientsService],
 })
 export class PatientsModule {}

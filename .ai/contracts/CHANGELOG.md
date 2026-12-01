@@ -1,5 +1,35 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.34.0 — 2026-12-01 (ADR-0033: importação de planilhas pela tela; número provisório)
+
+Pedido do proprietário: "crie o botão de enviar as planilhas e cadastrar de forma automática".
+
+### Acrescentado
+- `data-imports.ts`, com as rotas de rede (`admin.data.import`), sem nenhum dado pessoal nas respostas:
+  - `POST /imports/{kind}` (`patients` ou `suppliers`): o corpo é o próprio arquivo (`text/csv` ou o tipo do XLSX), até 5 MB (acima, 413), e o nome vai no cabeçalho opcional `X-File-Name`, em percent-encoding. O formato e o cabeçalho são conferidos na hora. A resposta é 202 → `DataImport` em `checking`;
+  - `GET /imports` → `DataImportList`, as da rede na memória da API, da mais nova;
+  - `GET /imports/{id}` → `DataImport`:
+    - o tipo, a situação (`checking`, `ready`, `running`, `done`, `failed`, `expired` ou `canceled`), o formato, o nome do arquivo, as linhas e a unidade dos pacientes;
+    - o progresso, quem enviou e quando, o prazo (`expiresAt`), quem confirmou e o fim;
+    - a prévia e o resultado (`DataImportCounts`: `PatientImportCounts` ou `SupplierImportCounts`);
+    - as linhas com problema (`issues`, só a linha e os códigos, até 500, e `issuesTotal`);
+    - o tipo do erro (`failureType`);
+    - `can.confirm` e `can.cancel`;
+  - `POST /imports/{id}/confirm` (`Idempotency-Key`): cadastra, só quem enviou e só com a prévia pronta;
+  - `POST /imports/{id}/cancel`: descarta, de `checking` ou de `ready`.
+- Os limites e os rótulos:
+  - `DATA_IMPORT_MAX_BYTES`, `DATA_IMPORT_MAX_UNCOMPRESSED_BYTES`, `DATA_IMPORT_MAX_ZIP_ENTRIES`, `DATA_IMPORT_MAX_ROWS`, `DATA_IMPORT_MAX_COLUMNS`, `DATA_IMPORT_READY_MINUTES`, `DATA_IMPORT_SUMMARY_HOURS` e `DATA_IMPORT_MAX_ISSUES`;
+  - `dataImportFileType()`, o tipo pela extensão;
+  - os códigos dos motivos: `PATIENT_IMPORT_EXCLUSIONS`, `PATIENT_IMPORT_REVIEW_REASONS` e `PATIENT_IMPORT_FIELD_WARNINGS` (antes só na API, `legacy-import/rows.ts`), `SUPPLIER_IMPORT_INVALID_REASONS` e `SUPPLIER_IMPORT_FIELD_WARNINGS`;
+  - `DATA_IMPORT_REASON_LABELS` e `dataImportReasonLabel()` (`erro:<problema>` usa o catálogo de problemas).
+- Permissão `admin.data.import` (módulo `admin`, sensível: MFA, só de rede). Pela regra dos papéis, só o Administrador da rede a recebe; as redes existentes a recebem pelo seed (código novo).
+- Problemas:
+  - `data_import.file_invalid`, `data_import.header_invalid`, `data_import.no_rows`, `data_import.too_many_rows` e `data_import.unit_required` (422);
+  - `data_import.real_data_not_ready` (409): pacientes só com o servidor preparado para dados reais;
+  - `data_import.already_open`, `data_import.not_ready` e `data_import.not_cancelable` (409);
+  - `data_import.not_owner` (403).
+- Auditoria: `data_import.started`, `data_import.completed`, `data_import.failed` e `data_import.canceled`, com a entidade `data_import`, só com o tipo e os totais.
+
 ## 0.33.0 — 2026-12-01 (M10c, ADR-0030: operações entre CNPJs da mesma rede; número provisório)
 
 Decisões M10-4 a M10-7 do proprietário. As perguntas Q1 a Q4 do ADR seguem a recomendação até a resposta.

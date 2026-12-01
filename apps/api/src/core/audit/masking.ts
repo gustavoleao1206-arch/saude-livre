@@ -239,6 +239,28 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'tenant_export.downloaded': ['download', 'maxDownloads'],
   'tenant_export.delivered': ['downloads'],
   'tenant_export.canceled': ['previousStatus'],
+  // ADR-0033: a importação de planilhas, só o tipo, o formato e os totais (nunca o nome do arquivo nem um valor das
+  // linhas). Os registros de cada pessoa ou fornecedor vêm dos serviços (`patient.created` com a origem,
+  // `supplier.created`).
+  'data_import.started': ['kind', 'format', 'rows'],
+  'data_import.completed': [
+    'kind',
+    'rows',
+    'created',
+    'minors',
+    'pending',
+    'linked',
+    'alreadyImported',
+    'conflicts',
+    'excluded',
+    'review',
+    'warnings',
+    'errors',
+    'alreadyRegistered',
+    'invalid',
+  ],
+  'data_import.failed': ['kind', 'rows', 'processed', 'errorType'],
+  'data_import.canceled': ['kind', 'previousStatus', 'rows'],
   // M15d (ADR-0029): a marca da rede (o nome de exibição não é dado pessoal; o logotipo, só os números e o resumo).
   'settings.brand_updated': ['before.displayName', 'after.displayName'],
   'settings.brand_logo_updated': ['contentType', 'size', 'width', 'height', 'sha256'],

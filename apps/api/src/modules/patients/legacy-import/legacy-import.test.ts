@@ -57,6 +57,8 @@ describe('conversão das colunas (MIG-01)', () => {
     expect(parseLegacyDate('5/3/2019 00:00:00')).toBe('2019-03-05');
     expect(parseLegacyDate('2019-03-05')).toBe('2019-03-05');
     expect(parseLegacyDate('43529')).toBe('2019-03-05');
+    // (ADR-0033) A célula de data e hora do XLSX: o número de série com a fração da hora.
+    expect(parseLegacyDate('43529.75')).toBe('2019-03-05');
     expect(parseLegacyDate('31/02/2019')).toBeNull();
     expect(parseLegacyDate('ontem')).toBeNull();
   });

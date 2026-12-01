@@ -448,6 +448,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Pedir e baixar a exportação completa dos dados da rede',
   },
+  // 0.34.0 (ADR-0033): subir as planilhas de pacientes e de fornecedores e cadastrar pela tela. Só o Administrador da
+  // rede; sensível (MFA). Os pacientes também pedem `patients.write` na unidade; os fornecedores, `suppliers.manage`.
+  {
+    code: 'admin.data.import',
+    module: 'admin',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Importar as planilhas de pacientes e de fornecedores',
+  },
 ] as const;
 
 export type PermissionCatalogEntry = (typeof PERMISSION_CATALOG)[number];

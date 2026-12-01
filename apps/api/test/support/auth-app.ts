@@ -71,16 +71,23 @@ export interface TestApp {
  * testes. `options.env.TRUST_PROXY` troca a configuração (aplicada pelo próprio `configureApp`).
  */
 export async function createTestApp(
-  options: { env?: Partial<Env>; imports?: (Type | DynamicModule)[]; clock?: FakeClock } = {},
+  options: {
+    env?: Partial<Env>;
+    imports?: (Type | DynamicModule)[];
+    clock?: FakeClock;
+    /** Provedores trocados (ex.: a regra dos pacientes reais da importação, ADR-0033). */
+    overrides?: readonly { readonly provide: unknown; readonly useValue: unknown }[];
+  } = {},
 ): Promise<TestApp> {
   const env: Env = { ...getEnv(), TRUST_PROXY: ['loopback'], ...options.env };
   const clock = options.clock ?? new FakeClock();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule, ...(options.imports ?? [])] })
+  let builder = Test.createTestingModule({ imports: [AppModule, ...(options.imports ?? [])] })
     .overrideProvider(ClockService)
     .useValue(clock)
     .overrideProvider(APP_ENV)
-    .useValue(env)
-    .compile();
+    .useValue(env);
+  for (const o of options.overrides ?? []) builder = builder.overrideProvider(o.provide).useValue(o.useValue);
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ bufferLogs: true });
   configureApp(app, env);
   await app.init();
