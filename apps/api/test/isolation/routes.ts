@@ -21,7 +21,6 @@ import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transactio
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
-import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
