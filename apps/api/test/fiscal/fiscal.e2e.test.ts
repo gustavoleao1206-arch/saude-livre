@@ -258,11 +258,11 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
       inTenant(owner, net.tenantId, (tx) =>
         tx.fiscalDocument.findMany({
           where: { saleId: { in: vendas } },
-          select: { status: true },
-          orderBy: { createdAt: 'asc' },
+          select: { status: true, attempts: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         }),
-      ).then((docs) => docs.map((d) => d.status));
-    expect(await situacao()).toEqual(['queued', 'queued']);
+      ).then((docs) => docs.map((d) => `${d.status}/${d.attempts}`));
+    expect(await situacao()).toEqual(['queued/0', 'queued/0']);
 
     // 1. A lista da rodada foi lida antes da suspensão e ainda traz a rede: nenhuma nota é reservada.
     await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
@@ -272,11 +272,11 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     } finally {
       lista.mockRestore();
     }
-    expect(await situacao()).toEqual(['queued', 'queued']);
+    expect(await situacao()).toEqual(['queued/0', 'queued/0']);
     await reactivateTenant(owner, { slug, operator });
 
     // 2. A rede é suspensa durante a emissão da primeira nota: o resultado dela é gravado (a nota já saiu), e a
-    //    segunda, já reservada, não é emitida.
+    //    segunda, já reservada, não é emitida: a reserva é desfeita sem contar a tentativa.
     const provider = (queue as unknown as { provider: { emit: (...args: unknown[]) => Promise<unknown> } }).provider;
     const original = provider.emit.bind(provider);
     const emit = vi.spyOn(provider, 'emit').mockImplementation(async (...args: unknown[]) => {
@@ -291,12 +291,11 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     } finally {
       emit.mockRestore();
     }
-    expect(await situacao()).toEqual(['authorized', 'processing']);
+    expect(await situacao()).toEqual(['authorized/1', 'queued/0']);
 
-    // 3. Reativada, a reserva vencida volta à fila e a nota sai.
+    // 3. Reativada, a nota sai na rodada seguinte, com uma tentativa só.
     await reactivateTenant(owner, { slug, operator });
-    t.clock.advance(11 * 60_000);
     expect(await fila()).toMatchObject({ authorized: 1 });
-    expect(await situacao()).toEqual(['authorized', 'authorized']);
+    expect(await situacao()).toEqual(['authorized/1', 'authorized/1']);
   });
 });

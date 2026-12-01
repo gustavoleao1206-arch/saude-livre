@@ -108,10 +108,17 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   private async process(item: Claimed, result: RndsQueueResult): Promise<void> {
-    // Rede suspensa depois da reserva: nada vai ao Ministério; o envio volta à fila quando a rede for reativada.
-    const active = await this.db.runAs({ tenantId: item.tenantId, userId: null }, (tx) =>
-      this.jobTenants.stillActive(tx, item.tenantId),
-    );
+    // Rede suspensa depois da reserva: nada vai ao Ministério, e a reserva é desfeita (sem contar a tentativa); o
+    // envio volta à fila quando a rede for reativada.
+    const active = await this.db.runAs({ tenantId: item.tenantId, userId: null }, async (tx) => {
+      if (await this.jobTenants.stillActive(tx, item.tenantId)) return true;
+      await tx.$executeRaw`
+        UPDATE rnds_outbox
+           SET status = 'pending', attempts = greatest(attempts - 1, 0), processing_started_at = NULL,
+               updated_at = ${this.clock.now()}
+         WHERE id = ${item.outboxId}::uuid AND status = 'processing'`;
+      return false;
+    });
     if (!active) return;
     const outcome = await this.provider
       .submit(item)

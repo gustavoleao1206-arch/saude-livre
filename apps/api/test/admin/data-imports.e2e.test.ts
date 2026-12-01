@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { DATA_IMPORT_POLICY, dataImportPolicy } from '../../src/modules/data-imports/data-import-policy.js';
 import { DataImportsService } from '../../src/modules/data-imports/data-imports.service.js';
+import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import type { RequestAuth } from '../../src/core/auth/request-auth.js';
 import { decodeCsv, parseCsvRecords } from '../../src/modules/patients/legacy-import/csv.js';
 import { SuppliersService } from '../../src/modules/suppliers/suppliers.service.js';
@@ -644,5 +645,38 @@ describe('importação de planilhas pela tela (ADR-0033)', () => {
     const item = imports.get(auth, pronta.id);
     expect(item.status).toBe('failed');
     expect(item.result).not.toBeNull();
+  });
+
+  it('a rede suspensa no meio da carga: para como falha antes da próxima linha, e o que entrou fica', async () => {
+    const pronta = await enviarEEsperar(admin, 'suppliers', buildXlsx(fornecedores()), DATA_IMPORT_XLSX_TYPE);
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    const slug = row!.slug;
+    const operator = 'Operador Fictício da Plataforma';
+    const service = t.app.get(SuppliersService);
+    const original = service.create.bind(service);
+    vi.spyOn(service, 'create').mockImplementationOnce(async (...args) => {
+      const created = await original(...args);
+      await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+      return created;
+    });
+    const res = await admin.post(`/imports/${pronta.id}/confirm`, undefined, chave());
+    expectStatus(res, 200);
+    // A sessão de quem confirmou caiu na suspensão: a situação é lida no próprio serviço.
+    const imports = t.app.get(DataImportsService);
+    const auth = { session: { tenantId: net.tenantId }, user: { id: net.admin.id } } as unknown as RequestAuth;
+    let item = imports.get(auth, pronta.id);
+    for (let i = 0; i < 1000 && item.status === 'running'; i++) {
+      await sleep(15);
+      item = imports.get(auth, pronta.id);
+    }
+    expect(item).toMatchObject({
+      status: 'failed',
+      failureType: 'TenantSuspendedError',
+      result: { kind: 'suppliers', created: 1 },
+    });
+    expect((await fornecedoresDaRede()).map((s) => s.cnpj).sort()).toEqual([CNPJ_ZERO, CNPJ_EXISTE].sort());
+    const [falha] = await eventos('data_import.failed');
+    expect(falha?.changes).toMatchObject({ kind: 'suppliers', errorType: 'TenantSuspendedError' });
+    await reactivateTenant(owner, { slug, operator });
   });
 });

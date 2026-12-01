@@ -70,7 +70,6 @@ export class FinanceReconciliationService implements OnApplicationBootstrap, OnM
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
         await this.db.runAs({ tenantId, userId: null }, async (tx) => {
-          if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
           const rows = await tx.$queryRaw<{ check_name: string; ref_id: string }[]>`
             SELECT check_name, ref_id::text FROM finance_ledger_divergences() ORDER BY check_name, ref_id`;
           if (rows.length === 0) return;
@@ -88,6 +87,9 @@ export class FinanceReconciliationService implements OnApplicationBootstrap, OnM
             select: { id: true },
           });
           if (recent) return;
+          // A conferência só lê; a rede suspensa no meio da rodada não ganha o registro (a trava da linha da rede vale
+          // só para esta gravação, não para a leitura pesada).
+          if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
           await this.audit.record(
             {
               tenantId,

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { tenantStillActive } from '../tenancy/tenant-active.js';
 import type { TenantTransactionClient } from '../tenancy/tenant-transaction.js';
 
 /**
@@ -21,15 +22,8 @@ export class JobTenantsService {
     return rows.map((r) => r.id);
   }
 
-  /**
-   * (M15a) A rede continua ativa, dentro da transação da rotina? A rede suspensa no meio da rodada não recebe trabalho
-   * novo: nenhuma nota, registro na RNDS ou mensagem sai, e nenhuma rotina grava nela. O resultado de uma chamada
-   * externa já feita continua sendo gravado. `FOR SHARE`: a suspensão (o UPDATE da linha da rede) espera esta
-   * transação terminar, ou esta já enxerga a rede suspensa. O `sl_app` vê só a própria rede (RLS).
-   */
-  async stillActive(tx: TenantTransactionClient, tenantId: string): Promise<boolean> {
-    const rows = await tx.$queryRaw<{ ok: number }[]>`
-      SELECT 1 AS ok FROM tenants WHERE id = ${tenantId}::uuid AND status = 'active' FOR SHARE`;
-    return rows.length > 0;
+  /** A rede continua ativa, dentro da transação da rotina (`tenantStillActive`, com `FOR SHARE`)? */
+  stillActive(tx: TenantTransactionClient, tenantId: string): Promise<boolean> {
+    return tenantStillActive(tx, tenantId);
   }
 }

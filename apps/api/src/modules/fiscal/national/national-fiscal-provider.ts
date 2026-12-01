@@ -1,3 +1,4 @@
+import { TenantInactiveError, tenantStillActive } from '../../../core/tenancy/tenant-active.js';
 import { readFileSync } from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
 import { ClockService } from '../../../core/clock/clock.service.js';
@@ -180,6 +181,8 @@ export class NationalFiscalProvider implements FiscalProvider {
   /** Monta e assina a DPS; reserva série, número e Id na primeira vez (na mesma transação, que confirma antes do envio). */
   private async prepare(tx: TenantTransactionClient, doc: NfseEmission, now: Date): Promise<Prepared> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_settings:${doc.legalEntityId}`}))`;
+    // Na mesma transação que reserva o número da DPS: a rede suspensa não consome número nem vai à Sefin.
+    if (!(await tenantStillActive(tx, doc.tenantId))) throw new TenantInactiveError();
     const settings = await tx.fiscalSettings.findUnique({
       where: { tenantId_legalEntityId: { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId } },
     });

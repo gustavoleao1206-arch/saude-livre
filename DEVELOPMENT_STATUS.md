@@ -305,14 +305,15 @@ _Atualizado em 28/11/2026 pelo Claude._
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Rotinas e rede suspensa** (01/12, correção do ADR-0026, achada na revisão do ADR-0034):
-    - as filas fiscal, da RNDS e de mensagens, o job da agenda, as despesas fixas e as duas conferências do razão
-      conferem a rede em cada transação (`stillActive`, `FOR SHARE`), e as filas também antes de cada chamada
-      externa;
-    - a rede suspensa no meio da rodada não recebe mais nota, registro nem mensagem;
-    - a emissão em curso é gravada, e o reservado volta na reativação.
+  - **Rotinas e rede suspensa** (01/12, correção do ADR-0026, achada na revisão do ADR-0034; revisada por 23 revisores e céticos):
+    - as filas fiscal, da RNDS e de mensagens, o job da agenda, as despesas fixas, as conferências do razão e a
+      importação de planilhas conferem a rede na própria transação (`tenantStillActive`, `FOR SHARE`);
+    - as filas conferem também antes de cada chamada externa, e o emissor nacional confere na reserva da DPS;
+    - a rede suspensa no meio da rodada não recebe mais nota, registro, mensagem nem linha da planilha;
+    - a reserva não feita é desfeita sem contar a tentativa;
+    - o webhook guarda a resposta e o SAIR, mas não muda o agendamento da rede suspensa.
 
-    Testes em `test/fiscal/fiscal.e2e.test.ts` e `test/appointments/appointments.e2e.test.ts`.
+    Testes nas suítes fiscal, do emissor nacional, da agenda, da RNDS e da importação.
   - **Próximo:**
     - as telas (T-M15, Codex, a partir de 02/12);
     - o E2E de ponta a ponta com duas redes;

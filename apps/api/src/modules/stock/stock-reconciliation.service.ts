@@ -74,7 +74,6 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
         await this.db.runAs({ tenantId, userId: null }, async (tx) => {
-          if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
           const units = await tx.$queryRaw<{ unit_id: string; n: number }[]>`
             SELECT unit_id::text, count(*)::int AS n FROM stock_ledger_divergences() GROUP BY unit_id ORDER BY unit_id`;
           for (const { unit_id: unitId, n } of units) {
@@ -89,6 +88,9 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
               select: { id: true },
             });
             if (recent) continue;
+            // A conferência só lê; a rede suspensa no meio da rodada não ganha o registro (a trava da linha da rede
+            // vale só para esta gravação, não para a leitura pesada).
+            if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
             await this.audit.record(
               {
                 tenantId,

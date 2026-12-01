@@ -920,7 +920,8 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
         const events = await tx.outboundMessageEvent.findMany({
           where: { messageId: { in: messages.map((m) => m.id) } },
           select: { kind: true },
-          orderBy: { createdAt: 'asc' },
+          // O relógio do teste está parado: o id (uuidv7) desempata pela ordem real de inclusão.
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         });
         return { messages: messages.length, events: events.map((e) => e.kind) };
       });
@@ -937,9 +938,20 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     }
     expect(await eventos()).toEqual({ messages: 0, events: [] });
 
-    // Reativada, o job põe a confirmação na fila. A rede é suspensa depois da reserva da mensagem: ela não sai.
+    // Reativada, o job põe a confirmação na fila. Com a lista velha de novo, a fila não reserva a mensagem.
     await reactivateTenant(owner, { slug, operator });
     expect(await job()).toMatchObject({ confirmations: 1 });
+    await suspender();
+    const listaDeNovo = vi.spyOn(t.app.get(JobTenantsService), 'activeTenantIds').mockResolvedValue([net.tenantId]);
+    try {
+      expect(await fila()).toMatchObject({ tenants: 1, sent: 0 });
+    } finally {
+      listaDeNovo.mockRestore();
+    }
+    expect(await eventos()).toEqual({ messages: 1, events: [] });
+    await reactivateTenant(owner, { slug, operator });
+
+    // A rede é suspensa depois da reserva da mensagem: ela não sai.
     const queue = t.app.get(MessageQueueService);
     const internals = queue as unknown as { claim: (...args: unknown[]) => Promise<unknown[]> };
     const claim = internals.claim.bind(queue);
@@ -960,5 +972,26 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     t.clock.advance(11 * 60_000);
     expect(await fila()).toMatchObject({ sent: 1 });
     expect(await eventos()).toEqual({ messages: 1, events: ['attempt', 'attempt', 'sent'] });
+
+    // Rede suspensa: a resposta e a oposição ("SAIR") do paciente ficam registradas, mas o agendamento não muda.
+    await suspender();
+    const [mensagem] = await inTenant(owner, net.tenantId, (tx) =>
+      tx.outboundMessage.findMany({ where: { appointmentId: b.id }, select: { id: true, recipientPersonId: true } }),
+    );
+    expect(
+      await responder(respostaWhatsapp({ from: '5582988776655', context: `sim-${mensagem!.id}`, button: 'confirm' })),
+    ).toMatchObject({ replies: 1 });
+    expect(
+      await responder(respostaWhatsapp({ from: '5582988776655', context: `sim-${mensagem!.id}`, text: 'SAIR' })),
+    ).toMatchObject({ replies: 1 });
+    const depois = await inTenant(owner, net.tenantId, async (tx) => ({
+      appointment: await tx.appointment.findUniqueOrThrow({ where: { id: b.id }, select: { status: true } }),
+      optOuts: await tx.serviceMessageOptOut.count({
+        where: { personId: mensagem!.recipientPersonId, channel: 'whatsapp', endedAt: null },
+      }),
+    }));
+    expect(depois).toEqual({ appointment: { status: 'scheduled' }, optOuts: 1 });
+    expect((await eventos()).events).toEqual(['attempt', 'attempt', 'sent', 'reply', 'reply']);
+    await reactivateTenant(owner, { slug, operator });
   });
 });

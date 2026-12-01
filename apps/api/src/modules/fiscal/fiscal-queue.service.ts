@@ -1,3 +1,4 @@
+import { TenantInactiveError } from '../../core/tenancy/tenant-active.js';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
@@ -13,6 +14,8 @@ const INTERVAL_MS = 30_000;
 const BATCH = 20;
 /** Nota esquecida em `processing` (API caiu no meio) volta para a fila depois disto. */
 const STALE_MINUTES = 10;
+/** O emissor parou porque a rede foi suspensa no meio (nada foi à Sefin). */
+const SUSPENDED = Symbol('suspended');
 /** Espera antes de tentar de novo um erro passageiro do emissor: 1, 5, 15 e 60 minutos. */
 const BACKOFF_MINUTES = [1, 5, 15, 60];
 
@@ -76,6 +79,19 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
+  /** A rede continua ativa? Se não, desfaz a reserva da nota (volta a `queued`, sem a tentativa contada). */
+  private stillActiveOrRelease(doc: Claimed): Promise<boolean> {
+    return this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
+      if (await this.jobTenants.stillActive(tx, doc.tenantId)) return true;
+      await tx.$executeRaw`
+        UPDATE fiscal_documents
+           SET status = 'queued', attempts = greatest(attempts - 1, 0), processing_started_at = NULL,
+               updated_at = ${this.clock.now()}
+         WHERE id = ${doc.documentId}::uuid AND status = 'processing'`;
+      return false;
+    });
+  }
+
   private claim(tenantId: string): Promise<Claimed[]> {
     return this.db.runAs({ tenantId, userId: null }, async (tx) => {
       // A lista da rodada envelhece: a rede suspensa no meio dela não reserva nota nenhuma.
@@ -112,19 +128,22 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async process(doc: Claimed, result: FiscalQueueResult): Promise<void> {
-    // Rede suspensa depois da reserva: a nota não é emitida. Ela fica reservada e volta à fila (a reserva vencida é
-    // desfeita no `claim`) quando a rede for reativada.
-    const active = await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) =>
-      this.jobTenants.stillActive(tx, doc.tenantId),
-    );
-    if (!active) return;
+    // Rede suspensa depois da reserva: a nota não é emitida e a reserva é desfeita (sem contar a tentativa); ela volta
+    // à fila quando a rede for reativada.
+    if (!(await this.stillActiveOrRelease(doc))) return;
     const provider = doc.nationalEnvironment !== 'disabled' ? this.national : this.provider;
     const outcome = await provider
       .emit(doc, this.clock.now())
-      .catch(
-        (error: unknown) =>
-          ({ ok: false, retryable: true, code: 'provider_error', message: String(error).slice(0, 200) }) as const,
+      .catch((error: unknown) =>
+        error instanceof TenantInactiveError
+          ? SUSPENDED
+          : ({ ok: false, retryable: true, code: 'provider_error', message: String(error).slice(0, 200) } as const),
       );
+    // O emissor nacional confere a rede na transação que reserva o número da DPS: suspensa ali, nada foi à Sefin.
+    if (outcome === SUSPENDED) {
+      await this.stillActiveOrRelease(doc);
+      return;
+    }
     await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
       const now = this.clock.now();
       if (outcome.ok) {
