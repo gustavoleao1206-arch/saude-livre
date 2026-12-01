@@ -52,6 +52,7 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `DATABASE_URL` | `postgresql://sl_app:<senha>@pg18:5432/saude_livre` |
 | `DATABASE_MIGRATION_URL` | `postgresql://sl_owner:<senha>@pg18:5432/saude_livre` |
 | `SESSION_PEPPER`, `DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` | 32 bytes aleatórios em base64, uma diferente para cada |
+| `DATA_ENVIRONMENT` | `demonstration` na homologação (o login e a barra mostram "Ambiente de demonstração"); `real` só com os dados reais (M15d, ADR-0029) |
 | `MFA_SENSITIVE_ROLES` | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo |
 
 ## Banco
@@ -119,5 +120,7 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
   já foi atualizado para a 18.7 em 27/11/2026) e mantê-lo na versão menor mais recente.
 - **Tirar `MFA_SENSITIVE_ROLES=off` do Coolify** (o MFA volta a ser obrigatório para os papéis
   sensíveis) e ligar "Exigir MFA de todos os usuários".
+- `DATA_ENVIRONMENT=real` (tira o aviso "Ambiente de demonstração"; M15d, ADR-0029).
 - Rede Docker exclusiva para o web (sem vizinhos alcançando a porta 3100) e cifra em disco.
 - Bloquear `/api/v1/health` para fora (hoje é público e mostra a versão e o estado do banco).
+- **Log de acesso do Traefik sem o token do calendário (M07):** o link de assinatura `.ics` leva o token no caminho (`/api/v1/calendar-feeds/<token>.ics`). A API e o web já não registram esse caminho. Se o log de acesso do Traefik estiver ligado no Coolify, desligue-o ou filtre esse caminho; se não, quem lê o log da VPS assina a agenda.

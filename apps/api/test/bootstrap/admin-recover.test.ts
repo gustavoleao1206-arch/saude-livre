@@ -19,7 +19,7 @@ import {
   runAdminRecovery,
 } from '../../src/scripts/recover/run-recovery.js';
 import { createAppClient, createOwnerClient, resetTenantData } from '../support/db.js';
-import { createTenantFixture } from '../support/fixtures.js';
+import { createTenantFixture, FAKE_PASSWORD_HASH } from '../support/fixtures.js';
 
 const run = promisify(execFile);
 const API_DIR = fileURLToPath(new URL('../..', import.meta.url));
@@ -252,6 +252,47 @@ describe('admin:recover (recuperação local de lock-out do administrador)', () 
     expect(neighbour.sessions.every((s) => s.revokedAt === null)).toBe(true);
     expect(neighbour.devices.every((d) => d.revokedAt === null)).toBe(true);
     expect(neighbour.audit.map((e) => e.action)).toEqual(['user.created']);
+  });
+
+  it('M15b: o e-mail em duas redes exige --tenant; recupera só a conta da rede escolhida', async () => {
+    const other = await createTenantFixture(app, 'gemea');
+    // A outra rede ganha uma conta com o mesmo e-mail do administrador (o e-mail é único só por rede, ADR-0028).
+    const twin = await runInTenantTransaction(app, { tenantId: other.tenantId }, (tx) =>
+      tx.user.create({
+        data: {
+          tenantId: other.tenantId,
+          email: ADMIN_EMAIL,
+          name: 'Homônimo Fictício',
+          passwordHash: FAKE_PASSWORD_HASH,
+          mustChangePassword: false,
+        },
+        select: { id: true },
+      }),
+    );
+    await lockOut();
+    const before = await adminState();
+    await expect(runAdminRecovery(owner, { email: ADMIN_EMAIL })).rejects.toThrow(/2 redes.*--tenant/);
+    await expect(
+      runAdminRecovery(owner, { email: ADMIN_EMAIL, tenantSlug: 'rede-inexistente' }),
+    ).rejects.toBeInstanceOf(RecoveryRefusedError);
+    expect(await adminState()).toEqual(before);
+
+    const [row] = await owner.$queryRaw<
+      { slug: string }[]
+    >`SELECT slug FROM tenants WHERE id = ${boot.tenant.id}::uuid`;
+    const target = await findRecoveryTarget(owner, ADMIN_EMAIL, row!.slug);
+    expect(target.user.id).toBe(boot.admin.id);
+    const result = await runAdminRecovery(owner, {
+      email: ADMIN_EMAIL,
+      tenantSlug: row!.slug,
+      expectedUserId: boot.admin.id,
+    });
+    expect(result.user.id).toBe(boot.admin.id);
+    // A conta homônima da outra rede fica intacta.
+    const [untouched] = await runInTenantTransaction(owner, { tenantId: other.tenantId }, (tx) =>
+      tx.user.findMany({ where: { id: twin.id }, select: { passwordHash: true, mustChangePassword: true } }),
+    );
+    expect(untouched).toEqual({ passwordHash: FAKE_PASSWORD_HASH, mustChangePassword: false });
   });
 
   it('e-mail inexistente, inválido ou de outro usuário (confirmação): recusa sem gravar nada', async () => {

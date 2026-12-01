@@ -62,13 +62,23 @@ export const FINANCE_TITLE_ORIGIN_LABELS: Record<FinanceTitleOrigin, string> = {
   refund: 'Devolução ao cliente',
   manual: 'Lançamento manual',
   legacy: 'Saldo do sistema anterior',
+  intercompany: 'Acerto entre CNPJs',
 };
 
 /** Títulos que se editam e se cancelam pelo Financeiro; os outros, pela origem (venda, devolução, nota). */
 export const FINANCE_TITLE_EDITABLE_ORIGINS = ['manual', 'stock_receipt', 'legacy'] as const;
 export const FINANCE_TITLE_CANCELLABLE_ORIGINS = ['manual', 'legacy'] as const;
 
-export const FINANCE_COUNTERPARTY_KINDS = ['acquirer', 'bank', 'person', 'company', 'supplier', 'other'] as const;
+/** M10c (0.33.0): `legal_entity` é outro CNPJ da rede, nos títulos do acerto entre CNPJs. */
+export const FINANCE_COUNTERPARTY_KINDS = [
+  'acquirer',
+  'bank',
+  'person',
+  'company',
+  'supplier',
+  'other',
+  'legal_entity',
+] as const;
 export const FinanceCounterpartyKindSchema = z.enum(FINANCE_COUNTERPARTY_KINDS);
 export type FinanceCounterpartyKind = z.infer<typeof FinanceCounterpartyKindSchema>;
 export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, string> = {
@@ -78,6 +88,7 @@ export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, s
   company: 'Empresa cliente',
   supplier: 'Fornecedor',
   other: 'Outra',
+  legal_entity: 'Outro CNPJ da rede',
 };
 
 /**

@@ -22,6 +22,8 @@ import {
 import { FinanceSettlementsService } from './finance-settlements.service.js';
 import { FinanceTitlesController } from './finance-titles.controller.js';
 import { FinanceTitlesService } from './finance-titles.service.js';
+import { IntercompanyController } from './intercompany.controller.js';
+import { IntercompanyService } from './intercompany.service.js';
 
 /**
  * M06 — base do financeiro (Etapa 4a): contas, saldo inicial, configurações, adquirentes e categorias,
@@ -42,6 +44,8 @@ import { FinanceTitlesService } from './finance-titles.service.js';
     FinanceStatementsController,
     FinanceReportsController,
     FinanceRecurringController,
+    // M10c (ADR-0030): o acerto entre CNPJs da rede.
+    IntercompanyController,
   ],
   providers: [
     FinanceConfigService,
@@ -50,6 +54,7 @@ import { FinanceTitlesService } from './finance-titles.service.js';
     FinanceSettlementsService,
     FinanceReportsService,
     FinanceRecurringService,
+    IntercompanyService,
   ],
   // M14a (ADR-0025): a central de avisos lê os alertas do financeiro.
   exports: [FinanceConfigService, FinanceReportsService],

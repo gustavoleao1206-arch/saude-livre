@@ -25,6 +25,10 @@ import type { AuthUserLookup } from '../../core/tenancy/auth-lookup.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 
+/** A marca `user_id` dos contadores: só quando o e-mail tem uma conta (M15b, ADR-0028). */
+const markerOf = (accounts: readonly AuthUserLookup[]): string | null =>
+  accounts.length === 1 ? accounts[0]!.id : null;
+
 /** Resultado da reserva de uma tentativa de login. */
 export type LoginReservation =
   | {
@@ -85,29 +89,31 @@ export class LoginAttemptsService {
    */
   async reserveLogin(
     email: string,
-    account: AuthUserLookup | null,
+    accounts: readonly AuthUserLookup[],
     client: ClientInfo,
     trustedDeviceId: string | null,
   ): Promise<LoginReservation> {
     const now = this.clock.now();
     const origin = trustedDeviceId ? deviceOrigin(trustedDeviceId) : ipOrigin(client.ip);
-    const result = await this.store.update(this.store.originKey(email, origin), account?.id ?? null, (state) =>
-      reserveAttempt(state, now),
+    const result = await this.store.update(
+      this.store.originKey(email, origin),
+      markerOf(accounts),
+      (state) => reserveAttempt(state, now),
+      accounts.length > 1,
     );
     if (result.kind === 'locked') {
-      if (account) {
-        // S7: um anônimo insistindo contra a origem bloqueada não enche a auditoria.
-        const events: Omit<AuditEntry, 'tenantId' | 'entityType' | 'entityId' | 'client'>[] = [];
-        if (result.firstRefusal) {
-          events.push({
-            action: 'auth.login_failed',
-            outcome: 'failure',
-            changes: { reason: 'account_locked', scope: origin.kind },
-          });
-        }
-        if (result.lockedNow) events.push(this.lockEvent(origin));
-        await this.auditAccount(account, client, events);
+      // S7: um anônimo insistindo contra a origem bloqueada não enche a auditoria.
+      const events: Omit<AuditEntry, 'tenantId' | 'entityType' | 'entityId' | 'client'>[] = [];
+      if (result.firstRefusal) {
+        events.push({
+          action: 'auth.login_failed',
+          outcome: 'failure',
+          changes: { reason: 'account_locked', scope: origin.kind },
+        });
       }
+      if (result.lockedNow) events.push(this.lockEvent(origin));
+      // M15b: cada rede com uma conta neste e-mail vê a recusa na própria auditoria.
+      for (const account of accounts) await this.auditAccount(account, client, events);
       return { kind: 'locked', retryAfterSeconds: result.retryAfterSeconds };
     }
     if (origin.kind === 'device') {
@@ -124,23 +130,32 @@ export class LoginAttemptsService {
     };
   }
 
-  /** Senha errada ou e-mail sem conta (a tentativa já foi contada na reserva); audita quando há conta. */
+  /**
+   * Senha errada ou e-mail sem conta (a tentativa já foi contada na reserva); audita em cada conta com o e-mail (uma
+   * por rede, M15b).
+   */
   async failLogin(
     email: string,
-    account: AuthUserLookup | null,
+    accounts: readonly AuthUserLookup[],
     client: ClientInfo,
     origin: LoginOrigin,
   ): Promise<FailureOutcome> {
     const now = this.clock.now();
-    const userId = account?.id ?? null;
-    const failure = await this.store.update(this.store.originKey(email, origin), userId, (state) =>
-      failAttempt(state, now, true),
+    const marker = markerOf(accounts);
+    const shared = accounts.length > 1;
+    const failure = await this.store.update(
+      this.store.originKey(email, origin),
+      marker,
+      (state) => failAttempt(state, now, true),
+      shared,
     );
-    await this.store.update(this.store.emailKey(email), userId, (state) => ({
-      next: countEmailFailure(state, now),
-      result: null,
-    }));
-    if (account) {
+    await this.store.update(
+      this.store.emailKey(email),
+      marker,
+      (state) => ({ next: countEmailFailure(state, now), result: null }),
+      shared,
+    );
+    for (const account of accounts) {
       await this.auditAccount(account, client, [
         {
           action: 'auth.login_failed',
@@ -153,29 +168,41 @@ export class LoginAttemptsService {
     return failure;
   }
 
-  /** Senha certa e acesso concedido (ou passo pendente): zera a origem e o e-mail. */
-  async succeedLogin(email: string, userId: string, origin: LoginOrigin): Promise<void> {
+  /**
+   * Senha certa e acesso concedido (ou passo pendente): zera a origem e o e-mail. `shared`: o e-mail tem conta em mais
+   * de uma rede (a marca da conta sai das linhas, ADR-0028).
+   */
+  async succeedLogin(email: string, userId: string, origin: LoginOrigin, shared = false): Promise<void> {
     const now = this.clock.now();
-    await this.store.update(this.store.originKey(email, origin), userId, (state) => ({
-      next: succeedAttempt(state, now),
-      result: null,
-    }));
-    await this.store.update(this.store.emailKey(email), userId, (state) => ({
-      next: state.failedAttempts === 0 && state.lastFailedAt === null ? null : EMPTY_ATTEMPTS,
-      result: null,
-    }));
+    await this.store.update(
+      this.store.originKey(email, origin),
+      userId,
+      (state) => ({ next: succeedAttempt(state, now), result: null }),
+      shared,
+    );
+    await this.store.update(
+      this.store.emailKey(email),
+      userId,
+      (state) => ({
+        next: state.failedAttempts === 0 && state.lastFailedAt === null ? null : EMPTY_ATTEMPTS,
+        result: null,
+      }),
+      shared,
+    );
   }
 
   /**
-   * Senha certa sem concluir o acesso (conta desativada, senha provisória vencida): desfaz a
+   * Senha certa sem concluir o acesso (conta desativada, senha provisória vencida, escolha da rede pendente): desfaz a
    * reserva da origem — não conta como falha nem zera.
    */
-  async releaseLogin(email: string, userId: string, origin: LoginOrigin): Promise<void> {
+  async releaseLogin(email: string, userId: string, origin: LoginOrigin, shared = false): Promise<void> {
     const now = this.clock.now();
-    await this.store.update(this.store.originKey(email, origin), userId, (state) => ({
-      next: releaseAttempt(state, now),
-      result: null,
-    }));
+    await this.store.update(
+      this.store.originKey(email, origin),
+      userId,
+      (state) => ({ next: releaseAttempt(state, now), result: null }),
+      shared,
+    );
   }
 
   // ------------------------------------------------------------------ MFA (na transação dada)

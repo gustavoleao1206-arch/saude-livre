@@ -98,7 +98,30 @@ export interface SendOptions {
   /** Envia cabeçalho CSRF e Origin corretos (padrão: true em métodos que alteram estado). */
   readonly csrf?: boolean;
   readonly headers?: Record<string, string>;
+  /**
+   * Junta o corpo em bytes (`Buffer` em `res.body`) para downloads que o supertest não guarda, como o ZIP; a resposta
+   * JSON (um problema) continua vindo como objeto.
+   */
+  readonly binary?: boolean;
 }
+
+/** Parser do supertest para `binary`: bytes, ou o objeto quando a resposta é JSON. */
+const bytesOrJson = (
+  res: NodeJS.ReadableStream & { headers: Record<string, string | undefined> },
+  done: (err: Error | null, body: unknown) => void,
+) => {
+  const chunks: Buffer[] = [];
+  res.on('data', (chunk: Buffer) => chunks.push(chunk));
+  res.on('end', () => {
+    const body = Buffer.concat(chunks);
+    const json = /json/.test(res.headers['content-type'] ?? '');
+    try {
+      done(null, json ? (JSON.parse(body.toString('utf8')) as unknown) : body);
+    } catch (error) {
+      done(error as Error, null);
+    }
+  });
+};
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
@@ -156,6 +179,7 @@ export class TestBrowser {
       if (method !== 'get') req = req.set('Origin', new URL(this.app.env.APP_ORIGIN).origin);
     }
     for (const [name, value] of Object.entries(options.headers ?? {})) req = req.set(name, value);
+    if (options.binary) req = req.buffer(true).parse(bytesOrJson as unknown as Parameters<typeof req.parse>[0]);
     const res = body === undefined ? await req : await req.send(body);
     this.absorb(res);
     this.responses.push({ route: `${method.toUpperCase()} ${path}`, res });

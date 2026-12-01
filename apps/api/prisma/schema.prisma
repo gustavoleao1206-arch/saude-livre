@@ -44,6 +44,16 @@ model Tenant {
   mfaReauthIdleHours            Int      @default(4) @map("mfa_reauth_idle_hours")
   /// (M02, decisão 8) MFA exigido de todos os usuários, além dos papéis sensíveis.
   mfaRequiredForAll             Boolean  @default(false) @map("mfa_required_for_all")
+  /// (M15-1) Rede de fora do grupo: só com as referências do contrato SaaS e dos documentos da LGPD.
+  external                      Boolean   @default(false)
+  saasContractRef               String?   @map("saas_contract_ref")
+  lgpdDocsRef                   String?   @map("lgpd_docs_ref")
+  /// (M15a) Suspensa pela plataforma: status 'inactive' com a data e o motivo.
+  suspendedAt                   DateTime? @map("suspended_at") @db.Timestamptz(6)
+  suspendReason                 String?   @map("suspend_reason")
+  /// (M15e, ADR-0031) Limites operacionais gravados pela plataforma (nulo = sem limite).
+  maxUnits                      Int?      @map("max_units")
+  maxActiveUsers                Int?      @map("max_active_users")
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")
@@ -163,7 +173,8 @@ model Unit {
 model User {
   tenantId                   String    @map("tenant_id") @db.Uuid
   id                         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  email                      String    @unique @db.Citext
+  /// (M15b, ADR-0028) Único POR REDE: a mesma pessoa usa o mesmo e-mail em várias redes.
+  email                      String    @db.Citext
   name                       String
   /// Hash argon2id (formato PHC). Nunca sai da API.
   passwordHash               String    @map("password_hash")
@@ -211,6 +222,8 @@ model User {
   usageSubjects         UsageSubject[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([email], map: "users_email_idx")
   @@index([tenantId, status, name])
   @@map("users")
 }
@@ -1948,14 +1961,14 @@ model FinanceTitle {
   direction                  String
   unitId                     String    @map("unit_id") @db.Uuid
   legalEntityId              String    @map("legal_entity_id") @db.Uuid
-  /// sale_invoice | card | counter_pix | counter_transfer | acquirer_debit | stock_receipt | refund | manual | legacy
+  /// sale_invoice | sale_credit | card | counter_pix | counter_transfer | acquirer_debit | stock_receipt | refund | manual | legacy | intercompany
   origin                     String
   saleId                     String?   @map("sale_id") @db.Uuid
   paymentId                  String?   @map("payment_id") @db.Uuid
   refundId                   String?   @map("refund_id") @db.Uuid
   stockReceiptId             String?   @map("stock_receipt_id") @db.Uuid
   contractId                 String?   @map("contract_id") @db.Uuid
-  /// acquirer | bank | person | company | supplier | other
+  /// acquirer | bank | person | company | supplier | other | legal_entity
   counterpartyKind           String    @map("counterparty_kind")
   personId                   String?   @map("person_id") @db.Uuid
   companyId                  String?   @map("company_id") @db.Uuid
@@ -1991,6 +2004,9 @@ model FinanceTitle {
   recurringId                String?   @map("recurring_id") @db.Uuid
   postReviewedAt             DateTime? @map("post_reviewed_at") @db.Timestamptz(6)
   postReviewedBy             String?   @map("post_reviewed_by") @db.Uuid
+  /// M10c (ADR-0030): o fechamento do acerto entre CNPJs e o outro CNPJ (contraparte `legal_entity`). Sem UPDATE.
+  intercompanyClosingId      String?   @map("intercompany_closing_id") @db.Uuid
+  counterpartyLegalEntityId  String?   @map("counterparty_legal_entity_id") @db.Uuid
   /// Decisão 31: abatimento do saldo que sobrou (sem dinheiro).
   writtenOffAmount           Decimal   @default(0) @map("written_off_amount") @db.Decimal(14, 2)
   writtenOffAt               DateTime? @map("written_off_at") @db.Timestamptz(6)
@@ -2443,36 +2459,36 @@ model CrmContact {
 
 /// Configuração fiscal por CNPJ (M13, ADR-0015).
 model FiscalSettings {
-  tenantId              String    @map("tenant_id") @db.Uuid
-  legalEntityId         String    @map("legal_entity_id") @db.Uuid
-  enabled               Boolean   @default(false)
-  enabledAt             DateTime? @map("enabled_at") @db.Timestamptz(6)
-  municipalRegistration String?   @map("municipal_registration")
-  municipalityCode      String?   @map("municipality_code")
+  tenantId                 String    @map("tenant_id") @db.Uuid
+  legalEntityId            String    @map("legal_entity_id") @db.Uuid
+  enabled                  Boolean   @default(false)
+  enabledAt                DateTime? @map("enabled_at") @db.Timestamptz(6)
+  municipalRegistration    String?   @map("municipal_registration")
+  municipalityCode         String?   @map("municipality_code")
   /// lucro_real | lucro_presumido | simples_nacional
-  taxRegime             String    @default("lucro_real") @map("tax_regime")
-  serviceCode           String?   @map("service_code")
-  serviceDescription    String?   @map("service_description")
-  issRate               Decimal   @default(0) @map("iss_rate") @db.Decimal(5, 2)
-  cbsRate               Decimal   @default(0.90) @map("cbs_rate") @db.Decimal(5, 2)
-  ibsRate               Decimal   @default(0.10) @map("ibs_rate") @db.Decimal(5, 2)
+  taxRegime                String    @default("lucro_real") @map("tax_regime")
+  serviceCode              String?   @map("service_code")
+  serviceDescription       String?   @map("service_description")
+  issRate                  Decimal   @default(0) @map("iss_rate") @db.Decimal(5, 2)
+  cbsRate                  Decimal   @default(0.90) @map("cbs_rate") @db.Decimal(5, 2)
+  ibsRate                  Decimal   @default(0.10) @map("ibs_rate") @db.Decimal(5, 2)
   /// Emissor nacional (ADR-0020, 0.24.0): disabled | homologation | production
-  nationalEnvironment   String    @default("disabled") @map("national_environment")
-  nbsCode               String?   @map("nbs_code")
+  nationalEnvironment      String    @default("disabled") @map("national_environment")
+  nbsCode                  String?   @map("nbs_code")
   /// regEspTrib da DPS: 0 (nenhum) a 9
-  specialTaxRegime      String    @default("0") @map("special_tax_regime")
-  dpsSeries             String?   @map("dps_series")
-  dpsNextNumber         BigInt    @default(1) @map("dps_next_number")
-  sendIssRate           Boolean   @default(false) @map("send_iss_rate")
-  approxTaxFederal      Decimal?  @map("approx_tax_federal") @db.Decimal(5, 2)
-  approxTaxState        Decimal?  @map("approx_tax_state") @db.Decimal(5, 2)
-  approxTaxMunicipal    Decimal?  @map("approx_tax_municipal") @db.Decimal(5, 2)
-  ibsCbsCst             String?   @map("ibs_cbs_cst")
-  ibsCbsClassCode       String?   @map("ibs_cbs_class_code")
-  ibsCbsOperationIndicator String? @map("ibs_cbs_operation_indicator")
-  version               Int       @default(1)
-  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
-  updatedBy             String    @map("updated_by") @db.Uuid
+  specialTaxRegime         String    @default("0") @map("special_tax_regime")
+  dpsSeries                String?   @map("dps_series")
+  dpsNextNumber            BigInt    @default(1) @map("dps_next_number")
+  sendIssRate              Boolean   @default(false) @map("send_iss_rate")
+  approxTaxFederal         Decimal?  @map("approx_tax_federal") @db.Decimal(5, 2)
+  approxTaxState           Decimal?  @map("approx_tax_state") @db.Decimal(5, 2)
+  approxTaxMunicipal       Decimal?  @map("approx_tax_municipal") @db.Decimal(5, 2)
+  ibsCbsCst                String?   @map("ibs_cbs_cst")
+  ibsCbsClassCode          String?   @map("ibs_cbs_class_code")
+  ibsCbsOperationIndicator String?   @map("ibs_cbs_operation_indicator")
+  version                  Int       @default(1)
+  updatedAt                DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy                String    @map("updated_by") @db.Uuid
 
   @@id([tenantId, legalEntityId])
   @@map("fiscal_settings")
@@ -2969,4 +2985,220 @@ model NotificationSetting {
 
   @@id([tenantId, routine])
   @@map("notification_settings")
+}
+
+// ============================================================ M15c: auditoria da plataforma (global, sem RLS)
+
+/// Evento da plataforma (comandos no servidor). Só inclusão; o sl_app não lê nem grava.
+model PlatformEvent {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  operator   String
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  action     String
+  details    Json     @default("{}")
+
+  @@index([tenantId, occurredAt])
+  @@map("platform_events")
+}
+
+/// (M15a e M15c, ADR-0027) Pedido de exportação completa da rede: pedido pelo administrador, gerado pela plataforma
+/// (comando no servidor), baixado no sistema. Relações só no banco (FKs compostas pela rede).
+model TenantExport {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// requested | ready | delivered | expired | canceled
+  status         String    @default("requested")
+  requestedAt    DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  requestedBy    String    @map("requested_by") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  readyAt        DateTime? @map("ready_at") @db.Timestamptz(6)
+  fileName       String?   @map("file_name")
+  fileSize       BigInt?   @map("file_size")
+  fileSha256     String?   @map("file_sha256")
+  chunkCount     Int?      @map("chunk_count")
+  tableCount     Int?      @map("table_count")
+  rowCount       BigInt?   @map("row_count")
+  downloads      Int       @default(0)
+  lastDownloadAt DateTime? @map("last_download_at") @db.Timestamptz(6)
+  deliveredAt    DateTime? @map("delivered_at") @db.Timestamptz(6)
+  deliveredBy    String?   @map("delivered_by") @db.Uuid
+  canceledAt     DateTime? @map("canceled_at") @db.Timestamptz(6)
+  canceledBy     String?   @map("canceled_by") @db.Uuid
+  expiredAt      DateTime? @map("expired_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, requestedAt(sort: Desc)], map: "tenant_exports_tenant_requested_idx")
+  @@map("tenant_exports")
+}
+
+/// (ADR-0027) O ZIP cifrado da exportação em pedaços de até 1 MiB, só até a entrega, o cancelamento ou o vencimento.
+model TenantExportChunk {
+  tenantId String @map("tenant_id") @db.Uuid
+  exportId String @map("export_id") @db.Uuid
+  seq      Int
+  data     Bytes
+
+  @@id([exportId, seq])
+  @@map("tenant_export_chunks")
+}
+
+/// (M15d, ADR-0029) Marca da rede: nome de exibição e logotipo (PNG, JPEG ou WebP, até 200 KB). Relações só no banco.
+model TenantBrand {
+  tenantId        String   @id @map("tenant_id") @db.Uuid
+  displayName     String?  @map("display_name")
+  logo            Bytes?
+  logoContentType String?  @map("logo_content_type")
+  logoSha256      String?  @map("logo_sha256")
+  logoWidth       Int?     @map("logo_width")
+  logoHeight      Int?     @map("logo_height")
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy       String   @map("updated_by") @db.Uuid
+
+  @@map("tenant_brands")
+}
+
+/// (M15d, ADR-0029) Endereços da rede (domínios), cadastrados pela plataforma: o login mostra a marca do endereço.
+model TenantDomain {
+  hostname  String   @id
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId], map: "tenant_domains_tenant_idx")
+  @@map("tenant_domains")
+}
+
+/// M07 (M07-calendario-externo.md): o link de assinatura .ics de um funcionário numa unidade. Só o HMAC do token.
+/// Relações, o índice único global do hash e a função de busca estão na migração.
+model CalendarFeed {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  unitId        String    @map("unit_id") @db.Uuid
+  tokenHash     Bytes     @unique(map: "calendar_feeds_token_hash_key") @map("token_hash")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy     String?   @map("revoked_by") @db.Uuid
+  /// user | admin | renewed | access_lost
+  revokeReason  String?   @map("revoke_reason")
+  lastFetchedAt DateTime? @map("last_fetched_at") @db.Timestamptz(6)
+  fetchCount    Int       @default(0) @map("fetch_count")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId, createdAt(sort: Desc)], map: "calendar_feeds_user_idx")
+  @@map("calendar_feeds")
+}
+
+// ---------------------------------------------------------------- M10c: entre CNPJs (ADR-0030)
+
+/// A chave da rede (doses e transferências entre CNPJs; desligada por padrão) e a taxa por dose. Uma linha por rede.
+model IntercompanySettings {
+  tenantId           String   @id @map("tenant_id") @db.Uuid
+  crossEntityEnabled Boolean  @default(false) @map("cross_entity_enabled")
+  feePerDose         Decimal  @default(0) @map("fee_per_dose") @db.Decimal(14, 2)
+  version            Int      @default(1)
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String   @map("updated_by") @db.Uuid
+
+  @@map("intercompany_settings")
+}
+
+/// Razão do acerto entre CNPJs (só de inclusão; o estorno é uma linha nova com o sinal trocado).
+model IntercompanyEntry {
+  tenantId              String   @map("tenant_id") @db.Uuid
+  id                    String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// dose | transfer
+  kind                  String
+  reversesEntryId       String?  @map("reverses_entry_id") @db.Uuid
+  creditorLegalEntityId String   @map("creditor_legal_entity_id") @db.Uuid
+  debtorLegalEntityId   String   @map("debtor_legal_entity_id") @db.Uuid
+  creditorUnitId        String   @map("creditor_unit_id") @db.Uuid
+  debtorUnitId          String   @map("debtor_unit_id") @db.Uuid
+  applicationId         String?  @map("application_id") @db.Uuid
+  transferLineId        String?  @map("transfer_line_id") @db.Uuid
+  stockMovementId       String   @map("stock_movement_id") @db.Uuid
+  lotId                 String   @map("lot_id") @db.Uuid
+  doses                 Int
+  unitCost              Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  feePerDose            Decimal  @map("fee_per_dose") @db.Decimal(14, 2)
+  amount                Decimal  @db.Decimal(14, 2)
+  /// Primeiro dia do mês de competência (no fuso da unidade do fato).
+  competence            DateTime @db.Date
+  occurredAt            DateTime @map("occurred_at") @db.Timestamptz(6)
+  recordedBy            String   @map("recorded_by") @db.Uuid
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  closings IntercompanyClosingEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, stockMovementId], map: "intercompany_entries_movement_key")
+  @@unique([tenantId, reversesEntryId], map: "intercompany_entries_reverses_key")
+  @@index([tenantId, competence], map: "intercompany_entries_competence_idx")
+  @@index([tenantId, creditorLegalEntityId, debtorLegalEntityId], map: "intercompany_entries_parties_idx")
+  @@index([tenantId, applicationId], map: "intercompany_entries_application_idx")
+  @@index([tenantId, transferLineId], map: "intercompany_entries_transfer_line_idx")
+  @@map("intercompany_entries")
+}
+
+/// Fechamento mensal entre CNPJs (valendo ou estornado).
+model IntercompanyClosing {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  number        Int
+  competence    DateTime  @db.Date
+  /// closed | reversed
+  status        String
+  dueOn         DateTime  @map("due_on") @db.Date
+  note          String?
+  closedAt      DateTime  @map("closed_at") @db.Timestamptz(6)
+  closedBy      String    @map("closed_by") @db.Uuid
+  reversedAt    DateTime? @map("reversed_at") @db.Timestamptz(6)
+  reversedBy    String?   @map("reversed_by") @db.Uuid
+  reverseReason String?   @map("reverse_reason")
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  pairs   IntercompanyClosingPair[]
+  entries IntercompanyClosingEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number], map: "intercompany_closings_number_key")
+  @@map("intercompany_closings")
+}
+
+/// O saldo de um par de CNPJs no fechamento e os dois títulos do M06 (nulos com o líquido zero).
+model IntercompanyClosingPair {
+  tenantId              String  @map("tenant_id") @db.Uuid
+  id                    String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  closingId             String  @map("closing_id") @db.Uuid
+  creditorLegalEntityId String  @map("creditor_legal_entity_id") @db.Uuid
+  debtorLegalEntityId   String  @map("debtor_legal_entity_id") @db.Uuid
+  creditorUnitId        String  @map("creditor_unit_id") @db.Uuid
+  debtorUnitId          String  @map("debtor_unit_id") @db.Uuid
+  creditAmount          Decimal @map("credit_amount") @db.Decimal(14, 2)
+  debitAmount           Decimal @map("debit_amount") @db.Decimal(14, 2)
+  netAmount             Decimal @map("net_amount") @db.Decimal(14, 2)
+  entries               Int
+  receivableTitleId     String? @map("receivable_title_id") @db.Uuid
+  payableTitleId        String? @map("payable_title_id") @db.Uuid
+
+  closing IntercompanyClosing @relation(fields: [tenantId, closingId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("intercompany_closing_pairs")
+}
+
+/// Liga cada linha do razão do acerto a um fechamento (só de inclusão).
+model IntercompanyClosingEntry {
+  tenantId  String @map("tenant_id") @db.Uuid
+  closingId String @map("closing_id") @db.Uuid
+  entryId   String @map("entry_id") @db.Uuid
+
+  closing IntercompanyClosing @relation(fields: [tenantId, closingId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  entry   IntercompanyEntry   @relation(fields: [tenantId, entryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, closingId, entryId])
+  @@index([tenantId, entryId], map: "intercompany_closing_entries_entry_idx")
+  @@map("intercompany_closing_entries")
 }

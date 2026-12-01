@@ -209,6 +209,14 @@ const EnvSchema = z
     WHATSAPP_APP_SECRET: z.string().min(16).optional(),
     /** Token da verificação da inscrição do webhook. */
     WHATSAPP_VERIFY_TOKEN: z.string().min(16).optional(),
+    /**
+     * (M15d, ADR-0029) Que dados o ambiente tem. `demonstration` (padrão, inclusive na homologação com dados fictícios):
+     * o login e a barra mostram "Ambiente de demonstração"; `real`: só com `NODE_ENV=production` e a decisão do
+     * proprietário sobre os dados reais.
+     */
+    DATA_ENVIRONMENT: z
+      .enum(['demonstration', 'real'], { error: 'Use demonstration ou real' })
+      .default('demonstration'),
   })
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
@@ -217,6 +225,10 @@ const EnvSchema = z
   .refine((env) => env.BLIND_INDEX_KEY !== env.DATA_ENCRYPTION_KEY && env.BLIND_INDEX_KEY !== env.SESSION_PEPPER, {
     message: 'BLIND_INDEX_KEY deve ser diferente de SESSION_PEPPER e de DATA_ENCRYPTION_KEY',
     path: ['BLIND_INDEX_KEY'],
+  })
+  .refine((env) => env.DATA_ENVIRONMENT !== 'real' || env.NODE_ENV === 'production', {
+    message: 'DATA_ENVIRONMENT=real só em produção (NODE_ENV=production)',
+    path: ['DATA_ENVIRONMENT'],
   })
   .refine((env) => !(env.NODE_ENV === 'production' && env.CPF_LOOKUP_PROVIDER === 'simulated'), {
     message: 'A consulta de CPF simulada não vale em produção (use disabled até o contrato com o Serpro)',

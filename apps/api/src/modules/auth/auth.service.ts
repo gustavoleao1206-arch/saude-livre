@@ -1,9 +1,11 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import type { AuthStatus } from '@sl/contracts';
+import type { AuthStatus, LoginStatus, LoginTenantOption, UserStatus } from '@sl/contracts';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { TokenHasher } from '../../core/auth/auth-crypto.service.js';
 import type { CookieDirectives } from '../../core/auth/cookies.js';
+import type { LoginOrigin } from '../../core/auth/login-attempt-store.service.js';
+import { LOGIN_CHOICE_TTL_MS, LoginChoiceSealer } from '../../core/auth/login-choice.js';
 import { isCommonPassword } from '../../core/auth/password-policy.js';
 import { hashPassword, verifyPassword } from '../../core/auth/passwords.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
@@ -21,6 +23,20 @@ import { LoginAttemptsService } from './login-attempts.service.js';
 
 export interface AuthStepResult extends CookieDirectives {
   readonly status: AuthStatus;
+}
+
+/** Resultado do `POST /auth/login`: um passo do login ou a escolha da rede (M15b, ADR-0028). */
+export interface LoginStepResult extends CookieDirectives {
+  readonly status: LoginStatus;
+  readonly tenants?: LoginTenantOption[];
+}
+
+/** A tentativa cuja senha conferiu: o e-mail digitado e a origem (para os contadores), e se o e-mail é de várias redes. */
+interface LoginAttempt {
+  readonly email: string;
+  readonly origin: LoginOrigin;
+  readonly ipLockBypassed: boolean;
+  readonly shared: boolean;
 }
 
 /** Texto de `detail` do bloqueio (o web também tem `retryAfterSeconds`). */
@@ -61,6 +77,7 @@ export class AuthService implements OnModuleInit {
     private readonly devices: TrustedDeviceService,
     private readonly tokens: TokenHasher,
     private readonly audit: AuditService,
+    private readonly choices: LoginChoiceSealer,
   ) {}
 
   /** Calcula o hash fictício na subida: a primeira tentativa com e-mail inexistente não fica mais lenta. */
@@ -72,34 +89,105 @@ export class AuthService implements OnModuleInit {
     input: { email: string; password: string },
     client: ClientInfo,
     cookies: { sessionToken: string | null; deviceToken: string | null },
-  ): Promise<AuthStepResult> {
+  ): Promise<LoginStepResult> {
     const started = this.clock.monotonicMs();
-    const account = await this.lookup.findUserByEmail(input.email);
-    // Dispositivo confiável VÁLIDO do titular: é a origem desta tentativa (S1), em vez do IP.
-    const trustedDeviceId = account ? await this.validTrustedDevice(account, cookies.deviceToken) : null;
+    // M15b (ADR-0028): o e-mail é único por rede; as contas dele em todas as redes (até 5).
+    const accounts = await this.lookup.findUsersByEmail(input.email);
+    const shared = accounts.length > 1;
+    // Dispositivo confiável VÁLIDO de uma das contas: é a origem desta tentativa (S1), em vez do IP.
+    const trustedDeviceId = await this.trustedDeviceOf(accounts, cookies.deviceToken);
 
     // A tentativa da origem é reservada (contada) sob lock de linha ANTES de conferir a senha.
-    const reservation = await this.attempts.reserveLogin(input.email, account, client, trustedDeviceId);
+    const reservation = await this.attempts.reserveLogin(input.email, accounts, client, trustedDeviceId);
     if (reservation.kind === 'locked') {
       throw await this.failSlowly(started, 0, accountLocked(reservation.retryAfterSeconds));
     }
     await this.clock.sleep(reservation.delayMs);
 
-    // Sempre um argon2id: e-mail inexistente custa o mesmo que senha errada.
-    const passwordOk = await verifyPassword(account?.passwordHash ?? (await this.getDummyHash()), input.password);
-    if (!account || !passwordOk) {
-      const failure = await this.attempts.failLogin(input.email, account, client, reservation.origin);
+    // Sempre ao menos um argon2id, e um por conta, em paralelo: nenhuma, uma ou cinco contas respondem a falha no
+    // mesmo piso de tempo (o custo das cinco fica muito abaixo dele).
+    const matched = await this.verifyAll(accounts, input.password);
+    if (matched.length === 0) {
+      const failure = await this.attempts.failLogin(input.email, accounts, client, reservation.origin);
       const error = failure.locked
         ? accountLocked(failure.retryAfterSeconds)
         : new ProblemException('auth.invalid_credentials');
       throw await this.failSlowly(started, reservation.delayMs, error);
     }
 
-    // Daqui em diante a senha conferiu: só agora as respostas específicas (2.4.6).
+    const attempt: LoginAttempt = {
+      email: input.email,
+      origin: reservation.origin,
+      ipLockBypassed: reservation.ipLockBypassed,
+      shared,
+    };
+    if (matched.length === 1) return this.enter(matched[0]!, attempt, client, cookies);
+
+    // Mais de uma rede com esta senha: nenhuma sessão ainda. A escolha vai cifrada no cookie, só com estas redes.
+    await this.attempts.releaseLogin(input.email, matched[0]!.id, reservation.origin, true);
+    const tenants = await this.choiceOptions(matched, client);
+    const expiresAt = new Date(this.clock.now().getTime() + LOGIN_CHOICE_TTL_MS);
+    const value = this.choices.seal({
+      email: input.email,
+      origin: reservation.origin,
+      candidates: matched.map((a) => ({ tenantId: a.tenantId, userId: a.id })),
+      expiresAt,
+    });
+    return { status: 'tenant_selection_required', tenants, loginChoice: { value, expiresAt } };
+  }
+
+  /**
+   * `POST /auth/login/tenant` (M15b, ADR-0028): a rede escolhida depois da senha. Vale só com o cookie da escolha deste
+   * login (2 minutos) e só para uma rede da lista; daí em diante é o login de sempre daquela conta.
+   */
+  async selectTenant(
+    tenantId: string,
+    client: ClientInfo,
+    cookies: { sessionToken: string | null; deviceToken: string | null; loginChoice: string | null },
+  ): Promise<AuthStepResult> {
+    const choice = this.choices.open(cookies.loginChoice, this.clock.now());
+    const candidate = choice?.candidates.find((c) => c.tenantId === tenantId);
+    if (!choice || !candidate) throw new ProblemException('auth.login_choice_expired');
+    const account = await this.db.runAs({ tenantId, userId: candidate.userId }, (tx) =>
+      tx.user.findUnique({
+        where: { id: candidate.userId },
+        select: { id: true, tenantId: true, passwordHash: true, status: true },
+      }),
+    );
+    if (!account || account.tenantId !== tenantId) throw new ProblemException('auth.login_choice_expired');
+    const result = await this.enter(
+      { id: account.id, tenantId, passwordHash: account.passwordHash, status: account.status as UserStatus },
+      { email: choice.email, origin: choice.origin, ipLockBypassed: false, shared: true },
+      client,
+      cookies,
+    );
+    return { ...result, clearLoginChoice: true };
+  }
+
+  /**
+   * A senha conferiu nesta conta: as respostas específicas (2.4.6), a rede suspensa e a sessão (completa ou do passo
+   * pendente), como no login de uma rede só.
+   */
+  private async enter(
+    account: AuthUserLookup,
+    attempt: LoginAttempt,
+    client: ClientInfo,
+    cookies: { sessionToken: string | null; deviceToken: string | null },
+  ): Promise<AuthStepResult> {
+    const { email, origin, shared } = attempt;
     if (account.status !== 'active') {
-      await this.attempts.releaseLogin(input.email, account.id, reservation.origin);
+      await this.attempts.releaseLogin(email, account.id, origin, shared);
       await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client);
       throw new ProblemException('auth.account_disabled');
+    }
+    // M15a: a rede suspensa pela plataforma não entra (a senha já conferiu: a resposta específica não vaza nada).
+    const tenantStatus = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, (tx) =>
+      tx.tenant.findUnique({ where: { id: account.tenantId }, select: { status: true } }),
+    );
+    if (tenantStatus?.status !== 'active') {
+      await this.attempts.releaseLogin(email, account.id, origin, shared);
+      await this.auditLoginFailure(account.tenantId, account.id, 'tenant_suspended', client);
+      throw new ProblemException('auth.tenant_suspended');
     }
 
     const outcome = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
@@ -138,7 +226,7 @@ export class AuthService implements OnModuleInit {
             entityId: device.id,
             entityLabel: state.user.name,
             // O IP desta tentativa estava bloqueado: o dispositivo confiável válido passou (S1).
-            changes: reservation.ipLockBypassed ? { ipLocked: true } : null,
+            changes: attempt.ipLockBypassed ? { ipLocked: true } : null,
             client,
           },
           tx,
@@ -169,28 +257,73 @@ export class AuthService implements OnModuleInit {
     });
 
     if (outcome.expired) {
-      await this.attempts.releaseLogin(input.email, account.id, reservation.origin);
+      await this.attempts.releaseLogin(email, account.id, origin, shared);
       await this.auditLoginFailure(account.tenantId, account.id, 'temporary_password_expired', client);
       throw new ProblemException('auth.temporary_password_expired');
     }
     // Senha certa: zera a origem e o e-mail (sem apagar um bloqueio vigente). As falhas do MFA têm
     // contagem própria (seguidas), que só o código certo zera.
-    await this.attempts.succeedLogin(input.email, account.id, reservation.origin);
+    await this.attempts.succeedLogin(email, account.id, origin, shared);
     await this.endPreviousSession(cookies.sessionToken, outcome.session.id);
     return { status: outcome.status, session: outcome.session };
   }
 
-  /** Dispositivo confiável do cookie, se for deste usuário e ainda válido (prazo do tenant). */
-  private async validTrustedDevice(account: AuthUserLookup, token: string | null): Promise<string | null> {
-    if (!token) return null;
-    return this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
-      const tenant = await tx.tenant.findUniqueOrThrow({
-        where: { id: account.tenantId },
-        select: { mfaReauthIdleHours: true },
+  /** O argon2id de cada conta, em paralelo; sem conta, um com o resumo fictício. As contas cuja senha conferiu. */
+  private async verifyAll(accounts: readonly AuthUserLookup[], password: string): Promise<AuthUserLookup[]> {
+    if (accounts.length === 0) {
+      await verifyPassword(await this.getDummyHash(), password);
+      return [];
+    }
+    const ok = await Promise.all(accounts.map((account) => verifyPassword(account.passwordHash, password)));
+    return accounts.filter((_, i) => ok[i]);
+  }
+
+  /**
+   * As redes da escolha (id e nome, em ordem de nome). Cada uma registra a senha conferida com a escolha pendente (S5):
+   * se não foi o titular, alguém sabe a senha daquela conta.
+   */
+  private async choiceOptions(matched: readonly AuthUserLookup[], client: ClientInfo): Promise<LoginTenantOption[]> {
+    const options: LoginTenantOption[] = [];
+    for (const account of matched) {
+      const option = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+        const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: account.tenantId }, select: { name: true } });
+        const user = await tx.user.findUniqueOrThrow({ where: { id: account.id }, select: { name: true } });
+        await this.audit.record(
+          {
+            tenantId: account.tenantId,
+            action: 'auth.password_verified',
+            outcome: 'success',
+            actorUserId: account.id,
+            entityType: 'user',
+            entityId: account.id,
+            entityLabel: user.name,
+            changes: { pendingStep: 'tenant_selection_required' },
+            client,
+          },
+          tx,
+        );
+        return { id: account.tenantId, name: tenant.name };
       });
-      const device = await this.devices.findValid(tx, token, account.id, tenant.mfaReauthIdleHours);
-      return device?.id ?? null;
-    });
+      options.push(option);
+    }
+    return options.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+
+  /** Dispositivo confiável do cookie, se for de uma das contas do e-mail e ainda válido (prazo da rede dela). */
+  private async trustedDeviceOf(accounts: readonly AuthUserLookup[], token: string | null): Promise<string | null> {
+    if (!token) return null;
+    for (const account of accounts) {
+      const id = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+        const tenant = await tx.tenant.findUniqueOrThrow({
+          where: { id: account.tenantId },
+          select: { mfaReauthIdleHours: true },
+        });
+        const device = await this.devices.findValid(tx, token, account.id, tenant.mfaReauthIdleHours);
+        return device?.id ?? null;
+      });
+      if (id) return id;
+    }
+    return null;
   }
 
   /**

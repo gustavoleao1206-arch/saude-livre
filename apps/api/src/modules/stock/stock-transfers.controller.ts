@@ -37,6 +37,9 @@ const DISPATCH_PROBLEMS = [
   'stock.transfer_same_unit',
   'stock.transfer_temperature',
   'stock.transfer_nfe_required',
+  'stock.transfer_nfe_issuer_mismatch',
+  'stock.transfer_nfe_duplicate',
+  'stock.transfer_other_entity',
   'stock.transfer_lot_short_expiry',
   'stock.insufficient_available',
   'stock.lot_expired',
@@ -87,7 +90,12 @@ export class StockTransfersController {
   @ApiIdempotencyKey({ required: true })
   @ApiOperation({ operationId: 'requestStockTransfer', summary: 'O destino pede vacinas a outra unidade' })
   @ResponseSchema(StockTransferSchema, { status: HttpStatus.CREATED, description: 'Transferência pedida' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'stock.transfer_same_unit')
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'conflict.idempotency',
+    'stock.transfer_same_unit',
+    'stock.transfer_other_entity',
+  )
   request(
     @Body({ schema: StockTransferRequestCreateSchema }) body: z.output<typeof StockTransferRequestCreateSchema>,
     @CurrentAuth() auth: RequestAuth,

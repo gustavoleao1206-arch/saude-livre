@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   type AuthStatus,
   isNetworkOnlyPermission,
@@ -5,13 +6,18 @@ import {
   type MembershipInput,
   PERMISSION_CATALOG,
   type PermissionCode,
+  type BrandSettings,
+  type PublicBrand,
   type SecuritySettings,
+  type TenantExportList,
+  type TenantLimits,
   type SessionContext,
   UNIT_HEADER,
 } from '@sl/contracts';
 import type request from 'supertest';
 import type { SystemRoleKey } from '../../src/core/access/system-roles.js';
 import { CursorCodec, type NameCursorList } from '../../src/core/pagination/cursor.js';
+import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
@@ -81,6 +87,10 @@ export interface Lado {
   readonly agenda: AgendaSemeada;
   /** (M09, C-18) Pacote com uma versão e o termo do pacote publicado. */
   readonly pacotes: PacotesSemeados;
+  /** (M15, ADR-0027) Exportação completa pronta para baixar (pedida pelo administrador, gerada pela plataforma). */
+  readonly exportacaoId: string;
+  /** (M15d, ADR-0029) Endereço da rede (cadastrado pela plataforma), com nome de exibição e logotipo próprios. */
+  readonly marca: { readonly dominio: string; readonly nome: string; readonly logoSha256: string };
 }
 
 export type PersonaChave =
@@ -246,6 +256,41 @@ const EST_CANCELAR_TRF = permissao(['stock.transfer', 'stock.transfer.request'])
 const EST_RESOLVER = permissao('stock.transfer.resolve');
 /** (M10a) O pedido de transferência da vítima (a semente sempre cria um nas duas redes). */
 const transferenciaDe = (lado: Lado): string => lado.suprimentos.transferenciaId!;
+// M10c (ADR-0030)
+const ACERTO_LER = permissao('finance.read', 'network');
+/**
+ * (M10c) A configuração do acerto e um fechamento da rede, gravados pelo dono (sem passar pelas guardas do sl_app): a
+ * taxa (R$ 7,77 no A, R$ 8,88 no B) marca a rede, e o fechamento de jan/2000 é o alvo das provas. O mundo semeia os
+ * dois antes das fotografias; nas provas, a chamada só lê (idempotente). Devolve o fechamento.
+ */
+export async function acertoDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    await tx.$executeRaw`
+      INSERT INTO intercompany_settings (tenant_id, fee_per_dose, updated_by)
+      VALUES (${lado.tenantId}::uuid, ${lado.nome === 'A' ? 7.77 : 8.88}, ${lado.adminId}::uuid)
+      ON CONFLICT (tenant_id) DO NOTHING`;
+    const atual = await tx.intercompanyClosing.findFirst({ where: { number: 1 }, select: { id: true } });
+    if (atual) return atual.id;
+    const criado = await tx.intercompanyClosing.create({
+      data: {
+        tenantId: lado.tenantId,
+        number: 1,
+        competence: new Date('2000-01-01T00:00:00Z'),
+        status: 'closed',
+        dueOn: new Date('2000-02-10T00:00:00Z'),
+        closedAt: new Date(),
+        closedBy: lado.adminId,
+      },
+      select: { id: true },
+    });
+    return criado.id;
+  });
+}
+const taxaDe = async (m: Mundo, lado: Lado): Promise<string | null> =>
+  runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const row = await tx.intercompanySettings.findUnique({ where: { tenantId: lado.tenantId } });
+    return row ? row.feePerDose.toFixed(2) : null;
+  });
 // Etapa 4a
 const VENDAS_LER = permissao('sales.read');
 const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
@@ -263,6 +308,8 @@ const APLIC_ESTORNAR = permissao('applications.reverse');
 const FISCAL_LER = permissao('fiscal.read');
 const FISCAL_ESCREVER = permissao('fiscal.write');
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
+// ADR-0032: a exportação contábil mensal por CNPJ.
+const FISCAL_EXPORTAR = permissao('fiscal.export', 'network');
 const CRM_LER = permissao('crm.read');
 const CRM_CONTATAR = permissao('crm.contact');
 const PACOTES_LER = permissao('packages.read');
@@ -442,6 +489,9 @@ async function cursorAlheio(
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
     finance_recurring_payables: '/finance/recurring-payables',
     official_records: `/official-records?unitId=${atk.unitId}`,
+    // M10c (ADR-0030): o extrato e os fechamentos do acerto entre CNPJs (de rede).
+    intercompany_entries: '/finance/intercompany/entries',
+    intercompany_closings: '/finance/intercompany/closings',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -690,6 +740,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       const inexistente = await nav.post('/auth/login', { email: novoEmail('ninguem'), password: senha });
       v.problema('login com e-mail de outro tenant', alvo, 'auth.invalid_credentials');
       v.mesmaResposta('login: e-mail de outro tenant ≡ e-mail inexistente', alvo, inexistente);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/login/tenant': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/login/tenant', corpo: {}, status: [400] }),
+    tenant: async (m, v, _atk, vic) => {
+      // M15b (ADR-0028): sem a escolha cifrada do próprio login, nenhuma rede é escolhida; a da vítima responde igual a
+      // uma rede inexistente.
+      const nav = new Navegador(m.t);
+      const alvo = await nav.post('/auth/login/tenant', { tenantId: vic.tenantId });
+      const inexistente = await nav.post('/auth/login/tenant', { tenantId: rnd() });
+      v.problema('escolha da rede da vítima sem a escolha do login', alvo, 'auth.login_choice_expired');
+      v.mesmaResposta('escolha da rede da vítima ≡ rede inexistente', alvo, inexistente);
     },
     contencao: na(SEM_ALVO),
   },
@@ -2624,7 +2688,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   'POST /users': {
     acesso: USUARIOS,
     inocua: () => ({ caminho: '/users', corpo: {}, status: [400] }),
-    tenant: async (_m, v, atk, vic) => {
+    tenant: async (m, v, atk, vic) => {
       const corpo = (roleId: string, unitId: string) => ({
         name: 'Pessoa Cruzada',
         email: novoEmail('cruzada'),
@@ -2644,15 +2708,17 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.unitId,
       );
       v.problema('POST /users com unidade de outro tenant', unidade, 'validation_failed', 'memberships.0.unitId');
-      // Exceção DOCUMENTADA (ADR-0008, M01 2.4.1): o e-mail é único no sistema inteiro, então o
-      // e-mail de um usuário de outra rede responde `identity.email_duplicate` — revela que o e-mail
-      // está em uso em ALGUMA rede (não qual). Aceito enquanto houver uma rede só (revisão no M15).
+      // M15b (ADR-0028): o e-mail é único POR REDE. O de um usuário de outra rede é aceito como qualquer e-mail novo
+      // (a exceção documentada do ADR-0008 acabou): nada revela que ele existe lá. A conta nasce só nesta rede.
       const email = await atk.admin.post('/users', { ...corpo(atk.papeis.cashier, atk.unitId), email: vic.userEmail });
-      v.problema(
-        'POST /users com e-mail de outro tenant (exceção documentada, ADR-0008)',
-        email,
-        'identity.email_duplicate',
-      );
+      if (v.status('POST /users com e-mail de outro tenant (aceito, ADR-0028)', email, 201)) {
+        const criado = (email.body as { user: { id: string } }).user.id;
+        v.verdade(
+          'a conta com o e-mail da outra rede nasce nesta rede',
+          (await idsDe(m.owner, atk.tenantId, 'users')).has(criado),
+        );
+        v.verdade('e não na outra', !(await idsDe(m.owner, vic.tenantId, 'users')).has(criado));
+      }
     },
     soRede: async (m, v) => {
       await semEfeito(m, v, 'POST /users por quem tem admin.users.manage só de unidade', async () => {
@@ -2763,12 +2829,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       await semRastro(v, 'PATCH /users/:id', atk.admin, 'patch', (id) => `/users/${id}`, vic.userId, {
         name: 'Invasão',
       });
-      // Exceção documentada (ADR-0008): e-mail único no sistema inteiro.
-      v.problema(
-        'PATCH /users/:id com e-mail de outro tenant (exceção documentada, ADR-0008)',
-        await atk.admin.patch(`/users/${atk.userId}`, { email: vic.userEmail }),
-        'identity.email_duplicate',
-      );
+      // M15b (ADR-0028): mudar para o e-mail de um usuário de outra rede é aceito como qualquer outro. Numa conta nova
+      // desta rede, para não mexer nas sessões das pessoas da suíte.
+      const nova = await atk.admin.post('/users', {
+        name: 'Pessoa Para Trocar E-mail',
+        email: novoEmail('troca'),
+        ...membros([atk.papeis.cashier, atk.unitId]),
+      });
+      if (v.status('PATCH /users/:id (conta nova para a prova)', nova, 201)) {
+        const id = (nova.body as { user: { id: string } }).user.id;
+        v.status(
+          'PATCH /users/:id com e-mail de outro tenant (aceito, ADR-0028)',
+          await atk.admin.patch(`/users/${id}`, { email: vic.adminEmail }),
+          200,
+        );
+      }
     },
     contencao: async (m, v) => {
       const corpo = { name: 'Nome Alterado Indevidamente' };
@@ -3730,6 +3805,171 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // ---------------------------------------------------------------- exportação da rede (M15, ADR-0027)
+  'GET /tenant-exports': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: '/tenant-exports', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/tenant-exports');
+      if (!v.status('GET /tenant-exports', res, 200)) return;
+      const ids = (res.body as TenantExportList).items.map((item) => item.id);
+      v.verdade('GET /tenant-exports traz a exportação da própria rede', ids.includes(atk.exportacaoId));
+      v.verdade('GET /tenant-exports não traz a da outra rede', !ids.includes(vic.exportacaoId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: '/tenant-exports', corpo: {}, status: [400] }),
+    tenant: na('O pedido não leva id nem dado: a rede é sempre a da sessão (a exportação é da rede inteira).'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /tenant-exports/{id}/file': {
+    acesso: permissao('admin.data.export', 'network'),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/file`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /tenant-exports/:id/file',
+        atk.admin,
+        'get',
+        (id) => `/tenant-exports/${id}/file`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports/{id}/cancel': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/cancel`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /tenant-exports/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/tenant-exports/${id}/cancel`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports/{id}/confirm': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/confirm`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /tenant-exports/:id/confirm',
+        atk.admin,
+        'post',
+        (id) => `/tenant-exports/${id}/confirm`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- limites da rede (M15e, ADR-0031)
+  'GET /settings/limits': {
+    acesso: permissao(['admin.users.manage', 'admin.units.manage', 'admin.settings.manage']),
+    inocua: () => ({ caminho: '/settings/limits', status: [200] }),
+    tenant: async (m, v, atk) => {
+      const res = await atk.admin.get('/settings/limits');
+      if (!v.status('GET /settings/limits', res, 200)) return;
+      const body = res.body as TenantLimits;
+      // As contagens são exatamente as da própria rede (unidades e usuários ativos).
+      const ativos = async (tabela: 'units' | 'users') =>
+        (
+          await runInTenantTransaction(m.owner, { tenantId: atk.tenantId }, (tx) =>
+            tx.$queryRawUnsafe<{ n: number }[]>(
+              `SELECT count(*)::int AS n FROM ${tabela} WHERE tenant_id = $1::uuid AND status = 'active'`,
+              atk.tenantId,
+            ),
+          )
+        )[0]?.n;
+      v.igual('GET /settings/limits: unidades ativas da própria rede', body.units.active, await ativos('units'));
+      v.igual('GET /settings/limits: usuários ativos da própria rede', body.activeUsers.active, await ativos('users'));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- marca da rede (M15d, ADR-0029)
+  'GET /settings/brand': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/brand', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/settings/brand');
+      if (!v.status('GET /settings/brand', res, 200)) return;
+      const body = res.body as BrandSettings;
+      v.igual('GET /settings/brand: o nome de exibição é o da própria rede', body.displayName, atk.marca.nome);
+      v.igual('GET /settings/brand: os endereços são os da própria rede', body.domains, [atk.marca.dominio]);
+      v.igual('GET /settings/brand: o logotipo é o da própria rede', body.logo?.sha256, atk.marca.logoSha256);
+      v.verdade('GET /settings/brand: nada da outra rede', !JSON.stringify(body).includes(vic.marca.dominio));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /settings/brand': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/brand', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk) => {
+      v.status(
+        'PATCH /settings/brand (própria rede)',
+        await atk.admin.patch('/settings/brand', { displayName: `${atk.marca.nome} Provisória` }),
+        200,
+      );
+      v.status(
+        'PATCH /settings/brand (restaura)',
+        await atk.admin.patch('/settings/brand', { displayName: atk.marca.nome }),
+        200,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /settings/brand/logo': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    // Sem imagem no corpo: recusado antes de gravar qualquer coisa.
+    inocua: () => ({ caminho: '/settings/brand/logo', corpo: {}, status: [422] }),
+    tenant: na('Sem alvo: a rede é a da sessão; o envio só troca o logotipo da própria rede.'),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /settings/brand/logo': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    // Com um SHA-256 que não é o do logotipo atual: nada muda (como um If-Match).
+    inocua: () => ({ caminho: `/settings/brand/logo?sha256=${'0'.repeat(64)}`, status: [404] }),
+    // O SHA-256 do logotipo da outra rede não tira o desta, e responde igual a um SHA-256 qualquer.
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await atk.admin.delete(`/settings/brand/logo?sha256=${vic.marca.logoSha256}`);
+      const qualquer = await atk.admin.delete(`/settings/brand/logo?sha256=${randomBytes(32).toString('hex')}`);
+      v.indistinguivel('DELETE /settings/brand/logo com o SHA-256 da outra rede', alvo, qualquer);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /brand/logo': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/brand/logo', status: [200, 404] }),
+    tenant: async (_m, v, atk) => {
+      const res = await atk.admin.get('/brand/logo');
+      if (!v.status('GET /brand/logo', res, 200)) return;
+      v.igual('GET /brand/logo: o logotipo é o da rede da sessão', res.headers.etag, `"${atk.marca.logoSha256}"`);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /public/brand': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/public/brand?host=ninguem.exemplo.test', status: [200] }),
+    tenant: async (m, v, _atk, vic) => {
+      // Pública por natureza: o endereço da outra rede mostra só o nome e o logotipo dela, nunca a rede.
+      const res = await new Navegador(m.t).get(`/public/brand?host=${vic.marca.dominio}`);
+      if (!v.status('GET /public/brand (endereço da outra rede)', res, 200)) return;
+      const body = res.body as PublicBrand;
+      v.igual('GET /public/brand: o nome do endereço', body.tenant?.name, vic.marca.nome);
+      v.verdade('GET /public/brand: nunca o id da rede', !JSON.stringify(body).includes(vic.tenantId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /public/brand/logo': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/public/brand/logo?host=ninguem.exemplo.test', status: [404] }),
+    tenant: na('Pública por natureza: o logotipo do endereço, o mesmo que a tela de login daquele domínio mostra.'),
+    contencao: na(SEM_ALVO),
+  },
   // ---------------------------------------------------------------- pacientes (M02)
   'POST /patients/search': {
     acesso: PACIENTES_LER,
@@ -4246,6 +4486,38 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M13 — exportação contábil (ADR-0032): o CNPJ de outra rede é inexistente; a lista só traz os da própria rede.
+  'GET /fiscal/accounting-export/options': {
+    acesso: FISCAL_EXPORTAR,
+    inocua: () => ({ caminho: '/fiscal/accounting-export/options', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/fiscal/accounting-export/options');
+      if (v.status('GET /fiscal/accounting-export/options', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        v.verdade(
+          'GET /fiscal/accounting-export/options',
+          texto.includes(atk.legalEntityId),
+          'sem o CNPJ da própria rede',
+        );
+        v.verdade('GET /fiscal/accounting-export/options', !texto.includes(vic.legalEntityId), 'CNPJ de outro tenant');
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/accounting-export': {
+    acesso: FISCAL_EXPORTAR,
+    csrfNaLeitura: true,
+    // Sem o mês, a consulta é recusada antes de contar no limite e de auditar.
+    inocua: () => ({ caminho: `/fiscal/accounting-export?legalEntityId=${rnd()}`, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      comoInexistente(
+        v,
+        'exportação contábil do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/fiscal/accounting-export?legalEntityId=${id}&month=2026-10`),
+        vic.legalEntityId,
+      ).then(() => undefined),
+    contencao: na(SEM_ALVO),
+  },
   // M11 modo A — lista de contatos do CRM (ADR-0017)
   'GET /crm/contact-list': {
     acesso: CRM_LER,
@@ -4640,6 +4912,86 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     tenant: listaDaUnidade(
       'GET /appointments/availability',
       (u) => `/appointments/availability?unitId=${u}&date=2099-01-05`,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments/calendar': {
+    acesso: AG_LER,
+    inocua: () => ({
+      caminho: `/appointments/calendar?unitId=${rnd()}&from=2026-01-01&to=2026-01-31`,
+      status: [400],
+    }),
+    tenant: listaDaUnidade(
+      'GET /appointments/calendar',
+      (u) => `/appointments/calendar?unitId=${u}&from=2099-01-01&to=2099-01-31`,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /calendar-feeds': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: '/calendar-feeds', status: [200] }),
+    tenant: na('lista só os links do próprio usuário da sessão (filtro pelo userId, sob a RLS do tenant)'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: '/calendar-feeds', corpo: { unitId: rnd() }, status: [400], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'gerar o link da agenda com a unidade de outro tenant',
+        (unitId) => atk.admin.post('/calendar-feeds', { unitId }, chave()),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds/{id}/renew': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/calendar-feeds/${rnd()}/renew`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /calendar-feeds/:id/renew',
+      'post',
+      (id) => `/calendar-feeds/${id}/renew`,
+      (vic) => vic.agenda.linkId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds/{id}/revoke': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/calendar-feeds/${rnd()}/revoke`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /calendar-feeds/:id/revoke',
+      'post',
+      (id) => `/calendar-feeds/${id}/revoke`,
+      (vic) => vic.agenda.linkId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /calendar-feeds/network': {
+    acesso: permissao('admin.users.manage'),
+    inocua: () => ({ caminho: '/calendar-feeds/network', status: [200] }),
+    tenant: na('lista só os links das unidades do administrador, sob a RLS do tenant da sessão'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /calendar-feeds/network/{id}/revoke': {
+    acesso: permissao('admin.users.manage'),
+    inocua: () => ({ caminho: `/calendar-feeds/network/${rnd()}/revoke`, corpo: {}, status: [404], idempotente: true }),
+    tenant: porId(
+      'POST /calendar-feeds/network/:id/revoke',
+      'post',
+      (id) => `/calendar-feeds/network/${id}/revoke`,
+      (vic) => vic.agenda.linkId,
+      () => ({}),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /calendar-feeds/{file}': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: `/calendar-feeds/${'a'.repeat(43)}.ics`, status: [404] }),
+    tenant: na(
+      'pública: a rede vem do hash do token (função SECURITY DEFINER), nunca da requisição; link de outra rede, revogado ou vencido responde como inexistente',
     ),
     contencao: na(SEM_ALVO),
   },
@@ -6857,6 +7209,173 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
 
   // ================================================================ Etapa 4b: títulos
+  // ---------------------------------------------------------------- acerto entre CNPJs (M10c, ADR-0030)
+  'GET /finance/intercompany/settings': {
+    acesso: permissao(['finance.read', 'admin.settings.manage'], 'network'),
+    inocua: () => ({ caminho: '/finance/intercompany/settings', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      // As redes têm taxas diferentes (semeadas pelo mundo): o atacante vê a da própria.
+      v.verdade('pré-condição: as redes têm taxas diferentes', (await taxaDe(m, atk)) !== (await taxaDe(m, vic)));
+      const res = await atk.admin.get('/finance/intercompany/settings');
+      if (!v.status('GET /finance/intercompany/settings', res, 200)) return;
+      v.igual(
+        'GET /finance/intercompany/settings devolve a taxa da própria rede',
+        (res.body as { feePerDose: string }).feePerDose,
+        await taxaDe(m, atk),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/intercompany/settings': {
+    acesso: permissao(['admin.settings.manage', 'finance.settings.manage'], 'network'),
+    inocua: () => ({ caminho: '/finance/intercompany/settings', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const antes = await taxaDe(m, vic);
+      const atual = (await atk.admin.get('/finance/intercompany/settings')).body as {
+        version: number;
+        feePerDose: string;
+      };
+      const mudou = await atk.admin.patch('/finance/intercompany/settings', {
+        version: atual.version,
+        feePerDose: '1.23',
+      });
+      v.status('PATCH /finance/intercompany/settings (própria rede)', mudou, 200);
+      v.status(
+        'PATCH /finance/intercompany/settings (restaura)',
+        await atk.admin.patch('/finance/intercompany/settings', {
+          version: atual.version + 1,
+          feePerDose: atual.feePerDose,
+        }),
+        200,
+      );
+      v.igual('PATCH /finance/intercompany/settings não muda a outra rede', await taxaDe(m, vic), antes);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/entries': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/entries', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const fechamento = await acertoDe(m, vic);
+      await soDoProprio(
+        m,
+        v,
+        'GET /finance/intercompany/entries',
+        await atk.admin.get('/finance/intercompany/entries?limit=100'),
+        atk,
+        vic,
+        'intercompany_entries',
+        { podeSerVazia: true },
+      );
+      for (const [filtro, id] of [
+        ['legalEntityId', vic.legalEntityId],
+        ['closingId', fechamento],
+      ] as const) {
+        const res = await comoInexistente(
+          v,
+          `extrato do acerto filtrado por ${filtro} de outro tenant`,
+          (x) => atk.admin.get(`/finance/intercompany/entries?${filtro}=${x}`),
+          id,
+        );
+        vazia(v, `extrato do acerto filtrado por ${filtro} de outro tenant`, res);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/balances': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/balances?competence=2000-01', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, vic);
+      const res = await atk.admin.get('/finance/intercompany/balances?competence=2000-01');
+      if (!v.status('GET /finance/intercompany/balances', res, 200)) return;
+      // O fechamento de jan/2000 da outra rede não aparece na prévia do atacante.
+      const corpo = res.body as { closing: { id: string } | null; pairs: { creditor: { legalEntityId: string } }[] };
+      v.igual(
+        'GET /finance/intercompany/balances não mostra o fechamento da outra rede',
+        corpo.closing?.id ?? null,
+        (
+          await runInTenantTransaction(m.owner, { tenantId: atk.tenantId }, (tx) =>
+            tx.intercompanyClosing.findFirst({ where: { status: 'closed', number: 1 }, select: { id: true } }),
+          )
+        )?.id ?? null,
+      );
+      v.verdade(
+        'GET /finance/intercompany/balances sem CNPJ da outra rede',
+        corpo.pairs.every((p) => p.creditor.legalEntityId !== vic.legalEntityId),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/closings': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/closings', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, atk);
+      const alvo = await acertoDe(m, vic);
+      await soDoProprio(
+        m,
+        v,
+        'GET /finance/intercompany/closings',
+        await atk.admin.get('/finance/intercompany/closings?limit=100'),
+        atk,
+        vic,
+        'intercompany_closings',
+      );
+      await cursorAlheio(m, v, 'GET /finance/intercompany/closings', atk, vic, 'intercompany_closings', alvo);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/closings/{id}': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: `/finance/intercompany/closings/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/intercompany/closings/:id',
+        atk.admin,
+        'get',
+        (id) => `/finance/intercompany/closings/${id}`,
+        await acertoDe(m, vic),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/intercompany/closings': {
+    acesso: permissao('finance.intercompany.close', 'network'),
+    inocua: () => ({ caminho: '/finance/intercompany/closings', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, vic);
+      // O atacante não tem linhas em aberto: o fechamento de um mês passado não acha nada (nem as da outra rede).
+      const res = await atk.admin.post(
+        '/finance/intercompany/closings',
+        { competence: '2000-02', dueOn: '2099-12-31' },
+        chave(),
+      );
+      v.problema('fechamento na própria rede sem linhas', res, 'intercompany.nothing_to_close');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/intercompany/closings/{id}/reverse': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/intercompany/closings/${rnd()}/reverse`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/intercompany/closings/:id/reverse',
+        atk.admin,
+        'post',
+        (id) => `/finance/intercompany/closings/${id}/reverse`,
+        await acertoDe(m, vic),
+        { version: 1, reason: 'Teste de isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /finance/titles': {
     acesso: FIN_LER,
     inocua: () => ({ caminho: '/finance/titles', status: [200] }),

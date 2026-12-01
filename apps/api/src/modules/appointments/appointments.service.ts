@@ -3,6 +3,10 @@ import {
   APPOINTMENT_FOLLOW_UP_DAYS,
   type AppointmentAvailability,
   type AppointmentAvailabilityQuery,
+  type AppointmentCalendar,
+  type AppointmentCalendarDay,
+  type AppointmentCalendarQuery,
+  type AppointmentStatus,
   type AppointmentCancelRequestSchema,
   type AppointmentConfirmationSource,
   type AppointmentContact,
@@ -235,6 +239,33 @@ export class AppointmentsService {
   }
 
   /** A lista de pendências da recepção (regra 9): de hoje até 7 dias, só os horários com algo a resolver. */
+  /** Mês do calendário (0.31.0): quantos horários por dia (da unidade) e por situação, sem nomes. */
+  async calendar(auth: RequestAuth, query: AppointmentCalendarQuery): Promise<AppointmentCalendar> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.read', 'ver a agenda');
+    const from = instantOf(query.from, '00:00', unit.timezone);
+    const to = instantOf(addDays(query.to, 1), '00:00', unit.timezone);
+    const rows = await this.db.run((tx) =>
+      tx.appointment.findMany({
+        where: { unitId: unit.id, startsAt: { gte: from, lt: to } },
+        select: { startsAt: true, status: true },
+      }),
+    );
+    const days = new Map<string, AppointmentCalendarDay>();
+    for (const r of rows) {
+      const date = localDateTimeOf(r.startsAt, unit.timezone).date;
+      const day = days.get(date) ?? { date, active: 0, byStatus: {} };
+      const status = r.status as AppointmentStatus;
+      day.byStatus[status] = (day.byStatus[status] ?? 0) + 1;
+      if (ACTIVE.includes(status)) day.active += 1;
+      days.set(date, day);
+    }
+    return {
+      unitId: unit.id,
+      timezone: unit.timezone,
+      days: [...days.values()].sort((a, b) => (a.date < b.date ? -1 : 1)),
+    };
+  }
+
   async followUp(auth: RequestAuth, query: AppointmentFollowUpQuery): Promise<AppointmentFollowUpList> {
     const unit = requireUnit(auth, query.unitId, 'appointments.read', 'ver a agenda');
     const now = this.clock.now();

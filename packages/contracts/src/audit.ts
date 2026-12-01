@@ -232,6 +232,8 @@ export const AUDIT_ACTIONS = [
   // ADR-0020 §5: o XML e o DANFSe da NFS-e baixados (sem o conteúdo).
   'fiscal.document_xml_downloaded',
   'fiscal.document_danfse_downloaded',
+  // 0.32.0 (ADR-0032, F6): o pacote mensal do contador (com as contagens e o SHA-256, sem o conteúdo).
+  'fiscal.accounting_exported',
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
@@ -268,8 +270,25 @@ export const AUDIT_ACTIONS = [
   'appointment.reservations_released',
   'appointment.service_messages_opted_out',
   'appointment.next_doses_viewed',
+  'calendar_feed.created',
+  'calendar_feed.renewed',
+  'calendar_feed.revoked',
   // M12 (0.20.0, ADR-0021): exportação de relatório (CSV ou impressão), com os filtros e o número de linhas.
   'report.exported',
+  // M15a e M15c (0.30.1, ADR-0027): a exportação completa da rede, do pedido à entrega (a geração é da plataforma).
+  'tenant_export.requested',
+  'tenant_export.generated',
+  'tenant_export.downloaded',
+  'tenant_export.delivered',
+  'tenant_export.canceled',
+  // M15d (0.30.3, ADR-0029): a marca da rede.
+  'settings.brand_updated',
+  'settings.brand_logo_updated',
+  'settings.brand_logo_removed',
+  // M10c (0.33.0, ADR-0030): a chave da rede e a taxa, o fechamento mensal entre CNPJs e o estorno dele.
+  'intercompany.settings_changed',
+  'intercompany.closed',
+  'intercompany.closing_reversed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -332,6 +351,12 @@ export const AUDIT_ENTITY_TYPES = [
   'schedule_exception',
   // M12 (0.20.0): o id é o código do relatório.
   'report',
+  // M15 (0.30.1, ADR-0027).
+  'tenant_export',
+  // M07 (0.31.0): o link de assinatura .ics.
+  'calendar_feed',
+  // M10c (0.33.0, ADR-0030): o fechamento mensal entre CNPJs.
+  'intercompany_closing',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -552,6 +577,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.certificate_removed': 'Certificado A1 do CNPJ removido',
   'fiscal.document_xml_downloaded': 'XML da nota fiscal baixado',
   'fiscal.document_danfse_downloaded': 'DANFSe da nota fiscal baixado',
+  'fiscal.accounting_exported': 'Exportação contábil do mês baixada',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
   'crm.contact_voided': 'Registro de contato do CRM anulado',
@@ -582,7 +608,21 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointment.reservations_released': 'Reservas de dose liberadas por bloqueio ou recolhimento',
   'appointment.service_messages_opted_out': 'Pessoa pediu para não receber mensagens do serviço',
   'appointment.next_doses_viewed': 'Próximas doses da pessoa consultadas para agendar',
+  'calendar_feed.created': 'Link de assinatura da agenda gerado',
+  'calendar_feed.renewed': 'Link de assinatura da agenda renovado',
+  'calendar_feed.revoked': 'Link de assinatura da agenda revogado',
   'report.exported': 'Relatório exportado',
+  'tenant_export.requested': 'Exportação completa da rede pedida',
+  'tenant_export.generated': 'Exportação completa da rede gerada pela plataforma',
+  'tenant_export.downloaded': 'Exportação completa da rede baixada',
+  'tenant_export.delivered': 'Recebimento da exportação completa confirmado',
+  'tenant_export.canceled': 'Exportação completa da rede cancelada',
+  'settings.brand_updated': 'Nome de exibição da rede alterado',
+  'settings.brand_logo_updated': 'Logotipo da rede trocado',
+  'settings.brand_logo_removed': 'Logotipo da rede removido',
+  'intercompany.settings_changed': 'Chave da rede ou taxa do repasse entre CNPJs alterada',
+  'intercompany.closed': 'Acerto mensal entre CNPJs fechado',
+  'intercompany.closing_reversed': 'Acerto mensal entre CNPJs estornado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -644,6 +684,9 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   appointment: 'Agendamento',
   schedule_exception: 'Exceção na grade de agendamento',
   report: 'Relatório',
+  tenant_export: 'Exportação da rede',
+  calendar_feed: 'Link de assinatura da agenda',
+  intercompany_closing: 'Acerto entre CNPJs',
 };
 
 export const AuditEventSchema = z

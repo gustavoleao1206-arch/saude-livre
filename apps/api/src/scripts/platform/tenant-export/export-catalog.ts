@@ -1,0 +1,219 @@
+import { FiscalDocumentCipher } from '../../../core/crypto/fiscal-document.js';
+import { PaymentKeyCipher } from '../../../core/crypto/payment-key.js';
+import { PiiCipher } from '../../../core/crypto/pii.js';
+
+/**
+ * O que a exportação da rede leva de cada tabela (ADR-0027). A lista de tabelas vem do próprio banco (toda tabela com
+ * `tenant_id`, mais a linha da rede em `tenants`): uma tabela nova entra sozinha. Esta classificação só tira o que é
+ * segredo ou controle técnico e abre o que está cifrado. A exportação recusa (sem gerar nada) se encontrar uma coluna
+ * binária ou com nome de segredo que não esteja classificada aqui: um segredo novo nunca sai por descuido.
+ */
+
+/** Tabelas que não saem, com o motivo (vai para o LEIA-ME). */
+export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
+  sessions: 'sessões de login (tokens de acesso)',
+  trusted_devices: 'dispositivos confiáveis do MFA (tokens)',
+  calendar_feeds: 'links de assinatura da agenda (tokens de acesso)',
+  mfa_totp: 'segredos dos aplicativos autenticadores',
+  mfa_recovery_codes: 'códigos de recuperação do MFA',
+  idempotency_keys: 'controle técnico de pedidos repetidos',
+  usage_counters: 'contadores técnicos dos limites de uso',
+  usage_subjects: 'contadores técnicos dos limites de uso',
+  notification_seen: 'marcas de "visto" da central de avisos',
+  patient_recent_views: 'atalho de "vistos recentemente" (as consultas ficam na auditoria)',
+  tenant_exports: 'os próprios pedidos de exportação',
+  platform_events: 'auditoria da plataforma (registro da operadora; a rede tem a própria auditoria em audit_events)',
+  tenant_export_chunks: 'os arquivos das exportações',
+};
+
+/** Colunas que não saem, com o motivo. */
+export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
+  'users.password_hash': 'resumo da senha (argon2id)',
+  'patients.cpf_index': 'índice cego do CPF (o CPF sai aberto)',
+  'patients.cns_index': 'índice cego do CNS (o CNS sai aberto)',
+  'patients.foreign_doc_index': 'índice cego do documento estrangeiro (o documento sai aberto)',
+  'fiscal_certificates.pfx_sealed': 'certificado A1 (a rede guarda o arquivo original)',
+  'fiscal_certificates.password_sealed': 'senha do certificado A1',
+  'outbound_message_events.recipient_phone_hash': 'resumo técnico do número que recebeu a mensagem',
+  'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
+};
+
+/**
+ * Nomes que parecem de segredo mas não são: chaves normalizadas de busca, chaves de acesso de notas fiscais (públicas
+ * na Receita), datas e marcas da troca de senha.
+ */
+export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
+  'card_acquirers.name_key',
+  'dose_entitlements.dose_index',
+  'finance_accounts.name_key',
+  'finance_categories.name_key',
+  'finance_categories.system_key',
+  'fiscal_documents.access_key',
+  'patients.mother_key',
+  'patients.name_key',
+  'roles.system_key',
+  'sale_refunds.payment_key_hint',
+  'sale_services.name_key',
+  'stock_receipts.invoice_key',
+  'stock_requests.return_invoice_key',
+  'stock_transfers.nfe_key',
+  'users.must_change_password',
+  'users.password_changed_at',
+  'users.temporary_password_expires_at',
+  'vaccine_packages.name_key',
+  'vaccines.name_key',
+]);
+
+/** Nome de coluna com cara de segredo: precisa de classificação explícita. */
+export const SECRET_LOOKING = /(hash|secret|token|password|pepper|sealed|cipher|_index$|otp|key)/;
+
+export interface Openers {
+  readonly pii: PiiCipher;
+  readonly paymentKey: PaymentKeyCipher;
+  readonly fiscalDocument: FiscalDocumentCipher;
+}
+
+export const openersFrom = (env: { DATA_ENCRYPTION_KEY: string }): Openers => ({
+  pii: new PiiCipher(env),
+  paymentKey: new PaymentKeyCipher(env),
+  fiscalDocument: new FiscalDocumentCipher(env),
+});
+
+type Row = Record<string, unknown>;
+/** As colunas dos dados associados vêm do banco já como texto (`::text`). */
+const text = (row: Row, column: string): string => {
+  const value = row[column];
+  return typeof value === 'string' ? value : '';
+};
+
+/** Coluna cifrada que sai aberta: o nome na exportação, as colunas de que precisa e como abrir. */
+export interface DecryptedColumn {
+  readonly as: string;
+  /** Colunas da mesma linha usadas nos dados associados (lidas como texto). */
+  readonly needs: readonly string[];
+  readonly open: (openers: Openers, tenantId: string, row: Row, sealed: Uint8Array) => string;
+}
+
+const patientId = (row: Row) => text(row, 'patient_person_id');
+
+export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
+  'patients.cpf_ciphertext': {
+    as: 'cpf',
+    needs: ['id'],
+    open: (o, tenantId, row, sealed) => o.pii.open({ tenantId, patientId: text(row, 'id') }, 'cpf', sealed),
+  },
+  'patients.cns_ciphertext': {
+    as: 'cns',
+    needs: ['id'],
+    open: (o, tenantId, row, sealed) => o.pii.open({ tenantId, patientId: text(row, 'id') }, 'cns', sealed),
+  },
+  'patients.foreign_doc_ciphertext': {
+    as: 'foreign_document',
+    needs: ['id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.open({ tenantId, patientId: text(row, 'id') }, 'foreign_document', sealed),
+  },
+  'professional_registries.cns_ciphertext': {
+    as: 'cns',
+    needs: ['user_id'],
+    open: (o, tenantId, row, sealed) => o.pii.openProfessionalCns({ tenantId, userId: text(row, 'user_id') }, sealed),
+  },
+  'vaccine_applications.vaccinator_cns_ciphertext': {
+    as: 'vaccinator_cns',
+    needs: ['applied_by'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openProfessionalCns({ tenantId, userId: text(row, 'applied_by') }, sealed),
+  },
+  'vaccine_applications.risk_confirmation': {
+    as: 'risk_confirmation',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'vaccine_applications.lot_reason': {
+    as: 'lot_reason',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'vaccine_applications.reversal_reason': {
+    as: 'reversal_reason',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed),
+  },
+  'external_doses.void_reason': {
+    as: 'void_reason',
+    needs: ['patient_person_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.pii.openNote({ tenantId, patientId: patientId(row) }, 'external_dose_note', sealed),
+  },
+  'sale_requests.payment_key_ciphertext': {
+    as: 'payment_key',
+    needs: ['id'],
+    open: (o, tenantId, row, sealed) =>
+      o.paymentKey.open({ tenantId, kind: 'sale_request', id: text(row, 'id') }, sealed),
+  },
+  'sale_refunds.payment_key_ciphertext': {
+    as: 'payment_key',
+    needs: ['id'],
+    open: (o, tenantId, row, sealed) =>
+      o.paymentKey.open({ tenantId, kind: 'sale_refund', id: text(row, 'id') }, sealed),
+  },
+  'fiscal_documents.nfse_xml_sealed': {
+    as: 'nfse_xml',
+    needs: ['legal_entity_id', 'id'],
+    open: (o, tenantId, row, sealed) =>
+      o.fiscalDocument.open(
+        { tenantId, legalEntityId: text(row, 'legal_entity_id'), documentId: text(row, 'id') },
+        sealed,
+      ),
+  },
+};
+
+export interface ColumnInfo {
+  readonly name: string;
+  readonly type: string;
+}
+
+export interface ColumnPlan {
+  readonly source: string;
+  /** Nome no CSV (o da coluna, ou o do valor aberto). */
+  readonly as: string;
+  readonly type: string;
+  readonly decrypt: DecryptedColumn | null;
+}
+
+export class ExportClassificationError extends Error {
+  override readonly name = 'ExportClassificationError';
+}
+
+/**
+ * As colunas que saem de uma tabela, na ordem do banco. Recusa a coluna binária ou com nome de segredo sem
+ * classificação (o erro lista todas de uma vez).
+ */
+export function planColumns(table: string, columns: readonly ColumnInfo[]): ColumnPlan[] {
+  const unclassified: string[] = [];
+  const plan: ColumnPlan[] = [];
+  for (const column of columns) {
+    const key = `${table}.${column.name}`;
+    if (key in EXCLUDED_COLUMNS) continue;
+    const decrypt = DECRYPTED_COLUMNS[key] ?? null;
+    if (decrypt) {
+      plan.push({ source: column.name, as: decrypt.as, type: 'text', decrypt });
+      continue;
+    }
+    if (column.type === 'bytea' || (SECRET_LOOKING.test(column.name) && !ALLOWED_SECRET_LOOKING.has(key))) {
+      unclassified.push(key);
+      continue;
+    }
+    plan.push({ source: column.name, as: column.name, type: column.type, decrypt: null });
+  }
+  if (unclassified.length > 0) {
+    throw new ExportClassificationError(
+      `Colunas sem classificação na exportação: ${unclassified.join(', ')}. Classifique em export-catalog.ts ` +
+        '(sai, sai aberta ou fica de fora) antes de exportar. Nada foi gerado.',
+    );
+  }
+  return plan;
+}

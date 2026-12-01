@@ -34,7 +34,7 @@ describe("repasse /api/* para a API interna", () => {
         origin: WEB,
         "sec-fetch-site": "same-origin",
         "user-agent": "Navegador/1.0",
-        cookie: "sl_session=tok; sl_mfa_trust=dev; sidebar_state=true; outro=1",
+        cookie: "sl_session=tok; sl_mfa_trust=dev; sl_login_choice=escolha; sidebar_state=true; outro=1",
         // Como o proxy.ts deixa: um único IP.
         "x-forwarded-for": "203.0.113.7",
         "x-forwarded-host": "evil.example",
@@ -61,7 +61,7 @@ describe("repasse /api/* para a API interna", () => {
     expect(headers.get("sec-fetch-site")).toBe("same-origin");
     expect(headers.get("content-type")).toBe("application/json");
     expect(headers.get("user-agent")).toBe("Navegador/1.0");
-    expect(headers.get("cookie")).toBe("sl_session=tok; sl_mfa_trust=dev");
+    expect(headers.get("cookie")).toBe("sl_session=tok; sl_mfa_trust=dev; sl_login_choice=escolha");
     expect(headers.get("x-forwarded-for")).toBe("203.0.113.7");
     expect(headers.get("accept-encoding")).toBe("identity");
     for (const name of [
@@ -119,5 +119,34 @@ describe("repasse /api/* para a API interna", () => {
     expect(response.status).toBe(502);
     expect(response.headers.get("content-type")).toBe("application/problem+json");
     expect(await response.json()).toMatchObject({ code: "internal_error", status: 502 });
+  });
+
+  describe("limite de 30 s só até os cabeçalhos (ADR-0027: download grande)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("a API que não responde em 30 s → 502", async () => {
+      upstream.mockImplementation(
+        (_url, init) =>
+          new Promise((_resolve, reject) =>
+            init!.signal!.addEventListener("abort", () => reject(new DOMException("timeout", "AbortError"))),
+          ),
+      );
+      const pending = forwardToApi(new NextRequest(`${WEB}/api/v1/me`), upstream);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await pending).status).toBe(502);
+    });
+
+    it("com os cabeçalhos recebidos, o corpo segue além dos 30 s", async () => {
+      let signal: AbortSignal | undefined;
+      upstream.mockImplementation((_url, init) => {
+        signal = init!.signal!;
+        return Promise.resolve(new Response("zip", { status: 200 }));
+      });
+      const response = await forwardToApi(new NextRequest(`${WEB}/api/v1/tenant-exports/x/file`), upstream);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(signal!.aborted).toBe(false);
+      expect(await response.text()).toBe("zip");
+    });
   });
 });

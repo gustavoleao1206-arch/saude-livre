@@ -6,6 +6,17 @@ import {
   FiscalSettingsSchema,
   FiscalSettingsUpdateRequestSchema,
 } from './fiscal.js';
+import {
+  FISCAL_EXPORT_CONTENTS,
+  FISCAL_EXPORT_EARLIEST_MONTH,
+  FISCAL_EXPORTS_PER_HOUR,
+  FiscalAccountingExportQuerySchema,
+  FiscalExportOptionsSchema,
+  fiscalExportFileName,
+  fiscalMonthRange,
+  previousFiscalMonth,
+} from './fiscal-export.js';
+import { NETWORK_ONLY_PERMISSION_CODES, PERMISSION_CATALOG, SENSITIVE_PERMISSION_CODES } from './permissions.js';
 
 /** M13 (0.24.0, ADR-0020): o emissor nacional na configuração fiscal do CNPJ. */
 describe('contratos M13: emissor nacional por CNPJ', () => {
@@ -95,5 +106,57 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
       FiscalDocumentCancelRequestSchema.safeParse({ reason: 'Motivo suficiente para cancelar', reasonCode: '3' })
         .success,
     ).toBe(false);
+  });
+});
+
+/** M13 (0.32.0, ADR-0032, F6): a exportação contábil mensal por CNPJ. */
+describe('contratos M13: exportação contábil', () => {
+  const id = '019abcde-0000-7000-8000-000000000001';
+
+  it('a consulta exige o CNPJ e o mês AAAA-MM, de 2020-01 em diante', () => {
+    expect(FiscalAccountingExportQuerySchema.parse({ legalEntityId: id, month: ' 2026-11 ' })).toEqual({
+      legalEntityId: id,
+      month: '2026-11',
+    });
+    for (const month of ['2026-13', '2026-1', '11/2026', '2019-12', '']) {
+      expect(FiscalAccountingExportQuerySchema.safeParse({ legalEntityId: id, month }).success, month).toBe(false);
+    }
+    expect(FiscalAccountingExportQuerySchema.safeParse({ legalEntityId: 'x', month: '2026-11' }).success).toBe(false);
+  });
+
+  it('o mês anterior, o intervalo do mês e o nome do arquivo sem dado pessoal', () => {
+    expect(previousFiscalMonth('2026-01')).toBe('2025-12');
+    expect(previousFiscalMonth('2026-11')).toBe('2026-10');
+    expect(fiscalMonthRange('2026-02')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+    expect(fiscalMonthRange('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    expect(fiscalMonthRange('2026-12')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(fiscalExportFileName('11222333000181', '2026-11')).toBe('exportacao-contabil_11222333000181_2026-11.zip');
+  });
+
+  it('fiscal.export: sensível (MFA), só de rede e do módulo fiscal', () => {
+    const entry = PERMISSION_CATALOG.find((p) => p.code === 'fiscal.export');
+    expect(entry).toMatchObject({ module: 'fiscal', sensitive: true, networkOnly: true });
+    expect(SENSITIVE_PERMISSION_CODES).toContain('fiscal.export');
+    expect(NETWORK_ONLY_PERMISSION_CODES).toContain('fiscal.export');
+  });
+
+  it('as opções da tela: CNPJ normalizado e os meses no formato da consulta', () => {
+    const ok = FiscalExportOptionsSchema.safeParse({
+      legalEntities: [
+        {
+          id,
+          cnpj: '11222333000181',
+          corporateName: 'Rede Demo Vacinas Nordeste Ltda',
+          tradeName: null,
+          status: 'active',
+          latestMonth: '2026-12',
+          suggestedMonth: '2026-11',
+        },
+      ],
+      earliestMonth: FISCAL_EXPORT_EARLIEST_MONTH,
+      exportsPerHour: FISCAL_EXPORTS_PER_HOUR,
+    });
+    expect(ok.success).toBe(true);
+    expect(FISCAL_EXPORT_CONTENTS.map((c) => c.file)).toContain('livro-razao.csv');
   });
 });

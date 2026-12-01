@@ -40,7 +40,7 @@ export const deviceOrigin = (deviceId: string): LoginOrigin => ({
  * para conta real e e-mail sem conta. Chaves (HMAC, nunca o e-mail):
  * - `emailKey`: contagem por e-mail, de todas as origens (só atraso);
  * - `originKey`: contagem por e-mail × origem (bloqueio de 15 min daquela origem).
- * `user_id` marca as linhas de conta real, para a nova senha provisória e o `admin:recover`
+ * `user_id` marca as linhas de conta real (só com uma conta no e-mail, M15b), para a nova senha provisória e o `admin:recover`
  * liberarem os bloqueios sem conhecer as origens (`login-attempt-queries.ts`). Fica no núcleo porque a tabela não é de tenant
  * (como o AuthLookupService, ADR-0008).
  */
@@ -62,11 +62,22 @@ export class LoginAttemptStore {
     return this.tokens.hash('login_origin', `${normalizeLoginEmail(email)}\n${origin.key}`);
   }
 
-  /** Lê o contador sob lock de linha, aplica `decide` e grava o próximo estado (com `user_id`). */
-  async update<T>(key: Bytes, userId: string | null, decide: (state: AttemptState) => Transition<T>): Promise<T> {
+  /**
+   * Lê o contador sob lock de linha, aplica `decide` e grava o próximo estado (com `user_id`).
+   *
+   * `shared` (M15b, ADR-0028): o e-mail tem conta em mais de uma rede. A marca `user_id` sai da linha, para a nova senha
+   * provisória de uma rede não zerar os contadores que também protegem a conta da outra.
+   */
+  async update<T>(
+    key: Bytes,
+    userId: string | null,
+    decide: (state: AttemptState) => Transition<T>,
+    shared = false,
+  ): Promise<T> {
+    const marker = shared ? null : userId;
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`
-        INSERT INTO login_attempts (key_hash, user_id) VALUES (${key}, ${userId}::uuid) ON CONFLICT (key_hash) DO NOTHING`;
+        INSERT INTO login_attempts (key_hash, user_id) VALUES (${key}, ${marker}::uuid) ON CONFLICT (key_hash) DO NOTHING`;
       const rows = await tx.$queryRaw<Row[]>`
         SELECT failed_attempts, locked_until, last_failed_at, lock_refusals
         FROM login_attempts WHERE key_hash = ${key} FOR UPDATE`;
@@ -82,7 +93,7 @@ export class LoginAttemptStore {
           UPDATE login_attempts
           SET failed_attempts = ${next.failedAttempts}, locked_until = ${next.lockedUntil},
               last_failed_at = ${next.lastFailedAt}, lock_refusals = ${next.lockRefusals ?? 0},
-              user_id = COALESCE(${userId}::uuid, user_id)
+              user_id = CASE WHEN ${shared} THEN NULL ELSE COALESCE(${marker}::uuid, user_id) END
           WHERE key_hash = ${key}`;
       }
       return result;

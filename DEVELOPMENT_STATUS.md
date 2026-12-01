@@ -67,6 +67,8 @@ _Atualizado em 28/11/2026 pelo Claude._
 
 ## Bloqueios e pendências
 
+- **Junção de 01/12/2026 (autorizada pelo proprietário: "Sim pode juntar e pode enviar para o GitHub"):** o M15 (0.30.x), o calendário do M07 (0.31.0), o M13 F6 (0.32.0) e o M10c (0.33.0) entraram no `develop`. Os números ficaram assim: ADR-0027 (exportação da rede), ADR-0030 (entre CNPJs), ADR-0031 (limites) e ADR-0032 (exportação contábil, antes 0027 no M13). As respostas Q1 a Q4 do M10c e M15-5 a M15-8 foram as recomendadas. Na junção, o link .ics passou a não servir a agenda de uma rede suspensa, e a exportação da rede deixa de fora os links da agenda. Telas: T-0055, T-0056 e T-M15, com o Codex, depois de 02/12/2026 às 12h54.
+- **Aviso ignorado no `pnpm audit` até 12/12/2026:** GHSA-ghv9-86vm-4v8m (cross-spawn <7.1.0, só no Windows, pelo eslint). Em 12/12/2026 a correção 7.1.x passa da idade mínima de 14 dias: trocar o aviso ignorado por um override no `pnpm-workspace.yaml`.
 - **Importação dos pacientes do SuaERPWeb (28/11/2026, ADR-0023):** o comando `patients:import` está pronto e testado só com dados sintéticos. Ele faz a simulação com contagens, a carga pelo serviço de pacientes, a idempotência por `patient_legacy_refs` e a lista de revisão 0600, sem dados pessoais. A carga real é uma vez, na produção, pelo roteiro `infra/production/importar-pacientes.md`, que é o passo f da carga inicial da rede real (`infra/production/carga-inicial.md`: backup, rede e administrador, catálogo, a segunda unidade e os endereços pela tela, os 4 fornecedores pela tela, os pacientes e o MFA obrigatório). **Antes dela:** os itens "Antes de dados reais" do `infra/production/README.md`, principalmente chaves novas fora do backup. E o proprietário decide, pelo `--dry-run`, sobre os adultos sem CPF válido, que ficam de fora.
 - Os eventos de push do GitHub às vezes chegam atrasados ou não chegam. O `pnpm push` espera até 60 s, dispara a CI manualmente se preciso e, se a execução manual for cancelada pela do push (mesmo grupo de concorrência), passa a acompanhar a mais nova do mesmo commit.
 - Decisões de negócio listadas em `ROADMAP.md`.
@@ -267,7 +269,13 @@ _Atualizado em 28/11/2026 pelo Claude._
       - **T-0048 aprovada em 29/11** (`.ai/reports/T-0048-review.md`, commit 5e68cde na mesma branch): as telas do certificado A1 (envio, troca e remoção, sem guardar o arquivo nem a senha no navegador), do emissor nacional por CNPJ e o motivo nacional no cancelamento; web 2.355 e E2E de produção 276;
       - **XML cifrado e DANFSe em 29/11** (ADR-0020 §5, mesma branch): o XML autorizado guardado cifrado (na autorização ou no primeiro download) e o DANFSe pedido ao ADN sob demanda, os dois com `fiscal.read` e auditados; testados contra a Sefin e o ADN falsos;
       - **T-0050 aprovada em 29/11** (`.ai/reports/T-0050-review.md`, commit 521a81d): os botões Baixar XML e Baixar DANFSe no detalhe da nota do emissor nacional, só com `fiscal.read`; web 2.480 e E2E de produção 272 (mais 4 instáveis fora do fiscal);
-      - faltam o primeiro envio à Produção Restrita (com o A1 enviado pelo proprietário e o OK dele e do contador) e F6 (exportação contábil);
+      - **C-35 em 01/12** (branch `feature/claude-m13-exportacao-contabil`, ADR-0032, contratos 0.32.0 provisório): o backend da exportação contábil mensal por CNPJ (F6). Um ZIP com os CSV dos lançamentos do mês e os XML das notas lidos do armazenamento cifrado:
+        - os CSV: notas, recebimentos, contas a pagar e pagas, livro-razão e saldos das contas;
+        - a permissão nova `fiscal.export` (rede, MFA);
+        - o gerador de ZIP próprio (`core/export`, sem dependência nova);
+        - a competência pelo fuso da unidade, auditada com o SHA-256 e limitada a 10 por hora;
+        - a T-0055 (o botão "Exportar para o contador") está pronta para rodar a partir de 02/12, às 12h54;
+      - falta o primeiro envio à Produção Restrita (com o A1 enviado pelo proprietário e o OK dele e do contador);
     - **Revisão do financeiro, "Alterar e Excluir" e painel gerencial** (27/11, pedido do proprietário; `.ai/architecture/M06-revisao-financeiro.md`):
       - o caixa, as despesas e as receitas já cobrem a maior parte do pedido; as lacunas G1–G15 estão na seção 2 (estorno no caixa aberto, receita extra no caixa, receita recebida e despesa já paga em um passo, despesa fixa mensal, estorno de transferência, padrão "Alterar" e "Excluir", painel gerencial);
       - decisões 34 a 41 aprovadas como recomendadas em 27/11;
@@ -277,10 +285,29 @@ _Atualizado em 28/11/2026 pelo Claude._
 - **M10, M14 e M15 iniciados** (29/11/2026, "Inicie os módulos não iniciados"): Fase A dos três e as decisões do proprietário (M10-1 a M10-7, M14-1 a M14-4, M15-1 a M15-4), em `.ai/architecture/M10-multiunidade.md`, `M14-automacoes-ia.md` e `M15-administracao-saas.md`. A Fase B segue nessa ordem.
   - **M10a, transferência entre unidades** (29/11/2026, ADR-0024, contratos 0.27.0, migração `20261129100000_m10a_transferencias`): pedido, envio com a temperatura, recebimento com a contagem cega, diferença resolvida por outra pessoa, cancelamento e a chave da NF-e entre CNPJs; seção 9.1 do M10. Testes `test/supplies/stock-transfers.e2e.test.ts` (8 casos), matriz de RLS e de isolamento. Faltam as telas (tarefa do Codex) e os alertas, que entram com elas.
   - **M10b, dose avulsa e pagamento em outra unidade do mesmo CNPJ** (29/11/2026, decisões M10-2 e M10-3; migrações `20261129110000` e `20261129110100`): a dose avulsa paga é agendada e aplicada em qualquer unidade do mesmo CNPJ, e o caixa de outra unidade do mesmo CNPJ acha a venda pelo número e por quem paga e recebe o saldo na própria sessão; seção 9.2 do M10. Testes `test/commerce/other-unit.e2e.test.ts` (3 casos).
+  - **M10c, entre CNPJs** (01/12/2026, branch `feature/claude-m10c-entre-cnpjs`, sem merge; ADR-0030 e contratos 0.33.0, números provisórios; migração `20261201100000_m10c_entre_cnpjs`; decisões M10-4 a M10-7): a chave da rede (desligada por padrão, para doses e transferências entre CNPJs), a taxa por dose, o razão do acerto só de inclusão (o repasse da dose aplicada em outro CNPJ, o estorno dele e o custo da transferência entre CNPJs), a chave da NF-e de transferência conferida pelo dígito no banco, pelo emitente e sem repetição, o extrato, a prévia e o fechamento mensal com um título a pagar e um a receber no M06 por par, e o estorno do fechamento; seção 9.3 do M10. Testes `test/commerce/intercompany.e2e.test.ts` (4 casos), o M10a ajustado, a matriz de RLS e a de isolamento com as tabelas e as 8 rotas novas. As perguntas Q1 a Q4 (seção 9.3) aguardam o proprietário. Telas: T-0056 preparada (escopo, ficha, prompt e a fachada `features/finance/intercompany-data.ts`), para rodar depois de 02/12, 12h54.
   - **T-0046 aprovada** (29/11/2026; `.ai/reports/T-0046-review.md`): as telas da transferência (lista, pedido, envio, recebimento cego, diferença, recusa e cancelamento) e o caixa que recebe a venda de outra unidade do mesmo CNPJ. Web com 2.337 testes; E2E com mocks com 264 passando e 1 instável de tempo, fora da T-0046. E2E de ponta a ponta `e2e/multiunit-real.spec.ts` (projeto `fullstack-multiunit`) com 14 de 14 no `sl_m10_test`, com axe e largura em 375, 768 e 1440 px, claro e escuro. A suíte da API rodou inteira de novo, com 1.222 de 1.222.
   - **Alertas da transferência** (a receber e com diferença) na API e, com a T-0047 aprovada (`.ai/reports/T-0047-review.md`), o link para o detalhe na visão geral do estoque. Web com 2.340 testes.
 - **M14a e M14c, central de avisos e rotinas prontas** (29/11/2026, ADR-0025 aceito; contratos 0.28.0 provisório; migração `20261129140000`): avisos calculados na hora pelos alertas dos módulos, o "visto" por pessoa e as rotinas da rede; seção 9.1 do M14. A API passou nos 1.286 testes; o p95 ficou em 30 ms. As telas vieram na T-0052, aprovada: o E2E de ponta a ponta deu 12 de 12, e o web passou nos 2.491 testes.
   - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes.
+- **M15, Administração SaaS** (branch `feature/claude-m15-saas`, sem merge no `develop`; contratos 0.30.x provisórios):
+  - **M15a e M15c, comandos e auditoria da plataforma** (29/11, `408f860`, ADR-0026): criar, suspender, reativar e
+    listar redes; `platform_events`; trava da rede de fora do grupo.
+  - **Exportação da rede** (01/12, `90ebf72`, ADR-0027): pedida pelo administrador no sistema, gerada pela plataforma no
+    servidor; ZIP AES-256 (WinZip AE-2, sem dependência nova) com um CSV por tabela, manifesto e LEIA-ME; senha por
+    outro canal; o arquivo some na confirmação, no cancelamento ou no vencimento. A classificação das colunas falha
+    fechada.
+  - **M15b, o mesmo e-mail em várias redes** (01/12, `743bb62`, ADR-0028, revê o ADR-0008): e-mail único por rede; a
+    senha é conferida em cada conta, e com mais de uma a pessoa escolhe a rede (cookie cifrado de 2 minutos). Suíte de
+    isolamento com o mesmo e-mail em três redes.
+  - **M15d, marca por rede (API)** (01/12, `e82f046`, ADR-0029): nome e logotipo na sessão, marca do endereço no login,
+    "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
+  - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
+    o `sl_app` só muda as colunas das configurações em `tenants`.
+  - **Próximo:**
+    - as telas (T-M15, Codex, a partir de 02/12);
+    - o E2E de ponta a ponta com duas redes;
+    - as perguntas M15-5 a M15-8 (seção 10 da análise).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

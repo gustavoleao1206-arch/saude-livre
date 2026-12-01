@@ -137,6 +137,13 @@ export class CredentialsFile {
     await this.close();
   }
 
+  /** Grava linhas livres (ex.: a senha da exportação da rede, ADR-0027), com o mesmo arquivo novo 0600. */
+  async saveLines(lines: readonly string[]): Promise<void> {
+    await this.handle.writeFile(`${lines.join('\n')}\n`, 'utf8');
+    await this.handle.sync();
+    await this.close();
+  }
+
   async discard(): Promise<void> {
     await this.close();
     await unlink(this.path).catch(() => undefined);

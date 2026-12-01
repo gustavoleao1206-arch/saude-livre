@@ -8,6 +8,7 @@ import { AuthCookies } from './cookies.js';
 import { SessionService } from './session.service.js';
 import { TrustedDeviceService } from './trusted-device.service.js';
 import { LoginAttemptStore } from './login-attempt-store.service.js';
+import { LoginChoiceSealer } from './login-choice.js';
 
 /**
  * Núcleo de autenticação, autorização e auditoria compartilhado pelos módulos (os guards e
@@ -25,6 +26,7 @@ import { LoginAttemptStore } from './login-attempt-store.service.js';
     AuditService,
     AccessRevocationService,
     LoginAttemptStore,
+    LoginChoiceSealer,
   ],
   exports: [
     TokenHasher,
@@ -36,6 +38,7 @@ import { LoginAttemptStore } from './login-attempt-store.service.js';
     AuditService,
     AccessRevocationService,
     LoginAttemptStore,
+    LoginChoiceSealer,
   ],
 })
 export class AuthCoreModule {}

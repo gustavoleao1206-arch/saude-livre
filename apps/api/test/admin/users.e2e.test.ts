@@ -134,7 +134,7 @@ describe('administração: usuários e vínculos (sl_test)', () => {
       expect(JSON.stringify((await admin.get(`/users/${user.id}`)).body)).not.toContain('temporaryPassword');
     });
 
-    it('valida vínculos (escopo, papel e unidade) e e-mail único no sistema inteiro', async () => {
+    it('valida vínculos (escopo, papel e unidade) e e-mail único na rede (M15b: outra rede pode ter o mesmo)', async () => {
       const base = { name: 'Pessoa Inválida', email: 'invalida@rede-demo.test' };
       const fail = async (memberships: unknown, status: number, code: Parameters<typeof expectProblem>[2]) =>
         expectProblem(await admin.post('/users', { ...base, memberships }), status, code);
@@ -180,7 +180,7 @@ describe('administração: usuários e vínculos (sl_test)', () => {
         memberships: [{ roleId: roles.cashier, unitId: MCZ }],
       });
       expect(expectProblem(duplicate, 409, 'identity.email_duplicate').errors?.[0]?.path).toBe('email');
-      // E-mail de usuário de OUTRO tenant: também em uso (e-mail único no sistema, ADR-0008).
+      // E-mail de usuário de OUTRO tenant: aceito como qualquer e-mail novo (M15b, ADR-0028), sem revelar a outra rede.
       const app = createAppClient();
       try {
         const other = await createTenantFixture(app, 'outra');
@@ -189,11 +189,11 @@ describe('administração: usuários e vínculos (sl_test)', () => {
           email: other.email,
           memberships: [{ roleId: roles.cashier, unitId: MCZ }],
         });
-        expectProblem(res, 409, 'identity.email_duplicate');
+        expectStatus(res, 201);
       } finally {
         await app.$disconnect();
       }
-      expect(await inTenant(owner, net.tenantId, (tx) => tx.user.count({ where: { name: base.name } }))).toBe(0);
+      expect(await inTenant(owner, net.tenantId, (tx) => tx.user.count({ where: { name: base.name } }))).toBe(1);
     });
   });
 

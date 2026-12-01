@@ -50,8 +50,20 @@ export const PROBLEM_CODES = [
     status: 403,
     message: 'Este usuário está desativado. Procure o administrador da sua unidade.',
   },
+  // M15a (0.30.0): a rede suspensa pela plataforma (comando no servidor).
+  {
+    code: 'auth.tenant_suspended',
+    status: 403,
+    message: 'Esta rede está suspensa. Fale com a equipe responsável pelo sistema.',
+  },
   { code: 'auth.session_expired', status: 401, message: 'Sua sessão expirou. Entre novamente.' },
   { code: 'auth.unauthenticated', status: 401, message: 'Entre com seu e-mail e senha para continuar.' },
+  // M15b (0.30.2, ADR-0028): a escolha da rede depois da senha vale 2 minutos, no mesmo navegador.
+  {
+    code: 'auth.login_choice_expired',
+    status: 401,
+    message: 'A escolha da rede expirou. Entre de novo com seu e-mail e senha.',
+  },
   {
     code: 'auth.mfa_invalid',
     status: 401,
@@ -178,7 +190,13 @@ export const PROBLEM_CODES = [
   },
 
   // ------------------------------------------------------------------ usuários e papéis
-  { code: 'identity.email_duplicate', status: 409, message: 'Este e-mail já está em uso.', field: 'email' },
+  // M15b (0.30.2, ADR-0028): o e-mail é único POR REDE; outra rede pode ter o mesmo.
+  {
+    code: 'identity.email_duplicate',
+    status: 409,
+    message: 'Já existe um usuário com este e-mail nesta rede.',
+    field: 'email',
+  },
   { code: 'role.name_duplicate', status: 409, message: 'Já existe um papel com este nome.', field: 'name' },
   {
     code: 'role.in_use',
@@ -388,6 +406,18 @@ export const PROBLEM_CODES = [
     code: 'fiscal.cancel_rejected',
     status: 422,
     message: 'O emissor nacional recusou o cancelamento desta nota. Veja o motivo no detalhe.',
+  },
+  /** (0.32.0, ADR-0032) Exportação contábil: por pessoa em uma hora (`FISCAL_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
+  {
+    code: 'fiscal.export_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de exportações contábeis desta hora. Tente de novo mais tarde.',
+  },
+  /** (0.32.0, ADR-0032) Mais notas no mês do que cabem num pacote (`FISCAL_EXPORT_MAX_DOCUMENTS`). */
+  {
+    code: 'fiscal.export_too_large',
+    status: 422,
+    message: 'Este mês tem notas demais para um pacote só. Fale com o suporte para exportar em partes.',
   },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
@@ -694,6 +724,25 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'Entre unidades de CNPJs diferentes, informe a chave da NF-e de transferência (44 posições).',
     field: 'nfeKey',
+  },
+  // M10c (0.33.0, ADR-0030): a chave da NF-e de transferência e a chave da rede.
+  {
+    code: 'stock.transfer_nfe_issuer_mismatch',
+    status: 422,
+    message: 'A chave da NF-e de transferência não é do CNPJ da unidade de origem. Confira a nota emitida pela origem.',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_nfe_duplicate',
+    status: 409,
+    message: 'Esta chave de NF-e já foi usada em outra transferência.',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_other_entity',
+    status: 409,
+    message:
+      'A transferência entre CNPJs diferentes da rede está desligada. O Administrador liga depois da palavra do contador.',
   },
   {
     code: 'stock.transfer_lot_short_expiry',
@@ -1017,11 +1066,94 @@ export const PROBLEM_CODES = [
     message: 'A soma das duplicatas passa do total da nota.',
     field: 'installments',
   },
+  // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs.
+  {
+    code: 'intercompany.month_open',
+    status: 409,
+    message: 'Este mês ainda não terminou em todas as unidades. Feche o acerto depois do último dia do mês.',
+    field: 'competence',
+  },
+  {
+    code: 'intercompany.already_closed',
+    status: 409,
+    message: 'Este mês já tem um acerto fechado. Para refazer, estorne o fechamento antes.',
+    field: 'competence',
+  },
+  {
+    code: 'intercompany.nothing_to_close',
+    status: 409,
+    message: 'Não há repasses em aberto até este mês.',
+    field: 'competence',
+  },
+  {
+    code: 'intercompany.closing_state',
+    status: 409,
+    message: 'Este fechamento já foi estornado.',
+  },
+  {
+    code: 'intercompany.closing_settled',
+    status: 409,
+    message: 'Um título deste acerto já tem baixa. Estorne a baixa no Financeiro antes de estornar o fechamento.',
+  },
+  {
+    code: 'intercompany.self_reversal',
+    status: 403,
+    message: 'Quem fechou o acerto não o estorna. Peça a outra pessoa com aprovação no financeiro.',
+  },
+  {
+    code: 'intercompany.no_unit',
+    status: 409,
+    message: 'Um dos CNPJs do acerto não tem unidade ativa para receber o título.',
+  },
   {
     code: 'finance.category_required',
     status: 422,
     message: 'Informe a categoria do título antes de seguir.',
     field: 'categoryId',
+  },
+  // ------------------------------------------------------------------ limites da rede (0.30.4, ADR-0031)
+  {
+    code: 'tenant.unit_limit_reached',
+    status: 409,
+    message: 'A rede chegou ao limite de unidades ativas. Desative uma unidade ou fale com a equipe da plataforma.',
+  },
+  {
+    code: 'tenant.user_limit_reached',
+    status: 409,
+    message: 'A rede chegou ao limite de usuários ativos. Desative um usuário ou fale com a equipe da plataforma.',
+  },
+  // ------------------------------------------------------------------ marca da rede (0.30.3, ADR-0029)
+  {
+    code: 'brand.logo_invalid',
+    status: 422,
+    message: 'Envie o logotipo em PNG, JPEG ou WebP, com até 200 KB e lados entre 16 e 4096 pixels.',
+    field: 'logo',
+  },
+  // ------------------------------------------------------------------ exportação da rede (0.30.1, ADR-0027)
+  {
+    code: 'tenant_export.already_open',
+    status: 409,
+    message: 'Já existe uma exportação pedida ou pronta. Baixe, confirme ou cancele a atual antes de pedir outra.',
+  },
+  {
+    code: 'tenant_export.not_ready',
+    status: 409,
+    message: 'Esta exportação não está pronta para baixar.',
+  },
+  {
+    code: 'tenant_export.not_open',
+    status: 409,
+    message: 'Esta exportação já foi recebida, cancelada ou venceu.',
+  },
+  {
+    code: 'tenant_export.not_downloaded',
+    status: 409,
+    message: 'Baixe o arquivo e confira que ele abre com a senha antes de confirmar o recebimento.',
+  },
+  {
+    code: 'tenant_export.download_limit_reached',
+    status: 429,
+    message: 'Esta exportação já foi baixada o número máximo de vezes. Confirme o recebimento ou cancele e peça outra.',
   },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
