@@ -60,7 +60,7 @@ export function apiOnlyFetch(api: URL, forwarded: ForwardedRequest, baseFetch: t
 /** Cabeçalho Cookie só com os cookies da API presentes na requisição. */
 export function apiCookieHeader(read: (name: string) => string | undefined, production?: boolean): string {
   const names = apiCookieNames(production);
-  return [names.session, names.trustedDevice]
+  return [names.session, names.trustedDevice, names.loginChoice]
     .map((name) => [name, read(name)] as const)
     .filter((entry): entry is readonly [string, string] => typeof entry[1] === "string" && entry[1] !== "")
     .map(([name, value]) => `${name}=${value}`)

@@ -34,7 +34,7 @@ describe("repasse /api/* para a API interna", () => {
         origin: WEB,
         "sec-fetch-site": "same-origin",
         "user-agent": "Navegador/1.0",
-        cookie: "sl_session=tok; sl_mfa_trust=dev; sidebar_state=true; outro=1",
+        cookie: "sl_session=tok; sl_mfa_trust=dev; sl_login_choice=escolha; sidebar_state=true; outro=1",
         // Como o proxy.ts deixa: um único IP.
         "x-forwarded-for": "203.0.113.7",
         "x-forwarded-host": "evil.example",
@@ -61,7 +61,7 @@ describe("repasse /api/* para a API interna", () => {
     expect(headers.get("sec-fetch-site")).toBe("same-origin");
     expect(headers.get("content-type")).toBe("application/json");
     expect(headers.get("user-agent")).toBe("Navegador/1.0");
-    expect(headers.get("cookie")).toBe("sl_session=tok; sl_mfa_trust=dev");
+    expect(headers.get("cookie")).toBe("sl_session=tok; sl_mfa_trust=dev; sl_login_choice=escolha");
     expect(headers.get("x-forwarded-for")).toBe("203.0.113.7");
     expect(headers.get("accept-encoding")).toBe("identity");
     for (const name of [

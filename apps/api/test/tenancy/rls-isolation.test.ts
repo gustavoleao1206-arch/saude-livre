@@ -1461,21 +1461,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       expect(decomposed).toMatch(/roles_name_nfc_check|check/i);
     });
 
-    it('e-mail é único no sistema inteiro (sem diferenciar maiúsculas), mesmo entre tenants', async () => {
-      const error = await dbError(
-        asTenant(a, (tx) =>
+    it('M15b: e-mail único por rede (sem diferenciar maiúsculas); outra rede pode ter o mesmo', async () => {
+      const create = (fixture: TenantFixture, email: string) =>
+        asTenant(fixture, (tx) =>
           tx.user.create({
             data: {
-              tenantId: a.tenantId,
-              email: b.email.toUpperCase(),
-              name: 'Duplicado',
+              tenantId: fixture.tenantId,
+              email,
+              name: 'Mesmo E-mail',
               passwordHash: FAKE_PASSWORD_HASH,
               mustChangePassword: false,
             },
+            select: { id: true },
           }),
-        ),
+        );
+      const error = await dbError(create(a, a.email.toUpperCase()));
+      expect(error).toMatch(/users_tenant_id_email_key|unique/i);
+      // O e-mail de um usuário do B entra no A (cada rede com a própria conta) e some no fim do teste.
+      const created = await create(a, b.email.toUpperCase());
+      await runInTenantTransaction(
+        owner,
+        { tenantId: a.tenantId },
+        (tx) => tx.$executeRaw`DELETE FROM users WHERE id = ${created.id}::uuid`,
       );
-      expect(error).toMatch(/users_email_key|unique/i);
     });
 
     it('CNPJ: dígitos verificadores conferidos no banco; alfanumérico válido é aceito', async () => {

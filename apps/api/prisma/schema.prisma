@@ -170,7 +170,8 @@ model Unit {
 model User {
   tenantId                   String    @map("tenant_id") @db.Uuid
   id                         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  email                      String    @unique @db.Citext
+  /// (M15b, ADR-0028) Único POR REDE: a mesma pessoa usa o mesmo e-mail em várias redes.
+  email                      String    @db.Citext
   name                       String
   /// Hash argon2id (formato PHC). Nunca sai da API.
   passwordHash               String    @map("password_hash")
@@ -218,6 +219,8 @@ model User {
   usageSubjects         UsageSubject[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([email], map: "users_email_idx")
   @@index([tenantId, status, name])
   @@map("users")
 }

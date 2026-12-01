@@ -35,7 +35,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "description": "Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem (`auth.account_locked`); de todas as origens, só atraso progressivo.",
+        "description": "Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem (`auth.account_locked`); de todas as origens, só atraso progressivo. M15b: o mesmo e-mail pode existir em várias redes; se a senha conferir em mais de uma, a resposta é `tenant_selection_required` com só essas redes, sem sessão, e a escolha vai em `POST /auth/login/tenant` (cookie da escolha, 2 minutos).",
         "operationId": "login",
         "parameters": [],
         "requestBody": {
@@ -54,7 +54,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthStatusResponse"
+                  "$ref": "#/components/schemas/LoginResponse"
                 }
               }
             }
@@ -136,6 +136,99 @@
           }
         },
         "summary": "Entra com e-mail e senha",
+        "tags": [
+          "autenticação"
+        ]
+      }
+    },
+    "/api/v1/auth/login/tenant": {
+      "post": {
+        "description": "Só com o cookie da escolha gravado pelo login (2 minutos, mesmo navegador) e só para uma das redes da resposta; fora disso, `auth.login_choice_expired`, sem dizer o motivo. Daí em diante é o login de sempre daquela conta (situação, rede suspensa, senha provisória, MFA e dispositivo confiável dela).",
+        "operationId": "selectLoginTenant",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectLoginTenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rede escolhida; `status` é o próximo passo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.login_choice_expired`, `auth.temporary_password_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.account_disabled`, `auth.tenant_suspended`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `auth.rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Escolhe a rede depois da senha (o mesmo e-mail em várias redes)",
         "tags": [
           "autenticação"
         ]
@@ -44487,7 +44580,7 @@
           "password"
         ]
       },
-      "AuthStatusResponse": {
+      "LoginResponse": {
         "type": "object",
         "properties": {
           "status": {
@@ -44496,12 +44589,39 @@
               "authenticated",
               "mfa_required",
               "mfa_enrollment_required",
-              "password_change_required"
+              "password_change_required",
+              "tenant_selection_required"
             ]
+          },
+          "tenants": {
+            "minItems": 2,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoginTenantOption"
+            }
           }
         },
         "required": [
           "status"
+        ],
+        "additionalProperties": false
+      },
+      "LoginTenantOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "additionalProperties": false
       },
@@ -44532,6 +44652,7 @@
               "auth.tenant_suspended",
               "auth.session_expired",
               "auth.unauthenticated",
+              "auth.login_choice_expired",
               "auth.mfa_invalid",
               "auth.mfa_required",
               "auth.mfa_enrollment_required",
@@ -44816,6 +44937,38 @@
           "registeredUnitName",
           "status",
           "reason"
+        ],
+        "additionalProperties": false
+      },
+      "SelectLoginTenantRequest": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "tenantId"
+        ],
+        "additionalProperties": false
+      },
+      "AuthStatusResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "authenticated",
+              "mfa_required",
+              "mfa_enrollment_required",
+              "password_change_required"
+            ]
+          }
+        },
+        "required": [
+          "status"
         ],
         "additionalProperties": false
       },

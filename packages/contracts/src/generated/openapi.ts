@@ -32,9 +32,29 @@ export interface paths {
     put?: never;
     /**
      * Entra com e-mail e senha
-     * @description Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem (`auth.account_locked`); de todas as origens, só atraso progressivo.
+     * @description Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem (`auth.account_locked`); de todas as origens, só atraso progressivo. M15b: o mesmo e-mail pode existir em várias redes; se a senha conferir em mais de uma, a resposta é `tenant_selection_required` com só essas redes, sem sessão, e a escolha vai em `POST /auth/login/tenant` (cookie da escolha, 2 minutos).
      */
     post: operations['login'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/auth/login/tenant': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Escolhe a rede depois da senha (o mesmo e-mail em várias redes)
+     * @description Só com o cookie da escolha gravado pelo login (2 minutos, mesmo navegador) e só para uma das redes da resposta; fora disso, `auth.login_choice_expired`, sem dizer o motivo. Daí em diante é o login de sempre daquela conta (situação, rede suspensa, senha provisória, MFA e dispositivo confiável dela).
+     */
+    post: operations['selectLoginTenant'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5284,9 +5304,20 @@ export interface components {
       email: string;
       password: string;
     };
-    AuthStatusResponse: {
+    LoginResponse: {
       /** @enum {string} */
-      status: 'authenticated' | 'mfa_required' | 'mfa_enrollment_required' | 'password_change_required';
+      status:
+        | 'authenticated'
+        | 'mfa_required'
+        | 'mfa_enrollment_required'
+        | 'password_change_required'
+        | 'tenant_selection_required';
+      tenants?: components['schemas']['LoginTenantOption'][];
+    };
+    LoginTenantOption: {
+      /** Format: uuid */
+      id: string;
+      name: string;
     };
     Problem: {
       type: string;
@@ -5304,6 +5335,7 @@ export interface components {
         | 'auth.tenant_suspended'
         | 'auth.session_expired'
         | 'auth.unauthenticated'
+        | 'auth.login_choice_expired'
         | 'auth.mfa_invalid'
         | 'auth.mfa_required'
         | 'auth.mfa_enrollment_required'
@@ -5508,6 +5540,14 @@ export interface components {
       status: 'active' | 'inactive';
       /** @enum {string} */
       reason: 'cpf' | 'cns' | 'foreign_document' | 'name_and_birth_date' | 'birth_date_and_mother';
+    };
+    SelectLoginTenantRequest: {
+      /** Format: uuid */
+      tenantId: string;
+    };
+    AuthStatusResponse: {
+      /** @enum {string} */
+      status: 'authenticated' | 'mfa_required' | 'mfa_enrollment_required' | 'password_change_required';
     };
     MfaVerifyRequest: {
       code?: string;
@@ -13784,7 +13824,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['AuthStatusResponse'];
+          'application/json': components['schemas']['LoginResponse'];
         };
       };
       /** @description Problem (application/problem+json): `validation_failed` */
@@ -13819,6 +13859,70 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.account_locked` */
       423: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  selectLoginTenant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SelectLoginTenantRequest'];
+      };
+    };
+    responses: {
+      /** @description Rede escolhida; `status` é o próximo passo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuthStatusResponse'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.login_choice_expired`, `auth.temporary_password_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.account_disabled`, `auth.tenant_suspended`, `auth.csrf_failed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

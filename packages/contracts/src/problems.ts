@@ -58,6 +58,12 @@ export const PROBLEM_CODES = [
   },
   { code: 'auth.session_expired', status: 401, message: 'Sua sessão expirou. Entre novamente.' },
   { code: 'auth.unauthenticated', status: 401, message: 'Entre com seu e-mail e senha para continuar.' },
+  // M15b (0.30.2, ADR-0028): a escolha da rede depois da senha vale 2 minutos, no mesmo navegador.
+  {
+    code: 'auth.login_choice_expired',
+    status: 401,
+    message: 'A escolha da rede expirou. Entre de novo com seu e-mail e senha.',
+  },
   {
     code: 'auth.mfa_invalid',
     status: 401,
@@ -184,7 +190,13 @@ export const PROBLEM_CODES = [
   },
 
   // ------------------------------------------------------------------ usuários e papéis
-  { code: 'identity.email_duplicate', status: 409, message: 'Este e-mail já está em uso.', field: 'email' },
+  // M15b (0.30.2, ADR-0028): o e-mail é único POR REDE; outra rede pode ter o mesmo.
+  {
+    code: 'identity.email_duplicate',
+    status: 409,
+    message: 'Já existe um usuário com este e-mail nesta rede.',
+    field: 'email',
+  },
   { code: 'role.name_duplicate', status: 409, message: 'Já existe um papel com este nome.', field: 'name' },
   {
     code: 'role.in_use',

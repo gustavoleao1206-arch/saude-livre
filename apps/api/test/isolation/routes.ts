@@ -696,6 +696,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'POST /auth/login/tenant': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/login/tenant', corpo: {}, status: [400] }),
+    tenant: async (m, v, _atk, vic) => {
+      // M15b (ADR-0028): sem a escolha cifrada do próprio login, nenhuma rede é escolhida; a da vítima responde igual a
+      // uma rede inexistente.
+      const nav = new Navegador(m.t);
+      const alvo = await nav.post('/auth/login/tenant', { tenantId: vic.tenantId });
+      const inexistente = await nav.post('/auth/login/tenant', { tenantId: rnd() });
+      v.problema('escolha da rede da vítima sem a escolha do login', alvo, 'auth.login_choice_expired');
+      v.mesmaResposta('escolha da rede da vítima ≡ rede inexistente', alvo, inexistente);
+    },
+    contencao: na(SEM_ALVO),
+  },
   'POST /auth/mfa/verify': {
     acesso: { tipo: 'passos', passos: ['mfa_required'] },
     inocua: () => ({ caminho: '/auth/mfa/verify', corpo: {}, status: [400] }),
@@ -2627,7 +2641,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   'POST /users': {
     acesso: USUARIOS,
     inocua: () => ({ caminho: '/users', corpo: {}, status: [400] }),
-    tenant: async (_m, v, atk, vic) => {
+    tenant: async (m, v, atk, vic) => {
       const corpo = (roleId: string, unitId: string) => ({
         name: 'Pessoa Cruzada',
         email: novoEmail('cruzada'),
@@ -2647,15 +2661,17 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.unitId,
       );
       v.problema('POST /users com unidade de outro tenant', unidade, 'validation_failed', 'memberships.0.unitId');
-      // Exceção DOCUMENTADA (ADR-0008, M01 2.4.1): o e-mail é único no sistema inteiro, então o
-      // e-mail de um usuário de outra rede responde `identity.email_duplicate` — revela que o e-mail
-      // está em uso em ALGUMA rede (não qual). Aceito enquanto houver uma rede só (revisão no M15).
+      // M15b (ADR-0028): o e-mail é único POR REDE. O de um usuário de outra rede é aceito como qualquer e-mail novo
+      // (a exceção documentada do ADR-0008 acabou): nada revela que ele existe lá. A conta nasce só nesta rede.
       const email = await atk.admin.post('/users', { ...corpo(atk.papeis.cashier, atk.unitId), email: vic.userEmail });
-      v.problema(
-        'POST /users com e-mail de outro tenant (exceção documentada, ADR-0008)',
-        email,
-        'identity.email_duplicate',
-      );
+      if (v.status('POST /users com e-mail de outro tenant (aceito, ADR-0028)', email, 201)) {
+        const criado = (email.body as { user: { id: string } }).user.id;
+        v.verdade(
+          'a conta com o e-mail da outra rede nasce nesta rede',
+          (await idsDe(m.owner, atk.tenantId, 'users')).has(criado),
+        );
+        v.verdade('e não na outra', !(await idsDe(m.owner, vic.tenantId, 'users')).has(criado));
+      }
     },
     soRede: async (m, v) => {
       await semEfeito(m, v, 'POST /users por quem tem admin.users.manage só de unidade', async () => {
@@ -2766,12 +2782,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       await semRastro(v, 'PATCH /users/:id', atk.admin, 'patch', (id) => `/users/${id}`, vic.userId, {
         name: 'Invasão',
       });
-      // Exceção documentada (ADR-0008): e-mail único no sistema inteiro.
-      v.problema(
-        'PATCH /users/:id com e-mail de outro tenant (exceção documentada, ADR-0008)',
-        await atk.admin.patch(`/users/${atk.userId}`, { email: vic.userEmail }),
-        'identity.email_duplicate',
-      );
+      // M15b (ADR-0028): mudar para o e-mail de um usuário de outra rede é aceito como qualquer outro. Numa conta nova
+      // desta rede, para não mexer nas sessões das pessoas da suíte.
+      const nova = await atk.admin.post('/users', {
+        name: 'Pessoa Para Trocar E-mail',
+        email: novoEmail('troca'),
+        ...membros([atk.papeis.cashier, atk.unitId]),
+      });
+      if (v.status('PATCH /users/:id (conta nova para a prova)', nova, 201)) {
+        const id = (nova.body as { user: { id: string } }).user.id;
+        v.status(
+          'PATCH /users/:id com e-mail de outro tenant (aceito, ADR-0028)',
+          await atk.admin.patch(`/users/${id}`, { email: vic.adminEmail }),
+          200,
+        );
+      }
     },
     contencao: async (m, v) => {
       const corpo = { name: 'Nome Alterado Indevidamente' };

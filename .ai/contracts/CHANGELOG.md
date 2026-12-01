@@ -1,5 +1,21 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.2 — 2026-12-01 (M15b: o mesmo e-mail em várias redes — ADR-0028, revê o ADR-0008; número provisório)
+
+### Mudou
+- O e-mail do usuário é único **por rede**. `identity.email_duplicate` (409) vale só dentro da rede, com a mensagem "Já existe um usuário com este e-mail nesta rede." O e-mail de outra rede é aceito como qualquer outro, sem revelar nada dela.
+- `POST /auth/login` devolve `LoginResponse`, o `AuthStatusResponse` de sempre mais o passo `tenant_selection_required`.
+  - Esse passo vem quando a senha confere em mais de uma rede com o mesmo e-mail.
+  - `tenants` traz o id e o nome de **só** essas redes (2 a 5), em ordem de nome.
+  - Nenhuma sessão é aberta nesse passo; a API grava o cookie `HttpOnly` da escolha, de 2 minutos.
+  - A falha continua sempre `auth.invalid_credentials`, igual para nenhuma, uma ou várias contas.
+
+### Acrescentado
+- `POST /auth/login/tenant` (`SelectLoginTenantRequest`: `{ tenantId }`) → `AuthStatusResponse`.
+  - Só com o cookie da escolha e só para uma rede da lista; fora disso, `auth.login_choice_expired` (401).
+  - Daí em diante segue o login de sempre daquela conta: `auth.account_disabled`, `auth.tenant_suspended`, `auth.temporary_password_expired`, MFA e dispositivo confiável dela.
+- Esquemas `LoginStatus`, `LoginTenantOption`, `LoginResponse` e `SelectLoginTenantRequest`; problema `auth.login_choice_expired`.
+
 ## 0.30.1 — 2026-12-01 (M15a e M15c: exportação completa da rede — ADR-0027; número provisório)
 
 ### Acrescentado
