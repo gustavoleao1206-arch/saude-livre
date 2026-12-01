@@ -93,15 +93,21 @@ export class AppointmentsJobService implements OnApplicationBootstrap, OnModuleD
     try {
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
+        // A lista da rodada envelhece: cada transação confere que a rede continua ativa (a suspensa no meio da rodada
+        // não tem agendamento fechado, reserva mexida nem confirmação enviada).
+        const whileActive = (fn: (tx: TenantTransactionClient) => Promise<void>) =>
+          this.db.runAs({ tenantId, userId: null }, async (tx) =>
+            (await this.jobTenants.stillActive(tx, tenantId)) ? fn(tx) : undefined,
+          );
         const units = await this.db.runAs({ tenantId, userId: null }, (tx) =>
           tx.unit.findMany({ select: { id: true, timezone: true }, orderBy: { id: 'asc' } }),
         );
         for (const unit of units) {
-          await this.db.runAs({ tenantId, userId: null }, (tx) => this.closeDays(tx, tenantId, unit, result));
-          await this.db.runAs({ tenantId, userId: null }, (tx) => this.reservations(tx, tenantId, unit, result));
-          await this.db.runAs({ tenantId, userId: null }, (tx) => this.confirmations(tx, tenantId, unit, result));
+          await whileActive((tx) => this.closeDays(tx, tenantId, unit, result));
+          await whileActive((tx) => this.reservations(tx, tenantId, unit, result));
+          await whileActive((tx) => this.confirmations(tx, tenantId, unit, result));
         }
-        await this.db.runAs({ tenantId, userId: null }, async (tx) => {
+        await whileActive(async (tx) => {
           const rows = await tx.$queryRaw<{ n: number }[]>`
             SELECT count(*)::int AS n FROM appointment_reservation_divergences()`;
           const n = rows[0]?.n ?? 0;

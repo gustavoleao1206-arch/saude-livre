@@ -78,6 +78,8 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
 
   private claim(tenantId: string): Promise<Claimed[]> {
     return this.db.runAs({ tenantId, userId: null }, async (tx) => {
+      // A lista da rodada envelhece: a rede suspensa no meio dela não reserva nota nenhuma.
+      if (!(await this.jobTenants.stillActive(tx, tenantId))) return [];
       const now = this.clock.now();
       await tx.$executeRaw`
         UPDATE fiscal_documents SET status = 'queued', processing_started_at = NULL, updated_at = ${now}
@@ -110,6 +112,12 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
   }
 
   private async process(doc: Claimed, result: FiscalQueueResult): Promise<void> {
+    // Rede suspensa depois da reserva: a nota não é emitida. Ela fica reservada e volta à fila (a reserva vencida é
+    // desfeita no `claim`) quando a rede for reativada.
+    const active = await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) =>
+      this.jobTenants.stillActive(tx, doc.tenantId),
+    );
+    if (!active) return;
     const provider = doc.nationalEnvironment !== 'disabled' ? this.national : this.provider;
     const outcome = await provider
       .emit(doc, this.clock.now())

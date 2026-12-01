@@ -75,6 +75,8 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
 
   private claim(tenantId: string): Promise<Claimed[]> {
     return this.db.runAs({ tenantId, userId: null }, async (tx) => {
+      // A lista da rodada envelhece: a rede suspensa no meio dela não reserva envio nenhum.
+      if (!(await this.jobTenants.stillActive(tx, tenantId))) return [];
       const now = this.clock.now();
       await tx.$executeRaw`
         UPDATE rnds_outbox SET status = 'pending', processing_started_at = NULL, updated_at = ${now}
@@ -106,6 +108,11 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   private async process(item: Claimed, result: RndsQueueResult): Promise<void> {
+    // Rede suspensa depois da reserva: nada vai ao Ministério; o envio volta à fila quando a rede for reativada.
+    const active = await this.db.runAs({ tenantId: item.tenantId, userId: null }, (tx) =>
+      this.jobTenants.stillActive(tx, item.tenantId),
+    );
+    if (!active) return;
     const outcome = await this.provider
       .submit(item)
       .catch(

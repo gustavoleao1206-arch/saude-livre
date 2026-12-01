@@ -18,6 +18,10 @@
    - O login confere a situação da rede depois da senha: a senha certa recebe `auth.tenant_suspended`; a errada, a resposta de sempre.
    - A leitura da sessão confere a situação da rede a cada requisição e responde `auth.tenant_suspended`. A conferência fica na API (a transação da rede já lê `tenants`), sem mudar `auth_find_session`, ao contrário do que a análise previa.
    - As rotinas por rede já pulam a rede inativa (`job_tenant_ids`).
+   - **Correção de 01/12/2026, achada na revisão do ADR-0034.** A lista de redes era lida uma vez por rodada. Uma rodada da fila fiscal, da RNDS ou de mensagens, com chamadas externas, dura minutos, e a rede suspensa no meio dela ainda recebia nota, registro e WhatsApp.
+     - Agora cada rotina confere a rede na transação em que começa o trabalho dela, com `JobTenantsService.stillActive`, `FOR SHARE` na linha da rede. As filas conferem também logo antes de cada chamada externa.
+     - O que já foi feito lá fora continua sendo gravado.
+     - O trabalho reservado e não feito volta à fila quando a rede é reativada.
 4. **Auditoria da plataforma.** Tabela global `platform_events` (operador, rede, ação, detalhes), sem RLS e sem acesso do `sl_app` nem do `sl_readonly`; só INSERT pelo dono (gatilho recusa UPDATE e DELETE). Toda execução dos comandos fica registrada, inclusive a listagem.
 5. **Sem e-mail e sem serviço pago.** A senha provisória sai pelo terminal ou num arquivo novo com permissão 0600, como no primeiro acesso.
 

@@ -70,6 +70,7 @@ export class FinanceReconciliationService implements OnApplicationBootstrap, OnM
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
         await this.db.runAs({ tenantId, userId: null }, async (tx) => {
+          if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
           const rows = await tx.$queryRaw<{ check_name: string; ref_id: string }[]>`
             SELECT check_name, ref_id::text FROM finance_ledger_divergences() ORDER BY check_name, ref_id`;
           if (rows.length === 0) return;

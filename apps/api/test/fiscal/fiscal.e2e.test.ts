@@ -4,9 +4,11 @@ import {
   FiscalSettingsListSchema,
   FiscalSettingsSchema,
 } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
 import { FiscalQueueService } from '../../src/modules/fiscal/fiscal-queue.service.js';
+import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
@@ -243,5 +245,58 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     expectStatus(await gerente.get(`/fiscal/documents?unitId=${unidade}`), 200);
     expectProblem(await gerente.put(`/fiscal/settings/${cnpj}`, configuracao()), 403, 'access.forbidden');
     expectNoInternalFields([...recepcao.responses, ...gerente.responses]);
+  });
+
+  it('rede suspensa no meio da rodada: não reserva nem emite nota nova, grava a emissão em curso e volta na reativação', async () => {
+    await ligar();
+    const vendas = [await vendaPaga(), await vendaPaga()];
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    const slug = row!.slug;
+    const operator = 'Operador Fictício da Plataforma';
+    const queue = t.app.get(FiscalQueueService);
+    const situacao = () =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.fiscalDocument.findMany({
+          where: { saleId: { in: vendas } },
+          select: { status: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+      ).then((docs) => docs.map((d) => d.status));
+    expect(await situacao()).toEqual(['queued', 'queued']);
+
+    // 1. A lista da rodada foi lida antes da suspensão e ainda traz a rede: nenhuma nota é reservada.
+    await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+    const lista = vi.spyOn(t.app.get(JobTenantsService), 'activeTenantIds').mockResolvedValue([net.tenantId]);
+    try {
+      expect(await fila()).toMatchObject({ tenants: 1, authorized: 0, rejected: 0, postponed: 0 });
+    } finally {
+      lista.mockRestore();
+    }
+    expect(await situacao()).toEqual(['queued', 'queued']);
+    await reactivateTenant(owner, { slug, operator });
+
+    // 2. A rede é suspensa durante a emissão da primeira nota: o resultado dela é gravado (a nota já saiu), e a
+    //    segunda, já reservada, não é emitida.
+    const provider = (queue as unknown as { provider: { emit: (...args: unknown[]) => Promise<unknown> } }).provider;
+    const original = provider.emit.bind(provider);
+    const emit = vi.spyOn(provider, 'emit').mockImplementation(async (...args: unknown[]) => {
+      if (emit.mock.calls.length === 1) {
+        await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+      }
+      return original(...args);
+    });
+    try {
+      expect(await fila()).toMatchObject({ authorized: 1 });
+      expect(emit).toHaveBeenCalledTimes(1);
+    } finally {
+      emit.mockRestore();
+    }
+    expect(await situacao()).toEqual(['authorized', 'processing']);
+
+    // 3. Reativada, a reserva vencida volta à fila e a nota sai.
+    await reactivateTenant(owner, { slug, operator });
+    t.clock.advance(11 * 60_000);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(await situacao()).toEqual(['authorized', 'authorized']);
   });
 });
