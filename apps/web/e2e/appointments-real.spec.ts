@@ -14,7 +14,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { CSRF_HEADER, CSRF_HEADER_VALUE, formatCpf, type SessionContext } from "@sl/contracts";
 import { WEB_ORIGIN } from "./support/env";
-import { readAdminState, writeAdminState, type FullstackAdminState } from "./support/fullstack-state";
+import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
@@ -49,8 +49,32 @@ let account: FullstackAdminState;
 let ctx: BrowserContext;
 let page: Page;
 let unitId = "";
+let unitTimezone = "America/Maceio";
 let vaccineName = "";
 const urls: string[] = [];
+
+/** Minutos desde a meia-noite, agora, no fuso da unidade. */
+function minutesNow(timezone: string): number {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .format(new Date())
+    .split(":")
+    .map(Number);
+  return h! * 60 + m!;
+}
+
+// A grade vai até 23h55 (o último horário começa às 23h50), e a chegada só vale no dia do horário. A partir das 23h30
+// da unidade, o agendamento e a chegada poderiam cair em dias diferentes (ou não sobrar horário de hoje): o resto do
+// arquivo é pulado, com o motivo, em vez de falhar pela hora em que a CI roda (run 46338287058, às 23h31).
+let lateNight = false;
+function skipLateNight(): void {
+  if (!lateNight && minutesNow(unitTimezone) >= 23 * 60 + 30) lateNight = true;
+  test.skip(lateNight, "Depois das 23h30 da unidade não sobra horário de hoje para agendar e registrar a chegada.");
+}
 
 test.beforeAll(async ({ browser }) => {
   account = readAdminState();
@@ -70,13 +94,12 @@ test.afterAll(async () => {
 /** Próximo código TOTP aceitável (a API recusa repetir um passo); o passo usado fica gravado. */
 async function adminTotp(): Promise<string> {
   let current = totpStep();
-  const step = Math.max(account.lastTotpStep + 1, current);
+  const step = reserveAdminTotpStep();
   while (step > current + 1) {
     await new Promise((resolve) => setTimeout(resolve, secondsLeftInStep() * 1000 + 200));
     current = totpStep();
   }
   account.lastTotpStep = step;
-  writeAdminState(account);
   return totpAtStep(account.secret, step);
 }
 
@@ -121,16 +144,18 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
 
   const me = await api().get<SessionContext>("/me");
   unitId = me.activeUnitId!;
+  unitTimezone = me.units.find((u) => u.id === unitId)?.timezone ?? unitTimezone;
   const a = api();
-  // A grade da unidade: todos os dias, das 0h às 23h30, para o teste não depender da hora em que roda.
+  // A grade da unidade: todos os dias, das 0h às 23h55, em horários de 5 minutos, para o teste não depender da hora
+  // em que roda (o último horário começa às 23h50; depois das 23h30 os testes seguintes se pulam).
   const schedule = await a.get<{ version: number }>(`/appointment-schedules/${unitId}`);
   await a.put(`/appointment-schedules/${unitId}`, {
     version: schedule.version,
-    slotMinutes: 30,
+    slotMinutes: 5,
     capacityPerSlot: 2,
     minNoticeMinutes: 0,
     maxAdvanceDays: 60,
-    hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "00:00", end: "23:30" })),
+    hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "00:00", end: "23:55" })),
   });
 
   const summary = await a.get<{ items: { vaccineId: string; vaccineName: string; available: number }[] }>(
@@ -180,6 +205,7 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
 
 test("agenda a dose vendida no próximo horário de hoje e a dose fica reservada", async () => {
   test.setTimeout(120_000);
+  skipLateNight();
   await page.goto("/agendamentos/novo");
   await expect(page.getByRole("heading", { level: 1, name: "Novo agendamento" })).toBeVisible();
   await page.getByLabel("Buscar pessoa por nome").fill(PERSON);
@@ -199,6 +225,7 @@ test("agenda a dose vendida no próximo horário de hoje e a dose fica reservada
 
 test("registra a chegada e o link Aplicar abre a aplicação no lote reservado", async () => {
   test.setTimeout(120_000);
+  skipLateNight();
   await page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Detalhe do agendamento" })).toBeVisible();
   await page.getByRole("button", { name: "Registrar chegada" }).click();
