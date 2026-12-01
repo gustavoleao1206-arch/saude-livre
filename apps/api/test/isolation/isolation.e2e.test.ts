@@ -15,17 +15,18 @@ import { createTestApp, expectStatus, type SendOptions, type TestApp } from '../
 import { inTenant, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import {
+  acertoDe,
   concedePelaRegra,
   dispositivoNovo,
   ehNa,
+  PASSOS,
+  ROTAS,
+  type Inocua,
   type Lado,
   type Mundo,
-  PASSOS,
   type PassoPendente,
   type Persona,
-  type Inocua,
   type PersonaChave,
-  ROTAS,
 } from './routes.js';
 import {
   cadastrar,
@@ -58,6 +59,8 @@ import { semearFamilia } from '../support/patients.js';
 import { semearComercial, semearDevolucao } from '../support/commerce.js';
 import { semearAgenda } from '../support/appointments.js';
 import { semearPacotes } from '../support/packages.js';
+import { semearExportacao } from '../support/tenant-exports.js';
+import { semearMarca } from '../support/brand.js';
 import { semearSuprimentos } from '../support/supplies.js';
 
 /**
@@ -108,6 +111,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     owner = createOwnerClient();
     t = await createTestApp();
     m = await montarMundo(t, owner);
+    // (M10c, ADR-0030) A configuração do acerto e um fechamento em cada rede, antes de qualquer fotografia.
+    await acertoDe(m, m.A);
+    await acertoDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {
@@ -797,6 +803,12 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const agendaB = await semearAgenda(adminB, redeB.unidades.BEL, suprimentosB.vacinaId, familiaB.filhoId, t.clock);
   const pacotesA = await semearPacotes(admin, 'A');
   const pacotesB = await semearPacotes(adminB, 'B');
+  // (M15, ADR-0027) Uma exportação pronta em cada rede: pedida pelo administrador e gerada pela plataforma.
+  const exportacaoA = await semearExportacao(owner, admin, tenantA, t.env.DATA_ENCRYPTION_KEY);
+  const exportacaoB = await semearExportacao(owner, adminB, redeB.tenantId, t.env.DATA_ENCRYPTION_KEY);
+  // (M15d, ADR-0029) Nome de exibição, logotipo e endereço próprios em cada rede.
+  const marcaA = await semearMarca(owner, admin, tenantA, 'a');
+  const marcaB = await semearMarca(owner, adminB, redeB.tenantId, 'b');
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -827,6 +839,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     comercial: comercialA,
     agenda: agendaA,
     pacotes: pacotesA,
+    exportacaoId: exportacaoA,
+    marca: marcaA,
   };
   const B: Lado = {
     nome: 'B',
@@ -854,6 +868,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     comercial: comercialB,
     agenda: agendaB,
     pacotes: pacotesB,
+    exportacaoId: exportacaoB,
+    marca: marcaB,
   };
 
   return {

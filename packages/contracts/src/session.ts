@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BrTimezoneSchema, CnpjValueSchema } from './br.js';
 import { PERMISSION_CODES } from './permissions.js';
+import { BrandSchema } from './tenant-brand.js';
 
 export const PermissionCodeSchema = z.enum(PERMISSION_CODES, { error: 'Permissão desconhecida' });
 export type PermissionCode = z.infer<typeof PermissionCodeSchema>;
@@ -67,6 +68,13 @@ export const SessionContextSchema = z
       expiresAt: z.iso.datetime(),
       idleExpiresAt: z.iso.datetime(),
     }),
+    /**
+     * (M15d, 0.30.3, ADR-0029) A marca da rede para a barra e os impressos: o nome de exibição (ou o da rede) e o
+     * logotipo, com URL versionada. A API sempre envia; opcional só para os dados fictícios dos testes do web.
+     */
+    brand: BrandSchema.optional(),
+    /** (M15d) Mostrar "Ambiente de demonstração" (só fora de produção). A API sempre envia. */
+    demonstration: z.boolean().optional(),
   })
   .refine((s) => s.units.some((u) => u.id === s.activeUnitId), {
     message: 'activeUnitId deve pertencer a units',

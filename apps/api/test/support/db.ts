@@ -114,6 +114,8 @@ export const TENANT_TABLES = [
   'service_message_opt_outs',
   // MIG-01 (ADR-0023): o código do paciente no sistema de origem (só inclusão).
   'patient_legacy_refs',
+  // M07 (calendário externo): o link de assinatura .ics.
+  'calendar_feeds',
   // M10a (ADR-0024): transferência entre unidades
   'stock_transfers',
   'stock_transfer_items',
@@ -122,10 +124,23 @@ export const TENANT_TABLES = [
   // M14 (ADR-0025): a central de avisos
   'notification_seen',
   'notification_settings',
+  // M15 (ADR-0027): a exportação da rede
+  'tenant_exports',
+  'tenant_export_chunks',
+  // M15d (ADR-0029): a marca e os endereços da rede
+  'tenant_brands',
+  'tenant_domains',
+  // M10c (ADR-0030): o acerto entre CNPJs
+  'intercompany_settings',
+  'intercompany_entries',
+  'intercompany_closings',
+  'intercompany_closing_pairs',
+  'intercompany_closing_entries',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */
-export const GLOBAL_STATE_TABLES = ['login_attempts'] as const;
+// M15c: a auditoria da plataforma (só INSERT pelo dono; o TRUNCATE dos testes passa, porque o gatilho é de linha).
+export const GLOBAL_STATE_TABLES = ['login_attempts', 'platform_events'] as const;
 
 function testUrl(name: 'DATABASE_URL' | 'DATABASE_MIGRATION_URL'): string {
   const url = process.env[name];

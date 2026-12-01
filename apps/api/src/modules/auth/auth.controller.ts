@@ -5,6 +5,8 @@ import {
   AuthStatusResponseSchema,
   type LoginRequest,
   LoginRequestSchema,
+  type LoginResponse,
+  LoginResponseSchema,
   type MfaEnrollConfirmResponse,
   MfaEnrollConfirmRequestSchema,
   type MfaEnrollRequest,
@@ -16,6 +18,8 @@ import {
   MfaVerifyRequestSchema,
   type RequiredPasswordChangeRequest,
   RequiredPasswordChangeRequestSchema,
+  type SelectLoginTenantRequest,
+  SelectLoginTenantRequestSchema,
 } from '@sl/contracts';
 import type { Request, Response } from 'express';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -52,14 +56,17 @@ export class AuthController {
       'Devolve o próximo passo do login e grava o cookie de sessão (completa ou pré-autenticação). ' +
       'E-mail inexistente e senha errada respondem igual (`auth.invalid_credentials`). Bloqueio por e-mail × ' +
       'origem (IP, IPv6 pelo /64, ou o dispositivo confiável válido): 10 falhas → 15 min só daquela origem ' +
-      '(`auth.account_locked`); de todas as origens, só atraso progressivo.',
+      '(`auth.account_locked`); de todas as origens, só atraso progressivo. M15b: o mesmo e-mail pode existir em ' +
+      'várias redes; se a senha conferir em mais de uma, a resposta é `tenant_selection_required` com só essas ' +
+      'redes, sem sessão, e a escolha vai em `POST /auth/login/tenant` (cookie da escolha, 2 minutos).',
   })
-  @ResponseSchema(AuthStatusResponseSchema, { description: 'Senha conferida; `status` é o próximo passo' })
+  @ResponseSchema(LoginResponseSchema, { description: 'Senha conferida; `status` é o próximo passo' })
   @ApiProblems(
     'validation_failed',
     'auth.invalid_credentials',
     'auth.temporary_password_expired',
     'auth.account_disabled',
+    'auth.tenant_suspended',
     'auth.csrf_failed',
     'auth.account_locked',
     'auth.rate_limited',
@@ -68,10 +75,46 @@ export class AuthController {
     @Body({ schema: LoginRequestSchema }) body: LoginRequest,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthStatusResponse> {
+  ): Promise<LoginResponse> {
     const result = await this.auth.login(body, clientInfo(req), {
       sessionToken: this.cookies.readSession(req),
       deviceToken: this.cookies.readTrustedDevice(req),
+    });
+    this.cookies.apply(res, result);
+    return result.tenants ? { status: result.status, tenants: result.tenants } : { status: result.status };
+  }
+
+  @Post('login/tenant')
+  @Public()
+  @AuthRateLimit()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'selectLoginTenant',
+    summary: 'Escolhe a rede depois da senha (o mesmo e-mail em várias redes)',
+    description:
+      'Só com o cookie da escolha gravado pelo login (2 minutos, mesmo navegador) e só para uma das redes da ' +
+      'resposta; fora disso, `auth.login_choice_expired`, sem dizer o motivo. Daí em diante é o login de sempre ' +
+      'daquela conta (situação, rede suspensa, senha provisória, MFA e dispositivo confiável dela).',
+  })
+  @ResponseSchema(AuthStatusResponseSchema, { description: 'Rede escolhida; `status` é o próximo passo' })
+  @ApiProblems(
+    'validation_failed',
+    'auth.login_choice_expired',
+    'auth.temporary_password_expired',
+    'auth.account_disabled',
+    'auth.tenant_suspended',
+    'auth.csrf_failed',
+    'auth.rate_limited',
+  )
+  async selectTenant(
+    @Body({ schema: SelectLoginTenantRequestSchema }) body: SelectLoginTenantRequest,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthStatusResponse> {
+    const result = await this.auth.selectTenant(body.tenantId, clientInfo(req), {
+      sessionToken: this.cookies.readSession(req),
+      deviceToken: this.cookies.readTrustedDevice(req),
+      loginChoice: this.cookies.readLoginChoice(req),
     });
     this.cookies.apply(res, result);
     return { status: result.status };

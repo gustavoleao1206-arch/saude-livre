@@ -5,7 +5,8 @@
 // ou produção) ou, sem ele, pelo emissor padrão (simulado fora de produção, "sem valor fiscal").
 //
 // Permissões: ler `fiscal.read` (unidade, sensível); pôr na fila, reenviar e cancelar `fiscal.write` (unidade,
-// sensível); configurar `fiscal.settings.manage` (rede, sensível).
+// sensível); configurar `fiscal.settings.manage` (rede, sensível); exportar para o contador `fiscal.export` (rede,
+// sensível; ADR-0032).
 //
 // Pela API real, com o cliente do navegador (cookies first-party, anti-CSRF, erros como `ProblemError`),
 // `X-Unit-Id` da unidade ativa e `Idempotency-Key` nova a cada ação. Nos testes de componente, o mock
@@ -77,6 +78,18 @@ export interface FiscalData {
    * `fiscal.document_without_xml` (o ADN ainda não tem a nota) e `fiscal.provider_unavailable` (ADN fora do ar).
    */
   downloadDanfse(id: string): Promise<FiscalFile>;
+  /**
+   * `GET /fiscal/accounting-export/options` (`fiscal.export`, rede): os CNPJs da rede com o mês mais recente aceito
+   * (o corrente, pelo fuso das unidades) e o sugerido (o anterior), o primeiro mês e o limite por hora.
+   */
+  accountingExportOptions(): Promise<C.FiscalExportOptions>;
+  /**
+   * `GET /fiscal/accounting-export?legalEntityId&month` (`fiscal.export`, rede; ADR-0032): o ZIP do contador, com os
+   * CSV dos lançamentos do mês e os XML das notas. Auditado. Recusas: `validation_failed` em `month` (mês que ainda não
+   * começou), `resource.not_found` (CNPJ), `fiscal.export_limit_reached` (429, com `retryAfterSeconds`) e
+   * `fiscal.export_too_large`. Salve com `saveFiscalFile` (o nome vem da API, só com o CNPJ e o mês).
+   */
+  downloadAccountingExport(query: C.FiscalAccountingExportQuery): Promise<FiscalFile>;
 }
 
 export function createFiscalData(session: C.SessionContext): FiscalData {
@@ -168,5 +181,20 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
           params: { path: { legalEntityId: pathId(legalEntityId) }, header },
         }),
       ),
+    accountingExportOptions: async () =>
+      parseData(
+        C.FiscalExportOptionsSchema,
+        await browserApi.GET("/api/v1/fiscal/accounting-export/options", { params: { header } }),
+      ),
+    downloadAccountingExport: async (query) => {
+      const result = await browserApi.GET("/api/v1/fiscal/accounting-export", {
+        params: { query: queryOf(C.FiscalAccountingExportQuerySchema, query), header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      const fileName =
+        FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "exportacao-contabil.zip";
+      return { fileName, blob: result.data };
+    },
   };
 }

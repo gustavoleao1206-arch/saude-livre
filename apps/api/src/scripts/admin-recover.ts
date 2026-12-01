@@ -42,6 +42,7 @@ confirmação; fora dele (ou com --non-interactive), exige --yes. Saída 2 = e-m
 
 Opções:
   --email <e-mail>     conta a recuperar  [SL_RECOVER_EMAIL]
+  --tenant <rede>      identificador da rede, quando o e-mail tem conta em mais de uma (M15b)
   --yes                confirma sem perguntar (obrigatório fora de um terminal)
   --non-interactive    não pergunta nada; falha se faltar dado
 ${CREDENTIALS_OPTIONS_HELP}
@@ -55,6 +56,7 @@ function parseOptions() {
   return parseArgs({
     options: {
       email: { type: 'string' },
+      tenant: { type: 'string' },
       yes: { type: 'boolean', default: false },
       'non-interactive': { type: 'boolean', default: false },
       'credentials-file': { type: 'string' },
@@ -165,7 +167,7 @@ async function recover(
       return 1;
     }
 
-    const target = await findRecoveryTarget(owner, email);
+    const target = await findRecoveryTarget(owner, email, values.tenant);
     describeTarget(target);
     if (rl && !values.yes) {
       const confirm = (await rl.question('\nRecuperar esta conta? [s/N] ')).trim().toLowerCase();
@@ -176,7 +178,11 @@ async function recover(
     }
 
     if (output.kind === 'stdout') console.error(output.warning);
-    const result = await runAdminRecovery(owner, { email, expectedUserId: target.user.id });
+    const result = await runAdminRecovery(owner, {
+      email,
+      expectedUserId: target.user.id,
+      ...(values.tenant ? { tenantSlug: values.tenant } : {}),
+    });
     if (sink) {
       try {
         await sink.save({ email: result.user.email, ...result.credentials }, result.timezone);

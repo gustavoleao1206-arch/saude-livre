@@ -1,0 +1,142 @@
+import { TENANT_EXPORT_DOWNLOAD_HOURS } from '@sl/contracts';
+import { maskChanges } from '../../../core/audit/masking.js';
+import { runInTenantTransaction } from '../../../core/tenancy/tenant-transaction.js';
+import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
+import { PlatformRefusedError, recordPlatformEvent, requireOperator, tenantBySlug } from '../platform-ops.js';
+import { buildTenantExport } from './build-export.js';
+import { openersFrom } from './export-catalog.js';
+import { generateExportPassword } from './zip-aes.js';
+
+/**
+ * `platform tenant-export` (ADR-0027): a ÚNICA operação da plataforma que lê dados de negócio de uma rede, e só com o
+ * pedido aberto pelo administrador dela no sistema. Gera o ZIP cifrado no banco, marca o pedido como pronto, registra
+ * na auditoria da rede e na da plataforma (só números) e devolve a senha, que o comando mostra uma única vez.
+ */
+
+/** Tempo máximo da transação da exportação (o retrato do banco fica aberto até o fim). */
+const EXPORT_TIMEOUT_MS = 60 * 60 * 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ExportTenantInput {
+  readonly slug: string;
+  readonly requestId: string;
+  readonly operator: string;
+}
+
+export interface ExportTenantResult {
+  readonly tenantId: string;
+  readonly exportId: string;
+  readonly fileName: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  readonly tables: number;
+  readonly rows: number;
+  readonly expiresAt: Date;
+  /** Mostrada uma única vez pelo comando; não fica gravada em lugar nenhum. */
+  readonly password: string;
+}
+
+const stamp = (at: Date): string => at.toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+
+export async function exportTenant(
+  owner: PrismaClient,
+  input: ExportTenantInput,
+  env: { DATA_ENCRYPTION_KEY: string },
+  now: Date = new Date(),
+): Promise<ExportTenantResult> {
+  const operator = requireOperator(input.operator);
+  const requestId = input.requestId.trim().toLowerCase();
+  if (!UUID.test(requestId))
+    throw new PlatformRefusedError('Informe o pedido (--request, o código mostrado em "tenants").');
+  const tenant = await tenantBySlug(owner, input.slug);
+  if (tenant.status !== 'active') {
+    throw new PlatformRefusedError(
+      `A rede "${input.slug}" está suspensa: o administrador não entraria para baixar. Nada foi gerado.`,
+    );
+  }
+  const openers = openersFrom(env);
+  const password = generateExportPassword();
+  const expiresAt = new Date(now.getTime() + TENANT_EXPORT_DOWNLOAD_HOURS * 3_600_000);
+  const fileName = `exportacao-${input.slug}-${stamp(now)}.zip`;
+
+  const result = await runInTenantTransaction(
+    owner,
+    { tenantId: tenant.id },
+    async (tx) => {
+      // Filtro explícito pela rede: o papel dono tem políticas próprias (consulta do login) que alcançam todas.
+      const [request] = await tx.$queryRaw<
+        { id: string; status: string; requested_at: Date; requested_by: string; name: string }[]
+      >`
+        SELECT e.id, e.status, e.requested_at, e.requested_by, u.name
+        FROM tenant_exports e
+        JOIN users u ON u.tenant_id = e.tenant_id AND u.id = e.requested_by
+        WHERE e.tenant_id = ${tenant.id}::uuid AND e.id = ${requestId}::uuid
+        FOR UPDATE OF e`;
+      if (!request) {
+        throw new PlatformRefusedError(`A rede "${input.slug}" não tem o pedido ${requestId}. Nada foi gerado.`);
+      }
+      if (request.status !== 'requested') {
+        throw new PlatformRefusedError(
+          `O pedido ${requestId} não está esperando a geração (situação: ${request.status}). Nada foi gerado.`,
+        );
+      }
+      const built = await buildTenantExport(tx, {
+        tenant: { id: tenant.id, name: tenant.name, slug: input.slug },
+        exportId: request.id,
+        requested: { at: request.requested_at, by: { id: request.requested_by, name: request.name } },
+        password,
+        openers,
+        now,
+      });
+      await tx.$executeRaw`
+        UPDATE tenant_exports SET
+          status = 'ready', ready_at = ${now}, expires_at = ${expiresAt}, file_name = ${fileName},
+          file_size = ${built.bytes}, file_sha256 = ${built.sha256}, chunk_count = ${built.chunks},
+          table_count = ${built.tables.length}, row_count = ${built.rows}
+        WHERE id = ${request.id}::uuid AND tenant_id = ${tenant.id}::uuid`;
+      // A rede vê na auditoria dela quando a plataforma gerou a exportação (sem pessoa: foi a plataforma).
+      const changes = maskChanges('tenant_export.generated', {
+        fileSize: built.bytes,
+        tables: built.tables.length,
+        rows: built.rows,
+        sha256: built.sha256,
+        expiresAt: expiresAt.toISOString(),
+      });
+      await tx.auditEvent.create({
+        data: {
+          tenantId: tenant.id,
+          occurredAt: now,
+          action: 'tenant_export.generated',
+          outcome: 'success',
+          entityType: 'tenant_export',
+          entityId: request.id,
+          entityLabel: fileName,
+          ...(changes === null ? {} : { changes: changes as Prisma.InputJsonObject }),
+        },
+      });
+      return built;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: EXPORT_TIMEOUT_MS, maxWait: 10_000 },
+  );
+
+  await recordPlatformEvent(owner, operator, 'tenant.exported', tenant.id, {
+    slug: input.slug,
+    exportId: requestId,
+    fileSize: result.bytes,
+    sha256: result.sha256,
+    tables: result.tables.length,
+    rows: result.rows,
+    expiresAt: expiresAt.toISOString(),
+  });
+  return {
+    tenantId: tenant.id,
+    exportId: requestId,
+    fileName,
+    bytes: result.bytes,
+    sha256: result.sha256,
+    tables: result.tables.length,
+    rows: result.rows,
+    expiresAt,
+    password,
+  };
+}

@@ -27,6 +27,8 @@ export interface FakeSefin {
   readonly adnUrl: string;
   /** A emissão responde sem o XML, e a consulta da NFS-e falha (o XML fica para o download). */
   omitXml: boolean;
+  /** `dhProc` das próximas notas (a data de emissão gravada); padrão fixo, `2026-11-29T10:00:00-03:00`. */
+  dhProc: string;
   /** O que o ADN faz com o pedido do DANFSe. */
   danfseBehavior: 'ok' | 'missing' | 'error';
   readonly danfseRequests: { accessKey: string; clientFingerprint: string }[];
@@ -119,6 +121,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     issued: new Map<string, { accessKey: string; number: number; xml: string }>(),
     dpsLookups: [] as string[],
     omitXml: false,
+    dhProc: '2026-11-29T10:00:00-03:00',
     danfseBehavior: 'ok' as 'ok' | 'missing' | 'error',
     danfseRequests: [] as { accessKey: string; clientFingerprint: string }[],
   };
@@ -133,7 +136,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     const accessKey = `${cMun}22${cnpj}${String(sequence).padStart(13, '0')}2611${String(sequence).padStart(9, '0')}7`;
     const xml =
       `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${accessKey}">` +
-      `<nNFSe>${sequence}</nNFSe><dhProc>2026-11-29T10:00:00-03:00</dhProc>` +
+      `<nNFSe>${sequence}</nNFSe><dhProc>${state.dhProc}</dhProc>` +
       `${/<toma>.*?<\/toma>/.exec(dpsXml)?.[0] ?? ''}</infNFSe></NFSe>`;
     state.issued.set(id, { accessKey, number: sequence, xml });
     return { id, accessKey, number: sequence, xml };

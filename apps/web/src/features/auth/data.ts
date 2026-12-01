@@ -10,6 +10,9 @@ import {
   MfaVerifyRequestSchema,
   type AuthStatusResponse,
   type LoginRequest,
+  type LoginResponse,
+  LoginResponseSchema,
+  SelectLoginTenantRequestSchema,
   type MfaEnrollConfirmRequest,
   type MfaEnrollConfirmResponse,
   type MfaEnrollRequest,
@@ -18,10 +21,38 @@ import {
   type RequiredPasswordChangeRequest,
 } from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
 
+/**
+ * (M15b, ADR-0028) Com o mesmo e-mail em várias redes, a resposta pode ser `tenant_selection_required`, com só as
+ * redes em que a senha conferiu (`tenants`) e sem sessão: a tela pede a escolha e chama `selectLoginTenant` em até
+ * 2 minutos (o cookie da escolha é `HttpOnly`, a tela não o vê).
+ */
+export async function loginWithChoice(input: LoginRequest): Promise<LoginResponse> {
+  return parseData(LoginResponseSchema, await browserApi.POST("/api/v1/auth/login", { body: input }));
+}
+
+/**
+ * Login com os passos de sempre. Enquanto a tela não tiver a escolha da rede (tarefa do Codex, que passa a usar
+ * `loginWithChoice`), a conta em mais de uma rede recebe uma mensagem clara em vez de um erro de formato.
+ */
 export async function login(input: LoginRequest): Promise<AuthStatusResponse> {
-  return parseData(AuthStatusResponseSchema, await browserApi.POST("/api/v1/auth/login", { body: input }));
+  const result = await loginWithChoice(input);
+  if (result.status === "tenant_selection_required") {
+    throw new ProblemError(
+      problemFromCode("auth.login_choice_expired", {
+        detail: "Este e-mail tem acesso a mais de uma rede, e a escolha da rede ainda não está disponível nesta tela.",
+      }),
+    );
+  }
+  return { status: result.status };
+}
+
+/** `POST /auth/login/tenant`: a rede escolhida; daí em diante, os passos de sempre daquela conta. */
+export async function selectLoginTenant(tenantId: string): Promise<AuthStatusResponse> {
+  const body = parseInput(SelectLoginTenantRequestSchema, { tenantId });
+  return parseData(AuthStatusResponseSchema, await browserApi.POST("/api/v1/auth/login/tenant", { body }));
 }
 
 export async function verifyMfa(input: MfaVerifyRequest): Promise<AuthStatusResponse> {

@@ -9,6 +9,8 @@
 > - **M09, Q1:** o pacote já vale nas unidades autorizadas **do mesmo CNPJ**; entre CNPJs, só depois do acerto deste módulo.
 >
 > **Decisões M10-1 a M10-7 respondidas pelo proprietário em 29/11/2026** (seção 8.1). M10-1 a M10-3 e M10-5 a M10-7 como recomendadas; na M10-4 ele escolheu **construir já** o fluxo entre CNPJs. A Fase B começa pela seção 9.
+>
+> **M10c** (01/12/2026): Fase B e backend na seção 9.3 (ADR-0030), com as perguntas Q1 a Q4 para o proprietário.
 
 ## 1. Objetivo
 
@@ -211,3 +213,85 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
   - devolução e cancelamento continuam na unidade da venda (`sale.unit_mismatch`, com o texto novo).
 - **Testes:** `test/commerce/other-unit.e2e.test.ts` (3 casos) e a rota nova na matriz de isolamento.
 - **Telas:** T-0046 preparada em 29/11 (escopo, ficha e prompt; fachadas `features/stock/transfers-data.ts` e `features/sales/other-unit-data.ts`, com `tests/api/multiunit-data-layer.test.ts`). A agenda e a sala de vacina não mudam: as recusas chegam como `dose.other_entity` pelas telas de hoje.
+
+### 9.3 M10c: entre CNPJs (Fase B em 01/12/2026, contratos 0.33.0 provisório, ADR-0030)
+
+Decisões M10-4 a M10-7. Tudo nasce **desligado**: a chave da rede só é ligada pelo Administrador depois da palavra do contador (P10) e do acordo entre os CNPJs (seção 5).
+
+#### Fluxo
+
+1. **Ligar a chave da rede** (`PATCH /finance/intercompany/settings`):
+   - o Administrador liga ou desliga (`admin.settings.manage`, de rede);
+   - o Financeiro muda a taxa por dose (`finance.settings.manage`, de rede). Ela começa em zero (M10-5);
+   - as duas mudanças vão para a auditoria.
+2. **Dose aplicada em outro CNPJ** (com a chave ligada):
+   - a dose avulsa vale em qualquer unidade da rede. A de pacote, nas unidades que a versão autoriza, de qualquer CNPJ;
+   - a aplicação lança, na mesma transação, a linha do repasse: o CNPJ da venda deve ao CNPJ que aplicou o custo do lote mais a taxa;
+   - o estorno da aplicação lança a linha contrária.
+3. **Transferência entre CNPJs** (com a chave ligada):
+   - o envio exige a chave da NF-e de transferência. O contrato e o banco conferem o dígito, e o emitente da chave tem de ser o CNPJ da origem. A mesma chave não serve a duas transferências;
+   - cada entrada no destino (o recebimento e a "encontrada") lança o custo das doses: o destino deve à origem.
+4. **Extrato** (`GET /finance/intercompany/entries`): as linhas do mês, sem pessoa.
+5. **Prévia** (`GET /finance/intercompany/balances?competence=AAAA-MM`): o saldo de cada par de CNPJs e se o mês já pode fechar.
+6. **Fechamento** (`POST /finance/intercompany/closings`, `finance.intercompany.close`):
+   - o mês tem de estar encerrado em todos os fusos das unidades;
+   - pelo saldo líquido de cada par, gera um título a pagar no devedor e um a receber no credor (M10-7);
+   - o título a pagar passa pela conferência e pela aprovação de outra pessoa no M06, e os dois são baixados pelo Financeiro de rede.
+7. **Estorno do fechamento** (`POST /finance/intercompany/closings/:id/reverse`): sem baixa nos títulos, por outra pessoa com `finance.approve`. Os títulos são cancelados, e as linhas voltam ao próximo fechamento.
+
+#### Tabelas (migração `20261201100000_m10c_entre_cnpjs`)
+
+Todas com `tenant_id`, RLS forçado, nas duas listas de limpeza e na matriz de RLS.
+
+| Tabela | O quê | Gravação pelo `sl_app` |
+|---|---|---|
+| `intercompany_settings` | A chave da rede e a taxa por dose, uma linha por rede | INSERT e UPDATE das colunas da configuração, com `version` |
+| `intercompany_entries` | O razão do acerto: dose, transferência e estorno | Só INSERT |
+| `intercompany_closings` | O fechamento do mês | INSERT e UPDATE só das colunas do estorno |
+| `intercompany_closing_pairs` | O saldo de cada par de CNPJs e os dois títulos | Só INSERT |
+| `intercompany_closing_entries` | A ligação de cada linha com o fechamento | Só INSERT |
+
+`finance_titles` ganha a origem `intercompany`, a contraparte `legal_entity` e duas colunas sem UPDATE: `intercompany_closing_id` e `counterparty_legal_entity_id`. O M06 ganha duas categorias do sistema: "Acerto entre CNPJs (a receber)" e "Acerto entre CNPJs (a pagar)".
+
+#### Gatilhos e funções
+
+- `intercompany_settings_guard`: a linha não se apaga, e a versão sobe de 1 em 1.
+- `intercompany_entries_guard`: confere, contra o banco:
+  - na dose: a aplicação valendo, o movimento de consumo dela, o lote, a unidade e o CNPJ de quem aplicou e os da venda;
+  - na transferência: a ligação da linha com o movimento de entrada no destino (`receipt` ou `found`), entre CNPJs diferentes, e as doses do movimento;
+  - no estorno: a aplicação estornada, o movimento do estorno e o espelho da linha original;
+  - o mês de competência, no fuso da unidade do fato.
+- `intercompany_closings_guard`: o fechamento nasce valendo e só passa a estornado, com todos os títulos dele cancelados.
+- `intercompany_closing_pairs_guard`: os dois títulos conferem com o par (direção, CNPJ, unidade, contraparte e valor).
+- `intercompany_closing_entries_guard`: a linha é até o mês do fechamento e não está em outro fechamento valendo.
+- `finance_titles_intercompany_check`: o título do acerto só nasce com o fechamento, na mesma transação.
+- `stock_transfers_nfe_check`: o emitente da chave é o CNPJ da origem.
+- `nfe_access_key_valid()`: o dígito verificador da chave, num CHECK de `stock_transfers.nfe_key`.
+- `intercompany_enabled()`: a chave da rede, para a guarda da dose do agendamento.
+- `intercompany_divergences()`: a conferência do razão do acerto com as aplicações, as transferências e os fechamentos.
+
+#### Regras do razão
+
+- Estoque e financeiro continuam só por INSERT e estorno: o repasse não muda o razão de estoque, e o fechamento só cria títulos.
+- O razão do acerto também é só de inclusão. Ele nunca é alterado: o estorno é uma linha nova com o sinal trocado, e o fechamento liga as linhas por uma tabela à parte.
+- O mês fechado não reabre. O estorno feito depois entra no mês em que foi feito.
+- O custo e a taxa ficam congelados na linha.
+
+#### Perguntas para o proprietário (respondidas em 01/12/2026)
+
+O proprietário aceitou a recomendação das quatro em 01/12/2026 ("Sim pode juntar"): **Q1 A, Q2 A, Q3 A e Q4 A**, como o
+código já faz.
+
+| # | Pergunta | Opções | Recomendação |
+|---|---|---|---|
+| Q1 | Quem arca com a dose **perdida na viagem** entre CNPJs? | **A)** a origem: o destino paga só o que entrou (recebido e encontrado). **B)** o destino: paga tudo o que saiu, como na NF-e. **C)** meio a meio | **A**: o destino nunca teve as doses. O contador confirma o documento |
+| Q2 | Em qual **unidade** de cada CNPJ entram os títulos do acerto? | **A)** na mais antiga do CNPJ (a matriz), sem configurar nada. **B)** escolhida pelo Financeiro a cada fechamento. **C)** uma unidade fixa por CNPJ, na configuração da rede | **A**, que é o que o código faz hoje |
+| Q3 | Quem **fecha** o mês e quem **aprova**? | **A)** o Financeiro de rede fecha (`finance.intercompany.close`); o título a pagar passa pela conferência e pela aprovação de outra pessoa, como as notas de vacina; o estorno do fechamento é de outra pessoa com `finance.approve`. **B)** só o Administrador fecha. **C)** o fechamento já sai aprovado, sem a conferência do M06 | **A**: o controle duplo do M06 continua valendo |
+| Q4 | A chave da rede também segura a **transferência de estoque** entre CNPJs? | **A)** sim: desligada, a transferência fica só no mesmo CNPJ. **B)** não: continua liberada com a NF-e, como no M10a | **A**: a M10-4 diz que o contador confere antes do uso real. A rede real tem um CNPJ só, então nada muda para o Luis hoje |
+
+#### Fora desta versão
+
+- O documento fiscal do acerto (P10, com o contador).
+- A compensação em cadeia entre três ou mais CNPJs: cada par fecha o próprio saldo.
+- A leitura do XML no recebimento da transferência: o XML traz as quantidades e quebraria a conferência cega.
+- O estorno de uma entrada de transferência: o recebimento não se desfaz (ADR-0024).

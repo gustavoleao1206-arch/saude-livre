@@ -147,6 +147,22 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ADR-0020: só metadados do certificado; nunca o arquivo nem a senha.
   'fiscal.certificate_uploaded': ['cnpj', 'serialNumber', 'fingerprint', 'notAfter', 'replacedCertificateId'],
   'fiscal.certificate_removed': ['cnpj', 'fingerprint'],
+  // ADR-0032 §7: a exportação contábil com as contagens e o SHA-256 do ZIP; nunca o conteúdo.
+  'fiscal.accounting_exported': [
+    'month',
+    'partialMonth',
+    'rows.notes',
+    'rows.receipts',
+    'rows.payables',
+    'rows.ledger',
+    'rows.balances',
+    'xmlFiles.authorized',
+    'xmlFiles.cancelled',
+    'withoutXml',
+    'pending',
+    'bytes',
+    'sha256',
+  ],
   // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
   // M09 Pacotes (0.14.0): catálogo da rede, sem dado pessoal.
   'package.created': [
@@ -198,6 +214,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
   'appointment.service_messages_opted_out': ['origin', 'channel'],
   'appointment.next_doses_viewed': ['results'],
+  'calendar_feed.created': ['unitId', 'expiresAt'],
+  'calendar_feed.renewed': ['unitId', 'expiresAt', 'previousFeedId'],
+  'calendar_feed.revoked': ['unitId', 'reason'],
   // ADR-0022: a consulta do cartão CNPJ (dado de pessoa jurídica): a fonte, a situação e os nomes dos campos que mudaram.
   'legal_entity.receita_refreshed': ['source', 'receitaStatus', 'changed'],
   // M12 (ADR-0021): os filtros e o tamanho da exportação, nunca o conteúdo (os relatórios só têm agregados).
@@ -214,6 +233,16 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'rows',
     'truncated',
   ],
+  // M15 (ADR-0027): a exportação completa da rede, só os números (nunca a senha, que não passa pela API).
+  'tenant_export.requested': ['expiresAt'],
+  'tenant_export.generated': ['fileSize', 'tables', 'rows', 'sha256', 'expiresAt'],
+  'tenant_export.downloaded': ['download', 'maxDownloads'],
+  'tenant_export.delivered': ['downloads'],
+  'tenant_export.canceled': ['previousStatus'],
+  // M15d (ADR-0029): a marca da rede (o nome de exibição não é dado pessoal; o logotipo, só os números e o resumo).
+  'settings.brand_updated': ['before.displayName', 'after.displayName'],
+  'settings.brand_logo_updated': ['contentType', 'size', 'width', 'height', 'sha256'],
+  'settings.brand_logo_removed': ['sha256'],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
@@ -344,6 +373,10 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.transfer_cancelled': ['number', 'status', 'reason'],
   'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy'],
   'stock.transfer_resolved': ['number', 'lines', 'reason'],
+  // M10c (ADR-0030): a chave da rede e a taxa; o fechamento e o estorno, com os CNPJs, os valores e os títulos.
+  'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'intercompany.closed': ['number', 'competence', 'dueOn', 'entries', 'pairs', 'titleIds'],
+  'intercompany.closing_reversed': ['number', 'competence', 'reason', 'titleIds'],
   'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason'],
   'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
   'stock.recall_ended': ['lotNumber', 'reason'],

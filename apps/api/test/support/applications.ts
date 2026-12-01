@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { TenantFixture } from './fixtures.js';
@@ -35,6 +36,7 @@ export interface ApplicationFixture {
   outboundMessageId: string;
   optOutId: string;
   legacyRefId: string;
+  calendarFeedId: string;
 }
 
 /**
@@ -335,6 +337,15 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
     const optOut = await tx.serviceMessageOptOut.create({
       data: { tenantId, personId: f.patientId, origin: 'reception', createdBy: f.userId },
     });
+    const calendarFeed = await tx.calendarFeed.create({
+      data: {
+        tenantId,
+        userId: f.userId,
+        unitId: f.unitId,
+        tokenHash: new Uint8Array(randomBytes(32)),
+        expiresAt: new Date(Date.now() + 90 * 86_400_000),
+      },
+    });
     const legacyRef = await tx.patientLegacyRef.create({
       data: {
         tenantId,
@@ -355,6 +366,7 @@ export async function addApplicationRows(client: PrismaClient, f: TenantFixture)
       outboundMessageId: message.id,
       optOutId: optOut.id,
       legacyRefId: legacyRef.id,
+      calendarFeedId: calendarFeed.id,
       applicationLotId: lot.id,
       applicationId: application.id,
       consumeMovementId,

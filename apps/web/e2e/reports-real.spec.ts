@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { addDays, CSRF_HEADER, CSRF_HEADER_VALUE, localDateTimeOf, type SessionContext } from "@sl/contracts";
 import { WEB_ORIGIN } from "./support/env";
-import { readAdminState, writeAdminState, type FullstackAdminState } from "./support/fullstack-state";
+import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
@@ -54,13 +54,12 @@ test.afterAll(async () => {
 /** Próximo código TOTP aceitável (a API recusa repetir um passo); o passo usado fica gravado. */
 async function adminTotp(): Promise<string> {
   let current = totpStep();
-  const step = Math.max(account.lastTotpStep + 1, current);
+  const step = reserveAdminTotpStep();
   while (step > current + 1) {
     await new Promise((resolve) => setTimeout(resolve, secondsLeftInStep() * 1000 + 200));
     current = totpStep();
   }
   account.lastTotpStep = step;
-  writeAdminState(account);
   return totpAtStep(account.secret, step);
 }
 

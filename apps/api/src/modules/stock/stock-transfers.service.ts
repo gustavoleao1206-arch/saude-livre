@@ -31,6 +31,7 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { reserveDueItems } from '../appointments/reservations.js';
+import { assertCrossEntityAllowed, postTransferRepasse } from '../finance/intercompany-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { activeRecallOf, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
@@ -177,6 +178,8 @@ export class StockTransfersService {
     const to = requireUnit(auth, input.toUnitId, 'stock.transfer.request', 'pedir vacinas');
     return this.db.run(async (tx) => {
       const [from] = await this.unitPair(tx, input.fromUnitId, to.id);
+      // M10c (ADR-0030, Q4): entre CNPJs, só com a chave da rede ligada.
+      if (from.legalEntityId !== to.legalEntityId) await assertCrossEntityAllowed(tx);
       const products = await tx.vaccineProduct.findMany({
         where: { id: { in: input.items.map((i) => i.productId) } },
         select: { id: true },
@@ -551,7 +554,20 @@ export class StockTransfersService {
   ) {
     if (!isTransferTemperatureInRange(input.temperature)) throw new ProblemException('stock.transfer_temperature');
     const crossEntity = from.legalEntityId !== to.legalEntityId;
-    if (crossEntity && !input.nfeKey) throw new ProblemException('stock.transfer_nfe_required');
+    if (crossEntity) {
+      // M10c (ADR-0030): a chave da rede ligada (Q4), e a nota emitida pela origem, usada uma vez só.
+      await assertCrossEntityAllowed(tx);
+      if (!input.nfeKey) throw new ProblemException('stock.transfer_nfe_required');
+      const issuer = await tx.legalEntity.findUnique({ where: { id: from.legalEntityId }, select: { cnpj: true } });
+      if (input.nfeKey.slice(6, 20) !== issuer?.cnpj) throw new ProblemException('stock.transfer_nfe_issuer_mismatch');
+      // Dois envios com a mesma chave ao mesmo tempo: o segundo espera e vê o primeiro (o índice único confere de novo).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-transfer-nfe:${tenantId}:${input.nfeKey}`}))`;
+      const used = await tx.stockTransfer.findFirst({
+        where: { nfeKey: input.nfeKey, status: { not: 'cancelled' } },
+        select: { id: true },
+      });
+      if (used) throw new ProblemException('stock.transfer_nfe_duplicate');
+    }
     const lots = await this.lotsById(
       tx,
       input.lines.map((l) => l.lotId),
@@ -677,6 +693,18 @@ export class StockTransfersService {
       recordedBy: auth.user.id,
     });
     await this.link(tx, auth, movementId, lineId, role);
+    // M10c (ADR-0030): entre CNPJs, o destino deve à origem o custo das doses que entraram (fora da faixa também).
+    await postTransferRepasse(tx, {
+      tenantId: auth.session.tenantId,
+      transfer: t,
+      destinationTimezone: to.timezone,
+      lineId,
+      lotId,
+      movementId,
+      doses,
+      now: this.clock.now(),
+      recordedBy: auth.user.id,
+    });
     if (!outOfRange) return;
     const reason = `Transferência nº ${String(t.number)} chegou a ${temperature.toFixed(1).replace('.', ',')} °C`;
     const block = await tx.stockBlock.create({

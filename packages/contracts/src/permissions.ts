@@ -109,6 +109,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Configurar a emissão fiscal de cada CNPJ',
   },
+  // M13 (0.32.0, ADR-0032, F6): o pacote mensal do contador por CNPJ (CSV dos lançamentos e XML das notas). Só de
+  // rede (junta as unidades do CNPJ e os saldos de banco) e sensível (MFA): traz o CPF do tomador.
+  {
+    code: 'fiscal.export',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Exportar para o contador os lançamentos e os XML do mês de cada CNPJ',
+  },
   {
     code: 'sales.read',
     module: 'sales',
@@ -364,6 +373,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Gerenciar contas financeiras, categorias, adquirentes e as configurações das unidades',
   },
+  // M10c (0.33.0, ADR-0030): fechar o acerto mensal entre CNPJs (gera os títulos no M06). Sensível e só de rede: pela
+  // regra do papel, vai ao Administrador e ao Financeiro de rede. Estornar o fechamento pede `finance.approve`.
+  {
+    code: 'finance.intercompany.close',
+    module: 'finance',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Fechar o acerto mensal entre os CNPJs da rede',
+  },
   {
     code: 'reports.read',
     module: 'reports',
@@ -420,6 +438,15 @@ export const PERMISSION_CATALOG = [
     sensitive: true,
     networkOnly: true,
     description: 'Gerenciar configurações de segurança',
+  },
+  // M15a e M15c (0.30.1, ADR-0027): pedir, baixar e confirmar a exportação completa da rede (portabilidade). Só o
+  // Administrador da rede; sensível (MFA).
+  {
+    code: 'admin.data.export',
+    module: 'admin',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Pedir e baixar a exportação completa dos dados da rede',
   },
 ] as const;
 

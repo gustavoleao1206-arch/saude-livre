@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EmailSchema } from './common.js';
+import { EmailSchema, UuidSchema } from './common.js';
 
 /**
  * Senha nova: 12 a 128 caracteres (NIST 800-63B), sem regras de composição.
@@ -46,6 +46,33 @@ export const LoginRequestSchema = z
   .object({ email: EmailSchema, password: SuppliedPasswordSchema })
   .meta({ id: 'LoginRequest' });
 export type LoginRequest = z.input<typeof LoginRequestSchema>;
+
+/**
+ * M15b (0.30.2, ADR-0028): resposta do `POST /auth/login`. Além dos passos de sempre, `tenant_selection_required`
+ * quando a senha confere em mais de uma rede com o mesmo e-mail: `tenants` traz só essas redes (id e nome), em ordem de
+ * nome, e nenhuma sessão é aberta. A escolha vai em `POST /auth/login/tenant`, em até 2 minutos, no mesmo navegador
+ * (cookie `HttpOnly` da escolha). Quem não sabe a senha não vê rede nenhuma: a falha é sempre `auth.invalid_credentials`.
+ */
+export const LoginStatusSchema = z.enum([...AuthStatusSchema.options, 'tenant_selection_required']);
+export type LoginStatus = z.infer<typeof LoginStatusSchema>;
+
+export const LoginTenantOptionSchema = z.object({ id: UuidSchema, name: z.string() }).meta({ id: 'LoginTenantOption' });
+export type LoginTenantOption = z.infer<typeof LoginTenantOptionSchema>;
+
+export const LoginResponseSchema = z
+  .object({
+    status: LoginStatusSchema,
+    /** Só com `tenant_selection_required`. */
+    tenants: z.array(LoginTenantOptionSchema).min(2).max(5).optional(),
+  })
+  .meta({ id: 'LoginResponse' });
+export type LoginResponse = z.infer<typeof LoginResponseSchema>;
+
+/** `POST /auth/login/tenant`: a rede escolhida, entre as da resposta do login. */
+export const SelectLoginTenantRequestSchema = z
+  .strictObject({ tenantId: UuidSchema })
+  .meta({ id: 'SelectLoginTenantRequest' });
+export type SelectLoginTenantRequest = z.infer<typeof SelectLoginTenantRequestSchema>;
 
 const TOTP_MESSAGE = 'Informe os 6 dígitos do aplicativo autenticador';
 

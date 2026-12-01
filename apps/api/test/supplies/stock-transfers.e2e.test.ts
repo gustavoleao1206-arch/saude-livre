@@ -241,12 +241,29 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     expect(await divergencias()).toEqual([]);
   });
 
-  it('entre CNPJs, o envio exige a chave da NF-e de transferência (M10-6)', async () => {
+  it('entre CNPJs, o envio exige a chave da rede e a chave da NF-e de transferência da origem (M10-6, ADR-0030)', async () => {
+    // M10c (Q4): com a chave da rede desligada (o padrão), nada sai para outro CNPJ.
+    expectProblem(await enviar(admin, 1, {}, mcz, ssa), 409, 'stock.transfer_other_entity');
+    expectStatus(await admin.patch('/finance/intercompany/settings', { version: 0, crossEntityEnabled: true }), 200);
     expectProblem(await enviar(admin, 1, {}, mcz, ssa), 422, 'stock.transfer_nfe_required');
-    const first43 = `272611${sup.fornecedorCnpj}55001000000777112345678`;
-    const nfeKey = first43 + String(nfeAccessKeyCheckDigit(first43));
+    const chaveDe = (cnpj: string, numero: number) => {
+      const first43 = `272611${cnpj}55001${String(numero).padStart(9, '0')}112345678`;
+      return first43 + String(nfeAccessKeyCheckDigit(first43));
+    };
+    // A nota de transferência é emitida pela origem: a chave com o CNPJ do fornecedor é recusada.
+    expectProblem(
+      await enviar(admin, 1, { nfeKey: chaveDe(sup.fornecedorCnpj, 777) }, mcz, ssa),
+      422,
+      'stock.transfer_nfe_issuer_mismatch',
+    );
+    const cnpjMcz = ((await admin.get('/me')).body as { units: { id: string; legalEntityCnpj: string }[] }).units.find(
+      (u) => u.id === mcz,
+    )!.legalEntityCnpj;
+    const nfeKey = chaveDe(cnpjMcz, 777);
     const enviada = transferencia(await enviar(admin, 1, { nfeKey }, mcz, ssa), 201);
     expect(enviada).toMatchObject({ crossEntity: true, nfeKey, status: 'in_transit' });
+    // A mesma nota não serve a outra transferência.
+    expectProblem(await enviar(admin, 1, { nfeKey }, mcz, ssa), 409, 'stock.transfer_nfe_duplicate');
     // No mesmo CNPJ, a chave é ignorada.
     const mesmo = transferencia(await enviar(admin, 1, { nfeKey }), 201);
     expect(mesmo).toMatchObject({ crossEntity: false, nfeKey: null });

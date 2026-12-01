@@ -59,10 +59,13 @@ sl_wipe_tenant_data() {
       "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "rnds_outbox",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
-      "service_message_opt_outs", "patient_legacy_refs",
+      "service_message_opt_outs", "patient_legacy_refs", "calendar_feeds",
       "stock_transfers", "stock_transfer_items", "stock_transfer_lines", "stock_transfer_movements",
+      "intercompany_settings", "intercompany_entries", "intercompany_closings", "intercompany_closing_pairs",
+      "intercompany_closing_entries",
       "notification_seen", "notification_settings",
-      "login_attempts"];
+      "tenant_exports", "tenant_export_chunks", "tenant_brands", "tenant_domains",
+      "login_attempts", "platform_events"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });
     await client.connect();

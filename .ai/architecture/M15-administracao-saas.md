@@ -162,3 +162,49 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 | M15d e M15e | Claude | Marca e limites por rede: API, logotipo e conferência dos limites |
 | Telas | Codex | Escolha da rede no login, mensagem da rede suspensa, marca da rede, configuração da marca e aviso dos limites |
 | Integração | Claude | E2E de ponta a ponta com duas redes e o roteiro no README |
+
+### 9.1 Situação da Fase B (01/12/2026, branch `feature/claude-m15-saas`)
+
+| Passo | Situação |
+|---|---|
+| M15a e M15c: comandos e auditoria da plataforma | Feito (`408f860`, ADR-0026) |
+| M15a e M15c: exportação da rede | Feito (`90ebf72`, ADR-0027): pedida no sistema, gerada no servidor, ZIP AES-256, senha por outro canal |
+| M15b: o mesmo e-mail em várias redes | Feito (`743bb62`, ADR-0028, revê o ADR-0008), com a suíte de isolamento de três redes |
+| M15d: marca por rede (API) | Feito (`e82f046`, ADR-0029) |
+| M15e: limites por rede | Feito (`863ef84`, ADR-0031) |
+| Telas | Tarefa do Codex `T-M15` (número na junção), com as fachadas do web prontas |
+| Integração | E2E de ponta a ponta com duas redes e o roteiro no README, depois das telas |
+| Encerramento da rede (passo 3, eliminação depois do prazo) | Não feito: o prazo foi decidido (M15-6 A, 30 dias depois da confirmação do recebimento) |
+
+## 10. Perguntas ao proprietário (Fase B, 01/12/2026)
+
+A análise e as decisões M15-1 a M15-4 não cobrem estes pontos de negócio. Recomendação marcada.
+
+**Respondidas em 01/12/2026:** o proprietário aceitou a recomendação das quatro ("Sim pode juntar"): **M15-5 A, M15-6 A,
+M15-7 A e M15-8 A**. O código já segue a M15-5, a M15-7 e a M15-8. A M15-6 (eliminar os dados 30 dias depois da
+confirmação do recebimento) é a regra do passo 3 do encerramento, que continua por fazer.
+
+**M15-5 — Exportação de uma rede suspensa.** O administrador da rede suspensa não entra no sistema, então não pede nem
+baixa a exportação. O comando hoje recusa a rede suspensa.
+- **(A) Recomendada.** A equipe da plataforma reativa a rede só pelo tempo da entrega, com o motivo registrado na
+  auditoria da plataforma, e suspende de novo depois da confirmação do recebimento.
+- (B) A rede suspensa deixa o administrador entrar só na tela da exportação. Muda o login e a sessão, e a superfície
+  de ataque fica maior.
+- (C) A equipe da plataforma entrega o arquivo fora do sistema, em mídia, e o arquivo sai do servidor.
+
+**M15-6 — Prazo para eliminar os dados depois do encerramento** (passo 3 do encerramento, seção 3.1). Até o contrato
+SaaS existir, é o prazo padrão do contrato.
+- **(A) Recomendada.** 30 dias depois da confirmação do recebimento da exportação: dá tempo de pedir de novo e segue a
+  minimização da LGPD. As cópias de segurança somem quando vencem.
+- (B) 90 dias depois do encerramento, confirmada ou não a exportação.
+- (C) Prazo de cada contrato, sem padrão.
+
+**M15-7 — Limites das redes novas.**
+- **(A) Recomendada.** Sem limite até haver decisão comercial: o limite é só operacional (seção 3.5), e a equipe da
+  plataforma o grava quando quiser, com `platform tenant-limits`.
+- (B) Um padrão para toda rede nova, por exemplo 5 unidades e 50 usuários ativos.
+
+**M15-8 — Prazos da exportação.** O padrão técnico de hoje: 30 dias para a plataforma gerar o pedido, 72 horas para
+baixar e até 5 downloads.
+- **(A) Recomendada.** Manter.
+- (B) Prazo maior para baixar, de 7 dias. O arquivo cifrado fica mais tempo no servidor e nas cópias de segurança.

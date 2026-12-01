@@ -1,5 +1,140 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.33.0 — 2026-12-01 (M10c, ADR-0030: operações entre CNPJs da mesma rede; número provisório)
+
+Decisões M10-4 a M10-7 do proprietário. As perguntas Q1 a Q4 do ADR seguem a recomendação até a resposta.
+
+### Acrescentado
+- `finance-intercompany.ts`, com todas as rotas de rede e sem pessoa:
+  - `GET /finance/intercompany/settings` (`finance.read` ou `admin.settings.manage`) → `IntercompanySettings`: a chave da rede (`crossEntityEnabled`, desligada por padrão), a taxa por dose (`feePerDose`, começa em zero), a versão (0 sem gravação) e quem mudou;
+  - `PATCH /finance/intercompany/settings` (`IntercompanySettingsUpdate`, com `version`): a chave pede `admin.settings.manage` e a taxa `finance.settings.manage`. A taxa vai até R$ 1.000,00 e vale para as doses aplicadas depois;
+  - `GET /finance/intercompany/entries` (`IntercompanyEntryListQuery`: `competence`, `legalEntityId`, `kind`, `open`, `closingId`) → `IntercompanyEntryPage`, o extrato: o tipo (`dose` ou `transfer`), o estorno, o mês, o credor e o devedor (CNPJ e unidade), o lote, as doses, o custo por dose, a taxa, o valor com sinal, o número da transferência e o fechamento valendo;
+  - `GET /finance/intercompany/balances?competence=AAAA-MM` → `IntercompanyBalance`, a prévia: o saldo líquido de cada par de CNPJs em aberto até o mês, se o mês terminou e se dá para fechar;
+  - `GET /finance/intercompany/closings` e `GET /finance/intercompany/closings/:id` → `IntercompanyClosing`, com os pares, as unidades e os dois títulos do M06;
+  - `POST /finance/intercompany/closings` (`finance.intercompany.close`, `Idempotency-Key`; `IntercompanyClosingCreate`: `competence`, `dueOn`, `note`);
+  - `POST /finance/intercompany/closings/:id/reverse` (`finance.approve`, outra pessoa, `Idempotency-Key`; `IntercompanyClosingReverse`: `version`, `reason`).
+- Utilitários: `CompetenceSchema`, `intercompanyAmountCents()` (a conta do banco: `round(doses × custo, 2) + doses × taxa`), `competenceOf()` e `firstDayAfter()`.
+- Permissão `finance.intercompany.close` (módulo `finance`, sensível, só de rede). Pela regra do papel, vai ao Administrador e ao Financeiro de rede.
+- M06:
+  - a origem de título `intercompany` e a contraparte `legal_entity` (o outro CNPJ da rede, com o id dele em `counterparty.id`);
+  - as categorias do sistema `intercompany_income` ("Acerto entre CNPJs (a receber)") e `intercompany_expense` ("Acerto entre CNPJs (a pagar)"). A de receita entra em `SALE_INCOME_CATEGORY_KEYS`: a receita extra do caixa e a receita recebida não a aceitam;
+  - o título a pagar do acerto pede a aprovação de outra pessoa (`approvalRequired`) e não se edita nem se cancela pelo M06.
+- Auditoria: `intercompany.settings_changed`, `intercompany.closed` e `intercompany.closing_reversed`, com a entidade `intercompany_closing`.
+- Problemas:
+  - `stock.transfer_nfe_issuer_mismatch` (422): a chave não é do CNPJ da origem;
+  - `stock.transfer_nfe_duplicate` (409): a mesma nota em duas transferências;
+  - `stock.transfer_other_entity` (409): a transferência entre CNPJs com a chave da rede desligada, no pedido e no envio;
+  - `intercompany.month_open`, `intercompany.already_closed`, `intercompany.nothing_to_close`, `intercompany.closing_state`, `intercompany.closing_settled` e `intercompany.no_unit` (409), e `intercompany.self_reversal` (403).
+
+### Mudou
+- `dose.other_entity` só sai com a chave da rede desligada. Ligada, a dose avulsa vale em qualquer unidade da rede, e a de pacote nas unidades que a versão autoriza.
+- A transferência entre CNPJs passa a exigir a chave da rede ligada, a nota emitida pela origem e uma nota diferente por transferência.
+
+## 0.32.0 — 2026-12-01 (M13, item 7: exportação contábil mensal por CNPJ — C-35, ADR-0032, decisão F6)
+
+Número provisório: o `develop` está na 0.29.0 e as branches abertas usam a 0.30.x e a 0.31.0. Na junção, a versão segue a próxima livre.
+
+### Acrescentado
+- Permissão `fiscal.export` (módulo `fiscal`, sensível e só de rede). Pela regra dos papéis, vai ao Administrador e ao Financeiro; as redes existentes a recebem pelo seed (código novo). O Gerente e o Auditor ficam sem ela.
+- `fiscal-export.ts`:
+  - `GET /fiscal/accounting-export?legalEntityId&month` (`FiscalAccountingExportQuery`, mês `AAAA-MM` de 2020-01 até o corrente, com CSRF na leitura) → `application/zip` (`attachment`, `no-store`), com o nome `fiscalExportFileName(cnpj, month)`;
+  - `GET /fiscal/accounting-export/options` → `FiscalExportOptions`: os CNPJs da rede com o mês mais recente aceito e o sugerido (o anterior), o primeiro mês e o limite por hora;
+  - `FISCAL_EXPORT_CONTENTS` (os arquivos do pacote, para a tela), `FISCAL_EXPORTS_PER_HOUR` (10), `FISCAL_EXPORT_MAX_DOCUMENTS` (20.000), `previousFiscalMonth` e `fiscalMonthRange`.
+- O pacote: `LEIA-ME.txt`, `notas-fiscais.csv`, `recebimentos.csv`, `contas-a-pagar.csv`, `livro-razao.csv`, `saldos-das-contas.csv` e `xml/autorizadas|canceladas/NFSe-<número>_<chave>.xml`. As colunas estão no ADR-0032 §5.
+  - CSV com BOM UTF-8, `;`, CRLF, uma linha de cabeçalho, datas `AAAA-MM-DD`, vírgula decimal, CPF e CNPJ com máscara e proteção contra fórmula.
+- Problemas `fiscal.export_limit_reached` (429, `retryAfterSeconds`) e `fiscal.export_too_large` (422).
+- Ação de auditoria `fiscal.accounting_exported` (entidade `legal_entity`): o mês, as linhas de cada arquivo, os XML incluídos, as notas sem XML, o tamanho e o SHA-256 do ZIP. Nunca o conteúdo.
+
+### Banco
+- O domínio do contador de uso (`usage_counters.bucket`) ganha `fiscal_export`. Nenhuma tabela nova.
+
+## 0.31.0 — 2026-11-30 (M07: calendário no sistema e link de assinatura .ics; número provisório)
+
+Decisões CE1 a CE5 (`.ai/architecture/M07-calendario-externo.md`), aceitas pelo proprietário em 30/11/2026: "Aceito todas".
+
+### Adicionado
+- `calendar.ts`, com quatro partes:
+  - **Contagem por dia:** `AppointmentCalendarQuery` e `AppointmentCalendar`, para `GET /appointments/calendar`. Até 42 dias, só contagens, sem nomes.
+  - **Link de assinatura:** `CalendarFeedCreateRequest`, `CalendarFeed`, `CalendarFeedCreated` (o endereço aparece uma vez) e `CalendarFeedList`, com as constantes de validade (90 dias), de janela (de 7 dias atrás a 60 dias à frente) e do token.
+  - **Gerador iCalendar à mão:** `buildIcs`, `icsText`, `icsDate` e `icsFold` (RFC 5545), sem dependência nova.
+  - **Título do evento:** `calendarEventSummary`, que dá "Agendamento · <unidade>", sem nome (CE2).
+
+## 0.30.4 — 2026-12-01 (M15e: limites por rede — ADR-0031; número provisório)
+
+### Acrescentado
+- `GET /settings/limits` (`admin.users.manage`, `admin.units.manage` ou `admin.settings.manage`) → `TenantLimits`. Para as unidades ativas e os usuários ativos, traz:
+  - o uso (`active`) e o limite (`max`, nulo sem limite);
+  - quanto falta (`remaining`, 0 = criar e reativar bloqueados);
+  - o aviso `near`, a partir de 80% (`TENANT_LIMIT_NEAR_RATIO`).
+- Problemas `tenant.unit_limit_reached` e `tenant.user_limit_reached` (409, com o uso no `detail`), em `POST /units`, `POST /units/:id/reactivate`, `POST /users` e `POST /users/:id/reactivate`.
+- Os limites são gravados só pela plataforma (`platform tenant-limits`). Desativar e baixar o limite nunca tiram o acesso de ninguém.
+
+## 0.30.3 — 2026-12-01 (M15d: marca por rede — ADR-0029; número provisório)
+
+### Acrescentado
+- `SessionContext.brand` (`Brand`: o nome de exibição ou o da rede, e o `logoUrl` versionado ou nulo) e `SessionContext.demonstration` (mostrar "Ambiente de demonstração"). A API sempre envia os dois; no esquema são opcionais só por compatibilidade com os dados fictícios dos testes do web.
+- `GET /brand/logo` (qualquer sessão completa): o logotipo da rede da sessão, com cache privado de longo prazo (a URL muda com a versão) e ETag.
+- `GET /public/brand?host=` (sem sessão) → `PublicBrand`, a marca do endereço para a tela de login.
+  - `tenant` é nulo num endereço sem rede, e então vale a marca do produto.
+  - `demonstration` vem junto.
+  - A resposta nunca traz a rede.
+  - O endereço é normalizado (minúsculas, sem porta); IP e curinga dão `validation_failed`.
+- `GET /public/brand/logo?host=` (sem sessão): o logotipo do endereço, com cache público de 1 dia.
+- `GET /settings/brand` e `PATCH /settings/brand` (`admin.settings.manage`, só de rede) → `BrandSettings`:
+  - o nome da rede e o nome de exibição (`UpdateBrandSettingsRequest`: de 2 a 60 caracteres, ou nulo);
+  - o logotipo (tipo, tamanho, dimensões, SHA-256 e URL);
+  - os endereços, cadastrados pela plataforma, só para leitura.
+- `PUT /settings/brand/logo`: o corpo é a própria imagem, PNG, JPEG ou WebP, até 200 KB, com lados de 16 a 4096 px.
+  - O `Content-Type` precisa bater com os bytes; SVG não é aceito.
+  - Fora disso, `brand.logo_invalid` (422). Acima de 256 KB, `validation_failed` (413).
+- `DELETE /settings/brand/logo?sha256=` (`RemoveBrandLogoQuery`): tira o logotipo só se o SHA-256 for o do atual, como um If-Match; outro dá `resource.not_found`.
+- Auditoria: `settings.brand_updated`, `settings.brand_logo_updated` e `settings.brand_logo_removed`.
+- Constantes `BRAND_LOGO_MAX_BYTES`, `BRAND_LOGO_MIN_SIDE`, `BRAND_LOGO_MAX_SIDE` e `BRAND_LOGO_TYPES`, e a função `normalizeHostname`.
+
+## 0.30.2 — 2026-12-01 (M15b: o mesmo e-mail em várias redes — ADR-0028, revê o ADR-0008; número provisório)
+
+### Mudou
+- O e-mail do usuário é único **por rede**. `identity.email_duplicate` (409) vale só dentro da rede, com a mensagem "Já existe um usuário com este e-mail nesta rede." O e-mail de outra rede é aceito como qualquer outro, sem revelar nada dela.
+- `POST /auth/login` devolve `LoginResponse`, o `AuthStatusResponse` de sempre mais o passo `tenant_selection_required`.
+  - Esse passo vem quando a senha confere em mais de uma rede com o mesmo e-mail.
+  - `tenants` traz o id e o nome de **só** essas redes (2 a 5), em ordem de nome.
+  - Nenhuma sessão é aberta nesse passo; a API grava o cookie `HttpOnly` da escolha, de 2 minutos.
+  - A falha continua sempre `auth.invalid_credentials`, igual para nenhuma, uma ou várias contas.
+
+### Acrescentado
+- `POST /auth/login/tenant` (`SelectLoginTenantRequest`: `{ tenantId }`) → `AuthStatusResponse`.
+  - Só com o cookie da escolha e só para uma rede da lista; fora disso, `auth.login_choice_expired` (401).
+  - Daí em diante segue o login de sempre daquela conta: `auth.account_disabled`, `auth.tenant_suspended`, `auth.temporary_password_expired`, MFA e dispositivo confiável dela.
+- Esquemas `LoginStatus`, `LoginTenantOption`, `LoginResponse` e `SelectLoginTenantRequest`; problema `auth.login_choice_expired`.
+
+## 0.30.1 — 2026-12-01 (M15a e M15c: exportação completa da rede — ADR-0027; número provisório)
+
+### Acrescentado
+- Permissão `admin.data.export` (módulo `admin`, só de rede, sensível: MFA). Pela regra dos papéis, só o Administrador da rede a recebe.
+- `GET /tenant-exports` → `TenantExportList`: as 20 últimas exportações da rede, da mais nova. Cada `TenantExport` traz:
+  - a situação (`requested`, `ready`, `delivered`, `expired` ou `canceled`) e quem pediu;
+  - o prazo do passo atual (`expiresAt`): 30 dias para a plataforma gerar e, depois de pronta, 72 horas para baixar;
+  - o arquivo, só enquanto pronta (`file`: nome, tamanho, SHA-256, tabelas e linhas);
+  - os downloads (até 5) e quem confirmou ou cancelou.
+- `POST /tenant-exports` (`{ confirm: true }`) → `TenantExport` (201). Uma aberta por rede; a segunda recebe `tenant_export.already_open` (409).
+- `POST /tenant-exports/:id/cancel` e `POST /tenant-exports/:id/confirm` → `TenantExport`. Os dois apagam o arquivo do servidor. A confirmação só vale depois de baixar (`tenant_export.not_downloaded`).
+- `GET /tenant-exports/:id/file` → o ZIP cifrado (`application/zip`, `attachment`, `no-store`, `X-Content-SHA256`).
+  - Exige o CSRF também na leitura, como o CSV dos relatórios.
+  - É auditado. A partir do sexto download, a resposta é `tenant_export.download_limit_reached` (429).
+- A senha do ZIP não passa pela API: a plataforma a entrega por telefone ou pessoalmente.
+- Problemas `tenant_export.already_open`, `tenant_export.not_ready`, `tenant_export.not_open`, `tenant_export.not_downloaded` e `tenant_export.download_limit_reached`.
+- Auditoria: as ações `tenant_export.requested`, `tenant_export.generated` (pela plataforma, sem pessoa), `tenant_export.downloaded`, `tenant_export.delivered` e `tenant_export.canceled`, e a entidade `tenant_export`.
+- Constantes `TENANT_EXPORT_REQUEST_DAYS`, `TENANT_EXPORT_DOWNLOAD_HOURS`, `TENANT_EXPORT_MAX_DOWNLOADS` e `TENANT_EXPORT_STATUS_LABELS`.
+
+## 0.30.0 — 2026-11-29 (M15a e M15c: comandos da plataforma — ADR-0026)
+
+### Acrescentado
+- Problema `auth.tenant_suspended` (403): a rede suspensa pela plataforma.
+  - No login, só depois de a senha conferir (a senha errada recebe o `auth.invalid_credentials` de sempre).
+  - Em qualquer rota com sessão: a sessão aberta é encerrada e a resposta é essa, inclusive para quem volta com a sessão já encerrada pelo comando.
+  - Documentado nas rotas de sessão completa (`ADMIN_READ_PROBLEMS`) e em `/me`.
+- Nenhuma rota nova: os comandos da plataforma (criar, suspender, reativar e listar as redes) rodam só no servidor (`pnpm --filter @sl/api platform`), com o papel de migração.
+
 ## 0.29.0 — 2026-11-29 (M06, frente 3: o painel gerencial — C-24, decisões 38 a 40)
 
 ### Acrescentado

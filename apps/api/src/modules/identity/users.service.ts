@@ -44,6 +44,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { membershipKey, resolveMemberships } from './membership-grants.js';
 import { grantsOf, mfaEnrolledIds, toMemberships, toUser, USER_SELECT, type UserRow } from './user-view.js';
+import { assertUserCapacity } from '../../core/limits/tenant-limits.js';
 
 export type CreateUserInput = z.output<typeof CreateUserRequestSchema>;
 export type ProfessionalRegistryUpdateInput = z.output<typeof ProfessionalRegistryUpdateRequestSchema>;
@@ -128,6 +129,8 @@ export class UsersService {
 
     const user = await this.db.run(async (tx) => {
       const memberships = await resolveMemberships(tx, scope, input.memberships);
+      // M15e (ADR-0031): o limite de usuários ativos da rede, com a linha da rede travada.
+      await assertUserCapacity(tx, auth.session.tenantId);
       let created: { id: string };
       try {
         created = await tx.user.create({
@@ -316,6 +319,7 @@ export class UsersService {
       const target = await this.lockManageable(tx, scope, id);
       if (target.status === status) return this.view(tx, target);
       if (status === 'active') {
+        await assertUserCapacity(tx, auth.session.tenantId);
         await tx.user.update({ where: { id: target.id }, data: { status } });
         await this.audit.record(
           {

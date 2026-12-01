@@ -15,7 +15,9 @@ export async function importAuth(
   const { tenantId, unitId, now } = input;
   const found = await db.runAs({ tenantId }, async (tx) => {
     const user = await tx.user.findFirst({
-      where: { email: input.actorEmail.trim().toLowerCase(), status: 'active' },
+      // Filtro explícito pela rede: o e-mail é único só POR REDE (M15b, ADR-0028), e o papel dono enxerga os usuários
+      // de todas as redes (política do login).
+      where: { tenantId, email: input.actorEmail.trim().toLowerCase(), status: 'active' },
       select: { id: true, name: true, email: true },
     });
     const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });

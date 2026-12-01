@@ -47,10 +47,13 @@ import { OfficialRecordsModule } from './modules/official-records/official-recor
 import { CrmModule } from './modules/crm/crm.module.js';
 import { PackagesModule } from './modules/packages/packages.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
+import { CalendarFeedsModule } from './modules/calendar-feeds/calendar-feeds.module.js';
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
+import { TenantExportsModule } from './modules/tenant-exports/tenant-exports.module.js';
+import { BrandModule } from './modules/brand/brand.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purchase-suggestions.module.js';
 
@@ -82,6 +85,8 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     LookupsModule,
     AuditEventsModule,
     SettingsModule,
+    TenantExportsModule,
+    BrandModule,
     NotificationsModule,
     PurchaseSuggestionsModule,
     PatientsModule,
@@ -97,6 +102,7 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     ReportsModule,
     MessagingModule,
     AppointmentsModule,
+    CalendarFeedsModule,
     FinanceModule,
     DashboardModule,
     SalesModule,
