@@ -61,6 +61,7 @@ import { semearAgenda } from '../support/appointments.js';
 import { semearPacotes } from '../support/packages.js';
 import { semearExportacao } from '../support/tenant-exports.js';
 import { semearMarca } from '../support/brand.js';
+import { semearImportacao } from '../support/data-imports.js';
 import { semearSuprimentos } from '../support/supplies.js';
 
 /**
@@ -809,6 +810,9 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (M15d, ADR-0029) Nome de exibição, logotipo e endereço próprios em cada rede.
   const marcaA = await semearMarca(owner, admin, tenantA, 'a');
   const marcaB = await semearMarca(owner, adminB, redeB.tenantId, 'b');
+  // (ADR-0033) Uma importação de fornecedores com a prévia pronta em cada rede (só na memória da API).
+  const importacaoA = await semearImportacao(admin, 'A');
+  const importacaoB = await semearImportacao(adminB, 'B');
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -841,6 +845,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     pacotes: pacotesA,
     exportacaoId: exportacaoA,
     marca: marcaA,
+    importacaoId: importacaoA,
   };
   const B: Lado = {
     nome: 'B',
@@ -870,6 +875,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     pacotes: pacotesB,
     exportacaoId: exportacaoB,
     marca: marcaB,
+    importacaoId: importacaoB,
   };
 
   return {

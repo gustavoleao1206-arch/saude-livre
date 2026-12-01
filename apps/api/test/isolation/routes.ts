@@ -10,6 +10,7 @@ import {
   type PublicBrand,
   type SecuritySettings,
   type TenantExportList,
+  type DataImportList,
   type TenantLimits,
   type SessionContext,
   UNIT_HEADER,
@@ -91,6 +92,8 @@ export interface Lado {
   readonly exportacaoId: string;
   /** (M15d, ADR-0029) Endereço da rede (cadastrado pela plataforma), com nome de exibição e logotipo próprios. */
   readonly marca: { readonly dominio: string; readonly nome: string; readonly logoSha256: string };
+  /** (ADR-0033) Importação de fornecedores com a prévia pronta (só na memória da API). */
+  readonly importacaoId: string;
 }
 
 export type PersonaChave =
@@ -3865,6 +3868,56 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/tenant-exports/${id}/confirm`,
         vic.exportacaoId,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- importação de planilhas (ADR-0033)
+  'GET /imports': {
+    acesso: permissao('admin.data.import', 'network'),
+    inocua: () => ({ caminho: '/imports', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/imports');
+      if (!v.status('GET /imports', res, 200)) return;
+      const ids = (res.body as DataImportList).items.map((item) => item.id);
+      v.verdade('GET /imports traz a importação da própria rede', ids.includes(atk.importacaoId));
+      v.verdade('GET /imports não traz a da outra rede', !ids.includes(vic.importacaoId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /imports/{kind}': {
+    acesso: permissao('admin.data.import', 'network'),
+    // Sem o arquivo no corpo (JSON vazio): recusado antes de ler qualquer coisa, sem criar a importação.
+    inocua: () => ({ caminho: '/imports/suppliers', corpo: {}, status: [422] }),
+    tenant: na('Sem alvo: a importação é sempre da rede e da pessoa da sessão; o envio não leva id de outra rede.'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /imports/{id}': {
+    acesso: permissao('admin.data.import', 'network'),
+    inocua: () => ({ caminho: `/imports/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /imports/:id', atk.admin, 'get', (id) => `/imports/${id}`, vic.importacaoId),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /imports/{id}/confirm': {
+    acesso: permissao('admin.data.import', 'network'),
+    inocua: () => ({ caminho: `/imports/${rnd()}/confirm`, status: [404], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /imports/:id/confirm',
+        atk.admin,
+        'post',
+        (id) => `/imports/${id}/confirm`,
+        vic.importacaoId,
+        undefined,
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /imports/{id}/cancel': {
+    acesso: permissao('admin.data.import', 'network'),
+    inocua: () => ({ caminho: `/imports/${rnd()}/cancel`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'POST /imports/:id/cancel', atk.admin, 'post', (id) => `/imports/${id}/cancel`, vic.importacaoId),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- limites da rede (M15e, ADR-0031)

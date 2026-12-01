@@ -4,6 +4,7 @@ import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swag
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import { DATA_IMPORT_FILE_TYPES, DATA_IMPORT_MAX_BYTES } from '@sl/contracts';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
 import { ContractValidationPipe } from './core/errors/validation.js';
@@ -41,6 +42,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   app.use(
     '/api/v1/settings/brand/logo',
     express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '256kb' }),
+  );
+  // (ADR-0033) A planilha chega como o próprio arquivo, só nas duas rotas de envio e só nos dois tipos aceitos: até
+  // 5 MB (acima, o leitor recusa com 413). O corpo nunca vai para o log (o pino só registra método, caminho e status).
+  app.use(
+    ['/api/v1/imports/patients', '/api/v1/imports/suppliers'],
+    express.raw({ type: [...DATA_IMPORT_FILE_TYPES], limit: DATA_IMPORT_MAX_BYTES }),
   );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
