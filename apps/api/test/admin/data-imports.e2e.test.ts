@@ -12,6 +12,8 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { DATA_IMPORT_POLICY, dataImportPolicy } from '../../src/modules/data-imports/data-import-policy.js';
+import { DataImportsService } from '../../src/modules/data-imports/data-imports.service.js';
+import type { RequestAuth } from '../../src/core/auth/request-auth.js';
 import { decodeCsv, parseCsvRecords } from '../../src/modules/patients/legacy-import/csv.js';
 import { SuppliersService } from '../../src/modules/suppliers/suppliers.service.js';
 import { buildBootstrapPlan } from '../../src/scripts/bootstrap/bootstrap-plan.js';
@@ -614,5 +616,33 @@ describe('importação de planilhas pela tela (ADR-0033)', () => {
     const feita = await cadastrar(admin, denovo.id);
     expect(feita.result).toMatchObject({ created: 1, alreadyRegistered: 2 });
     expect((await fornecedoresDaRede()).map((s) => s.cnpj).sort()).toEqual([CNPJ_ZERO, CNPJ_EXISTE, CNPJ_NOVO].sort());
+  });
+
+  it('a API desligando no meio da carga: para como falha, nunca como concluída', async () => {
+    const outra = await createTestApp({ clock: t.clock });
+    const browser = new TestBrowser(outra);
+    for (const [name, value] of admin.cookies) browser.cookies.set(name, value);
+    const pronta = await enviarEEsperar(browser, 'suppliers', buildXlsx(fornecedores()), DATA_IMPORT_XLSX_TYPE);
+    const service = outra.app.get(SuppliersService);
+    const original = service.create.bind(service);
+    let liberar = () => {};
+    const portao = new Promise<void>((resolve) => {
+      liberar = resolve;
+    });
+    vi.spyOn(service, 'create').mockImplementation(async (...args) => {
+      await portao;
+      return original(...args);
+    });
+    const res = await browser.post(`/imports/${pronta.id}/confirm`, undefined, chave());
+    expectStatus(res, 200);
+    expect((res.body as DataImport).status).toBe('running');
+    const imports = outra.app.get(DataImportsService);
+    const fechando = outra.close();
+    liberar();
+    await fechando;
+    const auth = { session: { tenantId: net.tenantId }, user: { id: net.admin.id } } as unknown as RequestAuth;
+    const item = imports.get(auth, pronta.id);
+    expect(item.status).toBe('failed');
+    expect(item.result).not.toBeNull();
   });
 });

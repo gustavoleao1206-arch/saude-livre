@@ -83,13 +83,18 @@ interface Job {
   failureType: string | null;
   confirmed: { readonly at: Date; readonly userId: string; readonly name: string } | null;
   finishedAt: Date | null;
-  /** A conferência cancelada para de consultar. */
+  /** A conferência cancelada para de consultar (a carga não para por isso: só no desligamento da API). */
   stop: boolean;
 }
 
 interface RunOutcome {
   readonly counts: DataImportCounts;
   readonly issues: DataImportIssue[];
+}
+
+/** A API desligou no meio da carga: o que já entrou fica, e a importação para como falha. */
+class ShutdownError extends Error {
+  override readonly name = 'ApiShutdownError';
 }
 
 /** Contagens até a falha (a carga para no meio e o que já entrou fica). */
@@ -131,6 +136,8 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
   private readonly jobs = new Map<string, Job>();
   private readonly tasks = new Set<Promise<void>>();
   private seq = 0;
+  /** A API está desligando: a conferência e a carga param na próxima linha. */
+  private closing = false;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -154,7 +161,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    for (const job of this.jobs.values()) job.stop = true;
+    this.closing = true;
     // Espera o que está em segundo plano (com teto: a API não fica presa ao desligar).
     await Promise.race([
       Promise.allSettled([...this.tasks]),
@@ -386,7 +393,8 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
   private async check(job: Job, auth: RequestAuth, client: ClientInfo): Promise<void> {
     try {
       const outcome = await this.run(job, this.authFor(auth, job), client, true);
-      if (job.status !== 'checking') return;
+      // Cancelada no meio, ou a API desligando (a prévia ficaria pela metade).
+      if (job.status !== 'checking' || this.closing) return;
       job.preview = outcome.counts;
       job.issues = outcome.issues;
       job.issuesTotal = outcome.issues.length;
@@ -405,6 +413,9 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
     let outcome: RunOutcome;
     try {
       outcome = await this.run(job, auth, client, false);
+      // Parou no desligamento antes do fim: não é "concluída".
+      if (this.closing && outcome.counts.total < job.rows)
+        throw new PartialRunError(new ShutdownError(), outcome.counts);
     } catch (error) {
       const original = error instanceof PartialRunError ? error.original : error;
       if (error instanceof PartialRunError && error.counts) job.result = error.counts;
@@ -472,7 +483,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
             live = counts;
             job.progress = { processed, total: rows.length };
           },
-          shouldStop: () => job.stop,
+          shouldStop: () => this.closing || (dryRun && job.stop),
         },
       );
       // Por linha: os motivos da revisão e os campos descartados, sem nenhum valor.
@@ -508,7 +519,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
         const seen = new Set<string>();
         let processed = 0;
         for (const raw of sheet.rows) {
-          if (job.stop) break;
+          if (this.closing || (dryRun && job.stop)) break;
           const row = mapSupplierRow(raw.line, raw.cells, columns);
           counts.total += 1;
           for (const w of row.warnings) counts.warnings[w] += 1;

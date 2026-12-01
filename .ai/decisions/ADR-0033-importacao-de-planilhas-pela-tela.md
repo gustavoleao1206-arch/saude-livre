@@ -42,7 +42,7 @@ O arquivo e as linhas ficam **só na memória do processo da API**. Nada vai par
    - o tenant vem sempre da sessão. A importação de outra rede responde 404, igual a um id inexistente;
    - a unidade dos pacientes é a da requisição (o `X-Unit-Id` validado ou a ativa), com `patients.write` nela. Sem unidade, `data_import.unit_required`. Ela vira o `unitId` do `runLegacyImport` e a unidade dos cadastros.
 9. **Rodar de novo não duplica:** os pacientes, pelo `patient_legacy_refs`; os fornecedores, pelo CNPJ (o que já existe é pulado e não muda).
-10. **Falha inesperada no meio:** a importação para em `failed`, com só o TIPO do erro (o nome e o código, nunca a mensagem). Ficam as contagens até ali. O que já entrou fica, e rodar de novo pula o que já entrou.
+10. **Falha inesperada no meio:** a importação para em `failed`, com só o TIPO do erro (o nome e o código, nunca a mensagem). Ficam as contagens até ali. O que já entrou fica, e rodar de novo pula o que já entrou. A API desligando no meio da carga também para em `failed` (`ApiShutdownError`), nunca em `done`.
 
 ### 2. Reaproveitamento
 
