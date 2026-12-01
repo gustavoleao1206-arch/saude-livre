@@ -1,6 +1,12 @@
 # ADR-0034 — Encerramento lacrado e eliminação dos dados da rede (M15a, passos 2 e 3 do encerramento)
 
-- **Status:** aceito em 01/12/2026. Revisado no mesmo dia, depois de duas revisões independentes.
+- **Status:** EM REVISÃO, não juntado (01/12/2026). A terceira revisão independente confirmou 19 achados, que estão em `.ai/reports/ADR-0034-revisao-3.md`. Antes do primeiro uso faltam:
+  - o estado "encerrando";
+  - a conferência da rede em cada transação das filas;
+  - o webhook pelo lacre, sem descartar o SAIR de rede só suspensa;
+  - a eliminação sem DDL.
+
+  A produção tem dados reais desde 01/12/2026, e nada disto foi publicado.
 - **Decisão do proprietário que este ADR implementa:** M15-6 A, de 01/12/2026. Eliminar os dados 30 dias depois da confirmação do recebimento da exportação.
 - **Contexto:**
   - A análise do M15 (3.1) divide o encerramento da rede em três passos:

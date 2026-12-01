@@ -305,7 +305,7 @@ _Atualizado em 28/11/2026 pelo Claude._
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Encerramento lacrado e eliminação da rede** (01/12, ADR-0034, decisão M15-6 A; migrações `20261201140000`,
+  - **Encerramento lacrado e eliminação da rede: EM REVISÃO, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (01/12, ADR-0034, decisão M15-6 A; achados da terceira revisão em `.ai/reports/ADR-0034-revisao-3.md`; migrações `20261201140000`,
     `20261201150000` e `20261201160000`). Os passos 2 e 3 do encerramento:
     - a exportação grava a impressão digital do retrato do arquivo: contagem e resumo MD5 por tabela;
     - `platform tenant-close` suspende a rede, espera 5 minutos e confere a impressão contra o banco;
