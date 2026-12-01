@@ -153,7 +153,9 @@ describe('M07: calendário do mês e link de assinatura .ics (sl_test)', () => {
     );
     const caminho = new URL(gerado.url).pathname.replace(/^\/api\/v1/, '');
     expectStatus(await new TestBrowser(t).get(caminho), 200);
-    const [{ slug }] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    const [{ slug }] = await owner.$queryRaw<
+      { slug: string }[]
+    >`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
     const operator = 'Operador Fictício da Plataforma';
     await suspendTenant(owner, { slug, reason: 'Teste fictício de suspensão', operator });
     expectProblem(await new TestBrowser(t).get(caminho), 404, 'resource.not_found');
