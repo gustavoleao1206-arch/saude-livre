@@ -1041,6 +1041,13 @@ export const PROBLEM_CODES = [
     message: 'Informe a categoria do título antes de seguir.',
     field: 'categoryId',
   },
+  // ------------------------------------------------------------------ marca da rede (0.30.3, ADR-0029)
+  {
+    code: 'brand.logo_invalid',
+    status: 422,
+    message: 'Envie o logotipo em PNG, JPEG ou WebP, com até 200 KB e lados entre 16 e 4096 pixels.',
+    field: 'logo',
+  },
   // ------------------------------------------------------------------ exportação da rede (0.30.1, ADR-0027)
   {
     code: 'tenant_export.already_open',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PERMISSION_CATALOG } from './permissions.js';
 import { problemCodeInfo } from './problems.js';
+import { normalizeHostname, PublicBrandQuerySchema } from './tenant-brand.js';
 import {
   CreateTenantExportRequestSchema,
   TENANT_EXPORT_DOWNLOAD_HOURS,
@@ -48,5 +49,18 @@ describe('M15: exportação completa da rede (0.30.1, ADR-0027)', () => {
     };
     expect(TenantExportSchema.safeParse(base).success).toBe(true);
     expect(TenantExportSchema.safeParse({ ...base, file: { ...base.file, sha256: 'xyz' } }).success).toBe(false);
+  });
+});
+
+describe('M15d: endereço da marca (0.30.3, ADR-0029)', () => {
+  it('normaliza minúsculas, porta e ponto final; recusa IP, curinga, esquema e lixo', () => {
+    expect(normalizeHostname('Clinica.Exemplo.TEST:3100')).toBe('clinica.exemplo.test');
+    expect(normalizeHostname('ccasaude.com.')).toBe('ccasaude.com');
+    expect(normalizeHostname('localhost')).toBe('localhost');
+    for (const bad of ['10.0.0.1', '*.exemplo.test', 'http://x', '-a.test', 'a..b', '', 'a_b.test', 'x'.repeat(64)]) {
+      expect(normalizeHostname(bad), bad).toBeNull();
+    }
+    expect(PublicBrandQuerySchema.parse({ host: 'WWW.CCASAUDE.COM' })).toEqual({ host: 'www.ccasaude.com' });
+    expect(PublicBrandQuerySchema.safeParse({ host: '192.168.0.1' }).success).toBe(false);
   });
 });

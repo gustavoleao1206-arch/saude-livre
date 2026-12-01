@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   type AuthStatus,
   isNetworkOnlyPermission,
@@ -5,6 +6,8 @@ import {
   type MembershipInput,
   PERMISSION_CATALOG,
   type PermissionCode,
+  type BrandSettings,
+  type PublicBrand,
   type SecuritySettings,
   type TenantExportList,
   type SessionContext,
@@ -84,6 +87,8 @@ export interface Lado {
   readonly pacotes: PacotesSemeados;
   /** (M15, ADR-0027) Exportação completa pronta para baixar (pedida pelo administrador, gerada pela plataforma). */
   readonly exportacaoId: string;
+  /** (M15d, ADR-0029) Endereço da rede (cadastrado pela plataforma), com nome de exibição e logotipo próprios. */
+  readonly marca: { readonly dominio: string; readonly nome: string; readonly logoSha256: string };
 }
 
 export type PersonaChave =
@@ -3818,6 +3823,86 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/tenant-exports/${id}/confirm`,
         vic.exportacaoId,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- marca da rede (M15d, ADR-0029)
+  'GET /settings/brand': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/brand', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/settings/brand');
+      if (!v.status('GET /settings/brand', res, 200)) return;
+      const body = res.body as BrandSettings;
+      v.igual('GET /settings/brand: o nome de exibição é o da própria rede', body.displayName, atk.marca.nome);
+      v.igual('GET /settings/brand: os endereços são os da própria rede', body.domains, [atk.marca.dominio]);
+      v.igual('GET /settings/brand: o logotipo é o da própria rede', body.logo?.sha256, atk.marca.logoSha256);
+      v.verdade('GET /settings/brand: nada da outra rede', !JSON.stringify(body).includes(vic.marca.dominio));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /settings/brand': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/brand', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk) => {
+      v.status(
+        'PATCH /settings/brand (própria rede)',
+        await atk.admin.patch('/settings/brand', { displayName: `${atk.marca.nome} Provisória` }),
+        200,
+      );
+      v.status(
+        'PATCH /settings/brand (restaura)',
+        await atk.admin.patch('/settings/brand', { displayName: atk.marca.nome }),
+        200,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /settings/brand/logo': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    // Sem imagem no corpo: recusado antes de gravar qualquer coisa.
+    inocua: () => ({ caminho: '/settings/brand/logo', corpo: {}, status: [422] }),
+    tenant: na('Sem alvo: a rede é a da sessão; o envio só troca o logotipo da própria rede.'),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /settings/brand/logo': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    // Com um SHA-256 que não é o do logotipo atual: nada muda (como um If-Match).
+    inocua: () => ({ caminho: `/settings/brand/logo?sha256=${'0'.repeat(64)}`, status: [404] }),
+    // O SHA-256 do logotipo da outra rede não tira o desta, e responde igual a um SHA-256 qualquer.
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await atk.admin.delete(`/settings/brand/logo?sha256=${vic.marca.logoSha256}`);
+      const qualquer = await atk.admin.delete(`/settings/brand/logo?sha256=${randomBytes(32).toString('hex')}`);
+      v.indistinguivel('DELETE /settings/brand/logo com o SHA-256 da outra rede', alvo, qualquer);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /brand/logo': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/brand/logo', status: [200, 404] }),
+    tenant: async (_m, v, atk) => {
+      const res = await atk.admin.get('/brand/logo');
+      if (!v.status('GET /brand/logo', res, 200)) return;
+      v.igual('GET /brand/logo: o logotipo é o da rede da sessão', res.headers.etag, `"${atk.marca.logoSha256}"`);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /public/brand': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/public/brand?host=ninguem.exemplo.test', status: [200] }),
+    tenant: async (m, v, _atk, vic) => {
+      // Pública por natureza: o endereço da outra rede mostra só o nome e o logotipo dela, nunca a rede.
+      const res = await new Navegador(m.t).get(`/public/brand?host=${vic.marca.dominio}`);
+      if (!v.status('GET /public/brand (endereço da outra rede)', res, 200)) return;
+      const body = res.body as PublicBrand;
+      v.igual('GET /public/brand: o nome do endereço', body.tenant?.name, vic.marca.nome);
+      v.verdade('GET /public/brand: nunca o id da rede', !JSON.stringify(body).includes(vic.tenantId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /public/brand/logo': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/public/brand/logo?host=ninguem.exemplo.test', status: [404] }),
+    tenant: na('Pública por natureza: o logotipo do endereço, o mesmo que a tela de login daquele domínio mostra.'),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- pacientes (M02)

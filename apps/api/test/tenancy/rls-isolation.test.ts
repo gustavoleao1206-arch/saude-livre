@@ -17,10 +17,16 @@ import { addApplicationRows, type ApplicationFixture } from '../support/applicat
 import { addTransferRows, type TransferFixture } from '../support/transfers.js';
 import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
 import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
+import { addBrandRows, type BrandFixture } from '../support/brand.js';
 import { cnpjFrom } from '../support/admin.js';
 
 /** A rede de teste com as linhas do M08 (ADR-0013) e do M10a (ADR-0024). */
-type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture & NotificationFixture & TenantExportFixture;
+type TenantFixture = BaseFixture &
+  ApplicationFixture &
+  TransferFixture &
+  NotificationFixture &
+  TenantExportFixture &
+  BrandFixture;
 const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
   return {
@@ -29,6 +35,7 @@ const withApplications = async (client: PrismaClient, owner: PrismaClient, label
     ...(await addTransferRows(client, base)),
     ...(await addNotificationRows(client, base)),
     ...(await addTenantExportRows(client, owner, base)),
+    ...(await addBrandRows(client, owner, base)),
   };
 };
 
@@ -234,6 +241,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // M15 (ADR-0027): o pedido de exportação só muda as colunas dos passos; o arquivo, o sl_app só lê e apaga.
       'tenant_exports',
       'tenant_export_chunks',
+      // M15d (ADR-0029): a marca só muda as colunas dela; os endereços, o sl_app só lê.
+      'tenant_brands',
+      'tenant_domains',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -260,6 +270,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'patient_legacy_refs',
       // M15 (ADR-0027): o pedido de exportação fica (o arquivo, os pedaços, se apaga na entrega).
       'tenant_exports',
+      // M15d (ADR-0029): a marca troca de valores (não some); os endereços são da plataforma.
+      'tenant_brands',
+      'tenant_domains',
     ];
     const NO_UPDATE = new Set<TenantTable>([
       'audit_events',
@@ -428,6 +441,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         notification_settings: 1,
         tenant_exports: 1,
         tenant_export_chunks: 1,
+        tenant_brands: 1,
+        tenant_domains: 1,
       });
     });
 
@@ -447,8 +462,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010, e a
     // finance_post, ADR-0011).
     // M15 (ADR-0027): o arquivo da exportação também (só o comando da plataforma grava, com o papel de migração).
+    // M15d (ADR-0029): os endereços da rede também (só o comando da plataforma grava).
     type LedgerTable =
-      'stock_balances' | 'stock_movements' | 'finance_balances' | 'finance_movements' | 'tenant_export_chunks';
+      | 'stock_balances'
+      | 'stock_movements'
+      | 'finance_balances'
+      | 'finance_movements'
+      | 'tenant_export_chunks'
+      | 'tenant_domains';
     const LEDGER_INSERTS: Record<LedgerTable, (t: TenantFixture) => [string, ...unknown[]]> = {
       stock_balances: (t) => [
         `INSERT INTO stock_balances (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -477,6 +498,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         `INSERT INTO tenant_export_chunks (tenant_id, export_id, seq, data) VALUES ($1::uuid, $2::uuid, 1, '\\x01')`,
         t.tenantId,
         t.exportId,
+      ],
+      tenant_domains: (t) => [
+        `INSERT INTO tenant_domains (tenant_id, hostname) VALUES ($1::uuid, 'intrusa.exemplo.test')`,
+        t.tenantId,
       ],
     };
     const LEDGER_POST_ONLY = new Set<TenantTable>(Object.keys(LEDGER_INSERTS) as LedgerTable[]);
@@ -1127,6 +1152,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.transferMovementId,
         t.transferLineId,
+      ],
+      // Uma linha por rede: no controle do próprio B, a inclusão vira a troca do nome (as colunas da marca).
+      tenant_brands: (t) => [
+        `INSERT INTO tenant_brands (tenant_id, display_name, updated_by) VALUES ($1::uuid, 'Marca Intrusa', $2::uuid)
+         ON CONFLICT (tenant_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+        t.tenantId,
+        t.userId,
       ],
       tenant_exports: (t) => [
         `INSERT INTO tenant_exports (tenant_id, requested_by, expires_at) VALUES ($1::uuid, $2::uuid, now())`,

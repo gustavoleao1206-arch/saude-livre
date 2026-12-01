@@ -1,3 +1,4 @@
+import { normalizeHostname } from '@sl/contracts';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { runInTenantTransaction } from '../../core/tenancy/tenant-transaction.js';
 import type { BootstrapPlan } from '../bootstrap/bootstrap-plan.js';
@@ -12,7 +13,13 @@ export class PlatformRefusedError extends Error {
 }
 
 export type PlatformAction =
-  'tenant.created' | 'tenant.suspended' | 'tenant.reactivated' | 'tenant.exported' | 'tenants.listed';
+  | 'tenant.created'
+  | 'tenant.suspended'
+  | 'tenant.reactivated'
+  | 'tenant.exported'
+  | 'tenants.listed'
+  | 'tenant.domain_added'
+  | 'tenant.domain_removed';
 
 export async function recordPlatformEvent(
   owner: PrismaClient,
@@ -136,6 +143,8 @@ export interface TenantSummary {
   people: number;
   /** Pedido de exportação esperando a geração (ADR-0027): o código para `tenant-export --request`. */
   exportRequestId: string | null;
+  /** Endereços da rede (M15d, ADR-0029). */
+  domains: string[];
 }
 
 /** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
@@ -158,6 +167,9 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
             select: { id: true },
           })
         )?.id ?? null,
+      domains: (await tx.tenantDomain.findMany({ where: { tenantId: t.id }, orderBy: { hostname: 'asc' } })).map(
+        (d) => d.hostname,
+      ),
     }));
     out.push({
       slug: t.slug,
@@ -170,4 +182,42 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
   }
   await recordPlatformEvent(owner, who, 'tenants.listed', null, { tenants: out.length });
   return out;
+}
+
+/**
+ * Endereços da rede (M15d, ADR-0029): o domínio apontado para o servidor mostra a marca dela no login. Um domínio é de
+ * uma rede só; o nome segue a regra do `normalizeHostname` (sem porta, sem IP, sem curinga).
+ */
+export async function setTenantDomain(
+  owner: PrismaClient,
+  input: { slug: string; hostname: string; operator: string; remove?: boolean },
+): Promise<{ tenantId: string; hostname: string }> {
+  const operator = requireOperator(input.operator);
+  const hostname = normalizeHostname(input.hostname);
+  if (!hostname) throw new PlatformRefusedError(`Endereço inválido: "${input.hostname}". Nada foi gravado.`);
+  const tenant = await tenantBySlug(owner, input.slug);
+  const [taken] = await owner.$queryRaw<{ tenant_id: string }[]>`
+    SELECT tenant_id FROM tenant_domains WHERE hostname = ${hostname}`;
+  if (input.remove) {
+    if (taken?.tenant_id !== tenant.id) {
+      throw new PlatformRefusedError(`A rede "${input.slug}" não tem o endereço ${hostname}. Nada foi gravado.`);
+    }
+    await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+      tx.tenantDomain.delete({ where: { hostname } }),
+    );
+    await recordPlatformEvent(owner, operator, 'tenant.domain_removed', tenant.id, { slug: input.slug, hostname });
+    return { tenantId: tenant.id, hostname };
+  }
+  if (taken) {
+    throw new PlatformRefusedError(
+      taken.tenant_id === tenant.id
+        ? `A rede "${input.slug}" já tem o endereço ${hostname}.`
+        : `O endereço ${hostname} já é de outra rede. Nada foi gravado.`,
+    );
+  }
+  await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+    tx.tenantDomain.create({ data: { tenantId: tenant.id, hostname } }),
+  );
+  await recordPlatformEvent(owner, operator, 'tenant.domain_added', tenant.id, { slug: input.slug, hostname });
+  return { tenantId: tenant.id, hostname };
 }

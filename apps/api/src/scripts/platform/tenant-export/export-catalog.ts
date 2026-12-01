@@ -34,6 +34,7 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'fiscal_certificates.pfx_sealed': 'certificado A1 (a rede guarda o arquivo original)',
   'fiscal_certificates.password_sealed': 'senha do certificado A1',
   'outbound_message_events.recipient_phone_hash': 'resumo técnico do número que recebeu a mensagem',
+  'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
 };
 
 /**

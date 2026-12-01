@@ -220,6 +220,10 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'tenant_export.downloaded': ['download', 'maxDownloads'],
   'tenant_export.delivered': ['downloads'],
   'tenant_export.canceled': ['previousStatus'],
+  // M15d (ADR-0029): a marca da rede (o nome de exibição não é dado pessoal; o logotipo, só os números e o resumo).
+  'settings.brand_updated': ['before.displayName', 'after.displayName'],
+  'settings.brand_logo_updated': ['contentType', 'size', 'width', 'height', 'sha256'],
+  'settings.brand_logo_removed': ['sha256'],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],

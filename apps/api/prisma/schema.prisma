@@ -3036,3 +3036,28 @@ model TenantExportChunk {
   @@id([exportId, seq])
   @@map("tenant_export_chunks")
 }
+
+/// (M15d, ADR-0029) Marca da rede: nome de exibição e logotipo (PNG, JPEG ou WebP, até 200 KB). Relações só no banco.
+model TenantBrand {
+  tenantId        String   @id @map("tenant_id") @db.Uuid
+  displayName     String?  @map("display_name")
+  logo            Bytes?
+  logoContentType String?  @map("logo_content_type")
+  logoSha256      String?  @map("logo_sha256")
+  logoWidth       Int?     @map("logo_width")
+  logoHeight      Int?     @map("logo_height")
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy       String   @map("updated_by") @db.Uuid
+
+  @@map("tenant_brands")
+}
+
+/// (M15d, ADR-0029) Endereços da rede (domínios), cadastrados pela plataforma: o login mostra a marca do endereço.
+model TenantDomain {
+  hostname  String   @id
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId], map: "tenant_domains_tenant_idx")
+  @@map("tenant_domains")
+}

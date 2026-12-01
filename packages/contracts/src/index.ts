@@ -46,3 +46,4 @@ export * from './notifications.js';
 export * from './purchase-suggestions.js';
 export * from './dashboard-management.js';
 export * from './tenant-exports.js';
+export * from './tenant-brand.js';

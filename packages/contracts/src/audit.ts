@@ -276,6 +276,10 @@ export const AUDIT_ACTIONS = [
   'tenant_export.downloaded',
   'tenant_export.delivered',
   'tenant_export.canceled',
+  // M15d (0.30.3, ADR-0029): a marca da rede.
+  'settings.brand_updated',
+  'settings.brand_logo_updated',
+  'settings.brand_logo_removed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -596,6 +600,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'tenant_export.downloaded': 'Exportação completa da rede baixada',
   'tenant_export.delivered': 'Recebimento da exportação completa confirmado',
   'tenant_export.canceled': 'Exportação completa da rede cancelada',
+  'settings.brand_updated': 'Nome de exibição da rede alterado',
+  'settings.brand_logo_updated': 'Logotipo da rede trocado',
+  'settings.brand_logo_removed': 'Logotipo da rede removido',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {

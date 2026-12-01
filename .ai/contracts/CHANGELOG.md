@@ -1,5 +1,27 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.3 — 2026-12-01 (M15d: marca por rede — ADR-0029; número provisório)
+
+### Acrescentado
+- `SessionContext.brand` (`Brand`: o nome de exibição ou o da rede, e o `logoUrl` versionado ou nulo) e `SessionContext.demonstration` (mostrar "Ambiente de demonstração"). A API sempre envia os dois; no esquema são opcionais só por compatibilidade com os dados fictícios dos testes do web.
+- `GET /brand/logo` (qualquer sessão completa): o logotipo da rede da sessão, com cache privado de longo prazo (a URL muda com a versão) e ETag.
+- `GET /public/brand?host=` (sem sessão) → `PublicBrand`, a marca do endereço para a tela de login.
+  - `tenant` é nulo num endereço sem rede, e então vale a marca do produto.
+  - `demonstration` vem junto.
+  - A resposta nunca traz a rede.
+  - O endereço é normalizado (minúsculas, sem porta); IP e curinga dão `validation_failed`.
+- `GET /public/brand/logo?host=` (sem sessão): o logotipo do endereço, com cache público de 1 dia.
+- `GET /settings/brand` e `PATCH /settings/brand` (`admin.settings.manage`, só de rede) → `BrandSettings`:
+  - o nome da rede e o nome de exibição (`UpdateBrandSettingsRequest`: de 2 a 60 caracteres, ou nulo);
+  - o logotipo (tipo, tamanho, dimensões, SHA-256 e URL);
+  - os endereços, cadastrados pela plataforma, só para leitura.
+- `PUT /settings/brand/logo`: o corpo é a própria imagem, PNG, JPEG ou WebP, até 200 KB, com lados de 16 a 4096 px.
+  - O `Content-Type` precisa bater com os bytes; SVG não é aceito.
+  - Fora disso, `brand.logo_invalid` (422). Acima de 256 KB, `validation_failed` (413).
+- `DELETE /settings/brand/logo?sha256=` (`RemoveBrandLogoQuery`): tira o logotipo só se o SHA-256 for o do atual, como um If-Match; outro dá `resource.not_found`.
+- Auditoria: `settings.brand_updated`, `settings.brand_logo_updated` e `settings.brand_logo_removed`.
+- Constantes `BRAND_LOGO_MAX_BYTES`, `BRAND_LOGO_MIN_SIDE`, `BRAND_LOGO_MAX_SIDE` e `BRAND_LOGO_TYPES`, e a função `normalizeHostname`.
+
 ## 0.30.2 — 2026-12-01 (M15b: o mesmo e-mail em várias redes — ADR-0028, revê o ADR-0008; número provisório)
 
 ### Mudou

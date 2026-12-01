@@ -125,6 +125,9 @@ export const TENANT_TABLES = [
   // M15 (ADR-0027): a exportação da rede
   'tenant_exports',
   'tenant_export_chunks',
+  // M15d (ADR-0029): a marca e os endereços da rede
+  'tenant_brands',
+  'tenant_domains',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */
