@@ -759,6 +759,81 @@ export interface paths {
     patch: operations['updateSecuritySettings'];
     trace?: never;
   };
+  '/api/v1/tenant-exports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** As últimas 20 exportações da rede, da mais nova */
+    get: operations['listTenantExports'];
+    put?: never;
+    /**
+     * Pede a exportação completa da rede (uma aberta por vez)
+     * @description A equipe da plataforma gera no servidor em até 30 dias; pronta, fica 72 horas para baixar. A senha do ZIP é entregue por telefone ou pessoalmente, nunca pelo sistema.
+     */
+    post: operations['requestTenantExport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/tenant-exports/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancela a exportação pedida ou pronta (o arquivo some do servidor) */
+    post: operations['cancelTenantExport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/tenant-exports/{id}/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirma o recebimento (o arquivo some do servidor); só depois de baixar */
+    post: operations['confirmTenantExport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/tenant-exports/{id}/file': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Baixa o ZIP cifrado (AES-256); auditado, até 5 vezes por exportação
+     * @description O CSRF vale também nesta leitura: um link de outro site não baixa em nome de quem está logado. Confira o SHA-256 do arquivo com o da lista.
+     */
+    get: operations['downloadTenantExport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/notifications': {
     parameters: {
       query?: never;
@@ -5404,7 +5479,12 @@ export interface components {
         | 'finance.title_not_approved'
         | 'finance.charges_not_authorized'
         | 'finance.installments_mismatch'
-        | 'finance.category_required';
+        | 'finance.category_required'
+        | 'tenant_export.already_open'
+        | 'tenant_export.not_ready'
+        | 'tenant_export.not_open'
+        | 'tenant_export.not_downloaded'
+        | 'tenant_export.download_limit_reached';
       detail?: string;
       instance?: string;
       retryAfterSeconds?: number;
@@ -5536,6 +5616,7 @@ export interface components {
         | 'admin.roles.manage'
         | 'admin.audit.read'
         | 'admin.settings.manage'
+        | 'admin.data.export'
       )[];
       networkPermissions: (
         | 'dashboard.view'
@@ -5595,6 +5676,7 @@ export interface components {
         | 'admin.roles.manage'
         | 'admin.audit.read'
         | 'admin.settings.manage'
+        | 'admin.data.export'
       )[];
       session: {
         /** Format: date-time */
@@ -6139,6 +6221,7 @@ export interface components {
         | 'admin.roles.manage'
         | 'admin.audit.read'
         | 'admin.settings.manage'
+        | 'admin.data.export'
       )[];
       memberCount: number;
       /** Format: date-time */
@@ -6209,6 +6292,7 @@ export interface components {
         | 'admin.roles.manage'
         | 'admin.audit.read'
         | 'admin.settings.manage'
+        | 'admin.data.export'
       )[];
     };
     UpdateRoleRequest: {
@@ -6272,6 +6356,7 @@ export interface components {
         | 'admin.roles.manage'
         | 'admin.audit.read'
         | 'admin.settings.manage'
+        | 'admin.data.export'
       )[];
     };
     PermissionList: {
@@ -6336,7 +6421,8 @@ export interface components {
         | 'admin.users.manage'
         | 'admin.roles.manage'
         | 'admin.audit.read'
-        | 'admin.settings.manage';
+        | 'admin.settings.manage'
+        | 'admin.data.export';
       module: string;
       description: string;
       sensitive: boolean;
@@ -6623,7 +6709,12 @@ export interface components {
         | 'appointment.reservations_released'
         | 'appointment.service_messages_opted_out'
         | 'appointment.next_doses_viewed'
-        | 'report.exported';
+        | 'report.exported'
+        | 'tenant_export.requested'
+        | 'tenant_export.generated'
+        | 'tenant_export.downloaded'
+        | 'tenant_export.delivered'
+        | 'tenant_export.canceled';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -6688,6 +6779,7 @@ export interface components {
         | 'appointment'
         | 'schedule_exception'
         | 'report'
+        | 'tenant_export'
         | null;
       entityId: string | null;
       entityLabel: string | null;
@@ -17086,7 +17178,12 @@ export interface operations {
           | 'appointment.reservations_released'
           | 'appointment.service_messages_opted_out'
           | 'appointment.next_doses_viewed'
-          | 'report.exported';
+          | 'report.exported'
+          | 'tenant_export.requested'
+          | 'tenant_export.generated'
+          | 'tenant_export.downloaded'
+          | 'tenant_export.delivered'
+          | 'tenant_export.canceled';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -17142,7 +17239,8 @@ export interface operations {
           | 'package_term'
           | 'appointment'
           | 'schedule_exception'
-          | 'report';
+          | 'report'
+          | 'tenant_export';
         entityId?: string;
         from?: string;
         to?: string;
@@ -17293,6 +17391,522 @@ export interface operations {
         content: {
           'application/problem+json': components['schemas']['Problem'];
           'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listTenantExports: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Exportações */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: {
+              /** Format: uuid */
+              id: string;
+              /** @enum {string} */
+              status: 'requested' | 'ready' | 'delivered' | 'expired' | 'canceled';
+              requested: {
+                /** Format: date-time */
+                at: string;
+                /** Format: uuid */
+                userId: string | null;
+                name: string;
+              };
+              /** Format: date-time */
+              expiresAt: string;
+              /** Format: date-time */
+              readyAt: string | null;
+              file: {
+                name: string;
+                size: number;
+                sha256: string;
+                tables: number;
+                rows: number;
+              } | null;
+              downloads: number;
+              maxDownloads: number;
+              /** Format: date-time */
+              lastDownloadAt: string | null;
+              delivered: {
+                /** Format: date-time */
+                at: string;
+                /** Format: uuid */
+                userId: string | null;
+                name: string;
+              } | null;
+              canceled: {
+                /** Format: date-time */
+                at: string;
+                /** Format: uuid */
+                userId: string | null;
+                name: string;
+              } | null;
+              /** Format: date-time */
+              expiredAt: string | null;
+            }[];
+          };
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  requestTenantExport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @enum {boolean} */
+          confirm: true;
+        };
+      };
+    };
+    responses: {
+      /** @description Exportação pedida */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: 'requested' | 'ready' | 'delivered' | 'expired' | 'canceled';
+            requested: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            file: {
+              name: string;
+              size: number;
+              sha256: string;
+              tables: number;
+              rows: number;
+            } | null;
+            downloads: number;
+            maxDownloads: number;
+            /** Format: date-time */
+            lastDownloadAt: string | null;
+            delivered: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            } | null;
+            canceled: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            } | null;
+            /** Format: date-time */
+            expiredAt: string | null;
+          };
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `tenant_export.already_open` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  cancelTenantExport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Exportação cancelada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: 'requested' | 'ready' | 'delivered' | 'expired' | 'canceled';
+            requested: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            file: {
+              name: string;
+              size: number;
+              sha256: string;
+              tables: number;
+              rows: number;
+            } | null;
+            downloads: number;
+            maxDownloads: number;
+            /** Format: date-time */
+            lastDownloadAt: string | null;
+            delivered: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            } | null;
+            canceled: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            } | null;
+            /** Format: date-time */
+            expiredAt: string | null;
+          };
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `tenant_export.not_open` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  confirmTenantExport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Recebimento confirmado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: 'requested' | 'ready' | 'delivered' | 'expired' | 'canceled';
+            requested: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            file: {
+              name: string;
+              size: number;
+              sha256: string;
+              tables: number;
+              rows: number;
+            } | null;
+            downloads: number;
+            maxDownloads: number;
+            /** Format: date-time */
+            lastDownloadAt: string | null;
+            delivered: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            } | null;
+            canceled: {
+              /** Format: date-time */
+              at: string;
+              /** Format: uuid */
+              userId: string | null;
+              name: string;
+            } | null;
+            /** Format: date-time */
+            expiredAt: string | null;
+          };
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `tenant_export.not_ready`, `tenant_export.not_open`, `tenant_export.not_downloaded` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadTenantExport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description ZIP cifrado (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `tenant_export.not_ready`, `tenant_export.not_open` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `tenant_export.download_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
         };
       };
     };

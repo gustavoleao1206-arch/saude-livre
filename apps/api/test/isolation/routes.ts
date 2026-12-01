@@ -6,6 +6,7 @@ import {
   PERMISSION_CATALOG,
   type PermissionCode,
   type SecuritySettings,
+  type TenantExportList,
   type SessionContext,
   UNIT_HEADER,
 } from '@sl/contracts';
@@ -81,6 +82,8 @@ export interface Lado {
   readonly agenda: AgendaSemeada;
   /** (M09, C-18) Pacote com uma versão e o termo do pacote publicado. */
   readonly pacotes: PacotesSemeados;
+  /** (M15, ADR-0027) Exportação completa pronta para baixar (pedida pelo administrador, gerada pela plataforma). */
+  readonly exportacaoId: string;
 }
 
 export type PersonaChave =
@@ -3728,6 +3731,68 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         200,
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- exportação da rede (M15, ADR-0027)
+  'GET /tenant-exports': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: '/tenant-exports', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/tenant-exports');
+      if (!v.status('GET /tenant-exports', res, 200)) return;
+      const ids = (res.body as TenantExportList).items.map((item) => item.id);
+      v.verdade('GET /tenant-exports traz a exportação da própria rede', ids.includes(atk.exportacaoId));
+      v.verdade('GET /tenant-exports não traz a da outra rede', !ids.includes(vic.exportacaoId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: '/tenant-exports', corpo: {}, status: [400] }),
+    tenant: na('O pedido não leva id nem dado: a rede é sempre a da sessão (a exportação é da rede inteira).'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /tenant-exports/{id}/file': {
+    acesso: permissao('admin.data.export', 'network'),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/file`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /tenant-exports/:id/file',
+        atk.admin,
+        'get',
+        (id) => `/tenant-exports/${id}/file`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports/{id}/cancel': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/cancel`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /tenant-exports/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/tenant-exports/${id}/cancel`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports/{id}/confirm': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/confirm`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /tenant-exports/:id/confirm',
+        atk.admin,
+        'post',
+        (id) => `/tenant-exports/${id}/confirm`,
+        vic.exportacaoId,
+      ),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- pacientes (M02)

@@ -330,6 +330,8 @@ describe('Permissões e papéis', () => {
   it('networkOnly: só as permissões que agem sobre o tenant inteiro', () => {
     expect([...NETWORK_ONLY_PERMISSION_CODES].sort()).toEqual([
       'admin.audit.read',
+      // M15 (0.30.1, ADR-0027): a exportação completa é da rede inteira.
+      'admin.data.export',
       'admin.roles.manage',
       'admin.settings.manage',
       'admin.units.manage',

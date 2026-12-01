@@ -16,17 +16,19 @@ import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixt
 import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
 import { addTransferRows, type TransferFixture } from '../support/transfers.js';
 import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
+import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
 import { cnpjFrom } from '../support/admin.js';
 
 /** A rede de teste com as linhas do M08 (ADR-0013) e do M10a (ADR-0024). */
-type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture & NotificationFixture;
-const withApplications = async (client: PrismaClient, label: string): Promise<TenantFixture> => {
+type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture & NotificationFixture & TenantExportFixture;
+const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
   return {
     ...base,
     ...(await addApplicationRows(client, base)),
     ...(await addTransferRows(client, base)),
     ...(await addNotificationRows(client, base)),
+    ...(await addTenantExportRows(client, owner, base)),
   };
 };
 
@@ -49,8 +51,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     owner = createOwnerClient();
     app = createAppClient();
     await resetTenantData(owner);
-    a = await withApplications(app, 'a');
-    b = await withApplications(app, 'b');
+    a = await withApplications(app, owner, 'a');
+    b = await withApplications(app, owner, 'b');
   });
 
   afterAll(async () => {
@@ -229,6 +231,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
       'notification_seen',
       'notification_settings',
+      // M15 (ADR-0027): o pedido de exportação só muda as colunas dos passos; o arquivo, o sl_app só lê e apaga.
+      'tenant_exports',
+      'tenant_export_chunks',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -253,6 +258,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_categories',
       'card_acquirers',
       'patient_legacy_refs',
+      // M15 (ADR-0027): o pedido de exportação fica (o arquivo, os pedaços, se apaga na entrega).
+      'tenant_exports',
     ];
     const NO_UPDATE = new Set<TenantTable>([
       'audit_events',
@@ -419,6 +426,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_transfer_movements: 1,
         notification_seen: 1,
         notification_settings: 1,
+        tenant_exports: 1,
+        tenant_export_chunks: 1,
       });
     });
 
@@ -437,7 +446,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     const hash = () => randomBytes(32);
     // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010, e a
     // finance_post, ADR-0011).
-    type LedgerTable = 'stock_balances' | 'stock_movements' | 'finance_balances' | 'finance_movements';
+    // M15 (ADR-0027): o arquivo da exportação também (só o comando da plataforma grava, com o papel de migração).
+    type LedgerTable =
+      'stock_balances' | 'stock_movements' | 'finance_balances' | 'finance_movements' | 'tenant_export_chunks';
     const LEDGER_INSERTS: Record<LedgerTable, (t: TenantFixture) => [string, ...unknown[]]> = {
       stock_balances: (t) => [
         `INSERT INTO stock_balances (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -461,6 +472,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'transfer_in', 1, current_date)`,
         t.tenantId,
         t.bankAccountId,
+      ],
+      tenant_export_chunks: (t) => [
+        `INSERT INTO tenant_export_chunks (tenant_id, export_id, seq, data) VALUES ($1::uuid, $2::uuid, 1, '\\x01')`,
+        t.tenantId,
+        t.exportId,
       ],
     };
     const LEDGER_POST_ONLY = new Set<TenantTable>(Object.keys(LEDGER_INSERTS) as LedgerTable[]);
@@ -1111,6 +1127,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.transferMovementId,
         t.transferLineId,
+      ],
+      tenant_exports: (t) => [
+        `INSERT INTO tenant_exports (tenant_id, requested_by, expires_at) VALUES ($1::uuid, $2::uuid, now())`,
+        t.tenantId,
+        t.userId,
       ],
       notification_seen: (t) => [
         `INSERT INTO notification_seen (tenant_id, user_id, notification_key) VALUES ($1::uuid, $2::uuid, $3)`,

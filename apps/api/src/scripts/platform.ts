@@ -1,4 +1,6 @@
+import 'reflect-metadata';
 import { parseArgs } from 'node:util';
+import { TENANT_EXPORT_DOWNLOAD_HOURS } from '@sl/contracts';
 import { config } from 'dotenv';
 import { createPrismaClient, databaseNameOf } from '../core/prisma/create-prisma-client.js';
 import { BootstrapInputError, type BootstrapRawInput, buildBootstrapPlan } from './bootstrap/bootstrap-plan.js';
@@ -19,6 +21,10 @@ import {
   reactivateTenant,
   suspendTenant,
 } from './platform/platform-ops.js';
+import { ExportClassificationError } from './platform/tenant-export/export-catalog.js';
+import { ExportDecryptError } from './platform/tenant-export/build-export.js';
+import { exportTenant } from './platform/tenant-export/run-export.js';
+import { ZipLimitError } from './platform/tenant-export/zip-aes.js';
 
 // M15a e M15c: comandos da plataforma, só no servidor, com o papel de migração (DATABASE_MIGRATION_URL).
 // Uso: pnpm --filter @sl/api platform <comando> [opções]. Cada comando fica registrado em platform_events.
@@ -52,6 +58,11 @@ Comandos (conectam com DATABASE_MIGRATION_URL e ficam registrados na auditoria d
 ${CREDENTIALS_OPTIONS_HELP}
   tenant-suspend       --slug <rede> --reason "<motivo>": recusa o login e encerra as sessões abertas
   tenant-reactivate    --slug <rede>
+  tenant-export        --slug <rede> --request <código>: gera a exportação completa PEDIDA pelo administrador da
+                       rede no sistema (o código aparece em "tenants"); o ZIP cifrado (AES-256) fica para ele baixar
+                       no sistema por ${TENANT_EXPORT_DOWNLOAD_HOURS} horas, e a SENHA é exibida uma única vez, para entregar por OUTRO canal
+                       (telefone ou pessoalmente). Precisa da DATA_ENCRYPTION_KEY do servidor (abre CPF, CNS etc.).
+                       Aceita --credentials-file e --print-password, como a criação.
 `;
 
 const out = (text = '') => process.stdout.write(`${text}\n`);
@@ -65,6 +76,7 @@ function parse() {
       external: { type: 'boolean', default: false },
       'saas-contract': { type: 'string' },
       'lgpd-docs': { type: 'string' },
+      request: { type: 'string' },
       'credentials-file': { type: 'string' },
       'print-password': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -100,7 +112,7 @@ async function main(): Promise<number> {
   // A senha provisória só existe na criação: o destino é decidido antes de gravar qualquer coisa.
   let output: CredentialsOutput | null = null;
   let sink: CredentialsFile | null = null;
-  if (command === 'tenant-create') {
+  if (command === 'tenant-create' || command === 'tenant-export') {
     try {
       output = chooseCredentialsOutput({
         stdoutIsTTY: Boolean(process.stdout.isTTY),
@@ -129,6 +141,9 @@ async function main(): Promise<number> {
             `${t.slug.padEnd(24)} ${t.status === 'active' ? 'ativa   ' : 'suspensa'} ${t.external ? 'externa ' : 'do grupo'} ` +
               `unidades ${t.units} · usuários ativos ${t.activeUsers} · pessoas ${t.people} · ${t.name}`,
           );
+        }
+        for (const t of rows.filter((r) => r.exportRequestId)) {
+          out(`Exportação pedida por "${t.slug}": --request ${t.exportRequestId}`);
         }
         out(`${rows.length} rede(s).`);
         return 0;
@@ -181,12 +196,51 @@ async function main(): Promise<number> {
         if (output) credentialsLines(output, credentials, timezone).forEach((line) => out(line));
         return 0;
       }
+      case 'tenant-export': {
+        const key = process.env.DATA_ENCRYPTION_KEY;
+        if (!key) {
+          console.error('DATA_ENCRYPTION_KEY ausente: a exportação abre os dados cifrados com a chave do servidor.');
+          return 1;
+        }
+        if (output?.kind === 'stdout') console.error(output.warning);
+        const r = await exportTenant(
+          owner,
+          { slug: values.slug ?? '', requestId: values.request ?? '', operator },
+          { DATA_ENCRYPTION_KEY: key },
+        );
+        const until = `${r.expiresAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília)`;
+        const info = [
+          `   Arquivo:     ${r.fileName} · ${(r.bytes / 1_048_576).toFixed(1)} MB · ${r.tables} tabelas · ${r.rows} linhas`,
+          `   SHA-256:     ${r.sha256}`,
+          `   Baixar até:  ${until} (no sistema, em Administração > Exportação da rede)`,
+        ];
+        if (sink) await sink.saveLines([`Senha da exportação: ${r.password}`, ...info.map((l) => l.trim())]);
+        delivered = true;
+        const line = '='.repeat(68);
+        out(line);
+        if (output?.kind === 'file') {
+          out(` SENHA DA EXPORTAÇÃO gravada em: ${output.path}`);
+          out('   (arquivo novo, permissão 0600). Entregue por telefone ou pessoalmente e APAGUE o arquivo.');
+        } else {
+          out(' SENHA DA EXPORTAÇÃO — exibida UMA única vez. Dite por telefone ou entregue pessoalmente ao');
+          out(' administrador da rede; nunca pelo mesmo canal do arquivo (ele baixa o arquivo no sistema).');
+          out(`   Senha:       ${r.password}`);
+        }
+        info.forEach((l) => out(l));
+        out(line);
+        return 0;
+      }
       default:
         console.error(`Comando desconhecido: ${command}. Veja --help.`);
         return 1;
     }
   } catch (error) {
-    if (error instanceof PlatformRefusedError) {
+    if (
+      error instanceof PlatformRefusedError ||
+      error instanceof ExportClassificationError ||
+      error instanceof ExportDecryptError ||
+      error instanceof ZipLimitError
+    ) {
       console.error(error.message);
       return 2;
     }

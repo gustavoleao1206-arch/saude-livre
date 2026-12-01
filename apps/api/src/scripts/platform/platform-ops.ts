@@ -4,15 +4,17 @@ import type { BootstrapPlan } from '../bootstrap/bootstrap-plan.js';
 import { type BootstrapResult, runBootstrap } from '../bootstrap/run-bootstrap.js';
 
 // M15a e M15c (decisões M15-1 e M15-3): as operações da plataforma, chamadas pelos comandos no servidor com o papel de
-// migração. Nenhuma lê dado de negócio das redes: só a tabela de redes, contagens e a auditoria da plataforma.
+// migração. Nenhuma lê dado de negócio das redes: só a tabela de redes, contagens e a auditoria da plataforma. A única
+// exceção é a exportação (`tenant-export/run-export.ts`, ADR-0027), só com o pedido aberto pela própria rede.
 
 export class PlatformRefusedError extends Error {
   override readonly name = 'PlatformRefusedError';
 }
 
-type PlatformAction = 'tenant.created' | 'tenant.suspended' | 'tenant.reactivated' | 'tenants.listed';
+export type PlatformAction =
+  'tenant.created' | 'tenant.suspended' | 'tenant.reactivated' | 'tenant.exported' | 'tenants.listed';
 
-async function record(
+export async function recordPlatformEvent(
   owner: PrismaClient,
   operator: string,
   action: PlatformAction,
@@ -22,7 +24,7 @@ async function record(
   await owner.platformEvent.create({ data: { operator, action, tenantId, details: details as never } });
 }
 
-function requireOperator(operator: string): string {
+export function requireOperator(operator: string): string {
   const value = operator.trim();
   if (value.length < 2 || value.length > 120) {
     throw new PlatformRefusedError('Informe quem está operando (--operator, de 2 a 120 caracteres).');
@@ -31,7 +33,7 @@ function requireOperator(operator: string): string {
 }
 
 /** A rede pelo identificador curto (`slug`); o dono enxerga as redes pela política `owner_bootstrap_check`. */
-async function tenantBySlug(owner: PrismaClient, slug: string) {
+export async function tenantBySlug(owner: PrismaClient, slug: string) {
   const [row] = await owner.$queryRaw<{ id: string; name: string; status: string }[]>`
     SELECT id, name, status FROM tenants WHERE slug = ${slug}`;
   if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
@@ -66,7 +68,7 @@ export async function createTenant(
     allowExistingTenants: true,
     external: options.external ? { saasContractRef: contract, lgpdDocsRef: docs } : null,
   });
-  await record(owner, operator, 'tenant.created', result.tenant.id, {
+  await recordPlatformEvent(owner, operator, 'tenant.created', result.tenant.id, {
     slug: result.tenant.slug,
     external: !!options.external,
     saasContractRef: options.external ? contract : null,
@@ -101,7 +103,11 @@ export async function suspendTenant(
     });
     return sessions.count;
   });
-  await record(owner, operator, 'tenant.suspended', tenant.id, { slug: input.slug, reason, sessionsRevoked: revoked });
+  await recordPlatformEvent(owner, operator, 'tenant.suspended', tenant.id, {
+    slug: input.slug,
+    reason,
+    sessionsRevoked: revoked,
+  });
   return { tenantId: tenant.id, sessionsRevoked: revoked };
 }
 
@@ -115,7 +121,7 @@ export async function reactivateTenant(
   await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
     tx.tenant.update({ where: { id: tenant.id }, data: { status: 'active', suspendedAt: null, suspendReason: null } }),
   );
-  await record(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug });
+  await recordPlatformEvent(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug });
   return { tenantId: tenant.id };
 }
 
@@ -128,6 +134,8 @@ export interface TenantSummary {
   units: number;
   activeUsers: number;
   people: number;
+  /** Pedido de exportação esperando a geração (ADR-0027): o código para `tenant-export --request`. */
+  exportRequestId: string | null;
 }
 
 /** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
@@ -143,6 +151,13 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       units: await tx.unit.count({ where: { tenantId: t.id, status: 'active' } }),
       activeUsers: await tx.user.count({ where: { tenantId: t.id, status: 'active' } }),
       people: await tx.patient.count({ where: { tenantId: t.id } }),
+      exportRequestId:
+        (
+          await tx.tenantExport.findFirst({
+            where: { tenantId: t.id, status: 'requested' },
+            select: { id: true },
+          })
+        )?.id ?? null,
     }));
     out.push({
       slug: t.slug,
@@ -153,6 +168,6 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       ...counts,
     });
   }
-  await record(owner, who, 'tenants.listed', null, { tenants: out.length });
+  await recordPlatformEvent(owner, who, 'tenants.listed', null, { tenants: out.length });
   return out;
 }

@@ -122,6 +122,9 @@ export const TENANT_TABLES = [
   // M14 (ADR-0025): a central de avisos
   'notification_seen',
   'notification_settings',
+  // M15 (ADR-0027): a exportação da rede
+  'tenant_exports',
+  'tenant_export_chunks',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

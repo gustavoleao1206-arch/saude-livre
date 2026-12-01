@@ -1,5 +1,24 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.1 — 2026-12-01 (M15a e M15c: exportação completa da rede — ADR-0027; número provisório)
+
+### Acrescentado
+- Permissão `admin.data.export` (módulo `admin`, só de rede, sensível: MFA). Pela regra dos papéis, só o Administrador da rede a recebe.
+- `GET /tenant-exports` → `TenantExportList`: as 20 últimas exportações da rede, da mais nova. Cada `TenantExport` traz:
+  - a situação (`requested`, `ready`, `delivered`, `expired` ou `canceled`) e quem pediu;
+  - o prazo do passo atual (`expiresAt`): 30 dias para a plataforma gerar e, depois de pronta, 72 horas para baixar;
+  - o arquivo, só enquanto pronta (`file`: nome, tamanho, SHA-256, tabelas e linhas);
+  - os downloads (até 5) e quem confirmou ou cancelou.
+- `POST /tenant-exports` (`{ confirm: true }`) → `TenantExport` (201). Uma aberta por rede; a segunda recebe `tenant_export.already_open` (409).
+- `POST /tenant-exports/:id/cancel` e `POST /tenant-exports/:id/confirm` → `TenantExport`. Os dois apagam o arquivo do servidor. A confirmação só vale depois de baixar (`tenant_export.not_downloaded`).
+- `GET /tenant-exports/:id/file` → o ZIP cifrado (`application/zip`, `attachment`, `no-store`, `X-Content-SHA256`).
+  - Exige o CSRF também na leitura, como o CSV dos relatórios.
+  - É auditado. A partir do sexto download, a resposta é `tenant_export.download_limit_reached` (429).
+- A senha do ZIP não passa pela API: a plataforma a entrega por telefone ou pessoalmente.
+- Problemas `tenant_export.already_open`, `tenant_export.not_ready`, `tenant_export.not_open`, `tenant_export.not_downloaded` e `tenant_export.download_limit_reached`.
+- Auditoria: as ações `tenant_export.requested`, `tenant_export.generated` (pela plataforma, sem pessoa), `tenant_export.downloaded`, `tenant_export.delivered` e `tenant_export.canceled`, e a entidade `tenant_export`.
+- Constantes `TENANT_EXPORT_REQUEST_DAYS`, `TENANT_EXPORT_DOWNLOAD_HOURS`, `TENANT_EXPORT_MAX_DOWNLOADS` e `TENANT_EXPORT_STATUS_LABELS`.
+
 ## 0.30.0 — 2026-11-29 (M15a e M15c: comandos da plataforma — ADR-0026)
 
 ### Acrescentado

@@ -421,6 +421,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Gerenciar configurações de segurança',
   },
+  // M15a e M15c (0.30.1, ADR-0027): pedir, baixar e confirmar a exportação completa da rede (portabilidade). Só o
+  // Administrador da rede; sensível (MFA).
+  {
+    code: 'admin.data.export',
+    module: 'admin',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Pedir e baixar a exportação completa dos dados da rede',
+  },
 ] as const;
 
 export type PermissionCatalogEntry = (typeof PERMISSION_CATALOG)[number];

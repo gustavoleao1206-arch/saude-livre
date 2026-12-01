@@ -1029,6 +1029,32 @@ export const PROBLEM_CODES = [
     message: 'Informe a categoria do título antes de seguir.',
     field: 'categoryId',
   },
+  // ------------------------------------------------------------------ exportação da rede (0.30.1, ADR-0027)
+  {
+    code: 'tenant_export.already_open',
+    status: 409,
+    message: 'Já existe uma exportação pedida ou pronta. Baixe, confirme ou cancele a atual antes de pedir outra.',
+  },
+  {
+    code: 'tenant_export.not_ready',
+    status: 409,
+    message: 'Esta exportação não está pronta para baixar.',
+  },
+  {
+    code: 'tenant_export.not_open',
+    status: 409,
+    message: 'Esta exportação já foi recebida, cancelada ou venceu.',
+  },
+  {
+    code: 'tenant_export.not_downloaded',
+    status: 409,
+    message: 'Baixe o arquivo e confira que ele abre com a senha antes de confirmar o recebimento.',
+  },
+  {
+    code: 'tenant_export.download_limit_reached',
+    status: 429,
+    message: 'Esta exportação já foi baixada o número máximo de vezes. Confirme o recebimento ou cancele e peça outra.',
+  },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 
 export type ProblemCodeEntry = (typeof PROBLEM_CODES)[number];

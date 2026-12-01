@@ -120,4 +120,33 @@ describe("repasse /api/* para a API interna", () => {
     expect(response.headers.get("content-type")).toBe("application/problem+json");
     expect(await response.json()).toMatchObject({ code: "internal_error", status: 502 });
   });
+
+  describe("limite de 30 s só até os cabeçalhos (ADR-0027: download grande)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("a API que não responde em 30 s → 502", async () => {
+      upstream.mockImplementation(
+        (_url, init) =>
+          new Promise((_resolve, reject) =>
+            init!.signal!.addEventListener("abort", () => reject(new DOMException("timeout", "AbortError"))),
+          ),
+      );
+      const pending = forwardToApi(new NextRequest(`${WEB}/api/v1/me`), upstream);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await pending).status).toBe(502);
+    });
+
+    it("com os cabeçalhos recebidos, o corpo segue além dos 30 s", async () => {
+      let signal: AbortSignal | undefined;
+      upstream.mockImplementation((_url, init) => {
+        signal = init!.signal!;
+        return Promise.resolve(new Response("zip", { status: 200 }));
+      });
+      const response = await forwardToApi(new NextRequest(`${WEB}/api/v1/tenant-exports/x/file`), upstream);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(signal!.aborted).toBe(false);
+      expect(await response.text()).toBe("zip");
+    });
+  });
 });

@@ -214,6 +214,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'rows',
     'truncated',
   ],
+  // M15 (ADR-0027): a exportação completa da rede, só os números (nunca a senha, que não passa pela API).
+  'tenant_export.requested': ['expiresAt'],
+  'tenant_export.generated': ['fileSize', 'tables', 'rows', 'sha256', 'expiresAt'],
+  'tenant_export.downloaded': ['download', 'maxDownloads'],
+  'tenant_export.delivered': ['downloads'],
+  'tenant_export.canceled': ['previousStatus'],
   // E-mails são mascarados (`a***@dominio`) pelo próprio mascaramento.
   'user.email_changed': ['before.email', 'after.email', 'sessionsRevoked', 'devicesRevoked'],
   'user.password_reset_by_admin': ['expiresAt', 'sessionsRevoked', 'devicesRevoked'],
