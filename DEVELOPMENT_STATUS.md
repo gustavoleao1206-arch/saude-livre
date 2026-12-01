@@ -309,12 +309,14 @@ _Atualizado em 28/11/2026 pelo Claude._
     encerramento. O comando é `platform tenant-purge`:
     - sem `--confirm`, só confere; com o identificador repetido, elimina;
     - só com a rede suspensa, 30 dias depois da confirmação do recebimento da exportação, sem outra exportação em
-      andamento e sem mudança nos dados depois do arquivo, pela auditoria da rede;
-    - tudo numa transação: trava as tabelas, apaga a rede num só comando, religa os gatilhos e o RLS forçado, e uma
-      falha desfaz tudo;
+      andamento e sem mudança nos dados depois do arquivo, pela impressão digital que a exportação grava no retrato
+      (contagem e resumo MD5 por tabela; migração `20261201150000`);
+    - tudo numa transação: trava as tabelas, cria índices temporários para as chaves sem índice, apaga a rede num só
+      comando, religa os gatilhos e o RLS forçado, e uma falha desfaz tudo;
     - a linha da rede fica, com `purged_at`, e não volta.
 
-    Testes em `test/platform/tenant-purge.e2e.test.ts`, com duas redes que têm linha em toda tabela.
+    Testes em `test/platform/tenant-purge.e2e.test.ts`, com duas redes que têm linha em toda tabela. Uma revisão
+    independente achou furos na primeira versão, que só olhava a auditoria; eles foram corrigidos antes da junção.
   - **Próximo:**
     - as telas (T-M15, Codex, a partir de 02/12);
     - o E2E de ponta a ponta com duas redes.

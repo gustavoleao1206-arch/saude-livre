@@ -5,6 +5,7 @@ import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
 import { liveTenantBySlug, PlatformRefusedError, recordPlatformEvent, requireOperator } from '../platform-ops.js';
 import { buildTenantExport } from './build-export.js';
 import { openersFrom } from './export-catalog.js';
+import { takeFingerprint } from './fingerprint.js';
 import { generateExportPassword } from './zip-aes.js';
 
 /**
@@ -114,6 +115,12 @@ export async function exportTenant(
           ...(changes === null ? {} : { changes: changes as Prisma.InputJsonObject }),
         },
       });
+      // ADR-0034: no mesmo retrato do arquivo (e depois do registro acima), o resumo de cada tabela, para a eliminação
+      // da rede conferir que nada mudou depois.
+      const fingerprint = await takeFingerprint(tx, tenant.id);
+      await tx.$executeRaw`
+        UPDATE tenant_exports SET fingerprint = ${JSON.stringify(fingerprint)}::jsonb
+        WHERE id = ${request.id}::uuid AND tenant_id = ${tenant.id}::uuid`;
       return built;
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: EXPORT_TIMEOUT_MS, maxWait: 10_000 },

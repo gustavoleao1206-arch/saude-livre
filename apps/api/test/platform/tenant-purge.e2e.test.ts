@@ -8,13 +8,8 @@ import {
   reactivateTenant,
   suspendTenant,
 } from '../../src/scripts/platform/platform-ops.js';
-import {
-  checkTenantPurge,
-  isChangingAction,
-  NON_CHANGING_ACTIONS,
-  PURGE_DAYS_AFTER_DELIVERY,
-  purgeTenant,
-} from '../../src/scripts/platform/tenant-purge.js';
+import { ALLOWED_AFTER_EXPORT, takeFingerprint } from '../../src/scripts/platform/tenant-export/fingerprint.js';
+import { checkTenantPurge, PURGE_DAYS_AFTER_DELIVERY, purgeTenant } from '../../src/scripts/platform/tenant-purge.js';
 import { createAppClient, createOwnerClient, dbError, resetTenantData, TENANT_TABLES } from '../support/db.js';
 import { createTenantFixture, type TenantFixture } from '../support/fixtures.js';
 import { createFullTenantFixture, type FullTenantFixture } from '../support/full-tenant.js';
@@ -24,6 +19,7 @@ import { createFullTenantFixture, type FullTenantFixture } from '../support/full
 const OPERATOR = 'Operador Fictício da Plataforma';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const REASON = 'Encerramento do contrato (fictício)';
 
 describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
   let owner: PrismaClient;
@@ -52,7 +48,7 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
       }
       return out;
     });
-  /** O estado dos gatilhos e do RLS forçado de todas as tabelas: tem que voltar igual depois da eliminação. */
+  /** Os gatilhos, o RLS forçado e os índices de todas as tabelas: têm que voltar iguais depois da eliminação. */
   const guards = async () =>
     owner.$queryRaw<{ name: string; state: string }[]>`
       SELECT c.relname || '.' || t.tgname AS name, t.tgenabled::text AS state
@@ -61,9 +57,15 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
       UNION ALL
       SELECT relname || ' (rls forçado)', relforcerowsecurity::text FROM pg_class
       WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+      UNION ALL
+      SELECT i.indexrelid::regclass::text || ' (índice)', i.indrelid::regclass::text FROM pg_index i
+      JOIN pg_class c ON c.oid = i.indrelid WHERE c.relnamespace = 'public'::regnamespace
       ORDER BY 1`;
 
-  /** O ciclo da exportação como no uso real: pedida pelo administrador, gerada e entregue (com um download). */
+  /**
+   * O ciclo da exportação como no uso real: pedida pelo administrador, gerada (com a impressão digital do retrato, como
+   * a `exportTenant` tira) e entregue, com um download.
+   */
   const deliverExport = async (f: TenantFixture, readyAt: Date, deliveredAt: Date) => {
     const id = await runInTenantTransaction(app, { tenantId: f.tenantId, userId: f.userId }, async (tx) => {
       const [row] = await tx.$queryRaw<{ id: string }[]>`
@@ -73,16 +75,15 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
         RETURNING id`;
       return row!.id;
     });
-    await runInTenantTransaction(
-      owner,
-      { tenantId: f.tenantId },
-      (tx) =>
-        tx.$executeRaw`
+    await runInTenantTransaction(owner, { tenantId: f.tenantId }, async (tx) => {
+      const fingerprint = await takeFingerprint(tx, f.tenantId);
+      await tx.$executeRaw`
         UPDATE tenant_exports SET status = 'delivered', ready_at = ${readyAt}, file_name = 'exportacao-teste.zip',
           file_size = 1024, file_sha256 = ${'a'.repeat(64)}, chunk_count = 1, table_count = 100, row_count = 1000,
-          downloads = 1, last_download_at = ${deliveredAt}, delivered_at = ${deliveredAt}, delivered_by = ${f.userId}::uuid
-        WHERE id = ${id}::uuid`,
-    );
+          downloads = 1, last_download_at = ${deliveredAt}, delivered_at = ${deliveredAt},
+          delivered_by = ${f.userId}::uuid, fingerprint = ${JSON.stringify(fingerprint)}::jsonb
+        WHERE id = ${id}::uuid`;
+    });
     return id;
   };
   const audit = (f: TenantFixture, action: string, occurredAt: Date) =>
@@ -108,16 +109,14 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
     await owner?.$disconnect();
   });
 
-  it('a lista do que não muda dado só tem ações que existem, e uma ação nova conta como mudança', () => {
+  it('depois do arquivo, só a entrega dele e a entrada e saída de quem confirma passam (lista fechada)', () => {
     const known = new Set<string>(AUDIT_ACTIONS);
-    for (const action of NON_CHANGING_ACTIONS) expect(known.has(action), action).toBe(true);
-    expect(isChangingAction('auth.login_succeeded')).toBe(false);
-    expect(isChangingAction('tenant_export.delivered')).toBe(false);
-    expect(isChangingAction('patient.viewed')).toBe(false);
-    expect(isChangingAction('patient.updated')).toBe(true);
-    expect(isChangingAction('application.created')).toBe(true);
-    expect(isChangingAction('data_import.completed')).toBe(true);
-    expect(isChangingAction('modulo_novo.qualquer_coisa')).toBe(true);
+    for (const action of ALLOWED_AFTER_EXPORT) expect(known.has(action), action).toBe(true);
+    expect(ALLOWED_AFTER_EXPORT.has('tenant_export.delivered')).toBe(true);
+    expect(ALLOWED_AFTER_EXPORT.has('auth.login_succeeded')).toBe(true);
+    // Consultas também são registro da rede: depois do arquivo, recusam.
+    expect(ALLOWED_AFTER_EXPORT.has('patient.viewed')).toBe(false);
+    expect(ALLOWED_AFTER_EXPORT.has('fiscal.document_xml_downloaded')).toBe(false);
   });
 
   it('confere as condições sem apagar nada: ativa, sem exportação entregue e dentro do prazo são recusadas', async () => {
@@ -127,11 +126,7 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
     expect(active.blockers.map((x) => x.code).sort()).toEqual(['no_delivered_export', 'tenant_active']);
 
     await deliverExport(a, at(1 * HOUR), at(2 * HOUR));
-    await suspendTenant(
-      owner,
-      { slug, reason: 'Encerramento do contrato (fictício)', operator: OPERATOR },
-      at(3 * HOUR),
-    );
+    await suspendTenant(owner, { slug, reason: REASON, operator: OPERATOR }, at(3 * HOUR));
     const before = await rowsOf(a.tenantId);
 
     const early = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(10 * DAY));
@@ -143,7 +138,7 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
 
     const ready = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY));
     expect(ready.blockers).toEqual([]);
-    expect(ready.changesAfterExport).toEqual([]);
+    expect(ready.changesAfterExport).toEqual({ tables: [], actions: [] });
     // Todas as tabelas da rede, pelo catálogo do banco (a auditoria da plataforma fica de fora).
     expect(ready.tables.map((x) => x.table).sort()).toEqual(TENANT_TABLES.filter((x) => x !== 'tenants').sort());
 
@@ -157,30 +152,35 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
     expect(checks[2]!.details).toMatchObject({ eligible: true, blockers: [], tables: ready.tables.length });
   });
 
-  it('recusa quando a rede mudou dados depois da geração do arquivo, ou pediu outra exportação', async () => {
+  it('recusa quando a rede mudou depois do retrato do arquivo, com auditoria ou sem, ou pediu outra exportação', async () => {
     const slug = await slugOf(c.tenantId);
     await deliverExport(c, at(1 * HOUR), at(2 * HOUR));
-    // Consultas, entradas e a própria entrega não mudam dado nenhum.
-    await audit(c, 'auth.login_succeeded', at(90 * 60_000));
-    await audit(c, 'patient.viewed', at(95 * 60_000));
-    await suspendTenant(
+    // A entrega do arquivo e a entrada de quem confirma não mudam dado da rede (o último acesso é do acesso).
+    await audit(c, 'tenant_export.downloaded', at(90 * 60_000));
+    await audit(c, 'auth.login_succeeded', at(95 * 60_000));
+    await runInTenantTransaction(
       owner,
-      { slug, reason: 'Encerramento do contrato (fictício)', operator: OPERATOR },
-      at(3 * HOUR),
+      { tenantId: c.tenantId },
+      (tx) => tx.$executeRaw`UPDATE users SET last_login_at = now() WHERE tenant_id = ${c.tenantId}::uuid`,
     );
+    await suspendTenant(owner, { slug, reason: REASON, operator: OPERATOR }, at(3 * HOUR));
     expect((await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY))).blockers).toEqual([]);
 
-    // Uma venda confirmada 3 minutos antes do retrato e um cadastro mudado depois dele não estão no arquivo.
-    await audit(c, 'sale.confirmed', at(57 * 60_000));
-    await audit(c, 'patient.updated', at(100 * 60_000));
+    // Uma gravação sem auditoria (como a de uma rotina ou de um webhook) e uma consulta depois do arquivo.
+    await runInTenantTransaction(
+      owner,
+      { tenantId: c.tenantId },
+      (tx) => tx.$executeRaw`UPDATE units SET name = name || ' (renomeada)' WHERE tenant_id = ${c.tenantId}::uuid`,
+    );
+    await audit(c, 'patient.viewed', at(100 * 60_000));
     const changed = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY));
     expect(changed.blockers.map((x) => x.code)).toEqual(['changed_after_export']);
-    expect(changed.changesAfterExport).toEqual([
-      { action: 'patient.updated', count: 1 },
-      { action: 'sale.confirmed', count: 1 },
-    ]);
+    expect(changed.changesAfterExport).toEqual({
+      tables: ['units'],
+      actions: [{ action: 'patient.viewed', count: 1 }],
+    });
     await expect(purgeTenant(owner, { slug, operator: OPERATOR, confirm: slug }, at(31 * DAY))).rejects.toThrow(
-      /mudou dados depois da geração/,
+      /mudou depois do retrato/,
     );
 
     // A rede pediu de novo (pedido aberto): espera a entrega ou o vencimento.
@@ -197,7 +197,21 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
     expect((await rowsOf(c.tenantId)).users).toBeGreaterThan(0);
   });
 
-  it('exige o identificador repetido, e uma falha no meio desfaz tudo, com os gatilhos e o RLS de volta', async () => {
+  it('a exportação de antes da impressão digital não serve para eliminar', async () => {
+    const d = await createTenantFixture(app, 'd');
+    const slug = await slugOf(d.tenantId);
+    await deliverExport(d, at(1 * HOUR), at(2 * HOUR));
+    await runInTenantTransaction(
+      owner,
+      { tenantId: d.tenantId },
+      (tx) => tx.$executeRaw`UPDATE tenant_exports SET fingerprint = NULL WHERE tenant_id = ${d.tenantId}::uuid`,
+    );
+    await suspendTenant(owner, { slug, reason: REASON, operator: OPERATOR }, at(3 * HOUR));
+    const check = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY));
+    expect(check.blockers.map((x) => x.code)).toEqual(['export_without_fingerprint']);
+  });
+
+  it('exige o identificador repetido, e uma falha no meio desfaz tudo, com os gatilhos, o RLS e os índices de volta', async () => {
     const slug = await slugOf(a.tenantId);
     const before = await rowsOf(a.tenantId);
     const guardsBefore = await guards();
@@ -209,9 +223,12 @@ describe('eliminação da rede encerrada (M15-6, ADR-0034)', () => {
     await expect(
       purgeTenant(owner, { slug, operator: OPERATOR, confirm: slug }, at(31 * DAY), {
         afterDelete: async (tx) => {
-          const [left] = await tx.$queryRaw<{ n: number }[]>`
-            SELECT count(*)::int AS n FROM patients WHERE tenant_id = ${a.tenantId}::uuid`;
+          const [left] = await tx.$queryRaw<{ n: number; tmp: number }[]>`
+            SELECT (SELECT count(*)::int FROM patients WHERE tenant_id = ${a.tenantId}::uuid) AS n,
+                   (SELECT count(*)::int FROM pg_class WHERE relname LIKE 'sl_purge_tmp_%') AS tmp`;
           expect(left?.n).toBe(0);
+          // As chaves estrangeiras sem índice ganharam um, só nesta transação.
+          expect(left?.tmp).toBeGreaterThan(0);
           throw new Error('falha simulada no meio da eliminação');
         },
       }),

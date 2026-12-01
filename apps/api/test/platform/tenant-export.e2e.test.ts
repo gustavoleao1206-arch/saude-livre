@@ -12,6 +12,7 @@ import { buildBootstrapPlan } from '../../src/scripts/bootstrap/bootstrap-plan.j
 import { createTenant, listTenants, PlatformRefusedError } from '../../src/scripts/platform/platform-ops.js';
 import { ExportDecryptError } from '../../src/scripts/platform/tenant-export/build-export.js';
 import { ExportClassificationError, planColumns } from '../../src/scripts/platform/tenant-export/export-catalog.js';
+import { compareFingerprint, type ExportFingerprint } from '../../src/scripts/platform/tenant-export/fingerprint.js';
 import { exportTenant } from '../../src/scripts/platform/tenant-export/run-export.js';
 import { signInAdmin, signInWith } from '../support/admin.js';
 import { type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
@@ -261,6 +262,39 @@ describe('exportação da rede (M15a e M15c, ADR-0027)', () => {
     ]);
     // Entregue: a rede pode pedir outra.
     await requestExport();
+  });
+
+  it('grava a impressão digital do retrato: a entrega não muda nada, e uma mudança na rede aparece (ADR-0034)', async () => {
+    await semearFamilia(admin, 'Impressão');
+    const requested = await requestExport();
+    await exportTenant(owner, { slug, requestId: requested.id, operator: OPERATOR }, key);
+    const diff = () =>
+      runInTenantTransaction(owner, { tenantId: net.tenantId }, async (tx) => {
+        const [row] = await tx.$queryRaw<{ fingerprint: ExportFingerprint }[]>`
+          SELECT fingerprint FROM tenant_exports WHERE id = ${requested.id}::uuid`;
+        expect(row?.fingerprint.version).toBe(1);
+        expect(row?.fingerprint.tables.patients?.rows).toBeGreaterThan(0);
+        // Só nomes, contagens e resumos: nada de dado da rede.
+        expect(JSON.stringify(row?.fingerprint)).not.toMatch(/Isolamento|Impressão/);
+        return compareFingerprint(tx, net.tenantId, row!.fingerprint);
+      });
+    expect(await diff()).toEqual({ tables: [], actions: [] });
+
+    expectStatus(await download(admin, requested.id), 200);
+    expectStatus(await admin.post(`/tenant-exports/${requested.id}/confirm`), 200);
+    expect(await diff()).toEqual({ tables: [], actions: [] });
+
+    expectStatus(
+      await admin.post('/consent-terms', {
+        purpose: 'vaccination_reminders',
+        body: 'Termo novo depois da exportação. Texto de demonstração, sem validade jurídica.',
+      }),
+      201,
+    );
+    expect(await diff()).toEqual({
+      tables: ['consent_terms'],
+      actions: [{ action: 'consent_term.drafted', count: 1 }],
+    });
   });
 
   it('outra rede não vê, não baixa nem cancela; quem não tem a permissão não entra', async () => {

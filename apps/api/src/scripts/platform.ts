@@ -308,13 +308,16 @@ async function main(): Promise<number> {
                 `recebimento confirmado em ${brasilia(c.export.deliveredAt)}.`,
             );
             out(`Eliminação permitida a partir de: ${brasilia(c.eligibleAt!)}.`);
-            out(
-              c.changesAfterExport.length === 0
-                ? 'Mudanças nos dados depois da geração do arquivo: nenhuma.'
-                : `Mudanças nos dados depois da geração do arquivo: ${c.changesAfterExport
-                    .map((x) => `${x.action} (${x.count})`)
-                    .join(', ')}.`,
-            );
+            const { tables, actions } = c.changesAfterExport;
+            if (tables.length === 0 && actions.length === 0) out('Mudanças depois do retrato do arquivo: nenhuma.');
+            if (tables.length > 0) out(`Tabelas que mudaram depois do retrato do arquivo: ${tables.join(', ')}.`);
+            if (actions.length > 0) {
+              out(
+                `Ações registradas depois do retrato do arquivo: ${actions
+                  .map((x) => `${x.action} (${x.count})`)
+                  .join(', ')}.`,
+              );
+            }
           }
           out(`Dados da rede hoje: ${c.rows} linha(s) em ${c.tables.length} tabela(s).`);
           if (c.blockers.length > 0) {
