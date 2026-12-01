@@ -1,3 +1,4 @@
+import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { TenantInactiveError } from '../../core/tenancy/tenant-active.js';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { AuditService } from '../../core/audit/audit.service.js';
@@ -79,17 +80,22 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  /** A rede continua ativa? Se não, desfaz a reserva da nota (volta a `queued`, sem a tentativa contada). */
+  /** A rede continua ativa? Se não, desfaz a reserva da nota. */
   private stillActiveOrRelease(doc: Claimed): Promise<boolean> {
     return this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
       if (await this.jobTenants.stillActive(tx, doc.tenantId)) return true;
-      await tx.$executeRaw`
-        UPDATE fiscal_documents
-           SET status = 'queued', attempts = greatest(attempts - 1, 0), processing_started_at = NULL,
-               updated_at = ${this.clock.now()}
-         WHERE id = ${doc.documentId}::uuid AND status = 'processing'`;
+      await this.release(tx, doc);
       return false;
     });
+  }
+
+  /** Desfaz a reserva da nota que não foi à Sefin: volta a `queued`, sem a tentativa contada. */
+  private release(tx: TenantTransactionClient, doc: Claimed): Promise<number> {
+    return tx.$executeRaw`
+      UPDATE fiscal_documents
+         SET status = 'queued', attempts = greatest(attempts - 1, 0), processing_started_at = NULL,
+             updated_at = ${this.clock.now()}
+       WHERE id = ${doc.documentId}::uuid AND status = 'processing'`;
   }
 
   private claim(tenantId: string): Promise<Claimed[]> {
@@ -139,9 +145,10 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
           ? SUSPENDED
           : ({ ok: false, retryable: true, code: 'provider_error', message: String(error).slice(0, 200) } as const),
       );
-    // O emissor nacional confere a rede na transação que reserva o número da DPS: suspensa ali, nada foi à Sefin.
+    // O emissor nacional confere a rede na transação que reserva o número da DPS: suspensa ali, nada foi à Sefin, e a
+    // reserva é desfeita mesmo que a rede já tenha sido reativada (ela sai na próxima rodada).
     if (outcome === SUSPENDED) {
-      await this.stillActiveOrRelease(doc);
+      await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) => this.release(tx, doc));
       return;
     }
     await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {

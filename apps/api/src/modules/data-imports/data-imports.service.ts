@@ -1,4 +1,4 @@
-import { tenantStillActive } from '../../core/tenancy/tenant-active.js';
+import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import {
@@ -150,6 +150,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
 
   constructor(
     private readonly db: TenantDb,
+    private readonly jobTenants: JobTenantsService,
     private readonly context: TenantContext,
     private readonly audit: AuditService,
     private readonly clock: ClockService,
@@ -404,6 +405,8 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
       const outcome = await this.run(job, this.authFor(auth, job), client, true);
       // Cancelada no meio, ou a API desligando (a prévia ficaria pela metade).
       if (job.status !== 'checking' || this.closing) return;
+      // A rede suspensa no meio: a prévia ficaria pela metade, e a importação não fica pronta.
+      if (job.suspended) throw new PartialRunError(new TenantSuspendedError(), outcome.counts);
       job.preview = outcome.counts;
       job.issues = outcome.issues;
       job.issuesTotal = outcome.issues.length;
@@ -470,13 +473,11 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
   /**
    * Para antes da próxima linha: no desligamento da API, na conferência cancelada e (ADR-0026) na rede suspensa no
    * meio. A sessão de quem confirmou caiu na suspensão, mas a carga roda em segundo plano com ela guardada: por isso a
-   * rede é conferida a cada linha (uma consulta curta, `FOR SHARE`).
+   * rede é conferida a cada linha (uma leitura simples, sem trava).
    */
   private async shouldStop(job: Job, dryRun: boolean): Promise<boolean> {
     if (this.closing || (dryRun && job.stop) || job.suspended) return true;
-    const active = await this.db.runAs({ tenantId: job.tenantId, userId: null }, (tx) =>
-      tenantStillActive(tx, job.tenantId),
-    );
+    const active = await this.jobTenants.isActive(job.tenantId);
     if (!active) job.suspended = true;
     return !active;
   }

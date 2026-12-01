@@ -25,8 +25,8 @@
        - O que já foi feito lá fora continua sendo gravado.
      - **Job da agenda e despesas fixas:** conferem em cada transação.
      - **Conferências do razão:** conferem só antes de gravar o registro, para a trava não valer durante a leitura pesada.
-     - **Importação de planilhas confirmada:** roda em segundo plano com a sessão guardada. Confere a rede antes de cada linha e para como falha (`TenantSuspendedError`). O que entrou fica.
-     - **Webhook do WhatsApp:** na rede suspensa, a resposta e a oposição ("SAIR", direito do titular) ficam registradas, mas o agendamento não muda.
+     - **Importação de planilhas:** a prévia e a carga confirmada rodam em segundo plano com a sessão guardada. Elas conferem a rede antes de cada linha, com uma leitura simples e sem trava, e param como falha (`TenantSuspendedError`). O que entrou fica, e a prévia interrompida não vira "pronta".
+     - **Webhook do WhatsApp:** continua gravando na rede suspensa: a situação da mensagem, a resposta (confirmar ou remarcar) e a oposição ("SAIR") são fatos de mensagens que já saíram. Uma resposta descartada se perderia, porque o WhatsApp não a reenvia.
      - **Limite conhecido:** a mensagem reservada e não enviada conta como tentativa para o máximo de 5 (`MESSAGE_MAX_ATTEMPTS`). Só pesa se ela já tiver falhado quatro vezes.
 4. **Auditoria da plataforma.** Tabela global `platform_events` (operador, rede, ação, detalhes), sem RLS e sem acesso do `sl_app` nem do `sl_readonly`; só INSERT pelo dono (gatilho recusa UPDATE e DELETE). Toda execução dos comandos fica registrada, inclusive a listagem.
 5. **Sem e-mail e sem serviço pago.** A senha provisória sai pelo terminal ou num arquivo novo com permissão 0600, como no primeiro acesso.

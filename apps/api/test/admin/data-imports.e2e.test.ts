@@ -12,6 +12,7 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { DATA_IMPORT_POLICY, dataImportPolicy } from '../../src/modules/data-imports/data-import-policy.js';
+import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
 import { DataImportsService } from '../../src/modules/data-imports/data-imports.service.js';
 import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import type { RequestAuth } from '../../src/core/auth/request-auth.js';
@@ -678,5 +679,22 @@ describe('importação de planilhas pela tela (ADR-0033)', () => {
     const [falha] = await eventos('data_import.failed');
     expect(falha?.changes).toMatchObject({ kind: 'suppliers', errorType: 'TenantSuspendedError' });
     await reactivateTenant(owner, { slug, operator });
+  });
+
+  it('a rede suspensa no meio da prévia: a importação falha em vez de ficar pronta pela metade', async () => {
+    const jobTenants = t.app.get(JobTenantsService);
+    // A suspensão chega depois da primeira linha da prévia (a conferência lê a situação da rede antes de cada linha).
+    const situacao = vi.spyOn(jobTenants, 'isActive').mockResolvedValueOnce(true).mockResolvedValue(false);
+    try {
+      const res = await enviar(admin, 'suppliers', buildXlsx(fornecedores()), DATA_IMPORT_XLSX_TYPE);
+      expectStatus(res, 202);
+      const item = await esperar(admin, (res.body as DataImport).id);
+      expect(item).toMatchObject({ status: 'failed', failureType: 'TenantSuspendedError' });
+    } finally {
+      situacao.mockRestore();
+    }
+    // Terminada a falha, a rede pode enviar outra planilha na hora.
+    const outra = await enviarEEsperar(admin, 'suppliers', buildXlsx(fornecedores()), DATA_IMPORT_XLSX_TYPE);
+    expect(outra.status).toBe('ready');
   });
 });

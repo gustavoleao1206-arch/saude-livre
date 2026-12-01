@@ -311,7 +311,7 @@ _Atualizado em 28/11/2026 pelo Claude._
     - as filas conferem também antes de cada chamada externa, e o emissor nacional confere na reserva da DPS;
     - a rede suspensa no meio da rodada não recebe mais nota, registro, mensagem nem linha da planilha;
     - a reserva não feita é desfeita sem contar a tentativa;
-    - o webhook guarda a resposta e o SAIR, mas não muda o agendamento da rede suspensa.
+    - o webhook continua gravando as respostas, que são fatos de mensagens já enviadas.
 
     Testes nas suítes fiscal, do emissor nacional, da agenda, da RNDS e da importação.
   - **Próximo:**

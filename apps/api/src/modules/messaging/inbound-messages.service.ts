@@ -1,4 +1,3 @@
-import { tenantStillActive } from '../../core/tenancy/tenant-active.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { MessageReply } from '@sl/contracts';
 import { z } from 'zod';
@@ -185,9 +184,6 @@ export class InboundMessagesService {
     });
     const [a] = await tx.$queryRaw<{ id: string; status: string; unitId: string }[]>`
       SELECT id, status, unit_id AS "unitId" FROM appointments WHERE id = ${message.appointmentId}::uuid FOR UPDATE`;
-    // (ADR-0026) Na rede suspensa, a resposta e a oposição ("SAIR", direito do titular) ficam registradas, mas o
-    // agendamento não muda: ninguém da rede o veria, e as rotinas dela estão paradas.
-    const tenantActive = await tenantStillActive(tx, owner.tenantId);
     const base = {
       tenantId: owner.tenantId,
       outcome: 'success' as const,
@@ -200,12 +196,7 @@ export class InboundMessagesService {
       { ...base, action: 'appointment.reply_received', changes: { reply, template: message.template } },
       tx,
     );
-    if (
-      tenantActive &&
-      reply === 'confirm' &&
-      a!.status === 'scheduled' &&
-      message.template === 'appointment_confirmation'
-    ) {
+    if (reply === 'confirm' && a!.status === 'scheduled' && message.template === 'appointment_confirmation') {
       await tx.appointment.update({
         where: { id: a!.id },
         data: {
@@ -218,7 +209,7 @@ export class InboundMessagesService {
         },
       });
       await this.audit.record({ ...base, action: 'appointment.confirmed', changes: { via: 'whatsapp' } }, tx);
-    } else if (tenantActive && reply === 'reschedule' && ['scheduled', 'confirmed'].includes(a!.status)) {
+    } else if (reply === 'reschedule' && ['scheduled', 'confirmed'].includes(a!.status)) {
       await tx.appointment.update({
         where: { id: a!.id },
         data: { rescheduleRequestedAt: now, updatedAt: now, version: { increment: 1 } },

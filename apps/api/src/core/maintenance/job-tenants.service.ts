@@ -22,6 +22,16 @@ export class JobTenantsService {
     return rows.map((r) => r.id);
   }
 
+  /**
+   * A rede continua ativa? Leitura simples, sem transação nem trava (uma ida ao banco), para quem confere muitas vezes
+   * fora das transações de gravação, como a importação de planilhas a cada linha.
+   */
+  async isActive(tenantId: string): Promise<boolean> {
+    const [row] = await this.prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM job_tenant_ids() AS t WHERE t = ${tenantId}::uuid) AS ok`;
+    return row?.ok === true;
+  }
+
   /** A rede continua ativa, dentro da transação da rotina (`tenantStillActive`, com `FOR SHARE`)? */
   stillActive(tx: TenantTransactionClient, tenantId: string): Promise<boolean> {
     return tenantStillActive(tx, tenantId);
