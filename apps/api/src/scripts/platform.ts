@@ -20,6 +20,7 @@ import {
   PlatformRefusedError,
   reactivateTenant,
   setTenantDomain,
+  setTenantLimits,
   suspendTenant,
 } from './platform/platform-ops.js';
 import { ExportClassificationError } from './platform/tenant-export/export-catalog.js';
@@ -61,6 +62,9 @@ ${CREDENTIALS_OPTIONS_HELP}
   tenant-reactivate    --slug <rede>
   tenant-domain        --slug <rede> --add <endereço> | --remove <endereço>: o domínio da rede, apontado para este
                        servidor, mostra a marca dela na tela de login (sem porta, sem IP)
+  tenant-limits        --slug <rede> [--units <n|none>] [--users <n|none>]: limites operacionais da rede (unidades e
+                       usuários ativos; none tira o limite). Abaixo do uso de hoje é aceito: não tira o acesso de
+                       ninguém, só barra criar e reativar
   tenant-export        --slug <rede> --request <código>: gera a exportação completa PEDIDA pelo administrador da
                        rede no sistema (o código aparece em "tenants"); o ZIP cifrado (AES-256) fica para ele baixar
                        no sistema por ${TENANT_EXPORT_DOWNLOAD_HOURS} horas, e a SENHA é exibida uma única vez, para entregar por OUTRO canal
@@ -81,6 +85,8 @@ function parse() {
       'lgpd-docs': { type: 'string' },
       request: { type: 'string' },
       add: { type: 'string' },
+      units: { type: 'string' },
+      users: { type: 'string' },
       remove: { type: 'string' },
       'credentials-file': { type: 'string' },
       'print-password': { type: 'boolean', default: false },
@@ -149,6 +155,11 @@ async function main(): Promise<number> {
         }
         for (const t of rows.filter((r) => r.domains.length > 0))
           out(`Endereços de "${t.slug}": ${t.domains.join(', ')}`);
+        for (const t of rows.filter((r) => r.maxUnits !== null || r.maxActiveUsers !== null)) {
+          out(
+            `Limites de "${t.slug}": unidades ${t.maxUnits ?? 'sem limite'} · usuários ativos ${t.maxActiveUsers ?? 'sem limite'}`,
+          );
+        }
         for (const t of rows.filter((r) => r.exportRequestId)) {
           out(`Exportação pedida por "${t.slug}": --request ${t.exportRequestId}`);
         }
@@ -215,6 +226,27 @@ async function main(): Promise<number> {
           remove: !!values.remove,
         });
         out(`Endereço ${r.hostname} ${values.remove ? 'removido da' : 'acrescentado à'} rede "${values.slug}".`);
+        return 0;
+      }
+      case 'tenant-limits': {
+        const limit = (raw: string | undefined): number | null | undefined => {
+          if (raw === undefined) return undefined;
+          if (raw.trim().toLowerCase() === 'none') return null;
+          return /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
+        };
+        const r = await setTenantLimits(owner, {
+          slug: values.slug ?? '',
+          operator,
+          units: limit(values.units),
+          users: limit(values.users),
+        });
+        out(
+          `Limites de "${values.slug}": unidades ${r.maxUnits ?? 'sem limite'} (ativas ${r.activeUnits}) · ` +
+            `usuários ativos ${r.maxActiveUsers ?? 'sem limite'} (ativos ${r.activeUsers}).`,
+        );
+        if (r.overUnits || r.overUsers) {
+          out('AVISO: o uso de hoje passa do limite. Ninguém perde o acesso; criar e reativar ficam bloqueados.');
+        }
         return 0;
       }
       case 'tenant-export': {

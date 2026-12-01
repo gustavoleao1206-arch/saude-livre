@@ -275,6 +275,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'tenant_domains',
     ];
     const NO_UPDATE = new Set<TenantTable>([
+      // M15e (ADR-0031): a rede só muda as colunas das configurações de segurança (privilégio por coluna, testado à
+      // parte); `UPDATE tenants SET id = id` já é recusado pelo privilégio.
+      'tenants',
       'audit_events',
       'consent_events',
       'consent_terms',

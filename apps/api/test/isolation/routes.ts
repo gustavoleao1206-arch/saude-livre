@@ -10,12 +10,14 @@ import {
   type PublicBrand,
   type SecuritySettings,
   type TenantExportList,
+  type TenantLimits,
   type SessionContext,
   UNIT_HEADER,
 } from '@sl/contracts';
 import type request from 'supertest';
 import type { SystemRoleKey } from '../../src/core/access/system-roles.js';
 import { CursorCodec, type NameCursorList } from '../../src/core/pagination/cursor.js';
+import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
@@ -3823,6 +3825,29 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/tenant-exports/${id}/confirm`,
         vic.exportacaoId,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- limites da rede (M15e, ADR-0031)
+  'GET /settings/limits': {
+    acesso: permissao(['admin.users.manage', 'admin.units.manage', 'admin.settings.manage']),
+    inocua: () => ({ caminho: '/settings/limits', status: [200] }),
+    tenant: async (m, v, atk) => {
+      const res = await atk.admin.get('/settings/limits');
+      if (!v.status('GET /settings/limits', res, 200)) return;
+      const body = res.body as TenantLimits;
+      // As contagens são exatamente as da própria rede (unidades e usuários ativos).
+      const ativos = async (tabela: 'units' | 'users') =>
+        (
+          await runInTenantTransaction(m.owner, { tenantId: atk.tenantId }, (tx) =>
+            tx.$queryRawUnsafe<{ n: number }[]>(
+              `SELECT count(*)::int AS n FROM ${tabela} WHERE tenant_id = $1::uuid AND status = 'active'`,
+              atk.tenantId,
+            ),
+          )
+        )[0]?.n;
+      v.igual('GET /settings/limits: unidades ativas da própria rede', body.units.active, await ativos('units'));
+      v.igual('GET /settings/limits: usuários ativos da própria rede', body.activeUsers.active, await ativos('users'));
+    },
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- marca da rede (M15d, ADR-0029)

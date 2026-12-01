@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSION_CATALOG } from './permissions.js';
 import { problemCodeInfo } from './problems.js';
 import { normalizeHostname, PublicBrandQuerySchema } from './tenant-brand.js';
+import { TENANT_LIMIT_NEAR_RATIO, TenantLimitsSchema } from './tenant-limits.js';
 import {
   CreateTenantExportRequestSchema,
   TENANT_EXPORT_DOWNLOAD_HOURS,
@@ -62,5 +63,19 @@ describe('M15d: endereço da marca (0.30.3, ADR-0029)', () => {
     }
     expect(PublicBrandQuerySchema.parse({ host: 'WWW.CCASAUDE.COM' })).toEqual({ host: 'www.ccasaude.com' });
     expect(PublicBrandQuerySchema.safeParse({ host: '192.168.0.1' }).success).toBe(false);
+  });
+});
+
+describe('M15e: limites por rede (0.30.4, ADR-0031)', () => {
+  it('sem limite, o limite e o restante vêm nulos; o aviso começa em 80%', () => {
+    expect(TENANT_LIMIT_NEAR_RATIO).toBe(0.8);
+    const free = { active: 3, max: null, remaining: null, near: false };
+    expect(TenantLimitsSchema.safeParse({ units: free, activeUsers: free }).success).toBe(true);
+    expect(
+      TenantLimitsSchema.safeParse({ units: free, activeUsers: { active: 5, max: 0, remaining: 0, near: true } })
+        .success,
+    ).toBe(false);
+    expect(problemCodeInfo('tenant.user_limit_reached').status).toBe(409);
+    expect(problemCodeInfo('tenant.unit_limit_reached').status).toBe(409);
   });
 });

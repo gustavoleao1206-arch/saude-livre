@@ -19,7 +19,8 @@ export type PlatformAction =
   | 'tenant.exported'
   | 'tenants.listed'
   | 'tenant.domain_added'
-  | 'tenant.domain_removed';
+  | 'tenant.domain_removed'
+  | 'tenant.limits_updated';
 
 export async function recordPlatformEvent(
   owner: PrismaClient,
@@ -145,14 +146,26 @@ export interface TenantSummary {
   exportRequestId: string | null;
   /** Endereços da rede (M15d, ADR-0029). */
   domains: string[];
+  /** Limites (M15e, ADR-0031); nulo = sem limite. */
+  maxUnits: number | null;
+  maxActiveUsers: number | null;
 }
 
 /** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
 export async function listTenants(owner: PrismaClient, operator: string): Promise<TenantSummary[]> {
   const who = requireOperator(operator);
   const tenants = await owner.$queryRaw<
-    { id: string; slug: string; name: string; status: string; external: boolean; suspended_at: Date | null }[]
-  >`SELECT id, slug, name, status, external, suspended_at FROM tenants ORDER BY slug`;
+    {
+      id: string;
+      slug: string;
+      name: string;
+      status: string;
+      external: boolean;
+      suspended_at: Date | null;
+      max_units: number | null;
+      max_active_users: number | null;
+    }[]
+  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users FROM tenants ORDER BY slug`;
   const out: TenantSummary[] = [];
   for (const t of tenants) {
     const counts = await runInTenantTransaction(owner, { tenantId: t.id }, async (tx) => ({
@@ -177,6 +190,8 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       status: t.status,
       external: t.external,
       suspendedAt: t.suspended_at,
+      maxUnits: t.max_units,
+      maxActiveUsers: t.max_active_users,
       ...counts,
     });
   }
@@ -220,4 +235,69 @@ export async function setTenantDomain(
   );
   await recordPlatformEvent(owner, operator, 'tenant.domain_added', tenant.id, { slug: input.slug, hostname });
   return { tenantId: tenant.id, hostname };
+}
+
+const LIMIT_RANGES = { units: [1, 10_000], users: [1, 100_000] } as const;
+
+/**
+ * Limites operacionais da rede (M15e, ADR-0031): `null` tira o limite; ausente mantém o atual. Um limite abaixo do uso
+ * de hoje é aceito (não tira o acesso de ninguém, só barra o próximo) e volta marcado em `overUnits` e `overUsers`.
+ */
+export async function setTenantLimits(
+  owner: PrismaClient,
+  input: { slug: string; operator: string; units?: number | null; users?: number | null },
+): Promise<{
+  tenantId: string;
+  maxUnits: number | null;
+  maxActiveUsers: number | null;
+  activeUnits: number;
+  activeUsers: number;
+  overUnits: boolean;
+  overUsers: boolean;
+}> {
+  const operator = requireOperator(input.operator);
+  if (input.units === undefined && input.users === undefined) {
+    throw new PlatformRefusedError('Informe --units e/ou --users (um número ou none). Nada foi gravado.');
+  }
+  for (const [key, value] of [
+    ['units', input.units],
+    ['users', input.users],
+  ] as const) {
+    const [min, max] = LIMIT_RANGES[key];
+    if (value !== undefined && value !== null && (!Number.isInteger(value) || value < min || value > max)) {
+      throw new PlatformRefusedError(`--${key}: de ${min} a ${max}, ou none. Nada foi gravado.`);
+    }
+  }
+  const tenant = await tenantBySlug(owner, input.slug);
+  const result = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    const [before] = await tx.$queryRaw<{ max_units: number | null; max_active_users: number | null }[]>`
+      SELECT max_units, max_active_users FROM tenants WHERE id = ${tenant.id}::uuid FOR NO KEY UPDATE`;
+    const maxUnits = input.units === undefined ? (before?.max_units ?? null) : input.units;
+    const maxActiveUsers = input.users === undefined ? (before?.max_active_users ?? null) : input.users;
+    await tx.tenant.update({ where: { id: tenant.id }, data: { maxUnits, maxActiveUsers } });
+    // Filtro explícito pela rede: o papel dono tem políticas próprias (consulta do login) que alcançam todas.
+    const activeUnits = await tx.unit.count({ where: { tenantId: tenant.id, status: 'active' } });
+    const activeUsers = await tx.user.count({ where: { tenantId: tenant.id, status: 'active' } });
+    return {
+      before: { units: before?.max_units ?? null, users: before?.max_active_users ?? null },
+      maxUnits,
+      maxActiveUsers,
+      activeUnits,
+      activeUsers,
+    };
+  });
+  await recordPlatformEvent(owner, operator, 'tenant.limits_updated', tenant.id, {
+    slug: input.slug,
+    before: result.before,
+    after: { units: result.maxUnits, users: result.maxActiveUsers },
+  });
+  return {
+    tenantId: tenant.id,
+    maxUnits: result.maxUnits,
+    maxActiveUsers: result.maxActiveUsers,
+    activeUnits: result.activeUnits,
+    activeUsers: result.activeUsers,
+    overUnits: result.maxUnits !== null && result.activeUnits > result.maxUnits,
+    overUsers: result.maxActiveUsers !== null && result.activeUsers > result.maxActiveUsers,
+  };
 }

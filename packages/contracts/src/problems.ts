@@ -1041,6 +1041,17 @@ export const PROBLEM_CODES = [
     message: 'Informe a categoria do título antes de seguir.',
     field: 'categoryId',
   },
+  // ------------------------------------------------------------------ limites da rede (0.30.4, ADR-0031)
+  {
+    code: 'tenant.unit_limit_reached',
+    status: 409,
+    message: 'A rede chegou ao limite de unidades ativas. Desative uma unidade ou fale com a equipe da plataforma.',
+  },
+  {
+    code: 'tenant.user_limit_reached',
+    status: 409,
+    message: 'A rede chegou ao limite de usuários ativos. Desative um usuário ou fale com a equipe da plataforma.',
+  },
   // ------------------------------------------------------------------ marca da rede (0.30.3, ADR-0029)
   {
     code: 'brand.logo_invalid',

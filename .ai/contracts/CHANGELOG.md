@@ -1,5 +1,15 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.4 — 2026-12-01 (M15e: limites por rede — ADR-0031; número provisório)
+
+### Acrescentado
+- `GET /settings/limits` (`admin.users.manage`, `admin.units.manage` ou `admin.settings.manage`) → `TenantLimits`. Para as unidades ativas e os usuários ativos, traz:
+  - o uso (`active`) e o limite (`max`, nulo sem limite);
+  - quanto falta (`remaining`, 0 = criar e reativar bloqueados);
+  - o aviso `near`, a partir de 80% (`TENANT_LIMIT_NEAR_RATIO`).
+- Problemas `tenant.unit_limit_reached` e `tenant.user_limit_reached` (409, com o uso no `detail`), em `POST /units`, `POST /units/:id/reactivate`, `POST /users` e `POST /users/:id/reactivate`.
+- Os limites são gravados só pela plataforma (`platform tenant-limits`). Desativar e baixar o limite nunca tiram o acesso de ninguém.
+
 ## 0.30.3 — 2026-12-01 (M15d: marca por rede — ADR-0029; número provisório)
 
 ### Acrescentado

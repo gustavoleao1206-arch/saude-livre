@@ -875,6 +875,23 @@ export interface paths {
     patch: operations['updateSecuritySettings'];
     trace?: never;
   };
+  '/api/v1/settings/limits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Unidades e usuários ativos da rede: o uso, o limite (gravado pela plataforma) e o aviso ao chegar perto */
+    get: operations['getTenantLimits'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/tenant-exports': {
     parameters: {
       query?: never;
@@ -5608,6 +5625,8 @@ export interface components {
         | 'finance.charges_not_authorized'
         | 'finance.installments_mismatch'
         | 'finance.category_required'
+        | 'tenant.unit_limit_reached'
+        | 'tenant.user_limit_reached'
         | 'brand.logo_invalid'
         | 'tenant_export.already_open'
         | 'tenant_export.not_ready'
@@ -6979,6 +6998,20 @@ export interface components {
       patientViewsPerDay?: number;
       identifierRevealsPerHour?: number;
       identifierRevealsPerDay?: number;
+    };
+    TenantLimits: {
+      units: {
+        active: number;
+        max: number | null;
+        remaining: number | null;
+        near: boolean;
+      };
+      activeUsers: {
+        active: number;
+        max: number | null;
+        remaining: number | null;
+        near: boolean;
+      };
     };
     NotificationList: {
       items: components['schemas']['Notification'][];
@@ -17990,6 +18023,49 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getTenantLimits: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Limites da rede */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TenantLimits'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
         headers: {
           [name: string]: unknown;

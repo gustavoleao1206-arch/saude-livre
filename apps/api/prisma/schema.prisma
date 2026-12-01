@@ -51,6 +51,9 @@ model Tenant {
   /// (M15a) Suspensa pela plataforma: status 'inactive' com a data e o motivo.
   suspendedAt                   DateTime? @map("suspended_at") @db.Timestamptz(6)
   suspendReason                 String?   @map("suspend_reason")
+  /// (M15e, ADR-0031) Limites operacionais gravados pela plataforma (nulo = sem limite).
+  maxUnits                      Int?      @map("max_units")
+  maxActiveUsers                Int?      @map("max_active_users")
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")

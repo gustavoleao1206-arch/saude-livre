@@ -6415,6 +6415,69 @@
         ]
       }
     },
+    "/api/v1/settings/limits": {
+      "get": {
+        "operationId": "getTenantLimits",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Limites da rede",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimits"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Unidades e usuários ativos da rede: o uso, o limite (gravado pela plataforma) e o aviso ao chegar perto",
+        "tags": [
+          "administração: configurações"
+        ]
+      }
+    },
     "/api/v1/tenant-exports": {
       "get": {
         "operationId": "listTenantExports",
@@ -45438,6 +45501,8 @@
               "finance.charges_not_authorized",
               "finance.installments_mismatch",
               "finance.category_required",
+              "tenant.unit_limit_reached",
+              "tenant.user_limit_reached",
               "brand.logo_invalid",
               "tenant_export.already_open",
               "tenant_export.not_ready",
@@ -48455,6 +48520,82 @@
             "maximum": 2000
           }
         }
+      },
+      "TenantLimits": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "max": {
+                "nullable": true,
+                "type": "integer",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991
+              },
+              "remaining": {
+                "nullable": true,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "near": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "active",
+              "max",
+              "remaining",
+              "near"
+            ],
+            "additionalProperties": false
+          },
+          "activeUsers": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "max": {
+                "nullable": true,
+                "type": "integer",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 9007199254740991
+              },
+              "remaining": {
+                "nullable": true,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "near": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "active",
+              "max",
+              "remaining",
+              "near"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "units",
+          "activeUsers"
+        ],
+        "additionalProperties": false
       },
       "NotificationList": {
         "type": "object",
