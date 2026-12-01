@@ -277,7 +277,10 @@ Todas com `tenant_id`, RLS forçado, nas duas listas de limpeza e na matriz de R
 - O mês fechado não reabre. O estorno feito depois entra no mês em que foi feito.
 - O custo e a taxa ficam congelados na linha.
 
-#### Perguntas para o proprietário (seguem a recomendação até a resposta)
+#### Perguntas para o proprietário (respondidas em 01/12/2026)
+
+O proprietário aceitou a recomendação das quatro em 01/12/2026 ("Sim pode juntar"): **Q1 A, Q2 A, Q3 A e Q4 A**, como o
+código já faz.
 
 | # | Pergunta | Opções | Recomendação |
 |---|---|---|---|

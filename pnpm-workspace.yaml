@@ -46,5 +46,14 @@ overrides:
   valibot: 1.5.0
   effect: 3.22.4
 
+# Avisos do pnpm audit ignorados por prazo, com a justificativa (revisado pelo Claude em 2026-12-01):
+# - GHSA-ghv9-86vm-4v8m (cross-spawn >=7.0.0 <7.1.0, crítica): injeção de comando só no Windows, ao executar
+#   arquivos .bat/.cmd. Chega só pelo eslint (packages/config), que roda no macOS e no Linux da CI, nunca no
+#   Windows nem na produção. A correção (7.1.0) saiu em 2026-11-28 e só passa da idade mínima de 14 dias em
+#   2026-12-12. Nessa data, trocar este aviso ignorado por um override `cross-spawn` 7.1.x e tirá-lo daqui.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-ghv9-86vm-4v8m
+
 saveExact: true
 engineStrict: true

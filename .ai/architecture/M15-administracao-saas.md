@@ -174,11 +174,15 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 | M15e: limites por rede | Feito (`863ef84`, ADR-0031) |
 | Telas | Tarefa do Codex `T-M15` (número na junção), com as fachadas do web prontas |
 | Integração | E2E de ponta a ponta com duas redes e o roteiro no README, depois das telas |
-| Encerramento da rede (passo 3, eliminação depois do prazo) | Não feito: depende da pergunta M15-6 |
+| Encerramento da rede (passo 3, eliminação depois do prazo) | Não feito: o prazo foi decidido (M15-6 A, 30 dias depois da confirmação do recebimento) |
 
 ## 10. Perguntas ao proprietário (Fase B, 01/12/2026)
 
 A análise e as decisões M15-1 a M15-4 não cobrem estes pontos de negócio. Recomendação marcada.
+
+**Respondidas em 01/12/2026:** o proprietário aceitou a recomendação das quatro ("Sim pode juntar"): **M15-5 A, M15-6 A,
+M15-7 A e M15-8 A**. O código já segue a M15-5, a M15-7 e a M15-8. A M15-6 (eliminar os dados 30 dias depois da
+confirmação do recebimento) é a regra do passo 3 do encerramento, que continua por fazer.
 
 **M15-5 — Exportação de uma rede suspensa.** O administrador da rede suspensa não entra no sistema, então não pede nem
 baixa a exportação. O comando hoje recusa a rede suspensa.
