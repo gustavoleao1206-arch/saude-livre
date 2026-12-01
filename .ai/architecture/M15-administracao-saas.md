@@ -174,7 +174,7 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 | M15e: limites por rede | Feito (`863ef84`, ADR-0031) |
 | Telas | Tarefa do Codex `T-M15` (número na junção), com as fachadas do web prontas |
 | Integração | E2E de ponta a ponta com duas redes e o roteiro no README, depois das telas |
-| Encerramento da rede (passo 3, eliminação depois do prazo) | Feito (ADR-0034): `platform tenant-purge`, 30 dias depois da confirmação do recebimento (M15-6 A), só com a rede suspensa e sem mudança nos dados depois do arquivo |
+| Encerramento da rede (passos 2 e 3: lacre e eliminação) | Feito (ADR-0034). `platform tenant-close` confere a exportação entregue contra o banco e lacra. `platform tenant-purge` elimina 30 dias depois da confirmação do recebimento (M15-6 A), só com o lacre |
 
 ## 10. Perguntas ao proprietário (Fase B, 01/12/2026)
 

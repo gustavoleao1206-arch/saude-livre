@@ -22,7 +22,8 @@ export type PlatformAction =
   | 'tenant.domain_removed'
   | 'tenant.limits_updated'
   | 'tenant.purge_checked'
-  | 'tenant.purged';
+  | 'tenant.purged'
+  | 'tenant.closed';
 
 export async function recordPlatformEvent(
   owner: PrismaClient,
@@ -44,19 +45,30 @@ export function requireOperator(operator: string): string {
 
 /** A rede pelo identificador curto (`slug`); o dono enxerga as redes pela política `owner_bootstrap_check`. */
 export async function tenantBySlug(owner: PrismaClient, slug: string) {
-  const [row] = await owner.$queryRaw<{ id: string; name: string; status: string; purged_at: Date | null }[]>`
-    SELECT id, name, status, purged_at FROM tenants WHERE slug = ${slug}`;
+  const [row] = await owner.$queryRaw<
+    { id: string; name: string; status: string; purged_at: Date | null; closed_at: Date | null }[]
+  >`SELECT id, name, status, purged_at, closed_at FROM tenants WHERE slug = ${slug}`;
   if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
   return row;
 }
 
-/** A rede que ainda tem dados: a eliminada (ADR-0034) só aparece na lista e na auditoria da plataforma. */
-export async function liveTenantBySlug(owner: PrismaClient, slug: string) {
+const day = (at: Date): string => at.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+
+/**
+ * A rede que ainda opera: a eliminada (ADR-0034) só aparece na lista e na auditoria da plataforma, e a encerrada
+ * (lacrada) só aceita a reativação, que desfaz o lacre (`allowClosed`), e a eliminação.
+ */
+export async function liveTenantBySlug(owner: PrismaClient, slug: string, options: { allowClosed?: boolean } = {}) {
   const row = await tenantBySlug(owner, slug);
   if (row.purged_at) {
     throw new PlatformRefusedError(
-      `A rede "${slug}" foi encerrada e teve os dados eliminados em ${row.purged_at.toISOString().slice(0, 10)}. ` +
-        'Nada foi gravado.',
+      `A rede "${slug}" foi encerrada e teve os dados eliminados em ${day(row.purged_at)}. Nada foi gravado.`,
+    );
+  }
+  if (row.closed_at && !options.allowClosed) {
+    throw new PlatformRefusedError(
+      `A rede "${slug}" foi encerrada em ${day(row.closed_at)} (lacre do ADR-0034): só a reativação, que desfaz o ` +
+        'lacre, ou a eliminação. Nada foi gravado.',
     );
   }
   return row;
@@ -133,18 +145,23 @@ export async function suspendTenant(
   return { tenantId: tenant.id, sessionsRevoked: revoked };
 }
 
+/** Reativa a rede. A encerrada volta também, e o lacre do encerramento se desfaz (ADR-0034): o prazo conta de novo. */
 export async function reactivateTenant(
   owner: PrismaClient,
   input: { slug: string; operator: string },
-): Promise<{ tenantId: string }> {
+): Promise<{ tenantId: string; unsealed: boolean }> {
   const operator = requireOperator(input.operator);
-  const tenant = await liveTenantBySlug(owner, input.slug);
+  const tenant = await liveTenantBySlug(owner, input.slug, { allowClosed: true });
   if (tenant.status === 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
+  const unsealed = tenant.closed_at !== null;
   await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
-    tx.tenant.update({ where: { id: tenant.id }, data: { status: 'active', suspendedAt: null, suspendReason: null } }),
+    tx.tenant.update({
+      where: { id: tenant.id },
+      data: { status: 'active', suspendedAt: null, suspendReason: null, closedAt: null, closingExportId: null },
+    }),
   );
-  await recordPlatformEvent(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug });
-  return { tenantId: tenant.id };
+  await recordPlatformEvent(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug, unsealed });
+  return { tenantId: tenant.id, unsealed };
 }
 
 export interface TenantSummary {
@@ -163,7 +180,8 @@ export interface TenantSummary {
   /** Limites (M15e, ADR-0031); nulo = sem limite. */
   maxUnits: number | null;
   maxActiveUsers: number | null;
-  /** Encerrada, com os dados eliminados (ADR-0034). */
+  /** Encerramento lacrado e dados eliminados (ADR-0034). */
+  closedAt: Date | null;
   purgedAt: Date | null;
 }
 
@@ -180,9 +198,10 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       suspended_at: Date | null;
       max_units: number | null;
       max_active_users: number | null;
+      closed_at: Date | null;
       purged_at: Date | null;
     }[]
-  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users, purged_at
+  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users, closed_at, purged_at
     FROM tenants ORDER BY slug`;
   const out: TenantSummary[] = [];
   for (const t of tenants) {
@@ -210,6 +229,7 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       suspendedAt: t.suspended_at,
       maxUnits: t.max_units,
       maxActiveUsers: t.max_active_users,
+      closedAt: t.closed_at,
       purgedAt: t.purged_at,
       ...counts,
     });

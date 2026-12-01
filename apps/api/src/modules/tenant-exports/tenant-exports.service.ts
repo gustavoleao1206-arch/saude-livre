@@ -14,7 +14,11 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
-import type { TenantExport as TenantExportRow } from '../../generated/prisma/client.js';
+import type { TenantExport as TenantExportModel } from '../../generated/prisma/client.js';
+
+/** A impressão digital (ADR-0034) é da plataforma: a API nunca a carrega. */
+type TenantExportRow = Omit<TenantExportModel, 'fingerprint'>;
+const WITHOUT_FINGERPRINT = { fingerprint: true } as const;
 
 const OPEN: readonly TenantExportStatus[] = ['requested', 'ready'];
 
@@ -45,6 +49,7 @@ export class TenantExportsService {
   async list(auth: RequestAuth): Promise<TenantExportList> {
     return this.db.run(async (tx) => {
       const rows = await tx.tenantExport.findMany({
+        omit: WITHOUT_FINGERPRINT,
         where: { tenantId: auth.session.tenantId },
         orderBy: { requestedAt: 'desc' },
         take: 20,
@@ -183,11 +188,11 @@ export class TenantExportsService {
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM tenant_exports WHERE id = ${id}::uuid AND tenant_id = ${auth.session.tenantId}::uuid FOR UPDATE`;
     if (!locked) throw new ProblemException('resource.not_found');
-    return tx.tenantExport.findUniqueOrThrow({ where: { id } });
+    return tx.tenantExport.findUniqueOrThrow({ where: { id }, omit: WITHOUT_FINGERPRINT });
   }
 
   private async one(tx: TenantTransactionClient, id: string): Promise<TenantExport> {
-    const row = await tx.tenantExport.findUniqueOrThrow({ where: { id } });
+    const row = await tx.tenantExport.findUniqueOrThrow({ where: { id }, omit: WITHOUT_FINGERPRINT });
     const [item] = await this.present(tx, [row]);
     return item!;
   }

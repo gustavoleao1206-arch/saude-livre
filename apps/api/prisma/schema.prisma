@@ -56,6 +56,9 @@ model Tenant {
   maxActiveUsers                Int?      @map("max_active_users")
   /// (M15a, ADR-0034) Dados eliminados pela plataforma no fim do encerramento; a linha fica só como registro.
   purgedAt                      DateTime? @map("purged_at") @db.Timestamptz(6)
+  /// (ADR-0034) Encerramento lacrado: a exportação entregue conferida contra o banco, com a rede suspensa.
+  closedAt                      DateTime? @map("closed_at") @db.Timestamptz(6)
+  closingExportId               String?   @map("closing_export_id") @db.Uuid
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")

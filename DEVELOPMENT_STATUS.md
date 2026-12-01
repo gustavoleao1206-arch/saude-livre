@@ -305,18 +305,22 @@ _Atualizado em 28/11/2026 pelo Claude._
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Eliminação da rede encerrada** (01/12, ADR-0034, decisão M15-6 A; migração `20261201140000`): o passo 3 do
-    encerramento. O comando é `platform tenant-purge`:
-    - sem `--confirm`, só confere; com o identificador repetido, elimina;
-    - só com a rede suspensa, 30 dias depois da confirmação do recebimento da exportação, sem outra exportação em
-      andamento e sem mudança nos dados depois do arquivo, pela impressão digital que a exportação grava no retrato
-      (contagem e resumo MD5 por tabela; migração `20261201150000`);
-    - tudo numa transação: trava as tabelas, cria índices temporários para as chaves sem índice, apaga a rede num só
-      comando, religa os gatilhos e o RLS forçado, e uma falha desfaz tudo;
-    - a linha da rede fica, com `purged_at`, e não volta.
+  - **Encerramento lacrado e eliminação da rede** (01/12, ADR-0034, decisão M15-6 A; migrações `20261201140000`,
+    `20261201150000` e `20261201160000`). Os passos 2 e 3 do encerramento:
+    - a exportação grava a impressão digital do retrato do arquivo: contagem e resumo MD5 por tabela;
+    - `platform tenant-close` suspende a rede, espera 5 minutos e confere a impressão contra o banco;
+      - se nada mudou, lacra (`closed_at`): a rede não grava mais nada, e o webhook do WhatsApp passa a ignorar rede
+        suspensa;
+      - a reativação desfaz o lacre;
+    - `platform tenant-purge` confere e, com o identificador repetido, elimina:
+      - só com o lacre, 30 dias depois da confirmação do recebimento e sem ação de pessoa da rede depois do lacre;
+      - tudo numa transação, com travas sem espera (NOWAIT, com novas tentativas), prazos, índices temporários onde
+        compensam e os gatilhos e o RLS de volta;
+      - uma falha desfaz tudo.
 
-    Testes em `test/platform/tenant-purge.e2e.test.ts`, com duas redes que têm linha em toda tabela. Uma revisão
-    independente achou furos na primeira versão, que só olhava a auditoria; eles foram corrigidos antes da junção.
+    Teve duas revisões independentes antes da junção (44 revisores e céticos na segunda). Elas mudaram o desenho de
+    "conferir na eliminação" para "lacrar no encerramento". Testes em `test/platform/tenant-purge.e2e.test.ts`. Falta o
+    ensaio de tempo numa cópia da maior rede antes do primeiro uso.
   - **Próximo:**
     - as telas (T-M15, Codex, a partir de 02/12);
     - o E2E de ponta a ponta com duas redes.
