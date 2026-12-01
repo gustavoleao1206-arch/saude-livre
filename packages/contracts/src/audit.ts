@@ -270,6 +270,10 @@ export const AUDIT_ACTIONS = [
   'appointment.next_doses_viewed',
   // M12 (0.20.0, ADR-0021): exportação de relatório (CSV ou impressão), com os filtros e o número de linhas.
   'report.exported',
+  // M10c (0.33.0, ADR-0030): a chave da rede e a taxa, o fechamento mensal entre CNPJs e o estorno dele.
+  'intercompany.settings_changed',
+  'intercompany.closed',
+  'intercompany.closing_reversed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -332,6 +336,8 @@ export const AUDIT_ENTITY_TYPES = [
   'schedule_exception',
   // M12 (0.20.0): o id é o código do relatório.
   'report',
+  // M10c (0.33.0, ADR-0030): o fechamento mensal entre CNPJs.
+  'intercompany_closing',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -583,6 +589,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointment.service_messages_opted_out': 'Pessoa pediu para não receber mensagens do serviço',
   'appointment.next_doses_viewed': 'Próximas doses da pessoa consultadas para agendar',
   'report.exported': 'Relatório exportado',
+  'intercompany.settings_changed': 'Chave da rede ou taxa do repasse entre CNPJs alterada',
+  'intercompany.closed': 'Acerto mensal entre CNPJs fechado',
+  'intercompany.closing_reversed': 'Acerto mensal entre CNPJs estornado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -644,6 +653,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   appointment: 'Agendamento',
   schedule_exception: 'Exceção na grade de agendamento',
   report: 'Relatório',
+  intercompany_closing: 'Acerto entre CNPJs',
 };
 
 export const AuditEventSchema = z

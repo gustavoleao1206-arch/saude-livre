@@ -361,16 +361,21 @@ export const FINANCE_SYSTEM_CATEGORIES = [
   { key: 'withheld_taxes', direction: 'expense', name: 'Tributos retidos' },
   // 0.16.0: a receita extra do caixa e a receita recebida precisam de ao menos uma categoria que não é de venda.
   { key: 'other_income', direction: 'income', name: 'Receitas extras' },
+  // M10c (0.33.0, ADR-0030): os títulos do acerto entre CNPJs já nascem com a categoria (não se editam pelo M06).
+  { key: 'intercompany_income', direction: 'income', name: 'Acerto entre CNPJs (a receber)' },
+  { key: 'intercompany_expense', direction: 'expense', name: 'Acerto entre CNPJs (a pagar)' },
 ] as const satisfies readonly { key: string; direction: FinanceCategoryDirection; name: string }[];
 export type FinanceSystemCategoryKey = (typeof FINANCE_SYSTEM_CATEGORIES)[number]['key'];
 /**
  * (0.16.0) Categorias de receita que só os lançamentos automáticos usam (e as filhas delas): a receita extra do
- * caixa e a receita recebida não as aceitam — venda entra pela venda.
+ * caixa e a receita recebida não as aceitam — venda entra pela venda. (0.33.0, ADR-0030) Também a do acerto entre
+ * CNPJs, que só o fechamento mensal usa.
  */
 export const SALE_INCOME_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = [
   'sale_vaccines',
   'sale_services',
   'acquirer_adjustment',
+  'intercompany_income',
 ];
 
 export const FinanceCategorySchema = z
@@ -476,6 +481,8 @@ export const FINANCE_TITLE_ORIGINS = [
   'refund',
   'manual',
   'legacy',
+  // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs da rede (um a pagar no devedor e um a receber no credor).
+  'intercompany',
 ] as const;
 export const FinanceTitleOriginSchema = z.enum(FINANCE_TITLE_ORIGINS);
 export type FinanceTitleOrigin = z.infer<typeof FinanceTitleOriginSchema>;

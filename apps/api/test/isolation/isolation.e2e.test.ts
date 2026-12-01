@@ -15,17 +15,18 @@ import { createTestApp, expectStatus, type SendOptions, type TestApp } from '../
 import { inTenant, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import {
+  acertoDe,
   concedePelaRegra,
   dispositivoNovo,
   ehNa,
+  PASSOS,
+  ROTAS,
+  type Inocua,
   type Lado,
   type Mundo,
-  PASSOS,
   type PassoPendente,
   type Persona,
-  type Inocua,
   type PersonaChave,
-  ROTAS,
 } from './routes.js';
 import {
   cadastrar,
@@ -108,6 +109,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     owner = createOwnerClient();
     t = await createTestApp();
     m = await montarMundo(t, owner);
+    // (M10c, ADR-0030) A configuração do acerto e um fechamento em cada rede, antes de qualquer fotografia.
+    await acertoDe(m, m.A);
+    await acertoDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

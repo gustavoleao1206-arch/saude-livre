@@ -344,6 +344,10 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.transfer_cancelled': ['number', 'status', 'reason'],
   'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy'],
   'stock.transfer_resolved': ['number', 'lines', 'reason'],
+  // M10c (ADR-0030): a chave da rede e a taxa; o fechamento e o estorno, com os CNPJs, os valores e os títulos.
+  'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'intercompany.closed': ['number', 'competence', 'dueOn', 'entries', 'pairs', 'titleIds'],
+  'intercompany.closing_reversed': ['number', 'competence', 'reason', 'titleIds'],
   'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason'],
   'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
   'stock.recall_ended': ['lotNumber', 'reason'],

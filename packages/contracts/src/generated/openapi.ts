@@ -2347,6 +2347,110 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/intercompany/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Chave da rede e taxa por dose entre CNPJs */
+    get: operations['getIntercompanySettings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Liga ou desliga a chave da rede (Administrador) ou muda a taxa por dose (Financeiro) */
+    patch: operations['updateIntercompanySettings'];
+    trace?: never;
+  };
+  '/api/v1/finance/intercompany/entries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Extrato do acerto entre CNPJs (sem pessoa) */
+    get: operations['listIntercompanyEntries'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/intercompany/balances': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Prévia do fechamento do mês, por par de CNPJs */
+    get: operations['getIntercompanyBalance'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/intercompany/closings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fechamentos mensais entre CNPJs */
+    get: operations['listIntercompanyClosings'];
+    put?: never;
+    /** Fecha o mês: um título a pagar no CNPJ devedor e um a receber no credor, por par */
+    post: operations['closeIntercompanyMonth'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/intercompany/closings/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fechamento mensal, com os pares e os títulos */
+    get: operations['getIntercompanyClosing'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/intercompany/closings/{id}/reverse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Estorna o fechamento sem baixa (outra pessoa): cancela os títulos e devolve as linhas */
+    post: operations['reverseIntercompanyClosing'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sale-services': {
     parameters: {
       query?: never;
@@ -5346,6 +5450,9 @@ export interface components {
         | 'stock.transfer_state'
         | 'stock.transfer_temperature'
         | 'stock.transfer_nfe_required'
+        | 'stock.transfer_nfe_issuer_mismatch'
+        | 'stock.transfer_nfe_duplicate'
+        | 'stock.transfer_other_entity'
         | 'stock.transfer_lot_short_expiry'
         | 'stock.transfer_counts_incomplete'
         | 'stock.transfer_count_above_sent'
@@ -5403,6 +5510,13 @@ export interface components {
         | 'finance.title_not_approved'
         | 'finance.charges_not_authorized'
         | 'finance.installments_mismatch'
+        | 'intercompany.month_open'
+        | 'intercompany.already_closed'
+        | 'intercompany.nothing_to_close'
+        | 'intercompany.closing_state'
+        | 'intercompany.closing_settled'
+        | 'intercompany.self_reversal'
+        | 'intercompany.no_unit'
         | 'finance.category_required';
       detail?: string;
       instance?: string;
@@ -5527,6 +5641,7 @@ export interface components {
         | 'finance.write'
         | 'finance.approve'
         | 'finance.settings.manage'
+        | 'finance.intercompany.close'
         | 'reports.read'
         | 'reports.export'
         | 'fiscal.read'
@@ -5586,6 +5701,7 @@ export interface components {
         | 'finance.write'
         | 'finance.approve'
         | 'finance.settings.manage'
+        | 'finance.intercompany.close'
         | 'reports.read'
         | 'reports.export'
         | 'fiscal.read'
@@ -6130,6 +6246,7 @@ export interface components {
         | 'finance.write'
         | 'finance.approve'
         | 'finance.settings.manage'
+        | 'finance.intercompany.close'
         | 'reports.read'
         | 'reports.export'
         | 'fiscal.read'
@@ -6200,6 +6317,7 @@ export interface components {
         | 'finance.write'
         | 'finance.approve'
         | 'finance.settings.manage'
+        | 'finance.intercompany.close'
         | 'reports.read'
         | 'reports.export'
         | 'fiscal.read'
@@ -6263,6 +6381,7 @@ export interface components {
         | 'finance.write'
         | 'finance.approve'
         | 'finance.settings.manage'
+        | 'finance.intercompany.close'
         | 'reports.read'
         | 'reports.export'
         | 'fiscal.read'
@@ -6328,6 +6447,7 @@ export interface components {
         | 'finance.write'
         | 'finance.approve'
         | 'finance.settings.manage'
+        | 'finance.intercompany.close'
         | 'reports.read'
         | 'reports.export'
         | 'fiscal.read'
@@ -6622,7 +6742,10 @@ export interface components {
         | 'appointment.reservations_released'
         | 'appointment.service_messages_opted_out'
         | 'appointment.next_doses_viewed'
-        | 'report.exported';
+        | 'report.exported'
+        | 'intercompany.settings_changed'
+        | 'intercompany.closed'
+        | 'intercompany.closing_reversed';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -6687,6 +6810,7 @@ export interface components {
         | 'appointment'
         | 'schedule_exception'
         | 'report'
+        | 'intercompany_closing'
         | null;
       entityId: string | null;
       entityLabel: string | null;
@@ -8248,7 +8372,8 @@ export interface components {
         | 'stock_receipt'
         | 'refund'
         | 'manual'
-        | 'legacy';
+        | 'legacy'
+        | 'intercompany';
       /** @enum {string} */
       status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
       /** Format: uuid */
@@ -8312,7 +8437,7 @@ export interface components {
     };
     FinanceCounterparty: {
       /** @enum {string} */
-      kind: 'acquirer' | 'bank' | 'person' | 'company' | 'supplier' | 'other';
+      kind: 'acquirer' | 'bank' | 'person' | 'company' | 'supplier' | 'other' | 'legal_entity';
       /** Format: uuid */
       id: string | null;
       name: string;
@@ -8379,7 +8504,8 @@ export interface components {
         | 'stock_receipt'
         | 'refund'
         | 'manual'
-        | 'legacy';
+        | 'legacy'
+        | 'intercompany';
       /** @enum {string} */
       status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
       /** Format: uuid */
@@ -9008,6 +9134,178 @@ export interface components {
       expectedAccountId?: string | null;
     };
     FinanceRecurringReasonRequest: {
+      version: number;
+      reason: string;
+    };
+    IntercompanySettings: {
+      crossEntityEnabled: boolean;
+      feePerDose: string;
+      version: number;
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+    };
+    IntercompanySettingsUpdate: {
+      version: number;
+      crossEntityEnabled?: boolean;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      feePerDose?: string;
+    };
+    IntercompanyEntryPage: {
+      items: components['schemas']['IntercompanyEntry'][];
+      nextCursor: string | null;
+    };
+    IntercompanyEntry: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'dose' | 'transfer';
+      reversal: boolean;
+      /** Format: uuid */
+      reversesEntryId: string | null;
+      /**
+       * @description Mês de competência (AAAA-MM)
+       * @example 2026-11
+       */
+      competence: string;
+      /** Format: date-time */
+      occurredAt: string;
+      creditor: components['schemas']['IntercompanyParty'];
+      debtor: components['schemas']['IntercompanyParty'];
+      lot: components['schemas']['StockLotRef'];
+      vaccineName: string;
+      doses: number;
+      unitCost: string;
+      feePerDose: string;
+      amount: string;
+      transferNumber: number | null;
+      closing: {
+        /** Format: uuid */
+        id: string;
+        number: number;
+      } | null;
+    };
+    IntercompanyParty: {
+      /** Format: uuid */
+      legalEntityId: string;
+      name: string;
+      cnpj: string;
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+    };
+    IntercompanyBalance: {
+      /**
+       * @description Mês de competência (AAAA-MM)
+       * @example 2026-11
+       */
+      competence: string;
+      monthEnded: boolean;
+      closing: {
+        /** Format: uuid */
+        id: string;
+        number: number;
+      } | null;
+      entries: number;
+      pairs: components['schemas']['IntercompanyPair'][];
+      closable: boolean;
+    };
+    IntercompanyPair: {
+      creditor: components['schemas']['IntercompanyEntity'];
+      debtor: components['schemas']['IntercompanyEntity'];
+      creditAmount: string;
+      debitAmount: string;
+      netAmount: string;
+      entries: number;
+    };
+    IntercompanyEntity: {
+      /** Format: uuid */
+      legalEntityId: string;
+      name: string;
+      cnpj: string;
+    };
+    IntercompanyClosingPage: {
+      items: components['schemas']['IntercompanyClosing'][];
+      nextCursor: string | null;
+    };
+    IntercompanyClosing: {
+      /** Format: uuid */
+      id: string;
+      number: number;
+      /**
+       * @description Mês de competência (AAAA-MM)
+       * @example 2026-11
+       */
+      competence: string;
+      /** @enum {string} */
+      status: 'closed' | 'reversed';
+      /** Format: date */
+      dueOn: string;
+      note: string | null;
+      entries: number;
+      pairs: components['schemas']['IntercompanyClosingPair'][];
+      closed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      reversed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+      version: number;
+      can: {
+        reverse: boolean;
+      };
+    };
+    IntercompanyClosingPair: {
+      creditor: components['schemas']['IntercompanyEntity'];
+      debtor: components['schemas']['IntercompanyEntity'];
+      creditAmount: string;
+      debitAmount: string;
+      netAmount: string;
+      entries: number;
+      creditorUnit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      debtorUnit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: uuid */
+      receivableTitleId: string | null;
+      /** Format: uuid */
+      payableTitleId: string | null;
+    };
+    IntercompanyClosingCreate: {
+      /**
+       * @description Mês de competência (AAAA-MM)
+       * @example 2026-11
+       */
+      competence: string;
+      /** Format: date */
+      dueOn: string;
+      note?: string | null;
+    };
+    IntercompanyClosingReverse: {
       version: number;
       reason: string;
     };
@@ -17085,7 +17383,10 @@ export interface operations {
           | 'appointment.reservations_released'
           | 'appointment.service_messages_opted_out'
           | 'appointment.next_doses_viewed'
-          | 'report.exported';
+          | 'report.exported'
+          | 'intercompany.settings_changed'
+          | 'intercompany.closed'
+          | 'intercompany.closing_reversed';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -17141,7 +17442,8 @@ export interface operations {
           | 'package_term'
           | 'appointment'
           | 'schedule_exception'
-          | 'report';
+          | 'report'
+          | 'intercompany_closing';
         entityId?: string;
         from?: string;
         to?: string;
@@ -20523,7 +20825,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.transfer_nfe_duplicate`, `stock.transfer_other_entity`, `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20533,7 +20835,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_lot_short_expiry` */
+      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_lot_short_expiry` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -20700,7 +21002,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.transfer_other_entity` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20791,7 +21093,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.transfer_state`, `conflict.idempotency`, `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.transfer_state`, `conflict.idempotency`, `stock.transfer_nfe_duplicate`, `stock.transfer_other_entity`, `stock.insufficient_available`, `stock.lot_expired`, `stock.lot_recalled` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20801,7 +21103,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_lot_short_expiry` */
+      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_lot_short_expiry` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -22820,7 +23122,8 @@ export interface operations {
           | 'stock_receipt'
           | 'refund'
           | 'manual'
-          | 'legacy';
+          | 'legacy'
+          | 'intercompany';
         unitId?: string;
         dueFrom?: string;
         dueTo?: string;
@@ -25316,6 +25619,496 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getIntercompanySettings: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Configuração do acerto entre CNPJs */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanySettings'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateIntercompanySettings: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IntercompanySettingsUpdate'];
+      };
+    };
+    responses: {
+      /** @description Configuração gravada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanySettings'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listIntercompanyEntries: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        /** @description Mês de competência (AAAA-MM) */
+        competence?: string;
+        legalEntityId?: string;
+        kind?: 'dose' | 'transfer';
+        open?: 'true' | 'false';
+        closingId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de linhas do acerto */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanyEntryPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getIntercompanyBalance: {
+    parameters: {
+      query: {
+        /** @description Mês de competência (AAAA-MM) */
+        competence: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Saldos em aberto até o mês */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanyBalance'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listIntercompanyClosings: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        status?: 'closed' | 'reversed';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de fechamentos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanyClosingPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  closeIntercompanyMonth: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IntercompanyClosingCreate'];
+      };
+    };
+    responses: {
+      /** @description Fechamento criado */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanyClosing'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `intercompany.month_open`, `intercompany.already_closed`, `intercompany.nothing_to_close`, `intercompany.no_unit` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getIntercompanyClosing: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fechamento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanyClosing'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  reverseIntercompanyClosing: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['IntercompanyClosingReverse'];
+      };
+    };
+    responses: {
+      /** @description Fechamento estornado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['IntercompanyClosing'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `intercompany.self_reversal` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `intercompany.closing_state`, `intercompany.closing_settled` */
       409: {
         headers: {
           [name: string]: unknown;

@@ -339,6 +339,8 @@ describe('Permissões e papéis', () => {
       'companies.manage',
       // M06 (0.5.0): aprovação e configuração do financeiro são da rede (decisão 13).
       'finance.approve',
+      // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs é da rede.
+      'finance.intercompany.close',
       'finance.settings.manage',
       // M13 (0.11.0, ADR-0015): a configuração fiscal é por CNPJ, na rede.
       'fiscal.settings.manage',

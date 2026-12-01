@@ -38,6 +38,7 @@ import {
 } from '../appointments/reservations.js';
 import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
 import { postStock } from '../stock/stock-ledger.js';
+import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
 import { externalScheduleDose, ExternalDosesService } from './external-doses.service.js';
@@ -344,6 +345,8 @@ export class ApplicationsService {
       });
       // A dose do agendamento vira aplicada (e o horário, atendido, quando não sobra dose em aberto).
       await closeItemByApplication(tx, entitlement.id, application.id, now);
+      // M10c (ADR-0030): aplicada numa unidade de outro CNPJ, o CNPJ da venda deve o repasse a este (custo + taxa).
+      await postDoseRepasse(tx, { tenantId, applicationId: application.id, now, recordedBy: auth.user.id });
       const view = await this.view(tx, tenantId, application.id);
       await this.audit.record(
         {
@@ -436,6 +439,13 @@ export class ApplicationsService {
       await tx.doseEntitlement.update({
         where: { id: row.entitlement_id },
         data: { status: 'pending', applicationUnitId: null },
+      });
+      // M10c (ADR-0030): o repasse da dose aplicada em outro CNPJ volta pela linha contrária, no mês do estorno.
+      await reverseDoseRepasse(tx, {
+        tenantId,
+        applicationId: row.id,
+        now: this.clock.now(),
+        recordedBy: auth.user.id,
       });
       // M09 C-27b: estornada antes do envio, nada sai; já enviada (ou em envio), o cancelamento entra na fila.
       const [register] = await tx.$queryRaw<{ id: string; status: string }[]>`

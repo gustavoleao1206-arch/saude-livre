@@ -122,6 +122,12 @@ export const TENANT_TABLES = [
   // M14 (ADR-0025): a central de avisos
   'notification_seen',
   'notification_settings',
+  // M10c (ADR-0030): o acerto entre CNPJs
+  'intercompany_settings',
+  'intercompany_entries',
+  'intercompany_closings',
+  'intercompany_closing_pairs',
+  'intercompany_closing_entries',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

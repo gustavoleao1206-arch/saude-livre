@@ -58,7 +58,10 @@ export type NameCursorList =
   | 'vaccine_packages'
   | 'crm_contact_list'
   | 'crm_contacts'
-  | 'official_records';
+  | 'official_records'
+  // M10c (ADR-0030): o extrato e os fechamentos do acerto entre CNPJs.
+  | 'intercompany_entries'
+  | 'intercompany_closings';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

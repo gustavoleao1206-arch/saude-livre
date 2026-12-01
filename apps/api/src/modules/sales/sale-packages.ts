@@ -190,14 +190,18 @@ const isoDate = (d: Date | null): string | null => (d ? d.toISOString().slice(0,
 /** Situação de uso de uma dose numa unidade (M09, Q1 e Q2). */
 export interface DoseUse {
   readonly isPackage: boolean;
-  /** Vendida nesta unidade ou dose de pacote cuja versão autoriza esta unidade, do mesmo CNPJ da venda. */
+  /**
+   * Vendida nesta unidade ou noutra do mesmo CNPJ da venda (a avulsa em qualquer uma, a de pacote nas que a versão
+   * autoriza). Com a chave da rede ligada (M10c, ADR-0030), também nas de outro CNPJ.
+   */
   readonly allowedHere: boolean;
   readonly usableUntil: string | null;
 }
 
 /**
- * Onde e até quando cada dose pode ser usada (Q1, Q2): a venda continua da unidade de origem; a dose de pacote também
- * vale nas unidades que a versão vendida autoriza, se forem do mesmo CNPJ da venda (entre CNPJs, só na Etapa 7).
+ * Onde e até quando cada dose pode ser usada (Q1, Q2): a venda continua da unidade de origem; a dose avulsa vale em
+ * qualquer unidade do mesmo CNPJ da venda (M10-2) e a de pacote nas que a versão vendida autoriza. Entre CNPJs, só com a
+ * chave da rede ligada (M10c, ADR-0030), que é a mesma regra da guarda do banco da dose do agendamento.
  */
 export async function doseUseAt(
   tx: TenantTransactionClient,
@@ -208,7 +212,7 @@ export async function doseUseAt(
   const rows = await tx.$queryRaw<{ id: string; isPackage: boolean; allowedHere: boolean; usableUntil: Date | null }[]>`
     SELECT e.id, (i.item_kind = 'package') AS "isPackage",
            (e.sold_unit_id = ${unitId}::uuid
-             OR (u.legal_entity_id = s.legal_entity_id
+             OR ((u.legal_entity_id = s.legal_entity_id OR intercompany_enabled(e.tenant_id))
                  AND (i.item_kind <> 'package' OR ${unitId}::uuid = ANY (v.unit_ids)))) IS TRUE AS "allowedHere",
            e.usable_until AS "usableUntil"
       FROM dose_entitlements e
@@ -244,7 +248,7 @@ export async function dosesUsableAt(
       JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
       JOIN units u ON u.tenant_id = e.tenant_id AND u.id = ${unitId}::uuid
      WHERE e.beneficiary_person_id = ANY (${[...personIds]}::uuid[]) AND e.sold_unit_id <> ${unitId}::uuid
-       AND u.legal_entity_id = s.legal_entity_id
+       AND (u.legal_entity_id = s.legal_entity_id OR intercompany_enabled(e.tenant_id))
        AND (i.item_kind <> 'package' OR ${unitId}::uuid = ANY (v.unit_ids))`;
   return rows.map((r) => r.id);
 }

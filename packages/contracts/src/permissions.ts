@@ -364,6 +364,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Gerenciar contas financeiras, categorias, adquirentes e as configurações das unidades',
   },
+  // M10c (0.33.0, ADR-0030): fechar o acerto mensal entre CNPJs (gera os títulos no M06). Sensível e só de rede: pela
+  // regra do papel, vai ao Administrador e ao Financeiro de rede. Estornar o fechamento pede `finance.approve`.
+  {
+    code: 'finance.intercompany.close',
+    module: 'finance',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Fechar o acerto mensal entre os CNPJs da rede',
+  },
   {
     code: 'reports.read',
     module: 'reports',

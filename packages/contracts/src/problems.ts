@@ -695,6 +695,25 @@ export const PROBLEM_CODES = [
     message: 'Entre unidades de CNPJs diferentes, informe a chave da NF-e de transferência (44 posições).',
     field: 'nfeKey',
   },
+  // M10c (0.33.0, ADR-0030): a chave da NF-e de transferência e a chave da rede.
+  {
+    code: 'stock.transfer_nfe_issuer_mismatch',
+    status: 422,
+    message: 'A chave da NF-e de transferência não é do CNPJ da unidade de origem. Confira a nota emitida pela origem.',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_nfe_duplicate',
+    status: 409,
+    message: 'Esta chave de NF-e já foi usada em outra transferência.',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_other_entity',
+    status: 409,
+    message:
+      'A transferência entre CNPJs diferentes da rede está desligada. O Administrador liga depois da palavra do contador.',
+  },
   {
     code: 'stock.transfer_lot_short_expiry',
     status: 422,
@@ -1016,6 +1035,45 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'A soma das duplicatas passa do total da nota.',
     field: 'installments',
+  },
+  // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs.
+  {
+    code: 'intercompany.month_open',
+    status: 409,
+    message: 'Este mês ainda não terminou em todas as unidades. Feche o acerto depois do último dia do mês.',
+    field: 'competence',
+  },
+  {
+    code: 'intercompany.already_closed',
+    status: 409,
+    message: 'Este mês já tem um acerto fechado. Para refazer, estorne o fechamento antes.',
+    field: 'competence',
+  },
+  {
+    code: 'intercompany.nothing_to_close',
+    status: 409,
+    message: 'Não há repasses em aberto até este mês.',
+    field: 'competence',
+  },
+  {
+    code: 'intercompany.closing_state',
+    status: 409,
+    message: 'Este fechamento já foi estornado.',
+  },
+  {
+    code: 'intercompany.closing_settled',
+    status: 409,
+    message: 'Um título deste acerto já tem baixa. Estorne a baixa no Financeiro antes de estornar o fechamento.',
+  },
+  {
+    code: 'intercompany.self_reversal',
+    status: 403,
+    message: 'Quem fechou o acerto não o estorna. Peça a outra pessoa com aprovação no financeiro.',
+  },
+  {
+    code: 'intercompany.no_unit',
+    status: 409,
+    message: 'Um dos CNPJs do acerto não tem unidade ativa para receber o título.',
   },
   {
     code: 'finance.category_required',
