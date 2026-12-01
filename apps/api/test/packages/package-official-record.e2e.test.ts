@@ -11,13 +11,14 @@ import {
   VaccinePackageDetailSchema,
   VaccineSchema,
 } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
 import { RndsQueueService } from '../../src/modules/official-records/rnds-queue.service.js';
+import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
@@ -286,5 +287,45 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     expectStatus(await estornar(nova.id), 200);
     expect(await envio(nova.id)).toMatchObject({ status: 'skipped', cancellation: null });
     expect(await fila()).toMatchObject({ confirmed: 0, failed: 0 });
+  });
+
+  it('rede suspensa depois da reserva: nada vai ao Ministério, a reserva é desfeita sem contar a tentativa e volta na reativação', async () => {
+    const paga = await venda(true);
+    const d = await doses(paga.id);
+    const aplicada = await aplicar(d[0]!.id);
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    const slug = row!.slug;
+    const operator = 'Operador Fictício da Plataforma';
+    const outbox = () =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.rndsOutbox.findFirstOrThrow({
+          where: { applicationId: aplicada.id, kind: 'register' },
+          select: { status: true, attempts: true },
+        }),
+      );
+    const queue = t.app.get(RndsQueueService);
+    const internals = queue as unknown as {
+      claim: (...args: unknown[]) => Promise<unknown[]>;
+      provider: { submit: (...args: unknown[]) => Promise<unknown> };
+    };
+    const submit = vi.spyOn(internals.provider, 'submit');
+    const claim = internals.claim.bind(queue);
+    const reserva = vi.spyOn(internals, 'claim').mockImplementation(async (...args: unknown[]) => {
+      const claimed = await claim(...args);
+      await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+      return claimed;
+    });
+    try {
+      expect(await fila()).toMatchObject({ confirmed: 0, failed: 0, postponed: 0 });
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      reserva.mockRestore();
+    }
+    expect(await outbox()).toEqual({ status: 'pending', attempts: 0 });
+
+    await reactivateTenant(owner, { slug, operator });
+    expect(await fila()).toMatchObject({ confirmed: 1 });
+    expect(await outbox()).toEqual({ status: 'confirmed', attempts: 1 });
+    submit.mockRestore();
   });
 });

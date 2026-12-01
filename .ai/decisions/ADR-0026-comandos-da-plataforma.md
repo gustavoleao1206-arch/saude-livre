@@ -18,6 +18,16 @@
    - O login confere a situação da rede depois da senha: a senha certa recebe `auth.tenant_suspended`; a errada, a resposta de sempre.
    - A leitura da sessão confere a situação da rede a cada requisição e responde `auth.tenant_suspended`. A conferência fica na API (a transação da rede já lê `tenants`), sem mudar `auth_find_session`, ao contrário do que a análise previa.
    - As rotinas por rede já pulam a rede inativa (`job_tenant_ids`).
+   - **Correção de 01/12/2026, achada na revisão do ADR-0034.** A lista de redes era lida uma vez por rodada, e uma rodada com chamadas externas dura minutos. A rede suspensa no meio dela ainda recebia nota, registro na RNDS e WhatsApp. Agora a rede é conferida de novo na própria transação (`tenantStillActive`, com `FOR SHARE` na linha da rede, para a suspensão esperar ou já ser vista):
+     - **Filas fiscal, RNDS e de mensagens:** conferem na reserva e logo antes de cada chamada externa.
+       - O emissor nacional confere na transação que reserva o número da DPS.
+       - Se a rede foi suspensa, a reserva é desfeita sem contar a tentativa. Na mensagem, a tentativa reservada vence, e ela volta a ser candidata.
+       - O que já foi feito lá fora continua sendo gravado.
+     - **Job da agenda e despesas fixas:** conferem em cada transação.
+     - **Conferências do razão:** conferem só antes de gravar o registro, para a trava não valer durante a leitura pesada.
+     - **Importação de planilhas:** a prévia e a carga confirmada rodam em segundo plano com a sessão guardada. Elas conferem a rede antes de cada linha, com uma leitura simples e sem trava, e param como falha (`TenantSuspendedError`). O que entrou fica, e a prévia interrompida não vira "pronta".
+     - **Webhook do WhatsApp:** continua gravando na rede suspensa: a situação da mensagem, a resposta (confirmar ou remarcar) e a oposição ("SAIR") são fatos de mensagens que já saíram. Uma resposta descartada se perderia, porque o WhatsApp não a reenvia.
+     - **Limite conhecido:** a mensagem reservada e não enviada conta como tentativa para o máximo de 5 (`MESSAGE_MAX_ATTEMPTS`). Só pesa se ela já tiver falhado quatro vezes.
 4. **Auditoria da plataforma.** Tabela global `platform_events` (operador, rede, ação, detalhes), sem RLS e sem acesso do `sl_app` nem do `sl_readonly`; só INSERT pelo dono (gatilho recusa UPDATE e DELETE). Toda execução dos comandos fica registrada, inclusive a listagem.
 5. **Sem e-mail e sem serviço pago.** A senha provisória sai pelo terminal ou num arquivo novo com permissão 0600, como no primeiro acesso.
 
