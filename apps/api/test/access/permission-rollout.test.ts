@@ -110,6 +110,19 @@ describe('concessão das permissões novas pelo seed (M02 3.6)', () => {
     expect((await codesOf(a)).reception).not.toContain('patients.write');
   });
 
+  it('código novo do módulo sem leitura própria (admin) chega ao Administrador da rede (ADR-0033)', async () => {
+    // Antes, o `admin.read` (que não existe) barrava todo código novo de administração nas redes existentes.
+    await removeCode('admin.data.import');
+    const result = await seedPermissionCatalog(owner);
+    expect(result.inserted).toEqual(['admin.data.import']);
+    for (const t of [a, b]) {
+      const codes = await codesOf(t);
+      expect(codes.network_admin, t.tenantId).toContain('admin.data.import');
+      for (const key of ['unit_manager', 'reception', 'auditor', 'finance', 'cashier', 'vaccinator'])
+        expect(codes[key], key).not.toContain('admin.data.import');
+    }
+  });
+
   it('papéis personalizados não mudam', async () => {
     await removeCode('patients.identifiers.reveal');
     await seedPermissionCatalog(owner);

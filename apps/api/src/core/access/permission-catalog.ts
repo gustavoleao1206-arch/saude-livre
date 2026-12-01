@@ -87,7 +87,8 @@ export async function seedDefaultApprovalLimits(
  *   administrador retirou depois). Papéis personalizados não mudam.
  * - A regra de cada papel (`SYSTEM_ROLES`) decide quem recebe, como na criação do tenant.
  * - Pula o papel em que o administrador retirou a leitura do módulo: sem `patients.read`, o papel
- *   não ganha `patients.write`. Um código `.read` novo não depende de nada.
+ *   não ganha `patients.write`. Um código `.read` novo não depende de nada. No módulo sem leitura
+ *   própria (`admin`), vale ter algum código do módulo.
  * - Leituras que já existiam entram junto quando a regra do papel mudou (`ROLE_RULE_ROLLOUTS`).
  * - Com `purchases.approve` (M03), semeia as alçadas padrão dos papéis do sistema (decisão 4).
  * - Com `sales.write` (Etapa 4a), semeia as alçadas de desconto (decisão 2) e as categorias
@@ -96,6 +97,8 @@ export async function seedDefaultApprovalLimits(
  * Roda na transação do seed (papel de migração), tenant a tenant com `app.tenant_id`: as tabelas de
  * papéis têm RLS forçado sem política para o dono.
  */
+const CATALOG_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.map((p) => p.code));
+
 async function grantIntroducedCodes(
   tx: OwnerTransaction,
   codes: readonly string[],
@@ -129,8 +132,13 @@ async function grantIntroducedCodes(
       );
       const toAdd = wanted.filter((code) => {
         if (code.endsWith('.read')) return true;
-        const read = `${code.split('.')[0]}.read`;
-        return current.has(read) || wanted.includes(read);
+        const module = code.split('.')[0]!;
+        const read = `${module}.read`;
+        if (CATALOG_CODES.has(read)) return current.has(read) || wanted.includes(read);
+        // Módulo sem leitura própria (o `admin`: `admin.users.manage`, `admin.data.export`…): o papel tem acesso ao
+        // módulo quando já tem algum código dele. Antes, o `admin.read` (que não existe) barrava todo código novo de
+        // administração nas redes existentes (ADR-0033).
+        return [...current].some((c) => c.startsWith(`${module}.`));
       });
       if (toAdd.length === 0) continue;
       await tx.rolePermission.createMany({
