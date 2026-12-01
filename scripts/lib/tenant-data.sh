@@ -61,6 +61,8 @@ sl_wipe_tenant_data() {
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
       "service_message_opt_outs", "patient_legacy_refs", "calendar_feeds",
       "stock_transfers", "stock_transfer_items", "stock_transfer_lines", "stock_transfer_movements",
+      "intercompany_settings", "intercompany_entries", "intercompany_closings", "intercompany_closing_pairs",
+      "intercompany_closing_entries",
       "notification_seen", "notification_settings",
       "tenant_exports", "tenant_export_chunks", "tenant_brands", "tenant_domains",
       "login_attempts", "platform_events"];

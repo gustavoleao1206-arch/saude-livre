@@ -18,22 +18,32 @@ import { addTransferRows, type TransferFixture } from '../support/transfers.js';
 import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
 import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
 import { addBrandRows, type BrandFixture } from '../support/brand.js';
+import {
+  addIntercompanyRows,
+  entryInsert,
+  type IntercompanyFixture,
+  newIntercompanyClosing,
+  newIntercompanyEntry,
+} from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
 
-/** A rede de teste com as linhas do M08 (ADR-0013) e do M10a (ADR-0024). */
+/** A rede de teste com as linhas do M08 (ADR-0013), do M10a (ADR-0024), do M10c (ADR-0030) e do M15 (ADR-0027 e 0029). */
 type TenantFixture = BaseFixture &
   ApplicationFixture &
   TransferFixture &
   NotificationFixture &
+  IntercompanyFixture &
   TenantExportFixture &
   BrandFixture;
 const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
+  const transfers = await addTransferRows(client, base);
   return {
     ...base,
     ...(await addApplicationRows(client, base)),
-    ...(await addTransferRows(client, base)),
+    ...transfers,
     ...(await addNotificationRows(client, base)),
+    ...(await addIntercompanyRows(client, { ...base, ...transfers })),
     ...(await addTenantExportRows(client, owner, base)),
     ...(await addBrandRows(client, owner, base)),
   };
@@ -245,6 +255,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // M15d (ADR-0029): a marca só muda as colunas dela; os endereços, o sl_app só lê.
       'tenant_brands',
       'tenant_domains',
+      // M10c (ADR-0030): o razão do acerto, o par e a ligação são só de inclusão; a configuração e o fechamento só
+      // mudam as colunas deles (privilégio por coluna), sem exclusão.
+      'intercompany_settings',
+      'intercompany_entries',
+      'intercompany_closings',
+      'intercompany_closing_pairs',
+      'intercompany_closing_entries',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -332,9 +349,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       });
       expect(total).toMatchObject({
         tenants: 1,
-        legal_entities: 1,
-        // a da rede de teste e o destino da transferência (M10a)
-        units: 2,
+        // o da rede de teste e o segundo CNPJ (M10c)
+        legal_entities: 2,
+        // a da rede de teste, o destino da transferência (M10a) e a unidade do segundo CNPJ (M10c)
+        units: 3,
         users: 2,
         roles: 2,
         role_permissions: 2,
@@ -367,10 +385,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_receipt_refusals: 1,
         stock_requests: 1,
         stock_blocks: 1,
-        stock_balances: 3,
+        // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
+        stock_balances: 4,
         // entrada, saldo inicial e bloqueio; o saldo inicial e o consumo do lote do M08; o saldo inicial e a reserva
-        // do M07a; o saldo inicial e a saída da transferência do M10a
-        stock_movements: 9,
+        // do M07a; o saldo inicial e a saída da transferência do M10a; a saída e a entrada da transferência do M10c
+        stock_movements: 11,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -438,17 +457,23 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         service_message_opt_outs: 1,
         patient_legacy_refs: 1,
         calendar_feeds: 1,
-        // a transferência em trânsito e o pedido
-        stock_transfers: 2,
+        // a transferência em trânsito, o pedido e a transferência entre CNPJs (M10c)
+        stock_transfers: 3,
         stock_transfer_items: 1,
-        stock_transfer_lines: 1,
-        stock_transfer_movements: 1,
+        stock_transfer_lines: 2,
+        // a saída do M10a; a saída e a entrada no destino do M10c
+        stock_transfer_movements: 3,
         notification_seen: 1,
         notification_settings: 1,
         tenant_exports: 1,
         tenant_export_chunks: 1,
         tenant_brands: 1,
         tenant_domains: 1,
+        intercompany_settings: 1,
+        intercompany_entries: 1,
+        intercompany_closings: 1,
+        intercompany_closing_pairs: 1,
+        intercompany_closing_entries: 1,
       });
     });
 
@@ -1183,6 +1208,37 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.userId,
       ],
+      // M10c (ADR-0030). A configuração é uma por rede: o controle do próprio B não repete a linha (ON CONFLICT).
+      intercompany_settings: (t) => [
+        `INSERT INTO intercompany_settings (tenant_id, cross_entity_enabled, updated_by) VALUES ($1::uuid, true, $2::uuid)
+         ON CONFLICT (tenant_id) DO NOTHING`,
+        t.tenantId,
+        t.userId,
+      ],
+      intercompany_entries: (t) => entryInsert(t),
+      intercompany_closings: (t) => [
+        `INSERT INTO intercompany_closings (tenant_id, number, competence, status, due_on, closed_at, closed_by)
+         VALUES ($1::uuid, 99, '2000-01-01', 'closed', current_date, now(), $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      intercompany_closing_entries: (t) => [
+        `INSERT INTO intercompany_closing_entries (tenant_id, closing_id, entry_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.intercompanyClosingId,
+        t.intercompanyEntryId,
+      ],
+      intercompany_closing_pairs: (t) => [
+        `INSERT INTO intercompany_closing_pairs (tenant_id, closing_id, creditor_legal_entity_id, debtor_legal_entity_id,
+           creditor_unit_id, debtor_unit_id, credit_amount, debit_amount, net_amount, entries)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, 0, 0, 0, 1)`,
+        t.tenantId,
+        t.intercompanyClosingId,
+        t.legalEntityId,
+        t.otherLegalEntityId,
+        t.unitId,
+        t.otherUnitId,
+      ],
       appointment_contacts: (t) => [
         `INSERT INTO appointment_contacts (tenant_id, appointment_id, unit_id, patient_id, contacted_person_id, channel,
            outcome, created_by)
@@ -1357,6 +1413,30 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 reason: 'transfer',
                 recordedBy: b.userId,
               });
+            }
+            // M10c: cada linha do acerto é de um movimento (o controle cria uma entrada nova no destino); a ligação e o
+            // par entram num fechamento novo, com uma linha nova ligada (o do fixture já tem a dele).
+            if (table === 'intercompany_entries') {
+              params[6] = await postStock(tx, {
+                unitId: b.otherUnitId,
+                lotId: b.transferLotId,
+                kind: 'transfer_in',
+                onHand: 1,
+                reason: 'transfer',
+                recordedBy: b.userId,
+              });
+              await tx.stockTransferMovement.create({
+                data: { tenantId: b.tenantId, movementId: params[6] as string, lineId: b.crossLineId, role: 'found' },
+              });
+            }
+            if (table === 'intercompany_closing_entries' || table === 'intercompany_closing_pairs') {
+              const entryId = await newIntercompanyEntry(tx, b);
+              const closingId = await newIntercompanyClosing(tx, b, 98, '2099-12-01');
+              params[1] = closingId;
+              if (table === 'intercompany_closing_entries') params[2] = entryId;
+              else {
+                await tx.intercompanyClosingEntry.create({ data: { tenantId: b.tenantId, closingId, entryId } });
+              }
             }
             if (table === 'finance_settlements') {
               const [batchSql, ...batchParams] = inserts.finance_settlement_batches(b);

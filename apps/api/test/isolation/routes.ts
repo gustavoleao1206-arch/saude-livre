@@ -21,6 +21,7 @@ import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transactio
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
+import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
@@ -256,6 +257,41 @@ const EST_CANCELAR_TRF = permissao(['stock.transfer', 'stock.transfer.request'])
 const EST_RESOLVER = permissao('stock.transfer.resolve');
 /** (M10a) O pedido de transferência da vítima (a semente sempre cria um nas duas redes). */
 const transferenciaDe = (lado: Lado): string => lado.suprimentos.transferenciaId!;
+// M10c (ADR-0030)
+const ACERTO_LER = permissao('finance.read', 'network');
+/**
+ * (M10c) A configuração do acerto e um fechamento da rede, gravados pelo dono (sem passar pelas guardas do sl_app): a
+ * taxa (R$ 7,77 no A, R$ 8,88 no B) marca a rede, e o fechamento de jan/2000 é o alvo das provas. O mundo semeia os
+ * dois antes das fotografias; nas provas, a chamada só lê (idempotente). Devolve o fechamento.
+ */
+export async function acertoDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    await tx.$executeRaw`
+      INSERT INTO intercompany_settings (tenant_id, fee_per_dose, updated_by)
+      VALUES (${lado.tenantId}::uuid, ${lado.nome === 'A' ? 7.77 : 8.88}, ${lado.adminId}::uuid)
+      ON CONFLICT (tenant_id) DO NOTHING`;
+    const atual = await tx.intercompanyClosing.findFirst({ where: { number: 1 }, select: { id: true } });
+    if (atual) return atual.id;
+    const criado = await tx.intercompanyClosing.create({
+      data: {
+        tenantId: lado.tenantId,
+        number: 1,
+        competence: new Date('2000-01-01T00:00:00Z'),
+        status: 'closed',
+        dueOn: new Date('2000-02-10T00:00:00Z'),
+        closedAt: new Date(),
+        closedBy: lado.adminId,
+      },
+      select: { id: true },
+    });
+    return criado.id;
+  });
+}
+const taxaDe = async (m: Mundo, lado: Lado): Promise<string | null> =>
+  runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const row = await tx.intercompanySettings.findUnique({ where: { tenantId: lado.tenantId } });
+    return row ? row.feePerDose.toFixed(2) : null;
+  });
 // Etapa 4a
 const VENDAS_LER = permissao('sales.read');
 const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
@@ -454,6 +490,9 @@ async function cursorAlheio(
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
     finance_recurring_payables: '/finance/recurring-payables',
     official_records: `/official-records?unitId=${atk.unitId}`,
+    // M10c (ADR-0030): o extrato e os fechamentos do acerto entre CNPJs (de rede).
+    intercompany_entries: '/finance/intercompany/entries',
+    intercompany_closings: '/finance/intercompany/closings',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -7171,6 +7210,173 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
 
   // ================================================================ Etapa 4b: títulos
+  // ---------------------------------------------------------------- acerto entre CNPJs (M10c, ADR-0030)
+  'GET /finance/intercompany/settings': {
+    acesso: permissao(['finance.read', 'admin.settings.manage'], 'network'),
+    inocua: () => ({ caminho: '/finance/intercompany/settings', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      // As redes têm taxas diferentes (semeadas pelo mundo): o atacante vê a da própria.
+      v.verdade('pré-condição: as redes têm taxas diferentes', (await taxaDe(m, atk)) !== (await taxaDe(m, vic)));
+      const res = await atk.admin.get('/finance/intercompany/settings');
+      if (!v.status('GET /finance/intercompany/settings', res, 200)) return;
+      v.igual(
+        'GET /finance/intercompany/settings devolve a taxa da própria rede',
+        (res.body as { feePerDose: string }).feePerDose,
+        await taxaDe(m, atk),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /finance/intercompany/settings': {
+    acesso: permissao(['admin.settings.manage', 'finance.settings.manage'], 'network'),
+    inocua: () => ({ caminho: '/finance/intercompany/settings', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const antes = await taxaDe(m, vic);
+      const atual = (await atk.admin.get('/finance/intercompany/settings')).body as {
+        version: number;
+        feePerDose: string;
+      };
+      const mudou = await atk.admin.patch('/finance/intercompany/settings', {
+        version: atual.version,
+        feePerDose: '1.23',
+      });
+      v.status('PATCH /finance/intercompany/settings (própria rede)', mudou, 200);
+      v.status(
+        'PATCH /finance/intercompany/settings (restaura)',
+        await atk.admin.patch('/finance/intercompany/settings', {
+          version: atual.version + 1,
+          feePerDose: atual.feePerDose,
+        }),
+        200,
+      );
+      v.igual('PATCH /finance/intercompany/settings não muda a outra rede', await taxaDe(m, vic), antes);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/entries': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/entries', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const fechamento = await acertoDe(m, vic);
+      await soDoProprio(
+        m,
+        v,
+        'GET /finance/intercompany/entries',
+        await atk.admin.get('/finance/intercompany/entries?limit=100'),
+        atk,
+        vic,
+        'intercompany_entries',
+        { podeSerVazia: true },
+      );
+      for (const [filtro, id] of [
+        ['legalEntityId', vic.legalEntityId],
+        ['closingId', fechamento],
+      ] as const) {
+        const res = await comoInexistente(
+          v,
+          `extrato do acerto filtrado por ${filtro} de outro tenant`,
+          (x) => atk.admin.get(`/finance/intercompany/entries?${filtro}=${x}`),
+          id,
+        );
+        vazia(v, `extrato do acerto filtrado por ${filtro} de outro tenant`, res);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/balances': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/balances?competence=2000-01', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, vic);
+      const res = await atk.admin.get('/finance/intercompany/balances?competence=2000-01');
+      if (!v.status('GET /finance/intercompany/balances', res, 200)) return;
+      // O fechamento de jan/2000 da outra rede não aparece na prévia do atacante.
+      const corpo = res.body as { closing: { id: string } | null; pairs: { creditor: { legalEntityId: string } }[] };
+      v.igual(
+        'GET /finance/intercompany/balances não mostra o fechamento da outra rede',
+        corpo.closing?.id ?? null,
+        (
+          await runInTenantTransaction(m.owner, { tenantId: atk.tenantId }, (tx) =>
+            tx.intercompanyClosing.findFirst({ where: { status: 'closed', number: 1 }, select: { id: true } }),
+          )
+        )?.id ?? null,
+      );
+      v.verdade(
+        'GET /finance/intercompany/balances sem CNPJ da outra rede',
+        corpo.pairs.every((p) => p.creditor.legalEntityId !== vic.legalEntityId),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/closings': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/closings', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, atk);
+      const alvo = await acertoDe(m, vic);
+      await soDoProprio(
+        m,
+        v,
+        'GET /finance/intercompany/closings',
+        await atk.admin.get('/finance/intercompany/closings?limit=100'),
+        atk,
+        vic,
+        'intercompany_closings',
+      );
+      await cursorAlheio(m, v, 'GET /finance/intercompany/closings', atk, vic, 'intercompany_closings', alvo);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/intercompany/closings/{id}': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: `/finance/intercompany/closings/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/intercompany/closings/:id',
+        atk.admin,
+        'get',
+        (id) => `/finance/intercompany/closings/${id}`,
+        await acertoDe(m, vic),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/intercompany/closings': {
+    acesso: permissao('finance.intercompany.close', 'network'),
+    inocua: () => ({ caminho: '/finance/intercompany/closings', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, vic);
+      // O atacante não tem linhas em aberto: o fechamento de um mês passado não acha nada (nem as da outra rede).
+      const res = await atk.admin.post(
+        '/finance/intercompany/closings',
+        { competence: '2000-02', dueOn: '2099-12-31' },
+        chave(),
+      );
+      v.problema('fechamento na própria rede sem linhas', res, 'intercompany.nothing_to_close');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/intercompany/closings/{id}/reverse': {
+    acesso: FIN_APROVAR,
+    inocua: () => ({
+      caminho: `/finance/intercompany/closings/${rnd()}/reverse`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/intercompany/closings/:id/reverse',
+        atk.admin,
+        'post',
+        (id) => `/finance/intercompany/closings/${id}/reverse`,
+        await acertoDe(m, vic),
+        { version: 1, reason: 'Teste de isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /finance/titles': {
     acesso: FIN_LER,
     inocua: () => ({ caminho: '/finance/titles', status: [200] }),

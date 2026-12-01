@@ -1,5 +1,35 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.33.0 — 2026-12-01 (M10c, ADR-0030: operações entre CNPJs da mesma rede; número provisório)
+
+Decisões M10-4 a M10-7 do proprietário. As perguntas Q1 a Q4 do ADR seguem a recomendação até a resposta.
+
+### Acrescentado
+- `finance-intercompany.ts`, com todas as rotas de rede e sem pessoa:
+  - `GET /finance/intercompany/settings` (`finance.read` ou `admin.settings.manage`) → `IntercompanySettings`: a chave da rede (`crossEntityEnabled`, desligada por padrão), a taxa por dose (`feePerDose`, começa em zero), a versão (0 sem gravação) e quem mudou;
+  - `PATCH /finance/intercompany/settings` (`IntercompanySettingsUpdate`, com `version`): a chave pede `admin.settings.manage` e a taxa `finance.settings.manage`. A taxa vai até R$ 1.000,00 e vale para as doses aplicadas depois;
+  - `GET /finance/intercompany/entries` (`IntercompanyEntryListQuery`: `competence`, `legalEntityId`, `kind`, `open`, `closingId`) → `IntercompanyEntryPage`, o extrato: o tipo (`dose` ou `transfer`), o estorno, o mês, o credor e o devedor (CNPJ e unidade), o lote, as doses, o custo por dose, a taxa, o valor com sinal, o número da transferência e o fechamento valendo;
+  - `GET /finance/intercompany/balances?competence=AAAA-MM` → `IntercompanyBalance`, a prévia: o saldo líquido de cada par de CNPJs em aberto até o mês, se o mês terminou e se dá para fechar;
+  - `GET /finance/intercompany/closings` e `GET /finance/intercompany/closings/:id` → `IntercompanyClosing`, com os pares, as unidades e os dois títulos do M06;
+  - `POST /finance/intercompany/closings` (`finance.intercompany.close`, `Idempotency-Key`; `IntercompanyClosingCreate`: `competence`, `dueOn`, `note`);
+  - `POST /finance/intercompany/closings/:id/reverse` (`finance.approve`, outra pessoa, `Idempotency-Key`; `IntercompanyClosingReverse`: `version`, `reason`).
+- Utilitários: `CompetenceSchema`, `intercompanyAmountCents()` (a conta do banco: `round(doses × custo, 2) + doses × taxa`), `competenceOf()` e `firstDayAfter()`.
+- Permissão `finance.intercompany.close` (módulo `finance`, sensível, só de rede). Pela regra do papel, vai ao Administrador e ao Financeiro de rede.
+- M06:
+  - a origem de título `intercompany` e a contraparte `legal_entity` (o outro CNPJ da rede, com o id dele em `counterparty.id`);
+  - as categorias do sistema `intercompany_income` ("Acerto entre CNPJs (a receber)") e `intercompany_expense` ("Acerto entre CNPJs (a pagar)"). A de receita entra em `SALE_INCOME_CATEGORY_KEYS`: a receita extra do caixa e a receita recebida não a aceitam;
+  - o título a pagar do acerto pede a aprovação de outra pessoa (`approvalRequired`) e não se edita nem se cancela pelo M06.
+- Auditoria: `intercompany.settings_changed`, `intercompany.closed` e `intercompany.closing_reversed`, com a entidade `intercompany_closing`.
+- Problemas:
+  - `stock.transfer_nfe_issuer_mismatch` (422): a chave não é do CNPJ da origem;
+  - `stock.transfer_nfe_duplicate` (409): a mesma nota em duas transferências;
+  - `stock.transfer_other_entity` (409): a transferência entre CNPJs com a chave da rede desligada, no pedido e no envio;
+  - `intercompany.month_open`, `intercompany.already_closed`, `intercompany.nothing_to_close`, `intercompany.closing_state`, `intercompany.closing_settled` e `intercompany.no_unit` (409), e `intercompany.self_reversal` (403).
+
+### Mudou
+- `dose.other_entity` só sai com a chave da rede desligada. Ligada, a dose avulsa vale em qualquer unidade da rede, e a de pacote nas unidades que a versão autoriza.
+- A transferência entre CNPJs passa a exigir a chave da rede ligada, a nota emitida pela origem e uma nota diferente por transferência.
+
 ## 0.32.0 — 2026-12-01 (M13, item 7: exportação contábil mensal por CNPJ — C-35, ADR-0032, decisão F6)
 
 Número provisório: o `develop` está na 0.29.0 e as branches abertas usam a 0.30.x e a 0.31.0. Na junção, a versão segue a próxima livre.

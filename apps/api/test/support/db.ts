@@ -130,6 +130,12 @@ export const TENANT_TABLES = [
   // M15d (ADR-0029): a marca e os endereços da rede
   'tenant_brands',
   'tenant_domains',
+  // M10c (ADR-0030): o acerto entre CNPJs
+  'intercompany_settings',
+  'intercompany_entries',
+  'intercompany_closings',
+  'intercompany_closing_pairs',
+  'intercompany_closing_entries',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

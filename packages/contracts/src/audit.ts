@@ -285,6 +285,10 @@ export const AUDIT_ACTIONS = [
   'settings.brand_updated',
   'settings.brand_logo_updated',
   'settings.brand_logo_removed',
+  // M10c (0.33.0, ADR-0030): a chave da rede e a taxa, o fechamento mensal entre CNPJs e o estorno dele.
+  'intercompany.settings_changed',
+  'intercompany.closed',
+  'intercompany.closing_reversed',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -351,6 +355,8 @@ export const AUDIT_ENTITY_TYPES = [
   'tenant_export',
   // M07 (0.31.0): o link de assinatura .ics.
   'calendar_feed',
+  // M10c (0.33.0, ADR-0030): o fechamento mensal entre CNPJs.
+  'intercompany_closing',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -614,6 +620,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'settings.brand_updated': 'Nome de exibição da rede alterado',
   'settings.brand_logo_updated': 'Logotipo da rede trocado',
   'settings.brand_logo_removed': 'Logotipo da rede removido',
+  'intercompany.settings_changed': 'Chave da rede ou taxa do repasse entre CNPJs alterada',
+  'intercompany.closed': 'Acerto mensal entre CNPJs fechado',
+  'intercompany.closing_reversed': 'Acerto mensal entre CNPJs estornado',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -677,6 +686,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   report: 'Relatório',
   tenant_export: 'Exportação da rede',
   calendar_feed: 'Link de assinatura da agenda',
+  intercompany_closing: 'Acerto entre CNPJs',
 };
 
 export const AuditEventSchema = z

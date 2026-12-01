@@ -31,6 +31,7 @@ export * from './finance-titles.js';
 export * from './finance-recurring.js';
 export * from './finance-settlements.js';
 export * from './finance-reports.js';
+export * from './finance-intercompany.js';
 export * from './applications.js';
 export * from './rnds-terminology.js';
 export * from './official-records.js';

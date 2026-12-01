@@ -93,6 +93,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'finance.write',
         'finance.approve',
         'finance.settings.manage',
+        // M10c (0.33.0, ADR-0030): fechar o acerto mensal entre CNPJs (pela regra do módulo).
+        'finance.intercompany.close',
         'reports.read',
         'reports.export',
         'stock.read',

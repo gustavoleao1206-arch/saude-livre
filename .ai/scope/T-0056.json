@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0056 (M10c, ADR-0030: as telas do acerto entre CNPJs, sobre os contratos 0.33.0). A fachada features/finance/intercompany-data.ts, src/lib/**, e2e/**, tests/api/** e os contratos são do Claude. Nos arquivos do financeiro que já existem (features/finance/titles.tsx, a página de configurações do financeiro e o menu do financeiro em features/sales/shared.tsx), só o trecho necessário.",
+  "allowed": [
+    "apps/web/src/features/finance/intercompany/**",
+    "apps/web/src/features/finance/titles.tsx",
+    "apps/web/src/app/(app)/financeiro/acerto-entre-cnpjs/**",
+    "apps/web/src/app/(app)/financeiro/configuracoes/page.tsx",
+    "apps/web/src/features/sales/shared.tsx",
+    "apps/web/src/mocks/intercompany/**",
+    "apps/web/src/mocks/mocks.test.ts",
+    "apps/web/tests/finance/intercompany/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/finance/intercompany-data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
