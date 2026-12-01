@@ -5,6 +5,8 @@
 > **Posição no ROADMAP:** o fiscal está na Etapa 10, depois da virada do ERP (★). A decisão 16 da Etapa 4 pede para decidir até a Etapa 6 se a NFS-e é antecipada. Este documento serve para essa decisão e para a Fase B. Nenhum código fiscal começa antes das decisões da seção 4, porque elas envolvem o contador, um serviço pago e certificado digital.
 
 > **Fase B iniciada em 22/11/2026** ("pode começar", com o emissor simulado): ADR-0015, contratos 0.11.0, a fila de NFS-e na venda paga e as telas na T-0024. F3 e F6 respondidas em 22/11 (tela de envio cifrado do certificado; exportação mensal).
+>
+> **Exportação contábil (F6) em 01/12/2026:** seção 5 e ADR-0032.
 
 ## 1. Objetivo
 
@@ -101,6 +103,47 @@ Emitir as notas fiscais das vendas (NFS-e dos serviços e, se o contador exigir,
 | F5 | **Antecipar** a NFS-e para antes da virada do ERP (decisão 16)? | Sim, se o SuaERPWeb emite hoje. A virada não pode deixar as unidades sem emitir |
 | F6 | **Integração contábil:** qual sistema o escritório usa e em que formato quer os dados? | Começar com uma exportação mensal (CSV e XML das notas) e evoluir para a integração direta |
 | F7 | **Regime tributário** de cada CNPJ e os municípios de cada unidade | Lista do contador, para a configuração fiscal |
+
+## 5. Exportação contábil (item 7, decisão F6) — Fase B, 01/12/2026
+
+> **Pedido:** a decisão F6 do proprietário (22/11): "exportação mensal por CNPJ (planilha CSV dos lançamentos e o XML das notas); a integração direta com o sistema do escritório fica para depois". A decisão técnica completa está no **ADR-0032**. Contratos 0.32.0 (provisório).
+
+### 5.1 O que o contador recebe
+
+Um ZIP por CNPJ e por mês, baixado em **Fiscal › Exportar para o contador**:
+
+| Arquivo | Uma linha por | O que vem |
+|---|---|---|
+| `notas-fiscais.csv` | nota autorizada ou cancelada no mês | número, chave, ambiente, datas, valores e tributos, e o CPF ou CNPJ do tomador. O nome só da empresa; o da pessoa, só se o contador exigir (depois) |
+| `recebimentos.csv` | pagamento de venda, devolução, baixa de título a receber (fatura, manual, saldo antigo) e seu estorno, receita extra do caixa | forma, venda, nota, valor e encargos. Cartão e PIX entram uma vez, no pagamento; a chegada ao banco está no razão |
+| `contas-a-pagar.csv` | título a pagar lançado, pagamento e seu estorno, despesa do caixa | fornecedor e CNPJ, documento, descrição, categoria, vencimento, parcela, valor e encargos |
+| `livro-razao.csv` | movimento das contas do CNPJ | conta, banco, agência e número, movimento, valor com sinal e o id do lançamento |
+| `saldos-das-contas.csv` | conta | saldo anterior, entradas, saídas e saldo final, para conferir o extrato |
+| `xml/autorizadas/`, `xml/canceladas/` | nota com XML guardado | lidos do armazenamento cifrado (ADR-0020 §5), sem consultar a Sefin |
+| `LEIA-ME.txt` | — | CNPJ, competência, quem gerou e quando, contagens, totais e avisos (notas sem XML, notas na fila ou rejeitadas, mês em andamento) |
+
+### 5.2 Regras
+
+- **Formato:** como o M12, com BOM UTF-8, `;`, CRLF, vírgula decimal e proteção contra fórmula. Diferente dele, tem uma só linha de cabeçalho, datas em `AAAA-MM-DD` e CPF e CNPJ com máscara, para a importação.
+- **Competência:** o mês `AAAA-MM`. Cada linha cai no mês pelo fuso da unidade dela. O mês corrente sai parcial e marcado; o mês futuro é recusado.
+- **ZIP feito à mão**, sem dependência nova: deflate e CRC-32 do `node:zlib`, conferido nos testes com o `unzip` e o `zipfile` do Python.
+- **Quem:** a permissão nova `fiscal.export`, sensível (MFA) e só de rede. O Administrador e o Financeiro a recebem pela regra dos papéis.
+- **Segurança:** CSRF também na leitura e `Cache-Control: no-store`. Nada em disco. O nome do arquivo é `exportacao-contabil_<CNPJ>_<AAAA-MM>.zip`. São até 10 exportações por pessoa por hora e até 20.000 notas por pacote.
+- **Auditoria:** `fiscal.accounting_exported`, com o mês, as contagens, o tamanho e o SHA-256 do ZIP, sem o conteúdo.
+
+### 5.3 Entregas
+
+| Passo | Quem | Entrega |
+|---|---|---|
+| C-35 | Claude | ADR-0032, contratos 0.32.0, a permissão, a migração do contador de uso, o gerador de ZIP, a rota e os testes |
+| T-0055 | Codex | O botão "Exportar para o contador" na tela fiscal, com a escolha do CNPJ e do mês. Não roda antes de 02/12/2026, às 12h54 |
+
+### 5.4 Fica para depois
+
+- A integração direta com o sistema do escritório.
+- O XML do evento de cancelamento.
+- O nome do tomador pessoa, se o contador exigir.
+- O fechamento do mês (G14 do M06): hoje a exportação é uma foto do momento, auditada com o SHA-256.
 
 ## Fontes consultadas (21/11/2026)
 

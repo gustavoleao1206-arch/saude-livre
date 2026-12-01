@@ -1,5 +1,23 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.32.0 — 2026-12-01 (M13, item 7: exportação contábil mensal por CNPJ — C-35, ADR-0032, decisão F6)
+
+Número provisório: o `develop` está na 0.29.0 e as branches abertas usam a 0.30.x e a 0.31.0. Na junção, a versão segue a próxima livre.
+
+### Acrescentado
+- Permissão `fiscal.export` (módulo `fiscal`, sensível e só de rede). Pela regra dos papéis, vai ao Administrador e ao Financeiro; as redes existentes a recebem pelo seed (código novo). O Gerente e o Auditor ficam sem ela.
+- `fiscal-export.ts`:
+  - `GET /fiscal/accounting-export?legalEntityId&month` (`FiscalAccountingExportQuery`, mês `AAAA-MM` de 2020-01 até o corrente, com CSRF na leitura) → `application/zip` (`attachment`, `no-store`), com o nome `fiscalExportFileName(cnpj, month)`;
+  - `GET /fiscal/accounting-export/options` → `FiscalExportOptions`: os CNPJs da rede com o mês mais recente aceito e o sugerido (o anterior), o primeiro mês e o limite por hora;
+  - `FISCAL_EXPORT_CONTENTS` (os arquivos do pacote, para a tela), `FISCAL_EXPORTS_PER_HOUR` (10), `FISCAL_EXPORT_MAX_DOCUMENTS` (20.000), `previousFiscalMonth` e `fiscalMonthRange`.
+- O pacote: `LEIA-ME.txt`, `notas-fiscais.csv`, `recebimentos.csv`, `contas-a-pagar.csv`, `livro-razao.csv`, `saldos-das-contas.csv` e `xml/autorizadas|canceladas/NFSe-<número>_<chave>.xml`. As colunas estão no ADR-0032 §5.
+  - CSV com BOM UTF-8, `;`, CRLF, uma linha de cabeçalho, datas `AAAA-MM-DD`, vírgula decimal, CPF e CNPJ com máscara e proteção contra fórmula.
+- Problemas `fiscal.export_limit_reached` (429, `retryAfterSeconds`) e `fiscal.export_too_large` (422).
+- Ação de auditoria `fiscal.accounting_exported` (entidade `legal_entity`): o mês, as linhas de cada arquivo, os XML incluídos, as notas sem XML, o tamanho e o SHA-256 do ZIP. Nunca o conteúdo.
+
+### Banco
+- O domínio do contador de uso (`usage_counters.bucket`) ganha `fiscal_export`. Nenhuma tabela nova.
+
 ## 0.31.0 — 2026-11-30 (M07: calendário no sistema e link de assinatura .ics; número provisório)
 
 Decisões CE1 a CE5 (`.ai/architecture/M07-calendario-externo.md`), aceitas pelo proprietário em 30/11/2026: "Aceito todas".

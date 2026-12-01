@@ -267,7 +267,13 @@ _Atualizado em 28/11/2026 pelo Claude._
       - **T-0048 aprovada em 29/11** (`.ai/reports/T-0048-review.md`, commit 5e68cde na mesma branch): as telas do certificado A1 (envio, troca e remoção, sem guardar o arquivo nem a senha no navegador), do emissor nacional por CNPJ e o motivo nacional no cancelamento; web 2.355 e E2E de produção 276;
       - **XML cifrado e DANFSe em 29/11** (ADR-0020 §5, mesma branch): o XML autorizado guardado cifrado (na autorização ou no primeiro download) e o DANFSe pedido ao ADN sob demanda, os dois com `fiscal.read` e auditados; testados contra a Sefin e o ADN falsos;
       - **T-0050 aprovada em 29/11** (`.ai/reports/T-0050-review.md`, commit 521a81d): os botões Baixar XML e Baixar DANFSe no detalhe da nota do emissor nacional, só com `fiscal.read`; web 2.480 e E2E de produção 272 (mais 4 instáveis fora do fiscal);
-      - faltam o primeiro envio à Produção Restrita (com o A1 enviado pelo proprietário e o OK dele e do contador) e F6 (exportação contábil);
+      - **C-35 em 01/12** (branch `feature/claude-m13-exportacao-contabil`, ADR-0032, contratos 0.32.0 provisório): o backend da exportação contábil mensal por CNPJ (F6). Um ZIP com os CSV dos lançamentos do mês e os XML das notas lidos do armazenamento cifrado:
+        - os CSV: notas, recebimentos, contas a pagar e pagas, livro-razão e saldos das contas;
+        - a permissão nova `fiscal.export` (rede, MFA);
+        - o gerador de ZIP próprio (`core/export`, sem dependência nova);
+        - a competência pelo fuso da unidade, auditada com o SHA-256 e limitada a 10 por hora;
+        - a T-0055 (o botão "Exportar para o contador") está pronta para rodar a partir de 02/12, às 12h54;
+      - falta o primeiro envio à Produção Restrita (com o A1 enviado pelo proprietário e o OK dele e do contador);
     - **Revisão do financeiro, "Alterar e Excluir" e painel gerencial** (27/11, pedido do proprietário; `.ai/architecture/M06-revisao-financeiro.md`):
       - o caixa, as despesas e as receitas já cobrem a maior parte do pedido; as lacunas G1–G15 estão na seção 2 (estorno no caixa aberto, receita extra no caixa, receita recebida e despesa já paga em um passo, despesa fixa mensal, estorno de transferência, padrão "Alterar" e "Excluir", painel gerencial);
       - decisões 34 a 41 aprovadas como recomendadas em 27/11;

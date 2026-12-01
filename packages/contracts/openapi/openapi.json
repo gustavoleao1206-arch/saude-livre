@@ -6034,6 +6034,7 @@
                 "fiscal.certificate_removed",
                 "fiscal.document_xml_downloaded",
                 "fiscal.document_danfse_downloaded",
+                "fiscal.accounting_exported",
                 "crm.contact_list_viewed",
                 "crm.contact_registered",
                 "crm.contact_voided",
@@ -34758,6 +34759,182 @@
         ]
       }
     },
+    "/api/v1/fiscal/accounting-export/options": {
+      "get": {
+        "operationId": "getFiscalAccountingExportOptions",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CNPJs e meses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalExportOptions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "CNPJs da rede para a exportação contábil, com o mês mais recente aceito e o sugerido",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/accounting-export": {
+      "get": {
+        "operationId": "downloadFiscalAccountingExport",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "legalEntityId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Arquivo ZIP (`attachment`, `no-store`)",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `fiscal.export_too_large`",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `fiscal.export_limit_reached`",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pacote mensal do contador por CNPJ: ZIP com os CSV dos lançamentos e os XML das notas (auditado, limitado por hora)",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
     "/api/v1/official-records": {
       "get": {
         "operationId": "listOfficialRecords",
@@ -46164,6 +46341,8 @@
               "fiscal.national_production_locked",
               "fiscal.document_without_xml",
               "fiscal.cancel_rejected",
+              "fiscal.export_limit_reached",
+              "fiscal.export_too_large",
               "crm.not_in_list",
               "crm.void_not_allowed",
               "crm.channel_not_allowed",
@@ -46629,6 +46808,7 @@
                 "applications.configure",
                 "fiscal.write",
                 "fiscal.settings.manage",
+                "fiscal.export",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -46695,6 +46875,7 @@
                 "applications.configure",
                 "fiscal.write",
                 "fiscal.settings.manage",
+                "fiscal.export",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -48291,6 +48472,7 @@
                 "applications.configure",
                 "fiscal.write",
                 "fiscal.settings.manage",
+                "fiscal.export",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -48410,6 +48592,7 @@
                 "applications.configure",
                 "fiscal.write",
                 "fiscal.settings.manage",
+                "fiscal.export",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -48499,6 +48682,7 @@
                 "applications.configure",
                 "fiscal.write",
                 "fiscal.settings.manage",
+                "fiscal.export",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -48583,6 +48767,7 @@
               "applications.configure",
               "fiscal.write",
               "fiscal.settings.manage",
+              "fiscal.export",
               "sales.read",
               "sales.write",
               "sales.cash.operate",
@@ -49012,6 +49197,7 @@
               "fiscal.certificate_removed",
               "fiscal.document_xml_downloaded",
               "fiscal.document_danfse_downloaded",
+              "fiscal.accounting_exported",
               "crm.contact_list_viewed",
               "crm.contact_registered",
               "crm.contact_voided",
@@ -67253,6 +67439,79 @@
         "required": [
           "reason"
         ]
+      },
+      "FiscalExportOptions": {
+        "type": "object",
+        "properties": {
+          "legalEntities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FiscalExportLegalEntity"
+            }
+          },
+          "earliestMonth": {
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "exportsPerHour": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "legalEntities",
+          "earliestMonth",
+          "exportsPerHour"
+        ],
+        "additionalProperties": false
+      },
+      "FiscalExportLegalEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "cnpj": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{12}\\d{2}$"
+          },
+          "corporateName": {
+            "type": "string"
+          },
+          "tradeName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "latestMonth": {
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "suggestedMonth": {
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          }
+        },
+        "required": [
+          "id",
+          "cnpj",
+          "corporateName",
+          "tradeName",
+          "status",
+          "latestMonth",
+          "suggestedMonth"
+        ],
+        "additionalProperties": false
       },
       "OfficialRecordKind": {
         "type": "string",

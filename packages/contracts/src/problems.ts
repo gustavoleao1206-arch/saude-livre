@@ -407,6 +407,18 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'O emissor nacional recusou o cancelamento desta nota. Veja o motivo no detalhe.',
   },
+  /** (0.32.0, ADR-0032) Exportação contábil: por pessoa em uma hora (`FISCAL_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
+  {
+    code: 'fiscal.export_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de exportações contábeis desta hora. Tente de novo mais tarde.',
+  },
+  /** (0.32.0, ADR-0032) Mais notas no mês do que cabem num pacote (`FISCAL_EXPORT_MAX_DOCUMENTS`). */
+  {
+    code: 'fiscal.export_too_large',
+    status: 422,
+    message: 'Este mês tem notas demais para um pacote só. Fale com o suporte para exportar em partes.',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',

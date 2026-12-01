@@ -4139,6 +4139,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/accounting-export/options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** CNPJs da rede para a exportação contábil, com o mês mais recente aceito e o sugerido */
+    get: operations['getFiscalAccountingExportOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/accounting-export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pacote mensal do contador por CNPJ: ZIP com os CSV dos lançamentos e os XML das notas (auditado, limitado por hora) */
+    get: operations['downloadFiscalAccountingExport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/official-records': {
     parameters: {
       query?: never;
@@ -5633,6 +5667,8 @@ export interface components {
         | 'fiscal.national_production_locked'
         | 'fiscal.document_without_xml'
         | 'fiscal.cancel_rejected'
+        | 'fiscal.export_limit_reached'
+        | 'fiscal.export_too_large'
         | 'crm.not_in_list'
         | 'crm.void_not_allowed'
         | 'crm.channel_not_allowed'
@@ -5849,6 +5885,7 @@ export interface components {
         | 'applications.configure'
         | 'fiscal.write'
         | 'fiscal.settings.manage'
+        | 'fiscal.export'
         | 'sales.read'
         | 'sales.write'
         | 'sales.cash.operate'
@@ -5909,6 +5946,7 @@ export interface components {
         | 'applications.configure'
         | 'fiscal.write'
         | 'fiscal.settings.manage'
+        | 'fiscal.export'
         | 'sales.read'
         | 'sales.write'
         | 'sales.cash.operate'
@@ -6483,6 +6521,7 @@ export interface components {
         | 'applications.configure'
         | 'fiscal.write'
         | 'fiscal.settings.manage'
+        | 'fiscal.export'
         | 'sales.read'
         | 'sales.write'
         | 'sales.cash.operate'
@@ -6554,6 +6593,7 @@ export interface components {
         | 'applications.configure'
         | 'fiscal.write'
         | 'fiscal.settings.manage'
+        | 'fiscal.export'
         | 'sales.read'
         | 'sales.write'
         | 'sales.cash.operate'
@@ -6618,6 +6658,7 @@ export interface components {
         | 'applications.configure'
         | 'fiscal.write'
         | 'fiscal.settings.manage'
+        | 'fiscal.export'
         | 'sales.read'
         | 'sales.write'
         | 'sales.cash.operate'
@@ -6684,6 +6725,7 @@ export interface components {
         | 'applications.configure'
         | 'fiscal.write'
         | 'fiscal.settings.manage'
+        | 'fiscal.export'
         | 'sales.read'
         | 'sales.write'
         | 'sales.cash.operate'
@@ -6984,6 +7026,7 @@ export interface components {
         | 'fiscal.certificate_removed'
         | 'fiscal.document_xml_downloaded'
         | 'fiscal.document_danfse_downloaded'
+        | 'fiscal.accounting_exported'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
         | 'crm.contact_voided'
@@ -12178,6 +12221,22 @@ export interface components {
        * @enum {string}
        */
       reasonCode: '1' | '2' | '9';
+    };
+    FiscalExportOptions: {
+      legalEntities: components['schemas']['FiscalExportLegalEntity'][];
+      earliestMonth: string;
+      exportsPerHour: number;
+    };
+    FiscalExportLegalEntity: {
+      /** Format: uuid */
+      id: string;
+      cnpj: string;
+      corporateName: string;
+      tradeName: string | null;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      latestMonth: string;
+      suggestedMonth: string;
     };
     /** @enum {string} */
     OfficialRecordKind: 'register' | 'cancel';
@@ -17974,6 +18033,7 @@ export interface operations {
           | 'fiscal.certificate_removed'
           | 'fiscal.document_xml_downloaded'
           | 'fiscal.document_danfse_downloaded'
+          | 'fiscal.accounting_exported'
           | 'crm.contact_list_viewed'
           | 'crm.contact_registered'
           | 'crm.contact_voided'
@@ -34699,6 +34759,129 @@ export interface operations {
         content: {
           'application/problem+json': components['schemas']['Problem'];
           'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalAccountingExportOptions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description CNPJs e meses */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalExportOptions'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadFiscalAccountingExport: {
+    parameters: {
+      query: {
+        legalEntityId: string;
+        month: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Arquivo ZIP (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.export_too_large` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.export_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/zip': components['schemas']['Problem'];
         };
       };
     };

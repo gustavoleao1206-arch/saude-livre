@@ -273,6 +273,8 @@ const APLIC_ESTORNAR = permissao('applications.reverse');
 const FISCAL_LER = permissao('fiscal.read');
 const FISCAL_ESCREVER = permissao('fiscal.write');
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
+// ADR-0032: a exportação contábil mensal por CNPJ.
+const FISCAL_EXPORTAR = permissao('fiscal.export', 'network');
 const CRM_LER = permissao('crm.read');
 const CRM_CONTATAR = permissao('crm.contact');
 const PACOTES_LER = permissao('packages.read');
@@ -4444,6 +4446,38 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         { reason: 'Teste de isolamento entre redes' },
         true,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // M13 — exportação contábil (ADR-0032): o CNPJ de outra rede é inexistente; a lista só traz os da própria rede.
+  'GET /fiscal/accounting-export/options': {
+    acesso: FISCAL_EXPORTAR,
+    inocua: () => ({ caminho: '/fiscal/accounting-export/options', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/fiscal/accounting-export/options');
+      if (v.status('GET /fiscal/accounting-export/options', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        v.verdade(
+          'GET /fiscal/accounting-export/options',
+          texto.includes(atk.legalEntityId),
+          'sem o CNPJ da própria rede',
+        );
+        v.verdade('GET /fiscal/accounting-export/options', !texto.includes(vic.legalEntityId), 'CNPJ de outro tenant');
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/accounting-export': {
+    acesso: FISCAL_EXPORTAR,
+    csrfNaLeitura: true,
+    // Sem o mês, a consulta é recusada antes de contar no limite e de auditar.
+    inocua: () => ({ caminho: `/fiscal/accounting-export?legalEntityId=${rnd()}`, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      comoInexistente(
+        v,
+        'exportação contábil do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/fiscal/accounting-export?legalEntityId=${id}&month=2026-10`),
+        vic.legalEntityId,
+      ).then(() => undefined),
     contencao: na(SEM_ALVO),
   },
   // M11 modo A — lista de contatos do CRM (ADR-0017)

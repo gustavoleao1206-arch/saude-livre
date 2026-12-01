@@ -109,6 +109,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Configurar a emissão fiscal de cada CNPJ',
   },
+  // M13 (0.32.0, ADR-0032, F6): o pacote mensal do contador por CNPJ (CSV dos lançamentos e XML das notas). Só de
+  // rede (junta as unidades do CNPJ e os saldos de banco) e sensível (MFA): traz o CPF do tomador.
+  {
+    code: 'fiscal.export',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Exportar para o contador os lançamentos e os XML do mês de cada CNPJ',
+  },
   {
     code: 'sales.read',
     module: 'sales',
