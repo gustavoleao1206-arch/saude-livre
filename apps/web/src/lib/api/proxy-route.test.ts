@@ -106,6 +106,33 @@ describe("repasse /api/* para a API interna", () => {
     expect(await response.text()).toBe('{"code":"auth.rate_limited"}');
   });
 
+  it("a planilha (ADR-0033): o corpo binário de 5 MB segue byte a byte, com o tipo e o nome do arquivo", async () => {
+    upstream.mockResolvedValue(Response.json({ id: "x" }, { status: 202 }));
+    const bytes = new Uint8Array(5 * 1024 * 1024);
+    for (let i = 0; i < bytes.length; i += 4096) bytes[i] = i % 251;
+    bytes.set([0x50, 0x4b, 0x03, 0x04], 0);
+    const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const request = new NextRequest(`${WEB}/api/v1/imports/suppliers`, {
+      method: "POST",
+      body: bytes,
+      headers: {
+        "content-type": type,
+        "x-file-name": encodeURIComponent("Fornecedores março.xlsx"),
+        [CSRF_HEADER]: CSRF_HEADER_VALUE,
+        origin: WEB,
+      },
+    });
+    const response = await forwardToApi(request, upstream);
+    expect(response.status).toBe(202);
+    const { init, headers } = sent();
+    const body = new Uint8Array(init.body as ArrayBuffer);
+    expect(body.byteLength).toBe(bytes.byteLength);
+    expect(Buffer.from(body).equals(Buffer.from(bytes))).toBe(true);
+    expect(headers.get("content-type")).toBe(type);
+    expect(headers.get("x-file-name")).toBe(encodeURIComponent("Fornecedores março.xlsx"));
+    expect(headers.get("content-length")).toBeNull();
+  });
+
   it("204 sem corpo; GET sem corpo", async () => {
     upstream.mockResolvedValue(new Response(null, { status: 204 }));
     const response = await forwardToApi(new NextRequest(`${WEB}/api/v1/auth/logout`, { method: "POST" }), upstream);
