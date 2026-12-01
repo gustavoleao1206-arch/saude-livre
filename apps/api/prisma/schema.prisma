@@ -54,6 +54,8 @@ model Tenant {
   /// (M15e, ADR-0031) Limites operacionais gravados pela plataforma (nulo = sem limite).
   maxUnits                      Int?      @map("max_units")
   maxActiveUsers                Int?      @map("max_active_users")
+  /// (M15a, ADR-0034) Dados eliminados pela plataforma no fim do encerramento; a linha fica só como registro.
+  purgedAt                      DateTime? @map("purged_at") @db.Timestamptz(6)
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")

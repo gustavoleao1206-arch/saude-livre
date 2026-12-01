@@ -20,7 +20,9 @@ export type PlatformAction =
   | 'tenants.listed'
   | 'tenant.domain_added'
   | 'tenant.domain_removed'
-  | 'tenant.limits_updated';
+  | 'tenant.limits_updated'
+  | 'tenant.purge_checked'
+  | 'tenant.purged';
 
 export async function recordPlatformEvent(
   owner: PrismaClient,
@@ -42,9 +44,21 @@ export function requireOperator(operator: string): string {
 
 /** A rede pelo identificador curto (`slug`); o dono enxerga as redes pela política `owner_bootstrap_check`. */
 export async function tenantBySlug(owner: PrismaClient, slug: string) {
-  const [row] = await owner.$queryRaw<{ id: string; name: string; status: string }[]>`
-    SELECT id, name, status FROM tenants WHERE slug = ${slug}`;
+  const [row] = await owner.$queryRaw<{ id: string; name: string; status: string; purged_at: Date | null }[]>`
+    SELECT id, name, status, purged_at FROM tenants WHERE slug = ${slug}`;
   if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
+  return row;
+}
+
+/** A rede que ainda tem dados: a eliminada (ADR-0034) só aparece na lista e na auditoria da plataforma. */
+export async function liveTenantBySlug(owner: PrismaClient, slug: string) {
+  const row = await tenantBySlug(owner, slug);
+  if (row.purged_at) {
+    throw new PlatformRefusedError(
+      `A rede "${slug}" foi encerrada e teve os dados eliminados em ${row.purged_at.toISOString().slice(0, 10)}. ` +
+        'Nada foi gravado.',
+    );
+  }
   return row;
 }
 
@@ -97,7 +111,7 @@ export async function suspendTenant(
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 500)
     throw new PlatformRefusedError('Informe o motivo (de 3 a 500 caracteres).');
-  const tenant = await tenantBySlug(owner, input.slug);
+  const tenant = await liveTenantBySlug(owner, input.slug);
   if (tenant.status !== 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está suspensa.`);
   const revoked = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
     await tx.tenant.update({
@@ -124,7 +138,7 @@ export async function reactivateTenant(
   input: { slug: string; operator: string },
 ): Promise<{ tenantId: string }> {
   const operator = requireOperator(input.operator);
-  const tenant = await tenantBySlug(owner, input.slug);
+  const tenant = await liveTenantBySlug(owner, input.slug);
   if (tenant.status === 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
   await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
     tx.tenant.update({ where: { id: tenant.id }, data: { status: 'active', suspendedAt: null, suspendReason: null } }),
@@ -149,6 +163,8 @@ export interface TenantSummary {
   /** Limites (M15e, ADR-0031); nulo = sem limite. */
   maxUnits: number | null;
   maxActiveUsers: number | null;
+  /** Encerrada, com os dados eliminados (ADR-0034). */
+  purgedAt: Date | null;
 }
 
 /** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
@@ -164,8 +180,10 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       suspended_at: Date | null;
       max_units: number | null;
       max_active_users: number | null;
+      purged_at: Date | null;
     }[]
-  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users FROM tenants ORDER BY slug`;
+  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users, purged_at
+    FROM tenants ORDER BY slug`;
   const out: TenantSummary[] = [];
   for (const t of tenants) {
     const counts = await runInTenantTransaction(owner, { tenantId: t.id }, async (tx) => ({
@@ -192,6 +210,7 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       suspendedAt: t.suspended_at,
       maxUnits: t.max_units,
       maxActiveUsers: t.max_active_users,
+      purgedAt: t.purged_at,
       ...counts,
     });
   }
@@ -210,7 +229,7 @@ export async function setTenantDomain(
   const operator = requireOperator(input.operator);
   const hostname = normalizeHostname(input.hostname);
   if (!hostname) throw new PlatformRefusedError(`Endereço inválido: "${input.hostname}". Nada foi gravado.`);
-  const tenant = await tenantBySlug(owner, input.slug);
+  const tenant = await liveTenantBySlug(owner, input.slug);
   const [taken] = await owner.$queryRaw<{ tenant_id: string }[]>`
     SELECT tenant_id FROM tenant_domains WHERE hostname = ${hostname}`;
   if (input.remove) {
@@ -268,7 +287,7 @@ export async function setTenantLimits(
       throw new PlatformRefusedError(`--${key}: de ${min} a ${max}, ou none. Nada foi gravado.`);
     }
   }
-  const tenant = await tenantBySlug(owner, input.slug);
+  const tenant = await liveTenantBySlug(owner, input.slug);
   const result = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
     const [before] = await tx.$queryRaw<{ max_units: number | null; max_active_users: number | null }[]>`
       SELECT max_units, max_active_users FROM tenants WHERE id = ${tenant.id}::uuid FOR NO KEY UPDATE`;

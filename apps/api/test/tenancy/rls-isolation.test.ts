@@ -12,42 +12,12 @@ import {
   type TenantTable,
 } from '../support/db.js';
 import { fakeInvoiceKey, postStock } from '../support/stock.js';
-import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
-import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
-import { addTransferRows, type TransferFixture } from '../support/transfers.js';
-import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
-import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
-import { addBrandRows, type BrandFixture } from '../support/brand.js';
-import {
-  addIntercompanyRows,
-  entryInsert,
-  type IntercompanyFixture,
-  newIntercompanyClosing,
-  newIntercompanyEntry,
-} from '../support/intercompany.js';
+import { FAKE_PASSWORD_HASH } from '../support/fixtures.js';
+import { createFullTenantFixture, type FullTenantFixture as TenantFixture } from '../support/full-tenant.js';
+import { entryInsert, newIntercompanyClosing, newIntercompanyEntry } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
 
-/** A rede de teste com as linhas do M08 (ADR-0013), do M10a (ADR-0024), do M10c (ADR-0030) e do M15 (ADR-0027 e 0029). */
-type TenantFixture = BaseFixture &
-  ApplicationFixture &
-  TransferFixture &
-  NotificationFixture &
-  IntercompanyFixture &
-  TenantExportFixture &
-  BrandFixture;
-const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
-  const base = await createTenantFixture(client, label);
-  const transfers = await addTransferRows(client, base);
-  return {
-    ...base,
-    ...(await addApplicationRows(client, base)),
-    ...transfers,
-    ...(await addNotificationRows(client, base)),
-    ...(await addIntercompanyRows(client, { ...base, ...transfers })),
-    ...(await addTenantExportRows(client, owner, base)),
-    ...(await addBrandRows(client, owner, base)),
-  };
-};
+const withApplications = createFullTenantFixture;
 
 /**
  * Suíte de isolamento entre tenants no BANCO (ADR-0004), conectada como sl_app.

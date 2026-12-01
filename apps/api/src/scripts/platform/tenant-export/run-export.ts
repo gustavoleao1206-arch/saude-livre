@@ -2,7 +2,7 @@ import { TENANT_EXPORT_DOWNLOAD_HOURS } from '@sl/contracts';
 import { maskChanges } from '../../../core/audit/masking.js';
 import { runInTenantTransaction } from '../../../core/tenancy/tenant-transaction.js';
 import { Prisma, type PrismaClient } from '../../../generated/prisma/client.js';
-import { PlatformRefusedError, recordPlatformEvent, requireOperator, tenantBySlug } from '../platform-ops.js';
+import { liveTenantBySlug, PlatformRefusedError, recordPlatformEvent, requireOperator } from '../platform-ops.js';
 import { buildTenantExport } from './build-export.js';
 import { openersFrom } from './export-catalog.js';
 import { generateExportPassword } from './zip-aes.js';
@@ -48,7 +48,7 @@ export async function exportTenant(
   const requestId = input.requestId.trim().toLowerCase();
   if (!UUID.test(requestId))
     throw new PlatformRefusedError('Informe o pedido (--request, o código mostrado em "tenants").');
-  const tenant = await tenantBySlug(owner, input.slug);
+  const tenant = await liveTenantBySlug(owner, input.slug);
   if (tenant.status !== 'active') {
     throw new PlatformRefusedError(
       `A rede "${input.slug}" está suspensa: o administrador não entraria para baixar. Nada foi gerado.`,

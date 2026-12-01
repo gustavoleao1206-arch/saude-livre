@@ -305,10 +305,19 @@ _Atualizado em 28/11/2026 pelo Claude._
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
+  - **Eliminação da rede encerrada** (01/12, ADR-0034, decisão M15-6 A; migração `20261201140000`): o passo 3 do
+    encerramento. O comando é `platform tenant-purge`:
+    - sem `--confirm`, só confere; com o identificador repetido, elimina;
+    - só com a rede suspensa, 30 dias depois da confirmação do recebimento da exportação, sem outra exportação em
+      andamento e sem mudança nos dados depois do arquivo, pela auditoria da rede;
+    - tudo numa transação: trava as tabelas, apaga a rede num só comando, religa os gatilhos e o RLS forçado, e uma
+      falha desfaz tudo;
+    - a linha da rede fica, com `purged_at`, e não volta.
+
+    Testes em `test/platform/tenant-purge.e2e.test.ts`, com duas redes que têm linha em toda tabela.
   - **Próximo:**
     - as telas (T-M15, Codex, a partir de 02/12);
-    - o E2E de ponta a ponta com duas redes;
-    - as perguntas M15-5 a M15-8 (seção 10 da análise).
+    - o E2E de ponta a ponta com duas redes.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

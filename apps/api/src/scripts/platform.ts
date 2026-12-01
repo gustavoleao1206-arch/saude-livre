@@ -27,6 +27,7 @@ import { ExportClassificationError } from './platform/tenant-export/export-catal
 import { ExportDecryptError } from './platform/tenant-export/build-export.js';
 import { exportTenant } from './platform/tenant-export/run-export.js';
 import { ZipLimitError } from './platform/tenant-export/zip-aes.js';
+import { checkTenantPurge, PURGE_DAYS_AFTER_DELIVERY, purgeTenant } from './platform/tenant-purge.js';
 
 // M15a e M15c: comandos da plataforma, só no servidor, com o papel de migração (DATABASE_MIGRATION_URL).
 // Uso: pnpm --filter @sl/api platform <comando> [opções]. Cada comando fica registrado em platform_events.
@@ -70,9 +71,16 @@ ${CREDENTIALS_OPTIONS_HELP}
                        no sistema por ${TENANT_EXPORT_DOWNLOAD_HOURS} horas, e a SENHA é exibida uma única vez, para entregar por OUTRO canal
                        (telefone ou pessoalmente). Precisa da DATA_ENCRYPTION_KEY do servidor (abre CPF, CNS etc.).
                        Aceita --credentials-file e --print-password, como a criação.
+  tenant-purge         --slug <rede>: passo 3 do encerramento (decisão M15-6). Sem --confirm, só CONFERE e mostra o que
+                       seria eliminado. Com --confirm <rede> (o identificador repetido), ELIMINA todos os dados da rede,
+                       sem volta: só com a rede suspensa, ${PURGE_DAYS_AFTER_DELIVERY} dias depois da confirmação do recebimento da exportação
+                       completa e sem mudança nos dados depois da geração do arquivo. Rode fora do horário de
+                       atendimento: o sistema inteiro espera enquanto o comando trabalha. Faça antes um pg_dump do banco
+                       (as cópias de segurança somem quando vencem).
 `;
 
 const out = (text = '') => process.stdout.write(`${text}\n`);
+const brasilia = (at: Date) => `${at.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília)`;
 
 function parse() {
   return parseArgs({
@@ -88,6 +96,7 @@ function parse() {
       units: { type: 'string' },
       users: { type: 'string' },
       remove: { type: 'string' },
+      confirm: { type: 'string' },
       'credentials-file': { type: 'string' },
       'print-password': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -159,6 +168,9 @@ async function main(): Promise<number> {
           out(
             `Limites de "${t.slug}": unidades ${t.maxUnits ?? 'sem limite'} · usuários ativos ${t.maxActiveUsers ?? 'sem limite'}`,
           );
+        }
+        for (const t of rows.filter((r) => r.purgedAt)) {
+          out(`Rede "${t.slug}" encerrada: dados eliminados em ${brasilia(t.purgedAt!)}.`);
         }
         for (const t of rows.filter((r) => r.exportRequestId)) {
           out(`Exportação pedida por "${t.slug}": --request ${t.exportRequestId}`);
@@ -281,6 +293,44 @@ async function main(): Promise<number> {
         }
         info.forEach((l) => out(l));
         out(line);
+        return 0;
+      }
+      case 'tenant-purge': {
+        const slug = values.slug ?? '';
+        if (values.confirm === undefined) {
+          const c = await checkTenantPurge(owner, { slug, operator });
+          out(
+            `Rede "${c.slug}" (${c.name}): ${c.suspendedAt ? `suspensa desde ${brasilia(c.suspendedAt)}` : 'ATIVA'}.`,
+          );
+          if (c.export) {
+            out(
+              `Exportação de referência: ${c.export.fileName ?? c.export.id} · gerada em ${brasilia(c.export.readyAt)} · ` +
+                `recebimento confirmado em ${brasilia(c.export.deliveredAt)}.`,
+            );
+            out(`Eliminação permitida a partir de: ${brasilia(c.eligibleAt!)}.`);
+            out(
+              c.changesAfterExport.length === 0
+                ? 'Mudanças nos dados depois da geração do arquivo: nenhuma.'
+                : `Mudanças nos dados depois da geração do arquivo: ${c.changesAfterExport
+                    .map((x) => `${x.action} (${x.count})`)
+                    .join(', ')}.`,
+            );
+          }
+          out(`Dados da rede hoje: ${c.rows} linha(s) em ${c.tables.length} tabela(s).`);
+          if (c.blockers.length > 0) {
+            out('NÃO PODE SER ELIMINADA:');
+            c.blockers.forEach((b) => out(`- ${b.message}`));
+            return 2;
+          }
+          out(
+            `Pode ser eliminada. Para eliminar, sem volta, repita o comando com --confirm ${c.slug}, fora do horário ` +
+              'de atendimento e depois de um pg_dump do banco.',
+          );
+          return 0;
+        }
+        const r = await purgeTenant(owner, { slug, operator, confirm: values.confirm });
+        out(`Rede "${slug}" eliminada: ${r.rows} linha(s) em ${r.tables} tabela(s), em ${brasilia(r.purgedAt)}.`);
+        out('A linha da rede e a auditoria da plataforma ficam. As cópias de segurança antigas somem quando vencem.');
         return 0;
       }
       default:
