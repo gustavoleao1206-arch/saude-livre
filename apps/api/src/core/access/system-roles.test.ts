@@ -186,6 +186,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(holders('reports.export')).toEqual(['network_admin', 'unit_manager', 'finance']);
     // M13 (ADR-0032): o pacote do contador, só de rede (o Gerente e o Auditor ficam de fora).
     expect(holders('fiscal.export')).toEqual(['network_admin', 'finance']);
+    // ADR-0033: importar planilhas de pacientes e fornecedores, só o Administrador da rede.
+    expect(holders('admin.data.import')).toEqual(['network_admin']);
     expect(holders('reports.read')).toEqual(['network_admin', 'unit_manager', 'finance', 'auditor']);
     expect(holders('sales.prices.manage')).toEqual(['network_admin']);
     expect(holders('finance.approve')).toEqual(['network_admin', 'finance']);

@@ -31,7 +31,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada (código, testes
 | M12 Dashboard | 0,15 | 🏗️ painel gerencial em construção |
 | M13 Fiscal | 0,5 | 🔨 fila, simulado e A1; ⏳ emissor nacional e contábil |
 | M14 Automações e IA, M15 SaaS | 0 | 🏗️ Fase A e decisões aprovadas em 29/11 (M14-1 a M14-4, M15-1 a M15-4) |
-| Migração do SuaERPWeb | 0,15 | 🔨 cadastro de pacientes: comando `patients:import` pronto (ADR-0023, 28/11); a carga na produção espera os pré-requisitos de dados reais (`infra/production/importar-pacientes.md`) |
+| Migração do SuaERPWeb | 0,15 | 🔨 cadastro de pacientes: comando `patients:import` pronto (ADR-0023, 28/11); a carga na produção espera os pré-requisitos de dados reais (`infra/production/importar-pacientes.md`). Importação das planilhas de pacientes e de fornecedores pela tela (ADR-0033, 01/12; a tela na T-0057): os pacientes só com `DATA_ENVIRONMENT=real` |
 
 | Etapa | Entrega | Módulos | Status |
 |---|---|---|---|

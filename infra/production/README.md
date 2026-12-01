@@ -24,7 +24,7 @@ navegador ──► Traefik (TLS, Let's Encrypt) ──► web :3100 ──► A
   sem capabilities e com `no_new_privs`. O health check e o `docker exec` rodam como root e recebem
   o ambiente do container (inclusive a `DATABASE_MIGRATION_URL`); os usuários do app não o leem.
 - Health check: `node /app/infra/production/healthcheck.mjs` (a imagem não tem curl/wget).
-- **Uma réplica só**: os limites por IP ficam em memória e as rotinas de manutenção rodam no processo.
+- **Uma réplica só**: os limites por IP ficam em memória e as rotinas de manutenção rodam no processo. A importação de planilhas pela tela (ADR-0033) também guarda o arquivo e a prévia só na memória da API.
 
 ## Aplicação no Coolify
 
@@ -120,7 +120,7 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
   já foi atualizado para a 18.7 em 27/11/2026) e mantê-lo na versão menor mais recente.
 - **Tirar `MFA_SENSITIVE_ROLES=off` do Coolify** (o MFA volta a ser obrigatório para os papéis
   sensíveis) e ligar "Exigir MFA de todos os usuários".
-- `DATA_ENVIRONMENT=real` (tira o aviso "Ambiente de demonstração"; M15d, ADR-0029).
+- `DATA_ENVIRONMENT=real` (tira o aviso "Ambiente de demonstração"; M15d, ADR-0029). É ele que libera a importação da planilha de pacientes pela tela (ADR-0033); antes disso, a tela recusa com `data_import.real_data_not_ready`.
 - Rede Docker exclusiva para o web (sem vizinhos alcançando a porta 3100) e cifra em disco.
 - Bloquear `/api/v1/health` para fora (hoje é público e mostra a versão e o estado do banco).
 - **Log de acesso do Traefik sem o token do calendário (M07):** o link de assinatura `.ics` leva o token no caminho (`/api/v1/calendar-feeds/<token>.ics`). A API e o web já não registram esse caminho. Se o log de acesso do Traefik estiver ligado no Coolify, desligue-o ou filtre esse caminho; se não, quem lê o log da VPS assina a agenda.

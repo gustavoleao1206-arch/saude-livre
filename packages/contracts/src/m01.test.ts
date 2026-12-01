@@ -332,6 +332,8 @@ describe('Permissões e papéis', () => {
       'admin.audit.read',
       // M15 (0.30.1, ADR-0027): a exportação completa é da rede inteira.
       'admin.data.export',
+      // 0.34.0 (ADR-0033): a importação de planilhas cadastra na rede inteira.
+      'admin.data.import',
       'admin.roles.manage',
       'admin.settings.manage',
       'admin.units.manage',

@@ -74,6 +74,13 @@ export interface ImportParams {
   readonly unitId: string;
   readonly rows: readonly MappedRow[];
   readonly dryRun: boolean;
+  /**
+   * (ADR-0033) Chamado depois de cada linha, com as contagens em andamento (o mesmo objeto, que continua mudando):
+   * a tela acompanha o progresso e, numa falha no meio, guarda as contagens até ali.
+   */
+  readonly onProgress?: (processed: number, counts: Readonly<ImportCounts>) => void;
+  /** (ADR-0033) Conferido antes de cada linha: verdadeiro interrompe (a prévia cancelada para de consultar). */
+  readonly shouldStop?: () => boolean;
 }
 
 const zeroed = <K extends string>(keys: readonly K[]) =>
@@ -105,7 +112,11 @@ export async function runLegacyImport(deps: ImportDeps, params: ImportParams): P
     const seenCodes = new Set<string>();
     /** No `dryRun`, os CPFs que as linhas anteriores teriam cadastrado (com o nome, para a conferência). */
     const plannedCpfs = new Map<string, string>();
+    let processed = 0;
     for (const row of params.rows) {
+      if (params.shouldStop?.()) break;
+      if (processed > 0) params.onProgress?.(processed, counts);
+      processed += 1;
       counts.total += 1;
       for (const w of row.warnings) counts.warnings[w] += 1;
       const reasons: string[] = [...row.review];
@@ -216,6 +227,7 @@ export async function runLegacyImport(deps: ImportDeps, params: ImportParams): P
       for (const r of reasons) if (isReview(r)) counts.review[r] += 1;
       note(patientId);
     }
+    if (processed > 0) params.onProgress?.(processed, counts);
     return { counts, review };
   });
 }

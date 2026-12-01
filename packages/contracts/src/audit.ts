@@ -289,6 +289,11 @@ export const AUDIT_ACTIONS = [
   'intercompany.settings_changed',
   'intercompany.closed',
   'intercompany.closing_reversed',
+  // 0.34.0 (ADR-0033): a importação de planilhas pela tela (a carga, a falha e o cancelamento), só com as contagens.
+  'data_import.started',
+  'data_import.completed',
+  'data_import.failed',
+  'data_import.canceled',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS, { error: 'Selecione uma ação válida' });
 export type AuditAction = z.infer<typeof AuditActionSchema>;
@@ -357,6 +362,8 @@ export const AUDIT_ENTITY_TYPES = [
   'calendar_feed',
   // M10c (0.33.0, ADR-0030): o fechamento mensal entre CNPJs.
   'intercompany_closing',
+  // 0.34.0 (ADR-0033): a importação de planilha (o id é o da importação, que só vive na memória da API).
+  'data_import',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -623,6 +630,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'intercompany.settings_changed': 'Chave da rede ou taxa do repasse entre CNPJs alterada',
   'intercompany.closed': 'Acerto mensal entre CNPJs fechado',
   'intercompany.closing_reversed': 'Acerto mensal entre CNPJs estornado',
+  'data_import.started': 'Carga de planilha iniciada',
+  'data_import.completed': 'Carga de planilha concluída',
+  'data_import.failed': 'Carga de planilha interrompida por uma falha',
+  'data_import.canceled': 'Importação de planilha cancelada',
 };
 
 export const AUDIT_OUTCOME_LABELS: Record<AuditOutcome, string> = {
@@ -687,6 +698,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   tenant_export: 'Exportação da rede',
   calendar_feed: 'Link de assinatura da agenda',
   intercompany_closing: 'Acerto entre CNPJs',
+  data_import: 'Importação de planilha',
 };
 
 export const AuditEventSchema = z

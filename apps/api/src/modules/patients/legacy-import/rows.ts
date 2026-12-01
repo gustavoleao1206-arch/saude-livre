@@ -5,6 +5,10 @@ import {
   isValidCpf,
   normalizePhone,
   onlyDigits,
+  PATIENT_IMPORT_EXCLUSIONS,
+  PATIENT_IMPORT_FIELD_WARNINGS,
+  PATIENT_IMPORT_REQUIRED_COLUMNS,
+  PATIENT_IMPORT_REVIEW_REASONS,
   PATIENT_PHONES_MAX,
   type PatientCreateRequestParsed,
   PatientCreateRequestSchema,
@@ -42,46 +46,18 @@ export const COLUMNS = {
   motherName: 'clinomemae',
   email: 'cliemail',
 } as const;
-export const REQUIRED_COLUMNS = [COLUMNS.code, COLUMNS.name] as const;
+export const REQUIRED_COLUMNS = PATIENT_IMPORT_REQUIRED_COLUMNS;
 
-/** Por que a linha não vira cadastro. */
-export const EXCLUSIONS = [
-  'sem_codigo',
-  'codigo_repetido',
-  'nome_invalido',
-  'adulto_sem_cpf',
-  'adulto_cpf_invalido',
-  'sem_cpf_e_sem_nascimento',
-  'dados_invalidos',
-] as const;
+/** Por que a linha não vira cadastro (os códigos vêm dos contratos: a tela da importação mostra os rótulos). */
+export const EXCLUSIONS = PATIENT_IMPORT_EXCLUSIONS;
 export type Exclusion = (typeof EXCLUSIONS)[number];
 
 /** O que a recepção confere depois (o cadastro entra, menos nas exclusões). */
-export const REVIEW_REASONS = [
-  'obito_provavel',
-  'cpf_situacao_receita',
-  'nascimento_diverge_receita',
-  'nome_diverge_receita',
-  'menor_cpf_invalido',
-  'adulto_sem_telefone',
-  'duplicidade_provavel',
-  'cpf_ja_cadastrado',
-  'cpf_de_outro_cadastro',
-  'cartao_sus_ja_cadastrado',
-] as const;
+export const REVIEW_REASONS = PATIENT_IMPORT_REVIEW_REASONS;
 export type ReviewReason = (typeof REVIEW_REASONS)[number];
 
 /** Campo descartado por estar inválido (o cadastro entra sem ele). */
-export const FIELD_WARNINGS = [
-  'nascimento',
-  'cadastro_desde',
-  'telefone',
-  'cartao_sus',
-  'email',
-  'nome_mae',
-  'bairro',
-  'cidade',
-] as const;
+export const FIELD_WARNINGS = PATIENT_IMPORT_FIELD_WARNINGS;
 export type FieldWarning = (typeof FIELD_WARNINGS)[number];
 
 export interface MappedRow {
@@ -121,7 +97,10 @@ const isoOf = (y: number, m: number, d: number): string | null => {
     : null;
 };
 
-/** Data em dd/mm/aaaa (com ou sem hora), aaaa-mm-dd ou número de série do Excel; outra coisa é nula. */
+/**
+ * Data em dd/mm/aaaa (com ou sem hora), aaaa-mm-dd ou número de série do Excel (com a fração da hora, como vem da
+ * célula de data e hora no XLSX); outra coisa é nula.
+ */
 export function parseLegacyDate(raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
@@ -129,8 +108,8 @@ export function parseLegacyDate(raw: string): string | null {
   if (m) return isoOf(Number(m[3]), Number(m[2]), Number(m[1]));
   m = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(v);
   if (m) return isoOf(Number(m[1]), Number(m[2]), Number(m[3]));
-  if (/^\d{4,5}$/.test(v)) {
-    const date = new Date(Date.UTC(1899, 11, 30) + Number(v) * 86_400_000);
+  if (/^\d{4,5}(?:\.\d+)?$/.test(v)) {
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(v)) * 86_400_000);
     return isoOf(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
   }
   return null;
