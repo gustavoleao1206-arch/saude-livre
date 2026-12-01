@@ -13,8 +13,10 @@ import {
   UnitScheduleSchema,
   addDays,
 } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
 import { MessageQueueService } from '../../src/modules/messaging/message-queue.service.js';
+import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { InboundMessagesService } from '../../src/modules/messaging/inbound-messages.service.js';
 import { AppointmentsJobService } from '../../src/modules/appointments/appointments-job.service.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -892,5 +894,124 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
       404,
       'resource.not_found',
     );
+  });
+
+  it('rede suspensa no meio da rodada: o job da agenda e a fila de mensagens não mexem nela; voltam na reativação', async () => {
+    await configurarGrade();
+    const { direitos } = await venderDoses(admin, unidade, {
+      vacinaId: sup.vacinaId,
+      beneficiarioId: familia.filhoId,
+      pagadorId: familia.maeId,
+      quantidade: 2,
+    });
+    const b = await agendar(recepcao, {
+      patientId: familia.filhoId,
+      startsAt: ag.horario(5, '14:00'),
+      items: [{ entitlementId: direitos[0]! }],
+    });
+    // A 10 dias (ganha a reserva quando chegar a 6) e amanhã (vira falta quando o dia passar).
+    const longe = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(10, '09:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    const passado = await agendar(recepcao, {
+      patientId: familia.filhoId,
+      startsAt: ag.horario(1, '10:00'),
+      items: [{ entitlementId: direitos[1]! }],
+    });
+    const situacao = () =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.appointment.findMany({
+          where: { id: { in: [longe.id, passado.id] } },
+          select: { id: true, status: true },
+        }),
+      ).then((rows) => Object.fromEntries(rows.map((r) => [r.id === longe.id ? 'longe' : 'passado', r.status])));
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    const slug = row!.slug;
+    const operator = 'Operador Fictício da Plataforma';
+    const suspender = () =>
+      suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+    const eventos = () =>
+      inTenant(owner, net.tenantId, async (tx) => {
+        const messages = await tx.outboundMessage.findMany({ where: { appointmentId: b.id }, select: { id: true } });
+        const events = await tx.outboundMessageEvent.findMany({
+          where: { messageId: { in: messages.map((m) => m.id) } },
+          select: { kind: true },
+          // O relógio do teste está parado: o id (uuidv7) desempata pela ordem real de inclusão.
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        });
+        return { messages: messages.length, events: events.map((e) => e.kind) };
+      });
+
+    // Na véspera, a confirmação iria para a fila. A lista da rodada foi lida antes da suspensão e ainda traz a rede.
+    t.clock.advance(4 * DIA);
+    await suspender();
+    const lista = vi.spyOn(t.app.get(JobTenantsService), 'activeTenantIds').mockResolvedValue([net.tenantId]);
+    try {
+      expect(await job()).toMatchObject({ tenants: 1, reserved: 0, confirmations: 0, noShows: 0 });
+      expect(await fila()).toMatchObject({ tenants: 1, sent: 0 });
+    } finally {
+      lista.mockRestore();
+    }
+    expect(await eventos()).toEqual({ messages: 0, events: [] });
+    expect(await situacao()).toEqual({ longe: 'scheduled', passado: 'scheduled' });
+
+    // Reativada, o job reserva, marca a falta e põe a confirmação na fila. Com a lista velha de novo, a fila não reserva a mensagem.
+    await reactivateTenant(owner, { slug, operator });
+    expect(await job()).toMatchObject({ reserved: 1, noShows: 1, confirmations: 1 });
+    expect(await situacao()).toEqual({ longe: 'scheduled', passado: 'no_show' });
+    await suspender();
+    const listaDeNovo = vi.spyOn(t.app.get(JobTenantsService), 'activeTenantIds').mockResolvedValue([net.tenantId]);
+    try {
+      expect(await fila()).toMatchObject({ tenants: 1, sent: 0 });
+    } finally {
+      listaDeNovo.mockRestore();
+    }
+    expect(await eventos()).toEqual({ messages: 1, events: [] });
+    await reactivateTenant(owner, { slug, operator });
+
+    // A rede é suspensa depois da reserva da mensagem: ela não sai.
+    const queue = t.app.get(MessageQueueService);
+    const internals = queue as unknown as { claim: (...args: unknown[]) => Promise<unknown[]> };
+    const claim = internals.claim.bind(queue);
+    const reserva = vi.spyOn(internals, 'claim').mockImplementation(async (...args: unknown[]) => {
+      const claimed = await claim(...args);
+      await suspender();
+      return claimed;
+    });
+    try {
+      expect(await fila()).toMatchObject({ sent: 0, failed: 0 });
+    } finally {
+      reserva.mockRestore();
+    }
+    expect(await eventos()).toEqual({ messages: 1, events: ['attempt'] });
+
+    // Reativada de novo, a tentativa reservada vence e a mensagem sai.
+    await reactivateTenant(owner, { slug, operator });
+    t.clock.advance(11 * 60_000);
+    expect(await fila()).toMatchObject({ sent: 1 });
+    expect(await eventos()).toEqual({ messages: 1, events: ['attempt', 'attempt', 'sent'] });
+
+    // Rede suspensa: a resposta do paciente é um fato de fora (a mensagem já tinha saído) e vale, como a oposição.
+    await suspender();
+    const [mensagem] = await inTenant(owner, net.tenantId, (tx) =>
+      tx.outboundMessage.findMany({ where: { appointmentId: b.id }, select: { id: true, recipientPersonId: true } }),
+    );
+    expect(
+      await responder(respostaWhatsapp({ from: '5582988776655', context: `sim-${mensagem!.id}`, button: 'confirm' })),
+    ).toMatchObject({ replies: 1 });
+    expect(
+      await responder(respostaWhatsapp({ from: '5582988776655', context: `sim-${mensagem!.id}`, text: 'SAIR' })),
+    ).toMatchObject({ replies: 1 });
+    const depois = await inTenant(owner, net.tenantId, async (tx) => ({
+      appointment: await tx.appointment.findUniqueOrThrow({ where: { id: b.id }, select: { status: true } }),
+      optOuts: await tx.serviceMessageOptOut.count({
+        where: { personId: mensagem!.recipientPersonId, channel: 'whatsapp', endedAt: null },
+      }),
+    }));
+    expect(depois).toEqual({ appointment: { status: 'confirmed' }, optOuts: 1 });
+    expect((await eventos()).events).toEqual(['attempt', 'attempt', 'sent', 'reply', 'reply']);
+    await reactivateTenant(owner, { slug, operator });
   });
 });

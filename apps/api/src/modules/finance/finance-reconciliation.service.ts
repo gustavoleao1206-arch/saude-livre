@@ -87,6 +87,9 @@ export class FinanceReconciliationService implements OnApplicationBootstrap, OnM
             select: { id: true },
           });
           if (recent) return;
+          // A conferência só lê; a rede suspensa no meio da rodada não ganha o registro (a trava da linha da rede vale
+          // só para esta gravação, não para a leitura pesada).
+          if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
           await this.audit.record(
             {
               tenantId,

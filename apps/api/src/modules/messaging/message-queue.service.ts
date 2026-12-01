@@ -99,6 +99,8 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
 
   private claim(tenantId: string, result: MessageQueueResult): Promise<Claimed[]> {
     return this.db.runAs({ tenantId, userId: null }, async (tx) => {
+      // A lista da rodada envelhece: a rede suspensa no meio dela não manda mensagem nenhuma.
+      if (!(await this.jobTenants.stillActive(tx, tenantId))) return [];
       const now = this.clock.now();
       // A fila é só de inclusão (o `sl_app` não trava as mensagens): uma trava por rede, tentada sem esperar, deixa um
       // processador por vez reservar; o evento `attempt` gravado aqui tira a mensagem das reservas seguintes.
@@ -225,6 +227,12 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
   }
 
   private async process(m: Claimed, result: MessageQueueResult): Promise<void> {
+    // Rede suspensa depois da reserva: a mensagem não sai. A tentativa reservada vence e a mensagem volta a ser
+    // candidata quando a rede for reativada (se ainda não tiver vencido).
+    const active = await this.db.runAs({ tenantId: m.tenantId, userId: null }, (tx) =>
+      this.jobTenants.stillActive(tx, m.tenantId),
+    );
+    if (!active) return;
     const outcome: SendResult = await this.provider
       .send(m)
       .catch(() => ({ ok: false, retryable: true, code: 'provider_error' }) as const);
