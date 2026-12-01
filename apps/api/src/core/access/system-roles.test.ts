@@ -107,6 +107,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'fiscal.read',
         'fiscal.write',
         'fiscal.settings.manage',
+        // M13 (0.32.0, ADR-0027): a exportação contábil mensal de cada CNPJ.
+        'fiscal.export',
       ]),
     );
     expect(byKey.reception).toEqual(
@@ -180,6 +182,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(holders('sales.approve')).toEqual(['network_admin', 'unit_manager']);
     // M12 (RL3): exportar relatórios; o Auditor só vê.
     expect(holders('reports.export')).toEqual(['network_admin', 'unit_manager', 'finance']);
+    // M13 (ADR-0027): o pacote do contador, só de rede (o Gerente e o Auditor ficam de fora).
+    expect(holders('fiscal.export')).toEqual(['network_admin', 'finance']);
     expect(holders('reports.read')).toEqual(['network_admin', 'unit_manager', 'finance', 'auditor']);
     expect(holders('sales.prices.manage')).toEqual(['network_admin']);
     expect(holders('finance.approve')).toEqual(['network_admin', 'finance']);

@@ -232,6 +232,8 @@ export const AUDIT_ACTIONS = [
   // ADR-0020 §5: o XML e o DANFSe da NFS-e baixados (sem o conteúdo).
   'fiscal.document_xml_downloaded',
   'fiscal.document_danfse_downloaded',
+  // 0.32.0 (ADR-0027, F6): o pacote mensal do contador (com as contagens e o SHA-256, sem o conteúdo).
+  'fiscal.accounting_exported',
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
@@ -552,6 +554,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.certificate_removed': 'Certificado A1 do CNPJ removido',
   'fiscal.document_xml_downloaded': 'XML da nota fiscal baixado',
   'fiscal.document_danfse_downloaded': 'DANFSe da nota fiscal baixado',
+  'fiscal.accounting_exported': 'Exportação contábil do mês baixada',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
   'crm.contact_voided': 'Registro de contato do CRM anulado',

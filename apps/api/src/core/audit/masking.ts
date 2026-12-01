@@ -147,6 +147,22 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ADR-0020: só metadados do certificado; nunca o arquivo nem a senha.
   'fiscal.certificate_uploaded': ['cnpj', 'serialNumber', 'fingerprint', 'notAfter', 'replacedCertificateId'],
   'fiscal.certificate_removed': ['cnpj', 'fingerprint'],
+  // ADR-0027 §7: a exportação contábil com as contagens e o SHA-256 do ZIP; nunca o conteúdo.
+  'fiscal.accounting_exported': [
+    'month',
+    'partialMonth',
+    'rows.notes',
+    'rows.receipts',
+    'rows.payables',
+    'rows.ledger',
+    'rows.balances',
+    'xmlFiles.authorized',
+    'xmlFiles.cancelled',
+    'withoutXml',
+    'pending',
+    'bytes',
+    'sha256',
+  ],
   // M11 modo A (ADR-0017): sem nomes, sem as linhas do cartão (dado de saúde) e sem texto livre.
   // M09 Pacotes (0.14.0): catálogo da rede, sem dado pessoal.
   'package.created': [

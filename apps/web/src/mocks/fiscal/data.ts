@@ -275,6 +275,9 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
         }),
       };
     },
+    // Provisório (Claude, ADR-0027): a exportação contábil entra de verdade no mock na T-0055.
+    accountingExportOptions: async () => fail("access.forbidden"),
+    downloadAccountingExport: async () => fail("access.forbidden"),
     removeCertificate: async (legalEntityId) => {
       allow("fiscal.settings.manage", true);
       const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");
