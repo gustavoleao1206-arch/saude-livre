@@ -268,6 +268,9 @@ export const AUDIT_ACTIONS = [
   'appointment.reservations_released',
   'appointment.service_messages_opted_out',
   'appointment.next_doses_viewed',
+  'calendar_feed.created',
+  'calendar_feed.renewed',
+  'calendar_feed.revoked',
   // M12 (0.20.0, ADR-0021): exportação de relatório (CSV ou impressão), com os filtros e o número de linhas.
   'report.exported',
   // M15a e M15c (0.30.1, ADR-0027): a exportação completa da rede, do pedido à entrega (a geração é da plataforma).
@@ -344,6 +347,8 @@ export const AUDIT_ENTITY_TYPES = [
   'report',
   // M15 (0.30.1, ADR-0027).
   'tenant_export',
+  // M07 (0.31.0): o link de assinatura .ics.
+  'calendar_feed',
 ] as const;
 export const AuditEntityTypeSchema = z.enum(AUDIT_ENTITY_TYPES, { error: 'Selecione um tipo válido' });
 export type AuditEntityType = z.infer<typeof AuditEntityTypeSchema>;
@@ -594,6 +599,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointment.reservations_released': 'Reservas de dose liberadas por bloqueio ou recolhimento',
   'appointment.service_messages_opted_out': 'Pessoa pediu para não receber mensagens do serviço',
   'appointment.next_doses_viewed': 'Próximas doses da pessoa consultadas para agendar',
+  'calendar_feed.created': 'Link de assinatura da agenda gerado',
+  'calendar_feed.renewed': 'Link de assinatura da agenda renovado',
+  'calendar_feed.revoked': 'Link de assinatura da agenda revogado',
   'report.exported': 'Relatório exportado',
   'tenant_export.requested': 'Exportação completa da rede pedida',
   'tenant_export.generated': 'Exportação completa da rede gerada pela plataforma',
@@ -665,6 +673,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   schedule_exception: 'Exceção na grade de agendamento',
   report: 'Relatório',
   tenant_export: 'Exportação da rede',
+  calendar_feed: 'Link de assinatura da agenda',
 };
 
 export const AuditEventSchema = z

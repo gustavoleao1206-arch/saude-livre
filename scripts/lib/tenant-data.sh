@@ -59,7 +59,7 @@ sl_wipe_tenant_data() {
       "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "rnds_outbox",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",
-      "service_message_opt_outs", "patient_legacy_refs",
+      "service_message_opt_outs", "patient_legacy_refs", "calendar_feeds",
       "stock_transfers", "stock_transfer_items", "stock_transfer_lines", "stock_transfer_movements",
       "notification_seen", "notification_settings",
       "tenant_exports", "tenant_export_chunks", "tenant_brands", "tenant_domains",

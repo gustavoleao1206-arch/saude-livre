@@ -187,6 +187,7 @@ describe('exportação da rede (M15a e M15c, ADR-0027)', () => {
     for (const name of [
       'sessions',
       'trusted_devices',
+      'calendar_feeds',
       'mfa_totp',
       'mfa_recovery_codes',
       'idempotency_keys',

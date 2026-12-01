@@ -198,6 +198,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
   'appointment.service_messages_opted_out': ['origin', 'channel'],
   'appointment.next_doses_viewed': ['results'],
+  'calendar_feed.created': ['unitId', 'expiresAt'],
+  'calendar_feed.renewed': ['unitId', 'expiresAt', 'previousFeedId'],
+  'calendar_feed.revoked': ['unitId', 'reason'],
   // ADR-0022: a consulta do cartão CNPJ (dado de pessoa jurídica): a fonte, a situação e os nomes dos campos que mudaram.
   'legal_entity.receita_refreshed': ['source', 'receitaStatus', 'changed'],
   // M12 (ADR-0021): os filtros e o tamanho da exportação, nunca o conteúdo (os relatórios só têm agregados).

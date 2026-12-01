@@ -123,3 +123,4 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
 - `DATA_ENVIRONMENT=real` (tira o aviso "Ambiente de demonstração"; M15d, ADR-0029).
 - Rede Docker exclusiva para o web (sem vizinhos alcançando a porta 3100) e cifra em disco.
 - Bloquear `/api/v1/health` para fora (hoje é público e mostra a versão e o estado do banco).
+- **Log de acesso do Traefik sem o token do calendário (M07):** o link de assinatura `.ics` leva o token no caminho (`/api/v1/calendar-feeds/<token>.ics`). A API e o web já não registram esse caminho. Se o log de acesso do Traefik estiver ligado no Coolify, desligue-o ou filtre esse caminho; se não, quem lê o log da VPS assina a agenda.

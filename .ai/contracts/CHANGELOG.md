@@ -1,5 +1,16 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.31.0 — 2026-11-30 (M07: calendário no sistema e link de assinatura .ics; número provisório)
+
+Decisões CE1 a CE5 (`.ai/architecture/M07-calendario-externo.md`), aceitas pelo proprietário em 30/11/2026: "Aceito todas".
+
+### Adicionado
+- `calendar.ts`, com quatro partes:
+  - **Contagem por dia:** `AppointmentCalendarQuery` e `AppointmentCalendar`, para `GET /appointments/calendar`. Até 42 dias, só contagens, sem nomes.
+  - **Link de assinatura:** `CalendarFeedCreateRequest`, `CalendarFeed`, `CalendarFeedCreated` (o endereço aparece uma vez) e `CalendarFeedList`, com as constantes de validade (90 dias), de janela (de 7 dias atrás a 60 dias à frente) e do token.
+  - **Gerador iCalendar à mão:** `buildIcs`, `icsText`, `icsDate` e `icsFold` (RFC 5545), sem dependência nova.
+  - **Título do evento:** `calendarEventSummary`, que dá "Agendamento · <unidade>", sem nome (CE2).
+
 ## 0.30.4 — 2026-12-01 (M15e: limites por rede — ADR-0031; número provisório)
 
 ### Acrescentado

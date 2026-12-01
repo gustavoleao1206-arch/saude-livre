@@ -58,6 +58,10 @@ export const REDACT_PATHS = [
 /** Caminho da URL sem a query string nem o fragmento. */
 export const pathOnly = (url: string | undefined): string => (url ?? '').split(/[?#]/, 1)[0] ?? '';
 
+/** (M07) O token do link de assinatura .ics é segredo: o caminho do feed vai ao log sem ele. */
+export const logPath = (url: string | undefined): string =>
+  pathOnly(url).replace(/^(\/api\/v1\/calendar-feeds\/)[^/]+\.ics$/, '$1[oculto].ics');
+
 export function buildLoggerParams(env: Env): Params {
   return {
     pinoHttp: {
@@ -74,7 +78,7 @@ export function buildLoggerParams(env: Env): Params {
         req: (req: { id: string; method: string; url?: string }) => ({
           id: req.id,
           method: req.method,
-          url: pathOnly(req.url),
+          url: logPath(req.url),
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
       },
