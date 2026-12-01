@@ -35,7 +35,11 @@ describe("apiCookieHeader", () => {
     expect(apiCookieHeader((name) => cookies[name], false)).toBe("sl_session=sessao; sl_mfa_trust=confianca");
   });
   it("em produção usa os nomes __Host-", () => {
-    expect(apiCookieNames(true)).toEqual({ session: "__Host-sl_session", trustedDevice: "__Host-sl_mfa_trust" });
+    expect(apiCookieNames(true)).toEqual({
+      session: "__Host-sl_session",
+      trustedDevice: "__Host-sl_mfa_trust",
+      loginChoice: "__Host-sl_login_choice",
+    });
     expect(apiCookieHeader((name) => cookies[name], true)).toBe("__Host-sl_session=sessao-prod");
   });
   it("sem cookies da API, cabeçalho vazio", () => {

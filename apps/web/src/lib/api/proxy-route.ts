@@ -18,7 +18,11 @@ import { FORWARDED_FOR, forwardedClientIp } from "./forwarding";
 import { problemFromCode } from "./problem";
 import { apiCookieHeader, apiInternalUrl } from "./server";
 
-/** Mesmo limite do rewrite que este repasse substitui. */
+/**
+ * Espera máxima pelo INÍCIO da resposta da API (status e cabeçalhos), o mesmo limite do rewrite que este repasse
+ * substitui. O corpo segue sem limite próprio: um download grande (a exportação da rede, ADR-0027) leva mais que isso
+ * numa conexão lenta, e para quando o navegador desiste (o sinal da requisição).
+ */
 const UPSTREAM_TIMEOUT_MS = 30_000;
 
 const HOP_BY_HOP = [
@@ -99,6 +103,8 @@ export async function forwardToApi(
   const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
 
   let upstream: Response;
+  const headersTimeout = new AbortController();
+  const timer = setTimeout(() => headersTimeout.abort(), UPSTREAM_TIMEOUT_MS);
   try {
     upstream = await fetchImpl(target, {
       method,
@@ -106,10 +112,12 @@ export async function forwardToApi(
       body: body && body.byteLength > 0 ? body : undefined,
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
+      signal: AbortSignal.any([request.signal, headersTimeout.signal]),
     });
   } catch {
     return unavailable();
+  } finally {
+    clearTimeout(timer);
   }
   const nullBody = method === "HEAD" || NULL_BODY_STATUS.has(upstream.status);
   return new Response(nullBody ? null : upstream.body, {

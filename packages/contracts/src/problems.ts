@@ -50,8 +50,20 @@ export const PROBLEM_CODES = [
     status: 403,
     message: 'Este usuário está desativado. Procure o administrador da sua unidade.',
   },
+  // M15a (0.30.0): a rede suspensa pela plataforma (comando no servidor).
+  {
+    code: 'auth.tenant_suspended',
+    status: 403,
+    message: 'Esta rede está suspensa. Fale com a equipe responsável pelo sistema.',
+  },
   { code: 'auth.session_expired', status: 401, message: 'Sua sessão expirou. Entre novamente.' },
   { code: 'auth.unauthenticated', status: 401, message: 'Entre com seu e-mail e senha para continuar.' },
+  // M15b (0.30.2, ADR-0028): a escolha da rede depois da senha vale 2 minutos, no mesmo navegador.
+  {
+    code: 'auth.login_choice_expired',
+    status: 401,
+    message: 'A escolha da rede expirou. Entre de novo com seu e-mail e senha.',
+  },
   {
     code: 'auth.mfa_invalid',
     status: 401,
@@ -178,7 +190,13 @@ export const PROBLEM_CODES = [
   },
 
   // ------------------------------------------------------------------ usuários e papéis
-  { code: 'identity.email_duplicate', status: 409, message: 'Este e-mail já está em uso.', field: 'email' },
+  // M15b (0.30.2, ADR-0028): o e-mail é único POR REDE; outra rede pode ter o mesmo.
+  {
+    code: 'identity.email_duplicate',
+    status: 409,
+    message: 'Já existe um usuário com este e-mail nesta rede.',
+    field: 'email',
+  },
   { code: 'role.name_duplicate', status: 409, message: 'Já existe um papel com este nome.', field: 'name' },
   {
     code: 'role.in_use',
@@ -1022,6 +1040,50 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'Informe a categoria do título antes de seguir.',
     field: 'categoryId',
+  },
+  // ------------------------------------------------------------------ limites da rede (0.30.4, ADR-0031)
+  {
+    code: 'tenant.unit_limit_reached',
+    status: 409,
+    message: 'A rede chegou ao limite de unidades ativas. Desative uma unidade ou fale com a equipe da plataforma.',
+  },
+  {
+    code: 'tenant.user_limit_reached',
+    status: 409,
+    message: 'A rede chegou ao limite de usuários ativos. Desative um usuário ou fale com a equipe da plataforma.',
+  },
+  // ------------------------------------------------------------------ marca da rede (0.30.3, ADR-0029)
+  {
+    code: 'brand.logo_invalid',
+    status: 422,
+    message: 'Envie o logotipo em PNG, JPEG ou WebP, com até 200 KB e lados entre 16 e 4096 pixels.',
+    field: 'logo',
+  },
+  // ------------------------------------------------------------------ exportação da rede (0.30.1, ADR-0027)
+  {
+    code: 'tenant_export.already_open',
+    status: 409,
+    message: 'Já existe uma exportação pedida ou pronta. Baixe, confirme ou cancele a atual antes de pedir outra.',
+  },
+  {
+    code: 'tenant_export.not_ready',
+    status: 409,
+    message: 'Esta exportação não está pronta para baixar.',
+  },
+  {
+    code: 'tenant_export.not_open',
+    status: 409,
+    message: 'Esta exportação já foi recebida, cancelada ou venceu.',
+  },
+  {
+    code: 'tenant_export.not_downloaded',
+    status: 409,
+    message: 'Baixe o arquivo e confira que ele abre com a senha antes de confirmar o recebimento.',
+  },
+  {
+    code: 'tenant_export.download_limit_reached',
+    status: 429,
+    message: 'Esta exportação já foi baixada o número máximo de vezes. Confirme o recebimento ou cancele e peça outra.',
   },
 ] as const satisfies readonly { code: string; status: number; message: string; field?: string }[];
 

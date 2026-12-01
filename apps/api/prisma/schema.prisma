@@ -44,6 +44,16 @@ model Tenant {
   mfaReauthIdleHours            Int      @default(4) @map("mfa_reauth_idle_hours")
   /// (M02, decisão 8) MFA exigido de todos os usuários, além dos papéis sensíveis.
   mfaRequiredForAll             Boolean  @default(false) @map("mfa_required_for_all")
+  /// (M15-1) Rede de fora do grupo: só com as referências do contrato SaaS e dos documentos da LGPD.
+  external                      Boolean   @default(false)
+  saasContractRef               String?   @map("saas_contract_ref")
+  lgpdDocsRef                   String?   @map("lgpd_docs_ref")
+  /// (M15a) Suspensa pela plataforma: status 'inactive' com a data e o motivo.
+  suspendedAt                   DateTime? @map("suspended_at") @db.Timestamptz(6)
+  suspendReason                 String?   @map("suspend_reason")
+  /// (M15e, ADR-0031) Limites operacionais gravados pela plataforma (nulo = sem limite).
+  maxUnits                      Int?      @map("max_units")
+  maxActiveUsers                Int?      @map("max_active_users")
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")
@@ -163,7 +173,8 @@ model Unit {
 model User {
   tenantId                   String    @map("tenant_id") @db.Uuid
   id                         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  email                      String    @unique @db.Citext
+  /// (M15b, ADR-0028) Único POR REDE: a mesma pessoa usa o mesmo e-mail em várias redes.
+  email                      String    @db.Citext
   name                       String
   /// Hash argon2id (formato PHC). Nunca sai da API.
   passwordHash               String    @map("password_hash")
@@ -211,6 +222,8 @@ model User {
   usageSubjects         UsageSubject[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([email], map: "users_email_idx")
   @@index([tenantId, status, name])
   @@map("users")
 }
@@ -2969,4 +2982,85 @@ model NotificationSetting {
 
   @@id([tenantId, routine])
   @@map("notification_settings")
+}
+
+// ============================================================ M15c: auditoria da plataforma (global, sem RLS)
+
+/// Evento da plataforma (comandos no servidor). Só inclusão; o sl_app não lê nem grava.
+model PlatformEvent {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  operator   String
+  tenantId   String?  @map("tenant_id") @db.Uuid
+  action     String
+  details    Json     @default("{}")
+
+  @@index([tenantId, occurredAt])
+  @@map("platform_events")
+}
+
+/// (M15a e M15c, ADR-0027) Pedido de exportação completa da rede: pedido pelo administrador, gerado pela plataforma
+/// (comando no servidor), baixado no sistema. Relações só no banco (FKs compostas pela rede).
+model TenantExport {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// requested | ready | delivered | expired | canceled
+  status         String    @default("requested")
+  requestedAt    DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  requestedBy    String    @map("requested_by") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  readyAt        DateTime? @map("ready_at") @db.Timestamptz(6)
+  fileName       String?   @map("file_name")
+  fileSize       BigInt?   @map("file_size")
+  fileSha256     String?   @map("file_sha256")
+  chunkCount     Int?      @map("chunk_count")
+  tableCount     Int?      @map("table_count")
+  rowCount       BigInt?   @map("row_count")
+  downloads      Int       @default(0)
+  lastDownloadAt DateTime? @map("last_download_at") @db.Timestamptz(6)
+  deliveredAt    DateTime? @map("delivered_at") @db.Timestamptz(6)
+  deliveredBy    String?   @map("delivered_by") @db.Uuid
+  canceledAt     DateTime? @map("canceled_at") @db.Timestamptz(6)
+  canceledBy     String?   @map("canceled_by") @db.Uuid
+  expiredAt      DateTime? @map("expired_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, requestedAt(sort: Desc)], map: "tenant_exports_tenant_requested_idx")
+  @@map("tenant_exports")
+}
+
+/// (ADR-0027) O ZIP cifrado da exportação em pedaços de até 1 MiB, só até a entrega, o cancelamento ou o vencimento.
+model TenantExportChunk {
+  tenantId String @map("tenant_id") @db.Uuid
+  exportId String @map("export_id") @db.Uuid
+  seq      Int
+  data     Bytes
+
+  @@id([exportId, seq])
+  @@map("tenant_export_chunks")
+}
+
+/// (M15d, ADR-0029) Marca da rede: nome de exibição e logotipo (PNG, JPEG ou WebP, até 200 KB). Relações só no banco.
+model TenantBrand {
+  tenantId        String   @id @map("tenant_id") @db.Uuid
+  displayName     String?  @map("display_name")
+  logo            Bytes?
+  logoContentType String?  @map("logo_content_type")
+  logoSha256      String?  @map("logo_sha256")
+  logoWidth       Int?     @map("logo_width")
+  logoHeight      Int?     @map("logo_height")
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy       String   @map("updated_by") @db.Uuid
+
+  @@map("tenant_brands")
+}
+
+/// (M15d, ADR-0029) Endereços da rede (domínios), cadastrados pela plataforma: o login mostra a marca do endereço.
+model TenantDomain {
+  hostname  String   @id
+  tenantId  String   @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId], map: "tenant_domains_tenant_idx")
+  @@map("tenant_domains")
 }

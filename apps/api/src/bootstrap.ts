@@ -36,6 +36,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   // (ADR-0019) O webhook do WhatsApp confere a assinatura sobre o corpo CRU: só esta rota lê o corpo como bytes (o
   // JSON dela é lido depois da assinatura). Registrado antes do leitor de JSON do Nest, que então não relê o corpo.
   app.use('/api/v1/webhooks/whatsapp', express.raw({ type: () => true, limit: '512kb' }));
+  // (M15d, ADR-0029) O logotipo da rede chega como a própria imagem: leitor cru só nesta rota e só para os tipos aceitos
+  // (o serviço confere os bytes e o limite de 200 KB; acima de 256 KB, o leitor recusa com 413).
+  app.use(
+    '/api/v1/settings/brand/logo',
+    express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '256kb' }),
+  );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   // Esquemas dos contratos (@Body/@Query/@Param({ schema })) → `validation_failed` (Problem).

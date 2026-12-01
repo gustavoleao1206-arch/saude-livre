@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   type AuthStatus,
   isNetworkOnlyPermission,
@@ -5,13 +6,18 @@ import {
   type MembershipInput,
   PERMISSION_CATALOG,
   type PermissionCode,
+  type BrandSettings,
+  type PublicBrand,
   type SecuritySettings,
+  type TenantExportList,
+  type TenantLimits,
   type SessionContext,
   UNIT_HEADER,
 } from '@sl/contracts';
 import type request from 'supertest';
 import type { SystemRoleKey } from '../../src/core/access/system-roles.js';
 import { CursorCodec, type NameCursorList } from '../../src/core/pagination/cursor.js';
+import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
@@ -81,6 +87,10 @@ export interface Lado {
   readonly agenda: AgendaSemeada;
   /** (M09, C-18) Pacote com uma versão e o termo do pacote publicado. */
   readonly pacotes: PacotesSemeados;
+  /** (M15, ADR-0027) Exportação completa pronta para baixar (pedida pelo administrador, gerada pela plataforma). */
+  readonly exportacaoId: string;
+  /** (M15d, ADR-0029) Endereço da rede (cadastrado pela plataforma), com nome de exibição e logotipo próprios. */
+  readonly marca: { readonly dominio: string; readonly nome: string; readonly logoSha256: string };
 }
 
 export type PersonaChave =
@@ -690,6 +700,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       const inexistente = await nav.post('/auth/login', { email: novoEmail('ninguem'), password: senha });
       v.problema('login com e-mail de outro tenant', alvo, 'auth.invalid_credentials');
       v.mesmaResposta('login: e-mail de outro tenant ≡ e-mail inexistente', alvo, inexistente);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/login/tenant': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/login/tenant', corpo: {}, status: [400] }),
+    tenant: async (m, v, _atk, vic) => {
+      // M15b (ADR-0028): sem a escolha cifrada do próprio login, nenhuma rede é escolhida; a da vítima responde igual a
+      // uma rede inexistente.
+      const nav = new Navegador(m.t);
+      const alvo = await nav.post('/auth/login/tenant', { tenantId: vic.tenantId });
+      const inexistente = await nav.post('/auth/login/tenant', { tenantId: rnd() });
+      v.problema('escolha da rede da vítima sem a escolha do login', alvo, 'auth.login_choice_expired');
+      v.mesmaResposta('escolha da rede da vítima ≡ rede inexistente', alvo, inexistente);
     },
     contencao: na(SEM_ALVO),
   },
@@ -2624,7 +2648,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   'POST /users': {
     acesso: USUARIOS,
     inocua: () => ({ caminho: '/users', corpo: {}, status: [400] }),
-    tenant: async (_m, v, atk, vic) => {
+    tenant: async (m, v, atk, vic) => {
       const corpo = (roleId: string, unitId: string) => ({
         name: 'Pessoa Cruzada',
         email: novoEmail('cruzada'),
@@ -2644,15 +2668,17 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.unitId,
       );
       v.problema('POST /users com unidade de outro tenant', unidade, 'validation_failed', 'memberships.0.unitId');
-      // Exceção DOCUMENTADA (ADR-0008, M01 2.4.1): o e-mail é único no sistema inteiro, então o
-      // e-mail de um usuário de outra rede responde `identity.email_duplicate` — revela que o e-mail
-      // está em uso em ALGUMA rede (não qual). Aceito enquanto houver uma rede só (revisão no M15).
+      // M15b (ADR-0028): o e-mail é único POR REDE. O de um usuário de outra rede é aceito como qualquer e-mail novo
+      // (a exceção documentada do ADR-0008 acabou): nada revela que ele existe lá. A conta nasce só nesta rede.
       const email = await atk.admin.post('/users', { ...corpo(atk.papeis.cashier, atk.unitId), email: vic.userEmail });
-      v.problema(
-        'POST /users com e-mail de outro tenant (exceção documentada, ADR-0008)',
-        email,
-        'identity.email_duplicate',
-      );
+      if (v.status('POST /users com e-mail de outro tenant (aceito, ADR-0028)', email, 201)) {
+        const criado = (email.body as { user: { id: string } }).user.id;
+        v.verdade(
+          'a conta com o e-mail da outra rede nasce nesta rede',
+          (await idsDe(m.owner, atk.tenantId, 'users')).has(criado),
+        );
+        v.verdade('e não na outra', !(await idsDe(m.owner, vic.tenantId, 'users')).has(criado));
+      }
     },
     soRede: async (m, v) => {
       await semEfeito(m, v, 'POST /users por quem tem admin.users.manage só de unidade', async () => {
@@ -2763,12 +2789,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       await semRastro(v, 'PATCH /users/:id', atk.admin, 'patch', (id) => `/users/${id}`, vic.userId, {
         name: 'Invasão',
       });
-      // Exceção documentada (ADR-0008): e-mail único no sistema inteiro.
-      v.problema(
-        'PATCH /users/:id com e-mail de outro tenant (exceção documentada, ADR-0008)',
-        await atk.admin.patch(`/users/${atk.userId}`, { email: vic.userEmail }),
-        'identity.email_duplicate',
-      );
+      // M15b (ADR-0028): mudar para o e-mail de um usuário de outra rede é aceito como qualquer outro. Numa conta nova
+      // desta rede, para não mexer nas sessões das pessoas da suíte.
+      const nova = await atk.admin.post('/users', {
+        name: 'Pessoa Para Trocar E-mail',
+        email: novoEmail('troca'),
+        ...membros([atk.papeis.cashier, atk.unitId]),
+      });
+      if (v.status('PATCH /users/:id (conta nova para a prova)', nova, 201)) {
+        const id = (nova.body as { user: { id: string } }).user.id;
+        v.status(
+          'PATCH /users/:id com e-mail de outro tenant (aceito, ADR-0028)',
+          await atk.admin.patch(`/users/${id}`, { email: vic.adminEmail }),
+          200,
+        );
+      }
     },
     contencao: async (m, v) => {
       const corpo = { name: 'Nome Alterado Indevidamente' };
@@ -3728,6 +3763,171 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         200,
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- exportação da rede (M15, ADR-0027)
+  'GET /tenant-exports': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: '/tenant-exports', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/tenant-exports');
+      if (!v.status('GET /tenant-exports', res, 200)) return;
+      const ids = (res.body as TenantExportList).items.map((item) => item.id);
+      v.verdade('GET /tenant-exports traz a exportação da própria rede', ids.includes(atk.exportacaoId));
+      v.verdade('GET /tenant-exports não traz a da outra rede', !ids.includes(vic.exportacaoId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: '/tenant-exports', corpo: {}, status: [400] }),
+    tenant: na('O pedido não leva id nem dado: a rede é sempre a da sessão (a exportação é da rede inteira).'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /tenant-exports/{id}/file': {
+    acesso: permissao('admin.data.export', 'network'),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/file`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /tenant-exports/:id/file',
+        atk.admin,
+        'get',
+        (id) => `/tenant-exports/${id}/file`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports/{id}/cancel': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/cancel`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /tenant-exports/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/tenant-exports/${id}/cancel`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /tenant-exports/{id}/confirm': {
+    acesso: permissao('admin.data.export', 'network'),
+    inocua: () => ({ caminho: `/tenant-exports/${rnd()}/confirm`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /tenant-exports/:id/confirm',
+        atk.admin,
+        'post',
+        (id) => `/tenant-exports/${id}/confirm`,
+        vic.exportacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- limites da rede (M15e, ADR-0031)
+  'GET /settings/limits': {
+    acesso: permissao(['admin.users.manage', 'admin.units.manage', 'admin.settings.manage']),
+    inocua: () => ({ caminho: '/settings/limits', status: [200] }),
+    tenant: async (m, v, atk) => {
+      const res = await atk.admin.get('/settings/limits');
+      if (!v.status('GET /settings/limits', res, 200)) return;
+      const body = res.body as TenantLimits;
+      // As contagens são exatamente as da própria rede (unidades e usuários ativos).
+      const ativos = async (tabela: 'units' | 'users') =>
+        (
+          await runInTenantTransaction(m.owner, { tenantId: atk.tenantId }, (tx) =>
+            tx.$queryRawUnsafe<{ n: number }[]>(
+              `SELECT count(*)::int AS n FROM ${tabela} WHERE tenant_id = $1::uuid AND status = 'active'`,
+              atk.tenantId,
+            ),
+          )
+        )[0]?.n;
+      v.igual('GET /settings/limits: unidades ativas da própria rede', body.units.active, await ativos('units'));
+      v.igual('GET /settings/limits: usuários ativos da própria rede', body.activeUsers.active, await ativos('users'));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- marca da rede (M15d, ADR-0029)
+  'GET /settings/brand': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/brand', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/settings/brand');
+      if (!v.status('GET /settings/brand', res, 200)) return;
+      const body = res.body as BrandSettings;
+      v.igual('GET /settings/brand: o nome de exibição é o da própria rede', body.displayName, atk.marca.nome);
+      v.igual('GET /settings/brand: os endereços são os da própria rede', body.domains, [atk.marca.dominio]);
+      v.igual('GET /settings/brand: o logotipo é o da própria rede', body.logo?.sha256, atk.marca.logoSha256);
+      v.verdade('GET /settings/brand: nada da outra rede', !JSON.stringify(body).includes(vic.marca.dominio));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /settings/brand': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    inocua: () => ({ caminho: '/settings/brand', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk) => {
+      v.status(
+        'PATCH /settings/brand (própria rede)',
+        await atk.admin.patch('/settings/brand', { displayName: `${atk.marca.nome} Provisória` }),
+        200,
+      );
+      v.status(
+        'PATCH /settings/brand (restaura)',
+        await atk.admin.patch('/settings/brand', { displayName: atk.marca.nome }),
+        200,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /settings/brand/logo': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    // Sem imagem no corpo: recusado antes de gravar qualquer coisa.
+    inocua: () => ({ caminho: '/settings/brand/logo', corpo: {}, status: [422] }),
+    tenant: na('Sem alvo: a rede é a da sessão; o envio só troca o logotipo da própria rede.'),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /settings/brand/logo': {
+    acesso: permissao('admin.settings.manage', 'network'),
+    // Com um SHA-256 que não é o do logotipo atual: nada muda (como um If-Match).
+    inocua: () => ({ caminho: `/settings/brand/logo?sha256=${'0'.repeat(64)}`, status: [404] }),
+    // O SHA-256 do logotipo da outra rede não tira o desta, e responde igual a um SHA-256 qualquer.
+    tenant: async (_m, v, atk, vic) => {
+      const alvo = await atk.admin.delete(`/settings/brand/logo?sha256=${vic.marca.logoSha256}`);
+      const qualquer = await atk.admin.delete(`/settings/brand/logo?sha256=${randomBytes(32).toString('hex')}`);
+      v.indistinguivel('DELETE /settings/brand/logo com o SHA-256 da outra rede', alvo, qualquer);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /brand/logo': {
+    acesso: { tipo: 'sessao' },
+    inocua: () => ({ caminho: '/brand/logo', status: [200, 404] }),
+    tenant: async (_m, v, atk) => {
+      const res = await atk.admin.get('/brand/logo');
+      if (!v.status('GET /brand/logo', res, 200)) return;
+      v.igual('GET /brand/logo: o logotipo é o da rede da sessão', res.headers.etag, `"${atk.marca.logoSha256}"`);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /public/brand': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/public/brand?host=ninguem.exemplo.test', status: [200] }),
+    tenant: async (m, v, _atk, vic) => {
+      // Pública por natureza: o endereço da outra rede mostra só o nome e o logotipo dela, nunca a rede.
+      const res = await new Navegador(m.t).get(`/public/brand?host=${vic.marca.dominio}`);
+      if (!v.status('GET /public/brand (endereço da outra rede)', res, 200)) return;
+      const body = res.body as PublicBrand;
+      v.igual('GET /public/brand: o nome do endereço', body.tenant?.name, vic.marca.nome);
+      v.verdade('GET /public/brand: nunca o id da rede', !JSON.stringify(body).includes(vic.tenantId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /public/brand/logo': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/public/brand/logo?host=ninguem.exemplo.test', status: [404] }),
+    tenant: na('Pública por natureza: o logotipo do endereço, o mesmo que a tela de login daquele domínio mostra.'),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- pacientes (M02)

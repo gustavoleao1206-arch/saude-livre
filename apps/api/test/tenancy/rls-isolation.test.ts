@@ -16,17 +16,26 @@ import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixt
 import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
 import { addTransferRows, type TransferFixture } from '../support/transfers.js';
 import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
+import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
+import { addBrandRows, type BrandFixture } from '../support/brand.js';
 import { cnpjFrom } from '../support/admin.js';
 
 /** A rede de teste com as linhas do M08 (ADR-0013) e do M10a (ADR-0024). */
-type TenantFixture = BaseFixture & ApplicationFixture & TransferFixture & NotificationFixture;
-const withApplications = async (client: PrismaClient, label: string): Promise<TenantFixture> => {
+type TenantFixture = BaseFixture &
+  ApplicationFixture &
+  TransferFixture &
+  NotificationFixture &
+  TenantExportFixture &
+  BrandFixture;
+const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
   return {
     ...base,
     ...(await addApplicationRows(client, base)),
     ...(await addTransferRows(client, base)),
     ...(await addNotificationRows(client, base)),
+    ...(await addTenantExportRows(client, owner, base)),
+    ...(await addBrandRows(client, owner, base)),
   };
 };
 
@@ -49,8 +58,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     owner = createOwnerClient();
     app = createAppClient();
     await resetTenantData(owner);
-    a = await withApplications(app, 'a');
-    b = await withApplications(app, 'b');
+    a = await withApplications(app, owner, 'a');
+    b = await withApplications(app, owner, 'b');
   });
 
   afterAll(async () => {
@@ -229,6 +238,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
       'notification_seen',
       'notification_settings',
+      // M15 (ADR-0027): o pedido de exportação só muda as colunas dos passos; o arquivo, o sl_app só lê e apaga.
+      'tenant_exports',
+      'tenant_export_chunks',
+      // M15d (ADR-0029): a marca só muda as colunas dela; os endereços, o sl_app só lê.
+      'tenant_brands',
+      'tenant_domains',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -253,8 +268,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_categories',
       'card_acquirers',
       'patient_legacy_refs',
+      // M15 (ADR-0027): o pedido de exportação fica (o arquivo, os pedaços, se apaga na entrega).
+      'tenant_exports',
+      // M15d (ADR-0029): a marca troca de valores (não some); os endereços são da plataforma.
+      'tenant_brands',
+      'tenant_domains',
     ];
     const NO_UPDATE = new Set<TenantTable>([
+      // M15e (ADR-0031): a rede só muda as colunas das configurações de segurança (privilégio por coluna, testado à
+      // parte); `UPDATE tenants SET id = id` já é recusado pelo privilégio.
+      'tenants',
       'audit_events',
       'consent_events',
       'consent_terms',
@@ -419,6 +442,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_transfer_movements: 1,
         notification_seen: 1,
         notification_settings: 1,
+        tenant_exports: 1,
+        tenant_export_chunks: 1,
+        tenant_brands: 1,
+        tenant_domains: 1,
       });
     });
 
@@ -437,7 +464,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     const hash = () => randomBytes(32);
     // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010, e a
     // finance_post, ADR-0011).
-    type LedgerTable = 'stock_balances' | 'stock_movements' | 'finance_balances' | 'finance_movements';
+    // M15 (ADR-0027): o arquivo da exportação também (só o comando da plataforma grava, com o papel de migração).
+    // M15d (ADR-0029): os endereços da rede também (só o comando da plataforma grava).
+    type LedgerTable =
+      | 'stock_balances'
+      | 'stock_movements'
+      | 'finance_balances'
+      | 'finance_movements'
+      | 'tenant_export_chunks'
+      | 'tenant_domains';
     const LEDGER_INSERTS: Record<LedgerTable, (t: TenantFixture) => [string, ...unknown[]]> = {
       stock_balances: (t) => [
         `INSERT INTO stock_balances (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -461,6 +496,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'transfer_in', 1, current_date)`,
         t.tenantId,
         t.bankAccountId,
+      ],
+      tenant_export_chunks: (t) => [
+        `INSERT INTO tenant_export_chunks (tenant_id, export_id, seq, data) VALUES ($1::uuid, $2::uuid, 1, '\\x01')`,
+        t.tenantId,
+        t.exportId,
+      ],
+      tenant_domains: (t) => [
+        `INSERT INTO tenant_domains (tenant_id, hostname) VALUES ($1::uuid, 'intrusa.exemplo.test')`,
+        t.tenantId,
       ],
     };
     const LEDGER_POST_ONLY = new Set<TenantTable>(Object.keys(LEDGER_INSERTS) as LedgerTable[]);
@@ -1112,6 +1156,18 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.transferMovementId,
         t.transferLineId,
       ],
+      // Uma linha por rede: no controle do próprio B, a inclusão vira a troca do nome (as colunas da marca).
+      tenant_brands: (t) => [
+        `INSERT INTO tenant_brands (tenant_id, display_name, updated_by) VALUES ($1::uuid, 'Marca Intrusa', $2::uuid)
+         ON CONFLICT (tenant_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
+        t.tenantId,
+        t.userId,
+      ],
+      tenant_exports: (t) => [
+        `INSERT INTO tenant_exports (tenant_id, requested_by, expires_at) VALUES ($1::uuid, $2::uuid, now())`,
+        t.tenantId,
+        t.userId,
+      ],
       notification_seen: (t) => [
         `INSERT INTO notification_seen (tenant_id, user_id, notification_key) VALUES ($1::uuid, $2::uuid, $3)`,
         t.tenantId,
@@ -1440,21 +1496,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       expect(decomposed).toMatch(/roles_name_nfc_check|check/i);
     });
 
-    it('e-mail é único no sistema inteiro (sem diferenciar maiúsculas), mesmo entre tenants', async () => {
-      const error = await dbError(
-        asTenant(a, (tx) =>
+    it('M15b: e-mail único por rede (sem diferenciar maiúsculas); outra rede pode ter o mesmo', async () => {
+      const create = (fixture: TenantFixture, email: string) =>
+        asTenant(fixture, (tx) =>
           tx.user.create({
             data: {
-              tenantId: a.tenantId,
-              email: b.email.toUpperCase(),
-              name: 'Duplicado',
+              tenantId: fixture.tenantId,
+              email,
+              name: 'Mesmo E-mail',
               passwordHash: FAKE_PASSWORD_HASH,
               mustChangePassword: false,
             },
+            select: { id: true },
           }),
-        ),
+        );
+      const error = await dbError(create(a, a.email.toUpperCase()));
+      expect(error).toMatch(/users_tenant_id_email_key|unique/i);
+      // O e-mail de um usuário do B entra no A (cada rede com a própria conta) e some no fim do teste.
+      const created = await create(a, b.email.toUpperCase());
+      await runInTenantTransaction(
+        owner,
+        { tenantId: a.tenantId },
+        (tx) => tx.$executeRaw`DELETE FROM users WHERE id = ${created.id}::uuid`,
       );
-      expect(error).toMatch(/users_email_key|unique/i);
     });
 
     it('CNPJ: dígitos verificadores conferidos no banco; alfanumérico válido é aceito', async () => {

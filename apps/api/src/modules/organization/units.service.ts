@@ -21,6 +21,7 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { assertUnitCapacity } from '../../core/limits/tenant-limits.js';
 
 const SELECT = {
   id: true,
@@ -149,6 +150,8 @@ export class UnitsService {
         });
       }
       if (legalEntity.status !== 'active') throw new ProblemException('organization.legal_entity_inactive');
+      // M15e (ADR-0031): o limite de unidades ativas da rede, com a linha da rede travada.
+      await assertUnitCapacity(tx, auth.session.tenantId);
       let row: Row;
       try {
         row = await tx.unit.create({ data: { tenantId: auth.session.tenantId, ...input }, select: SELECT });
@@ -232,6 +235,7 @@ export class UnitsService {
       if (status === 'active') {
         const legalEntity = await this.lockLegalEntity(tx, current.legalEntityId);
         if (legalEntity?.status !== 'active') throw new ProblemException('organization.legal_entity_inactive');
+        await assertUnitCapacity(tx, auth.session.tenantId);
       } else if ((await tx.unit.count({ where: { status: 'active', id: { not: id } } })) === 0) {
         throw new ProblemException('validation_failed', {
           detail: 'A rede precisa de ao menos uma unidade ativa. Cadastre ou reative outra antes de desativar esta.',

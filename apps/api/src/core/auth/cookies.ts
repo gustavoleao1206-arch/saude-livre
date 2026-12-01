@@ -12,11 +12,15 @@ export interface CookieDirectives {
   /** Dispositivo confiável criado ("lembrar este dispositivo"). */
   readonly device?: { readonly token: string; readonly expiresAt: Date };
   readonly clearDevice?: boolean;
+  /** (M15b, ADR-0028) Escolha da rede depois da senha, cifrada, por 2 minutos. */
+  readonly loginChoice?: { readonly value: string; readonly expiresAt: Date };
+  readonly clearLoginChoice?: boolean;
 }
 
 export interface AuthCookieNames {
   readonly session: string;
   readonly trustedDevice: string;
+  readonly loginChoice: string;
 }
 
 type CookieEnv = Pick<Env, 'NODE_ENV' | 'APP_ORIGIN'>;
@@ -36,7 +40,11 @@ export const usesSecureCookies = (env: CookieEnv): boolean =>
  */
 export function authCookieNames(env: CookieEnv): AuthCookieNames {
   const prefix = usesSecureCookies(env) ? '__Host-' : '';
-  return { session: `${prefix}sl_session`, trustedDevice: `${prefix}sl_mfa_trust` };
+  return {
+    session: `${prefix}sl_session`,
+    trustedDevice: `${prefix}sl_mfa_trust`,
+    loginChoice: `${prefix}sl_login_choice`,
+  };
 }
 
 /** `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` em produção (ou HTTPS), sem `Domain`. */
@@ -84,11 +92,29 @@ export class AuthCookies {
     res.clearCookie(this.names.trustedDevice, authCookieOptions(this.env));
   }
 
+  /** Escolha da rede (texto cifrado em base64url, até 2048 caracteres; o conteúdo é conferido ao abrir). */
+  readLoginChoice(req: Request): string | null {
+    const cookies = (req as { cookies?: Record<string, unknown> }).cookies;
+    const value = cookies?.[this.names.loginChoice];
+    return typeof value === 'string' && /^[A-Za-z0-9_-]{1,2048}$/.test(value) ? value : null;
+  }
+
+  setLoginChoice(res: Response, value: string, expiresAt: Date): void {
+    res.cookie(this.names.loginChoice, value, authCookieOptions(this.env, expiresAt));
+  }
+
+  clearLoginChoice(res: Response): void {
+    res.clearCookie(this.names.loginChoice, authCookieOptions(this.env));
+  }
+
   apply(res: Response, directives: CookieDirectives): void {
     if (directives.session) this.setSession(res, directives.session.token, directives.session.expiresAt);
     else if (directives.clearSession) this.clearSession(res);
     if (directives.device) this.setTrustedDevice(res, directives.device.token, directives.device.expiresAt);
     else if (directives.clearDevice) this.clearTrustedDevice(res);
+    if (directives.loginChoice) {
+      this.setLoginChoice(res, directives.loginChoice.value, directives.loginChoice.expiresAt);
+    } else if (directives.clearLoginChoice) this.clearLoginChoice(res);
   }
 
   private read(req: Request, name: string): string | null {

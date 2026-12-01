@@ -147,3 +147,18 @@ describe('CPF_LOOKUP_PROVIDER (ADR-0012)', () => {
     expect(() => loadEnv(base({ CPF_LOOKUP_PROVIDER: 'serpro' }))).toThrow(/CPF_LOOKUP_PROVIDER/);
   });
 });
+
+describe('DATA_ENVIRONMENT (M15d, ADR-0029: "Ambiente de demonstração" só fora de produção)', () => {
+  const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+
+  it('padrão demonstration, inclusive em produção (a homologação tem dados fictícios)', () => {
+    expect(loadEnv(base()).DATA_ENVIRONMENT).toBe('demonstration');
+    expect(loadEnv(base(https)).DATA_ENVIRONMENT).toBe('demonstration');
+  });
+
+  it('real só com NODE_ENV=production; valor desconhecido é recusado', () => {
+    expect(loadEnv(base({ ...https, DATA_ENVIRONMENT: 'real' })).DATA_ENVIRONMENT).toBe('real');
+    expect(() => loadEnv(base({ DATA_ENVIRONMENT: 'real' }))).toThrow(/DATA_ENVIRONMENT/);
+    expect(() => loadEnv(base({ DATA_ENVIRONMENT: 'producao' }))).toThrow(/DATA_ENVIRONMENT/);
+  });
+});

@@ -22,6 +22,7 @@ import { type ClientInfo, ipHint } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { CurrentPasswordService } from '../auth/current-password.service.js';
+import { BrandService } from '../brand/brand.service.js';
 
 /**
  * Meu perfil (M01 4.2): contexto da sessão, unidade ativa, troca de senha, sessões e
@@ -38,6 +39,7 @@ export class MeService {
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     private readonly currentPassword: CurrentPasswordService,
+    private readonly brand: BrandService,
   ) {}
 
   /** `SessionContext` da sessão completa (permissões efetivas da unidade ativa). */
@@ -45,12 +47,14 @@ export class MeService {
     const activeUnitId = auth.activeUnitId;
     // Sem unidade acessível não há contexto de trabalho (o shell exige ao menos uma).
     if (activeUnitId === null || auth.units.length === 0) throw new ProblemException('access.forbidden');
-    const totp = await this.db.run((tx) =>
-      tx.mfaTotp.findUnique({
+    const { totp, brand } = await this.db.run(async (tx) => ({
+      totp: await tx.mfaTotp.findUnique({
         where: { tenantId_userId: { tenantId: auth.session.tenantId, userId: auth.user.id } },
         select: { confirmedAt: true },
       }),
-    );
+      // M15d (ADR-0029): a marca da rede para a barra e os impressos.
+      brand: await this.brand.ofSession(tx, auth.session.tenantId, auth.tenant.name),
+    }));
     return {
       user: {
         id: auth.user.id,
@@ -71,6 +75,8 @@ export class MeService {
         expiresAt: auth.session.expiresAt.toISOString(),
         idleExpiresAt: auth.session.idleExpiresAt.toISOString(),
       },
+      brand,
+      demonstration: this.brand.demonstration,
     };
   }
 

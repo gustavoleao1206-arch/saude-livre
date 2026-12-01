@@ -28,6 +28,7 @@ import { MeService } from './me.service.js';
 const SESSION_PROBLEMS = [
   'auth.unauthenticated',
   'auth.session_expired',
+  'auth.tenant_suspended',
   'auth.mfa_required',
   'auth.password_change_required',
   'auth.mfa_enrollment_required',

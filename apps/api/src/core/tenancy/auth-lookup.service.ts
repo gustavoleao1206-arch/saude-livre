@@ -47,22 +47,23 @@ interface SessionRow {
 /** HMAC-SHA256 do token: sempre 32 bytes. */
 const TOKEN_HASH_BYTES = 32;
 
+/** Teto de contas com o mesmo e-mail que o login confere (M15b, ADR-0028; o `LIMIT` da função). */
+export const MAX_ACCOUNTS_PER_EMAIL = 5;
+
 /**
- * Localiza o usuário pelo e-mail (citext, único no sistema) pela função SECURITY DEFINER
- * `auth_find_user_by_email`. Único ponto, junto com `findAuthSessionByTokenHash`, em que o
- * papel da aplicação lê dados de tenant sem `app.tenant_id`.
+ * As contas com o e-mail (citext, único POR REDE desde o M15b, ADR-0028) em todas as redes, até
+ * `MAX_ACCOUNTS_PER_EMAIL` (as de uso mais recente), pela função SECURITY DEFINER `auth_find_users_by_email`. Único
+ * ponto, junto com `findAuthSessionByTokenHash`, em que o papel da aplicação lê dados de tenant sem `app.tenant_id`.
  */
-export async function findAuthUserByEmail(client: PrismaClient, email: string): Promise<AuthUserLookup | null> {
+export async function findAuthUsersByEmail(client: PrismaClient, email: string): Promise<AuthUserLookup[]> {
   const rows = await client.$queryRaw<UserRow[]>`
-    SELECT id, tenant_id, password_hash, status FROM auth_find_user_by_email(${email})`;
-  const row = rows[0];
-  if (!row) return null;
-  return {
+    SELECT id, tenant_id, password_hash, status FROM auth_find_users_by_email(${email})`;
+  return rows.slice(0, MAX_ACCOUNTS_PER_EMAIL).map((row) => ({
     id: row.id,
     tenantId: row.tenant_id,
     passwordHash: row.password_hash,
     status: row.status,
-  };
+  }));
 }
 
 /** Localiza a sessão pelo HMAC do token (função SECURITY DEFINER `auth_find_session`). */
@@ -96,8 +97,8 @@ export async function findAuthSessionByTokenHash(
 export class AuthLookupService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findUserByEmail(email: string): Promise<AuthUserLookup | null> {
-    return findAuthUserByEmail(this.prisma, email);
+  findUsersByEmail(email: string): Promise<AuthUserLookup[]> {
+    return findAuthUsersByEmail(this.prisma, email);
   }
 
   findSessionByTokenHash(tokenHash: Uint8Array): Promise<AuthSessionLookup | null> {

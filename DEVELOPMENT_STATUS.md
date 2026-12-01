@@ -281,6 +281,24 @@ _Atualizado em 28/11/2026 pelo Claude._
   - **Alertas da transferência** (a receber e com diferença) na API e, com a T-0047 aprovada (`.ai/reports/T-0047-review.md`), o link para o detalhe na visão geral do estoque. Web com 2.340 testes.
 - **M14a e M14c, central de avisos e rotinas prontas** (29/11/2026, ADR-0025 aceito; contratos 0.28.0 provisório; migração `20261129140000`): avisos calculados na hora pelos alertas dos módulos, o "visto" por pessoa e as rotinas da rede; seção 9.1 do M14. A API passou nos 1.286 testes; o p95 ficou em 30 ms. As telas vieram na T-0052, aprovada: o E2E de ponta a ponta deu 12 de 12, e o web passou nos 2.491 testes.
   - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes.
+- **M15, Administração SaaS** (branch `feature/claude-m15-saas`, sem merge no `develop`; contratos 0.30.x provisórios):
+  - **M15a e M15c, comandos e auditoria da plataforma** (29/11, `408f860`, ADR-0026): criar, suspender, reativar e
+    listar redes; `platform_events`; trava da rede de fora do grupo.
+  - **Exportação da rede** (01/12, `90ebf72`, ADR-0027): pedida pelo administrador no sistema, gerada pela plataforma no
+    servidor; ZIP AES-256 (WinZip AE-2, sem dependência nova) com um CSV por tabela, manifesto e LEIA-ME; senha por
+    outro canal; o arquivo some na confirmação, no cancelamento ou no vencimento. A classificação das colunas falha
+    fechada.
+  - **M15b, o mesmo e-mail em várias redes** (01/12, `743bb62`, ADR-0028, revê o ADR-0008): e-mail único por rede; a
+    senha é conferida em cada conta, e com mais de uma a pessoa escolhe a rede (cookie cifrado de 2 minutos). Suíte de
+    isolamento com o mesmo e-mail em três redes.
+  - **M15d, marca por rede (API)** (01/12, `e82f046`, ADR-0029): nome e logotipo na sessão, marca do endereço no login,
+    "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
+  - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
+    o `sl_app` só muda as colunas das configurações em `tenants`.
+  - **Próximo:**
+    - as telas (T-M15, Codex, a partir de 02/12);
+    - o E2E de ponta a ponta com duas redes;
+    - as perguntas M15-5 a M15-8 (seção 10 da análise).
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

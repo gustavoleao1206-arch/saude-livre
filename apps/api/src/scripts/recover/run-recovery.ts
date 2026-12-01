@@ -7,7 +7,7 @@ import {
 } from '../../core/access/system-roles.js';
 import { clearLoginAttemptsOf, originLocksOf } from '../../core/auth/login-attempt-queries.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
-import { findAuthUserByEmail } from '../../core/tenancy/auth-lookup.service.js';
+import { findAuthUsersByEmail } from '../../core/tenancy/auth-lookup.service.js';
 import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 
@@ -78,17 +78,41 @@ function parseEmail(raw: string): string {
 }
 
 /**
- * Localiza a conta pelo e-mail com a mesma função do login (`auth_find_user_by_email`,
- * ADR-0008): o e-mail é único no sistema e revela o tenant. Daí em diante tudo roda na
- * transação de tenant, sob o RLS.
+ * Localiza a conta pelo e-mail com a mesma função do login (`auth_find_users_by_email`, ADR-0008 revisto pelo
+ * ADR-0028). O e-mail é único POR REDE (M15b): com conta em mais de uma rede, `tenantSlug` escolhe qual. Daí em diante
+ * tudo roda na transação de tenant, sob o RLS.
  */
-async function locate(owner: PrismaClient, rawEmail: string): Promise<{ userId: string; tenantId: string }> {
+async function locate(
+  owner: PrismaClient,
+  rawEmail: string,
+  tenantSlug?: string,
+): Promise<{ userId: string; tenantId: string }> {
   const email = parseEmail(rawEmail);
-  const found = await findAuthUserByEmail(owner, email);
-  if (!found) {
+  const found = await findAuthUsersByEmail(owner, email);
+  if (found.length === 0) {
     throw new RecoveryRefusedError('Nenhum usuário com este e-mail neste banco. Nada foi gravado.');
   }
-  return { userId: found.id, tenantId: found.tenantId };
+  const slugs = new Map<string, string>();
+  for (const account of found) {
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`
+      SELECT slug FROM tenants WHERE id = ${account.tenantId}::uuid`;
+    if (row) slugs.set(account.tenantId, row.slug);
+  }
+  const slug = tenantSlug?.trim();
+  if (slug) {
+    const account = found.find((a) => slugs.get(a.tenantId) === slug);
+    if (!account) {
+      throw new RecoveryRefusedError(`Nenhum usuário com este e-mail na rede "${slug}". Nada foi gravado.`);
+    }
+    return { userId: account.id, tenantId: account.tenantId };
+  }
+  if (found.length > 1) {
+    throw new RecoveryRefusedError(
+      `Este e-mail tem conta em ${found.length} redes (${[...slugs.values()].sort().join(', ')}): informe qual com ` +
+        '--tenant <identificador>. Nada foi gravado.',
+    );
+  }
+  return { userId: found[0]!.id, tenantId: found[0]!.tenantId };
 }
 
 async function readTarget(tx: TenantTransactionClient, tenantId: string, userId: string): Promise<RecoveryTarget> {
@@ -122,8 +146,12 @@ async function readTarget(tx: TenantTransactionClient, tenantId: string, userId:
 }
 
 /** Descreve a conta a recuperar, sem gravar nada (prévia para a confirmação no terminal). */
-export async function findRecoveryTarget(owner: PrismaClient, rawEmail: string): Promise<RecoveryTarget> {
-  const { userId, tenantId } = await locate(owner, rawEmail);
+export async function findRecoveryTarget(
+  owner: PrismaClient,
+  rawEmail: string,
+  tenantSlug?: string,
+): Promise<RecoveryTarget> {
+  const { userId, tenantId } = await locate(owner, rawEmail, tenantSlug);
   return runInTenantTransaction(owner, { tenantId }, (tx) => readTarget(tx, tenantId, userId));
 }
 
@@ -141,10 +169,10 @@ export async function findRecoveryTarget(owner: PrismaClient, rawEmail: string):
  */
 export async function runAdminRecovery(
   owner: PrismaClient,
-  input: { email: string; expectedUserId?: string },
+  input: { email: string; expectedUserId?: string; tenantSlug?: string },
   now: Date = new Date(),
 ): Promise<RecoveryResult> {
-  const { userId, tenantId } = await locate(owner, input.email);
+  const { userId, tenantId } = await locate(owner, input.email, input.tenantSlug);
   if (input.expectedUserId !== undefined && input.expectedUserId !== userId) {
     throw new RecoveryRefusedError('O e-mail agora aponta para outra conta. Nada foi gravado; rode de novo.');
   }

@@ -1,5 +1,81 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.30.4 — 2026-12-01 (M15e: limites por rede — ADR-0031; número provisório)
+
+### Acrescentado
+- `GET /settings/limits` (`admin.users.manage`, `admin.units.manage` ou `admin.settings.manage`) → `TenantLimits`. Para as unidades ativas e os usuários ativos, traz:
+  - o uso (`active`) e o limite (`max`, nulo sem limite);
+  - quanto falta (`remaining`, 0 = criar e reativar bloqueados);
+  - o aviso `near`, a partir de 80% (`TENANT_LIMIT_NEAR_RATIO`).
+- Problemas `tenant.unit_limit_reached` e `tenant.user_limit_reached` (409, com o uso no `detail`), em `POST /units`, `POST /units/:id/reactivate`, `POST /users` e `POST /users/:id/reactivate`.
+- Os limites são gravados só pela plataforma (`platform tenant-limits`). Desativar e baixar o limite nunca tiram o acesso de ninguém.
+
+## 0.30.3 — 2026-12-01 (M15d: marca por rede — ADR-0029; número provisório)
+
+### Acrescentado
+- `SessionContext.brand` (`Brand`: o nome de exibição ou o da rede, e o `logoUrl` versionado ou nulo) e `SessionContext.demonstration` (mostrar "Ambiente de demonstração"). A API sempre envia os dois; no esquema são opcionais só por compatibilidade com os dados fictícios dos testes do web.
+- `GET /brand/logo` (qualquer sessão completa): o logotipo da rede da sessão, com cache privado de longo prazo (a URL muda com a versão) e ETag.
+- `GET /public/brand?host=` (sem sessão) → `PublicBrand`, a marca do endereço para a tela de login.
+  - `tenant` é nulo num endereço sem rede, e então vale a marca do produto.
+  - `demonstration` vem junto.
+  - A resposta nunca traz a rede.
+  - O endereço é normalizado (minúsculas, sem porta); IP e curinga dão `validation_failed`.
+- `GET /public/brand/logo?host=` (sem sessão): o logotipo do endereço, com cache público de 1 dia.
+- `GET /settings/brand` e `PATCH /settings/brand` (`admin.settings.manage`, só de rede) → `BrandSettings`:
+  - o nome da rede e o nome de exibição (`UpdateBrandSettingsRequest`: de 2 a 60 caracteres, ou nulo);
+  - o logotipo (tipo, tamanho, dimensões, SHA-256 e URL);
+  - os endereços, cadastrados pela plataforma, só para leitura.
+- `PUT /settings/brand/logo`: o corpo é a própria imagem, PNG, JPEG ou WebP, até 200 KB, com lados de 16 a 4096 px.
+  - O `Content-Type` precisa bater com os bytes; SVG não é aceito.
+  - Fora disso, `brand.logo_invalid` (422). Acima de 256 KB, `validation_failed` (413).
+- `DELETE /settings/brand/logo?sha256=` (`RemoveBrandLogoQuery`): tira o logotipo só se o SHA-256 for o do atual, como um If-Match; outro dá `resource.not_found`.
+- Auditoria: `settings.brand_updated`, `settings.brand_logo_updated` e `settings.brand_logo_removed`.
+- Constantes `BRAND_LOGO_MAX_BYTES`, `BRAND_LOGO_MIN_SIDE`, `BRAND_LOGO_MAX_SIDE` e `BRAND_LOGO_TYPES`, e a função `normalizeHostname`.
+
+## 0.30.2 — 2026-12-01 (M15b: o mesmo e-mail em várias redes — ADR-0028, revê o ADR-0008; número provisório)
+
+### Mudou
+- O e-mail do usuário é único **por rede**. `identity.email_duplicate` (409) vale só dentro da rede, com a mensagem "Já existe um usuário com este e-mail nesta rede." O e-mail de outra rede é aceito como qualquer outro, sem revelar nada dela.
+- `POST /auth/login` devolve `LoginResponse`, o `AuthStatusResponse` de sempre mais o passo `tenant_selection_required`.
+  - Esse passo vem quando a senha confere em mais de uma rede com o mesmo e-mail.
+  - `tenants` traz o id e o nome de **só** essas redes (2 a 5), em ordem de nome.
+  - Nenhuma sessão é aberta nesse passo; a API grava o cookie `HttpOnly` da escolha, de 2 minutos.
+  - A falha continua sempre `auth.invalid_credentials`, igual para nenhuma, uma ou várias contas.
+
+### Acrescentado
+- `POST /auth/login/tenant` (`SelectLoginTenantRequest`: `{ tenantId }`) → `AuthStatusResponse`.
+  - Só com o cookie da escolha e só para uma rede da lista; fora disso, `auth.login_choice_expired` (401).
+  - Daí em diante segue o login de sempre daquela conta: `auth.account_disabled`, `auth.tenant_suspended`, `auth.temporary_password_expired`, MFA e dispositivo confiável dela.
+- Esquemas `LoginStatus`, `LoginTenantOption`, `LoginResponse` e `SelectLoginTenantRequest`; problema `auth.login_choice_expired`.
+
+## 0.30.1 — 2026-12-01 (M15a e M15c: exportação completa da rede — ADR-0027; número provisório)
+
+### Acrescentado
+- Permissão `admin.data.export` (módulo `admin`, só de rede, sensível: MFA). Pela regra dos papéis, só o Administrador da rede a recebe.
+- `GET /tenant-exports` → `TenantExportList`: as 20 últimas exportações da rede, da mais nova. Cada `TenantExport` traz:
+  - a situação (`requested`, `ready`, `delivered`, `expired` ou `canceled`) e quem pediu;
+  - o prazo do passo atual (`expiresAt`): 30 dias para a plataforma gerar e, depois de pronta, 72 horas para baixar;
+  - o arquivo, só enquanto pronta (`file`: nome, tamanho, SHA-256, tabelas e linhas);
+  - os downloads (até 5) e quem confirmou ou cancelou.
+- `POST /tenant-exports` (`{ confirm: true }`) → `TenantExport` (201). Uma aberta por rede; a segunda recebe `tenant_export.already_open` (409).
+- `POST /tenant-exports/:id/cancel` e `POST /tenant-exports/:id/confirm` → `TenantExport`. Os dois apagam o arquivo do servidor. A confirmação só vale depois de baixar (`tenant_export.not_downloaded`).
+- `GET /tenant-exports/:id/file` → o ZIP cifrado (`application/zip`, `attachment`, `no-store`, `X-Content-SHA256`).
+  - Exige o CSRF também na leitura, como o CSV dos relatórios.
+  - É auditado. A partir do sexto download, a resposta é `tenant_export.download_limit_reached` (429).
+- A senha do ZIP não passa pela API: a plataforma a entrega por telefone ou pessoalmente.
+- Problemas `tenant_export.already_open`, `tenant_export.not_ready`, `tenant_export.not_open`, `tenant_export.not_downloaded` e `tenant_export.download_limit_reached`.
+- Auditoria: as ações `tenant_export.requested`, `tenant_export.generated` (pela plataforma, sem pessoa), `tenant_export.downloaded`, `tenant_export.delivered` e `tenant_export.canceled`, e a entidade `tenant_export`.
+- Constantes `TENANT_EXPORT_REQUEST_DAYS`, `TENANT_EXPORT_DOWNLOAD_HOURS`, `TENANT_EXPORT_MAX_DOWNLOADS` e `TENANT_EXPORT_STATUS_LABELS`.
+
+## 0.30.0 — 2026-11-29 (M15a e M15c: comandos da plataforma — ADR-0026)
+
+### Acrescentado
+- Problema `auth.tenant_suspended` (403): a rede suspensa pela plataforma.
+  - No login, só depois de a senha conferir (a senha errada recebe o `auth.invalid_credentials` de sempre).
+  - Em qualquer rota com sessão: a sessão aberta é encerrada e a resposta é essa, inclusive para quem volta com a sessão já encerrada pelo comando.
+  - Documentado nas rotas de sessão completa (`ADMIN_READ_PROBLEMS`) e em `/me`.
+- Nenhuma rota nova: os comandos da plataforma (criar, suspender, reativar e listar as redes) rodam só no servidor (`pnpm --filter @sl/api platform`), com o papel de migração.
+
 ## 0.29.0 — 2026-11-29 (M06, frente 3: o painel gerencial — C-24, decisões 38 a 40)
 
 ### Acrescentado

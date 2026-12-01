@@ -1,0 +1,303 @@
+import { normalizeHostname } from '@sl/contracts';
+import type { PrismaClient } from '../../generated/prisma/client.js';
+import { runInTenantTransaction } from '../../core/tenancy/tenant-transaction.js';
+import type { BootstrapPlan } from '../bootstrap/bootstrap-plan.js';
+import { type BootstrapResult, runBootstrap } from '../bootstrap/run-bootstrap.js';
+
+// M15a e M15c (decisões M15-1 e M15-3): as operações da plataforma, chamadas pelos comandos no servidor com o papel de
+// migração. Nenhuma lê dado de negócio das redes: só a tabela de redes, contagens e a auditoria da plataforma. A única
+// exceção é a exportação (`tenant-export/run-export.ts`, ADR-0027), só com o pedido aberto pela própria rede.
+
+export class PlatformRefusedError extends Error {
+  override readonly name = 'PlatformRefusedError';
+}
+
+export type PlatformAction =
+  | 'tenant.created'
+  | 'tenant.suspended'
+  | 'tenant.reactivated'
+  | 'tenant.exported'
+  | 'tenants.listed'
+  | 'tenant.domain_added'
+  | 'tenant.domain_removed'
+  | 'tenant.limits_updated';
+
+export async function recordPlatformEvent(
+  owner: PrismaClient,
+  operator: string,
+  action: PlatformAction,
+  tenantId: string | null,
+  details: Record<string, unknown>,
+): Promise<void> {
+  await owner.platformEvent.create({ data: { operator, action, tenantId, details: details as never } });
+}
+
+export function requireOperator(operator: string): string {
+  const value = operator.trim();
+  if (value.length < 2 || value.length > 120) {
+    throw new PlatformRefusedError('Informe quem está operando (--operator, de 2 a 120 caracteres).');
+  }
+  return value;
+}
+
+/** A rede pelo identificador curto (`slug`); o dono enxerga as redes pela política `owner_bootstrap_check`. */
+export async function tenantBySlug(owner: PrismaClient, slug: string) {
+  const [row] = await owner.$queryRaw<{ id: string; name: string; status: string }[]>`
+    SELECT id, name, status FROM tenants WHERE slug = ${slug}`;
+  if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
+  return row;
+}
+
+export interface CreateTenantOptions {
+  readonly operator: string;
+  /** Rede de fora do grupo (M15-1): só com as referências do contrato SaaS e dos documentos da LGPD. */
+  readonly external?: boolean;
+  readonly saasContractRef?: string | null;
+  readonly lgpdDocsRef?: string | null;
+}
+
+/** Cria uma rede ao lado das que já existem (o `admin:bootstrap` só cria a primeira). */
+export async function createTenant(
+  owner: PrismaClient,
+  plan: BootstrapPlan,
+  options: CreateTenantOptions,
+  now: Date = new Date(),
+): Promise<BootstrapResult> {
+  const operator = requireOperator(options.operator);
+  const contract = options.saasContractRef?.trim() ?? '';
+  const docs = options.lgpdDocsRef?.trim() ?? '';
+  if (options.external && (!contract || !docs)) {
+    throw new PlatformRefusedError(
+      'Rede de fora do grupo só entra com o contrato SaaS e os documentos da LGPD (decisão M15-1): informe ' +
+        '--saas-contract e --lgpd-docs. Nada foi gravado.',
+    );
+  }
+  const result = await runBootstrap(owner, plan, now, {
+    allowExistingTenants: true,
+    external: options.external ? { saasContractRef: contract, lgpdDocsRef: docs } : null,
+  });
+  await recordPlatformEvent(owner, operator, 'tenant.created', result.tenant.id, {
+    slug: result.tenant.slug,
+    external: !!options.external,
+    saasContractRef: options.external ? contract : null,
+    lgpdDocsRef: options.external ? docs : null,
+    legalEntities: result.legalEntities.length,
+    units: result.units.length,
+  });
+  return result;
+}
+
+/** Suspende a rede: o login é recusado e as sessões abertas caem; as rotinas param (`job_tenant_ids`). */
+export async function suspendTenant(
+  owner: PrismaClient,
+  input: { slug: string; reason: string; operator: string },
+  now: Date = new Date(),
+): Promise<{ tenantId: string; sessionsRevoked: number }> {
+  const operator = requireOperator(input.operator);
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 500)
+    throw new PlatformRefusedError('Informe o motivo (de 3 a 500 caracteres).');
+  const tenant = await tenantBySlug(owner, input.slug);
+  if (tenant.status !== 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está suspensa.`);
+  const revoked = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    await tx.tenant.update({
+      where: { id: tenant.id },
+      data: { status: 'inactive', suspendedAt: now, suspendReason: reason },
+    });
+    // Filtro explícito pela rede (a política do dono lê as sessões de todas as redes para o login).
+    const sessions = await tx.session.updateMany({
+      where: { tenantId: tenant.id, revokedAt: null },
+      data: { revokedAt: now, revokeReason: 'tenant_suspended' },
+    });
+    return sessions.count;
+  });
+  await recordPlatformEvent(owner, operator, 'tenant.suspended', tenant.id, {
+    slug: input.slug,
+    reason,
+    sessionsRevoked: revoked,
+  });
+  return { tenantId: tenant.id, sessionsRevoked: revoked };
+}
+
+export async function reactivateTenant(
+  owner: PrismaClient,
+  input: { slug: string; operator: string },
+): Promise<{ tenantId: string }> {
+  const operator = requireOperator(input.operator);
+  const tenant = await tenantBySlug(owner, input.slug);
+  if (tenant.status === 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
+  await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+    tx.tenant.update({ where: { id: tenant.id }, data: { status: 'active', suspendedAt: null, suspendReason: null } }),
+  );
+  await recordPlatformEvent(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug });
+  return { tenantId: tenant.id };
+}
+
+export interface TenantSummary {
+  slug: string;
+  name: string;
+  status: string;
+  external: boolean;
+  suspendedAt: Date | null;
+  units: number;
+  activeUsers: number;
+  people: number;
+  /** Pedido de exportação esperando a geração (ADR-0027): o código para `tenant-export --request`. */
+  exportRequestId: string | null;
+  /** Endereços da rede (M15d, ADR-0029). */
+  domains: string[];
+  /** Limites (M15e, ADR-0031); nulo = sem limite. */
+  maxUnits: number | null;
+  maxActiveUsers: number | null;
+}
+
+/** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
+export async function listTenants(owner: PrismaClient, operator: string): Promise<TenantSummary[]> {
+  const who = requireOperator(operator);
+  const tenants = await owner.$queryRaw<
+    {
+      id: string;
+      slug: string;
+      name: string;
+      status: string;
+      external: boolean;
+      suspended_at: Date | null;
+      max_units: number | null;
+      max_active_users: number | null;
+    }[]
+  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users FROM tenants ORDER BY slug`;
+  const out: TenantSummary[] = [];
+  for (const t of tenants) {
+    const counts = await runInTenantTransaction(owner, { tenantId: t.id }, async (tx) => ({
+      // Filtro explícito pela rede: o papel dono tem políticas próprias (consulta do login) que alcançam todas.
+      units: await tx.unit.count({ where: { tenantId: t.id, status: 'active' } }),
+      activeUsers: await tx.user.count({ where: { tenantId: t.id, status: 'active' } }),
+      people: await tx.patient.count({ where: { tenantId: t.id } }),
+      exportRequestId:
+        (
+          await tx.tenantExport.findFirst({
+            where: { tenantId: t.id, status: 'requested' },
+            select: { id: true },
+          })
+        )?.id ?? null,
+      domains: (await tx.tenantDomain.findMany({ where: { tenantId: t.id }, orderBy: { hostname: 'asc' } })).map(
+        (d) => d.hostname,
+      ),
+    }));
+    out.push({
+      slug: t.slug,
+      name: t.name,
+      status: t.status,
+      external: t.external,
+      suspendedAt: t.suspended_at,
+      maxUnits: t.max_units,
+      maxActiveUsers: t.max_active_users,
+      ...counts,
+    });
+  }
+  await recordPlatformEvent(owner, who, 'tenants.listed', null, { tenants: out.length });
+  return out;
+}
+
+/**
+ * Endereços da rede (M15d, ADR-0029): o domínio apontado para o servidor mostra a marca dela no login. Um domínio é de
+ * uma rede só; o nome segue a regra do `normalizeHostname` (sem porta, sem IP, sem curinga).
+ */
+export async function setTenantDomain(
+  owner: PrismaClient,
+  input: { slug: string; hostname: string; operator: string; remove?: boolean },
+): Promise<{ tenantId: string; hostname: string }> {
+  const operator = requireOperator(input.operator);
+  const hostname = normalizeHostname(input.hostname);
+  if (!hostname) throw new PlatformRefusedError(`Endereço inválido: "${input.hostname}". Nada foi gravado.`);
+  const tenant = await tenantBySlug(owner, input.slug);
+  const [taken] = await owner.$queryRaw<{ tenant_id: string }[]>`
+    SELECT tenant_id FROM tenant_domains WHERE hostname = ${hostname}`;
+  if (input.remove) {
+    if (taken?.tenant_id !== tenant.id) {
+      throw new PlatformRefusedError(`A rede "${input.slug}" não tem o endereço ${hostname}. Nada foi gravado.`);
+    }
+    await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+      tx.tenantDomain.delete({ where: { hostname } }),
+    );
+    await recordPlatformEvent(owner, operator, 'tenant.domain_removed', tenant.id, { slug: input.slug, hostname });
+    return { tenantId: tenant.id, hostname };
+  }
+  if (taken) {
+    throw new PlatformRefusedError(
+      taken.tenant_id === tenant.id
+        ? `A rede "${input.slug}" já tem o endereço ${hostname}.`
+        : `O endereço ${hostname} já é de outra rede. Nada foi gravado.`,
+    );
+  }
+  await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+    tx.tenantDomain.create({ data: { tenantId: tenant.id, hostname } }),
+  );
+  await recordPlatformEvent(owner, operator, 'tenant.domain_added', tenant.id, { slug: input.slug, hostname });
+  return { tenantId: tenant.id, hostname };
+}
+
+const LIMIT_RANGES = { units: [1, 10_000], users: [1, 100_000] } as const;
+
+/**
+ * Limites operacionais da rede (M15e, ADR-0031): `null` tira o limite; ausente mantém o atual. Um limite abaixo do uso
+ * de hoje é aceito (não tira o acesso de ninguém, só barra o próximo) e volta marcado em `overUnits` e `overUsers`.
+ */
+export async function setTenantLimits(
+  owner: PrismaClient,
+  input: { slug: string; operator: string; units?: number | null; users?: number | null },
+): Promise<{
+  tenantId: string;
+  maxUnits: number | null;
+  maxActiveUsers: number | null;
+  activeUnits: number;
+  activeUsers: number;
+  overUnits: boolean;
+  overUsers: boolean;
+}> {
+  const operator = requireOperator(input.operator);
+  if (input.units === undefined && input.users === undefined) {
+    throw new PlatformRefusedError('Informe --units e/ou --users (um número ou none). Nada foi gravado.');
+  }
+  for (const [key, value] of [
+    ['units', input.units],
+    ['users', input.users],
+  ] as const) {
+    const [min, max] = LIMIT_RANGES[key];
+    if (value !== undefined && value !== null && (!Number.isInteger(value) || value < min || value > max)) {
+      throw new PlatformRefusedError(`--${key}: de ${min} a ${max}, ou none. Nada foi gravado.`);
+    }
+  }
+  const tenant = await tenantBySlug(owner, input.slug);
+  const result = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    const [before] = await tx.$queryRaw<{ max_units: number | null; max_active_users: number | null }[]>`
+      SELECT max_units, max_active_users FROM tenants WHERE id = ${tenant.id}::uuid FOR NO KEY UPDATE`;
+    const maxUnits = input.units === undefined ? (before?.max_units ?? null) : input.units;
+    const maxActiveUsers = input.users === undefined ? (before?.max_active_users ?? null) : input.users;
+    await tx.tenant.update({ where: { id: tenant.id }, data: { maxUnits, maxActiveUsers } });
+    // Filtro explícito pela rede: o papel dono tem políticas próprias (consulta do login) que alcançam todas.
+    const activeUnits = await tx.unit.count({ where: { tenantId: tenant.id, status: 'active' } });
+    const activeUsers = await tx.user.count({ where: { tenantId: tenant.id, status: 'active' } });
+    return {
+      before: { units: before?.max_units ?? null, users: before?.max_active_users ?? null },
+      maxUnits,
+      maxActiveUsers,
+      activeUnits,
+      activeUsers,
+    };
+  });
+  await recordPlatformEvent(owner, operator, 'tenant.limits_updated', tenant.id, {
+    slug: input.slug,
+    before: result.before,
+    after: { units: result.maxUnits, users: result.maxActiveUsers },
+  });
+  return {
+    tenantId: tenant.id,
+    maxUnits: result.maxUnits,
+    maxActiveUsers: result.maxActiveUsers,
+    activeUnits: result.activeUnits,
+    activeUsers: result.activeUsers,
+    overUnits: result.maxUnits !== null && result.activeUnits > result.maxUnits,
+    overUsers: result.maxActiveUsers !== null && result.activeUsers > result.maxActiveUsers,
+  };
+}

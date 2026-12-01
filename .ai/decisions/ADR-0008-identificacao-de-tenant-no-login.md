@@ -1,6 +1,6 @@
 # ADR-0008 — Identificação do tenant no login (e-mail global + funções SECURITY DEFINER)
 
-- **Status:** aceito (06/11/2026, junto com o M01)
+- **Status:** aceito (06/11/2026, junto com o M01); **revisto pelo ADR-0028** (01/12/2026, M15b: e-mail único por rede e escolha da rede depois da senha; `auth_find_user_by_email` virou `auth_find_users_by_email`).
 - **Contexto:** com RLS (ADR-0004), toda leitura de tabela de tenant exige `app.tenant_id` definido. Login e validação de sessão acontecem antes de se conhecer o tenant.
 - **Decisão proposta:**
   - e-mail de usuário único no sistema inteiro (`citext`);

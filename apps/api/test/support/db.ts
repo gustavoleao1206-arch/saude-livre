@@ -122,10 +122,17 @@ export const TENANT_TABLES = [
   // M14 (ADR-0025): a central de avisos
   'notification_seen',
   'notification_settings',
+  // M15 (ADR-0027): a exportação da rede
+  'tenant_exports',
+  'tenant_export_chunks',
+  // M15d (ADR-0029): a marca e os endereços da rede
+  'tenant_brands',
+  'tenant_domains',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */
-export const GLOBAL_STATE_TABLES = ['login_attempts'] as const;
+// M15c: a auditoria da plataforma (só INSERT pelo dono; o TRUNCATE dos testes passa, porque o gatilho é de linha).
+export const GLOBAL_STATE_TABLES = ['login_attempts', 'platform_events'] as const;
 
 function testUrl(name: 'DATABASE_URL' | 'DATABASE_MIGRATION_URL'): string {
   const url = process.env[name];

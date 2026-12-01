@@ -12,6 +12,8 @@ export interface CleanupResult {
   usageSubjects: number;
   /** ADR-0025: marcas de "visto" da central de avisos com mais de 90 dias. */
   seenNotifications: number;
+  /** ADR-0027: exportações da rede vencidas (o arquivo cifrado some do banco). */
+  tenantExports: number;
 }
 
 /**
@@ -49,13 +51,22 @@ export class OperationalCleanupService implements OnApplicationBootstrap, OnModu
         { idempotency_keys: bigint; usage_counters: bigint; usage_subjects: bigint }[]
       >`SELECT * FROM cleanup_expired_operational_rows()`;
       const [seen] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT cleanup_seen_notifications() AS n`;
+      const [exports] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT expire_tenant_exports() AS n`;
       const result = {
         idempotencyKeys: Number(row?.idempotency_keys ?? 0),
         usageCounters: Number(row?.usage_counters ?? 0),
         usageSubjects: Number(row?.usage_subjects ?? 0),
         seenNotifications: Number(seen?.n ?? 0),
+        tenantExports: Number(exports?.n ?? 0),
       };
-      if (result.idempotencyKeys + result.usageCounters + result.usageSubjects + result.seenNotifications > 0) {
+      if (
+        result.idempotencyKeys +
+          result.usageCounters +
+          result.usageSubjects +
+          result.seenNotifications +
+          result.tenantExports >
+        0
+      ) {
         this.logger.log(result, 'Linhas operacionais vencidas apagadas');
       }
       return result;
