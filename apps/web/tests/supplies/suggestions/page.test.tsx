@@ -1,0 +1,408 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import * as C from "@sl/contracts";
+import { SessionProvider } from "@/lib/session/session-provider";
+import { getMockSession } from "@/mocks/session";
+import { getSuppliesStore, resetSuppliesStore, supplyId } from "@/mocks/supplies/store";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { PurchaseSuggestionsPage } from "@/features/purchases/suggestions/page";
+import { PurchasesPage } from "@/features/purchases/list";
+import Page from "@/app/(app)/compras/sugestao/page";
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  suppliers: vi.fn(),
+  orders: vi.fn(),
+  push: vi.fn(),
+  session: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push, refresh: vi.fn() }) }));
+vi.mock("@/lib/session/server", () => ({ requireSession: mocks.session }));
+vi.mock("@/features/purchases/suggestions-data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/purchases/suggestions-data")>()),
+  createPurchaseSuggestionsData: () => ({ list: mocks.list }),
+}));
+vi.mock("@/features/purchases/data", () => ({
+  createPurchasesData: () => ({ create: mocks.create, list: mocks.orders }),
+}));
+vi.mock("@/features/suppliers/data", () => ({ createSuppliersData: () => ({ list: mocks.suppliers }) }));
+
+const session = getMockSession("admin");
+const suggestion: C.PurchaseSuggestion = {
+  vaccineId: supplyId(901),
+  vaccineName: "Vacina de teste",
+  usedLast90Days: 135,
+  coverageNeed: 45,
+  scheduled: 10,
+  pendingDoses: 5,
+  minimum: 20,
+  available: 30,
+  openOrders: 10,
+  incomingTransfers: 0,
+  suggestedDoses: 40,
+  products: [
+    {
+      id: supplyId(911),
+      tradeName: "Apresentação Alfa",
+      manufacturer: "Fabricante fictício",
+      dosesPerPack: 10,
+      suggestedPacks: 4,
+    },
+    {
+      id: supplyId(912),
+      tradeName: "Apresentação Beta",
+      manufacturer: "Fabricante fictício",
+      dosesPerPack: 5,
+      suggestedPacks: 8,
+    },
+    {
+      id: supplyId(913),
+      tradeName: "Apresentação Gama",
+      manufacturer: "Fabricante fictício",
+      dosesPerPack: 1,
+      suggestedPacks: 40,
+    },
+  ],
+};
+const zero: C.PurchaseSuggestion = {
+  ...suggestion,
+  vaccineId: supplyId(902),
+  vaccineName: "Vacina sem compra",
+  suggestedDoses: 0,
+  available: 100,
+  products: [],
+};
+const failure = (code: C.ProblemCode = "internal_error") => new ProblemError(problemFromCode(code));
+const seller = () => getSuppliesStore(session).suppliers[0]!;
+function mount(node: ReactNode = <PurchaseSuggestionsPage />, context = session) {
+  return render(<SessionProvider session={context}>{node}</SessionProvider>);
+}
+function product(name = "Apresentação Alfa") {
+  return within(screen.getByRole("group", { name }));
+}
+async function fill() {
+  await screen.findByRole("group", { name: "Apresentação Alfa" });
+  fireEvent.change(product().getByLabelText("Preço da embalagem (R$)"), { target: { value: "350,1234" } });
+  await screen.findByRole("option", { name: seller().tradeName ?? seller().corporateName });
+  fireEvent.change(screen.getByLabelText("Fornecedor", { exact: true }), { target: { value: seller().id } });
+}
+const submit = () => fireEvent.click(screen.getByRole("button", { name: "Criar rascunho do pedido" }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resetSuppliesStore();
+  mocks.list.mockReset().mockImplementation(async ({ coverageDays }) => ({ coverageDays, items: [zero, suggestion] }));
+  mocks.create.mockReset().mockResolvedValue({ id: supplyId(999) });
+  mocks.suppliers.mockReset().mockImplementation(async () => ({ items: [seller()], nextCursor: null }));
+  mocks.orders.mockReset().mockResolvedValue({ items: [], nextCursor: null });
+  mocks.session.mockResolvedValue(session);
+});
+
+it.each([true, false])("botão na lista respeita purchases.write: %s", async (allowed) => {
+  const context = { ...session, permissions: session.permissions.filter((p) => allowed || p !== "purchases.write") };
+  mount(<PurchasesPage />, context);
+  await waitFor(() => expect(mocks.orders).toHaveBeenCalled());
+  if (allowed)
+    expect(screen.getByRole("link", { name: "Sugestão de compra" })).toHaveAttribute("href", "/compras/sugestao");
+  else expect(screen.queryByRole("link", { name: "Sugestão de compra" })).not.toBeInTheDocument();
+});
+
+it.each([true, false])("rota protegida exige sessão e purchases.write: %s", async (allowed) => {
+  const context = { ...session, permissions: session.permissions.filter((p) => allowed || p !== "purchases.write") };
+  mocks.session.mockResolvedValue(context);
+  mount(await Page(), context);
+  expect(mocks.session).toHaveBeenCalledOnce();
+  if (allowed) await screen.findByRole("table");
+  else {
+    expect(screen.getByText("Você não tem acesso a esta área")).toBeVisible();
+    expect(mocks.list).not.toHaveBeenCalled();
+  }
+});
+
+it("nega também no cliente e não consulta fachadas", () => {
+  mount(<PurchaseSuggestionsPage />, { ...session, permissions: [] });
+  expect(screen.getByText("Você não tem acesso a esta área")).toBeVisible();
+  expect(mocks.list).not.toHaveBeenCalled();
+  expect(mocks.suppliers).not.toHaveBeenCalled();
+});
+
+it("usa a unidade ativa, começa em 30 e altera cobertura pelos campos e atalhos", async () => {
+  mount();
+  await screen.findByRole("table");
+  expect(mocks.list).toHaveBeenCalledWith({ unitId: session.activeUnitId, coverageDays: 30 });
+  expect(screen.getByText(session.units.find((u) => u.id === session.activeUnitId)!.name)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Cobertura (dias)"), { target: { value: "45" } });
+  await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith({ unitId: session.activeUnitId, coverageDays: 45 }));
+  fireEvent.click(screen.getByRole("button", { name: "60 dias" }));
+  await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith({ unitId: session.activeUnitId, coverageDays: 60 }));
+});
+
+it.each(["6", "181", ""])("mostra erro do contrato para cobertura inválida %s sem consultar", async (value) => {
+  mount();
+  await screen.findByRole("table");
+  mocks.list.mockClear();
+  const input = screen.getByLabelText("Cobertura (dias)");
+  input.focus();
+  fireEvent.change(input, { target: { value } });
+  expect(screen.getByText("A cobertura vai de 7 a 180 dias")).toBeVisible();
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAccessibleDescription(/A cobertura vai de 7 a 180 dias/);
+  expect(input).toHaveFocus();
+  expect(mocks.list).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Criar rascunho do pedido" })).toBeDisabled();
+});
+
+it("exibe caption, números, zeros no fim e conta expansível com foco acessível", async () => {
+  mount();
+  const table = await screen.findByRole("table", { name: "Sugestão de compra por vacina · cobertura de 30 dias" });
+  const headers = within(table)
+    .getAllByRole("columnheader")
+    .map((node) => node.textContent);
+  expect(headers).toEqual([
+    "Vacina",
+    "Usadas (90 dias)",
+    "Necessidade na cobertura",
+    "Agendadas",
+    "Vendidas sem agendamento",
+    "Mínimo",
+    "Disponível",
+    "Pedidos em aberto",
+    "Transferências a chegar",
+    "Sugestão (doses)",
+  ]);
+  expect(
+    within(table)
+      .getAllByRole("rowheader")
+      .map((node) => node.textContent),
+  ).toEqual(["Vacina de teste", "Vacina sem compraSem compra nesta cobertura"]);
+  const row = screen.getByRole("rowheader", { name: "Vacina de teste" }).closest("tr")!;
+  expect(
+    within(row)
+      .getAllByRole("cell")
+      .map((node) => node.lastChild?.textContent),
+  ).toEqual(["135", "45", "10", "5", "20", "30", "10", "0", "40"]);
+  const summary = within(row.closest("tbody")!).getByText("Como calculamos", { selector: "summary", exact: false });
+  summary.focus();
+  expect(summary).toHaveFocus();
+  // O JSDOM não simula a ativação nativa de summary por Enter.
+  await userEvent.setup().click(summary);
+  expect(summary.closest("details")).toHaveAttribute("open");
+  expect(
+    screen.getByText(
+      "Necessidade na cobertura (45) + agendadas (10) + vendidas sem agendamento (5) + mínimo (20) − disponível (30) − pedidos em aberto (10) − transferências a chegar (0) = 40 doses.",
+    ),
+  ).toBeVisible();
+  expect(within(row.closest("tbody")!).getByText(/135 ÷ 90 × 30 = 45 doses após arredondar/)).toBeVisible();
+});
+
+it("cria só linhas com embalagem e preço, mostra alçadas e navega para o detalhe", async () => {
+  mount();
+  await fill();
+  fireEvent.change(product("Apresentação Beta").getByLabelText("Preço da embalagem (R$)"), {
+    target: { value: "100,00" },
+  });
+  fireEvent.change(product("Apresentação Beta").getByLabelText("Embalagens"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Previsão de entrega"), { target: { value: "2026-12-15" } });
+  fireEvent.change(screen.getByLabelText("Observações"), { target: { value: "Conferir apresentações" } });
+  expect(screen.getByText("1 item · 40 doses no rascunho")).toBeVisible();
+  expect(product().getByText("= 40 doses · 0 tira a linha")).toBeVisible();
+  expect(
+    screen.getByText(
+      "O pedido nasce como rascunho e segue as alçadas de aprovação de sempre. Nada é aprovado nem enviado sozinho.",
+    ),
+  ).toBeVisible();
+  submit();
+  await waitFor(() =>
+    expect(mocks.create).toHaveBeenCalledWith({
+      unitId: session.activeUnitId,
+      supplierId: seller().id,
+      notes: "Conferir apresentações",
+      expectedOn: "2026-12-15",
+      items: [{ productId: supplyId(911), packs: 4, packPrice: "350.1234" }],
+    }),
+  );
+  expect(mocks.push).toHaveBeenCalledWith(`/compras/${supplyId(999)}`);
+});
+
+it.each(["supplier.inactive", "catalog.product_inactive"] as const)(
+  "exibe %s, foca o erro e preserva campos para nova tentativa",
+  async (code) => {
+    mocks.create.mockRejectedValueOnce(failure(code));
+    mount();
+    await fill();
+    fireEvent.change(screen.getByLabelText("Observações"), { target: { value: "Manter texto" } });
+    submit();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(C.problemCodeInfo(code).message);
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(product().getByLabelText("Preço da embalagem (R$)")).toHaveValue("350,1234");
+    expect(screen.getByLabelText("Observações")).toHaveValue("Manter texto");
+    expect(screen.getByLabelText("Fornecedor", { exact: true })).toHaveValue(seller().id);
+    expect(mocks.push).not.toHaveBeenCalled();
+    submit();
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+  },
+);
+
+it("erros do contrato ficam no campo e no resumo focado", async () => {
+  mount();
+  await screen.findByRole("table");
+  fireEvent.change(product().getByLabelText("Preço da embalagem (R$)"), { target: { value: "10,00" } });
+  submit();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Selecione o fornecedor");
+  expect(alert).toHaveFocus();
+  expect(screen.getByLabelText("Fornecedor", { exact: true })).toHaveAccessibleDescription("Selecione o fornecedor");
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("recusa preço inválido e embalagens fracionadas sem perder a edição", async () => {
+  mount();
+  await fill();
+  fireEvent.change(product().getByLabelText("Preço da embalagem (R$)"), { target: { value: "350.50" } });
+  fireEvent.change(product().getByLabelText("Embalagens"), { target: { value: "1.5" } });
+  submit();
+  expect(await screen.findByRole("alert")).toHaveFocus();
+  expect(product().getByLabelText("Preço da embalagem (R$)")).toHaveAttribute("aria-invalid", "true");
+  expect(product().getByLabelText("Embalagens")).toHaveAttribute("aria-invalid", "true");
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("mapeia erro de item da API para a apresentação escolhida, após excluir linhas sem preço", async () => {
+  mocks.create.mockRejectedValue(
+    new ProblemError(
+      problemFromCode("validation_failed", {
+        errors: [{ path: "items.0.packPrice", message: "Preço recusado no teste" }],
+      }),
+    ),
+  );
+  mount();
+  await screen.findByRole("table");
+  fireEvent.change(product("Apresentação Beta").getByLabelText("Preço da embalagem (R$)"), {
+    target: { value: "20,00" },
+  });
+  fireEvent.change(screen.getByLabelText("Fornecedor", { exact: true }), { target: { value: seller().id } });
+  submit();
+  await screen.findByRole("alert");
+  expect(product("Apresentação Beta").getByLabelText("Preço da embalagem (R$)")).toHaveAccessibleDescription(
+    /Preço recusado no teste/,
+  );
+  expect(product().getByLabelText("Preço da embalagem (R$)")).toHaveAttribute("aria-invalid", "false");
+});
+
+it("busca apenas fornecedores ativos e conserva a seleção ao buscar outro nome", async () => {
+  mount();
+  await fill();
+  expect(mocks.suppliers).toHaveBeenCalledWith(expect.objectContaining({ status: "active" }));
+  mocks.suppliers.mockResolvedValue({ items: [], nextCursor: null });
+  fireEvent.change(screen.getByLabelText("Buscar fornecedor"), { target: { value: "Outro" } });
+  await waitFor(() =>
+    expect(mocks.suppliers).toHaveBeenLastCalledWith(expect.objectContaining({ status: "active", q: "Outro" })),
+  );
+  expect(await screen.findByText("Nenhum fornecedor ativo encontrado nesta busca.")).toBeVisible();
+  expect(screen.getByLabelText("Fornecedor", { exact: true })).toHaveValue(seller().id);
+});
+
+it("carrega, exibe erro com nova tentativa e estado vazio", async () => {
+  let reject!: (reason: unknown) => void;
+  mocks.list.mockReturnValueOnce(
+    new Promise((_resolve, fail) => {
+      reject = fail;
+    }),
+  );
+  mount();
+  expect(screen.getByText("Carregando sugestões…")).toBeVisible();
+  await act(async () => reject(failure()));
+  expect(screen.getByRole("alert")).toBeVisible();
+  mocks.list.mockResolvedValueOnce({ coverageDays: 30, items: [] });
+  fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+  expect(await screen.findByText("Ainda não há dados para sugerir compras nesta unidade")).toBeVisible();
+});
+
+it("mantém edições ao atualizar cobertura e ignora resposta atrasada", async () => {
+  mount();
+  await fill();
+  let resolve!: (value: C.PurchaseSuggestionList) => void;
+  mocks.list.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "60 dias" }));
+  fireEvent.click(screen.getByRole("button", { name: "90 dias" }));
+  await screen.findByRole("table", { name: /cobertura de 90 dias/ });
+  await act(async () => resolve({ coverageDays: 60, items: [] }));
+  expect(screen.getByRole("table", { name: /cobertura de 90 dias/ })).toBeVisible();
+  expect(product().getByLabelText("Preço da embalagem (R$)")).toHaveValue("350,1234");
+});
+
+it("o contrato recusa mais de 50 itens antes da criação", async () => {
+  mocks.list.mockResolvedValue({
+    coverageDays: 30,
+    items: [
+      {
+        ...suggestion,
+        products: Array.from({ length: 51 }, (_, index) => ({
+          ...suggestion.products[0]!,
+          id: supplyId(1000 + index),
+          tradeName: `Produto ${index}`,
+        })),
+      },
+    ],
+  });
+  mount();
+  await screen.findByRole("table");
+  for (const input of screen.getAllByLabelText("Preço da embalagem (R$)"))
+    fireEvent.change(input, { target: { value: "10,00" } });
+  fireEvent.change(screen.getByLabelText("Fornecedor", { exact: true }), { target: { value: seller().id } });
+  submit();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Use no máximo 50 itens");
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("sem linhas com preço, mostra a mensagem do contrato e não cria pedido", async () => {
+  mount();
+  await screen.findByRole("table");
+  fireEvent.change(screen.getByLabelText("Fornecedor", { exact: true }), { target: { value: seller().id } });
+  submit();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Inclua ao menos um item");
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("trocar a unidade limpa o rascunho e consulta somente a nova unidade", async () => {
+  const view = mount();
+  await fill();
+  fireEvent.change(screen.getByLabelText("Observações"), { target: { value: "Texto da unidade anterior" } });
+  const next = { ...session, activeUnitId: session.units.find((unit) => unit.id !== session.activeUnitId)!.id };
+  view.rerender(
+    <SessionProvider session={next}>
+      <PurchaseSuggestionsPage />
+    </SessionProvider>,
+  );
+  await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith({ unitId: next.activeUnitId, coverageDays: 30 }));
+  await screen.findByRole("table");
+  expect(product().getByLabelText("Preço da embalagem (R$)")).toHaveValue("");
+  expect(screen.getByLabelText("Fornecedor", { exact: true })).toHaveValue("");
+  expect(screen.getByLabelText("Observações")).toHaveValue("");
+});
+
+it("bloqueia envios repetidos enquanto cria o rascunho", async () => {
+  let resolve!: (value: { id: string }) => void;
+  mocks.create.mockReturnValue(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  mount();
+  await fill();
+  submit();
+  submit();
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Criar rascunho do pedido" })).toBeDisabled();
+  expect(product().getByLabelText("Embalagens")).toBeDisabled();
+  await act(async () => resolve({ id: supplyId(999) }));
+  expect(mocks.push).toHaveBeenCalledOnce();
+});

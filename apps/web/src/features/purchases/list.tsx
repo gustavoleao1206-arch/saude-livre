@@ -69,9 +69,14 @@ function PurchaseList() {
     <>
       <div className="flex flex-wrap gap-3">
         {session.permissions.includes("purchases.write") && (
-          <Button asChild>
-            <Link href="/compras/novo">Novo pedido</Link>
-          </Button>
+          <>
+            <Button asChild>
+              <Link href="/compras/novo">Novo pedido</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/compras/sugestao">Sugestão de compra</Link>
+            </Button>
+          </>
         )}
         {session.networkPermissions.includes("admin.settings.manage") && (
           <Button asChild variant="outline">
