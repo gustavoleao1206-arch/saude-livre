@@ -173,7 +173,7 @@ test("a sugestão pelo mínimo da vacina, a conta em texto e o rascunho do pedid
   // A unidade ativa desta sessão passa a ser Fortaleza.
   await admin.getByRole("combobox", { name: /^Unidade ativa: / }).click();
   const change = admin.waitForResponse((r) => r.url().endsWith("/api/v1/me/active-unit"));
-  await admin.getByRole("option", { name: new RegExp(`^${fortaleza.name}`) }).click();
+  await admin.getByRole("option", { name: new RegExp(`^${fortaleza.name} `) }).click();
   expect((await change).status()).toBe(200);
   await expect(admin.getByRole("combobox", { name: `Unidade ativa: ${fortaleza.name}` })).toBeVisible();
 
