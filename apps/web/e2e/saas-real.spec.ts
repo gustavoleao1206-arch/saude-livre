@@ -147,7 +147,8 @@ test("a marca da rede: o nome e o logotipo aparecem na barra lateral e saem ao r
   // Nome com 1 caractere: a validação do contrato, sem chamar a API.
   await admin.getByLabel("Nome de exibição").fill("X");
   await admin.getByRole("button", { name: "Salvar nome" }).click();
-  await expect(admin.getByRole("alert")).toBeVisible();
+  // Na área principal: o anunciador de rotas do Next também tem role="alert".
+  await expect(admin.getByRole("main").getByRole("alert")).toContainText("2 caracteres");
   await expect(sidebarBrand).toBeVisible();
 
   await admin.getByLabel("Enviar logotipo").setInputFiles({
