@@ -224,6 +224,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     const account = session.account;
     return SessionContextSchema.parse({
       ...base,
+      // (M15, T-0059) O aviso de demonstração vem da API: no build de produção, a API fictícia responde como uma rede
+      // de dados reais; fora dele, como a de demonstração.
+      demonstration: !production,
       activeUnitId: session.activeUnitId ?? base.activeUnitId,
       user: account
         ? {
@@ -331,6 +334,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
           updatedAt: null,
         })),
       });
+
+    // A marca do endereço (login, Server Component): sem rede cadastrada para o domínio, a marca do produto.
+    if (method === "GET" && path === "/api/v1/public/brand") return json({ tenant: null, demonstration: !production });
 
     if (method === "GET" && path === "/api/v1/me") {
       const token = readCookie(req, names.session);
