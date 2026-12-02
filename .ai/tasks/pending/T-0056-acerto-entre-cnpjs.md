@@ -18,7 +18,7 @@ criada_em: 2026-12-01
 As telas do backend do M10c (ADR-0030, `.ai/architecture/M10-multiunidade.md`, seção 9.3). A fachada `features/finance/intercompany-data.ts` já existe, testada em `tests/api/intercompany-data-layer.test.ts`. Ver o prompt.
 
 ## Base
-A worktree parte da `feature/claude-m10c-entre-cnpjs` (o `develop` 5d14a17 mais o M10c). As telas da transferência (T-0046) e as do painel (T-0053) são de outras tarefas: os arquivos delas ficam fora do escopo.
+O `develop` do dia, que já tem o M10c. As telas da transferência (T-0046) e as do painel (T-0053) são de outras tarefas: os arquivos delas ficam fora do escopo.
 
 ## Arquivos reservados (trava)
 Os caminhos `allowed` de `.ai/scope/T-0056.json`.

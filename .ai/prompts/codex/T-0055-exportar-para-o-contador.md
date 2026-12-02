@@ -18,8 +18,8 @@
 
 - **Tarefa:** T-0055.
 - **Branch:** `feature/codex-T-0055-exportar-para-o-contador`.
-- **Worktree:** `../codex-T-0055`.
-- **Base:** `feature/claude-m13-exportacao-contabil` (contratos 0.32.0, provisório), com a API, a fachada e os stubs do mock.
+- **Worktree:** `saude-livre-worktrees/codex-T-0055`.
+- **Base:** o `develop` do dia (contratos 0.34.0), que já tem a API, a fachada e os stubs do mock da exportação contábil.
 - **Escopo:** `.ai/scope/T-0055.json`.
 - **Revisor:** Claude.
 - Sem commits, sem rede e sem dependências novas. Textos em português claro.

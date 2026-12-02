@@ -18,7 +18,7 @@ criada_em: 2026-11-29
 O proprietário pediu, em 27/11/2026, "gráficos dinâmicos com estrutura gerencial". A API está pronta (C-24, contratos 0.29.0, `5d24e0f`; `.ai/architecture/M06-revisao-financeiro.md`, seção 6). Ver o prompt.
 
 ## Base
-A worktree parte da `feature/claude-financeiro-gerencial` (o `develop` 910a592 mais a frente 2, a C-24 e esta tarefa). A T-0052 do M14 (o sino e a central de avisos) roda ao mesmo tempo: `components/shell/**` está fora do escopo.
+O `develop` do dia, que já tem a frente 2 e a C-24. `components/shell/**` continua fora do escopo (é da T-0059).
 
 ## Arquivos reservados (trava)
 Os caminhos `allowed` de `.ai/scope/T-0053.json`.
