@@ -34,3 +34,4 @@ Os caminhos `allowed` de `.ai/scope/T-0059.json`.
 - 2026-12-01 — criada (pending), com o backend do M15 pronto (blocos de 01/12).
 - 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-m15-saas` já entrou nele. Ordem combinada com o proprietário: T-0059, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.
 - 2026-12-02 — recebe o número T-0059 (os scripts só aceitam T-NNNN) e entra em andamento (worktree `codex-T-0059`).
+- 2026-12-02 — aprovada na rodada 1 e integrada ao `develop` (parecer em `.ai/reports/T-0059-review.md`).

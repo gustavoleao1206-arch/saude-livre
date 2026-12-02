@@ -47,3 +47,4 @@ Os caminhos `allowed` de `.ai/scope/T-0057.json`.
 - 2026-12-01 — criada (pending), com a API, a fachada e o prompt (Claude).
 - 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-importacao-planilhas` já entrou nele. Ordem combinada com o proprietário: T-0059, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.
 - 2026-12-02 — em andamento (worktree `codex-T-0057`), a partir da T-0059 revisada (`f593436`, a caminho do `develop`).
+- 2026-12-02 — aprovada na rodada 1 e integrada ao `develop` (parecer em `.ai/reports/T-0057-review.md`).
