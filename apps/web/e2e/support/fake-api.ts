@@ -54,6 +54,14 @@ import { createFakeAdminApi } from "./fake-admin-api";
 import { createFakeAppointmentsApi } from "./fake-appointments-api";
 import { createFakeCommerceApi } from "./fake-commerce-api";
 import { createFakeReportsApi } from "./fake-reports-api";
+import {
+  intercompanyBalance,
+  intercompanyClosing,
+  intercompanyClosings,
+  intercompanyEntries,
+  intercompanyReversedClosing,
+  intercompanySettings,
+} from "../../src/mocks/intercompany/fixtures";
 import { createDashboardManagementMock } from "../../src/mocks/dashboard-management/data";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
@@ -462,6 +470,21 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       const mock = createDashboardManagementMock(scoped);
       const query = Object.fromEntries(search) as never;
       return json(path.endsWith("/breakdown") ? await mock.breakdown(query) : await mock.management(query));
+    }
+    // (T-0056) O acerto entre CNPJs, só as leituras: as massas do Codex (`src/mocks/intercompany/fixtures.ts`). As
+    // configurações do Financeiro mostram o cartão da chave da rede e da taxa.
+    if (method === "GET" && path.startsWith("/api/v1/finance/intercompany/")) {
+      requireStep(req, "authenticated");
+      const rest = path.slice("/api/v1/finance/intercompany/".length);
+      const reads: Record<string, unknown> = {
+        settings: intercompanySettings,
+        entries: intercompanyEntries,
+        balances: intercompanyBalance,
+        closings: intercompanyClosings,
+      };
+      if (reads[rest]) return json(reads[rest]);
+      const closing = [intercompanyClosing, intercompanyReversedClosing].find((c) => rest === `closings/${c.id}`);
+      if (closing) return json(closing);
     }
     if (reports.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");
