@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
+import { unitsWithPermission } from "@/lib/session/unit-permissions";
 import { idempotencyKey } from "@/lib/api/idempotency";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
@@ -17,13 +18,9 @@ import {
 export const CALENDAR_PRIVACY_NOTICE =
   "Os horários desta unidade vão para o Google Agenda ou o Calendário da Apple, sem o nome do paciente: só 'Agendamento · Unidade', o horário e o link do detalhe no sistema, que pede login. Quem tiver o endereço vê os horários: não o compartilhe.";
 
-/** A sessão só informa permissões da unidade ativa e de rede. Não inferir permissões das demais. */
+/** Oferece as unidades com permissão efetiva para ler os agendamentos. */
 export function calendarUnits(session: C.SessionContext) {
-  return session.units.filter(
-    (unit) =>
-      session.networkPermissions.includes("appointments.read") ||
-      (unit.id === session.activeUnitId && session.permissions.includes("appointments.read")),
-  );
+  return unitsWithPermission(session, "appointments.read");
 }
 
 type FeedItem = C.CalendarFeed & { user?: C.CalendarFeedAdminItem["user"] };
@@ -176,11 +173,6 @@ export function FeedManager({ network = false }: { network?: boolean }) {
           </div>
           {existing && (
             <p className="text-sm">Esta unidade já tem um link em vigor. Renove para obter outro endereço.</p>
-          )}
-          {!session.networkPermissions.includes("appointments.read") && session.units.length > 1 && (
-            <p className="text-sm text-muted-foreground">
-              Para conferir o acesso em outra unidade, selecione-a no seletor de unidade do sistema.
-            </p>
           )}
         </>
       )}

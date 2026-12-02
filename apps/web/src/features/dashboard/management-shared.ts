@@ -1,14 +1,10 @@
 import * as C from "@sl/contracts";
+import { unitsWithPermission } from "@/lib/session/unit-permissions";
 
 export const MANAGEMENT_PERMISSION = "dashboard.management.read";
 export const canReadManagement = (session: C.SessionContext) =>
   session.networkPermissions.includes(MANAGEMENT_PERMISSION) || session.permissions.includes(MANAGEMENT_PERMISSION);
-export const managementUnits = (session: C.SessionContext) =>
-  session.units.filter(
-    (unit) =>
-      session.networkPermissions.includes(MANAGEMENT_PERMISSION) ||
-      (unit.id === session.activeUnitId && session.permissions.includes(MANAGEMENT_PERMISSION)),
-  );
+export const managementUnits = (session: C.SessionContext) => unitsWithPermission(session, MANAGEMENT_PERMISSION);
 export const dimensions: Record<C.DashboardBreakdownDimension, string> = {
   unit: "Unidade",
   vaccine: "Vacina",
