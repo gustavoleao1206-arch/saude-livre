@@ -28,9 +28,8 @@ rede), com dois cartões, Pacientes e Fornecedores:
 - acompanhar a carga e ver o resultado.
 
 ## Base
-A worktree parte da `feature/claude-importacao-planilhas`. O arquivo `features/admin/audit-changes.ts` também está no
-escopo da T-0059: rode esta tarefa depois de a T-0059 entrar no `develop` (a base então passa a ser o `develop` com a
-importação). Não rodar antes de 02/12/2026, às 12h54 (cota do Codex).
+O `develop` do dia, com a importação (ADR-0033) e a T-0059. O arquivo `features/admin/audit-changes.ts` também estava no
+escopo da T-0059: esta tarefa só roda depois de a T-0059 entrar no `develop`.
 
 ## Arquivos reservados (trava)
 Os caminhos `allowed` de `.ai/scope/T-0057.json`.
@@ -47,3 +46,5 @@ Os caminhos `allowed` de `.ai/scope/T-0057.json`.
 ## Histórico
 - 2026-12-01 — criada (pending), com a API, a fachada e o prompt (Claude).
 - 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-importacao-planilhas` já entrou nele. Ordem combinada com o proprietário: T-0059, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.
+- 2026-12-02 — em andamento (worktree `codex-T-0057`), a partir da T-0059 revisada (`f593436`, a caminho do `develop`).
+- 2026-12-02 — aprovada na rodada 1 e integrada ao `develop` (parecer em `.ai/reports/T-0057-review.md`).

@@ -18,7 +18,7 @@ criada_em: 2026-11-29
 O proprietário pediu, em 27/11/2026, "gráficos dinâmicos com estrutura gerencial". A API está pronta (C-24, contratos 0.29.0, `5d24e0f`; `.ai/architecture/M06-revisao-financeiro.md`, seção 6). Ver o prompt.
 
 ## Base
-A worktree parte da `feature/claude-financeiro-gerencial` (o `develop` 910a592 mais a frente 2, a C-24 e esta tarefa). A T-0052 do M14 (o sino e a central de avisos) roda ao mesmo tempo: `components/shell/**` está fora do escopo.
+O `develop` do dia, que já tem a frente 2 e a C-24. `components/shell/**` continua fora do escopo (é da T-0059).
 
 ## Arquivos reservados (trava)
 Os caminhos `allowed` de `.ai/scope/T-0053.json`.
@@ -28,3 +28,4 @@ Os caminhos `allowed` de `.ai/scope/T-0053.json`.
 - 2026-11-29 — em andamento (in-progress): worktree `saude-livre-worktrees/codex-T-0053` a partir de b8b4191.
 - 2026-11-29 — **parada** e de volta a pending: o Codex respondeu que o limite de uso da conta acabou até 02/12/2026, 12h54 (sem compra de créditos: serviço pago). Nada foi feito na worktree `codex-T-0053`, que fica limpa para a retomada (`pnpm codex:task T-0053`). O backend (C-24, `5d24e0f`) está pronto.
 - 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-financeiro-gerencial` já entrou nele. Ordem combinada com o proprietário: T-0059, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.
+- 2026-12-02 — retomada (in-progress): worktree `codex-T-0053`, a partir da T-0059 e da T-0057 revisadas (`06ecd10`, a caminho do `develop`).
