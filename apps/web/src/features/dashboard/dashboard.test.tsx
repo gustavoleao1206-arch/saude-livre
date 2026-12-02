@@ -81,6 +81,7 @@ describe("Dashboard (sessão real, sem números inventados)", () => {
       "/usuarios",
       "/papeis",
       "/auditoria",
+      "/importar-planilhas",
       "/configuracoes",
       "/meu-perfil",
     ]);
