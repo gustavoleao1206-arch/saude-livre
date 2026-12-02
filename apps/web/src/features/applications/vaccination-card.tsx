@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
+import { NetworkBrand } from "@/components/shell/network-brand";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
@@ -17,6 +18,7 @@ type CardProps = {
 const modelNote = "As linhas do cartão seguem o modelo impresso da rede e estão a validar pelo responsável técnico.";
 
 function CardCover({ patient: p }: { patient: C.Patient }) {
+  const { brand } = useSession();
   const address = p.address;
   const fields = {
     Nome: p.displayName,
@@ -36,14 +38,18 @@ function CardCover({ patient: p }: { patient: C.Patient }) {
   return (
     <section className="vaccine-card-cover vaccine-card-sheet" aria-label="Capa do cartão">
       <header className="vaccine-card-brand">
-        <Image
-          src="/brand/saude-livre-marca-branca.png"
-          width={1200}
-          height={441}
-          unoptimized
-          loading="eager"
-          alt="Saúde Livre"
-        />
+        {brand ? (
+          <NetworkBrand brand={brand} />
+        ) : (
+          <Image
+            src="/brand/saude-livre-marca-branca.png"
+            width={1200}
+            height={441}
+            unoptimized
+            loading="eager"
+            alt="Saúde Livre"
+          />
+        )}
         <h2>Cartão de vacinas</h2>
       </header>
       <dl className="vaccine-card-person">

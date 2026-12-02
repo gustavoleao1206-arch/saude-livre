@@ -1,12 +1,17 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSession } from "@/lib/session/session-provider";
+import { NetworkBrand } from "@/components/shell/network-brand";
 import type { SaleReceipt } from "@sl/contracts";
 import { RECEIPT_NOTICE } from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Modal, formatMoney, dateTime, useCommerce } from "./shared";
 import "./print.css";
 export function Receipt({ receipt, onClose }: { receipt: SaleReceipt; onClose: () => void }) {
+  const { brand } = useSession();
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState(false);
   const { timezone } = useCommerce();
   const printRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -15,6 +20,7 @@ export function Receipt({ receipt, onClose }: { receipt: SaleReceipt; onClose: (
   }, []);
   const content = (
     <>
+      <NetworkBrand brand={brand ?? { name: "Saúde Livre", logoUrl: null }} />
       <h2>
         {receipt.kind === "refund" ? "Comprovante de devolução" : "Recibo de pagamento"} nº {receipt.number}{" "}
         {receipt.copy && "· 2ª via"}
@@ -57,7 +63,25 @@ export function Receipt({ receipt, onClose }: { receipt: SaleReceipt; onClose: (
         onClose={onClose}
       >
         <div className="space-y-3 text-sm">{content}</div>
-        <Button onClick={() => window.print()}>Imprimir</Button>
+        {printError && <p role="alert">Não foi possível preparar a impressão. Tente novamente.</p>}
+        <Button
+          loading={printing}
+          onClick={async () => {
+            setPrinting(true);
+            setPrintError(false);
+            try {
+              await Promise.all(Array.from(printRef.current?.querySelectorAll("img") ?? []).map((img) => img.decode()));
+              await document.fonts?.ready;
+              window.print();
+            } catch {
+              setPrintError(true);
+            } finally {
+              setPrinting(false);
+            }
+          }}
+        >
+          Imprimir
+        </Button>
       </Modal>
       {createPortal(
         <div ref={printRef} className="commerce-receipt space-y-3">

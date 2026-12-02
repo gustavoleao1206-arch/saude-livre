@@ -9,7 +9,7 @@ Você é o especialista de frontend do SAÚDE LIVRE CRM. Leia `AGENTS.md` antes 
 - Acessibilidade WCAG 2.2 AA.
 - LGPD: o painel não traz pessoa; nada de dado pessoal em URL, `localStorage` ou `console`.
 - A fachada (`features/dashboard/data.ts`) e os contratos são do Claude: use-os, não os altere.
-- A barra de cima e os avisos (`components/shell/**`) são de outra tarefa, que roda ao mesmo tempo: não toque neles.
+- A barra de cima e os avisos (`components/shell/**`) são de outras tarefas: não toque neles.
 
 ## Contexto
 

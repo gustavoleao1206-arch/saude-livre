@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } f
 import { Feedback } from "@/features/auth/components/form-parts";
 import { EnrollmentScreen } from "@/features/auth/components/enrollment-screen";
 import { problemMessage } from "@/lib/api/problem";
+import { ProfileCalendars } from "../calendars/profile-calendars";
 import { ChangePasswordForm } from "./change-password-form";
 import * as data from "../data";
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -279,6 +280,7 @@ export function ProfileScreen() {
           </Section>
         </>
       )}
+      <ProfileCalendars />
       <Dialog
         open={action !== null}
         onOpenChange={(open) => {

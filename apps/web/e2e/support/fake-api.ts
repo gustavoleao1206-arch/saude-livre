@@ -47,13 +47,22 @@ import {
   NOTIFICATION_ROUTINES,
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
-import { ProblemError } from "../../src/lib/api/problem";
+import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
 import { createFakeAppointmentsApi } from "./fake-appointments-api";
 import { createFakeCommerceApi } from "./fake-commerce-api";
 import { createFakeReportsApi } from "./fake-reports-api";
+import {
+  intercompanyBalance,
+  intercompanyClosing,
+  intercompanyClosings,
+  intercompanyEntries,
+  intercompanyReversedClosing,
+  intercompanySettings,
+} from "../../src/mocks/intercompany/fixtures";
+import { createDashboardManagementMock } from "../../src/mocks/dashboard-management/data";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
 
@@ -224,6 +233,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     const account = session.account;
     return SessionContextSchema.parse({
       ...base,
+      // (M15, T-0059) O aviso de demonstração vem da API: no build de produção, a API fictícia responde como uma rede
+      // de dados reais; fora dele, como a de demonstração.
+      demonstration: !production,
       activeUnitId: session.activeUnitId ?? base.activeUnitId,
       user: account
         ? {
@@ -332,6 +344,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         })),
       });
 
+    // A marca do endereço (login, Server Component): sem rede cadastrada para o domínio, a marca do produto.
+    if (method === "GET" && path === "/api/v1/public/brand") return json({ tenant: null, demonstration: !production });
+
     if (method === "GET" && path === "/api/v1/me") {
       const token = readCookie(req, names.session);
       if (token) lastMe.set(token, echoHeaders(req));
@@ -439,6 +454,50 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         idempotencyKey: header(req, "idempotency-key"),
       });
       if (result) return send(res, result.status, result.body);
+    }
+    // (T-0053) O painel gerencial: o mock do Codex (`src/mocks/dashboard-management`), o mesmo dos testes de componente.
+    // Como a API real, o `X-Unit-Id` precisa ser uma unidade da sessão e vira a unidade da requisição.
+    if (method === "GET" && /^\/api\/v1\/dashboard\/management(\/breakdown)?$/.test(path)) {
+      const { session } = requireStep(req, "authenticated");
+      let scoped = context(session);
+      const unitHeader = header(req, UNIT_HEADER);
+      if (unitHeader !== null) {
+        const unit = unitHeader.toLowerCase();
+        if (!scoped.units.some((u) => u.id === unit))
+          throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+        scoped = { ...scoped, activeUnitId: unit };
+      }
+      const mock = createDashboardManagementMock(scoped);
+      const query = Object.fromEntries(search) as never;
+      return json(path.endsWith("/breakdown") ? await mock.breakdown(query) : await mock.management(query));
+    }
+    // (T-0056) O acerto entre CNPJs, só as leituras: as massas do Codex (`src/mocks/intercompany/fixtures.ts`). As
+    // configurações do Financeiro mostram o cartão da chave da rede e da taxa.
+    if (method === "GET" && path.startsWith("/api/v1/finance/intercompany/")) {
+      requireStep(req, "authenticated");
+      const rest = path.slice("/api/v1/finance/intercompany/".length);
+      const reads: Record<string, unknown> = {
+        settings: intercompanySettings,
+        entries: intercompanyEntries,
+        balances: intercompanyBalance,
+        closings: intercompanyClosings,
+      };
+      if (reads[rest]) return json(reads[rest]);
+      const closing = [intercompanyClosing, intercompanyReversedClosing].find((c) => rest === `closings/${c.id}`);
+      if (closing) return json(closing);
+    }
+    // (T-0058) A agenda no calendário: o mês só com as contagens (sem agendamentos inventados) e os links .ics, vazios.
+    // Antes das rotas da agenda, que leriam "calendar" como o id de um agendamento.
+    if (method === "GET" && path === "/api/v1/appointments/calendar") {
+      const { session } = requireStep(req, "authenticated");
+      const scoped = context(session);
+      const unit = scoped.units.find((u) => u.id === (search.get("unitId") ?? scoped.activeUnitId));
+      if (!unit) throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+      return json({ unitId: unit.id, timezone: unit.timezone, days: [] });
+    }
+    if (method === "GET" && (path === "/api/v1/calendar-feeds" || path === "/api/v1/calendar-feeds/network")) {
+      requireStep(req, "authenticated");
+      return json({ items: [] });
     }
     if (reports.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");
