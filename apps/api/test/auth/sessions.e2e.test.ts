@@ -112,12 +112,17 @@ describe('sessões e Meu perfil (sl_test)', () => {
     expect(context.units.map((u) => u.code).sort()).toEqual(['MCZ-01', 'REC-01']);
     const recife = context.units.find((u) => u.code === 'REC-01')!;
     const salvador = net.units.find((u) => u.code === 'SSA-01')!;
+    // (0.35.0) Cada unidade traz as permissões efetivas dela: as da ativa são as de `permissions`, e as de
+    // Recife são as que valem depois da troca.
+    expect(context.units.find((u) => u.id === context.activeUnitId)!.permissions).toEqual(context.permissions);
+    expect(recife.permissions?.length).toBeGreaterThan(0);
 
     const before = browser.cookies.get(SESSION)!;
     let res = await browser.put('/me/active-unit', { unitId: recife.id });
     expectStatus(res, 200);
     context = SessionContextSchema.parse(res.body);
     expect(context.activeUnitId).toBe(recife.id);
+    expect(context.permissions).toEqual(recife.permissions);
     expect(browser.cookies.get(SESSION)).not.toBe(before);
     const stale = browser.clone();
     stale.cookies.set(SESSION, before);

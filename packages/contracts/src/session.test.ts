@@ -61,6 +61,14 @@ describe('SessionContextSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('(0.35.0) aceita as permissões de cada unidade, só do catálogo, e continua válido sem elas', () => {
+    const withPermissions = { ...validSession, units: [{ ...unitA, permissions: ['appointments.read'] }] };
+    expect(SessionContextSchema.safeParse(withPermissions).success).toBe(true);
+    const unknown = { ...validSession, units: [{ ...unitA, permissions: ['root.all'] }] };
+    expect(SessionContextSchema.safeParse(unknown).success).toBe(false);
+    expect(SessionContextSchema.safeParse(validSession).success).toBe(true);
+  });
+
   it('rejeita UF inválida', () => {
     const result = SessionContextSchema.safeParse({ ...validSession, units: [{ ...unitA, uf: 'pe' }] });
     expect(result.success).toBe(false);
