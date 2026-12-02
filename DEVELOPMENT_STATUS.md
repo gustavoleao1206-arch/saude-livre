@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 28/11/2026 pelo Claude._
+_Atualizado em 02/12/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -314,8 +314,11 @@ _Atualizado em 28/11/2026 pelo Claude._
     - o webhook continua gravando as respostas, que são fatos de mensagens já enviadas.
 
     Testes nas suítes fiscal, do emissor nacional, da agenda, da RNDS e da importação.
+  - **Telas (T-0059, antes T-M15):** aprovadas e integradas em 02/12 (`.ai/reports/T-0059-review.md`): a escolha da
+    rede no login, a marca da rede (login, barra lateral e impressos), `/configuracoes/marca`, `/configuracoes/exportacao`
+    e o aviso dos limites. O aviso de demonstração passou a vir da API (`demonstration`), não do `NODE_ENV`. Sem
+    logotipo cadastrado, o cartão de vacinas e os recibos mostram o nome da rede.
   - **Próximo:**
-    - as telas (T-M15, Codex, a partir de 02/12);
     - o E2E de ponta a ponta com duas redes;
     - as perguntas M15-5 a M15-8 (seção 10 da análise).
 - **Telas do calendário (M07):** preparadas na **T-0058** em 01/12. Ela tem ficha, prompt, escopo e as fachadas `features/appointments/calendar-data.ts` (a contagem do mês e a grade) e `features/profile/calendar-feeds-data.ts` (os links .ics, os do próprio usuário e os da rede). As telas são:
@@ -325,7 +328,8 @@ _Atualizado em 28/11/2026 pelo Claude._
   - "Calendários assinados" para o administrador.
 
   Roda depois da T-0053, porque as duas mexem no Dashboard.
-- **Ordem do Codex combinada com o proprietário (01/12):** T-M15, T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058. As fichas pendentes passaram a ter o `develop` do dia como base.
+- **Ordem do Codex combinada com o proprietário (01/12):** T-M15 (T-0059), T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058. As fichas pendentes passaram a ter o `develop` do dia como base.
+  - **02/12:** a T-0059 e a T-0057 ("Importar planilhas", `.ai/reports/T-0057-review.md`) estão aprovadas e integradas, cada uma com o E2E de ponta a ponta (`fullstack-saas` e `fullstack-imports`). A T-0053 está em revisão, e a T-0055 com o Codex.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

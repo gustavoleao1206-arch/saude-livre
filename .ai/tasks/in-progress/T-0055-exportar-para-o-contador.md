@@ -31,3 +31,4 @@ tipos, testes e prettier verdes.
 - 2026-12-01 — criada (pending), com a fachada da exportação e os stubs do mock (Claude). Não rodar o Codex antes de
   02/12/2026, às 12h54 (cota do Codex).
 - 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-m13-exportacao-contabil` já entrou nele.
+- 2026-12-02 — em andamento (worktree `codex-T-0055`), a partir da T-0059, da T-0057 e da T-0053 revisadas (`a49666b`, a caminho do `develop`).
