@@ -22,6 +22,24 @@ vi.mock("@/features/profile/calendar-feeds-data", async (original) => ({
   createCalendarFeedsData: () => api,
 }));
 const session = getMockSession("admin");
+const managerSession: C.SessionContext = {
+  ...getMockSession("gerente"),
+  permissions: ["appointments.read"],
+  networkPermissions: [],
+  units: [
+    { ...session.units[0]!, permissions: ["appointments.read"] },
+    { ...session.units[2]!, permissions: ["appointments.read"] },
+    {
+      ...session.units[1]!,
+      code: "SSA-01",
+      name: "Salvador",
+      city: "Salvador",
+      uf: "BA",
+      timezone: "America/Bahia",
+      permissions: [],
+    },
+  ],
+};
 const feed: C.CalendarFeed = {
   id: "019a0000-0000-7000-8000-000000000009",
   unitId: session.activeUnitId,
@@ -149,6 +167,51 @@ it("revoga somente depois da confirmação e devolve o foco", async () => {
   expect(await screen.findByText("Link revogado.")).toBeVisible();
   expect(api.revoke).toHaveBeenCalledExactlyOnceWith(feed.id, expect.any(String));
   expect(await screen.findByText("Nenhum link em vigor")).toBeVisible();
+});
+
+it("oferece MCZ e REC, inicia na ativa e gera o link de REC com MCZ ativa", async () => {
+  const user = userEvent.setup();
+  const rec = managerSession.units[1]!;
+  api.create.mockResolvedValue({ ...created, feed: { ...feed, unitId: rec.id, unitName: rec.name } });
+  render(tree(undefined, managerSession));
+  await screen.findByText("Nenhum link de assinatura");
+  const selector = screen.getByRole("combobox", { name: "Unidade" });
+  expect(
+    within(selector)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Ponta Verde", "Boa Viagem"]);
+  expect(selector).toHaveValue(managerSession.activeUnitId);
+  expect(
+    screen.queryByText("Para conferir o acesso em outra unidade, selecione-a no seletor de unidade do sistema."),
+  ).not.toBeInTheDocument();
+  await user.selectOptions(selector, rec.id);
+  await user.click(screen.getByRole("button", { name: "Gerar link de assinatura" }));
+  expect(within(screen.getByRole("dialog")).getByText(rec.name)).toBeVisible();
+  expect(api.create).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await screen.findByDisplayValue(secret);
+  expect(api.create).toHaveBeenCalledExactlyOnceWith(rec.id, expect.any(String));
+});
+
+it("mantém REC como seleção inicial quando ela é a ativa", async () => {
+  render(tree(undefined, { ...managerSession, activeUnitId: managerSession.units[1]!.id }));
+  await screen.findByText("Nenhum link de assinatura");
+  expect(screen.getByRole("combobox", { name: "Unidade" })).toHaveValue(managerSession.units[1]!.id);
+});
+
+it("oculta Calendários com SSA ativa sem permissão, mesmo com acesso em MCZ e REC", () => {
+  render(tree(undefined, { ...managerSession, activeUnitId: managerSession.units[2]!.id, permissions: [] }));
+  expect(screen.queryByRole("region", { name: "Calendários" })).not.toBeInTheDocument();
+  expect(api.list).not.toHaveBeenCalled();
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+it("a permissão de rede exibe a seção e todas as unidades mesmo sem permissão na ativa", async () => {
+  render(tree(undefined, { ...managerSession, permissions: [], networkPermissions: ["appointments.read"] }));
+  await screen.findByText("Nenhum link de assinatura");
+  expect(screen.getByRole("region", { name: "Calendários" })).toBeVisible();
+  expect(within(screen.getByRole("combobox", { name: "Unidade" })).getAllByRole("option")).toHaveLength(3);
 });
 
 it("filtra unidades pelas permissões conhecidas e desmonta o segredo ao trocar unidade", async () => {

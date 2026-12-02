@@ -5,9 +5,18 @@
 // - Meu perfil > Calendários: o aviso de LGPD antes de gerar, o endereço uma vez só, o .ics buscado de verdade (sem
 //   nome de paciente), o painel fechado sem o endereço na tela e a revogação, depois da qual o .ics não responde;
 // - "Calendários assinados" do administrador;
+// - (T-0060) uma Recepção de duas unidades gera o link da outra sem trocar a unidade ativa;
 // - axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
+import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import {
+  CSRF_HEADER,
+  CSRF_HEADER_VALUE,
+  type CreateUserResponse,
+  type RoleList,
+  type SessionContext,
+} from "@sl/contracts";
 import { WEB_ORIGIN } from "./support/env";
 import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
@@ -15,6 +24,8 @@ import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
 // IP de documentação (RFC 5737), diferente dos outros specs de ponta a ponta.
 const IP = "192.0.2.107";
+const RECEPTION_IP = "192.0.2.108";
+const RECEPTION_PASSWORD = `Senha calendário ${randomUUID()}`;
 // Os rótulos da situação (CALENDAR_FEED_STATE_LABELS, em features/profile/calendar-feeds-data.ts).
 const STATE = { active: "Em vigor", revoked: "Revogado" } as const;
 
@@ -170,4 +181,95 @@ test("Meu perfil > Calendários: o aviso, o endereço uma vez só, o .ics e a re
   await expect(section.getByText(STATE.revoked).first()).toBeVisible();
   const after = await ctx.request.get(address);
   expect(after.status()).toBeGreaterThanOrEqual(400);
+});
+
+// T-0060 (0.35.0): as permissões de cada unidade na sessão. Uma Recepção de MCZ e REC (Caixa na SSA, sem
+// `appointments.read`) vê as duas unidades no seletor do link, gera o da REC sem trocar a unidade ativa e não vê a SSA.
+test("a Recepção de duas unidades gera o link da outra unidade sem trocar a ativa", async ({ browser }) => {
+  test.setTimeout(300_000);
+  const me = (await (await admin.request.get("/api/v1/me")).json()) as SessionContext;
+  const unit = (code: string) => me.units.find((u) => u.code === code)!;
+  const [mcz, rec, ssa] = [unit("MCZ-01"), unit("REC-01"), unit("SSA-01")];
+  const headers = { [CSRF_HEADER]: CSRF_HEADER_VALUE, Origin: WEB_ORIGIN, "X-Unit-Id": me.activeUnitId };
+  const roles = (await (await admin.request.get("/api/v1/roles", { headers })).json()) as RoleList;
+  const roleOf = (name: string) => roles.items.find((r) => r.isSystem && r.name === name)!.id;
+  const tag = randomUUID().slice(0, 8);
+  const email = `recepcao.calendario.${tag}@rede-demo.test`;
+  const created = await admin.request.post("/api/v1/users", {
+    headers: { ...headers, "Idempotency-Key": randomUUID() },
+    data: {
+      name: `Recepção Calendário ${tag}`,
+      email,
+      memberships: [
+        { roleId: roleOf("Recepção"), unitId: mcz.id },
+        { roleId: roleOf("Recepção"), unitId: rec.id },
+        { roleId: roleOf("Caixa"), unitId: ssa.id },
+      ],
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { credentials } = (await created.json()) as CreateUserResponse;
+
+  const rctx = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "pt-BR",
+    timezoneId: "America/Recife",
+    reducedMotion: "reduce",
+    extraHTTPHeaders: { "X-Forwarded-For": RECEPTION_IP },
+  });
+  try {
+    const p = await rctx.newPage();
+    await p.goto("/login");
+    await p.getByLabel("E-mail", { exact: true }).fill(email);
+    await p.getByLabel("Senha", { exact: true }).fill(credentials.temporaryPassword);
+    await p.getByRole("button", { name: "Entrar", exact: true }).click();
+    await expect(p).toHaveURL(/\/login\/nova-senha$/);
+    await p.getByLabel("Nova senha", { exact: true }).fill(RECEPTION_PASSWORD);
+    await p.getByLabel("Confirme a nova senha").fill(RECEPTION_PASSWORD);
+    await p.getByRole("button", { name: "Salvar nova senha" }).click();
+    await expect(p).toHaveURL(/\/dashboard$/);
+
+    const before = (await (await p.request.get("/api/v1/me")).json()) as SessionContext;
+    expect(before.networkPermissions).not.toContain("appointments.read");
+    const active = before.activeUnitId;
+    expect([mcz.id, rec.id]).toContain(active);
+    const other = active === mcz.id ? rec : mcz;
+
+    await p.goto("/meu-perfil");
+    const section = p.getByRole("region", { name: "Calendários", exact: true }).first();
+    await expect(section).toBeVisible();
+    await settled(p);
+    const select = section.getByRole("combobox", { name: "Unidade", exact: true });
+    const options = await select.locator("option").allTextContents();
+    expect(options.sort()).toEqual([mcz.name, rec.name].sort());
+    await expect(section.getByText("selecione-a no seletor de unidade do sistema")).toHaveCount(0);
+    await visual(p, "Calendários · duas unidades");
+
+    await select.selectOption(other.id);
+    await section.getByRole("button", { name: "Gerar link de assinatura" }).click();
+    const dialog = p.getByRole("dialog");
+    await expect(dialog).toContainText("sem o nome do paciente");
+    await dialog.getByRole("button", { name: "Confirmar" }).click();
+    await expect(dialog.getByRole("heading", { name: "Seu link de assinatura" })).toBeVisible();
+    const address = await dialog.getByRole("textbox").inputValue();
+    expect((await rctx.request.get(address)).status()).toBe(200);
+    await dialog.getByRole("button", { name: "Fechar painel" }).click();
+    await expect(dialog).toBeHidden();
+
+    // O link é da outra unidade, e a unidade ativa não mudou.
+    const after = (await (await p.request.get("/api/v1/me")).json()) as SessionContext;
+    expect(after.activeUnitId).toBe(active);
+    const feeds = await p.request.get("/api/v1/calendar-feeds", { headers: { "X-Unit-Id": active } });
+    expect(feeds.status()).toBe(200);
+    const mine = ((await feeds.json()) as { items: { unitId: string; revokedAt: string | null }[] }).items;
+    expect(mine.filter((f) => f.revokedAt === null).map((f) => f.unitId)).toEqual([other.id]);
+
+    // Revogar: o calendário assinado para de receber.
+    await section.getByRole("button", { name: "Revogar" }).first().click();
+    await p.getByRole("dialog").getByRole("button", { name: "Confirmar" }).click();
+    await expect(p.getByRole("dialog")).toBeHidden();
+    expect((await rctx.request.get(address)).status()).toBeGreaterThanOrEqual(400);
+  } finally {
+    await rctx.close();
+  }
 });
