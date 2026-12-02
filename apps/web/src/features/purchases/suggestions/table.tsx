@@ -2,7 +2,7 @@ import type { PurchaseSuggestion } from "@sl/contracts";
 import { PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS } from "@sl/contracts";
 import { Input } from "@/components/ui/input";
 import { draftDoses } from "@/features/purchases/suggestions-data";
-import styles from "./table.module.css";
+import "./suggestions-table.css";
 
 export type DraftFields = { packs: string; packPrice: string };
 export type Product = PurchaseSuggestion["products"][number];
@@ -37,8 +37,8 @@ export function SuggestionsTable({
   onEdit: (product: Product, value: Partial<DraftFields>) => void;
 }) {
   return (
-    <div className={styles.container}>
-      <table className={styles.table} role="table">
+    <div className="purchase-suggestions">
+      <table className="purchase-suggestions-table" role="table">
         <caption className="pb-4 text-left text-sm text-muted-foreground">
           Sugestão de compra por vacina · cobertura de {numberLabel(coverageDays)} dias
         </caption>
@@ -56,7 +56,7 @@ export function SuggestionsTable({
         </thead>
         {items.map((item) => (
           <tbody key={item.vaccineId} role="rowgroup">
-            <tr role="row" className={styles.metrics}>
+            <tr role="row" className="purchase-suggestions-metrics">
               <th scope="row" role="rowheader" className="text-left">
                 {item.vaccineName}
                 {item.suggestedDoses === 0 && (
@@ -65,14 +65,14 @@ export function SuggestionsTable({
               </th>
               {columns.map(([key, label]) => (
                 <td key={key} role="cell" className={key === "suggestedDoses" ? "bg-primary/5 font-semibold" : ""}>
-                  <span className={styles.mobileLabel} aria-hidden="true">
+                  <span className="purchase-suggestions-label" aria-hidden="true">
                     {label}
                   </span>
                   <span className="tabular-nums">{numberLabel(item[key])}</span>
                 </td>
               ))}
             </tr>
-            <tr role="row" className={styles.details}>
+            <tr role="row" className="purchase-suggestions-details">
               <td role="cell" colSpan={10}>
                 <details className="rounded-lg border p-3 text-sm">
                   <summary className="min-h-6 cursor-pointer font-medium text-link focus-visible:outline-2 focus-visible:outline-ring">

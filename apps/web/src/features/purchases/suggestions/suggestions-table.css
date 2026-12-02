@@ -1,0 +1,87 @@
+/* A tabela da sugestão de compra (T-0054). CSS GLOBAL, com nomes únicos: a regra do Turbopack em next.config.ts
+   ("*.css" como "*.css") trata também os .module.css como globais, e o `styles.x` de um CSS Module chegava
+   vazio (a tabela ficava sem classe e não virava cartões em telas estreitas). */
+.purchase-suggestions {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.purchase-suggestions-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.purchase-suggestions-table th,
+.purchase-suggestions-table td {
+  padding: 0.75rem;
+  vertical-align: top;
+}
+
+.purchase-suggestions-table thead th {
+  background: var(--muted);
+  text-align: left;
+  font-weight: 500;
+}
+
+.purchase-suggestions-table thead th:first-child {
+  width: 16%;
+}
+
+.purchase-suggestions-metrics th,
+.purchase-suggestions-metrics td {
+  border-top: 1px solid var(--border);
+}
+
+.purchase-suggestions-details > td {
+  padding-bottom: 1.5rem;
+}
+
+.purchase-suggestions-label {
+  display: none;
+}
+
+@container (max-width: 1100px) {
+  .purchase-suggestions-table,
+  .purchase-suggestions-table caption,
+  .purchase-suggestions-table tbody,
+  .purchase-suggestions-table tr,
+  .purchase-suggestions-table th,
+  .purchase-suggestions-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .purchase-suggestions-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .purchase-suggestions-table tbody {
+    margin-bottom: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--card);
+  }
+
+  .purchase-suggestions-metrics th {
+    border: 0;
+    font-size: 1rem;
+  }
+
+  .purchase-suggestions-table .purchase-suggestions-metrics td {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .purchase-suggestions-label {
+    display: inline;
+  }
+}
