@@ -47,7 +47,7 @@ test("troca de unidade vale no servidor e sair encerra a sessão", async ({ page
   await useProfile(context, "admin");
   await page.goto("/dashboard");
   await page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" }).click();
-  await page.getByRole("option", { name: /Boa Viagem/ }).click();
+  await page.getByRole("option", { name: /^Boa Viagem Recife/ }).click();
   await expect(page.getByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
   await expect(page.getByText("Unidade alterada para Boa Viagem")).toBeVisible();
   await page.reload();
