@@ -98,7 +98,7 @@ test("o painel gerencial: indicadores da API, filtros na URL, tabela do gráfico
   await visual(admin, "painel gerencial");
 
   // Os filtros vão para a URL, só com os parâmetros agregados.
-  await panel.getByLabel("Período", { exact: true }).selectOption({ label: "Últimos 90 dias" });
+  await panel.getByRole("combobox", { name: "Período", exact: true }).selectOption({ label: "Últimos 90 dias" });
   await expect(admin).toHaveURL(/[?&]period=days90(&|$)/);
   const keys = [...new URL(admin.url()).searchParams.keys()];
   expect(
