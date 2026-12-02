@@ -59,6 +59,9 @@ export function CommercePage({
           ["/financeiro/contas", "Contas e extratos"],
           ["/financeiro/transferencias", "Transferências"],
           ["/financeiro/configuracoes", "Configurações"],
+          ...(session.networkPermissions.includes("finance.read")
+            ? [["/financeiro/acerto-entre-cnpjs", "Acerto entre CNPJs"]]
+            : []),
           ...(!session.permissions.includes("sales.approve") &&
           (session.permissions.includes("finance.read") || session.permissions.includes("finance.write"))
             ? [["/vendas/aprovacoes", "Conferência de caixas"]]
