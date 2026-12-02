@@ -98,7 +98,7 @@ test("o painel gerencial: indicadores da API, filtros na URL, tabela do gráfico
   await visual(admin, "painel gerencial");
 
   // Os filtros vão para a URL, só com os parâmetros agregados.
-  await panel.getByLabel("Período").selectOption({ label: "Últimos 90 dias" });
+  await panel.getByRole("combobox", { name: "Período", exact: true }).selectOption({ label: "Últimos 90 dias" });
   await expect(admin).toHaveURL(/[?&]period=days90(&|$)/);
   const keys = [...new URL(admin.url()).searchParams.keys()];
   expect(
@@ -110,7 +110,8 @@ test("o painel gerencial: indicadores da API, filtros na URL, tabela do gráfico
   // Vendas: o gráfico tem a tabela equivalente.
   await panel.getByRole("tab", { name: "Vendas" }).click();
   const sales = panel.getByRole("tabpanel");
-  await sales.getByRole("button", { name: "Mostrar tabela" }).first().click();
+  // "Mostrar tabela" é o summary de um details (a tabela equivalente ao gráfico).
+  await sales.locator("summary", { hasText: "Mostrar tabela" }).first().click();
   await expect(sales.getByRole("table").first()).toBeVisible();
   await expect(sales.locator("caption").first()).not.toBeEmpty();
   await visual(admin, "painel gerencial · vendas com a tabela");

@@ -1,5 +1,8 @@
 "use client";
 import { useCallback, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { MonthView, validCalendarDate } from "./calendar/month-view";
+import { WeekView } from "./calendar/week-view";
 import { AppointmentPackageCoverage } from "./package-coverage";
 import Link from "next/link";
 import * as C from "@sl/contracts";
@@ -97,7 +100,10 @@ export function AgendaPage() {
 }
 function Agenda() {
   const { api, unitId, can } = useAppointments();
-  const schedule = useLoad(useCallback(() => api.schedule(unitId), [api, unitId]));
+  const query = useSearchParams();
+  const view = query.get("visao") === "mes" ? "mes" : query.get("visao") === "semana" ? "semana" : "lista";
+  const requestedDate = query.get("data");
+  const selectedDate = validCalendarDate(requestedDate) ? requestedDate : undefined;
   const followUp = useLoad(useCallback(() => api.followUp({ unitId }), [api, unitId]));
   return (
     <>
@@ -115,52 +121,74 @@ function Agenda() {
             Grade da unidade
           </Link>
         )}
+        {can("admin.users.manage") && (
+          <Link className={linkClass} href="/agendamentos/calendarios-assinados">
+            Calendários assinados
+          </Link>
+        )}
       </nav>
+      <nav aria-label="Visão" className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">Visão</span>
+        {(
+          [
+            ["lista", "Lista"],
+            ["semana", "Semana"],
+            ["mes", "Mês"],
+          ] as const
+        ).map(([value, label]) => (
+          <Link
+            key={value}
+            aria-current={view === value ? "page" : undefined}
+            className={`${linkClass} ${view === value ? "bg-primary text-primary-foreground hover:bg-primary/90" : ""}`}
+            href={
+              value === "lista"
+                ? "/agendamentos"
+                : `/agendamentos?visao=${value}${selectedDate ? `&data=${selectedDate}` : ""}`
+            }
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      {view === "mes" ? (
+        <MonthView key={selectedDate} initialDate={selectedDate} />
+      ) : view === "semana" ? (
+        <WeekView key={selectedDate} initialDate={selectedDate} />
+      ) : (
+        <AgendaList onUpdate={followUp.reload} />
+      )}
       <Loading loading={false} error={followUp.error} reload={followUp.reload} />
+    </>
+  );
+}
+function AgendaList({ onUpdate }: { onUpdate: () => void }) {
+  const { api, unitId } = useAppointments();
+  const schedule = useLoad(useCallback(() => api.schedule(unitId), [api, unitId]));
+  return (
+    <>
       <Loading loading={schedule.loading} error={schedule.error} reload={schedule.reload} />
       {schedule.data &&
-        (schedule.data.configured ? (
-          <AgendaPeriod schedule={schedule.data} onUpdate={followUp.reload} />
-        ) : (
-          <NoSchedule />
-        ))}
+        (schedule.data.configured ? <AgendaPeriod schedule={schedule.data} onUpdate={onUpdate} /> : <NoSchedule />)}
     </>
   );
 }
 function AgendaPeriod({ schedule, onUpdate }: { schedule: C.UnitSchedule; onUpdate: () => void }) {
   const { api, unitId } = useAppointments();
   const [day, setDay] = useState(() => C.localDateTimeOf(new Date(), schedule.timezone).date);
-  const [view, setView] = useState<"day" | "week">("day");
-  const from = view === "day" ? day : C.addDays(day, 1 - C.weekdayOf(day));
-  const to = view === "day" ? day : C.addDays(from, 6);
+  const from = day;
+  const to = day;
   const list = useLoad(useCallback(() => api.list({ unitId, from, to }), [api, unitId, from, to]));
-  const days = Array.from({ length: view === "day" ? 1 : 7 }, (_, i) => C.addDays(from, i));
+  const days = [day];
   return (
     <>
       <div className="surface flex flex-wrap items-center gap-2 p-3">
-        <div role="group" aria-label="Visão da agenda" className="flex gap-2">
-          <Button
-            variant={view === "day" ? "default" : "outline"}
-            aria-pressed={view === "day"}
-            onClick={() => setView("day")}
-          >
-            Dia
-          </Button>
-          <Button
-            variant={view === "week" ? "default" : "outline"}
-            aria-pressed={view === "week"}
-            onClick={() => setView("week")}
-          >
-            Semana
-          </Button>
-        </div>
-        <Button variant="outline" onClick={() => setDay(C.addDays(day, view === "day" ? -1 : -7))}>
+        <Button variant="outline" onClick={() => setDay(C.addDays(day, -1))}>
           Anterior
         </Button>
         <Button variant="outline" onClick={() => setDay(C.localDateTimeOf(new Date(), schedule.timezone).date)}>
           Hoje
         </Button>
-        <Button variant="outline" onClick={() => setDay(C.addDays(day, view === "day" ? 1 : 7))}>
+        <Button variant="outline" onClick={() => setDay(C.addDays(day, 1))}>
           Próximo
         </Button>
         <span className="text-sm">

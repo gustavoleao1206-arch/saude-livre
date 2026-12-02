@@ -19,22 +19,27 @@ export function BrandPage() {
 function BrandContent() {
   const api = useSaas();
   const result = useLoad(api.brand);
+  // Salvar atualiza a sessão (router.refresh) e a marca é lida de novo: o editor continua na tela enquanto isso, e a
+  // mensagem de sucesso fica fora dele, para não sumir quando ele volta com os dados novos.
+  const [saved, setSaved] = useState("");
   return (
     <>
-      <LoadState loading={result.loading} error={result.error} retry={result.refresh} />
-      {!result.loading && !result.error && result.data && (
-        <BrandEditor key={JSON.stringify(result.data)} initial={result.data} />
+      <LoadState loading={result.loading && !result.data} error={result.error} retry={result.refresh} />
+      <p role="status" className="text-sm">
+        {saved}
+      </p>
+      {!result.error && result.data && (
+        <BrandEditor key={JSON.stringify(result.data)} initial={result.data} setSaved={setSaved} />
       )}
     </>
   );
 }
-function BrandEditor({ initial }: { initial: BrandSettings }) {
+function BrandEditor({ initial, setSaved }: { initial: BrandSettings; setSaved: (message: string) => void }) {
   const api = useSaas();
   const router = useRouter();
   const [settings, setSettings] = useState(initial);
   const [name, setName] = useState(initial.displayName ?? "");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
   async function change(action: () => Promise<BrandSettings>) {
     setBusy(true);
@@ -138,9 +143,6 @@ function BrandEditor({ initial }: { initial: BrandSettings }) {
             {error}
           </p>
         )}
-        <p role="status" className="text-sm">
-          {saved}
-        </p>
       </section>
       <section className="surface space-y-3 p-5">
         <h2 className="font-semibold">Endereços</h2>

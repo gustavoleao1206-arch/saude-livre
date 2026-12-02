@@ -107,7 +107,7 @@ test("exportar para o contador: o CNPJ, o mês sugerido e o pacote .zip da API",
   await dialog.getByRole("button", { name: "Baixar pacote (.zip)" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(
-    new RegExp(`^exportacao-contabil_\\d{14}_${await month.inputValue()}\\.zip$`),
+    new RegExp(`^exportacao-contabil_[0-9A-Z]{14}_${await month.inputValue()}\\.zip$`),
   );
   const bytes = await readFile((await file.path())!);
   // Um ZIP de verdade (PK\x03\x04), montado pela API.

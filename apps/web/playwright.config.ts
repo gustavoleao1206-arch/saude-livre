@@ -30,6 +30,8 @@ const APPOINTMENTS_REAL_SPEC = /appointments-real\.spec\.ts$/;
 const REPORTS_REAL_SPEC = /reports-real\.spec\.ts$/;
 const MULTIUNIT_REAL_SPEC = /multiunit-real\.spec\.ts$/;
 const NOTIFICATIONS_REAL_SPEC = /notifications-real\.spec\.ts$/;
+// M07 (T-0058): a agenda no calendário e os links .ics, com a conta do administrador.
+const CALENDAR_REAL_SPEC = /calendar-real\.spec\.ts$/;
 // M14b (T-0054): a sugestão de compra, na unidade de Fortaleza, com a conta do administrador.
 const PURCHASE_SUGGESTIONS_REAL_SPEC = /purchase-suggestions-real\.spec\.ts$/;
 // M10c (T-0056): o acerto entre CNPJs, só leituras, com a conta do administrador.
@@ -124,46 +126,56 @@ export default defineConfig({
           dependencies: ["fullstack"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // M14b: só precisa do primeiro acesso do administrador (fluxo-real).
+        // M07: na fila das telas de 02/12 (ver abaixo).
+        {
+          name: "fullstack-calendar",
+          testMatch: CALENDAR_REAL_SPEC,
+          dependencies: ["fullstack-purchase-suggestions"],
+          use: { ...devices["Desktop Chrome"] },
+        },
+        // M14b: na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-purchase-suggestions",
           testMatch: PURCHASE_SUGGESTIONS_REAL_SPEC,
-          dependencies: ["fullstack"],
+          dependencies: ["fullstack-intercompany"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // ADR-0030: só precisa do primeiro acesso do administrador (fluxo-real).
+        // ADR-0030: na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-intercompany",
           testMatch: INTERCOMPANY_REAL_SPEC,
-          dependencies: ["fullstack"],
+          dependencies: ["fullstack-fiscal-export"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // ADR-0032: só precisa do primeiro acesso do administrador (fluxo-real).
+        // ADR-0032: na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-fiscal-export",
           testMatch: FISCAL_EXPORT_REAL_SPEC,
-          dependencies: ["fullstack"],
+          dependencies: ["fullstack-dashboard"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // C-24: só precisa do primeiro acesso do administrador (fluxo-real).
+        // C-24: na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-dashboard",
           testMatch: DASHBOARD_REAL_SPEC,
-          dependencies: ["fullstack"],
+          dependencies: ["fullstack-imports"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // ADR-0033: só precisa do primeiro acesso do administrador (fluxo-real).
+        // ADR-0033: na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-imports",
           testMatch: IMPORTS_REAL_SPEC,
-          dependencies: ["fullstack"],
+          dependencies: ["fullstack-saas"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // M15 (ADR-0027, ADR-0029 e ADR-0031): só precisa do primeiro acesso do administrador (fluxo-real).
+        // As telas do Codex de 02/12 (T-0059, T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058) numa FILA, depois do
+        // multiunit e do notifications: todos entram como o administrador, e cada login gasta um passo TOTP diferente
+        // (30 s). Em paralelo, a fila de passos passava dos 180 s do multiunit.
+        // M15 (ADR-0027, ADR-0029 e ADR-0031): na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-saas",
           testMatch: SAAS_REAL_SPEC,
-          dependencies: ["fullstack"],
+          dependencies: ["fullstack-multiunit", "fullstack-notifications"],
           use: { ...devices["Desktop Chrome"] },
         },
       ]
@@ -182,6 +194,7 @@ export default defineConfig({
             REPORTS_REAL_SPEC,
             MULTIUNIT_REAL_SPEC,
             NOTIFICATIONS_REAL_SPEC,
+            CALENDAR_REAL_SPEC,
             PURCHASE_SUGGESTIONS_REAL_SPEC,
             INTERCOMPANY_REAL_SPEC,
             FISCAL_EXPORT_REAL_SPEC,
