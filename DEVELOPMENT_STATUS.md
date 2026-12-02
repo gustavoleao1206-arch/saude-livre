@@ -329,7 +329,10 @@ _Atualizado em 02/12/2026 pelo Claude._
 
   Roda depois da T-0053, porque as duas mexem no Dashboard.
 - **Ordem do Codex combinada com o proprietário (01/12):** T-M15 (T-0059), T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058. As fichas pendentes passaram a ter o `develop` do dia como base.
-  - **02/12:** a T-0059 e a T-0057 ("Importar planilhas", `.ai/reports/T-0057-review.md`) estão aprovadas e integradas, cada uma com o E2E de ponta a ponta (`fullstack-saas` e `fullstack-imports`). A T-0053 está em revisão, e a T-0055 com o Codex.
+  - **02/12 — as sete concluídas:** a T-0059, a T-0057, a T-0053 (painel gerencial), a T-0055 (exportar para o contador), a T-0056 (acerto entre CNPJs), a T-0054 (sugestão de compra) e a T-0058 (agenda no calendário) estão aprovadas e integradas, cada uma com o parecer em `.ai/reports/` e o E2E de ponta a ponta. Os sete specs novos rodam numa fila depois do `multiunit` e do `notifications`, porque todos entram como o administrador e cada login gasta um passo TOTP.
+  - **Pendências achadas na revisão:**
+    - a regra do Turbopack em `next.config.ts` (`"*.css"` como `"*.css"`) trata os `.module.css` como globais: o `features/finance/table.module.css` (T-0033) também não se aplica (os cartões das tabelas do financeiro em telas estreitas). A T-0054 passou a usar CSS global com nomes únicos;
+    - a sessão não traz as permissões por unidade: sem a permissão de rede, o painel gerencial e os links de calendário só oferecem a unidade ativa.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

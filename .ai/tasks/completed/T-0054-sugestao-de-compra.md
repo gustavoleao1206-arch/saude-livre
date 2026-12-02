@@ -37,3 +37,4 @@ Os caminhos `allowed` de `.ai/scope/T-0054.json`.
 ## Histórico
 - 2026-12-01 — criada (pending), com o backend do M14b no `develop` e a fachada pronta.
 - 2026-12-02 — em andamento (worktree `codex-T-0054`), a partir das tarefas anteriores revisadas (`237c73d`, a caminho do `develop`).
+- 2026-12-02 — aprovada na rodada 1 e integrada ao `develop` (parecer em `.ai/reports/T-0054-review.md`).
