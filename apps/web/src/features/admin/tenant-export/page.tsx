@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TENANT_EXPORT_STATUS_LABELS, type TenantExport } from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { problemMessage } from "@/lib/api/problem";
@@ -17,6 +17,14 @@ function ExportContent() {
   const api = useSaas();
   const result = useLoad(api.listExports);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  // Depois de confirmar ou cancelar, o botão de origem some com a lista nova: o foco vai a "Atualizar lista" quando a
+  // lista termina de carregar (antes disso o botão está desabilitado e não recebe o foco).
+  const focusRefresh = useRef(false);
+  useEffect(() => {
+    if (!focusRefresh.current || result.loading) return;
+    focusRefresh.current = false;
+    refreshButton.current?.focus();
+  }, [result.loading]);
   return (
     <div className="space-y-6">
       <section className="surface space-y-4 p-5" aria-label="Como funciona a exportação">
@@ -52,8 +60,8 @@ function ExportContent() {
               item={item}
               refresh={result.refresh}
               onRemoved={() => {
+                focusRefresh.current = true;
                 result.refresh();
-                refreshButton.current?.focus();
               }}
             />
           ))}
