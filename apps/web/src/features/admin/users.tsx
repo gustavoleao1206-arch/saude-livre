@@ -1,4 +1,5 @@
 "use client";
+import { TenantLimitNotice, withLimitMessage } from "./limits/notice";
 import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
 import { ProfessionalRegistry } from "@/features/applications/professional-registry";
@@ -84,6 +85,7 @@ function UsersContent() {
       : "";
   return (
     <div className="space-y-5">
+      <TenantLimitNotice key={revision} kind="activeUsers" />
       <div className="flex justify-end">
         <Button id="admin-new-user" onClick={() => setCreating(true)}>
           Novo usuário
@@ -138,7 +140,7 @@ function UsersContent() {
             fields={userFields}
             submitLabel="Criar usuário"
             submit={async (value) => {
-              const response = await api.createUser(value);
+              const response = await withLimitMessage(api.createUser(value));
               setCreating(false);
               setSecret(response.credentials);
               setRevision((v) => v + 1);
@@ -376,7 +378,7 @@ function UserDetail({ id }: { id: string }) {
                 <ConfirmAction
                   label="Reativar usuário"
                   description="O usuário poderá voltar a acessar o sistema."
-                  action={() => api.setUserStatus(id, "active")}
+                  action={() => withLimitMessage(api.setUserStatus(id, "active"))}
                   onDone={result.refresh}
                 />
               )}

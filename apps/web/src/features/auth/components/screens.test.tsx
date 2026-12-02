@@ -11,7 +11,8 @@ import * as data from "../data";
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("../data", () => ({
-  login: vi.fn(),
+  loginWithChoice: vi.fn(),
+  selectLoginTenant: vi.fn(),
   verifyMfa: vi.fn(),
   changeRequiredPassword: vi.fn(),
   startMfaEnrollment: vi.fn(),
@@ -34,9 +35,8 @@ async function fillLogin() {
   fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
 }
 describe("Login", () => {
-  it("omite o aviso de demonstração em produção", () => {
-    vi.stubEnv("NODE_ENV", "production");
-    render(<LoginScreen />);
+  it("omite o aviso quando a API informa dados reais", () => {
+    render(<LoginScreen brand={{ tenant: null, demonstration: false }} />);
     expect(screen.queryByText("Ambiente de demonstração · dados fictícios")).not.toBeInTheDocument();
   });
   it("mantém o aviso de demonstração no ambiente de teste", () => {
@@ -44,7 +44,7 @@ describe("Login", () => {
     expect(screen.getByText("Ambiente de demonstração · dados fictícios")).toBeVisible();
   });
   it("mostra ajuda sem e-mail, alterna visibilidade e segue status", async () => {
-    vi.mocked(data.login).mockResolvedValue({ status: "mfa_required" });
+    vi.mocked(data.loginWithChoice).mockResolvedValue({ status: "mfa_required" });
     const user = userEvent.setup();
     render(<LoginScreen />);
     expect(screen.getByRole("heading")).toHaveFocus();
@@ -58,7 +58,7 @@ describe("Login", () => {
     expect(screen.getByLabelText("Senha", { exact: true })).toHaveValue("");
   });
   it.each(["auth.invalid_credentials", "auth.account_disabled"] as const)("anuncia %s pelo catálogo", async (code) => {
-    vi.mocked(data.login).mockRejectedValue(error(code));
+    vi.mocked(data.loginWithChoice).mockRejectedValue(error(code));
     render(<LoginScreen />);
     await fillLogin();
     expect(await screen.findByText(problemFromCode(code).title)).toBeVisible();
@@ -67,7 +67,7 @@ describe("Login", () => {
     "conta regressivamente %s e libera o envio",
     async (code) => {
       vi.useFakeTimers();
-      vi.mocked(data.login).mockRejectedValue(error(code, 3));
+      vi.mocked(data.loginWithChoice).mockRejectedValue(error(code, 3));
       render(<LoginScreen />);
       await act(async () => {
         await fillLogin();

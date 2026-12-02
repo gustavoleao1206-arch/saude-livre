@@ -1,4 +1,5 @@
 "use client";
+import { TenantLimitNotice, withLimitMessage } from "./limits/notice";
 import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
@@ -68,6 +69,7 @@ function OrganizationList({ kind }: { kind: "units" | "entities" }) {
   );
   return (
     <div className="space-y-5 pt-4">
+      {kind === "units" && <TenantLimitNotice key={revision} kind="units" />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">Cadastros da rede</p>
         <Button onClick={() => setEditing("new")}>{kind === "units" ? "Nova unidade" : "Novo CNPJ"}</Button>
@@ -256,9 +258,11 @@ function OrganizationResults({
                         description={`Confirme a alteração de situação de ${"name" in row.original ? row.original.name : row.original.corporateName}.`}
                         action={() =>
                           kind === "units"
-                            ? api.setUnitStatus(
-                                row.original.id,
-                                row.original.status === "active" ? "inactive" : "active",
+                            ? withLimitMessage(
+                                api.setUnitStatus(
+                                  row.original.id,
+                                  row.original.status === "active" ? "inactive" : "active",
+                                ),
                               )
                             : api.setLegalEntityStatus(
                                 row.original.id,
@@ -429,7 +433,7 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
         },
         ...fields,
       ]}
-      submit={api.createUnit}
+      submit={(value) => withLimitMessage(api.createUnit(value))}
       onSuccess={onDone}
     >
       {(form) => {
