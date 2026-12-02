@@ -47,13 +47,14 @@ import {
   NOTIFICATION_ROUTINES,
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
-import { ProblemError } from "../../src/lib/api/problem";
+import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
 import { createFakeAppointmentsApi } from "./fake-appointments-api";
 import { createFakeCommerceApi } from "./fake-commerce-api";
 import { createFakeReportsApi } from "./fake-reports-api";
+import { createDashboardManagementMock } from "../../src/mocks/dashboard-management/data";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
 
@@ -445,6 +446,22 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         idempotencyKey: header(req, "idempotency-key"),
       });
       if (result) return send(res, result.status, result.body);
+    }
+    // (T-0053) O painel gerencial: o mock do Codex (`src/mocks/dashboard-management`), o mesmo dos testes de componente.
+    // Como a API real, o `X-Unit-Id` precisa ser uma unidade da sessão e vira a unidade da requisição.
+    if (method === "GET" && /^\/api\/v1\/dashboard\/management(\/breakdown)?$/.test(path)) {
+      const { session } = requireStep(req, "authenticated");
+      let scoped = context(session);
+      const unitHeader = header(req, UNIT_HEADER);
+      if (unitHeader !== null) {
+        const unit = unitHeader.toLowerCase();
+        if (!scoped.units.some((u) => u.id === unit))
+          throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+        scoped = { ...scoped, activeUnitId: unit };
+      }
+      const mock = createDashboardManagementMock(scoped);
+      const query = Object.fromEntries(search) as never;
+      return json(path.endsWith("/breakdown") ? await mock.breakdown(query) : await mock.management(query));
     }
     if (reports.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");

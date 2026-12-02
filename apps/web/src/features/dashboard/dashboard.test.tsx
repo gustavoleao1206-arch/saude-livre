@@ -17,7 +17,14 @@ const mount = (session: SessionContext) =>
   );
 const sessionOf = (profile: MockProfile, user: Partial<SessionContext["user"]> = {}): SessionContext => {
   const base = getMockSession(profile);
-  return { ...base, user: { ...base.user, ...user } };
+  // Estes testes preservam os blocos anteriores para quem não tem acesso gerencial.
+  // O painel com permissão é exercitado em tests/dashboard/screens.test.tsx.
+  return {
+    ...base,
+    user: { ...base.user, ...user },
+    permissions: base.permissions.filter((p) => p !== "dashboard.management.read"),
+    networkPermissions: base.networkPermissions.filter((p) => p !== "dashboard.management.read"),
+  };
 };
 
 describe("Dashboard (sessão real, sem números inventados)", () => {

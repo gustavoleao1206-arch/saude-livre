@@ -1,6 +1,7 @@
 "use client";
 // O resumo da agenda vem da API da unidade ativa.
 import Link from "next/link";
+import { ManagementPanel } from "./management";
 import { DashboardAppointments } from "./appointments";
 import { ArrowRight, Boxes, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
 import { ADMIN_GROUP_LABEL, visibleNavigation } from "@/config/navigation";
@@ -63,6 +64,8 @@ export function Dashboard() {
         breadcrumb={[{ label: "Visão geral" }, { label: "Dashboard" }]}
         description={`Visão geral da unidade ${activeUnit.name}.`}
       />
+
+      <ManagementPanel />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <DashboardAppointments />

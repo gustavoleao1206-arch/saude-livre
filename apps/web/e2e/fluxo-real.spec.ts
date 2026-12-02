@@ -243,7 +243,8 @@ test("dashboard com o usuário real, troca de unidade e o IP de quem conectou em
     const target = before === "Demo Salvador - Pituba" ? "Demo Recife - Boa Viagem" : "Demo Salvador - Pituba";
     await selector.click();
     const change = page.waitForResponse((r) => r.url().endsWith("/api/v1/me/active-unit"));
-    await page.getByRole("option", { name: new RegExp(target) }).click();
+    // O item do seletor da unidade ativa tem o nome e a cidade; o filtro "Unidade" do painel gerencial tem só o nome.
+    await page.getByRole("option", { name: new RegExp(`^${target} `) }).click();
     expect((await change).status()).toBe(200);
     await expect(page.getByRole("combobox", { name: `Unidade ativa: ${target}` })).toBeVisible();
     await page.reload();
