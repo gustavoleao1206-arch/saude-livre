@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
+import { AccountingExport } from "./accounting-export";
 import {
   FiscalPage,
   FiscalBadges,
@@ -48,9 +49,12 @@ function FiscalList() {
             options={{ "": "Todas", ...C.FISCAL_DOCUMENT_STATUS_LABELS }}
           />
         </div>
-        <Button variant="outline" disabled={list.busy} onClick={list.reload}>
-          Atualizar
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="outline" disabled={list.busy} onClick={list.reload}>
+            Atualizar
+          </Button>
+          {session.networkPermissions.includes("fiscal.export") && <AccountingExport />}
+        </div>
       </div>
       <Table
         caption="Notas fiscais da unidade ativa"
