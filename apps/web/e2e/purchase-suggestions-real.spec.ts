@@ -171,10 +171,13 @@ test("a sugestão pelo mínimo da vacina, a conta em texto e o rascunho do pedid
   await a.put("/stock/minimums", { unitId: fortaleza.id, minimums: [{ vaccineId: vaccine.id, minDoses: 20 }] });
 
   // A unidade ativa desta sessão passa a ser Fortaleza.
-  await admin.getByRole("combobox", { name: /^Unidade ativa: / }).click();
-  const change = admin.waitForResponse((r) => r.url().endsWith("/api/v1/me/active-unit"));
-  await admin.getByRole("option", { name: new RegExp(`^${fortaleza.name} `) }).click();
-  expect((await change).status()).toBe(200);
+  const selector = admin.getByRole("combobox", { name: /^Unidade ativa: / });
+  if ((await selector.getAttribute("aria-label")) !== `Unidade ativa: ${fortaleza.name}`) {
+    await selector.click();
+    const change = admin.waitForResponse((r) => r.url().endsWith("/api/v1/me/active-unit"));
+    await admin.getByRole("option", { name: new RegExp(`^${fortaleza.name} `) }).click();
+    expect((await change).status()).toBe(200);
+  }
   await expect(admin.getByRole("combobox", { name: `Unidade ativa: ${fortaleza.name}` })).toBeVisible();
 
   await admin.goto("/compras");
