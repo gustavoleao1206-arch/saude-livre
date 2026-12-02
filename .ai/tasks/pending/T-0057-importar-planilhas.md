@@ -4,7 +4,7 @@ titulo: 'Tela "Importar planilhas" — enviar a planilha de pacientes ou de forn
 responsavel: codex
 branch: feature/codex-T-0057-importar-planilhas
 worktree: ../codex-T-0057
-base: feature/claude-importacao-planilhas
+base: develop (o do dia; a base antiga já foi juntada)
 prompt: .ai/prompts/codex/T-0057-importar-planilhas.md
 contrato: "@sl/contracts 0.34.0, provisório (data-imports.ts; permissions.ts: admin.data.import; problems.ts: data_import.*; audit.ts: data_import.*)"
 escopo: .ai/scope/T-0057.json
@@ -46,3 +46,4 @@ Os caminhos `allowed` de `.ai/scope/T-0057.json`.
 
 ## Histórico
 - 2026-12-01 — criada (pending), com a API, a fachada e o prompt (Claude).
+- 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-importacao-planilhas` já entrou nele. Ordem combinada com o proprietário: T-M15, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.

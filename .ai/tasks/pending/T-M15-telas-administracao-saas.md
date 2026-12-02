@@ -4,7 +4,7 @@ titulo: 'Telas da Administração SaaS — escolha da rede no login, marca da re
 responsavel: codex
 branch: feature/codex-T-M15-administracao-saas
 worktree: ../codex-T-M15
-base: feature/claude-m15-saas
+base: develop (o do dia; a base antiga já foi juntada)
 prompt: .ai/prompts/codex/T-M15-telas-administracao-saas.md
 contrato: "@sl/contracts 0.30.4 provisório (tenant-exports.ts, tenant-brand.ts, tenant-limits.ts, auth.ts: LoginResponse e SelectLoginTenantRequest, session.ts: brand e demonstration)"
 escopo: .ai/scope/T-M15.json
@@ -32,3 +32,4 @@ Os caminhos `allowed` de `.ai/scope/T-M15.json`.
 
 ## Histórico
 - 2026-12-01 — criada (pending), com o backend do M15 pronto (blocos de 01/12).
+- 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-m15-saas` já entrou nele. Ordem combinada com o proprietário: T-M15, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.

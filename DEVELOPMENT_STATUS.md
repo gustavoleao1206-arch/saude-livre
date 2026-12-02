@@ -290,7 +290,7 @@ _Atualizado em 28/11/2026 pelo Claude._
   - **T-0046 aprovada** (29/11/2026; `.ai/reports/T-0046-review.md`): as telas da transferência (lista, pedido, envio, recebimento cego, diferença, recusa e cancelamento) e o caixa que recebe a venda de outra unidade do mesmo CNPJ. Web com 2.337 testes; E2E com mocks com 264 passando e 1 instável de tempo, fora da T-0046. E2E de ponta a ponta `e2e/multiunit-real.spec.ts` (projeto `fullstack-multiunit`) com 14 de 14 no `sl_m10_test`, com axe e largura em 375, 768 e 1440 px, claro e escuro. A suíte da API rodou inteira de novo, com 1.222 de 1.222.
   - **Alertas da transferência** (a receber e com diferença) na API e, com a T-0047 aprovada (`.ai/reports/T-0047-review.md`), o link para o detalhe na visão geral do estoque. Web com 2.340 testes.
 - **M14a e M14c, central de avisos e rotinas prontas** (29/11/2026, ADR-0025 aceito; contratos 0.28.0 provisório; migração `20261129140000`): avisos calculados na hora pelos alertas dos módulos, o "visto" por pessoa e as rotinas da rede; seção 9.1 do M14. A API passou nos 1.286 testes; o p95 ficou em 30 ms. As telas vieram na T-0052, aprovada: o E2E de ponta a ponta deu 12 de 12, e o web passou nos 2.491 testes.
-  - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes.
+  - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes. Telas na **T-0054** (preparada em 01/12: ficha, prompt, escopo e a fachada `features/purchases/suggestions-data.ts`), para o Codex depois de 02/12, às 12h54.
 - **M15, Administração SaaS** (branch `feature/claude-m15-saas`, sem merge no `develop`; contratos 0.30.x provisórios):
   - **M15a e M15c, comandos e auditoria da plataforma** (29/11, `408f860`, ADR-0026): criar, suspender, reativar e
     listar redes; `platform_events`; trava da rede de fora do grupo.
@@ -318,6 +318,14 @@ _Atualizado em 28/11/2026 pelo Claude._
     - as telas (T-M15, Codex, a partir de 02/12);
     - o E2E de ponta a ponta com duas redes;
     - as perguntas M15-5 a M15-8 (seção 10 da análise).
+- **Telas do calendário (M07):** preparadas na **T-0058** em 01/12. Ela tem ficha, prompt, escopo e as fachadas `features/appointments/calendar-data.ts` (a contagem do mês e a grade) e `features/profile/calendar-feeds-data.ts` (os links .ics, os do próprio usuário e os da rede). As telas são:
+  - o mês e a semana em Agendamentos;
+  - o mês sem nomes no Dashboard;
+  - "Meu perfil → Calendários";
+  - "Calendários assinados" para o administrador.
+
+  Roda depois da T-0053, porque as duas mexem no Dashboard.
+- **Ordem do Codex combinada com o proprietário (01/12):** T-M15, T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058. As fichas pendentes passaram a ter o `develop` do dia como base.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
