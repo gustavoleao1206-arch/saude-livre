@@ -4,7 +4,7 @@ titulo: As unidades com a permissão nos seletores do painel gerencial e do cale
 responsavel: codex
 branch: feature/codex-T-0060-unidades-com-permissao
 worktree: ../saude-livre-worktrees/codex-T-0060
-base: feature/claude-permissoes-por-unidade@f61580f
+base: feature/claude-permissoes-por-unidade@7905535
 prompt: .ai/prompts/codex/T-0060-unidades-com-permissao.md
 contrato: 0.35.0 (SessionUnit.permissions em packages/contracts/src/session.ts)
 depende_de: [T-0053, T-0058]
@@ -30,3 +30,4 @@ Os caminhos `allowed` de `.ai/scope/T-0060.json`.
 
 ## Histórico
 - 2026-12-02 — criada e em andamento (in-progress)
+- 2026-12-02 — aprovada na rodada 1 e integrada (completed); parecer em `.ai/reports/T-0060-review.md`
