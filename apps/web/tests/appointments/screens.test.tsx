@@ -188,11 +188,9 @@ describe("Telas da agenda", () => {
     expect(screen.getByRole("menuitem", { name: "Alterar" })).toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("link", { name: "Novo agendamento" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Semana" }));
-    await waitFor(() =>
-      expect(state.list).toHaveBeenLastCalledWith({ unitId: a.unitId, from: "2026-11-23", to: "2026-11-29" }),
-    );
-    expect(await screen.findByRole("region", { name: "29/11/2026" })).toBeVisible();
+    // T-0058: a semana virou uma visão da Agenda (`?visao=semana`, de domingo a sábado), coberta em
+    // tests/appointments/calendar.
+    expect(screen.getByRole("link", { name: "Semana" })).toHaveAttribute("href", "/agendamentos?visao=semana");
   });
   it("sem grade tem estado vazio e acesso à configuração só para gerente", async () => {
     db.schedules[0]!.configured = false;

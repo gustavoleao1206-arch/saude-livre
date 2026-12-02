@@ -486,6 +486,19 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       const closing = [intercompanyClosing, intercompanyReversedClosing].find((c) => rest === `closings/${c.id}`);
       if (closing) return json(closing);
     }
+    // (T-0058) A agenda no calendário: o mês só com as contagens (sem agendamentos inventados) e os links .ics, vazios.
+    // Antes das rotas da agenda, que leriam "calendar" como o id de um agendamento.
+    if (method === "GET" && path === "/api/v1/appointments/calendar") {
+      const { session } = requireStep(req, "authenticated");
+      const scoped = context(session);
+      const unit = scoped.units.find((u) => u.id === (search.get("unitId") ?? scoped.activeUnitId));
+      if (!unit) throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+      return json({ unitId: unit.id, timezone: unit.timezone, days: [] });
+    }
+    if (method === "GET" && (path === "/api/v1/calendar-feeds" || path === "/api/v1/calendar-feeds/network")) {
+      requireStep(req, "authenticated");
+      return json({ items: [] });
+    }
     if (reports.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");
       const result = await reports.handle(worldOf(token), context(session), {

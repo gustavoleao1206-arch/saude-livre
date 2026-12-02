@@ -1,0 +1,173 @@
+// E2E de ponta a ponta da AGENDA NO CALENDÁRIO (M07, decisões CE1 a CE5, T-0058) contra a API REAL (só com
+// E2E_FULLSTACK=1). Projeto `fullstack-calendar`: roda depois do fluxo-real.spec.ts e continua com a conta do
+// administrador do `bootstrap --demo`. Cobre:
+// - a "Visão" em Agendamentos (Lista, Semana e Mês na URL) e o cartão "Agenda do mês" no Dashboard;
+// - Meu perfil > Calendários: o aviso de LGPD antes de gerar, o endereço uma vez só, o .ics buscado de verdade (sem
+//   nome de paciente), o painel fechado sem o endereço na tela e a revogação, depois da qual o .ics não responde;
+// - "Calendários assinados" do administrador;
+// - axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { WEB_ORIGIN } from "./support/env";
+import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
+import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
+
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? "admin@rede-demo.test";
+// IP de documentação (RFC 5737), diferente dos outros specs de ponta a ponta.
+const IP = "192.0.2.107";
+// Os rótulos da situação (CALENDAR_FEED_STATE_LABELS, em features/profile/calendar-feeds-data.ts).
+const STATE = { active: "Em vigor", revoked: "Revogado" } as const;
+
+test.describe.configure({ mode: "serial" });
+test.use({ reducedMotion: "reduce" });
+
+let account: FullstackAdminState;
+let ctx: BrowserContext;
+let admin: Page;
+
+test.beforeAll(async ({ browser }) => {
+  account = readAdminState();
+  ctx = await browser.newContext({
+    baseURL: WEB_ORIGIN,
+    locale: "pt-BR",
+    timezoneId: "America/Recife",
+    reducedMotion: "reduce",
+    permissions: ["clipboard-read", "clipboard-write"],
+    extraHTTPHeaders: { "X-Forwarded-For": IP },
+  });
+  admin = await ctx.newPage();
+});
+test.afterAll(async () => {
+  await ctx?.close();
+});
+
+async function adminTotp(): Promise<string> {
+  let current = totpStep();
+  const step = reserveAdminTotpStep();
+  while (step > current + 1) {
+    await new Promise((resolve) => setTimeout(resolve, secondsLeftInStep() * 1000 + 200));
+    current = totpStep();
+  }
+  account.lastTotpStep = step;
+  return totpAtStep(account.secret, step);
+}
+
+const settled = async (p: Page) => {
+  await expect(p.getByText(/Carregando/)).toHaveCount(0);
+};
+/** axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, nos temas claro e escuro. */
+async function visual(p: Page, what: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await p.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    for (const width of [375, 768, 1440]) {
+      await p.setViewportSize({ width, height: 900 });
+      await p.mouse.move(0, 0);
+      await expect(async () => {
+        await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const results = await new AxeBuilder({ page: p })
+          .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+          .analyze();
+        expect(
+          results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
+          `${what} · ${colorScheme} · ${width}px`,
+        ).toEqual([]);
+      }).toPass({ intervals: [250, 500, 1000], timeout: 10_000 });
+      await expect
+        .poll(() => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), {
+          message: `${what}: rolagem horizontal em ${width}px (${colorScheme})`,
+        })
+        .toBe(true);
+    }
+  }
+  await p.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await p.setViewportSize({ width: 1440, height: 900 });
+}
+
+test("a visão de mês e de semana, o mês no Dashboard e a grade só com contagens", async () => {
+  test.setTimeout(300_000);
+  await admin.goto("/login");
+  await admin.getByLabel("E-mail", { exact: true }).fill(ADMIN_EMAIL);
+  await admin.getByLabel("Senha", { exact: true }).fill(account.password);
+  await admin.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(admin).toHaveURL(/\/login\/mfa$/);
+  await admin.getByLabel("Código do autenticador").fill(await adminTotp());
+  await expect(admin).toHaveURL(/\/dashboard$/);
+
+  // Dashboard: o cartão "Agenda do mês", com o link para a agenda.
+  const card = admin.getByText("Agenda do mês", { exact: true }).first();
+  await expect(card).toBeVisible();
+  await admin.getByRole("link", { name: "Abrir a agenda" }).click();
+  await expect(admin).toHaveURL(/\/agendamentos/);
+
+  const views = admin.getByRole("navigation", { name: "Visão" });
+  await views.getByRole("link", { name: "Mês", exact: true }).click();
+  await expect(admin).toHaveURL(/[?&]visao=mes/);
+  await settled(admin);
+  await expect(views.getByRole("link", { name: "Mês", exact: true })).toHaveAttribute("aria-current", "page");
+  await visual(admin, "agenda · mês");
+
+  await views.getByRole("link", { name: "Semana", exact: true }).click();
+  await expect(admin).toHaveURL(/[?&]visao=semana/);
+  await settled(admin);
+  await visual(admin, "agenda · semana");
+
+  // A URL da visão não leva nada além da visão e da data.
+  const keys = [...new URL(admin.url()).searchParams.keys()];
+  expect(
+    keys.every((k) => ["visao", "data"].includes(k)),
+    keys.join(","),
+  ).toBe(true);
+});
+
+test("Meu perfil > Calendários: o aviso, o endereço uma vez só, o .ics e a revogação", async () => {
+  test.setTimeout(300_000);
+  await admin.goto("/meu-perfil");
+  const section = admin.getByRole("region", { name: "Calendários", exact: true }).first();
+  await expect(section).toBeVisible();
+  await settled(admin);
+  await section.getByRole("button", { name: "Gerar link de assinatura" }).click();
+  let dialog = admin.getByRole("dialog");
+  // LGPD (CE2): o aviso antes de gerar.
+  await expect(dialog).toContainText("sem o nome do paciente");
+  await dialog.getByRole("button", { name: "Confirmar" }).click();
+  await expect(dialog.getByRole("heading", { name: "Seu link de assinatura" })).toBeVisible();
+  const field = dialog.getByRole("textbox");
+  const address = await field.inputValue();
+  expect(address).toMatch(/^https?:\/\/.+\.ics$/);
+  await dialog.getByRole("button", { name: "Copiar" }).click();
+  await visual(admin, "o endereço do calendário");
+
+  // O .ics de verdade: um iCalendar, sem dado pessoal (CE2).
+  const ics = await ctx.request.get(address);
+  expect(ics.status()).toBe(200);
+  expect(ics.headers()["content-type"]).toMatch(/text\/calendar/);
+  const body = await ics.text();
+  expect(body).toContain("BEGIN:VCALENDAR");
+  expect(body).not.toMatch(/CPF|\d{3}\.\d{3}\.\d{3}-\d{2}/);
+
+  // Fechado o painel, o endereço sai da tela e não volta.
+  await dialog.getByRole("button", { name: "Fechar painel" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await admin.content()).not.toContain(address);
+  await expect(section.getByText(STATE.active).first()).toBeVisible();
+  await visual(admin, "Meu perfil · Calendários");
+
+  // "Calendários assinados" do administrador mostra o link em vigor.
+  await admin.goto("/agendamentos/calendarios-assinados");
+  await settled(admin);
+  await expect(admin.getByRole("heading", { name: "Calendários assinados", level: 1 })).toBeVisible();
+  await expect(admin.getByText("Nenhum link em vigor")).toHaveCount(0);
+  await visual(admin, "calendários assinados");
+
+  // Revogar no próprio perfil: o calendário assinado para de receber.
+  await admin.goto("/meu-perfil");
+  await settled(admin);
+  await section.getByRole("button", { name: "Revogar" }).first().click();
+  dialog = admin.getByRole("dialog");
+  await expect(dialog).toContainText("O calendário assinado para de receber os horários.");
+  await dialog.getByRole("button", { name: "Confirmar" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(section.getByText(STATE.revoked).first()).toBeVisible();
+  const after = await ctx.request.get(address);
+  expect(after.status()).toBeGreaterThanOrEqual(400);
+});
