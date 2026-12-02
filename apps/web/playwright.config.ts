@@ -30,6 +30,8 @@ const APPOINTMENTS_REAL_SPEC = /appointments-real\.spec\.ts$/;
 const REPORTS_REAL_SPEC = /reports-real\.spec\.ts$/;
 const MULTIUNIT_REAL_SPEC = /multiunit-real\.spec\.ts$/;
 const NOTIFICATIONS_REAL_SPEC = /notifications-real\.spec\.ts$/;
+// ADR-0033 (T-0057): a importação das planilhas, com a conta do administrador.
+const IMPORTS_REAL_SPEC = /imports-real\.spec\.ts$/;
 // M15 (T-0059): a marca da rede, a exportação e os limites, com a conta do administrador.
 const SAAS_REAL_SPEC = /saas-real\.spec\.ts$/;
 
@@ -114,6 +116,13 @@ export default defineConfig({
           dependencies: ["fullstack"],
           use: { ...devices["Desktop Chrome"] },
         },
+        // ADR-0033: só precisa do primeiro acesso do administrador (fluxo-real).
+        {
+          name: "fullstack-imports",
+          testMatch: IMPORTS_REAL_SPEC,
+          dependencies: ["fullstack"],
+          use: { ...devices["Desktop Chrome"] },
+        },
         // M15 (ADR-0027, ADR-0029 e ADR-0031): só precisa do primeiro acesso do administrador (fluxo-real).
         {
           name: "fullstack-saas",
@@ -137,6 +146,7 @@ export default defineConfig({
             REPORTS_REAL_SPEC,
             MULTIUNIT_REAL_SPEC,
             NOTIFICATIONS_REAL_SPEC,
+            IMPORTS_REAL_SPEC,
             SAAS_REAL_SPEC,
           ],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
