@@ -21,6 +21,19 @@ export interface ChangeContext {
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  displayName: "Nome de exibição",
+  contentType: "Tipo do arquivo",
+  size: "Tamanho (bytes)",
+  width: "Largura (pixels)",
+  height: "Altura (pixels)",
+  sha256: "SHA-256",
+  fileSize: "Tamanho do arquivo (bytes)",
+  tables: "Tabelas",
+  rows: "Linhas",
+  download: "Download",
+  maxDownloads: "Máximo de downloads",
+  downloads: "Downloads",
+
   previousStatus: "Situação anterior",
   itemKind: "Tipo do item",
   itemId: "Item",
@@ -235,7 +248,12 @@ const KEY_LABELS: Record<string, string> = {
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   itemKind: C.SALE_ITEM_KIND_LABELS,
-  previousStatus: { in_transit: "Em trânsito", done: "Concluída", reversed: "Estornada" },
+  previousStatus: {
+    ...C.TENANT_EXPORT_STATUS_LABELS,
+    in_transit: "Em trânsito",
+    done: "Concluída",
+    reversed: "Estornada",
+  },
   overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
   channel: C.CONSENT_CHANNEL_LABELS,
   list: C.CRM_LIST_LABELS,

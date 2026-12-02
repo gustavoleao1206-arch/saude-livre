@@ -5,6 +5,7 @@ import type {
   AuthStatusResponse,
   ChangePasswordRequest,
   LoginRequest,
+  LoginResponse,
   MfaEnrollConfirmRequest,
   MfaEnrollConfirmResponse,
   MfaEnrollRequest,
@@ -15,6 +16,7 @@ import type {
   SessionList,
   TrustedDeviceList,
 } from "@sl/contracts";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { authMock, mockRequest } from "./store";
 
 export async function login(input: LoginRequest): Promise<AuthStatusResponse> {
@@ -58,4 +60,12 @@ export async function revokeTrustedDevice(id: string): Promise<void> {
 }
 export async function revokeAllTrustedDevices(): Promise<void> {
   return mockRequest(() => authMock.revokeAllDevices());
+}
+
+export async function loginWithChoice(input: LoginRequest): Promise<LoginResponse> {
+  return login(input);
+}
+export async function selectLoginTenant(_tenantId: string): Promise<AuthStatusResponse> {
+  void _tenantId;
+  throw new ProblemError(problemFromCode("auth.login_choice_expired"));
 }
