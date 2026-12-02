@@ -4,7 +4,7 @@ titulo: Botão "Exportar para o contador" na tela fiscal (exportação contábil
 responsavel: codex
 branch: feature/codex-T-0055-exportar-para-o-contador
 worktree: ../codex-T-0055
-base: feature/claude-m13-exportacao-contabil@BASE
+base: develop (o do dia; a base antiga já foi juntada)
 prompt: .ai/prompts/codex/T-0055-exportar-para-o-contador.md
 contrato: "0.32.0 (provisório): GET /fiscal/accounting-export/options e GET /fiscal/accounting-export (fiscal-export.ts)"
 escopo: .ai/scope/T-0055.json
@@ -30,3 +30,4 @@ tipos, testes e prettier verdes.
 ## Histórico
 - 2026-12-01 — criada (pending), com a fachada da exportação e os stubs do mock (Claude). Não rodar o Codex antes de
   02/12/2026, às 12h54 (cota do Codex).
+- 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-m13-exportacao-contabil` já entrou nele.
