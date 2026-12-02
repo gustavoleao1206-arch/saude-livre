@@ -8,7 +8,7 @@
 - `apps/web/node_modules/next/dist/docs/` antes de criar rotas (Next.js 16).
 
 ## 1. Identificação
-Tarefa T-0056. Worktree `saude-livre-worktrees/codex-T-0056`, branch `feature/codex-T-0056-acerto-entre-cnpjs`, a partir da `feature/claude-m10c-entre-cnpjs`. Revisor: Claude.
+Tarefa T-0056. Worktree `saude-livre-worktrees/codex-T-0056`, branch `feature/codex-T-0056-acerto-entre-cnpjs`, a partir do `develop` do dia, que já tem o M10c. Revisor: Claude.
 
 ## 2. Objetivo
 Quando a rede tiver dois CNPJs, a dose vendida por um e aplicada pelo outro gera um **repasse**: o custo do lote mais uma taxa fixa por dose. A transferência de estoque entre CNPJs gera o custo das doses que entraram no destino. No fim do mês, o Financeiro de rede fecha o acerto: um título a pagar no CNPJ que deve e um a receber no outro, pelo saldo líquido de cada par.

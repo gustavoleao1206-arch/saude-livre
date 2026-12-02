@@ -89,7 +89,14 @@ test("dashboard e shell sem dados fictícios: blocos honestos, sessão real, sin
   await expect(access.getByText("Rede Saúde Livre · Demo", { exact: true })).toBeVisible();
   await expect(access.getByText("Administradora", { exact: true })).toBeVisible();
   await expect(access.getByText("Ponta Verde · Maceió/AL", { exact: true })).toBeVisible();
-  await expect(main).not.toContainText(/R\$|\(demo\)|DEMO-0/);
+  // (T-0053) O painel gerencial mostra valores da API (aqui, da API fictícia); o resto da página não inventa números.
+  await expect(main.getByRole("region", { name: "Painel gerencial" })).toBeVisible();
+  const outside = await main.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelector('[aria-labelledby="management-title"]')?.remove();
+    return copy.textContent ?? "";
+  });
+  expect(outside).not.toMatch(/R\$|\(demo\)|DEMO-0/);
 
   const nav = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(nav.getByRole("link", { name: "Agendamentos" })).not.toContainText(/\d/);

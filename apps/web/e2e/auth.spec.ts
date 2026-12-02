@@ -68,7 +68,9 @@ for (const width of [375, 768, 1440])
     });
   }
 
-// T-0044: o build de produção (CI=1) não mostra o aviso de demonstração, nem no login nem na área logada.
+// T-0044: o build de produção (CI=1) não mostra o aviso de demonstração, nem no login nem na área logada. Desde a
+// T-0059, o aviso vem da API (`demonstration` da marca pública e da sessão), e a API fictícia do build de produção
+// responde como uma rede de dados reais.
 test("build de produção sem o aviso de demonstração", async ({ page }) => {
   test.skip(!PRODUCTION_BUILD, "o aviso só some no build de produção");
   await page.goto("/login");

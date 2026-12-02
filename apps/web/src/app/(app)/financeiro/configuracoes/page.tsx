@@ -1,3 +1,4 @@
+import { IntercompanySettingsCard } from "@/features/finance/intercompany/settings";
 import { FinanceConfigurationPage } from "@/features/finance/dashboard";
 import { requireSession } from "@/lib/session/server";
 import { SessionSync } from "@/lib/session/session-provider";
@@ -8,6 +9,7 @@ export default async function Page() {
     <>
       <SessionSync session={session} />
       <FinanceConfigurationPage />
+      <IntercompanySettingsCard />
     </>
   );
 }

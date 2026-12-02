@@ -1,3 +1,4 @@
+import { publicBrand } from "@/lib/api/public-brand";
 import { LoginScreen } from "@/features/auth/components/login-screen";
 import { SESSION_EXPIRED_PARAM } from "@/lib/api/session-redirect";
 import { SessionExpiredNotice } from "./session-expired-notice";
@@ -8,7 +9,7 @@ export default async function Page({ searchParams }: PageProps<"/login">) {
   return (
     <>
       {expired && <SessionExpiredNotice />}
-      <LoginScreen />
+      <LoginScreen brand={await publicBrand()} />
     </>
   );
 }

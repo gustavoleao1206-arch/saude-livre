@@ -27,6 +27,8 @@ export const SESSION_ROUTE_SEGMENTS = [
   // M13 (ADR-0015): notas fiscais e a configuração fiscal.
   "fiscal",
   "fornecedores",
+  // ADR-0033 (T-0057): a importação das planilhas de pacientes e de fornecedores.
+  "importar-planilhas",
   "meu-perfil",
   "pacientes",
   // M09 (ADR-0016, T-0027): catálogo de pacotes e termo do pacote.

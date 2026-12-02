@@ -64,7 +64,10 @@ export function Feedback({ message }: { message: string }) {
   return (
     <div aria-live="polite" aria-atomic="true">
       {message && (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+        >
           {message}
         </p>
       )}

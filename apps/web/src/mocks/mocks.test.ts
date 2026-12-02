@@ -112,3 +112,14 @@ it.each([
   expect(session.networkPermissions).toEqual([]);
   if (profile === "recepcao") expect(session.permissions).not.toContain("applications.read");
 });
+
+it("mostra Importar planilhas apenas nos perfis com admin.data.import", () => {
+  for (const profile of ["admin", "recepcao", "aplicador", "gerente", "auditor", "financeiro", "caixa"] as const) {
+    const session = getMockSession(profile);
+    const imports = visibleNavigation(session.permissions)
+      .flatMap((group) => group.items)
+      .find((item) => item.id === "imports");
+    expect(!!imports).toBe(session.networkPermissions.includes("admin.data.import"));
+    if (imports) expect(imports.href).toBe("/importar-planilhas");
+  }
+});
