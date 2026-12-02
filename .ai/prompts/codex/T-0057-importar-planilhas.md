@@ -19,7 +19,7 @@
 - **Tarefa:** T-0057.
 - **Worktree:** `saude-livre-worktrees/codex-T-0057`.
 - **Branch:** `feature/codex-T-0057-importar-planilhas`.
-- **Base:** a `feature/claude-importacao-planilhas`, ou o `develop` com ela, depois da T-M15.
+- **Base:** a `feature/claude-importacao-planilhas`, ou o `develop` com ela, depois da T-0059.
 - **Escopo:** `.ai/scope/T-0057.json`.
 - **Revisor:** Claude.
 - Sem commits, sem rede e sem dependências novas.

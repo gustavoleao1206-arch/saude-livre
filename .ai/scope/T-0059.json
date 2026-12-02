@@ -1,5 +1,5 @@
 {
-  "$comment": "T-M15 (telas do M15, ADR-0027 a ADR-0031; número na junção): escolha da rede no login, marca da rede (login, barra e impressos), configuração da marca, exportação da rede e aviso dos limites. As fachadas features/auth/data.ts e features/admin/saas-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude.",
+  "$comment": "T-0059, antes T-M15 (telas do M15, ADR-0027 a ADR-0031; número na junção): escolha da rede no login, marca da rede (login, barra e impressos), configuração da marca, exportação da rede e aviso dos limites. As fachadas features/auth/data.ts e features/admin/saas-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude.",
   "allowed": [
     "apps/web/src/app/(auth)/login/**",
     "apps/web/src/features/auth/components/**",

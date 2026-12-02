@@ -3,7 +3,7 @@ id: T-0056
 titulo: 'Acerto entre CNPJs — a chave da rede e a taxa, o extrato, a prévia, o fechamento mensal e o estorno (M10c, decisões M10-4 a M10-7)'
 responsavel: codex
 branch: feature/codex-T-0056-acerto-entre-cnpjs
-worktree: ../codex-T-0056
+worktree: ../saude-livre-worktrees/codex-T-0056
 base: develop (o do dia; a base antiga já foi juntada)
 prompt: .ai/prompts/codex/T-0056-acerto-entre-cnpjs.md
 contrato: "@sl/contracts 0.33.0, provisório (finance-intercompany.ts; finance.ts e finance-titles.ts: a origem intercompany e a contraparte legal_entity; permissions.ts: finance.intercompany.close)"
@@ -28,4 +28,4 @@ Os caminhos `allowed` de `.ai/scope/T-0056.json`.
 
 ## Histórico
 - 2026-12-01 — criada (pending), com o prompt e a fachada.
-- 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-m10c-entre-cnpjs` já entrou nele. Ordem combinada com o proprietário: T-M15, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.
+- 2026-12-01 — a base passa a ser o `develop` do dia: a `feature/claude-m10c-entre-cnpjs` já entrou nele. Ordem combinada com o proprietário: T-0059, depois T-0057, depois T-0053, T-0055, T-0056 e T-0054, e a T-0058 depois da T-0053.

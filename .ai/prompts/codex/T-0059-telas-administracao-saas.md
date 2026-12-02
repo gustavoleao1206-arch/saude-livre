@@ -1,6 +1,6 @@
-# T-M15 — Telas da Administração SaaS: escolha da rede no login, marca da rede, exportação e limites (M15)
+# T-0059 (antes T-M15) — Telas da Administração SaaS: escolha da rede no login, marca da rede, exportação e limites (M15)
 
-> Número da tarefa e versão dos contratos definidos na junção (aqui, contratos 0.30.4 provisórios).
+> A tarefa T-M15 recebeu o número T-0059. Os contratos no `develop` estão na 0.34.0.
 
 ## 0. Leitura obrigatória
 - `AGENTS.md`, que prevalece sobre este prompt.
@@ -18,8 +18,8 @@
 - `apps/web/node_modules/next/dist/docs/` antes de criar rotas (Next.js 16).
 
 ## 1. Identificação
-Tarefa T-M15. Worktree `saude-livre-worktrees/codex-T-M15`, branch `feature/codex-T-M15-administracao-saas`, a partir
-da `feature/claude-m15-saas`. Revisor: Claude.
+Tarefa T-0059. Worktree `saude-livre-worktrees/codex-T-0059`, branch `feature/codex-T-0059-administracao-saas`, a partir
+do `develop` do dia, que já tem o M15. Revisor: Claude.
 
 ## 2. Objetivo
 Decisões do proprietário M15-1 a M15-4 (29/11/2026). A API está pronta. Faltam as telas de:
@@ -131,7 +131,7 @@ Cubra:
 Os E2E são do Claude.
 
 ## 6. Arquivos
-- **Permitidos e proibidos:** `.ai/scope/T-M15.json`.
+- **Permitidos e proibidos:** `.ai/scope/T-0059.json`.
 - Sem dependência nova e sem `git commit`.
 
 ## 7. Comandos
@@ -142,7 +142,7 @@ pnpm --filter @sl/web test
 pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"
 ```
 
-## 8. Relatório (`.ai/handoffs/T-M15-codex.md`)
+## 8. Relatório (`.ai/handoffs/T-0059-codex.md`)
 - O que mudou.
 - Os arquivos.
 - Os comandos, com a saída resumida.

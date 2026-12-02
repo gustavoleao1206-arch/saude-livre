@@ -3,7 +3,7 @@ id: T-0055
 titulo: Botão "Exportar para o contador" na tela fiscal (exportação contábil mensal por CNPJ)
 responsavel: codex
 branch: feature/codex-T-0055-exportar-para-o-contador
-worktree: ../codex-T-0055
+worktree: ../saude-livre-worktrees/codex-T-0055
 base: develop (o do dia; a base antiga já foi juntada)
 prompt: .ai/prompts/codex/T-0055-exportar-para-o-contador.md
 contrato: "0.32.0 (provisório): GET /fiscal/accounting-export/options e GET /fiscal/accounting-export (fiscal-export.ts)"
