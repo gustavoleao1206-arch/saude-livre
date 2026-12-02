@@ -155,6 +155,7 @@ export function SeriesChart({
         <ChartContainer
           config={config}
           className="h-72 w-full min-w-0 aspect-auto [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring"
+          role="group"
           aria-label={title}
         >
           {mode === "overview" ? (
@@ -283,6 +284,7 @@ export function BreakdownChart({
             <ChartContainer
               config={config}
               className="h-72 w-full min-w-0 aspect-auto [&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-ring"
+              role="group"
               aria-label={title}
             >
               {donut ? (
