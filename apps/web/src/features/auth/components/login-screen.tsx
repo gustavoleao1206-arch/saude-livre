@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
-import { NetworkBrand } from "@/components/shell/network-brand";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -71,7 +70,6 @@ export function LoginScreen({ brand = { tenant: null, demonstration: true } }: {
   }
   return (
     <div className="space-y-6">
-      {brand.tenant && <NetworkBrand brand={brand.tenant} />}
       {tenants ? (
         <div className="space-y-5">
           <StepHeading title="Escolha a rede">

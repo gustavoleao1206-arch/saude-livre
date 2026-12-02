@@ -8,6 +8,7 @@ import { SessionProvider } from "@/lib/session/session-provider";
 import { getMockSession } from "@/mocks/session";
 import { LoginScreen } from "@/features/auth/components/login-screen";
 import { BrandLogo } from "@/components/shell/brand-logo";
+import { NetworkBrand } from "@/components/shell/network-brand";
 import { BrandPage } from "@/features/admin/brand/page";
 import { TenantExportPage } from "@/features/admin/tenant-export/page";
 import { TenantLimitNotice, LimitNotice, withLimitMessage } from "@/features/admin/limits/notice";
@@ -136,15 +137,23 @@ it.each(["auth.tenant_suspended", "auth.account_disabled"] as const)("anuncia %s
   fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(problemFromCode(code).title);
 });
-it.each([true, false])("marca do endereço e demonstração = %s", (demonstration) => {
+it.each([true, false])("demonstração = %s vem da marca do endereço", (demonstration) => {
   const { rerender } = render(
     <LoginScreen brand={{ tenant: { name: "Rede Exemplo", logoUrl: "/api/v1/public/brand/logo" }, demonstration }} />,
   );
+  expect(!!screen.queryByText("Ambiente de demonstração · dados fictícios")).toBe(demonstration);
+  // A marca da rede fica no cabeçalho do layout das telas de acesso, não dentro da tela.
+  expect(screen.queryByText("Rede Exemplo")).not.toBeInTheDocument();
+  rerender(<LoginScreen brand={{ tenant: null, demonstration }} />);
+  expect(!!screen.queryByText("Ambiente de demonstração · dados fictícios")).toBe(demonstration);
+});
+it("NetworkBrand mostra o logotipo da mesma origem com o nome e recusa endereço externo", () => {
+  const { rerender } = render(<NetworkBrand brand={{ name: "Rede Exemplo", logoUrl: "/api/v1/public/brand/logo" }} />);
   expect(screen.getByText("Rede Exemplo")).toBeVisible();
   expect(screen.getByAltText("")).toHaveAttribute("src", "/api/v1/public/brand/logo");
-  expect(!!screen.queryByText("Ambiente de demonstração · dados fictícios")).toBe(demonstration);
-  rerender(<LoginScreen brand={{ tenant: null, demonstration }} />);
-  expect(screen.queryByText("Rede Exemplo")).not.toBeInTheDocument();
+  rerender(<NetworkBrand brand={{ name: "Rede Exemplo", logoUrl: "//externo.test/logo.png" }} />);
+  expect(screen.queryByAltText("")).not.toBeInTheDocument();
+  expect(screen.getByText("Rede Exemplo")).toBeVisible();
 });
 it("BrandLogo usa nome acessível, imagem local e fallback sem logotipo", () => {
   const s = { ...session(), brand: { name: "Rede Exemplo", logoUrl: "/api/v1/brand/logo" } };
