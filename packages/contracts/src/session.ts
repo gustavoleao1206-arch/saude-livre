@@ -21,6 +21,13 @@ export const SessionUnitSchema = z
     legalEntityName: z.string().min(1),
     /** (0.3.4) CNPJ da unidade (14 caracteres normalizados): os termos de consentimento o nomeiam (decisão 9 do M02). */
     legalEntityCnpj: CnpjValueSchema,
+    /**
+     * (0.35.0) Permissões efetivas NESTA unidade, como as de `permissions` para a unidade ativa: os vínculos da
+     * unidade (sem as `networkOnly`) e os de rede. Servem para oferecer outra unidade num seletor (o painel
+     * gerencial, o link do calendário) sem trocar a unidade ativa. É UX: a API confere de novo. A API sempre
+     * envia; opcional só para os dados fictícios dos testes do web.
+     */
+    permissions: z.array(PermissionCodeSchema).optional(),
   })
   .meta({ id: 'SessionUnit' });
 export type SessionUnit = z.infer<typeof SessionUnitSchema>;

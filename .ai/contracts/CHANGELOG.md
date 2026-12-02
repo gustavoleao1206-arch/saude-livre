@@ -1,5 +1,15 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.35.0 — 2026-12-02 (as permissões de cada unidade na sessão)
+
+Pendência das revisões da T-0053 e da T-0058, seguida a pedido do proprietário ("SIGA").
+
+### Acrescentado
+- `SessionUnit.permissions` (opcional no esquema; a API sempre envia): as permissões efetivas de cada unidade, com a
+  mesma regra de `permissions` para a unidade ativa (os vínculos da unidade sem as `networkOnly`, mais os de rede).
+  Os seletores do painel gerencial e do link do calendário podem oferecer as unidades em que a pessoa tem a
+  permissão, sem trocar a unidade ativa. É UX: a API continua conferindo cada unidade (`requireUnit`, `unitsWith`).
+
 ## 0.34.0 — 2026-12-01 (ADR-0033: importação de planilhas pela tela; número provisório)
 
 Pedido do proprietário: "crie o botão de enviar as planilhas e cadastrar de forma automática".

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as C from "@sl/contracts";
 import { getMockSession } from "@/mocks/session";
 import { createDashboardManagementMock } from "@/mocks/dashboard-management/data";
+import { managerSession } from "./unit-session";
 import { defaultGroup, periodFor, readFilters } from "@/features/dashboard/management-shared";
 
 const permission = "dashboard.management.read" as const;
@@ -14,6 +15,29 @@ const session: C.SessionContext = {
 const query = { from: "2026-11-01", to: "2026-11-30" };
 
 describe("Mock gerencial", () => {
+  it("agrega só MCZ e REC, aceita REC e recusa SSA ou a ativa sem permissão", async () => {
+    const api = createDashboardManagementMock(managerSession);
+    const [mcz, rec, ssa] = managerSession.units;
+    const total = await api.management(query);
+    const local = await api.management({ ...query, unitId: mcz!.id });
+    expect(await api.management({ ...query, unitId: rec!.id })).toMatchObject({
+      unitId: rec!.id,
+      indicators: local.indicators,
+    });
+    expect(Number(total.indicators[0]!.current)).toBe(Number(local.indicators[0]!.current) * 2);
+    const detailQuery = { ...query, indicator: "net_revenue", dimension: "unit" } as const;
+    const detail = await api.breakdown(detailQuery);
+    expect(detail.rows.map((row) => row.key).sort()).toEqual([mcz!.id, rec!.id].sort());
+    await expect(api.management({ ...query, unitId: ssa!.id })).rejects.toMatchObject({ code: "access.forbidden" });
+    await expect(api.breakdown({ ...detailQuery, unitId: ssa!.id })).rejects.toMatchObject({
+      code: "access.forbidden",
+    });
+    const blocked = createDashboardManagementMock({ ...managerSession, activeUnitId: ssa!.id, permissions: [] });
+    await expect(blocked.management({ ...query, unitId: rec!.id })).rejects.toMatchObject({ code: "access.forbidden" });
+    await expect(blocked.breakdown({ ...detailQuery, unitId: rec!.id })).rejects.toMatchObject({
+      code: "access.forbidden",
+    });
+  });
   it("valida respostas, mantém determinismo e os dez indicadores", async () => {
     const api = createDashboardManagementMock(session);
     const result = await api.management(query);
@@ -108,6 +132,12 @@ describe("Mock gerencial", () => {
   });
 });
 describe("Períodos e URL do painel", () => {
+  it("aceita REC pela URL e descarta SSA sem permissão", () => {
+    for (const unit of managerSession.units) {
+      const filters = readFilters(new URLSearchParams({ unitId: unit.id }), "2026-12-02", managerSession);
+      expect(filters.query.unitId).toBe(unit.code === "SSA-01" ? undefined : unit.id);
+    }
+  });
   it("calcula atalhos e agrupamento padrão pelas datas", () => {
     expect(periodFor("month", "2026-12-02")).toEqual({ from: "2026-12-01", to: "2026-12-02" });
     expect(periodFor("last_month", "2026-01-02")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
