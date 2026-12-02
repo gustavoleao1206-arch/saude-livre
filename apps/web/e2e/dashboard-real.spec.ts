@@ -110,7 +110,8 @@ test("o painel gerencial: indicadores da API, filtros na URL, tabela do gráfico
   // Vendas: o gráfico tem a tabela equivalente.
   await panel.getByRole("tab", { name: "Vendas" }).click();
   const sales = panel.getByRole("tabpanel");
-  await sales.getByRole("button", { name: "Mostrar tabela" }).first().click();
+  // "Mostrar tabela" é o summary de um details (a tabela equivalente ao gráfico).
+  await sales.locator("summary", { hasText: "Mostrar tabela" }).first().click();
   await expect(sales.getByRole("table").first()).toBeVisible();
   await expect(sales.locator("caption").first()).not.toBeEmpty();
   await visual(admin, "painel gerencial · vendas com a tabela");
