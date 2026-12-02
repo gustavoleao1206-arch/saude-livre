@@ -1,0 +1,27 @@
+{
+  "$comment": "T-0060 (as unidades com a permissão nos seletores do painel gerencial e do link do calendário, com SessionUnit.permissions dos contratos 0.35.0). As fachadas (features/*/data.ts, features/*/*-data.ts), src/lib/** (menos o arquivo novo de lib/session), e2e/**, tests/api/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/lib/session/unit-permissions.ts",
+    "apps/web/src/features/dashboard/management-shared.ts",
+    "apps/web/src/features/dashboard/management-filters.tsx",
+    "apps/web/src/features/profile/calendars/**",
+    "apps/web/src/mocks/dashboard-management/**",
+    "apps/web/tests/lib/unit-permissions.test.ts",
+    "apps/web/tests/dashboard/**",
+    "apps/web/tests/profile/calendars/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/*/*-data.ts",
+    "apps/web/src/lib/api/**",
+    "apps/web/src/lib/security/**",
+    "apps/web/src/lib/session/server.ts",
+    "apps/web/src/lib/session/data.ts",
+    "apps/web/src/lib/session/session-provider.tsx",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
