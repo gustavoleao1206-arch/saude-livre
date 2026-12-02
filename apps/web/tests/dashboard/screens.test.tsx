@@ -10,6 +10,7 @@ import type { DashboardManagementData } from "@/features/dashboard/data";
 import { Dashboard } from "@/features/dashboard/dashboard";
 import { ManagementPanel } from "@/features/dashboard/management";
 import { ManagementIndicator } from "@/features/dashboard/management-indicator";
+import { managerSession } from "./unit-session";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 
 const calls = vi.hoisted(() => ({
@@ -95,6 +96,29 @@ beforeEach(() => {
 });
 
 describe("Painel gerencial", () => {
+  it("oferece MCZ e REC ao gerente com MCZ ativa e consulta REC sem trocar a ativa", async () => {
+    const user = userEvent.setup();
+    mount(undefined, managerSession);
+    await ready();
+    const selector = screen.getByRole("combobox", { name: "Unidade" });
+    expect(
+      within(selector)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Todas as minhas unidades", "Ponta Verde", "Boa Viagem"]);
+    await user.selectOptions(selector, managerSession.units[1]!.id);
+    await waitFor(() =>
+      expect(calls.management).toHaveBeenLastCalledWith(
+        expect.objectContaining({ unitId: managerSession.units[1]!.id }),
+      ),
+    );
+  });
+  it("oculta o painel com SSA ativa sem permissão, mesmo com acesso em MCZ e REC", () => {
+    mount(<Dashboard />, { ...managerSession, activeUnitId: managerSession.units[2]!.id, permissions: [] });
+    expect(screen.queryByRole("heading", { name: "Painel gerencial" })).not.toBeInTheDocument();
+    expect(calls.management).not.toHaveBeenCalled();
+    expect(calls.breakdown).not.toHaveBeenCalled();
+  });
   it("aparece com permissão de rede ou ativa; sem permissão preserva o Dashboard", async () => {
     const first = mount(<Dashboard />, { ...session, permissions: [] });
     expect(screen.getByRole("heading", { level: 2, name: "Painel gerencial" })).toBeVisible();

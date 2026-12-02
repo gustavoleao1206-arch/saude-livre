@@ -67,7 +67,8 @@ export class MeService {
         mustChangePassword: auth.user.mustChangePassword,
       },
       tenant: { id: auth.tenant.id, name: auth.tenant.name },
-      units: auth.units.map((u) => ({ ...u })),
+      // (0.35.0) As permissões efetivas de cada unidade, para os seletores oferecerem outra unidade.
+      units: auth.units.map((u) => ({ ...u, permissions: effectivePermissions(auth.grants, u.id) })),
       activeUnitId,
       permissions: effectivePermissions(auth.grants, activeUnitId),
       networkPermissions: networkPermissions(auth.grants),
