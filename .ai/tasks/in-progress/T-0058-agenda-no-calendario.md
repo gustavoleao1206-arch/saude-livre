@@ -49,3 +49,4 @@ Os caminhos `allowed` de `.ai/scope/T-0058.json`.
 
 ## Histórico
 - 2026-12-01 — criada (pending), com o backend do M07 no `develop` e as fachadas prontas.
+- 2026-12-02 — em andamento (worktree `codex-T-0058`), a partir das tarefas anteriores revisadas, com a T-0053 (`7e9046b`, a caminho do `develop`).
