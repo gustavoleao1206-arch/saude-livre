@@ -30,6 +30,8 @@ const APPOINTMENTS_REAL_SPEC = /appointments-real\.spec\.ts$/;
 const REPORTS_REAL_SPEC = /reports-real\.spec\.ts$/;
 const MULTIUNIT_REAL_SPEC = /multiunit-real\.spec\.ts$/;
 const NOTIFICATIONS_REAL_SPEC = /notifications-real\.spec\.ts$/;
+// M14b (T-0054): a sugestão de compra, na unidade de Fortaleza, com a conta do administrador.
+const PURCHASE_SUGGESTIONS_REAL_SPEC = /purchase-suggestions-real\.spec\.ts$/;
 // M10c (T-0056): o acerto entre CNPJs, só leituras, com a conta do administrador.
 const INTERCOMPANY_REAL_SPEC = /intercompany-real\.spec\.ts$/;
 // C-35 (T-0055): a exportação contábil, com a conta do administrador.
@@ -122,6 +124,13 @@ export default defineConfig({
           dependencies: ["fullstack"],
           use: { ...devices["Desktop Chrome"] },
         },
+        // M14b: só precisa do primeiro acesso do administrador (fluxo-real).
+        {
+          name: "fullstack-purchase-suggestions",
+          testMatch: PURCHASE_SUGGESTIONS_REAL_SPEC,
+          dependencies: ["fullstack"],
+          use: { ...devices["Desktop Chrome"] },
+        },
         // ADR-0030: só precisa do primeiro acesso do administrador (fluxo-real).
         {
           name: "fullstack-intercompany",
@@ -173,6 +182,7 @@ export default defineConfig({
             REPORTS_REAL_SPEC,
             MULTIUNIT_REAL_SPEC,
             NOTIFICATIONS_REAL_SPEC,
+            PURCHASE_SUGGESTIONS_REAL_SPEC,
             INTERCOMPANY_REAL_SPEC,
             FISCAL_EXPORT_REAL_SPEC,
             DASHBOARD_REAL_SPEC,

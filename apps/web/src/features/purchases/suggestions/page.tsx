@@ -215,7 +215,7 @@ function SuggestionsForm() {
                 De 7 a 180 dias. A sugestão nunca fica negativa.
               </p>
               <FieldError id="coverageDays" message={coverageError} />
-              <div className="flex flex-wrap gap-2" aria-label="Atalhos de cobertura">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Atalhos de cobertura">
                 {[15, 30, 60, 90].map((days) => (
                   <Button
                     key={days}
