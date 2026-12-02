@@ -13,8 +13,8 @@ export function BrandLogo({ compact = false, session }: { compact?: boolean; ses
         aria-label={`${name} — início`}
         className="brand-logo flex min-h-14 min-w-0 items-center rounded-lg"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- Logotipo da API na mesma origem. */}
         {src ? (
+          // eslint-disable-next-line @next/next/no-img-element -- Logotipo da API na mesma origem.
           <img
             src={src}
             alt=""
