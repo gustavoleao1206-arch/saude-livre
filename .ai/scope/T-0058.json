@@ -1,0 +1,28 @@
+{
+  "$comment": "T-0058 (M07: a agenda no calendário — mês e semana em Agendamentos, o mês do Dashboard só com contagens, os links .ics em Meu perfil e a lista dos links da rede para o administrador; contratos 0.31.0). As fachadas features/appointments/calendar-data.ts e features/profile/calendar-feeds-data.ts, as de sempre (features/*/data.ts), src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. O Dashboard também é da T-0053: rode a T-0058 depois de a T-0053 entrar no develop, e no dashboard.tsx só o trecho que põe o mês.",
+  "allowed": [
+    "apps/web/src/features/appointments/calendar/**",
+    "apps/web/src/features/appointments/list.tsx",
+    "apps/web/src/app/(app)/agendamentos/page.tsx",
+    "apps/web/src/app/(app)/agendamentos/calendarios-assinados/**",
+    "apps/web/src/features/dashboard/month-calendar.tsx",
+    "apps/web/src/features/dashboard/dashboard.tsx",
+    "apps/web/src/features/profile/calendars/**",
+    "apps/web/src/features/profile/components/profile-screen.tsx",
+    "apps/web/tests/appointments/calendar/**",
+    "apps/web/tests/profile/calendars/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/appointments/calendar-data.ts",
+    "apps/web/src/features/profile/calendar-feeds-data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
