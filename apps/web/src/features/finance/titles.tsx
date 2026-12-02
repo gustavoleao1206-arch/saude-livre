@@ -790,16 +790,20 @@ function TitleActions({
         variant={variant}
         onOpenChange={onOpenChange}
         label={current.description}
-        items={current.origin === "intercompany" ? [] : [
-          { key: "edit", label: "Alterar", disabledReason: editReason, onSelect: () => setAction("edit") },
-          {
-            key: "delete",
-            label: "Excluir",
-            tone: "danger",
-            disabledReason: deleteReason,
-            onSelect: () => setAction("delete"),
-          },
-        ]}
+        items={
+          current.origin === "intercompany"
+            ? []
+            : [
+                { key: "edit", label: "Alterar", disabledReason: editReason, onSelect: () => setAction("edit") },
+                {
+                  key: "delete",
+                  label: "Excluir",
+                  tone: "danger",
+                  disabledReason: deleteReason,
+                  onSelect: () => setAction("delete"),
+                },
+              ]
+        }
       />
       {current.settledAmount !== "0.00" && (
         <Link
