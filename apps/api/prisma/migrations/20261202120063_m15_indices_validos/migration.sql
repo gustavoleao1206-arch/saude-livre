@@ -73,7 +73,8 @@ BEGIN
     WHERE c.relname = n AND c.relnamespace = 'public'::regnamespace AND i.indisvalid AND i.indisready);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'Índices ausentes ou inválidos: %', bad
-      USING HINT = 'infra/production/README.md: DROP INDEX CONCURRENTLY do índice inválido, migrate resolve '
-        '--rolled-back da migração dele e novo deploy.';
+      USING HINT = 'Recrie cada um como sl_owner (DROP INDEX CONCURRENTLY IF EXISTS do inválido e o CREATE INDEX '
+        'CONCURRENTLY da migração dele), depois migrate resolve --rolled-back desta migração e novo deploy '
+        '(infra/production/README.md, "Migração que falhou").';
   END IF;
 END $$;

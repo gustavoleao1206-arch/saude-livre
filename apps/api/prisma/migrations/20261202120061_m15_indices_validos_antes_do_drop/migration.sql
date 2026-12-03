@@ -1,7 +1,7 @@
 -- ADR-0034 (D1 da quinta revisão): antes de apagar o índice único antigo de outbound_message_events, os dois que o
--- substituem precisam existir e estar válidos. Um CREATE INDEX CONCURRENTLY interrompido (o lock_timeout, a conexão
--- caída) deixa o índice inválido, e o IF NOT EXISTS da migração dele, refeita depois de um migrate resolve, o pularia:
--- sem esta conferência, a unicidade sumiria em silêncio.
+-- substituem precisam existir e estar válidos. Um CREATE INDEX CONCURRENTLY que falha aparece na migração dele (sem IF
+-- NOT EXISTS); esta conferência pega o caso de uma migração de índice marcada como aplicada (migrate resolve --applied)
+-- sem o índice válido: sem ela, a unicidade sumiria em silêncio.
 DO $$
 DECLARE
   bad text;
@@ -16,7 +16,8 @@ BEGIN
     WHERE c.relname = n AND c.relnamespace = 'public'::regnamespace AND i.indisvalid AND i.indisready);
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'Índices ausentes ou inválidos: %', bad
-      USING HINT = 'infra/production/README.md: DROP INDEX CONCURRENTLY do índice inválido, migrate resolve '
-        '--rolled-back da migração dele e novo deploy.';
+      USING HINT = 'Recrie cada um como sl_owner (DROP INDEX CONCURRENTLY IF EXISTS do inválido e o CREATE INDEX '
+        'CONCURRENTLY da migração dele), depois migrate resolve --rolled-back desta migração e novo deploy '
+        '(infra/production/README.md, "Migração que falhou").';
   END IF;
 END $$;

@@ -15,10 +15,11 @@
 -- Os índices das chaves estrangeiras que a eliminação usa ficam em migrações próprias, uma por arquivo, com
 -- CREATE INDEX CONCURRENTLY (sem travar as gravações). Esta migração é só de metadados, mas as políticas e os gatilhos
 -- pedem a trava ACCESS EXCLUSIVE de cada tabela de rede, de `tenants` e de `platform_events` até o fim dela (o banco
--- vazio de leituras e gravações dessas tabelas por cerca de 1 s). Por isso (D2 da quinta revisão):
--- - ela pega todas as travas de uma vez, no começo (`LOCK TABLE`), com `lock_timeout` de 3 s: ou pega todas logo, ou
---   falha antes de mudar qualquer coisa, sem segurar a API por mais de 3 s. `tenants` vem por último: toda gravação da
---   API chega a ela por último (a chave estrangeira), e pegá-la antes das outras abriria a porta ao impasse;
+-- fica sem leituras e gravações dessas tabelas por cerca de 1 s). Por isso (D2 da quinta revisão e revisão final):
+-- - ela pega todas as travas de uma vez, no começo, SEM ESPERAR (`LOCK TABLE ... NOWAIT`): se alguma tabela estiver em
+--   uso, solta as que pegou e tenta de novo depois de 100 a 200 ms, até 50 vezes (cerca de 8 s), e só então falha. Como
+--   nunca espera com travas na mão, não entra em impasse com a API (que trava `tenants` primeiro em vários pontos) nem
+--   segura a API na fila de uma trava;
 -- - ela roda numa transação só (o arquivo é um comando só para o Prisma, e a conferência abaixo garante): se falhar,
 --   nada fica pela metade, e basta o `migrate resolve --rolled-back` e um novo deploy fora do horário;
 -- - roda pelo deploy-gate, que espera as operações longas da plataforma; as outras transações longas (o pg_dump, uma
@@ -29,6 +30,7 @@ SET LOCAL lock_timeout = '3s';
 DO $$
 DECLARE
   tables text;
+  tries int := 0;
 BEGIN
   -- A transação única: o SET LOCAL acima ainda vale aqui só se o arquivo roda numa transação só.
   IF current_setting('lock_timeout') <> '3s' THEN
@@ -40,7 +42,21 @@ BEGIN
   WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
     AND (c.relname IN ('tenants', 'platform_events')
       OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped));
-  EXECUTE 'LOCK TABLE ' || tables || ' IN ACCESS EXCLUSIVE MODE';
+  LOOP
+    BEGIN
+      -- Num bloco com EXCEPTION (uma subtransação): se uma tabela estiver em uso, as travas já pegas saem junto.
+      EXECUTE 'LOCK TABLE ' || tables || ' IN ACCESS EXCLUSIVE MODE NOWAIT';
+      EXIT;
+    EXCEPTION WHEN lock_not_available THEN
+      tries := tries + 1;
+      IF tries >= 50 THEN
+        RAISE EXCEPTION 'As tabelas da rede estão em uso: a migração do encerramento não pegou as travas em 50 tentativas.'
+          USING HINT = 'Nada foi mudado. migrate resolve --rolled-back desta migração e novo deploy fora do horário '
+            '(infra/production/README.md).';
+      END IF;
+      PERFORM pg_sleep(0.1 + random() * 0.1);
+    END;
+  END LOOP;
 END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
