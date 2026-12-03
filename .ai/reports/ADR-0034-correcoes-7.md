@@ -50,4 +50,15 @@ A revisão final da sexta versão (`325d4ed` e `3ff75fb`) deu o parecer "pode ir
 
 ## Verificação
 
-Preenchida no fim, com a saída do `ferramentas/verificar.sh`.
+`bash ferramentas/verificar.sh` na worktree, em 03/12/2026, sobre o commit `8cdcc59`, com o `sl_integ_test` recriado antes (as 136 migrações aplicadas do zero pelo `prisma migrate deploy`) e o web na porta 3191:
+
+- contratos: 18 arquivos, 292 testes;
+- web: 162 arquivos, 2.931 testes;
+- API: 140 arquivos (5 pulados), 1.513 testes (30 pulados);
+- contrato OpenAPI em dia (sem mudança);
+- scope guard sem restrição (a branch não é do Codex);
+- gitleaks sem vazamento;
+- auditoria das dependências de produção: 1 vulnerabilidade baixa (e 1 ignorada pela configuração), abaixo do limite do comando;
+- Playwright: 280 testes passando.
+
+Terminou com "Tudo certo." na primeira rodada.
