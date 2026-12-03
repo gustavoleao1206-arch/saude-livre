@@ -93,6 +93,33 @@ describe('conversão das colunas (MIG-01)', () => {
     expect(enrichmentReasons(row({ 'obito provavel': 'Não', 'situacao do cpf': 'Regular' }))).toEqual([]);
   });
 
+  it('enriquecimento: os valores da planilha enriquecida de 20/11/2026 que não são problema', () => {
+    // A coluna "Situação do CPF" diz se o número estava bem escrito; a situação na Receita é a "Situação cadastral".
+    for (const ok of ['OK', 'Corrigido (zeros à esquerda)', 'Sem CPF (não consultado)', 'CNPJ (não consultado)']) {
+      expect(enrichmentReasons(row({ 'situacao do cpf': ok }))).toEqual([]);
+    }
+    expect(enrichmentReasons(row({ 'situacao cadastral (receita)': 'REGULAR' }))).toEqual([]);
+    for (const ok of [
+      'NÃO CONSULTADO — menor de 12 anos',
+      'CONFERE',
+      'SEM DADOS NA ASSERTIVA',
+      'CONFERE (mesma data de nascimento; primeiro nome diferente no cadastro)',
+    ]) {
+      expect(enrichmentReasons(row({ 'conferencia do nome (receita)': ok }))).toEqual([]);
+    }
+    expect(enrichmentReasons(row({ 'nascimento confere': 'Sim' }))).toEqual([]);
+  });
+
+  it('enriquecimento: os valores da planilha enriquecida de 20/11/2026 que pedem conferência', () => {
+    for (const irregular of ['TITULAR FALECIDO', 'PENDENTE DE REGULARIZACAO', 'Suspensa', 'Cancelada', 'Nula']) {
+      expect(enrichmentReasons(row({ 'situacao cadastral (receita)': irregular }))).toEqual(['cpf_situacao_receita']);
+    }
+    expect(enrichmentReasons(row({ 'nascimento confere': 'Não' }))).toEqual(['nascimento_diverge_receita']);
+    for (const diverge of ['Não', 'N', 'Não confere', 'Divergente']) {
+      expect(enrichmentReasons(row({ 'conferencia do nome (receita)': diverge }))).toEqual(['nome_diverge_receita']);
+    }
+  });
+
   it('adulto sem CPF fica de fora; menor sem CPF entra como "ainda sem CPF"; sem consentimento', () => {
     const adulto = mapLegacyRow(
       2,
