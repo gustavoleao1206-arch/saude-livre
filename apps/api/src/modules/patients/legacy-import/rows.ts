@@ -136,16 +136,27 @@ export function legacyPhone(raw: string): string | null {
 }
 
 const valueKey = (v: string) => columnKey(v);
-const NEGATIVE = /^(n|nao|false|0|diverg|diferente|nao confere|incorret)/;
+/**
+ * "Não confere" só pela resposta inteira ("Não", "N") ou por um começo que diga isso. Um "Não consultado" não é
+ * divergência: a planilha enriquecida usa "NÃO CONSULTADO — menor de 12 anos" na conferência do nome.
+ */
+const NEGATIVE = /^(n|nao|false|0)$|^(nao confere|nao bate|diverg|diferente|incorret)/;
+/** Sem conferência: a pessoa não foi consultada ou o serviço não trouxe dados. Não é motivo de revisão. */
+const NOT_CHECKED = /(nao consultad|nao verificad|sem dados|sem consulta)/;
+/**
+ * Situação do CPF na Receita que pede conferência. A lista é positiva: a coluna "Situação do CPF" da planilha
+ * enriquecida diz se o número estava bem escrito ("OK", "Corrigido (zeros à esquerda)"), e isso não é irregular.
+ */
+const CPF_IRREGULAR = /(irregular|suspens|cancelad|nul[ao]\b|falecid|pendente)/;
 
 /** Motivos de revisão pelo enriquecimento da planilha (colunas achadas pelo nome; o valor não é guardado). */
 export function enrichmentReasons(values: ReadonlyMap<string, string>): ReviewReason[] {
   const reasons = new Set<ReviewReason>();
   for (const [column, raw] of values) {
     const v = valueKey(raw);
-    if (!v) continue;
+    if (!v || NOT_CHECKED.test(v)) continue;
     if (column.includes('obito') && /^(s|sim|true|1|x|provavel|confirmad)/.test(v)) reasons.add('obito_provavel');
-    if ((column.includes('situacao do cpf') || column.includes('situacao cadastral')) && !v.includes('regular')) {
+    if ((column.includes('situacao do cpf') || column.includes('situacao cadastral')) && CPF_IRREGULAR.test(v)) {
       reasons.add('cpf_situacao_receita');
     }
     if (column.includes('nascimento confere') && NEGATIVE.test(v)) reasons.add('nascimento_diverge_receita');
