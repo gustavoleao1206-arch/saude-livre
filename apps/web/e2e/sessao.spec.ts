@@ -74,9 +74,14 @@ test("rede suspensa com a tela aberta: a próxima chamada do navegador leva ao l
     { "x-sl-requested-with": "fetch" },
   );
   expect(suspended).toBe(204);
-  // A troca de unidade chama a API pelo navegador: a resposta 403 encerra a sessão e leva ao login.
-  await page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" }).click();
-  await page.getByRole("option", { name: /^Boa Viagem Recife/ }).click();
+  // A próxima chamada da tela aberta recebe 403, encerra a sessão e leva ao login. A troca de unidade chama a API pelo
+  // navegador; uma leitura da própria tela pode chegar antes (sob carga, nos testes em paralelo), e vale do mesmo jeito.
+  // O aviso só aparece com o parâmetro fixo da rede suspensa: é a prova do destino.
+  await page
+    .getByRole("combobox", { name: "Unidade ativa: Ponta Verde" })
+    .click({ timeout: 5_000 })
+    .then(() => page.getByRole("option", { name: /^Boa Viagem Recife/ }).click({ timeout: 5_000 }))
+    .catch(() => undefined);
   await expect(
     page.getByRole("status").filter({ hasText: problemCodeInfo("auth.tenant_suspended").message }),
   ).toBeVisible();
