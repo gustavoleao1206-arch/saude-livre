@@ -103,7 +103,10 @@ export interface SalesData {
   rerouteRefund(id: string, input: C.SaleRefundRerouteRequest): Promise<C.SaleRefund>;
 
   // --- Direitos de dose, recibos, resumo e alertas ---
-  /** `GET /dose-entitlements` (cursor; `sales.read` ou `applications.write`, a fila do M08). */
+  /**
+   * `GET /dose-entitlements` (cursor; `sales.read` ou `applications.write`, a fila do M08). (0.37.0) Com
+   * `entitlementId`, só aquela dose, se ela vale na unidade (também a vendida em outra unidade); senão, página vazia.
+   */
   entitlements(query: C.DoseEntitlementListQuery): Promise<C.DoseEntitlementPage>;
   /** `POST /sales/:id/receipts/:paymentId/print`: recibo do pagamento (2ª via marcada em `copy`). */
   printPaymentReceipt(saleId: string, paymentId: string): Promise<C.SaleReceipt>;

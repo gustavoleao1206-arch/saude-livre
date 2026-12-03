@@ -12190,6 +12190,7 @@ export interface components {
         personId: string;
         name: string;
         isMinor: boolean;
+        guardians?: components['schemas']['ApplicationGuardianOption'][];
       };
       vaccine: {
         /** Format: uuid */
@@ -12206,6 +12207,11 @@ export interface components {
         /** Format: date-time */
         appliedAt: string;
       }[];
+    };
+    ApplicationGuardianOption: {
+      /** Format: uuid */
+      id: string;
+      displayName: string;
     };
     ApplicationLotOption: {
       /** Format: uuid */
@@ -32583,6 +32589,7 @@ export interface operations {
         saleId?: string;
         personId?: string;
         status?: 'pending' | 'scheduled' | 'reserved' | 'applied' | 'cancelled' | 'expired';
+        entitlementId?: string;
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */

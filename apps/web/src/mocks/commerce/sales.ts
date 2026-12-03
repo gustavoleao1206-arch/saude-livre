@@ -1049,10 +1049,25 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       const q = parse(C.DoseEntitlementListQuerySchema, input);
       unit(s, q.unitId, "sales.read");
       refreshPackageDates(db());
+      /** (0.37.0) A dose de outra unidade vale nesta: a avulsa no mesmo CNPJ, a de pacote nas que a versão autoriza. */
+      const usableHere = (e: C.DoseEntitlement) => {
+        if (e.soldUnitId === q.unitId) return true;
+        const sold = s.units.find((u) => u.id === e.soldUnitId);
+        const here = s.units.find((u) => u.id === q.unitId);
+        if (!sold || !here || sold.legalEntityId !== here.legalEntityId) return false;
+        if (!e.package) return true;
+        const item = db()
+          .sales.find((v) => v.id === e.saleId)
+          ?.items.find((v) => v.id === e.saleItemId);
+        return !!db()
+          .packages.find((p) => p.id === e.package?.packageId)
+          ?.versions.find((v) => v.id === item?.package?.versionId)
+          ?.units.some((u) => u.id === q.unitId);
+      };
       return page(
         db().entitlements.filter(
           (e) =>
-            e.soldUnitId === q.unitId &&
+            (q.entitlementId ? e.id === q.entitlementId && usableHere(e) : e.soldUnitId === q.unitId) &&
             (!q.saleId || e.saleId === q.saleId) &&
             (!q.personId || e.beneficiary?.personId === q.personId) &&
             (!q.status || e.status === q.status),

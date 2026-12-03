@@ -1,6 +1,6 @@
 // Sessão do shell com a API fictícia: proteção de rota no proxy, validação da sessão em cada
 // página (não só no layout), troca de unidade persistida no servidor (PUT /me/active-unit + GET /me),
-// "Sair" pela API, falhas de GET /me (sem acesso, API fora, limite) e o que o web repassa à API
+// "Sair" pela API, falhas de GET /me (sem acesso, API fora, limite, rede suspensa) e o que o web repassa à API
 // (IP confiável, navegador e só os cookies da API). O fluxo contra a API real está em fluxo-real.spec.ts.
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type APIResponse } from "@playwright/test";
@@ -55,6 +55,36 @@ test("troca de unidade vale no servidor e sair encerra a sessão", async ({ page
 
   await page.getByRole("button", { name: "Menu do usuário" }).click();
   await page.getByRole("menuitem", { name: "Sair" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await context.cookies()).filter((cookie) => /sl_session$/.test(cookie.name))).toEqual([]);
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("rede suspensa com a tela aberta: a próxima chamada do navegador leva ao login com o aviso", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  await page.goto("/dashboard");
+  await expect(page.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" })).toBeVisible();
+  // A plataforma suspende a rede (na API real, o comando no servidor) com a tela aberta.
+  const suspended = await page.evaluate(
+    async (csrf) => (await fetch("/api/v1/e2e/suspend-tenant", { method: "POST", headers: csrf })).status,
+    { "x-sl-requested-with": "fetch" },
+  );
+  expect(suspended).toBe(204);
+  // A próxima chamada da tela aberta recebe 403, encerra a sessão e leva ao login. A troca de unidade chama a API pelo
+  // navegador; uma leitura da própria tela pode chegar antes (sob carga, nos testes em paralelo), e vale do mesmo jeito.
+  // O aviso só aparece com o parâmetro fixo da rede suspensa: é a prova do destino.
+  await page
+    .getByRole("combobox", { name: "Unidade ativa: Ponta Verde" })
+    .click({ timeout: 5_000 })
+    .then(() => page.getByRole("option", { name: /^Boa Viagem Recife/ }).click({ timeout: 5_000 }))
+    .catch(() => undefined);
+  await expect(
+    page.getByRole("status").filter({ hasText: problemCodeInfo("auth.tenant_suspended").message }),
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).filter((cookie) => /sl_session$/.test(cookie.name))).toEqual([]);
   await page.goto("/dashboard");
@@ -137,6 +167,23 @@ test.describe("falhas de GET /me", () => {
     expect((await logout).status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
     expect((await context.cookies()).filter((cookie) => /sl_session$/.test(cookie.name))).toEqual([]);
+  });
+
+  test("rede suspensa (403 auth.tenant_suspended) leva ao login com o aviso, não à tela de erro", async ({
+    page,
+    context,
+  }) => {
+    await useFailingSession(context, "suspensa");
+    for (const path of ["/dashboard", "/aplicacoes"]) {
+      await page.goto(path);
+      await expect(
+        page.getByRole("status").filter({ hasText: problemCodeInfo("auth.tenant_suspended").message }),
+      ).toBeVisible();
+      // O aviso tira o parâmetro fixo da barra de endereço (nenhum texto vai na URL).
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByRole("heading", { name: "Entre na sua conta" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Não foi possível carregar esta página" })).toHaveCount(0);
+    }
   });
 
   for (const failure of ["internal", "limite"] as const)

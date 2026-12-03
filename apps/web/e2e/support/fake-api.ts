@@ -7,8 +7,12 @@
 // - login com as contas fictícias abaixo (mesmas do mock da T-0002: TOTP `123456`);
 // - cookie `perfil-<perfil>[-<sufixo>]` = sessão completa já aberta no perfil de demonstração
 //   (admin, gerente, auditor, recepcao, aplicador) — é como os testes escolhem o perfil;
-// - cookie `falha-<forbidden|internal|limite>-<sufixo>` = GET /me responde 403 `access.forbidden`
-//   (usuário sem unidade ativa acessível), 500 `internal_error` ou 429 `auth.rate_limited`.
+// - cookie `falha-<forbidden|internal|limite|suspensa>-<sufixo>` = GET /me responde 403 `access.forbidden`
+//   (usuário sem unidade ativa acessível), 500 `internal_error`, 429 `auth.rate_limited` ou (contratos 0.37.0)
+//   403 `auth.tenant_suspended` (a rede suspensa);
+// - rede suspensa com a tela aberta (contratos 0.37.0): POST /api/v1/e2e/suspend-tenant (rota só deste servidor)
+//   suspende a rede da sessão atual; daí em diante, toda rota com sessão responde 403 `auth.tenant_suspended` e
+//   apaga o cookie, como a API real (que encerra as sessões da rede suspensa).
 // Estado só em memória, por sessão (testes em paralelo não interferem entre si).
 //
 // Pacientes (C-07): as rotas de e2e/support/fake-patients-api.ts, com o mock src/mocks/patients
@@ -147,6 +151,7 @@ const FAILURES: Record<string, ProblemCode> = {
   forbidden: "access.forbidden",
   internal: "internal_error",
   limite: "auth.rate_limited",
+  suspensa: "auth.tenant_suspended",
 };
 
 /** Cabeçalhos que interessam aos testes de encaminhamento (IP, navegador e cookies). */
@@ -188,6 +193,8 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   const sessions = new Map<string, FakeSession>();
   /** Cabeçalhos do último GET /me de cada token de sessão. */
   const lastMe = new Map<string, EchoedHeaders>();
+  /** (0.37.0) Sessões cuja rede foi suspensa (POST /api/v1/e2e/suspend-tenant). */
+  const suspended = new Set<string>();
   const iso = (time = Date.now()) => new Date(time).toISOString();
   const cookieAttributes = `Path=/; HttpOnly; SameSite=Lax${production ? "; Secure" : ""}`;
   const admin = createFakeAdminApi((code) => {
@@ -243,6 +250,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   function requireStep(req: IncomingMessage, ...allowed: AuthStatus[]): { token: string; session: FakeSession } {
     const found = current(req);
     if (!found) throw new Fail("auth.unauthenticated", true);
+    if (suspended.has(found.token)) throw new Fail("auth.tenant_suspended", true);
     const { step } = found.session;
     if (!allowed.includes(step)) throw new Fail(step === "authenticated" ? "access.forbidden" : STEP_PROBLEM[step]);
     return found;
@@ -411,6 +419,10 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         passwordResetByEmail: !(search.get("host") ?? "").startsWith("sem-email."),
       });
 
+    if (method === "POST" && path === "/api/v1/e2e/suspend-tenant") {
+      suspended.add(requireStep(req, "authenticated").token);
+      return noContent();
+    }
     if (method === "GET" && path === "/api/v1/me") {
       const token = readCookie(req, names.session);
       if (token) lastMe.set(token, echoHeaders(req));

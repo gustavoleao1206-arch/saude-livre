@@ -10,6 +10,8 @@
 // 3. Recebimento cego: o Aplicador da REC conta 2 sem ver o enviado; o administrador (outra pessoa) resolve a
 //    diferença como "encontrada no destino". Os saldos fecham no razão.
 // 4. O Caixa da REC acha a venda da MCZ pelo número e pela pessoa e recebe o saldo na própria sessão.
+// 5. (contratos 0.37.0) A dose vendida na MCZ é agendada na REC; com a chegada, o Aplicador da REC segue o link
+//    "Aplicar" da agenda e registra a aplicação pela tela (antes, a fila dizia que a dose não estava em aberto).
 // Em cada tela nova: axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
 import { randomInt, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
@@ -18,6 +20,7 @@ import {
   CSRF_HEADER,
   CSRF_HEADER_VALUE,
   type CreateUserResponse,
+  type DoseEntitlementPage,
   isValidCnpj,
   isValidCpf,
   nfeAccessKeyCheckDigit,
@@ -94,9 +97,12 @@ const page: Partial<Record<keyof typeof IP, Page>> = {};
 let mcz = "";
 let rec = "";
 let recName = "";
+let recTimezone = "America/Recife";
 let saleId = "";
 let saleNumber = 0;
 let transferUrl = "";
+let payerId = "";
+let aplRecUserId = "";
 
 async function newBrowser(browser: Browser, forwardedFor: string) {
   return browser.newContext({
@@ -158,6 +164,11 @@ function api(c: BrowserContext, unitId: string) {
         data: body,
       });
       expect(res.status(), `POST ${path}: ${await res.text()}`).toBe(200);
+      return (await res.json()) as T;
+    },
+    put: async <T>(path: string, body: object): Promise<T> => {
+      const res = await c.request.put(`/api/v1${path}`, { headers: headers(), data: body });
+      expect(res.status(), `PUT ${path}: ${await res.text()}`).toBe(200);
       return (await res.json()) as T;
     },
   };
@@ -237,6 +248,7 @@ test("o administrador prepara o estoque da MCZ, o caixa da REC, uma venda da MCZ
   mcz = unit("MCZ-01").id;
   rec = unit("REC-01").id;
   recName = unit("REC-01").name;
+  recTimezone = unit("REC-01").timezone;
   const a = api(ctx.admin!, mcz);
 
   const vaccine = await a.create<{ id: string }>("/vaccines", { name: data.vaccine, route: "intramuscular" });
@@ -300,6 +312,7 @@ test("o administrador prepara o estoque da MCZ, o caixa da REC, uma venda da MCZ
       { itemKind: "vaccine", itemId: vaccine.id, beneficiaryPersonId: payer.id, quantity: 1, intent: "scheduled" },
     ],
   });
+  payerId = payer.id;
   const confirmed = await a.post<Sale>(`/sales/${draft.id}/confirm`, { version: draft.version });
   saleId = confirmed.id;
   saleNumber = confirmed.number!;
@@ -314,6 +327,7 @@ test("o administrador prepara o estoque da MCZ, o caixa da REC, uma venda da MCZ
     });
   const aplMcz = await newUser(data.aplMcz, "Aplicador (enfermagem)", mcz);
   const aplRec = await newUser(data.aplRec, "Aplicador (enfermagem)", rec);
+  aplRecUserId = aplRec.user.id;
   const cashier = await newUser(data.cashier, "Caixa", rec);
   await firstAccess(page.aplMcz!, data.aplMcz.email, aplMcz.credentials.temporaryPassword);
   await firstAccess(page.aplRec!, data.aplRec.email, aplRec.credentials.temporaryPassword);
@@ -422,4 +436,79 @@ test("o Caixa da REC acha a venda da MCZ pelo número e recebe o saldo na própr
 
   const sale = await api(ctx.admin!, mcz).get<Sale>(`/sales/${saleId}`);
   expect(sale.payments.map((x) => x.amount)).toEqual(["150.00"]);
+});
+
+test("a dose vendida na MCZ é agendada na REC e o Aplicador da REC a aplica pela agenda", async () => {
+  test.setTimeout(300_000);
+  const r = api(ctx.admin!, rec);
+  // A grade da REC: todos os dias, das 00h às 23h55, de 5 em 5 minutos (o horário de hoje mais próximo).
+  const schedule = await r.get<{ version: number }>(`/appointment-schedules/${rec}`);
+  await r.put(`/appointment-schedules/${rec}`, {
+    version: schedule.version,
+    slotMinutes: 5,
+    capacityPerSlot: 5,
+    minNoticeMinutes: 0,
+    maxAdvanceDays: 60,
+    hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "00:00", end: "23:55" })),
+  });
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: recTimezone }).format(new Date());
+  const availability = await r.get<{ slots: { startsAt: string; bookable: boolean; available: number }[] }>(
+    `/appointments/availability?unitId=${rec}&date=${today}`,
+  );
+  const slot = availability.slots.find((s) => s.bookable && s.available > 0);
+  // A chegada só vale no dia do horário: sem horário livre hoje (perto da meia-noite da REC), o passo é pulado.
+  test.skip(!slot, "Sem horário livre hoje na REC para agendar e registrar a chegada.");
+
+  const dose = (
+    await api(ctx.admin!, mcz).get<DoseEntitlementPage>(`/dose-entitlements?unitId=${mcz}&saleId=${saleId}`)
+  ).items[0]!;
+  expect(dose).toMatchObject({ soldUnitId: mcz, status: "pending" });
+  const appointment = await r.create<{ id: string; version: number }>("/appointments", {
+    unitId: rec,
+    patientId: payerId,
+    startsAt: slot!.startsAt,
+    items: [{ entitlementId: dose.id }],
+  });
+  await r.post(`/appointments/${appointment.id}/check-in`, { version: appointment.version });
+  await r.put(`/users/${aplRecUserId}/professional-registry`, {
+    registry: { council: "COREN", number: "765432", uf: "PE" },
+  });
+
+  const p = page.aplRec!;
+  await p.goto("/agendamentos");
+  await settled(p);
+  const apply = p.getByRole("link", { name: `Aplicar · ${data.vaccine}` });
+  await expect(apply).toBeVisible();
+  await apply.click();
+  await expect(p).toHaveURL(new RegExp(`/aplicacoes\\?entitlementId=${dose.id}$`));
+  const flow = p.getByRole("dialog", { name: "Registrar aplicação" });
+  await expect(flow.getByText(data.payer, { exact: true })).toBeVisible();
+  await expect(flow.getByText(`${data.vaccine} · Venda nº ${saleNumber}`, { exact: true })).toBeVisible();
+  await expect(p.getByText("Esta dose não está mais em aberto nesta unidade.")).toHaveCount(0);
+  await visual(p, "aplicação da dose vendida em outra unidade");
+
+  await flow.getByRole("button", { name: "Continuar" }).click();
+  for (const radio of await flow.getByRole("radio", { name: "Não" }).all()) await radio.check();
+  await flow.getByRole("button", { name: "Continuar" }).click();
+  // O lote da REC (o que chegou pela transferência) já vem escolhido.
+  await expect(flow.getByLabel("Lote", { exact: true }).locator("option:checked")).toContainText(data.lot);
+  await flow.getByRole("button", { name: "Continuar" }).click();
+  await flow.getByLabel("Dose", { exact: true }).selectOption("D1");
+  await flow.getByLabel("Local da aplicação", { exact: true }).selectOption("left_deltoid");
+  await flow.getByRole("button", { name: "Continuar" }).click();
+  const saved = p.waitForResponse(
+    (res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/v1/applications",
+  );
+  await flow.getByRole("button", { name: "Registrar aplicação" }).click();
+  expect((await saved).status()).toBe(201);
+  await expect(flow.getByText("Comprovante de aplicação")).toBeVisible();
+  await expect(flow.getByText(new RegExp(`Lote ${data.lot}`)).first()).toBeVisible();
+
+  // A venda continua da MCZ; a aplicação e a baixa do lote são da REC.
+  const applied = (
+    await api(ctx.admin!, mcz).get<DoseEntitlementPage>(`/dose-entitlements?unitId=${mcz}&saleId=${saleId}`)
+  ).items[0]!;
+  expect(applied).toMatchObject({ id: dose.id, soldUnitId: mcz, status: "applied", applicationUnitId: rec });
+  expect(await lotOnHand(rec)).toBe(2);
+  expect(await lotOnHand(mcz)).toBe(7);
 });
