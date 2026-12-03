@@ -88,7 +88,7 @@ describe("Pedido do link", () => {
     expect(screen.getByText(sentMessage).closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
     expect(data.requestPasswordReset).toHaveBeenCalledExactlyOnceWith(email);
     expect(screen.queryByLabelText("E-mail")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveFocus());
     expect(screen.getByRole("link", { name: "Voltar ao login" })).toHaveAttribute("href", "/login");
     expect(window.location.pathname + window.location.search + window.location.hash).toBe("/esqueci-a-senha");
     expect(storage).not.toHaveBeenCalled();
@@ -206,7 +206,7 @@ describe("Redefinição pelo fragmento", () => {
     expect(await screen.findByText(message)).toBeVisible();
     expectEmptyPasswords();
     expect(data.resetPassword).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveFocus());
   });
 
   it("mostra a mensagem de link inválido da API e permite pedir outro", async () => {
@@ -234,7 +234,7 @@ describe("Redefinição pelo fragmento", () => {
       savePassword();
       await waitFor(() => expect(screen.getAllByText(problemFromCode(code).title).length).toBeGreaterThan(0));
       expectEmptyPasswords();
-      expect(screen.getByRole("heading")).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole("heading")).toHaveFocus());
       if (code !== "validation_failed") {
         expect(screen.getByLabelText("Nova senha", { exact: true })).toHaveAccessibleDescription(
           problemFromCode(code).title,
