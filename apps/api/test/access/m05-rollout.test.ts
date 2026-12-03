@@ -63,10 +63,11 @@ describe('rollout das permissões da Etapa 4a nas redes existentes', () => {
         await tx.rolePermission.deleteMany({ where: { roleId: cashier.id, permissionCode: 'patients.read' } });
         const system = await tx.role.findMany({ where: { isSystem: true }, select: { id: true } });
         await tx.saleDiscountLimit.deleteMany({ where: { roleId: { in: system.map((r) => r.id) } } });
-        // O gatilho recusa excluir categoria até para o dono: desligado só nesta transação.
-        await tx.$executeRaw`ALTER TABLE finance_categories DISABLE TRIGGER finance_categories_versioned_guard`;
+        // O gatilho recusa excluir categoria até para o dono: desligado só nesta transação (o DELETE tem gatilho
+        // próprio desde o ADR-0034).
+        await tx.$executeRaw`ALTER TABLE finance_categories DISABLE TRIGGER finance_categories_versioned_guard_on_delete`;
         await tx.financeCategory.deleteMany({ where: { systemKey: { not: null } } });
-        await tx.$executeRaw`ALTER TABLE finance_categories ENABLE TRIGGER finance_categories_versioned_guard`;
+        await tx.$executeRaw`ALTER TABLE finance_categories ENABLE TRIGGER finance_categories_versioned_guard_on_delete`;
       });
     }
     await inTenant(b, async (tx) => {

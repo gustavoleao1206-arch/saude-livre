@@ -4,7 +4,8 @@ import { hashPassword } from '../../src/core/auth/passwords.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { buildBootstrapPlan } from '../../src/scripts/bootstrap/bootstrap-plan.js';
-import { createTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
+import { createTenant, reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
+import { startClosing } from '../../src/scripts/platform/tenant-close.js';
 import { signInAdmin } from '../support/admin.js';
 import { type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import {
@@ -251,6 +252,73 @@ describe('o mesmo e-mail em três redes (M15b)', () => {
       403,
       'auth.tenant_suspended',
     );
+  });
+
+  it('a rede em encerramento ou no lacre não entra na escolha nem recebe registro do login nas outras (ADR-0034, C1)', async () => {
+    /** Tudo o que a rede B guarda do login: a auditoria, as sessões e as tentativas da conta. */
+    const traceOfB = () =>
+      runInTenantTransaction(owner, { tenantId: B.tenantId }, async (tx) => ({
+        audits: await tx.auditEvent.count({ where: { tenantId: B.tenantId } }),
+        sessions: await tx.session.count({ where: { tenantId: B.tenantId } }),
+        user: await tx.user.findUniqueOrThrow({
+          where: { id: B.userId },
+          select: { failedAttempts: true, lastFailedAt: true, lastLoginAt: true },
+        }),
+      }));
+    const statusOfB = async () => {
+      const [row] = await owner.$queryRaw<
+        { status: string; suspended_at: Date | null; closing_started_at: Date | null }[]
+      >`SELECT status, suspended_at, closing_started_at FROM tenants WHERE id = ${B.tenantId}::uuid`;
+      return row!;
+    };
+
+    // B (suspensa no teste anterior) entra em encerramento: a conta compartilhada lá é da recepção, sem a permissão
+    // da exportação final. B sai da escolha: a senha de A e B entra direto em A, e nada é gravado em B.
+    const suspendedAt = (await statusOfB()).suspended_at;
+    expect(suspendedAt).not.toBeNull();
+    await startClosing(owner, { slug: B.slug, operator: OPERATOR });
+    const before = await traceOfB();
+    const sessionsOfA = () =>
+      runInTenantTransaction(owner, { tenantId: A.tenantId }, (tx) =>
+        tx.session.count({ where: { userId: A.userId } }),
+      );
+    const inA = await sessionsOfA();
+    const closing = await loginAs(P1);
+    // A conta de A já tem o MFA (o teste anterior ligou o MFA para todos em A): o código é o próximo passo, em A.
+    expect(closing.body).toEqual({ status: 'mfa_required' });
+    expect(closing.browser.cookies.has(CHOICE_COOKIE)).toBe(false);
+    expect(await sessionsOfA()).toBe(inA + 1);
+    expect(await traceOfB()).toEqual(before);
+
+    // Cancelar o encerramento de uma rede que estava suspensa a devolve suspensa, com a data de antes (C8).
+    expect(await reactivateTenant(owner, { slug: B.slug, operator: OPERATOR })).toMatchObject({
+      canceledClosing: true,
+      restoredSuspension: true,
+      unsealed: false,
+    });
+    expect(await statusOfB()).toEqual({ status: 'inactive', suspended_at: suspendedAt, closing_started_at: null });
+
+    // De novo em encerramento e já no lacre (a marca que o tenant-close grava antes da comparação): a busca do login
+    // não acha a conta de B. A senha de A e B entra direto em A, a senha errada só conta em A e C, e B fica intacta,
+    // como fica depois do lacre (a eliminação não encontra registro novo).
+    await startClosing(owner, { slug: B.slug, operator: OPERATOR });
+    await runInTenantTransaction(
+      owner,
+      { tenantId: B.tenantId },
+      (tx) => tx.$executeRaw`UPDATE tenants SET sealing_started_at = clock_timestamp() WHERE id = ${B.tenantId}::uuid`,
+    );
+    const sealing = await traceOfB();
+    const direct = await loginAs(P1);
+    expect(direct.body).toEqual({ status: 'mfa_required' });
+    expect(await sessionsOfA()).toBe(inA + 2);
+    const failedBefore = await Promise.all([A, C].map((r) => auditCount(r.tenantId, 'auth.login_failed')));
+    expectProblem((await loginAs(WRONG)).res, 401, 'auth.invalid_credentials');
+    const failedAfter = await Promise.all([A, C].map((r) => auditCount(r.tenantId, 'auth.login_failed')));
+    expect(failedAfter.map((n, i) => n - failedBefore[i]!)).toEqual([1, 1]);
+    expect(await traceOfB()).toEqual(sealing);
+    const [found] = await owner.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM auth_find_users_by_email(${SHARED}) WHERE tenant_id = ${B.tenantId}::uuid`;
+    expect(found!.n).toBe(0);
   });
 
   it('contadores por e-mail e origem: 10 falhas trancam a origem para o e-mail em todas as redes', async () => {

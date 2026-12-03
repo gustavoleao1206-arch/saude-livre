@@ -162,9 +162,13 @@ export class CalendarFeedsService {
     return this.db.runAs({ tenantId: found.tenantId }, async (tx) => {
       const feed = await tx.calendarFeed.findUnique({ where: { id: found.feedId } });
       if (!feed || feed.revokedAt || feed.expiresAt <= now) return null;
-      // M15a: a rede suspensa pela plataforma não serve a agenda pelo link. Sem revogar: volta com a reativação.
-      const tenant = await tx.tenant.findUnique({ where: { id: found.tenantId }, select: { status: true } });
-      if (tenant?.status !== 'active') return null;
+      // M15a: a rede suspensa pela plataforma não serve a agenda pelo link. Sem revogar: volta com a reativação. A rede
+      // em encerramento também não (ADR-0034): nada grava dado novo dela, nem a revogação por acesso perdido.
+      const tenant = await tx.tenant.findUnique({
+        where: { id: found.tenantId },
+        select: { status: true, closingStartedAt: true },
+      });
+      if (tenant?.status !== 'active' || tenant.closingStartedAt !== null) return null;
       const user = await tx.user.findUnique({ where: { id: feed.userId }, select: { status: true } });
       const { grants, units } =
         user?.status === 'active' ? await this.access.load(tx, feed.userId) : { grants: [], units: [] };

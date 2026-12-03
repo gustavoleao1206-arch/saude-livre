@@ -13,7 +13,7 @@ import type { Response } from 'express';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { RequireCsrfOnRead } from '../../core/auth/csrf.guard.js';
-import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
+import { AllowWhileClosing, CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
@@ -37,6 +37,8 @@ const drained = (res: Response): Promise<void> =>
  */
 @ApiTags('administração: exportação da rede')
 @ApiUnitHeader()
+// ADR-0034: aberta à rede em encerramento (o administrador baixa e confirma a exportação final).
+@AllowWhileClosing()
 @Controller({ path: 'tenant-exports', version: '1' })
 @RequirePermission('admin.data.export', { scope: 'network' })
 export class TenantExportsController {

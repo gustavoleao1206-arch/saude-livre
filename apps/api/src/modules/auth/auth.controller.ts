@@ -31,7 +31,13 @@ import {
 import type { Request, Response } from 'express';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { AuthCookies } from '../../core/auth/cookies.js';
-import { AllowAuthSteps, CurrentAuth, Public, type RequestAuth } from '../../core/auth/request-auth.js';
+import {
+  AllowAuthSteps,
+  AllowWhileClosing,
+  CurrentAuth,
+  Public,
+  type RequestAuth,
+} from '../../core/auth/request-auth.js';
 import { clientInfo } from '../../core/http/client-info.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { AuthRateLimit } from '../../core/throttling/auth-rate-limit.js';
@@ -45,6 +51,8 @@ import { PasswordResetService } from './password-reset.service.js';
  * dispositivo confiável são `HttpOnly`: o token nunca aparece no corpo.
  */
 @ApiTags('autenticação')
+// ADR-0034: aberta à rede em encerramento (o administrador baixa e confirma a exportação final).
+@AllowWhileClosing()
 @Controller({ path: 'auth', version: '1' })
 export class AuthController {
   constructor(
