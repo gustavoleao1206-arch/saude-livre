@@ -111,6 +111,7 @@ export async function runLegacyImport(deps: ImportDeps, params: ImportParams): P
   const scope = { tenantId, userId: auth.user.id, unitId };
   return deps.context.run(scope, async () => {
     const seenCodes = new Set<string>();
+    const otherUnitRefs = await refsOfOtherUnits(deps, tenantId, unitId);
     /** No `dryRun`, os CPFs que as linhas anteriores teriam cadastrado (com o nome, para a conferência). */
     const plannedCpfs = new Map<string, string>();
     let processed = 0;
@@ -154,6 +155,15 @@ export async function runLegacyImport(deps: ImportDeps, params: ImportParams): P
         }),
       );
       if (ref) {
+        counts.alreadyImported += 1;
+        continue;
+      }
+
+      // 1b. O mesmo código, da MESMA pessoa, já importado por outra unidade: é o mesmo relatório enviado com outra
+      // unidade ativa. Conta como já importado e não muda nada (sem isso, os menores ainda sem CPF entrariam
+      // repetidos). Um código igual de outra pessoa é só coincidência entre dois SuaERPWeb e segue o caminho normal.
+      const otherPatients = otherUnitRefs.get(code);
+      if (otherPatients && (await samePersonAsAny(deps, tenantId, input, otherPatients))) {
         counts.alreadyImported += 1;
         continue;
       }
@@ -240,6 +250,47 @@ const ENRICHMENT = new Set<ReviewReason>([
   'nascimento_diverge_receita',
   'nome_diverge_receita',
 ]);
+
+/**
+ * Os códigos desta origem já importados por OUTRAS unidades da rede, com os cadastros a que apontam. Uma leitura só,
+ * antes das linhas (o relatório tem até 10.000; o índice único começa pela unidade de origem).
+ */
+async function refsOfOtherUnits(deps: ImportDeps, tenantId: string, unitId: string): Promise<Map<string, string[]>> {
+  const refs = await deps.db.run((tx) =>
+    tx.patientLegacyRef.findMany({
+      where: { tenantId, source: LEGACY_SOURCE, sourceUnitId: { not: unitId } },
+      select: { legacyCode: true, patientId: true },
+    }),
+  );
+  const byCode = new Map<string, string[]>();
+  for (const r of refs) byCode.set(r.legacyCode, [...(byCode.get(r.legacyCode) ?? []), r.patientId]);
+  return byCode;
+}
+
+/**
+ * A linha é a mesma pessoa de um desses cadastros? Com CPF, pelo CPF (o índice cego aponta para um deles). Sem CPF,
+ * pelo nome normalizado e pela data de nascimento, os dois iguais.
+ */
+async function samePersonAsAny(
+  deps: ImportDeps,
+  tenantId: string,
+  input: PatientCreateRequestParsed,
+  patientIds: readonly string[],
+): Promise<boolean> {
+  return deps.db.run(async (tx) => {
+    if (input.cpf) {
+      const owner = await deps.store.findByIdentifier(tx, tenantId, 'cpf', input.cpf);
+      return owner !== null && patientIds.includes(owner);
+    }
+    if (!input.birthDate) return false;
+    const { nameKey } = nameColumns({ fullName: input.fullName, socialName: null, motherName: null });
+    const people = await tx.patient.findMany({
+      where: { tenantId, id: { in: [...patientIds] } },
+      select: { nameKey: true, birthDate: true },
+    });
+    return people.some((p) => p.nameKey === nameKey && p.birthDate?.toISOString().slice(0, 10) === input.birthDate);
+  });
+}
 
 const refData = (params: ImportParams, code: string, registeredOn: string | null, patientId: string) => ({
   tenantId: params.auth.session.tenantId,
