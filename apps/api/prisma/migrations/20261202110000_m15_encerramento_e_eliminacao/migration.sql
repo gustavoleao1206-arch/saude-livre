@@ -7,16 +7,41 @@
 --    a pulam (`job_tenant_ids` e a conferência em cada transação), o webhook do WhatsApp guarda o que chega fora das
 --    tabelas da rede, e o login fica só para baixar e confirmar a exportação final.
 -- 2. O lacre: a exportação final, tirada durante o encerramento, conferida contra o banco. A rede fica suspensa.
+--    Reabrir o encerramento desfaz o lacre e volta ao encerramento.
 -- 3. A eliminação, 30 dias depois da confirmação do recebimento, SEM DDL: o papel dono apaga as linhas da rede por uma
 --    política de DELETE própria e os gatilhos de "só inclusão" aceitam a exclusão só da rede lacrada em eliminação
 --    (`app.purge_tenant_id`). Nada de LOCK TABLE, DISABLE TRIGGER, NO FORCE RLS nem índice temporário.
 --
 -- Os índices das chaves estrangeiras que a eliminação usa ficam em migrações próprias, uma por arquivo, com
--- CREATE INDEX CONCURRENTLY (sem travar as gravações). Esta migração é só de metadados: ela pega, por instantes, a trava
--- de cada tabela de rede (as políticas e os gatilhos). Roda pelo deploy-gate, que espera as operações longas da
--- plataforma; as outras transações longas (o pg_dump, uma importação) ficam a cargo do horário e da conferência do
--- pg_stat_activity antes do deploy (infra/production/README.md). Se esbarrar numa trava, falha inteira em 15 s.
+-- CREATE INDEX CONCURRENTLY (sem travar as gravações). Esta migração é só de metadados, mas as políticas e os gatilhos
+-- pedem a trava ACCESS EXCLUSIVE de cada tabela de rede, de `tenants` e de `platform_events` até o fim dela (o banco
+-- vazio de leituras e gravações dessas tabelas por cerca de 1 s). Por isso (D2 da quinta revisão):
+-- - ela pega todas as travas de uma vez, no começo (`LOCK TABLE`), com `lock_timeout` de 3 s: ou pega todas logo, ou
+--   falha antes de mudar qualquer coisa, sem segurar a API por mais de 3 s. `tenants` vem por último: toda gravação da
+--   API chega a ela por último (a chave estrangeira), e pegá-la antes das outras abriria a porta ao impasse;
+-- - ela roda numa transação só (o arquivo é um comando só para o Prisma, e a conferência abaixo garante): se falhar,
+--   nada fica pela metade, e basta o `migrate resolve --rolled-back` e um novo deploy fora do horário;
+-- - roda pelo deploy-gate, que espera as operações longas da plataforma; as outras transações longas (o pg_dump, uma
+--   importação, um relatório) ficam a cargo do horário e da conferência do pg_stat_activity (infra/production/README.md).
 -- =====================================================================================================================
+
+SET LOCAL lock_timeout = '3s';
+DO $$
+DECLARE
+  tables text;
+BEGIN
+  -- A transação única: o SET LOCAL acima ainda vale aqui só se o arquivo roda numa transação só.
+  IF current_setting('lock_timeout') <> '3s' THEN
+    RAISE EXCEPTION 'A migração do encerramento precisa rodar numa transação só (o SET LOCAL não chegou aqui).';
+  END IF;
+  SELECT string_agg(format('%I', c.relname), ', ' ORDER BY c.relname = 'tenants', c.relname = 'platform_events', c.relname)
+    INTO tables
+  FROM pg_class c
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+    AND (c.relname IN ('tenants', 'platform_events')
+      OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped));
+  EXECUTE 'LOCK TABLE ' || tables || ' IN ACCESS EXCLUSIVE MODE';
+END $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 1. A rede: encerrando, encerrada (lacrada), em eliminação e eliminada
@@ -75,8 +100,9 @@ ALTER TABLE "platform_events" DROP CONSTRAINT "platform_events_action_check";
 ALTER TABLE "platform_events" ADD CONSTRAINT "platform_events_action_check" CHECK ("action" IN (
   'tenant.created', 'tenant.suspended', 'tenant.reactivated', 'tenant.exported', 'tenants.listed',
   'tenant.domain_added', 'tenant.domain_removed', 'tenant.limits_updated',
-  'tenant.closing_started', 'tenant.closed', 'tenant.purge_checked', 'tenant.purge_started', 'tenant.purged',
-  'tenant.addendum_generated', 'tenant.addendum_delivered'));
+  'tenant.closing_started', 'tenant.closed', 'tenant.closing_reopened', 'tenant.purge_checked',
+  'tenant.purge_started', 'tenant.purged', 'tenant.addendum_generated', 'tenant.addendum_delivered',
+  'tenant.webhook_ignored'));
 
 -- As rotinas e as filas percorrem só as redes que operam: a encerrando fica de fora desde o começo do encerramento.
 CREATE OR REPLACE FUNCTION "job_tenant_ids"()
@@ -117,7 +143,9 @@ ALTER TABLE "tenant_exports" ADD CONSTRAINT "tenant_exports_fingerprint_check" C
 COMMENT ON COLUMN "tenant_exports"."fingerprint" IS
   'ADR-0034: contagem e resumo MD5 das linhas da rede por tabela, no retrato da exportação final (o lacre confere).';
 
--- O sl_app não lê a impressão: o SELECT passa a ser por coluna, sem ela (o banco garante o que o ADR promete).
+-- O sl_app não lê a impressão: o SELECT passa a ser por coluna, sem ela (o banco garante o que o ADR promete). Ele já
+-- não a grava: o INSERT e o UPDATE dele em tenant_exports são por coluna desde a migração da exportação (ADR-0027), e
+-- uma coluna nova não entra neles.
 REVOKE SELECT ON "tenant_exports" FROM sl_app;
 GRANT SELECT ("tenant_id", "id", "status", "requested_at", "requested_by", "expires_at", "ready_at", "file_name",
   "file_size", "file_sha256", "chunk_count", "table_count", "row_count", "downloads", "last_download_at",
@@ -176,6 +204,31 @@ GRANT SELECT, INSERT, DELETE ON "held_message_events" TO sl_app;
 GRANT UPDATE ("attempts", "last_error_code") ON "held_message_events" TO sl_app;
 COMMENT ON TABLE "held_message_events" IS
   'ADR-0034: o que o webhook do WhatsApp trouxe para a rede em encerramento ou encerrada, aplicado na reativação.';
+
+-- E3 da quinta revisão: o que chega para a rede em eliminação não é guardado (a rede está sendo apagada), mas fica
+-- contado na auditoria da plataforma, só com o tipo, sem dado pessoal. O sl_app não grava na auditoria da plataforma:
+-- esta função (do dono) grava só para a rede com a eliminação começada, que o sl_app enxerga (app.tenant_id).
+CREATE FUNCTION "note_ignored_webhook"(p_tenant uuid, p_kind text)
+  RETURNS void
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF p_kind IS NULL OR p_kind !~ '^[a-z_:]{1,30}$' THEN
+    RETURN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.tenants t
+                 WHERE t.id = p_tenant AND t.purge_started_at IS NOT NULL
+                   AND t.id = NULLIF(current_setting('app.tenant_id', true), '')::uuid) THEN
+    RETURN;
+  END IF;
+  INSERT INTO public.platform_events (operator, tenant_id, action, details)
+  VALUES ('webhook do WhatsApp', p_tenant, 'tenant.webhook_ignored', jsonb_build_object('kind', p_kind));
+END
+$$;
+ALTER FUNCTION "note_ignored_webhook"(uuid, text) OWNER TO sl_owner;
+REVOKE ALL ON FUNCTION "note_ignored_webhook"(uuid, text) FROM PUBLIC, sl_readonly;
+GRANT EXECUTE ON FUNCTION "note_ignored_webhook"(uuid, text) TO sl_app;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- 4. A eliminação sem DDL
