@@ -12,7 +12,7 @@ import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixt
 import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
 import { type Comercial, semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
-import { chave, type Familia, semearFamilia } from '../support/patients.js';
+import { adulto, chave, type Familia, nomeFicticio, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
 
 /** M08 (ADR-0013): aplicar e estornar pela API, com o estoque, o direito de dose e a auditoria (sl_test). */
@@ -77,6 +77,157 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     const outra = net.units.find((u) => u.id !== unidade)!.id;
     expectStatus(await aplicadora.get(`/dose-entitlements?unitId=${outra}`), 400);
     expectNoInternalFields(aplicadora.responses);
+  });
+
+  it('(0.37.0) o Aplicador, sem patients.read, vê nas opções só os responsáveis ativos do menor; o registro os confere', async () => {
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const { created, browser } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: papeis.vaccinator, unitId: unidade }] },
+      { login: true },
+    );
+    const aplicadora = browser!;
+    expectStatus(
+      await admin.put(`/users/${created.user.id}/professional-registry`, {
+        registry: { council: 'COREN', number: '654321', uf: 'al' },
+      }),
+      200,
+    );
+    // De propósito (LGPD, mínimo necessário): o papel não lê a ficha do paciente.
+    expectProblem(await aplicadora.get(`/patients/${familia.filhoId}`, { csrf: true }), 403, 'access.forbidden');
+
+    // Mais dois responsáveis do menor: a avó, com o vínculo encerrado, e o tio, com o cadastro inativado.
+    const hoje = t.clock.now();
+    const pessoa = async (nome: string) => {
+      const res = await admin.post('/patients', adulto(hoje, { fullName: nome, isPatient: false }), chave());
+      expectStatus(res, 201);
+      return res.body as { id: string; version: number };
+    };
+    const vincular = async (guardianId: string, relationship: string) => {
+      const res = await admin.post(
+        `/patients/${familia.filhoId}/guardians`,
+        { guardianId, relationship, isLegal: false, isFinancial: false },
+        chave(),
+      );
+      expectStatus(res, 201);
+      return (res.body as { id: string }).id;
+    };
+    const avo = await pessoa(nomeFicticio('Avó'));
+    const tio = await pessoa(nomeFicticio('Tio'));
+    const vinculoAvo = await vincular(avo.id, 'grandparent');
+    await vincular(tio.id, 'other');
+    let resposta: unknown;
+    const opcoes = async () => {
+      const res = await aplicadora.get(`/applications/options?unitId=${unidade}&entitlementId=${com.direitoId}`);
+      expectStatus(res, 200);
+      resposta = res.body;
+      return ApplicationOptionsSchema.parse(res.body);
+    };
+    expect((await opcoes()).patient.guardians?.map((g) => g.id)).toEqual([familia.maeId, avo.id, tio.id]);
+    expectStatus(
+      await admin.post(`/patients/${familia.filhoId}/guardians/${vinculoAvo}/end`, { reason: 'Mudança de guarda' }),
+      200,
+    );
+    expectStatus(
+      await admin.post(`/patients/${tio.id}/inactivate`, { reason: 'titular_request', version: tio.version }),
+      200,
+    );
+    const o = await opcoes();
+    // Só o id da pessoa e o nome de exibição (nada de CPF, parentesco ou contato).
+    const bruto = (resposta as { patient: { guardians: Record<string, unknown>[] } }).patient;
+    expect(Object.keys(bruto).sort()).toEqual(['guardians', 'isMinor', 'name', 'personId']);
+    expect(bruto.guardians.map((g) => Object.keys(g).sort())).toEqual([['displayName', 'id']]);
+    expect(o.patient).toMatchObject({ personId: familia.filhoId, isMinor: true });
+    expect(o.patient.guardians).toEqual([{ id: familia.maeId, displayName: familia.nomeMae }]);
+    const corpo = {
+      unitId: unidade,
+      entitlementId: com.direitoId,
+      lotId: o.lots[0]!.lotId,
+      dose: 'D1',
+      route: 'intramuscular',
+      site: 'left_vastus_lateralis',
+      screeningVersion: o.screening.version,
+      screening: o.screening.questions.map((q) => ({
+        questionId: q.id,
+        answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
+      })),
+    };
+    // Responsável fora da lista (vínculo encerrado, pessoa inativa, pessoa sem vínculo): recusado.
+    for (const guardianId of [avo.id, tio.id, net.admin.id])
+      expectProblem(
+        await aplicadora.post('/applications', { ...corpo, guardianId }, chave()),
+        422,
+        'application.guardian_required',
+      );
+    const res = await aplicadora.post('/applications', { ...corpo, guardianId: familia.maeId }, chave());
+    expectStatus(res, 201);
+    expect(VaccineApplicationSchema.parse(res.body).guardian).toMatchObject({ personId: familia.maeId });
+    expectNoInternalFields(aplicadora.responses);
+  });
+
+  it('(0.37.0) adulto: as opções vêm sem responsáveis e um guardianId fora da lista é recusado no campo', async () => {
+    const hoje = t.clock.now();
+    const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unidade } });
+    // A mãe (adulta) é a beneficiária de uma dose avulsa vendida na unidade.
+    const rascunho = await admin.post(
+      '/sales',
+      {
+        unitId: unidade,
+        payerPersonId: familia.maeId,
+        items: [
+          {
+            itemKind: 'vaccine',
+            itemId: sup.vacinaId,
+            beneficiaryPersonId: familia.maeId,
+            quantity: 1,
+            intent: 'scheduled',
+          },
+        ],
+      },
+      naUnidade(),
+    );
+    expectStatus(rascunho, 201);
+    const venda = rascunho.body as { id: string; version: number };
+    expectStatus(await admin.post(`/sales/${venda.id}/confirm`, { version: venda.version }, naUnidade()), 200);
+    const dose = DoseEntitlementPageSchema.parse(
+      (await admin.get(`/dose-entitlements?unitId=${unidade}&saleId=${venda.id}`)).body,
+    ).items[0]!;
+    const opcoes = await gerente.get(`/applications/options?unitId=${unidade}&entitlementId=${dose.id}`);
+    expectStatus(opcoes, 200);
+    const o = ApplicationOptionsSchema.parse(opcoes.body);
+    expect(o.patient).toMatchObject({ personId: familia.maeId, isMinor: false, guardians: [] });
+    expectStatus(
+      await admin.put(`/users/${net.manager.id}/professional-registry`, {
+        registry: { council: 'COREN', number: '123456', uf: 'al' },
+      }),
+      200,
+    );
+    const criado = await admin.post('/patients', adulto(hoje), chave());
+    expectStatus(criado, 201);
+    const outro = criado.body as { id: string };
+    const corpo = {
+      unitId: unidade,
+      entitlementId: dose.id,
+      lotId: o.lots[0]!.lotId,
+      dose: 'D1',
+      route: 'intramuscular',
+      site: 'left_deltoid',
+      screeningVersion: o.screening.version,
+      screening: o.screening.questions.map((q) => ({
+        questionId: q.id,
+        answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
+      })),
+    };
+    const recusa = expectProblem(
+      await gerente.post('/applications', { ...corpo, guardianId: outro.id }, chave()),
+      400,
+      'validation_failed',
+    );
+    expect(recusa.errors?.map((e) => e.path)).toEqual(['guardianId']);
+    const res = await gerente.post('/applications', corpo, chave());
+    expectStatus(res, 201);
+    expect(VaccineApplicationSchema.parse(res.body).guardian).toBeNull();
   });
 
   it('aplica com triagem, responsável e lote FEFO; não aplica duas vezes; estorno por outra pessoa devolve a dose', async () => {
