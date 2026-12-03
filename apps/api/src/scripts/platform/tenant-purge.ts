@@ -470,10 +470,12 @@ async function evaluatePurge(
     }
     if (state.closedAt) {
       // Com o lacre, a rede suspensa só gera o login recusado: qualquer outra ação, com ator ou sem (rotina, webhook,
-      // comando), é sinal de que algo gravou depois do arquivo.
+      // comando), é sinal de que algo gravou depois do arquivo. "Depois" pela hora do registro ou pela hora da gravação
+      // (o id é uuidv7, gerado pelo banco): uma linha gravada com a hora de antes também aparece.
       const rows = await tx.$queryRaw<{ action: string; n: bigint }[]>`
         SELECT action, count(*)::bigint AS n FROM audit_events
-        WHERE tenant_id = ${tenant.id}::uuid AND occurred_at >= ${state.closedAt}
+        WHERE tenant_id = ${tenant.id}::uuid
+          AND (occurred_at >= ${state.closedAt} OR uuid_extract_timestamp(id) >= ${state.closedAt})
           AND NOT (action = ANY(${[...ALLOWED_AFTER_CLOSE]}::text[]))
         GROUP BY action ORDER BY action`;
       activityAfterClose = rows.map((r) => ({ action: r.action, count: Number(r.n) }));
@@ -481,7 +483,13 @@ async function evaluatePurge(
 
       // As gravações sem auditoria (a situação de uma mensagem, uma reserva) aparecem na contagem.
       const sealed = state.closingExportId ? await sealedRows(tx, tenant.id, state.closingExportId) : null;
-      if (sealed) {
+      if (!sealed) {
+        // O lacre grava as contagens na mesma transação: sem elas, não há com o que comparar.
+        blockers.push({
+          code: 'rows_changed_after_close',
+          message: 'O lacre não tem as contagens das tabelas (tenant.closed): refaça o encerramento.',
+        });
+      } else {
         const current = new Map(
           (options.count ? counted : await countRows(tx, await catalogTenantTables(tx), tenant.id)).map((t) => [
             t.table,

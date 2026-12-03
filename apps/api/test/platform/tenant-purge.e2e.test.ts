@@ -467,6 +467,16 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     expect(check.blockers.map((x) => x.code)).toEqual(['activity_after_close']);
     expect(check.activityAfterClose).toEqual([{ action: 'fiscal.document_authorized', count: 1 }]);
 
+    // Uma linha gravada depois do lacre com a hora de antes dele também aparece (pela hora da gravação, no id).
+    const slugG = await slugOf(g.tenantId);
+    await start(g);
+    await finalExport(g);
+    const sealedNow = new Date(Date.now() - 1_000);
+    expect((await closeTenant(owner, { slug: slugG, operator: OPERATOR }, sealedNow)).kind).toBe('closed');
+    await audit(g, 'patient.updated', at(-2 * HOUR), true);
+    const backdated = await checkTenantPurge(owner, { slug: slugG, operator: OPERATOR }, at(31 * DAY));
+    expect(backdated.activityAfterClose).toEqual([{ action: 'patient.updated', count: 1 }]);
+
     // Uma gravação sem auditoria depois do lacre (a situação de uma mensagem) aparece na contagem.
     const slugB = await closeFlow(b);
     await runInTenantTransaction(owner, { tenantId: b.tenantId }, (tx) =>
