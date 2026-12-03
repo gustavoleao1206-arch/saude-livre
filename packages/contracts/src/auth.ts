@@ -199,11 +199,61 @@ export const RequiredPasswordChangeRequestSchema = z
 export type RequiredPasswordChangeRequest = z.infer<typeof RequiredPasswordChangeRequestSchema>;
 
 /**
- * Não há recuperação de senha por e-mail (decisão do proprietário, 06/11/2026):
- * quem esquece a senha procura o administrador, que gera uma senha provisória no painel.
+ * Ajuda do "Esqueci a senha" quando a redefinição por e-mail está DESLIGADA (`PublicBrand.passwordResetByEmail`
+ * falso, o padrão): quem esquece a senha procura o administrador, que gera uma senha provisória no painel. Com o e-mail
+ * ligado (0.36.0, ADR-0035), o login leva a `/esqueci-a-senha`.
  */
 export const PASSWORD_HELP_MESSAGE =
   'Esqueceu a senha? Procure o administrador da sua unidade para gerar uma senha provisória.';
+
+/**
+ * Redefinição de senha por e-mail (0.36.0, ADR-0035). Só existe com o envio de e-mail ligado na API
+ * (`PublicBrand.passwordResetByEmail`); desligado, o pedido responde `auth.password_reset_unavailable` (503).
+ *
+ * 1. `POST /auth/password/forgot` (`ForgotPasswordRequest`) → 202 `PasswordResetRequested`, SEMPRE com a mesma
+ *    mensagem e no mesmo tempo, exista ou não a conta. Cada conta ATIVA com o e-mail (uma por rede) recebe um e-mail
+ *    com o link `<origem do app>/redefinir-senha#token=<token>`: o token vai no fragmento, que o navegador não envia
+ *    ao servidor. O link vale `PASSWORD_RESET_TOKEN_MINUTES` e uma vez; um pedido novo invalida os anteriores; cada
+ *    conta recebe no máximo `PASSWORD_RESET_MAX_PER_HOUR` e-mails por hora (acima disso, o mesmo 202 sem e-mail).
+ * 2. `POST /auth/password/reset` (`ResetPasswordRequest`) → 204. A tela lê o token do fragmento e o manda no corpo.
+ *    Link desconhecido, vencido, usado ou de conta desativada: `auth.password_reset_invalid` (400), sem dizer qual.
+ *    A senha nova segue a política da troca (`auth.password_too_common`, `auth.password_reused`). Todas as sessões e
+ *    os dispositivos confiáveis da conta caem; o MFA continua (o próximo login pede o código). Não abre sessão: a
+ *    tela leva ao login.
+ */
+export const PASSWORD_RESET_TOKEN_MINUTES = 30;
+export const PASSWORD_RESET_MAX_PER_HOUR = 3;
+/** Caminho da tela do link (o token vai depois, no fragmento: `#token=`). */
+export const PASSWORD_RESET_PATH = '/redefinir-senha';
+
+export const ForgotPasswordRequestSchema = z.object({ email: EmailSchema }).meta({ id: 'ForgotPasswordRequest' });
+export type ForgotPasswordRequest = z.input<typeof ForgotPasswordRequestSchema>;
+
+/** A mensagem do 202, a mesma para qualquer e-mail (não revela se a conta existe). */
+export const PASSWORD_RESET_REQUESTED_MESSAGE =
+  'Se o e-mail tiver acesso ao sistema, enviamos um link para criar uma senha nova. Confira a caixa de entrada e o ' +
+  `spam. O link vale por ${PASSWORD_RESET_TOKEN_MINUTES} minutos.`;
+
+export const PasswordResetRequestedSchema = z
+  .object({ message: z.literal(PASSWORD_RESET_REQUESTED_MESSAGE) })
+  .meta({ id: 'PasswordResetRequested' });
+export type PasswordResetRequested = z.infer<typeof PasswordResetRequestedSchema>;
+
+const RESET_LINK_MESSAGE = 'Link inválido ou vencido. Peça outro.';
+
+/**
+ * O token do link, como veio do fragmento. Só o tamanho é conferido aqui: um token de formato estranho é um link
+ * inválido como qualquer outro (`auth.password_reset_invalid`), não um erro de campo.
+ */
+export const PasswordResetTokenSchema = z
+  .string({ error: RESET_LINK_MESSAGE })
+  .min(1, { message: RESET_LINK_MESSAGE, abort: true })
+  .max(256, RESET_LINK_MESSAGE);
+
+export const ResetPasswordRequestSchema = z
+  .object({ token: PasswordResetTokenSchema, newPassword: NewPasswordSchema })
+  .meta({ id: 'ResetPasswordRequest' });
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
 
 /** Validade da senha provisória (horas). */
 export const TEMPORARY_PASSWORD_TTL_HOURS = 72;

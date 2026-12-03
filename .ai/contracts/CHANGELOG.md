@@ -1,5 +1,27 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.36.0 — 2026-12-02 (ADR-0035: redefinição de senha por e-mail)
+
+Pedido do proprietário: "atualize onde se eu esquecer a senha a senha pode ser redefinida por e-mail".
+
+### Acrescentado
+- `POST /auth/password/forgot` (público, `ForgotPasswordRequest`: `email`) → 202 `PasswordResetRequested`, sempre com a
+  mesma mensagem (`PASSWORD_RESET_REQUESTED_MESSAGE`) e no mesmo tempo, exista ou não a conta. Cada conta ativa com o
+  e-mail (uma por rede) recebe um link `<origem>/redefinir-senha#token=<token>` (o token no fragmento), válido por
+  `PASSWORD_RESET_TOKEN_MINUTES` (30) e uma vez; o pedido novo invalida os anteriores; no máximo
+  `PASSWORD_RESET_MAX_PER_HOUR` (3) e-mails por conta por hora (acima, o mesmo 202 sem e-mail).
+- `POST /auth/password/reset` (público, `ResetPasswordRequest`: `token`, `newPassword`) → 204. Derruba as sessões e os
+  dispositivos confiáveis da conta, libera os bloqueios de login e mantém o MFA. Não abre sessão.
+- `PASSWORD_RESET_PATH` (`/redefinir-senha`), `PasswordResetTokenSchema` (só o tamanho: um token estranho é um link
+  inválido como os outros).
+- `PublicBrand.passwordResetByEmail` (opcional no esquema; a API sempre envia): a redefinição por e-mail está ligada no
+  servidor. Desligada, o "Esqueci a senha" continua com `PASSWORD_HELP_MESSAGE`.
+- Problemas:
+  - `auth.password_reset_invalid` (400): link desconhecido, vencido, usado, substituído ou de conta desativada;
+  - `auth.password_reset_unavailable` (503): o envio de e-mail está desligado no servidor.
+- Auditoria: `auth.password_reset_requested` e `auth.password_reset_completed` (entidade `user`), sem o token, sem a
+  senha e sem o e-mail.
+
 ## 0.35.0 — 2026-12-02 (as permissões de cada unidade na sessão)
 
 Pendência das revisões da T-0053 e da T-0058, seguida a pedido do proprietário ("SIGA").
