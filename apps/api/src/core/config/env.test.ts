@@ -162,3 +162,68 @@ describe('DATA_ENVIRONMENT (M15d, ADR-0029: "Ambiente de demonstração" só for
     expect(() => loadEnv(base({ DATA_ENVIRONMENT: 'producao' }))).toThrow(/DATA_ENVIRONMENT/);
   });
 });
+
+describe('MAIL_PROVIDER e SMTP (ADR-0035: redefinição de senha por e-mail)', () => {
+  const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+  const smtp = {
+    MAIL_PROVIDER: 'smtp',
+    SMTP_HOST: 'smtp.exemplo.test',
+    MAIL_FROM: 'Saúde Livre <nao-responda@exemplo.test>',
+  };
+  const messageOf = (extra: Record<string, string | undefined>): string => {
+    try {
+      loadEnv(base(extra));
+      return '';
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  it('padrão disabled, inclusive em produção (sem SMTP definido, nada muda para quem usa)', () => {
+    expect(loadEnv(base()).MAIL_PROVIDER).toBe('disabled');
+    expect(loadEnv(base(https)).MAIL_PROVIDER).toBe('disabled');
+    expect(loadEnv(base()).SMTP_PORT).toBe(587);
+    expect(loadEnv(base()).SMTP_SECURE).toBe(false);
+  });
+
+  it('o simulado só fora de produção', () => {
+    expect(loadEnv(base({ MAIL_PROVIDER: 'simulated', MAIL_OUTBOX_DIR: '/tmp/caixa' })).MAIL_OUTBOX_DIR).toBe(
+      '/tmp/caixa',
+    );
+    expect(messageOf({ ...https, MAIL_PROVIDER: 'simulated' })).toMatch(/MAIL_PROVIDER: O e-mail simulado/);
+    expect(messageOf({ MAIL_PROVIDER: 'sendgrid' })).toMatch(/MAIL_PROVIDER/);
+  });
+
+  it('o SMTP exige o servidor e o remetente; usuário e senha vão juntos', () => {
+    const env = loadEnv(base({ ...https, ...smtp, SMTP_PORT: '465', SMTP_SECURE: 'true' }));
+    expect(env).toMatchObject({ MAIL_PROVIDER: 'smtp', SMTP_HOST: 'smtp.exemplo.test', SMTP_PORT: 465 });
+    expect(env.SMTP_SECURE).toBe(true);
+    expect(messageOf({ ...smtp, SMTP_HOST: undefined })).toMatch(/MAIL_PROVIDER: O envio por SMTP exige/);
+    expect(messageOf({ ...smtp, MAIL_FROM: undefined })).toMatch(/MAIL_PROVIDER: O envio por SMTP exige/);
+    expect(messageOf({ ...smtp, SMTP_USER: 'usuario' })).toMatch(/SMTP_USER: SMTP_USER e SMTP_PASSWORD/);
+    expect(messageOf({ ...smtp, SMTP_PASSWORD: 'segredo-que-nao-pode-aparecer' })).toMatch(/SMTP_USER/);
+    expect(messageOf({ ...smtp, SMTP_SECURE: 'sim' })).toMatch(/SMTP_SECURE/);
+    expect(messageOf({ ...smtp, SMTP_PORT: '0' })).toMatch(/SMTP_PORT/);
+  });
+
+  it('o remetente numa linha só (vai para o cabeçalho From), sem repetir valores na mensagem de erro', () => {
+    for (const from of ['nao-responda@exemplo.test', 'Saúde Livre <nao-responda@exemplo.test>']) {
+      expect(loadEnv(base({ ...smtp, MAIL_FROM: from })).MAIL_FROM, from).toBe(from);
+    }
+    for (const from of [
+      'sem-arroba',
+      'Nome <a@b>',
+      'Nome <a@exemplo.test>\r\nBcc: alvo@exemplo.test',
+      'a@exemplo.test\nX: y',
+      '"Aspas" <a@exemplo.test>',
+    ]) {
+      const message = messageOf({ ...smtp, MAIL_FROM: from });
+      expect(message, from).toMatch(/MAIL_FROM: MAIL_FROM deve ser/);
+      expect(message).not.toContain('alvo@exemplo.test');
+    }
+    // A senha nunca aparece na mensagem de erro.
+    expect(
+      messageOf({ ...smtp, SMTP_HOST: undefined, SMTP_USER: 'u', SMTP_PASSWORD: 'segredo-do-smtp' }),
+    ).not.toContain('segredo-do-smtp');
+  });
+});
