@@ -1,0 +1,19 @@
+{
+  "$comment": "T-0061 (ADR-0035: as telas Esqueci a senha e Redefinir senha, e o link no login; contratos 0.36.0). As fachadas features/auth/data.ts, src/lib/**, e2e/**, tests/api/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(auth)/esqueci-a-senha/**",
+    "apps/web/src/app/(auth)/redefinir-senha/**",
+    "apps/web/src/features/auth/components/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/auth/data.ts",
+    "apps/web/src/features/auth/navigation.ts",
+    "apps/web/src/app/(auth)/layout.tsx",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
