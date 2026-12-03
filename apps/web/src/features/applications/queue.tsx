@@ -16,6 +16,7 @@ const groups = [
   { status: "pending", title: "Pendentes", badge: "Pendente" },
 ] as const;
 type QueueGroup = (typeof groups)[number];
+const openStatuses = new Set<DoseEntitlement["status"]>(groups.map((group) => group.status));
 export function ApplicationsPage({ entitlementId }: { entitlementId?: string }) {
   const session = useSession();
   return (
@@ -43,20 +44,13 @@ function Queue({ entitlementId }: { entitlementId?: string }) {
   const [selected, setSelected] = useState<DoseEntitlement>();
   const [revision, setRevision] = useState(0);
   const [linkDismissed, setLinkDismissed] = useState(false);
+  // A dose do link (agenda, extrato do pacote): uma chamada só, pela dose. A API devolve a dose se ela vale nesta
+  // unidade, inclusive a vendida em outra unidade (M09 Q1 e M10-2), sem a pessoa na URL (contratos 0.37.0).
   const linked = useLoad(
     useCallback(async () => {
       if (!entitlementId) return null;
-      for (const { status } of groups) {
-        let cursor: string | undefined;
-        for (let pageNumber = 0; pageNumber < 10; pageNumber++) {
-          const page = await sales.entitlements({ unitId: session.activeUnitId!, status, cursor, limit: 100 });
-          const found = page.items.find((item) => item.id === entitlementId);
-          if (found) return found;
-          if (!page.nextCursor) break;
-          cursor = page.nextCursor;
-        }
-      }
-      return null;
+      const page = await sales.entitlements({ unitId: session.activeUnitId!, entitlementId, limit: 1 });
+      return page.items.find((item) => item.id === entitlementId && openStatuses.has(item.status)) ?? null;
     }, [entitlementId, sales, session.activeUnitId]),
   );
   const active = selected ?? (!linkDismissed && !linked.loading ? linked.data : undefined);

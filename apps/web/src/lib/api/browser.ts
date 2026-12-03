@@ -5,8 +5,8 @@
 // - CSRF (ADR-0005): `x-sl-requested-with: fetch` em POST/PUT/PATCH/DELETE;
 // - erro HTTP → `ProblemError` (catálogo PROBLEM_CODES); falha de rede → `internal_error`;
 // - `Idempotency-Key` pela intenção: o reenvio igual sem resposta definitiva repete a chave;
-// - sessão recusada (`auth.unauthenticated`, `auth.session_expired` ou passo pendente do login)
-//   leva à tela correspondente (M01 3.5). O chamador ainda recebe o `ProblemError`.
+// - sessão recusada (`auth.unauthenticated`, `auth.session_expired`, `auth.tenant_suspended` ou passo
+//   pendente do login) leva à tela correspondente (M01 3.5). O chamador ainda recebe o `ProblemError`.
 import type { paths } from "@sl/contracts/openapi";
 import createClient from "openapi-fetch";
 import { csrfMiddleware, intentKeyMiddleware, problemMiddleware, type ProblemMiddlewareOptions } from "./middleware";

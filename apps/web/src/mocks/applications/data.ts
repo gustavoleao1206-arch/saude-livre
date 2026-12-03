@@ -23,6 +23,20 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
     );
   return result.data;
 }
+type MockPatient = ApplicationsStore["patients"][number];
+const activeGuardians = (patient: MockPatient): C.ApplicationGuardianOption[] =>
+  patient.guardians.filter((g) => g.active).map((g) => ({ id: g.personId, displayName: g.name }));
+/**
+ * A dose vale na unidade (M09 Q1 e M10-2, sem a chave entre CNPJs): vendida nela; a avulsa em outra unidade do mesmo
+ * CNPJ; a de pacote nas unidades que a versão autoriza.
+ */
+export function usableAt(session: C.SessionContext, dose: C.DoseEntitlement, unitId: string): boolean {
+  if (dose.soldUnitId === unitId) return true;
+  if (dose.package) return packageAllowed(session, dose, unitId);
+  const sold = session.units.find((u) => u.id === dose.soldUnitId);
+  const here = session.units.find((u) => u.id === unitId);
+  return !!sold && !!here && sold.legalEntityId === here.legalEntityId;
+}
 export function createApplicationsData(
   session: C.SessionContext,
   db: ApplicationsStore = applicationsStore,
@@ -47,7 +61,7 @@ export function createApplicationsData(
         session.units.find((u) => u.id === entitlement.soldUnitId)?.timezone ?? "America/Maceio",
       ).date;
       if (entitlement.package.expired || (until && today > until)) return fail("package.expired");
-    } else if (entitlement.soldUnitId !== query.unitId) return fail("application.entitlement_unavailable");
+    } else if (!usableAt(session, entitlement, query.unitId)) return fail("dose.other_entity");
     const patient = db.patients.find((p) => p.personId === entitlement.beneficiary!.personId);
     if (!patient) return fail("resource.not_found");
     return { entitlement, patient };
@@ -57,7 +71,13 @@ export function createApplicationsData(
     const reservedLotId = entitlement.status === "reserved" ? db.reservations[entitlement.id] : undefined;
     return C.ApplicationOptionsSchema.parse({
       entitlementId: entitlement.id,
-      patient,
+      // (0.37.0) Só os responsáveis ativos do menor, com o id da pessoa e o nome (como a API).
+      patient: {
+        personId: patient.personId,
+        name: patient.name,
+        isMinor: patient.isMinor,
+        guardians: patient.isMinor ? activeGuardians(patient) : [],
+      },
       vaccine: db.vaccines.find((v) => v.id === entitlement.vaccineId) ?? fail("resource.not_found"),
       lots: db.lots
         .map((lot) => ({
@@ -98,6 +118,8 @@ export function createApplicationsData(
         return field("riskConfirmation", "Confirme a aplicação apesar da resposta de risco, com o motivo");
       const guardian = patient.guardians.find((g) => g.personId === v.guardianId && g.active);
       if (patient.isMinor && !guardian) return fail("application.guardian_required");
+      if (v.guardianId && !guardian)
+        return field("guardianId", "Escolha um responsável com vínculo ativo com a pessoa");
       const lot = o.lots.find((l) => l.lotId === v.lotId);
       if (!lot) return fail("application.lot_unavailable");
       const outside = lot.lotId !== o.lots[0]?.lotId;
@@ -413,11 +435,15 @@ export function createApplicationsData(
 export async function entitlements(
   query: C.DoseEntitlementListQuery,
   db = applicationsStore,
+  session?: C.SessionContext,
 ): Promise<C.DoseEntitlementPage> {
   const v = parse(C.DoseEntitlementListQuerySchema, query);
   const rows = db.entitlements.filter(
     (e) =>
-      e.soldUnitId === v.unitId &&
+      // (0.37.0) Só a dose pedida, se ela vale na unidade (também a vendida em outra unidade, como a API).
+      (v.entitlementId
+        ? e.id === v.entitlementId && (e.soldUnitId === v.unitId || (!!session && usableAt(session, e, v.unitId)))
+        : e.soldUnitId === v.unitId) &&
       (!v.status || e.status === v.status) &&
       (!v.personId || e.beneficiary?.personId === v.personId) &&
       (!v.saleId || e.saleId === v.saleId),

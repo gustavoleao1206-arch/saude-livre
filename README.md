@@ -3,6 +3,7 @@
 Sistema de gestão das clínicas Saúde Livre (rede multiunidade de vacinação). Repositório privado — fonte oficial do código.
 
 - Arquitetura: [`ARCHITECTURE.md`](ARCHITECTURE.md) · Roadmap: [`ROADMAP.md`](ROADMAP.md) · Status: [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md)
+- Homologação dos módulos prontos: [`docs/homologacao/`](docs/homologacao/README.md) (roteiros do proprietário, 02/12/2026)
 - Regras dos agentes: [`CLAUDE.md`](CLAUDE.md) (gestão/arquitetura) e [`AGENTS.md`](AGENTS.md) (Codex, frontend)
 
 ## Pré-requisitos
@@ -492,6 +493,8 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
 
 ## Testar a Etapa 4b sozinho (empresas e financeiro)
 
+> **Substituído em 02/12/2026** pelo [roteiro 01 de `docs/homologacao/`](docs/homologacao/01-etapa-4b-e-revisao-do-financeiro.md), com os rótulos de hoje (muitas ações passaram ao botão **Ações**). Este texto fica como histórico.
+
 Roteiro para homologar a Etapa 4b:
 - empresas clientes, contratos e venda à empresa com fatura;
 - contas a receber e a pagar;
@@ -623,6 +626,8 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 
 ## Testar a Etapa 5 sozinho (registro de aplicações)
 
+> **Substituído em 02/12/2026** pelo [roteiro 02 de `docs/homologacao/`](docs/homologacao/02-m08-registro-de-aplicacoes.md), com os rótulos de hoje. Este texto fica como histórico.
+
 Roteiro para homologar o registro de aplicações (M08, ADR-0013). Ele **continua a Etapa 4b**, com a mesma rede, e usa só **dados fictícios**.
 
 > **A triagem** traz uma lista inicial de perguntas **a validar pelo responsável técnico** antes do uso real.
@@ -682,6 +687,8 @@ Em **Auditoria**, aparecem:
 Nenhum desses eventos traz o nome da pessoa, as respostas da triagem ou o texto dos motivos.
 
 ## Testar o fiscal sozinho (NFS-e simulada)
+
+> **Substituído em 02/12/2026** pelo [roteiro 07 de `docs/homologacao/`](docs/homologacao/07-m13-fiscal.md), com os rótulos de hoje. Este texto fica como histórico.
 
 Roteiro do M13 com o **emissor simulado** (ADR-0015): as notas saem com número e chave fictícia, marcadas "Simulação — sem valor fiscal". O emissor nacional real chega com o certificado digital (decisão F3).
 
