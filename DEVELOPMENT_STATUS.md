@@ -2,6 +2,70 @@
 
 _Atualizado em 02/12/2026 pelo Claude._
 
+## Situação em 02/12/2026
+
+Resumo; o detalhe por parte está no `ROADMAP.md`.
+
+- **Homologado:** Fundação, M01 a M04 e a Etapa 4a (até 14/11/2026).
+- **Implementado e publicado, esperando homologação:**
+  - a 4b e a revisão do financeiro;
+  - o M07a com o calendário;
+  - o M08, o M09 e o M10;
+  - o M11 modo A;
+  - o M12;
+  - o M13 até a exportação contábil;
+  - o M14;
+  - o M15 sem a eliminação da rede;
+  - a importação de planilhas e a redefinição de senha.
+- **Roteiros de homologação:** 12 roteiros em `docs/homologacao/`, de 02/12/2026, com a preparação local, a ordem sugerida e o registro do "homologado". Os roteiros antigos do `README.md` (4b, Etapa 5 e fiscal) ficaram com rótulos desatualizados e são substituídos pelos novos; os das etapas homologadas continuam como referência.
+- **Percentual (17 partes):** implementado cerca de **81%** (13,8 de 17) e homologado cerca de **35%** (6 de 17).
+- **Integração:** `develop` 8154548, contratos 0.36.0, release 3e04847 na `main`. A verificação da T-0061 teve contratos 289, web 2.915, API 1.463 (30 ignorados), E2E com mocks 278 e a fila de ponta a ponta com 30 de 30.
+- **Falhas achadas ao conferir os roteiros com o código (02/12), sem correção ainda:**
+  1. A fila de aplicação não manda a pessoa à API, e a dose vendida em outra unidade não aparece. A dose de pacote em unidade autorizada e a dose avulsa do M10b e do M10c são agendadas, mas não aplicadas pela tela. Roteiro 05, passo 32; roteiro 06, passos 25 e 36 a 44.
+  2. O Aplicador não aplica em menor: o fluxo lê a ficha do paciente para achar o responsável, e o papel não tem `patients.read`. Roteiro 02, Parte E.
+  3. A sessão aberta de uma rede suspensa mostra "Não foi possível carregar esta página", porque o web não trata `auth.tenant_suspended`.
+  4. Textos da tela. A lista está no `ROADMAP.md`, em "Técnico".
+- **Em aberto, técnico:**
+  - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
+  - em 12/12/2026, o override do cross-spawn;
+  - o `node-forge` 1.4.4, quando passar da idade mínima.
+- **Documentos que divergem do código (para alinhar):**
+  - `.ai/architecture/M06-revisao-financeiro.md`:
+    - a seção 1 dá a 4b como homologada;
+    - a seção 7 promete roteiros no README, e eles estão em `docs/homologacao/`;
+    - fala em `cash.request_pending`, `supply_withdrawn` e na origem `recurring`, mas o código usa `cash.reversal_pending`, `cash.supply_cancelled` e a origem `manual` com o modelo.
+  - `M07-calendario-externo.md`: o link é `/api/v1/calendar-feeds/…` e não `/calendar/`; o texto do aviso de LGPD mudou; o cabeçalho ainda espera a T-0058.
+  - `M07-agendamentos.md`: fala em "dia e semana"; hoje são Lista, Semana e Mês, com a semana de domingo a sábado.
+  - `M08-aplicacoes.md` e ADR-0013:
+    - a tabela `application_reversals` não existe: o estorno grava as colunas `reversed_*` da aplicação;
+    - a permissão é `applications.configure`, não `clinical.configure`;
+    - a tabela de papéis está desatualizada;
+    - o ESAVI, o frasco multidose e os alertas de intervalo e de idade estão previstos e não foram feitos.
+  - `M08-datasus.md`: a espera por falta de CNES ou de CNS não existe no envio simulado.
+  - ADR-0017 e `M11-chatbot.md`: "Doses compradas" mostra só a dose pendente, e os nomes dos resultados do contato são os da tela.
+  - `M12-relatorios.md` e ADR-0021:
+    - o evento é `report.exported`;
+    - o limite é de 20.000 linhas;
+    - são duas rotas (`/export` e `/print`);
+    - as consultas compartilhadas com o painel não existem.
+  - `M13-fiscal.md`:
+    - as permissões são `fiscal.settings.manage`, `fiscal.write` e `fiscal.export`;
+    - o cancelamento não tem controle duplo;
+    - as tabelas `fiscal_document_events` e `fiscal_queue` não existem;
+    - o cabeçalho e a 5.3 estão com a situação antiga.
+  - `M14-automacoes-ia.md`: as seções 3.1 a 3.3 foram superadas pelo ADR-0025 e pela seção 9, sem nota. O ADR-0025 cita alertas de pacotes e da agenda, mas a central lê só o estoque, o financeiro e as vendas.
+  - `M15-administracao-saas.md`:
+    - a 9.1 ainda fala em "T-M15", que virou a T-0059;
+    - o catálogo na criação da rede e o tamanho da rede na listagem não existem;
+    - o aviso de demonstração segue o `DATA_ENVIRONMENT` (ADR-0029).
+  - ADR-0026: os comandos recusados não ficam em `platform_events`.
+  - Vacinas do catálogo: `README.md`, ADR-0014 e a ajuda do `catalog:import-vaccines` falam em 26 vacinas; o catálogo tem 29 desde a decisão de 22/11 (raiva e anticorpos contra o VSR).
+  - `infra/production/README.md`:
+    - o cabeçalho ainda descreve o ccasaude.com como homologação só com dados fictícios;
+    - "Antes de dados reais" manda tirar o `MFA_SENSITIVE_ROLES=off`, mas o proprietário decidiu em 01/12 deixar o MFA opcional.
+  - O exemplo do `NfeAccessKeySchema` (`packages/contracts/src/nfe.ts`) tem o dígito verificador errado: o certo termina em 3.
+  - A central de avisos não mostra o título a pagar do acerto entre CNPJs esperando a aprovação: `finance-reports.service.ts` exclui a origem `intercompany`, e o título exige a aprovação.
+
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
 | Item | Status | Evidência |
@@ -70,10 +134,10 @@ _Atualizado em 02/12/2026 pelo Claude._
 - **Junção de 01/12/2026 (autorizada pelo proprietário: "Sim pode juntar e pode enviar para o GitHub"):** o M15 (0.30.x), o calendário do M07 (0.31.0), o M13 F6 (0.32.0) e o M10c (0.33.0) entraram no `develop`. Os números ficaram assim: ADR-0027 (exportação da rede), ADR-0030 (entre CNPJs), ADR-0031 (limites) e ADR-0032 (exportação contábil, antes 0027 no M13). As respostas Q1 a Q4 do M10c e M15-5 a M15-8 foram as recomendadas. Na junção, o link .ics passou a não servir a agenda de uma rede suspensa, e a exportação da rede deixa de fora os links da agenda. Telas: T-0055, T-0056 e T-M15, com o Codex, depois de 02/12/2026 às 12h54.
 - **Aviso ignorado no `pnpm audit` até 12/12/2026:** GHSA-ghv9-86vm-4v8m (cross-spawn <7.1.0, só no Windows, pelo eslint). Em 12/12/2026 a correção 7.1.x passa da idade mínima de 14 dias: trocar o aviso ignorado por um override no `pnpm-workspace.yaml`.
 - **Importação dos pacientes do SuaERPWeb (28/11/2026, ADR-0023):** o comando `patients:import` está pronto e testado só com dados sintéticos. Ele faz a simulação com contagens, a carga pelo serviço de pacientes, a idempotência por `patient_legacy_refs` e a lista de revisão 0600, sem dados pessoais. A carga real é uma vez, na produção, pelo roteiro `infra/production/importar-pacientes.md`, que é o passo f da carga inicial da rede real (`infra/production/carga-inicial.md`: backup, rede e administrador, catálogo, a segunda unidade e os endereços pela tela, os 4 fornecedores pela tela, os pacientes e o MFA obrigatório). **Antes dela:** os itens "Antes de dados reais" do `infra/production/README.md`, principalmente chaves novas fora do backup. E o proprietário decide, pelo `--dry-run`, sobre os adultos sem CPF válido, que ficam de fora.
-- **Importação de planilhas pela tela (01/12/2026, ADR-0033, contratos 0.34.0, branch `feature/claude-importacao-planilhas`, sem merge):** a API recebe a planilha de pacientes (o relatório do SuaERPWeb) ou a de fornecedores, em CSV ou XLSX (leitor próprio, sem dependência nova), confere, mostra a prévia e cadastra depois de "Cadastrar", em segundo plano, pelos serviços de sempre. O arquivo fica só na memória da API. Uma importação aberta por rede; a prévia vence em 30 min. Só o Administrador da rede (`admin.data.import`). Os pacientes só com `DATA_ENVIRONMENT=real`, ou seja, depois de "Antes de dados reais". Testes `test/admin/data-imports.e2e.test.ts`, `core/import/xlsx.test.ts` e a matriz de isolamento com as 5 rotas. Tela: T-0057 preparada (escopo, ficha, prompt e a fachada `features/admin/imports-data.ts`).
+- **Importação de planilhas pela tela (01/12/2026, ADR-0033, contratos 0.34.0, juntada ao `develop` e publicada em 01/12; a tela na T-0057, integrada em 02/12):** a API recebe a planilha de pacientes (o relatório do SuaERPWeb) ou a de fornecedores, em CSV ou XLSX (leitor próprio, sem dependência nova), confere, mostra a prévia e cadastra depois de "Cadastrar", em segundo plano, pelos serviços de sempre. O arquivo fica só na memória da API. Uma importação aberta por rede; a prévia vence em 30 min. Só o Administrador da rede (`admin.data.import`). Os pacientes só com `DATA_ENVIRONMENT=real`, ou seja, depois de "Antes de dados reais". Testes `test/admin/data-imports.e2e.test.ts`, `core/import/xlsx.test.ts` e a matriz de isolamento com as 5 rotas. Tela: T-0057, aprovada e integrada em 02/12 (`.ai/reports/T-0057-review.md`); roteiro 11 de `docs/homologacao/`.
 - Os eventos de push do GitHub às vezes chegam atrasados ou não chegam. O `pnpm push` espera até 60 s, dispara a CI manualmente se preciso e, se a execução manual for cancelada pela do push (mesmo grupo de concorrência), passa a acompanhar a mais nova do mesmo commit.
 - Decisões de negócio listadas em `ROADMAP.md`.
-- Ambiente de homologação/produção ainda não definido (local, provedor e topologia do proxy, que define o `TRUST_PROXY`). Necessário antes de qualquer uso com dados reais.
+- Ambiente de produção definido em 27/11/2026: a VPS com Coolify (ccasaude.com, `infra/production/README.md`), com os dados reais desde 01/12/2026.
 - A pasta do projeto fica na Mesa, sincronizada pelo iCloud, que cria cópias de conflito ("… 2"). Em 12/11/2026, três pastas vazias "… 2" em `apps/api/prisma/migrations` faziam o Prisma acusar migrações pendentes; foram removidas, e o `pnpm setup` agora recusa seguir se encontrar cópias assim nas migrações. As cópias com conteúdo (arquivos "… 2.ts", "… 2.json") ficam fora do Git pelo `.gitignore`.
 - **Deploy (M02):** depois das migrações, rodar `pnpm --filter @sl/api db:seed`. É ele que concede `patients.write` e `patients.identifiers.reveal` aos papéis do sistema das redes existentes (uma vez, auditado). A `BLIND_INDEX_KEY` precisa estar no cofre antes de a API subir.
 - O iCloud também cria cópias "… 2" dentro de `apps/web/.next` (pasta gerada), e elas quebram o `typecheck` do web. Em 12/11/2026, 43 cópias foram movidas para fora do projeto.
@@ -193,7 +257,7 @@ _Atualizado em 02/12/2026 pelo Claude._
     - faltam a contratação do Serpro pelo proprietário e o adaptador real.
   - **Catálogo SBIm 2026/2027** (21/11/2026): comando `catalog:import-vaccines` com as 26 vacinas da rede privada aprovadas pelo proprietário ("só as 26").
     - Importadas no `sl_dev`.
-    - BCG, raiva e os anticorpos contra o VSR esperam a decisão dele.
+    - BCG, raiva e os anticorpos contra o VSR esperavam a decisão dele. Em 22/11, a raiva e os anticorpos entraram (o catálogo tem 29 vacinas), e a BCG ficou de fora.
   - **T-0020 aprovada** (21/11/2026): logotipo oficial, extraído da letra-caixa, na barra lateral, no login e no ícone da aba. A aprovação do departamento de publicidade fica com o proprietário.
   - **Novos módulos em análise** (21/11/2026, a pedido do proprietário):
     - M08 Registro de aplicações (`.ai/architecture/M08-aplicacoes.md`): D1–D7 aprovadas;
@@ -275,23 +339,23 @@ _Atualizado em 02/12/2026 pelo Claude._
         - a permissão nova `fiscal.export` (rede, MFA);
         - o gerador de ZIP próprio (`core/export`, sem dependência nova);
         - a competência pelo fuso da unidade, auditada com o SHA-256 e limitada a 10 por hora;
-        - a T-0055 (o botão "Exportar para o contador") está pronta para rodar a partir de 02/12, às 12h54;
+        - a T-0055 (o botão "Exportar para o contador") foi aprovada e integrada em 02/12 (`.ai/reports/T-0055-review.md`);
       - falta o primeiro envio à Produção Restrita (com o A1 enviado pelo proprietário e o OK dele e do contador);
     - **Revisão do financeiro, "Alterar e Excluir" e painel gerencial** (27/11, pedido do proprietário; `.ai/architecture/M06-revisao-financeiro.md`):
       - o caixa, as despesas e as receitas já cobrem a maior parte do pedido; as lacunas G1–G15 estão na seção 2 (estorno no caixa aberto, receita extra no caixa, receita recebida e despesa já paga em um passo, despesa fixa mensal, estorno de transferência, padrão "Alterar" e "Excluir", painel gerencial);
       - decisões 34 a 41 aprovadas como recomendadas em 27/11;
       - plano: C-22 e T-0033 (caixa e despesas, contratos 0.16.0), C-23 e T-0034 ("Alterar" e "Excluir", 0.17.0), C-24 e T-0035 (painel gerencial, 0.18.0);
-      - **C-22a feita em 28/11** (branch `feature/claude-financeiro-gerencial`, sem merge no `develop`): receita extra em dinheiro no caixa e pedido de estorno (despesa, receita extra, sangria a receber) decidido por outra pessoa, suprimento retirado pelo operador; contratos 0.16.0, migração `20261128000000_m06_caixa_receita_e_estorno`; testes no banco próprio `sl_fin_test`: contratos 210, API 1.117 (2 pulados), web 2.028; E2E ainda não rodados (vão com a T-0033). **C-22b feita em 28/11** (mesma branch): receita recebida e despesa já paga num passo só, conferência posterior por outra pessoa e despesa fixa mensal (modelo aprovado que gera o título de cada mês); contratos 0.16.1, migração `20261128010000_m06_receita_recebida_despesa_paga_e_fixa`. **T-0033 aprovada em 28/11** (rodada 2; `.ai/reports/T-0033-review.md`): as telas da frente 1 (receita extra e pedido de estorno no caixa, retirada do suprimento, estornos na conferência, receita recebida, despesa já paga com a conferência posterior e despesas fixas), commit `a23583e`, e o E2E com mocks `e2e/finance-front-one.spec.ts`; na revisão, a lista de títulos passou a trazer a conferência posterior e o modelo, com os filtros (contratos 0.19.5, `4cf2c40`). **C-23 feita em 29/11** (contratos 0.23.0, migração `20261129100000_m06_frente2_estornos_e_anulacoes`): o estorno da transferência entre contas e do depósito por outra pessoa, o cancelamento do preço agendado e a anulação do registro de contato do CRM (permissão nova `crm.void`), com as fachadas do web; **T-0034 aprovada em 29/11** ("Alterar" e "Excluir", parte 1; `.ai/reports/T-0034-review.md`): o componente único do design system (menu de ações e confirmação com o efeito real) e as telas do estorno da transferência, do cancelamento do preço agendado e da anulação do contato do CRM, com a regra nos mocks; **T-0049 aprovada em 29/11** (parte 2, o financeiro inteiro: a pagar e a receber, despesas fixas, baixas, contas, categorias, adquirentes, configurações e saldo inicial no menu de ações; `.ai/reports/T-0049-review.md`); **T-0051 aprovada em 29/11** (parte 3: caixa, vendas, cadastros, estoque, compras, agenda, pacientes, aplicações e administração; `.ai/reports/T-0051-review.md`), e com ela a frente 2 está completa, menos o fiscal e os pacotes (outras sessões); **C-24 feita em 29/11** (`5d24e0f`, o backend do painel gerencial: permissão `dashboard.management.read`, `GET /dashboard/management` e o detalhamento, contratos 0.29.0 provisório; p95 de 220 ms no painel da rede com 60 mil aplicações e 20 mil vendas); a T-0053 (as telas) está pronta para rodar, parada pelo limite do Codex até 02/12;
-  - **Próximo:** a homologação pelo proprietário, com o roteiro do README.
+      - **C-22a feita em 28/11** (branch `feature/claude-financeiro-gerencial`, sem merge no `develop`): receita extra em dinheiro no caixa e pedido de estorno (despesa, receita extra, sangria a receber) decidido por outra pessoa, suprimento retirado pelo operador; contratos 0.16.0, migração `20261128000000_m06_caixa_receita_e_estorno`; testes no banco próprio `sl_fin_test`: contratos 210, API 1.117 (2 pulados), web 2.028; E2E ainda não rodados (vão com a T-0033). **C-22b feita em 28/11** (mesma branch): receita recebida e despesa já paga num passo só, conferência posterior por outra pessoa e despesa fixa mensal (modelo aprovado que gera o título de cada mês); contratos 0.16.1, migração `20261128010000_m06_receita_recebida_despesa_paga_e_fixa`. **T-0033 aprovada em 28/11** (rodada 2; `.ai/reports/T-0033-review.md`): as telas da frente 1 (receita extra e pedido de estorno no caixa, retirada do suprimento, estornos na conferência, receita recebida, despesa já paga com a conferência posterior e despesas fixas), commit `a23583e`, e o E2E com mocks `e2e/finance-front-one.spec.ts`; na revisão, a lista de títulos passou a trazer a conferência posterior e o modelo, com os filtros (contratos 0.19.5, `4cf2c40`). **C-23 feita em 29/11** (contratos 0.23.0, migração `20261129100000_m06_frente2_estornos_e_anulacoes`): o estorno da transferência entre contas e do depósito por outra pessoa, o cancelamento do preço agendado e a anulação do registro de contato do CRM (permissão nova `crm.void`), com as fachadas do web; **T-0034 aprovada em 29/11** ("Alterar" e "Excluir", parte 1; `.ai/reports/T-0034-review.md`): o componente único do design system (menu de ações e confirmação com o efeito real) e as telas do estorno da transferência, do cancelamento do preço agendado e da anulação do contato do CRM, com a regra nos mocks; **T-0049 aprovada em 29/11** (parte 2, o financeiro inteiro: a pagar e a receber, despesas fixas, baixas, contas, categorias, adquirentes, configurações e saldo inicial no menu de ações; `.ai/reports/T-0049-review.md`); **T-0051 aprovada em 29/11** (parte 3: caixa, vendas, cadastros, estoque, compras, agenda, pacientes, aplicações e administração; `.ai/reports/T-0051-review.md`), e com ela a frente 2 está completa, menos o fiscal e os pacotes (outras sessões); **C-24 feita em 29/11** (`5d24e0f`, o backend do painel gerencial: permissão `dashboard.management.read`, `GET /dashboard/management` e o detalhamento, contratos 0.29.0 provisório; p95 de 220 ms no painel da rede com 60 mil aplicações e 20 mil vendas); a T-0053 (as telas) foi aprovada e integrada em 02/12 (`.ai/reports/T-0053-review.md`);
+  - **Próximo:** a homologação pelo proprietário, com os roteiros de `docs/homologacao/` (02/12): o 01 (4b e revisão do financeiro) e o 09 (painel gerencial).
 - **M10, M14 e M15 iniciados** (29/11/2026, "Inicie os módulos não iniciados"): Fase A dos três e as decisões do proprietário (M10-1 a M10-7, M14-1 a M14-4, M15-1 a M15-4), em `.ai/architecture/M10-multiunidade.md`, `M14-automacoes-ia.md` e `M15-administracao-saas.md`. A Fase B segue nessa ordem.
-  - **M10a, transferência entre unidades** (29/11/2026, ADR-0024, contratos 0.27.0, migração `20261129100000_m10a_transferencias`): pedido, envio com a temperatura, recebimento com a contagem cega, diferença resolvida por outra pessoa, cancelamento e a chave da NF-e entre CNPJs; seção 9.1 do M10. Testes `test/supplies/stock-transfers.e2e.test.ts` (8 casos), matriz de RLS e de isolamento. Faltam as telas (tarefa do Codex) e os alertas, que entram com elas.
+  - **M10a, transferência entre unidades** (29/11/2026, ADR-0024, contratos 0.27.0, migração `20261129100000_m10a_transferencias`): pedido, envio com a temperatura, recebimento com a contagem cega, diferença resolvida por outra pessoa, cancelamento e a chave da NF-e entre CNPJs; seção 9.1 do M10. Testes `test/supplies/stock-transfers.e2e.test.ts` (8 casos), matriz de RLS e de isolamento. As telas e os alertas vieram na T-0046 e na T-0047 (abaixo).
   - **M10b, dose avulsa e pagamento em outra unidade do mesmo CNPJ** (29/11/2026, decisões M10-2 e M10-3; migrações `20261129110000` e `20261129110100`): a dose avulsa paga é agendada e aplicada em qualquer unidade do mesmo CNPJ, e o caixa de outra unidade do mesmo CNPJ acha a venda pelo número e por quem paga e recebe o saldo na própria sessão; seção 9.2 do M10. Testes `test/commerce/other-unit.e2e.test.ts` (3 casos).
-  - **M10c, entre CNPJs** (01/12/2026, branch `feature/claude-m10c-entre-cnpjs`, sem merge; ADR-0030 e contratos 0.33.0, números provisórios; migração `20261201100000_m10c_entre_cnpjs`; decisões M10-4 a M10-7): a chave da rede (desligada por padrão, para doses e transferências entre CNPJs), a taxa por dose, o razão do acerto só de inclusão (o repasse da dose aplicada em outro CNPJ, o estorno dele e o custo da transferência entre CNPJs), a chave da NF-e de transferência conferida pelo dígito no banco, pelo emitente e sem repetição, o extrato, a prévia e o fechamento mensal com um título a pagar e um a receber no M06 por par, e o estorno do fechamento; seção 9.3 do M10. Testes `test/commerce/intercompany.e2e.test.ts` (4 casos), o M10a ajustado, a matriz de RLS e a de isolamento com as tabelas e as 8 rotas novas. As perguntas Q1 a Q4 (seção 9.3) aguardam o proprietário. Telas: T-0056 preparada (escopo, ficha, prompt e a fachada `features/finance/intercompany-data.ts`), para rodar depois de 02/12, 12h54.
+  - **M10c, entre CNPJs** (01/12/2026, juntado ao `develop` na junção de 01/12; ADR-0030 e contratos 0.33.0; migração `20261201100000_m10c_entre_cnpjs`; decisões M10-4 a M10-7): a chave da rede (desligada por padrão, para doses e transferências entre CNPJs), a taxa por dose, o razão do acerto só de inclusão (o repasse da dose aplicada em outro CNPJ, o estorno dele e o custo da transferência entre CNPJs), a chave da NF-e de transferência conferida pelo dígito no banco, pelo emitente e sem repetição, o extrato, a prévia e o fechamento mensal com um título a pagar e um a receber no M06 por par, e o estorno do fechamento; seção 9.3 do M10. Testes `test/commerce/intercompany.e2e.test.ts` (4 casos), o M10a ajustado, a matriz de RLS e a de isolamento com as tabelas e as 8 rotas novas. As perguntas Q1 a Q4 (seção 9.3) foram respondidas em 01/12, como recomendado. Telas: T-0056, aprovada e integrada em 02/12 (`.ai/reports/T-0056-review.md`).
   - **T-0046 aprovada** (29/11/2026; `.ai/reports/T-0046-review.md`): as telas da transferência (lista, pedido, envio, recebimento cego, diferença, recusa e cancelamento) e o caixa que recebe a venda de outra unidade do mesmo CNPJ. Web com 2.337 testes; E2E com mocks com 264 passando e 1 instável de tempo, fora da T-0046. E2E de ponta a ponta `e2e/multiunit-real.spec.ts` (projeto `fullstack-multiunit`) com 14 de 14 no `sl_m10_test`, com axe e largura em 375, 768 e 1440 px, claro e escuro. A suíte da API rodou inteira de novo, com 1.222 de 1.222.
   - **Alertas da transferência** (a receber e com diferença) na API e, com a T-0047 aprovada (`.ai/reports/T-0047-review.md`), o link para o detalhe na visão geral do estoque. Web com 2.340 testes.
 - **M14a e M14c, central de avisos e rotinas prontas** (29/11/2026, ADR-0025 aceito; contratos 0.28.0 provisório; migração `20261129140000`): avisos calculados na hora pelos alertas dos módulos, o "visto" por pessoa e as rotinas da rede; seção 9.1 do M14. A API passou nos 1.286 testes; o p95 ficou em 30 ms. As telas vieram na T-0052, aprovada: o E2E de ponta a ponta deu 12 de 12, e o web passou nos 2.491 testes.
-  - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes. Telas na **T-0054** (preparada em 01/12: ficha, prompt, escopo e a fachada `features/purchases/suggestions-data.ts`), para o Codex depois de 02/12, às 12h54.
-- **M15, Administração SaaS** (branch `feature/claude-m15-saas`, sem merge no `develop`; contratos 0.30.x provisórios):
+  - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes. Telas na **T-0054**, aprovada e integrada em 02/12 (`.ai/reports/T-0054-review.md`).
+- **M15, Administração SaaS** (juntado ao `develop` na junção de 01/12; contratos 0.30.x):
   - **M15a e M15c, comandos e auditoria da plataforma** (29/11, `408f860`, ADR-0026): criar, suspender, reativar e
     listar redes; `platform_events`; trava da rede de fora do grupo.
   - **Exportação da rede** (01/12, `90ebf72`, ADR-0027): pedida pelo administrador no sistema, gerada pela plataforma no
@@ -320,8 +384,9 @@ _Atualizado em 02/12/2026 pelo Claude._
     logotipo cadastrado, o cartão de vacinas e os recibos mostram o nome da rede.
   - **Próximo:**
     - o E2E de ponta a ponta com duas redes;
-    - as perguntas M15-5 a M15-8 (seção 10 da análise).
-- **Telas do calendário (M07):** preparadas na **T-0058** em 01/12. Ela tem ficha, prompt, escopo e as fachadas `features/appointments/calendar-data.ts` (a contagem do mês e a grade) e `features/profile/calendar-feeds-data.ts` (os links .ics, os do próprio usuário e os da rede). As telas são:
+    - a eliminação da rede encerrada (ADR-0034, em revisão na branch);
+    - as perguntas M15-5 a M15-8 já foram respondidas em 01/12, como recomendado.
+- **Telas do calendário (M07):** preparadas na **T-0058** em 01/12 e aprovadas e integradas em 02/12 (`.ai/reports/T-0058-review.md`). Ela tem ficha, prompt, escopo e as fachadas `features/appointments/calendar-data.ts` (a contagem do mês e a grade) e `features/profile/calendar-feeds-data.ts` (os links .ics, os do próprio usuário e os da rede). As telas são:
   - o mês e a semana em Agendamentos;
   - o mês sem nomes no Dashboard;
   - "Meu perfil → Calendários";
@@ -331,15 +396,14 @@ _Atualizado em 02/12/2026 pelo Claude._
 - **Ordem do Codex combinada com o proprietário (01/12):** T-M15 (T-0059), T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058. As fichas pendentes passaram a ter o `develop` do dia como base.
   - **02/12 — as sete concluídas:** a T-0059, a T-0057, a T-0053 (painel gerencial), a T-0055 (exportar para o contador), a T-0056 (acerto entre CNPJs), a T-0054 (sugestão de compra) e a T-0058 (agenda no calendário) estão aprovadas e integradas, cada uma com o parecer em `.ai/reports/` e o E2E de ponta a ponta. Os sete specs novos rodam numa fila depois do `multiunit` e do `notifications`, porque todos entram como o administrador e cada login gasta um passo TOTP.
   - **Pendências achadas na revisão, resolvidas em 02/12 a pedido do proprietário ("SIGA"):**
-    - os `.module.css`: a regra do Turbopack em `next.config.ts` passou a excluí-los do Tailwind (`condition`), e eles voltam a ser CSS Modules. O `features/finance/table.module.css` (T-0033) passou a valer: as tabelas do financeiro viram cartões abaixo de 1024 px. A T-0054 continua com CSS global;
+    - os `.module.css`: a regra do Turbopack em `next.config.ts` passou a excluí-los do Tailwind (`condition`), e eles voltam a ser CSS Modules. O `features/finance/table.module.css` (T-0033) passou a valer: as listas de títulos e de despesas fixas, a conferência do caixa e o acerto entre CNPJs viram cartões abaixo de 1024 px (as contas, as transferências, o extrato e o fluxo de caixa continuam tabela). A T-0054 continua com CSS global;
     - as permissões por unidade: os contratos 0.35.0 trazem `SessionUnit.permissions`, e o `GET /me` as preenche. A **T-0060** (Codex) fez o painel gerencial e o link do calendário oferecerem as unidades com a permissão, sem trocar a unidade ativa. As seções continuam só com a permissão na unidade ativa ou de rede. Parecer em `.ai/reports/T-0060-review.md`.
 - **Redefinição de senha por e-mail (ADR-0035, 02/12/2026, pedido do proprietário):** revê a decisão do M01 só para a senha esquecida. Contratos 0.36.0, tabela `password_reset_tokens` (RLS, só o HMAC do token), `POST /auth/password/forgot` e `/reset`, envio por `MAIL_PROVIDER` (`disabled` padrão, `simulated` fora de produção, `smtp` com TLS em produção, `nodemailer` 10.6.0) e as telas da **T-0061** (Codex), com o E2E de ponta a ponta pelo e-mail simulado. Parecer em `.ai/reports/T-0061-review.md`.
   - **Para valer em produção:** o dono define `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (segredo) e `MAIL_FROM` (`infra/production/README.md`); o remetente é decisão do proprietário. Até lá, o "Esqueci a senha" continua mandando procurar o administrador.
   - **Pendências:** a tabela entra na eliminação da rede quando o ADR-0034 for juntado; o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
-Antes de dados reais (ROADMAP):
+Antes de dados reais (ROADMAP; a produção com dados reais começou em 01/12/2026):
 - documentos jurídicos da LGPD;
-- ligar "Exigir MFA de todos os usuários";
 - `HAWK_API_KEY` para a varredura de segurança;
-- ambiente de homologação/produção.
+- o MFA ficou opcional por decisão do proprietário (01/12/2026), e o ambiente já está definido (VPS com Coolify, ccasaude.com).
