@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { localDateTimeOf } from '@sl/contracts';
+import { addDays, localDateTimeOf } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { TenantContext } from '../../src/core/tenancy/tenant-context.js';
@@ -41,11 +41,15 @@ describe('MIG-01: importação de pacientes do SuaERPWeb (sl_test)', () => {
     await owner.$disconnect();
   });
 
-  const importar = async (csv: string, dryRun: boolean) => {
+  const importar = async (
+    csv: string,
+    dryRun: boolean,
+    by: { email: string; unitId: string } = { email: net.reception.email, unitId },
+  ) => {
     const actor = await importAuth(t.app.get(TenantDb), t.app.get(AccessService), {
       tenantId: net.tenantId,
-      actorEmail: net.reception.email,
-      unitId,
+      actorEmail: by.email,
+      unitId: by.unitId,
       runId: randomUUID(),
       now: t.clock.now(),
     });
@@ -61,7 +65,7 @@ describe('MIG-01: importação de pacientes do SuaERPWeb (sl_test)', () => {
       {
         auth: actor.auth,
         client: { ip: null, userAgent: 'patients:import (teste)', requestId: null },
-        unitId,
+        unitId: by.unitId,
         rows: rows.map((r) => mapLegacyRow(r.line, r.values, today)),
         dryRun,
       },
@@ -162,6 +166,28 @@ describe('MIG-01: importação de pacientes do SuaERPWeb (sl_test)', () => {
     const denovo = await importar(report.csv, false);
     expect(denovo.counts).toMatchObject({ created: 0, linked: 0, alreadyImported: 10 });
     expect(await contar()).toEqual(depois);
+  });
+
+  it('o mesmo relatório enviado por outra unidade não duplica; código igual de outra pessoa entra', async () => {
+    const report = syntheticReport(today);
+    await importar(report.csv, false);
+    const depois = await contar();
+    const recife = net.manager.unitIds.find((id) => id !== unitId)!;
+    const outra = { email: net.manager.email, unitId: recife };
+
+    // A mesma planilha com outra unidade ativa: tudo o que entrou conta como já importado, nada muda.
+    const simulacao = await importar(report.csv, true, outra);
+    expect(simulacao.counts).toMatchObject({ created: 0, linked: 0, cpfConflicts: 1, alreadyImported: 10 });
+    const carga = await importar(report.csv, false, outra);
+    expect(carga.counts).toMatchObject({ created: 0, linked: 0, cpfConflicts: 1, alreadyImported: 10, errors: {} });
+    expect(await contar()).toEqual(depois);
+
+    // Outro SuaERPWeb com o mesmo código (105) para outra criança: é coincidência e entra como cadastro novo.
+    const nascimento = addDays(today, -3 * 365);
+    const outraCrianca = `CLICODIGO;CLINOME;CLIDATANASCIMENTO\n105;CRIANCA SINTETICA DE RECIFE;${nascimento.slice(8, 10)}/${nascimento.slice(5, 7)}/${nascimento.slice(0, 4)}\n`;
+    const coincidencia = await importar(outraCrianca, false, outra);
+    expect(coincidencia.counts).toMatchObject({ created: 1, createdMinors: 1, alreadyImported: 0 });
+    expect((await contar()).patients).toBe(depois.patients + 1);
   });
 
   it('o ator precisa de patients.write na unidade', async () => {
