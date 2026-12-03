@@ -51,8 +51,8 @@ if [ "$API_NODE_ENV" != production ]; then
   export E2E_MAIL_OUTBOX_DIR="$WORK/mail"
   MAIL_ENV=(MAIL_PROVIDER=simulated MAIL_OUTBOX_DIR="$E2E_MAIL_OUTBOX_DIR")
 fi
-(cd apps/api && env ${MAIL_ENV[@]+"${MAIL_ENV[@]}"} NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
-  exec node dist/main.js >"$WORK/api.log" 2>&1) &
+(cd apps/api && exec env ${MAIL_ENV[@]+"${MAIL_ENV[@]}"} NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
+  node dist/main.js >"$WORK/api.log" 2>&1) &
 API_PID=$!
 for _ in $(seq 1 60); do
   curl -fsS "http://127.0.0.1:$API_PORT/api/v1/health" >/dev/null 2>&1 && break
