@@ -119,13 +119,63 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
 1. Homologar na `develop` e fazer a release para a `main` (CLAUDE.md, "Git").
 2. Conferir a CI verde no SHA exato da `main` que vai subir.
 3. Se a versão traz migração: `pg_dump` do `saude_livre` antes (`docker exec pg18 pg_dump -U postgres
-   -Fc -d saude_livre > /root/pre-<sha>.dump`). As migrações rodam no start do container NOVO enquanto
+   -Fc -d saude_livre > /root/pre-<sha>.dump`), **terminado antes do deploy** (o `pg_dump` segura uma
+   trava de leitura em todas as tabelas até o fim). As migrações rodam no start do container NOVO enquanto
    o antigo ainda atende: precisam ser compatíveis com a versão anterior (expandir, depois contrair).
    Voltar a imagem no Coolify **não** desfaz o schema. O `sl_owner` tem `lock_timeout` de 15 s: uma
-   migração que esbarre num lock falha rápido (o container novo não sobe e o antigo segue no ar).
+   migração que esbarre num lock falha rápido (o container novo não sobe e o antigo segue no ar). Ver
+   "Migrações, o deploy-gate e as transações longas", abaixo.
    Migração interrompida (erro P3009 no start): `docker exec -w /app/apps/api <container>
    ./node_modules/.bin/prisma migrate resolve --rolled-back <migração>` e novo deploy.
 4. Levar a `main` para a `producao` com merge (nunca reset/force). O vigia da VPS publica em ~2–5 min.
+
+## Migrações, o deploy-gate e as transações longas (ADR-0034)
+
+**O deploy-gate.** O `start.sh` roda o `prisma migrate deploy` por `src/scripts/deploy-gate.ts`, que
+pega uma trava consultiva EXCLUSIVA do banco antes das migrações. As operações longas da plataforma
+(`tenant-export`, `tenant-close`, `tenant-purge`, `tenant-addendum` e a reativação) seguram a mesma
+trava COMPARTILHADA enquanto rodam e recusam começar durante um deploy.
+
+- Com uma operação em curso, o gate espera até `DEPLOY_GATE_WAIT_MINUTES` (**padrão 1 minuto**;
+  aceita 0, que é não esperar), avisando no log. Não suba o valor além de 2: o health check do Coolify
+  desiste do container novo em cerca de 165 s.
+- Sem a vez no prazo, o gate sai com o código **75 sem tocar no banco**. O `start.sh` termina com erro
+  na hora (sem as 12 tentativas), o container novo não sobe e a versão anterior continua no ar.
+  Espere a operação terminar (o operador que a rodou sabe; `platform tenants` mostra os encerramentos
+  e eliminações) e faça o deploy de novo.
+- O gate e os comandos da plataforma conectam com prazo de 10 s: o banco fora do ar não os pendura.
+
+**As outras transações longas** (o `pg_dump`, uma importação de planilha pela tela, a exportação
+comum da rede) não passam pelo gate. Uma migração que precise da tabela delas espera os 15 s do
+`lock_timeout` e falha (P3009). Por isso, antes de publicar uma versão com migração:
+
+1. Publique fora do horário de atendimento e longe do `pg_dump` noturno.
+2. Confira, como superusuário (o `sl_owner` não vê as consultas dos outros papéis), que não há
+   transação aberta há mais de 1 minuto:
+
+   ```sql
+   SELECT pid, usename, state, now() - xact_start AS aberta_ha, left(query, 60) AS consulta
+   FROM pg_stat_activity
+   WHERE datname = 'saude_livre' AND xact_start < now() - interval '1 minute'
+   ORDER BY xact_start;
+   ```
+
+   (`docker exec pg18 psql -U postgres -d saude_livre -c "..."`). Havendo alguma, espere terminar.
+
+**Índices criados com `CREATE INDEX CONCURRENTLY`** (as migrações `*_m15_indice_*`, uma por arquivo,
+fora de transação): constroem o índice sem travar as gravações, mas esperam as transações abertas
+antes delas. Se uma falhar (o `lock_timeout`, a conexão caída, o container parado no meio), o índice
+pode ficar **inválido** e o `IF NOT EXISTS` da próxima tentativa o pularia. Antes do `migrate resolve`:
+
+```sql
+-- os índices inválidos (o nome da migração diz qual)
+SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE NOT i.indisvalid;
+DROP INDEX CONCURRENTLY IF EXISTS "<nome_do_indice>";
+```
+
+Depois, `prisma migrate resolve --rolled-back <migração>` (como acima) e novo deploy. A migração
+principal do encerramento (`20261202110000_m15_encerramento_e_eliminacao`) é só de metadados e roda
+numa transação: se falhar, nada fica pela metade, e basta o `migrate resolve`.
 
 ## Conferência depois de cada deploy
 

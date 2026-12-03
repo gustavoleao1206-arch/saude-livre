@@ -305,20 +305,26 @@ _Atualizado em 02/12/2026 pelo Claude._
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Encerramento e eliminação da rede: quarta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (02/12, ADR-0034, decisão M15-6 A; a terceira revisão em `.ai/reports/ADR-0034-revisao-3.md` e as correções, achado por achado, em `.ai/reports/ADR-0034-correcoes-4.md`; migração `20261202110000`, que substitui as três da branch). Os passos 2 e 3 do encerramento:
+  - **Encerramento e eliminação da rede: quinta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (03/12, ADR-0034, decisão M15-6 A; as correções da quarta revisão, achado por achado, em `.ai/reports/ADR-0034-correcoes-5.md`, e as da terceira em `.ai/reports/ADR-0034-correcoes-4.md`; a migração `20261202110000`, só de metadados, mais 61 de um comando só com `CREATE INDEX CONCURRENTLY`). Os passos 2 e 3 do encerramento:
     - `platform tenant-close --start`: a rede entra em encerramento e não recebe mais dado novo. As rotinas e as filas a
       pulam, o WhatsApp que chega fica guardado (`held_message_events`), as telas recusam (menos o login, o perfil e a
-      exportação), os comandos, os scripts e o seed recusam ou pulam;
+      exportação, só para quem tem `admin.data.export`), os comandos, os scripts e o seed recusam ou pulam;
     - a exportação final, 5 minutos depois e sem envio externo em andamento, grava a impressão digital (versão 2);
-    - `platform tenant-close`: confere a impressão e, se bate, suspende e lacra na mesma transação. Se mudou, não grava
-      nada, e basta outra exportação final;
-    - `platform tenant-purge`: 30 dias depois da confirmação, só com o lacre, sem ação nem linha nova depois dele.
-      Elimina sem DDL (política do dono e gatilhos com `app.purge_tenant_id`), em etapas na ordem das chaves
-      estrangeiras, com VACUUM e retomada; as outras redes continuam usando o sistema;
-    - o `deploy-gate` do `start.sh` espera as operações longas da plataforma (sem migração marcada como falha).
+    - `platform tenant-close`: grava a marca de "lacrando" (as sessões caem, o login não acha mais a rede), compara a
+      impressão sem travar nada e, se bate, trava a linha só no fim, suspende e lacra. Se mudou, não grava nada, e
+      basta outra exportação final;
+    - `platform tenant-addendum`: a oposição (SAIR) que chegou depois da exportação final vai à rede num ZIP cifrado,
+      e a plataforma registra a confirmação do recebimento;
+    - `platform tenant-purge`: 30 dias depois da confirmação, só com o lacre, sem ação nem linha nova depois dele, com
+      as oposições entregues e a impressão conferida de novo no começo. Elimina sem DDL (política do dono e gatilhos
+      com `app.purge_tenant_id`), em etapas e lotes na ordem das chaves estrangeiras, com VACUUM e retomada; as outras
+      redes continuam usando o sistema;
+    - o `deploy-gate` do `start.sh` espera as operações longas da plataforma até 1 minuto (sem migração marcada como
+      falha); o README de produção explica o horário do deploy e o índice inválido.
 
     Testes em `test/platform/` (`tenant-purge`, `tenant-closing`, `tenant-purge-ensaio`, `platform-lock` e
-    `tenant-export`). Falta a revisão independente desta versão e o ensaio numa cópia restaurada da maior rede real.
+    `tenant-export`), `test/isolation/same-email` e `test/auth/password-reset`. Falta a revisão independente desta
+    versão e o ensaio numa cópia restaurada da maior rede real.
   - **Rotinas e rede suspensa** (01/12, correção do ADR-0026, achada na revisão do ADR-0034; revisada por 23 revisores e céticos):
     - as filas fiscal, da RNDS e de mensagens, o job da agenda, as despesas fixas, as conferências do razão e a
       importação de planilhas conferem a rede na própria transação (`tenantStillActive`, `FOR SHARE`);
