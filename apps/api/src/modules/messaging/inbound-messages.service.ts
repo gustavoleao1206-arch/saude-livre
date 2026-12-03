@@ -5,6 +5,7 @@ import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { BlindIndex } from '../../core/crypto/pii.js';
 import { MessageLookupService } from '../../core/maintenance/message-lookup.service.js';
+import { isFrozen, tenantPhase, type TenantPhase } from '../../core/tenancy/tenant-active.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { replyOf } from '../appointments/appointment-rules.js';
@@ -13,6 +14,8 @@ import { MESSAGING_PROVIDER, type MessagingProvider } from './messaging-provider
 
 /** O "SAIR" digitado sem responder a uma mensagem liga ao envio para o número nos últimos 90 dias. */
 const PHONE_MATCH_DAYS = 90;
+/** (ADR-0034) O guardado aplicado por rodada da fila de mensagens. */
+const HELD_BATCH = 500;
 
 /*
  * Corpo do webhook da API de nuvem do WhatsApp (só o que a agenda usa; o resto é ignorado). O texto da resposta é
@@ -55,9 +58,14 @@ export interface InboundResult {
   statuses: number;
   replies: number;
   ignored: number;
+  /** (ADR-0034) Guardados para a rede em encerramento ou encerrada (contam também em `statuses` e `replies`). */
+  held: number;
 }
 
-const STATUS_KIND: Record<string, 'delivered' | 'read' | 'failed'> = {
+type StatusKind = 'delivered' | 'read' | 'failed';
+type Owner = { tenantId: string; messageId: string };
+
+const STATUS_KIND: Record<string, StatusKind> = {
   delivered: 'delivered',
   read: 'read',
   failed: 'failed',
@@ -68,6 +76,12 @@ const STATUS_KIND: Record<string, 'delivered' | 'read' | 'failed'> = {
  * "Confirmar" confirma o horário; "Preciso remarcar" põe o horário na lista da recepção; "SAIR" (ou o botão "Não
  * quero receber") registra a oposição às mensagens do serviço (regra 11); outra coisa vai para a lista como
  * "respondeu outra coisa". No modo simulado, os testes entram por aqui com o mesmo formato do webhook.
+ *
+ * (ADR-0034) A rede suspensa continua recebendo tudo (a resposta e o SAIR são fatos de mensagens já enviadas; o
+ * WhatsApp não reenvia). A rede em encerramento ou encerrada (lacrada) não recebe dado novo nas tabelas da agenda, que o
+ * lacre confere: o que chega fica guardado em `held_message_events`, e a fila de mensagens aplica tudo, na ordem e por
+ * este mesmo caminho, quando a rede volta a operar (`applyHeld`), antes de enviar qualquer coisa. Na rede em eliminação
+ * ou eliminada, é ignorado.
  */
 @Injectable()
 export class InboundMessagesService {
@@ -83,7 +97,7 @@ export class InboundMessagesService {
   ) {}
 
   async handle(payload: unknown): Promise<InboundResult> {
-    const result: InboundResult = { statuses: 0, replies: 0, ignored: 0 };
+    const result: InboundResult = { statuses: 0, replies: 0, ignored: 0, held: 0 };
     const parsed = WebhookSchema.safeParse(payload);
     if (!parsed.success) {
       result.ignored += 1;
@@ -92,49 +106,140 @@ export class InboundMessagesService {
     for (const entry of parsed.data.entry) {
       for (const change of entry.changes) {
         for (const s of change.value.statuses ?? []) {
-          if (await this.status(s)) result.statuses += 1;
-          else result.ignored += 1;
+          const outcome = await this.status(s);
+          if (outcome === 'ignored') result.ignored += 1;
+          else result.statuses += 1;
+          if (outcome === 'held') result.held += 1;
         }
         for (const m of change.value.messages ?? []) {
-          const n = await this.reply(m);
-          if (n > 0) result.replies += n;
+          const { applied, held } = await this.reply(m);
+          if (applied > 0) result.replies += applied;
           else result.ignored += 1;
+          result.held += held;
         }
       }
     }
     return result;
   }
 
-  private async status(s: z.infer<typeof StatusSchema>): Promise<boolean> {
+  private async status(s: z.infer<typeof StatusSchema>): Promise<'written' | 'held' | 'ignored'> {
     const kind = STATUS_KIND[s.status];
-    if (!kind) return false;
+    if (!kind) return 'ignored';
     const owner = await this.lookup.byProviderId(s.id);
-    if (!owner) return false;
+    if (!owner) return 'ignored';
     const code = s.errors?.[0]?.code;
-    await this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
-      const now = this.clock.now();
-      const done = await tx.outboundMessageEvent.count({
-        where: { messageId: owner.messageId, kind: kind === 'failed' ? { in: ['failed', 'cancelled'] } : kind },
-      });
-      if (done > 0) return;
-      await tx.outboundMessageEvent.create({
-        data: {
-          tenantId: owner.tenantId,
-          messageId: owner.messageId,
-          kind,
-          errorCode:
-            kind === 'failed'
-              ? `meta_${String(code ?? 'unknown').replace(/[^a-z0-9_.-]/gi, '')}`.slice(0, 40).toLowerCase()
-              : null,
-          occurredAt: now,
-          createdAt: now,
-        },
-      });
+    const errorCode =
+      kind === 'failed'
+        ? `meta_${String(code ?? 'unknown').replace(/[^a-z0-9_.-]/gi, '')}`.slice(0, 40).toLowerCase()
+        : null;
+    return this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
+      const phase = await this.lockedPhase(tx, owner.tenantId);
+      if (phase === 'purging' || phase === 'purged') return 'ignored';
+      if (isFrozen(phase)) {
+        await this.hold(tx, owner, { kind, errorCode });
+        return 'held';
+      }
+      await this.writeStatus(tx, owner, kind, errorCode, this.clock.now());
+      return 'written';
     });
-    return true;
   }
 
-  private async reply(m: z.infer<typeof MessageSchema>): Promise<number> {
+  /** A situação entregue, lida ou falha, uma vez por mensagem. */
+  private async writeStatus(
+    tx: TenantTransactionClient,
+    owner: Owner,
+    kind: StatusKind,
+    errorCode: string | null,
+    occurredAt: Date,
+  ): Promise<void> {
+    const done = await tx.outboundMessageEvent.count({
+      where: { messageId: owner.messageId, kind: kind === 'failed' ? { in: ['failed', 'cancelled'] } : kind },
+    });
+    if (done > 0) return;
+    await tx.outboundMessageEvent.create({
+      data: {
+        tenantId: owner.tenantId,
+        messageId: owner.messageId,
+        kind,
+        errorCode,
+        occurredAt,
+        createdAt: this.clock.now(),
+      },
+    });
+  }
+
+  /**
+   * (ADR-0034) A fase da rede, travando a linha dela (`FOR SHARE`): o começo do encerramento espera esta transação, ou
+   * esta já o enxerga.
+   */
+  private async lockedPhase(tx: TenantTransactionClient, tenantId: string): Promise<TenantPhase> {
+    const [row] = await tx.$queryRaw<
+      {
+        status: string;
+        closingStartedAt: Date | null;
+        closedAt: Date | null;
+        purgeStartedAt: Date | null;
+        purgedAt: Date | null;
+      }[]
+    >`
+      SELECT status, closing_started_at AS "closingStartedAt", closed_at AS "closedAt",
+             purge_started_at AS "purgeStartedAt", purged_at AS "purgedAt"
+      FROM tenants WHERE id = ${tenantId}::uuid FOR SHARE`;
+    return row ? tenantPhase(row) : 'purged';
+  }
+
+  /** (ADR-0034) Guarda o que chegou para a rede congelada (o WhatsApp reenvia: o repetido fica uma vez). */
+  private async hold(
+    tx: TenantTransactionClient,
+    owner: Owner,
+    event:
+      | { kind: StatusKind; errorCode: string | null }
+      | { kind: 'reply'; reply: MessageReply; providerMessageId: string },
+  ): Promise<boolean> {
+    const now = this.clock.now();
+    const inserted =
+      event.kind === 'reply'
+        ? await tx.$executeRaw`
+            INSERT INTO held_message_events (tenant_id, message_id, kind, reply, provider_message_id, received_at)
+            VALUES (${owner.tenantId}::uuid, ${owner.messageId}::uuid, 'reply', ${event.reply},
+                    ${event.providerMessageId}, ${now})
+            ON CONFLICT DO NOTHING`
+        : await tx.$executeRaw`
+            INSERT INTO held_message_events (tenant_id, message_id, kind, error_code, received_at)
+            VALUES (${owner.tenantId}::uuid, ${owner.messageId}::uuid, ${event.kind}, ${event.errorCode}, ${now})
+            ON CONFLICT DO NOTHING`;
+    this.logger.log({ tenantId: owner.tenantId, kind: event.kind }, 'Webhook guardado: a rede está em encerramento');
+    return inserted > 0;
+  }
+
+  /**
+   * (ADR-0034) Aplica, na ordem em que chegou, o que o webhook guardou enquanto a rede estava congelada, pelo mesmo
+   * caminho do webhook, e apaga o guardado. A fila de mensagens chama na transação da reserva da rede, que já conferiu
+   * que a rede opera: um SAIR guardado vale antes de qualquer envio. Aplica até 500 por vez e diz se ainda sobrou (a
+   * fila não envia nada à rede enquanto sobrar).
+   */
+  async applyHeld(tx: TenantTransactionClient, tenantId: string): Promise<{ applied: number; remaining: boolean }> {
+    const held = await tx.heldMessageEvent.findMany({
+      where: { tenantId },
+      orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+      take: HELD_BATCH + 1,
+    });
+    const remaining = held.length > HELD_BATCH;
+    if (remaining) held.pop();
+    for (const h of held) {
+      const owner = { tenantId, messageId: h.messageId };
+      if (h.kind === 'reply') {
+        await this.applyReply(tx, owner, h.providerMessageId!, h.reply as MessageReply, h.receivedAt);
+      } else {
+        await this.writeStatus(tx, owner, h.kind as StatusKind, h.errorCode, h.receivedAt);
+      }
+      await tx.heldMessageEvent.delete({ where: { id: h.id } });
+    }
+    if (held.length > 0) this.logger.log({ tenantId, applied: held.length, remaining }, 'Webhook guardado aplicado');
+    return { applied: held.length, remaining };
+  }
+
+  private async reply(m: z.infer<typeof MessageSchema>): Promise<{ applied: number; held: number }> {
     const reply = replyOf({
       buttonPayload: m.button?.payload ?? m.interactive?.button_reply?.id ?? null,
       text: m.type === 'text' ? (m.text?.body ?? null) : null,
@@ -150,20 +255,30 @@ export class InboundMessagesService {
       owners = await this.lookup.byPhoneHash(this.blind.whatsappPhone(m.from), since);
     }
     let applied = 0;
+    let held = 0;
     for (const owner of owners) {
-      const ok = await this.db.runAs({ tenantId: owner.tenantId, userId: null }, (tx) =>
-        this.applyReply(tx, owner, m.id, reply),
-      );
-      if (ok) applied += 1;
+      const outcome = await this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
+        const phase = await this.lockedPhase(tx, owner.tenantId);
+        if (phase === 'purging' || phase === 'purged') return 'ignored' as const;
+        if (isFrozen(phase)) {
+          return (await this.hold(tx, owner, { kind: 'reply', reply, providerMessageId: m.id }))
+            ? ('held' as const)
+            : ('ignored' as const);
+        }
+        return (await this.applyReply(tx, owner, m.id, reply)) ? ('applied' as const) : ('ignored' as const);
+      });
+      if (outcome !== 'ignored') applied += 1;
+      if (outcome === 'held') held += 1;
     }
-    return applied;
+    return { applied, held };
   }
 
   private async applyReply(
     tx: TenantTransactionClient,
-    owner: { tenantId: string; messageId: string },
+    owner: Owner,
     replyId: string,
     reply: MessageReply,
+    occurredAt?: Date,
   ): Promise<boolean> {
     const now = this.clock.now();
     // O WhatsApp reenvia o webhook: a mesma resposta conta uma vez.
@@ -178,7 +293,7 @@ export class InboundMessagesService {
         reply,
         provider: this.provider.mode === 'meta' ? 'meta' : 'simulated',
         providerMessageId: replyId,
-        occurredAt: now,
+        occurredAt: occurredAt ?? now,
         createdAt: now,
       },
     });

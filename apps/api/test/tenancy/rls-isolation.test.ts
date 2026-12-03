@@ -208,6 +208,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'outbound_messages',
       'outbound_message_events',
       'service_message_opt_outs',
+      // ADR-0034: o que o webhook guarda para a rede em encerramento: só inclusão e exclusão (aplicado, sai).
+      'held_message_events',
       // MIG-01 (ADR-0023): o código de origem é só de inclusão.
       'patient_legacy_refs',
       'calendar_feeds',
@@ -244,7 +246,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
           t !== 'company_contract_prices' &&
           // M07a: os horários e as exceções da grade se apagam (a grade é trocada inteira; a exceção é removida).
           t !== 'unit_opening_hours' &&
-          t !== 'unit_schedule_exceptions',
+          t !== 'unit_schedule_exceptions' &&
+          // ADR-0034: o guardado sai quando é aplicado.
+          t !== 'held_message_events',
       ),
       // M13 (ADR-0015): a configuração fiscal não se apaga (desliga-se).
       'fiscal_settings',
@@ -427,6 +431,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         appointment_contacts: 1,
         outbound_messages: 1,
         outbound_message_events: 2,
+        held_message_events: 1,
         service_message_opt_outs: 1,
         patient_legacy_refs: 1,
         calendar_feeds: 1,
@@ -1242,6 +1247,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ],
       outbound_message_events: (t) => [
         `INSERT INTO outbound_message_events (tenant_id, message_id, kind) VALUES ($1::uuid, $2::uuid, 'delivered')`,
+        t.tenantId,
+        t.outboundMessageId,
+      ],
+      held_message_events: (t) => [
+        `INSERT INTO held_message_events (tenant_id, message_id, kind) VALUES ($1::uuid, $2::uuid, 'read')`,
         t.tenantId,
         t.outboundMessageId,
       ],

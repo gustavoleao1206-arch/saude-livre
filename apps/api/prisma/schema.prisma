@@ -54,11 +54,15 @@ model Tenant {
   /// (M15e, ADR-0031) Limites operacionais gravados pela plataforma (nulo = sem limite).
   maxUnits                      Int?      @map("max_units")
   maxActiveUsers                Int?      @map("max_active_users")
-  /// (M15a, ADR-0034) Dados eliminados pela plataforma no fim do encerramento; a linha fica só como registro.
-  purgedAt                      DateTime? @map("purged_at") @db.Timestamptz(6)
-  /// (ADR-0034) Encerramento lacrado: a exportação entregue conferida contra o banco, com a rede suspensa.
+  /// (ADR-0034) Começo do encerramento: a rede para de receber dado novo (rotinas, webhook e telas param; só o login
+  /// para baixar e confirmar a exportação final). A reativação cancela.
+  closingStartedAt              DateTime? @map("closing_started_at") @db.Timestamptz(6)
+  /// (ADR-0034) O lacre: a exportação final, tirada durante o encerramento, bate com o banco. A rede fica suspensa.
   closedAt                      DateTime? @map("closed_at") @db.Timestamptz(6)
   closingExportId               String?   @map("closing_export_id") @db.Uuid
+  /// (ADR-0034) Eliminação começada (sem volta) e terminada; a linha fica só como registro.
+  purgeStartedAt                DateTime? @map("purge_started_at") @db.Timestamptz(6)
+  purgedAt                      DateTime? @map("purged_at") @db.Timestamptz(6)
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
   patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
   patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")
@@ -2784,6 +2788,7 @@ model OutboundMessage {
 
   appointment Appointment            @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   events      OutboundMessageEvent[]
+  heldEvents  HeldMessageEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, appointmentId, template])
@@ -2815,6 +2820,29 @@ model OutboundMessageEvent {
   @@unique([tenantId, id])
   @@index([tenantId, messageId, createdAt])
   @@map("outbound_message_events")
+}
+
+/// (ADR-0034) O que o webhook do WhatsApp trouxe para a rede em encerramento ou encerrada (a situação e a resposta de
+/// mensagens já enviadas), fora das tabelas conferidas no lacre. A reativação aplica, na ordem, pelo mesmo caminho do
+/// webhook. Os índices únicos parciais estão na migração.
+model HeldMessageEvent {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  messageId         String   @map("message_id") @db.Uuid
+  /// delivered | read | failed | reply
+  kind              String
+  errorCode         String?  @map("error_code")
+  /// confirm | reschedule | opt_out | other
+  reply             String?
+  providerMessageId String?  @map("provider_message_id")
+  receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  message OutboundMessage @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, receivedAt, id], map: "held_message_events_tenant_received_idx")
+  @@index([tenantId, messageId], map: "held_message_events_message_idx")
+  @@map("held_message_events")
 }
 
 /// Oposição às mensagens do serviço (regra 11): o "SAIR" do WhatsApp ou o pedido à recepção.
@@ -3050,7 +3078,7 @@ model TenantExport {
   canceledAt     DateTime? @map("canceled_at") @db.Timestamptz(6)
   canceledBy     String?   @map("canceled_by") @db.Uuid
   expiredAt      DateTime? @map("expired_at") @db.Timestamptz(6)
-  /// (ADR-0034) Impressão digital do retrato do arquivo, para a eliminação da rede conferir que nada mudou depois.
+  /// (ADR-0034) Impressão digital do retrato da exportação final, conferida no lacre. O sl_app não lê a coluna.
   fingerprint    Json?
 
   @@unique([tenantId, id])

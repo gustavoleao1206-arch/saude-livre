@@ -27,13 +27,14 @@ import { ExportClassificationError } from './platform/tenant-export/export-catal
 import { ExportDecryptError } from './platform/tenant-export/build-export.js';
 import { exportTenant } from './platform/tenant-export/run-export.js';
 import { ZipLimitError } from './platform/tenant-export/zip-aes.js';
+import { acquirePlatformLock, type PlatformLock } from './platform/platform-lock.js';
 import {
-  checkTenantPurge,
-  CLOSE_MIN_SUSPENDED_MINUTES,
+  CLOSING_SETTLE_MINUTES,
   closeTenant,
   PURGE_DAYS_AFTER_DELIVERY,
-  purgeTenant,
-} from './platform/tenant-purge.js';
+  startClosing,
+} from './platform/tenant-close.js';
+import { checkTenantPurge, purgeTenant } from './platform/tenant-purge.js';
 
 // M15a e M15c: comandos da plataforma, só no servidor, com o papel de migração (DATABASE_MIGRATION_URL).
 // Uso: pnpm --filter @sl/api platform <comando> [opções]. Cada comando fica registrado em platform_events.
@@ -77,15 +78,25 @@ ${CREDENTIALS_OPTIONS_HELP}
                        no sistema por ${TENANT_EXPORT_DOWNLOAD_HOURS} horas, e a SENHA é exibida uma única vez, para entregar por OUTRO canal
                        (telefone ou pessoalmente). Precisa da DATA_ENCRYPTION_KEY do servidor (abre CPF, CNS etc.).
                        Aceita --credentials-file e --print-password, como a criação.
-  tenant-close         --slug <rede>: encerramento da rede (ADR-0034), depois da exportação completa entregue. Suspende a
-                       rede (se ainda estiver ativa) e, com ela suspensa há ${CLOSE_MIN_SUSPENDED_MINUTES} minutos, confere a exportação entregue
-                       contra o banco e LACRA o encerramento: dali em diante a rede não grava mais nada. Se algo mudou
-                       depois do arquivo, não lacra (a rede precisa de uma exportação nova). A reativação desfaz o lacre.
+  tenant-close         --slug <rede> --start: COMEÇA o encerramento da rede (ADR-0034). Daí em diante a rede não
+                       recebe dado novo: as rotinas e as filas param, o WhatsApp que chega fica guardado, as sessões
+                       caem e o login fica só para baixar e confirmar a exportação final (as outras telas recusam).
+                       A rede suspensa volta a aceitar o login só para isso. A partir de ${CLOSING_SETTLE_MINUTES} minutos depois, a
+                       exportação pedida pela rede é a FINAL (tenant-export).
+                       --slug <rede> (sem --start): depois da exportação final entregue, confere o arquivo contra o
+                       banco e LACRA: a rede fica suspensa e só a reativação (que desfaz o lacre) ou a eliminação a
+                       mexem. Se algo mudou, nada é gravado e basta outra exportação final.
+                       Saída: 0 lacrada, 3 falta um passo (a mensagem diz qual), 4 mudou, 2 recusa.
   tenant-purge         --slug <rede>: eliminação dos dados (decisão M15-6). Sem --confirm, só CONFERE e mostra o que
                        seria eliminado. Com --confirm <rede> (o identificador repetido), ELIMINA todos os dados da rede,
                        sem volta: só com o encerramento lacrado e ${PURGE_DAYS_AFTER_DELIVERY} dias depois da confirmação do recebimento
-                       da exportação. Rode fora do horário de atendimento: as tabelas ficam travadas enquanto o comando
-                       trabalha. Faça antes um pg_dump do banco (as cópias de segurança somem quando vencem).
+                       da exportação final. Sem DDL: só as linhas da rede são apagadas, e as outras redes continuam
+                       usando o sistema; o VACUUM depois de cada tabela pesa no disco, então rode fora do horário de
+                       atendimento, depois de um pg_dump do banco (as cópias de segurança somem quando vencem). Em
+                       etapas: se parar no meio, o mesmo comando continua de onde parou.
+
+  A exportação, o encerramento e a eliminação esperam a vez de um deploy que esteja aplicando migrações, e o deploy
+  espera a vez deles (deploy-gate).
 `;
 
 const out = (text = '') => process.stdout.write(`${text}\n`);
@@ -106,6 +117,7 @@ function parse() {
       users: { type: 'string' },
       remove: { type: 'string' },
       confirm: { type: 'string' },
+      start: { type: 'boolean', default: false },
       'credentials-file': { type: 'string' },
       'print-password': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -161,7 +173,12 @@ async function main(): Promise<number> {
 
   const owner = createPrismaClient(url, { max: 2 });
   let delivered = false;
+  let lock: PlatformLock | null = null;
   try {
+    // ADR-0034: as operações longas seguram a vez da plataforma (um deploy espera, e elas não começam durante um).
+    if (command === 'tenant-export' || command === 'tenant-close' || command === 'tenant-purge') {
+      lock = await acquirePlatformLock(url);
+    }
     switch (command) {
       case 'tenants': {
         const rows = await listTenants(owner, operator);
@@ -178,11 +195,17 @@ async function main(): Promise<number> {
             `Limites de "${t.slug}": unidades ${t.maxUnits ?? 'sem limite'} · usuários ativos ${t.maxActiveUsers ?? 'sem limite'}`,
           );
         }
-        for (const t of rows.filter((r) => r.closedAt)) {
+        for (const t of rows.filter((r) => r.closingStartedAt || r.closedAt)) {
           out(
             t.purgedAt
               ? `Rede "${t.slug}" encerrada: dados eliminados em ${brasilia(t.purgedAt)}.`
-              : `Rede "${t.slug}" encerrada (lacrada) em ${brasilia(t.closedAt!)}: falta a eliminação.`,
+              : t.purgeStartedAt
+                ? `Rede "${t.slug}" com a eliminação começada em ${brasilia(t.purgeStartedAt)} e não terminada: ` +
+                  `tenant-purge --slug ${t.slug} --confirm ${t.slug} continua.`
+                : t.closedAt
+                  ? `Rede "${t.slug}" encerrada (lacrada) em ${brasilia(t.closedAt)}: falta a eliminação.`
+                  : `Rede "${t.slug}" em encerramento desde ${brasilia(t.closingStartedAt!)}: falta a exportação ` +
+                    'final e o lacre (tenant-close).',
           );
         }
         for (const t of rows.filter((r) => r.exportRequestId)) {
@@ -199,9 +222,19 @@ async function main(): Promise<number> {
       case 'tenant-reactivate': {
         const r = await reactivateTenant(owner, { slug: values.slug ?? '', operator });
         out(`Rede "${values.slug}" reativada.`);
-        if (r.unsealed) {
-          out('AVISO: o encerramento estava lacrado e o lacre foi desfeito. Para encerrar de novo: exportação nova,');
-          out('entrega e tenant-close. O prazo da eliminação conta da nova confirmação do recebimento.');
+        if (r.unsealed || r.canceledClosing) {
+          out(
+            r.unsealed
+              ? 'AVISO: o encerramento estava lacrado e o lacre foi desfeito.'
+              : 'AVISO: o encerramento foi cancelado.',
+          );
+          out('Para encerrar de novo: tenant-close --start, exportação final nova, entrega e tenant-close. O prazo da');
+          out(
+            'eliminação conta da nova confirmação do recebimento. O que o WhatsApp mandou nesse tempo volta à agenda',
+          );
+          out('antes de qualquer envio.');
+          if (r.rolesGranted > 0)
+            out(`Códigos de permissão novos concedidos a ${r.rolesGranted} papel(éis) do sistema.`);
         }
         return 0;
       }
@@ -292,6 +325,7 @@ async function main(): Promise<number> {
         );
         const until = `${r.expiresAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília)`;
         const info = [
+          ...(r.final ? ['   EXPORTAÇÃO FINAL do encerramento (o lacre confere este arquivo contra o banco)'] : []),
           `   Arquivo:     ${r.fileName} · ${(r.bytes / 1_048_576).toFixed(1)} MB · ${r.tables} tabelas · ${r.rows} linhas`,
           `   SHA-256:     ${r.sha256}`,
           `   Baixar até:  ${until} (no sistema, em Administração > Exportação da rede)`,
@@ -314,30 +348,39 @@ async function main(): Promise<number> {
       }
       case 'tenant-close': {
         const slug = values.slug ?? '';
+        if (values.start) {
+          const r = await startClosing(owner, { slug, operator });
+          out(`Rede "${slug}" em ENCERRAMENTO: não recebe mais dado novo. Sessões encerradas: ${r.sessionsRevoked}.`);
+          if (r.wasSuspended) out('Ela estava suspensa: o login volta só para baixar e confirmar a exportação final.');
+          out(
+            r.requestId
+              ? `Exportação final, a partir de ${brasilia(r.exportFrom)}: tenant-export --slug ${slug} --request ` +
+                  r.requestId
+              : `Exportação final: o administrador pede no sistema, e a plataforma gera a partir de ${brasilia(r.exportFrom)}.`,
+          );
+          out('Depois da confirmação do recebimento, rode tenant-close de novo (sem --start) para lacrar.');
+          return 3;
+        }
         const r = await closeTenant(owner, { slug, operator });
         if (r.kind === 'wait') {
-          if (r.suspendedNow) out(`Rede "${slug}" suspensa agora: o login é recusado e as sessões abertas caíram.`);
-          out(
-            `O lacre precisa da rede suspensa há ${CLOSE_MIN_SUSPENDED_MINUTES} minutos (as gravações em curso terminam antes). ` +
-              `Rode tenant-close de novo a partir de ${brasilia(r.retryAt)}.`,
-          );
-          return 2;
+          out(r.message);
+          return 3;
         }
         if (r.kind === 'changed') {
-          out(`A rede "${slug}" mudou depois do retrato do arquivo entregue: NÃO foi lacrada (ela continua suspensa).`);
+          out(
+            `A rede "${slug}" mudou depois do retrato da exportação final: NÃO foi lacrada (continua em encerramento).`,
+          );
           if (r.diff.tables.length > 0) out(`Tabelas que mudaram: ${r.diff.tables.join(', ')}.`);
           if (r.diff.actions.length > 0) {
             out(
               `Ações registradas depois do arquivo: ${r.diff.actions.map((x) => `${x.action} (${x.count})`).join(', ')}.`,
             );
           }
-          out(
-            'Para encerrar: reative a rede, o administrador pede uma exportação nova, a plataforma gera, ele confirma',
-          );
-          out('o recebimento e você roda tenant-close de novo.');
-          return 2;
+          out('Para lacrar: o administrador pede uma exportação nova, a plataforma gera, ele confirma o recebimento e');
+          out('você roda tenant-close de novo. A rede continua sem receber dado novo enquanto isso.');
+          return 4;
         }
-        out(`Rede "${slug}" encerrada e lacrada em ${brasilia(r.closedAt)}: a exportação entregue bate com o banco.`);
+        out(`Rede "${slug}" encerrada e lacrada em ${brasilia(r.closedAt)}: a exportação final bate com o banco.`);
         out(`A eliminação (tenant-purge) fica permitida a partir de ${brasilia(r.eligibleAt)}.`);
         return 0;
       }
@@ -353,17 +396,25 @@ async function main(): Promise<number> {
               ? `Encerramento lacrado em ${brasilia(c.closedAt)}.`
               : 'Encerramento NÃO lacrado (tenant-close).',
           );
+          if (c.purgeStartedAt) {
+            out(`ELIMINAÇÃO COMEÇADA em ${brasilia(c.purgeStartedAt)} e não terminada: --confirm ${c.slug} continua.`);
+          }
           if (c.export) {
             out(
               `Exportação de referência: ${c.export.fileName ?? c.export.id} · gerada em ${brasilia(c.export.readyAt)} · ` +
                 `recebimento confirmado em ${brasilia(c.export.deliveredAt)}.`,
             );
-            out(`Eliminação permitida a partir de: ${brasilia(c.eligibleAt!)}.`);
+            if (c.eligibleAt) out(`Eliminação permitida a partir de: ${brasilia(c.eligibleAt)}.`);
           }
           if (c.activityAfterClose.length > 0) {
             out(
-              `Ações de pessoas da rede depois do lacre: ${c.activityAfterClose
-                .map((x) => `${x.action} (${x.count})`)
+              `Ações registradas depois do lacre: ${c.activityAfterClose.map((x) => `${x.action} (${x.count})`).join(', ')}.`,
+            );
+          }
+          if (c.rowsChanged.length > 0) {
+            out(
+              `Linhas que mudaram depois do lacre: ${c.rowsChanged
+                .map((x) => `${x.table} (${x.sealed} → ${x.now})`)
                 .join(', ')}.`,
             );
           }
@@ -380,7 +431,10 @@ async function main(): Promise<number> {
           return 0;
         }
         const r = await purgeTenant(owner, { slug, operator, confirm: values.confirm });
-        out(`Rede "${slug}" eliminada: ${r.rows} linha(s) em ${r.tables} tabela(s), em ${brasilia(r.purgedAt)}.`);
+        out(
+          `Rede "${slug}" eliminada${r.resumed ? ' (a eliminação continuou de onde tinha parado)' : ''}: ${r.rows} ` +
+            `linha(s) em ${r.tables} tabela(s), em ${brasilia(r.purgedAt)}.`,
+        );
         out('A linha da rede e a auditoria da plataforma ficam. As cópias de segurança antigas somem quando vencem.');
         return 0;
       }
@@ -410,6 +464,7 @@ async function main(): Promise<number> {
     return 1;
   } finally {
     if (!delivered) await sink?.discard();
+    await lock?.release();
     await owner.$disconnect();
   }
 }

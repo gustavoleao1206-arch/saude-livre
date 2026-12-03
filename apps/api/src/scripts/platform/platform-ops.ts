@@ -1,5 +1,6 @@
 import { normalizeHostname } from '@sl/contracts';
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import { grantCodesIntroducedSince } from '../../core/access/permission-catalog.js';
 import { runInTenantTransaction } from '../../core/tenancy/tenant-transaction.js';
 import type { BootstrapPlan } from '../bootstrap/bootstrap-plan.js';
 import { type BootstrapResult, runBootstrap } from '../bootstrap/run-bootstrap.js';
@@ -9,7 +10,7 @@ import { type BootstrapResult, runBootstrap } from '../bootstrap/run-bootstrap.j
 // exceção é a exportação (`tenant-export/run-export.ts`, ADR-0027), só com o pedido aberto pela própria rede.
 
 export class PlatformRefusedError extends Error {
-  override readonly name = 'PlatformRefusedError';
+  override readonly name: string = 'PlatformRefusedError';
 }
 
 export type PlatformAction =
@@ -21,9 +22,11 @@ export type PlatformAction =
   | 'tenant.domain_added'
   | 'tenant.domain_removed'
   | 'tenant.limits_updated'
+  | 'tenant.closing_started'
+  | 'tenant.closed'
   | 'tenant.purge_checked'
-  | 'tenant.purged'
-  | 'tenant.closed';
+  | 'tenant.purge_started'
+  | 'tenant.purged';
 
 export async function recordPlatformEvent(
   owner: PrismaClient,
@@ -43,11 +46,22 @@ export function requireOperator(operator: string): string {
   return value;
 }
 
+export interface TenantRow {
+  id: string;
+  name: string;
+  status: string;
+  suspended_at: Date | null;
+  closing_started_at: Date | null;
+  closed_at: Date | null;
+  purge_started_at: Date | null;
+  purged_at: Date | null;
+}
+
 /** A rede pelo identificador curto (`slug`); o dono enxerga as redes pela política `owner_bootstrap_check`. */
-export async function tenantBySlug(owner: PrismaClient, slug: string) {
-  const [row] = await owner.$queryRaw<
-    { id: string; name: string; status: string; purged_at: Date | null; closed_at: Date | null }[]
-  >`SELECT id, name, status, purged_at, closed_at FROM tenants WHERE slug = ${slug}`;
+export async function tenantBySlug(owner: PrismaClient, slug: string): Promise<TenantRow> {
+  const [row] = await owner.$queryRaw<TenantRow[]>`
+    SELECT id, name, status, suspended_at, closing_started_at, closed_at, purge_started_at, purged_at
+    FROM tenants WHERE slug = ${slug}`;
   if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
   return row;
 }
@@ -55,20 +69,39 @@ export async function tenantBySlug(owner: PrismaClient, slug: string) {
 const day = (at: Date): string => at.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
 /**
- * A rede que ainda opera: a eliminada (ADR-0034) só aparece na lista e na auditoria da plataforma, e a encerrada
- * (lacrada) só aceita a reativação, que desfaz o lacre (`allowClosed`), e a eliminação.
+ * A rede que ainda opera (ADR-0034):
+ * - a eliminada, e a que está sendo eliminada, só aparecem na lista e na auditoria da plataforma;
+ * - a encerrada (lacrada) só aceita a reativação, que desfaz o lacre (`allowClosed`), e a eliminação;
+ * - a que está em encerramento só aceita a exportação final, o lacre e a reativação, que cancela o encerramento
+ *   (`allowClosing`): nada grava dado novo nela.
  */
-export async function liveTenantBySlug(owner: PrismaClient, slug: string, options: { allowClosed?: boolean } = {}) {
+export async function liveTenantBySlug(
+  owner: PrismaClient,
+  slug: string,
+  options: { allowClosed?: boolean; allowClosing?: boolean } = {},
+): Promise<TenantRow> {
   const row = await tenantBySlug(owner, slug);
   if (row.purged_at) {
     throw new PlatformRefusedError(
       `A rede "${slug}" foi encerrada e teve os dados eliminados em ${day(row.purged_at)}. Nada foi gravado.`,
     );
   }
+  if (row.purge_started_at) {
+    throw new PlatformRefusedError(
+      `A eliminação da rede "${slug}" começou em ${day(row.purge_started_at)} e não tem volta: termine com ` +
+        `tenant-purge --slug ${slug} --confirm ${slug}. Nada foi gravado.`,
+    );
+  }
   if (row.closed_at && !options.allowClosed) {
     throw new PlatformRefusedError(
       `A rede "${slug}" foi encerrada em ${day(row.closed_at)} (lacre do ADR-0034): só a reativação, que desfaz o ` +
         'lacre, ou a eliminação. Nada foi gravado.',
+    );
+  }
+  if (row.closing_started_at && !row.closed_at && !options.allowClosing) {
+    throw new PlatformRefusedError(
+      `A rede "${slug}" está em encerramento desde ${day(row.closing_started_at)} (ADR-0034): só a exportação ` +
+        'final, o lacre (tenant-close) e a reativação, que cancela o encerramento. Nada foi gravado.',
     );
   }
   return row;
@@ -113,7 +146,10 @@ export async function createTenant(
   return result;
 }
 
-/** Suspende a rede: o login é recusado e as sessões abertas caem; as rotinas param (`job_tenant_ids`). */
+/**
+ * Suspende a rede: o login é recusado e as sessões abertas caem; as rotinas param (`job_tenant_ids`). A rede em
+ * encerramento não é suspensa por aqui: o lacre suspende, e a reativação cancela o encerramento.
+ */
 export async function suspendTenant(
   owner: PrismaClient,
   input: { slug: string; reason: string; operator: string },
@@ -145,23 +181,41 @@ export async function suspendTenant(
   return { tenantId: tenant.id, sessionsRevoked: revoked };
 }
 
-/** Reativa a rede. A encerrada volta também, e o lacre do encerramento se desfaz (ADR-0034): o prazo conta de novo. */
+/**
+ * Reativa a rede (ADR-0034):
+ * - a suspensa volta a operar;
+ * - a que está em encerramento tem o encerramento cancelado;
+ * - a encerrada (lacrada) volta, e o lacre se desfaz. Para encerrar de novo: começar o encerramento, uma exportação
+ *   final nova, a entrega e o lacre; o prazo da eliminação conta da nova confirmação.
+ *
+ * Na rede que estava parada no encerramento, concede os códigos de permissão introduzidos nesse tempo (o seed a pulou);
+ * o que o webhook guardou volta às tabelas da agenda pela fila de mensagens, antes de qualquer envio. A rede em
+ * eliminação ou eliminada não volta (o banco também recusa).
+ */
 export async function reactivateTenant(
   owner: PrismaClient,
   input: { slug: string; operator: string },
-): Promise<{ tenantId: string; unsealed: boolean }> {
+): Promise<{ tenantId: string; unsealed: boolean; canceledClosing: boolean; rolesGranted: number }> {
   const operator = requireOperator(input.operator);
-  const tenant = await liveTenantBySlug(owner, input.slug, { allowClosed: true });
-  if (tenant.status === 'active') throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
+  const tenant = await liveTenantBySlug(owner, input.slug, { allowClosed: true, allowClosing: true });
+  const closing = tenant.closing_started_at;
+  if (tenant.status === 'active' && !closing) throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
   const unsealed = tenant.closed_at !== null;
-  await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
-    tx.tenant.update({
-      where: { id: tenant.id },
-      data: { status: 'active', suspendedAt: null, suspendReason: null, closedAt: null, closingExportId: null },
-    }),
-  );
-  await recordPlatformEvent(owner, operator, 'tenant.reactivated', tenant.id, { slug: input.slug, unsealed });
-  return { tenantId: tenant.id, unsealed };
+  const rolesGranted = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    const updated = await tx.$executeRaw`
+      UPDATE tenants SET status = 'active', suspended_at = NULL, suspend_reason = NULL, closing_started_at = NULL,
+        closed_at = NULL, closing_export_id = NULL, updated_at = now()
+      WHERE id = ${tenant.id}::uuid AND purge_started_at IS NULL`;
+    if (updated !== 1) throw new PlatformRefusedError(`A rede "${input.slug}" mudou ao mesmo tempo. Nada foi gravado.`);
+    return closing ? grantCodesIntroducedSince(tx, tenant.id, closing) : 0;
+  });
+  await recordPlatformEvent(owner, operator, 'tenant.reactivated', tenant.id, {
+    slug: input.slug,
+    unsealed,
+    canceledClosing: closing !== null && !unsealed,
+    rolesGranted,
+  });
+  return { tenantId: tenant.id, unsealed, canceledClosing: closing !== null && !unsealed, rolesGranted };
 }
 
 export interface TenantSummary {
@@ -180,8 +234,10 @@ export interface TenantSummary {
   /** Limites (M15e, ADR-0031); nulo = sem limite. */
   maxUnits: number | null;
   maxActiveUsers: number | null;
-  /** Encerramento lacrado e dados eliminados (ADR-0034). */
+  /** Encerramento: começado, lacrado, eliminação começada e terminada (ADR-0034). */
+  closingStartedAt: Date | null;
   closedAt: Date | null;
+  purgeStartedAt: Date | null;
   purgedAt: Date | null;
 }
 
@@ -198,10 +254,13 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       suspended_at: Date | null;
       max_units: number | null;
       max_active_users: number | null;
+      closing_started_at: Date | null;
       closed_at: Date | null;
+      purge_started_at: Date | null;
       purged_at: Date | null;
     }[]
-  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users, closed_at, purged_at
+  >`SELECT id, slug, name, status, external, suspended_at, max_units, max_active_users, closing_started_at, closed_at,
+           purge_started_at, purged_at
     FROM tenants ORDER BY slug`;
   const out: TenantSummary[] = [];
   for (const t of tenants) {
@@ -229,7 +288,9 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       suspendedAt: t.suspended_at,
       maxUnits: t.max_units,
       maxActiveUsers: t.max_active_users,
+      closingStartedAt: t.closing_started_at,
       closedAt: t.closed_at,
+      purgeStartedAt: t.purge_started_at,
       purgedAt: t.purged_at,
       ...counts,
     });

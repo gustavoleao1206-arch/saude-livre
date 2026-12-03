@@ -16,6 +16,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { STALE_ATTEMPT_MS, whatsappOf } from '../appointments/appointment-rules.js';
 import { displayNameOf } from '../patients/patient-rules.js';
+import { InboundMessagesService } from './inbound-messages.service.js';
 import {
   MESSAGING_PROVIDER,
   type MessagingProvider,
@@ -65,6 +66,7 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
     private readonly db: TenantDb,
     private readonly clock: ClockService,
     private readonly blind: BlindIndex,
+    private readonly inbound: InboundMessagesService,
     @Inject(MESSAGING_PROVIDER) private readonly provider: MessagingProvider,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NODE_ENV'>,
   ) {}
@@ -107,6 +109,9 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
       const [lock] = await tx.$queryRaw<{ ok: boolean }[]>`
         SELECT pg_try_advisory_xact_lock(hashtext(${`sl:message-queue:${tenantId}`})) AS ok`;
       if (!lock?.ok) return [];
+      // ADR-0034: a rede que volta do encerramento recebe antes o que o webhook guardou (um SAIR vale antes de enviar);
+      // enquanto sobrar guardado, nada sai para ela.
+      if ((await this.inbound.applyHeld(tx, tenantId)).remaining) return [];
       const stale = new Date(now.getTime() - STALE_ATTEMPT_MS);
       const candidates = await tx.$queryRaw<
         {

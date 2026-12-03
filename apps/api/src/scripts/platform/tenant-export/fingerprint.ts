@@ -2,33 +2,42 @@ import type { TenantTransactionClient } from '../../../core/tenancy/tenant-trans
 import { EXCLUDED_COLUMNS, EXCLUDED_TABLES } from './export-catalog.js';
 
 /**
- * Impressão digital da exportação (ADR-0034): no mesmo retrato do banco da exportação (ADR-0027), a contagem e um resumo
- * (MD5) das linhas da rede em cada tabela que sai no arquivo. No LACRE do encerramento, com a rede já suspensa, o
- * resumo é refeito e comparado: qualquer gravação depois do arquivo aparece, venha da tela, de uma rotina, de um
+ * Impressão digital da exportação final (ADR-0034): no mesmo retrato do banco da exportação (ADR-0027), tirada com a
+ * rede em encerramento, a contagem e um resumo (MD5) das linhas da rede em cada tabela que sai no arquivo. No LACRE,
+ * o resumo é refeito e comparado: qualquer gravação depois do arquivo aparece, venha da tela, de uma rotina, de um
  * webhook ou de um comando, auditada ou não. O lacre só é gravado se nada mudou.
  *
  * Ficam de fora só:
  * - as tabelas e colunas que não saem no arquivo (`EXCLUDED_TABLES`, `EXCLUDED_COLUMNS`), menos os "vistos
  *   recentemente", que entram só na conferência (uma consulta depois do arquivo não está nele);
- * - as colunas que mudam com o ACESSO (entrar, trocar a senha, errar o MFA) ou com a contagem de tentativas da fila
- *   fiscal, não com dado da rede (`VOLATILE_COLUMNS`);
+ * - o que o webhook guarda para a rede em encerramento (`UNCHECKED_TABLES`): chega depois do arquivo por definição e
+ *   volta às tabelas da agenda só na reativação;
+ * - as colunas que mudam com o ACESSO (entrar, trocar a senha, errar o MFA) ou com as tentativas das filas fiscal e da
+ *   RNDS, não com dado da rede (`VOLATILE_COLUMNS`); a situação "em processamento" das duas filas conta como "na
+ *   fila" (`NORMALIZED_COLUMNS`): uma tentativa que volta para a fila não é mudança;
  * - a linha da rede em `tenants`, que muda com a suspensão e não é apagada;
  * - na auditoria, as linhas a partir de 5 minutos antes do retrato: as que já existiam vão pelo id; as novas só passam
- *   se forem da entrega do arquivo ou da entrada e saída de quem confirma (`ALLOWED_AFTER_EXPORT`).
+ *   se forem da entrega do arquivo ou do acesso de quem baixa e confirma (`ALLOWED_AFTER_EXPORT`).
  *
  * A conferência é estrita na estrutura: uma coluna que apareceu, sumiu ou mudou de tipo desde o retrato recusa (o
  * arquivo não teria o que ela guarda). Como o lacre vem logo depois da entrega, o normal é a estrutura ser a mesma; se
- * um deploy mudou alguma tabela no meio, a rede precisa de uma exportação nova.
+ * um deploy mudou alguma tabela no meio, a rede precisa de uma exportação final nova (continua em encerramento).
  */
 
-export const FINGERPRINT_VERSION = 1;
+/** 2: a situação "em processamento" das filas normalizada e as tentativas da RNDS fora do resumo (ADR-0034). */
+export const FINGERPRINT_VERSION = 2;
 /** Uma transação que começou antes do retrato e terminou depois fica fora do arquivo: a janela da auditoria cobre isso. */
 export const AUDIT_WINDOW_MINUTES = 5;
 
 /** Tabelas que não saem no arquivo mas entram na conferência. */
 const CONFERENCE_ONLY_TABLES: ReadonlySet<string> = new Set(['patient_recent_views']);
 
-/** Colunas que mudam com o acesso ou com as tentativas da fila fiscal, sem mudar dado da rede. */
+/** Tabelas de rede que não entram na conferência, com o motivo. */
+export const UNCHECKED_TABLES: Readonly<Record<string, string>> = {
+  held_message_events: 'o que o webhook guarda para a rede em encerramento (aplicado só na reativação)',
+};
+
+/** Colunas que mudam com o acesso ou com as tentativas das filas fiscal e da RNDS, sem mudar dado da rede. */
 export const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   'users.must_change_password',
   'users.temporary_password_expires_at',
@@ -46,12 +55,30 @@ export const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   'fiscal_documents.next_attempt_at',
   'fiscal_documents.processing_started_at',
   'fiscal_documents.updated_at',
+  // A fila da RNDS é a mesma coisa: a nova tentativa mexe só nestas (a situação final e o identificador continuam).
+  'rnds_outbox.attempts',
+  'rnds_outbox.next_attempt_at',
+  'rnds_outbox.processing_started_at',
+  'rnds_outbox.last_error_code',
+  'rnds_outbox.last_error_message',
+  'rnds_outbox.updated_at',
 ]);
 
 /**
+ * Colunas que entram no resumo por uma expressão: a reserva das filas põe a nota ou o registro "em processamento" e a
+ * falha passageira devolve para a fila. Para o resumo, as duas são a mesma situação (pendente); a situação final
+ * (autorizada, confirmada, rejeitada) continua conferida.
+ */
+export const NORMALIZED_COLUMNS: Readonly<Record<string, string>> = {
+  'fiscal_documents.status': `CASE WHEN "status" = 'processing' THEN 'queued' ELSE "status" END`,
+  'rnds_outbox.status': `CASE WHEN "status" = 'processing' THEN 'pending' ELSE "status" END`,
+};
+
+/**
  * Ações de auditoria aceitas DEPOIS do arquivo: a entrega da exportação e a entrada e saída de quem baixa e confirma,
- * inclusive a recuperação do acesso dele pela plataforma (`admin:recover`). Lista fechada: qualquer outra, inclusive
- * uma consulta (que também é registro da rede) ou uma ação nova, recusa.
+ * inclusive a recuperação do acesso dele, pela redefinição por e-mail (ADR-0035) ou pela plataforma (`admin:recover`,
+ * que na rede em encerramento só redefine a senha e o MFA). Lista fechada: qualquer outra, inclusive uma consulta (que
+ * também é registro da rede) ou uma ação nova, recusa.
  */
 export const ALLOWED_AFTER_EXPORT: ReadonlySet<string> = new Set([
   'tenant_export.requested',
@@ -72,6 +99,8 @@ export const ALLOWED_AFTER_EXPORT: ReadonlySet<string> = new Set([
   'auth.mfa_trusted_device_used',
   'auth.trusted_device_revoked',
   'auth.password_changed',
+  'auth.password_reset_requested',
+  'auth.password_reset_completed',
   'auth.session_revoked',
   'auth.access_denied',
   'me.active_unit_changed',
@@ -103,7 +132,12 @@ export interface FingerprintDiff {
   readonly tables: readonly string[];
   /** Ações registradas depois do arquivo que não são da entrega dele, com a quantidade. */
   readonly actions: readonly { action: string; count: number }[];
+  /** As linhas da rede hoje em cada tabela conferida (a eliminação compara com estas contagens do lacre). */
+  readonly rows: Readonly<Record<string, number>>;
 }
+
+/** Antes de cada consulta pesada: o prazo dela (o que falta da transação). */
+export type StatementBound = () => Promise<void>;
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const quote = (name: string): string => {
@@ -138,6 +172,7 @@ async function fingerprintColumns(tx: TenantTransactionClient): Promise<Map<stri
   const out = new Map<string, ColumnSet>();
   for (const { table, column, type } of rows) {
     if (table in EXCLUDED_TABLES && !CONFERENCE_ONLY_TABLES.has(table)) continue;
+    if (table in UNCHECKED_TABLES) continue;
     const key = `${table}.${column}`;
     if (key in EXCLUDED_COLUMNS || VOLATILE_COLUMNS.has(key)) continue;
     const entry = out.get(table) ?? { columns: [], types: [] };
@@ -159,7 +194,7 @@ async function digest(
   tenantId: string,
   auditBefore: Date | null,
 ): Promise<{ rows: number; md5: string }> {
-  const row = `ROW(${columns.map(quote).join(', ')})::text`;
+  const row = `ROW(${columns.map((c) => NORMALIZED_COLUMNS[`${table}.${c}`] ?? quote(c)).join(', ')})::text`;
   const window = auditBefore ? ' AND occurred_at < $2' : '';
   const params: unknown[] = auditBefore ? [tenantId, auditBefore] : [tenantId];
   const [result] = await tx.$queryRawUnsafe<{ n: bigint; d: string }[]>(
@@ -197,16 +232,22 @@ export async function takeFingerprint(tx: TenantTransactionClient, tenantId: str
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** Refaz o resumo de cada tabela da impressão e diz o que mudou desde o arquivo. */
+/**
+ * Refaz o resumo de cada tabela da impressão e diz o que mudou desde o arquivo. `bound` roda antes de cada consulta:
+ * cada uma recebe o que falta do prazo da transação, e nenhuma passa do fim dela.
+ */
 export async function compareFingerprint(
   tx: TenantTransactionClient,
   tenantId: string,
   fingerprint: ExportFingerprint,
+  bound: StatementBound = () => Promise.resolve(),
 ): Promise<FingerprintDiff> {
   await setStableTextFormat(tx);
   const auditFrom = new Date(fingerprint.auditFrom);
+  await bound();
   const current = await fingerprintColumns(tx);
   const changed: string[] = [];
+  const rows: Record<string, number> = {};
   for (const [table, before] of Object.entries(fingerprint.tables)) {
     const now = current.get(table);
     // Estrutura estrita: coluna nova, sumida, renomeada ou com outro tipo recusa (o arquivo não teria o que ela guarda).
@@ -214,19 +255,25 @@ export async function compareFingerprint(
       changed.push(table);
       continue;
     }
+    await bound();
     const again = await digest(tx, table, before.columns, tenantId, table === 'audit_events' ? auditFrom : null);
+    rows[table] = again.rows;
     if (again.rows !== before.rows || again.md5 !== before.md5) changed.push(table);
   }
   // Uma tabela nova desde o arquivo, com linha da rede, não está nele.
   for (const table of current.keys()) {
     if (table in fingerprint.tables) continue;
+    await bound();
     const [row] = await tx.$queryRawUnsafe<{ n: bigint }[]>(
       `SELECT count(*)::bigint AS n FROM ${quote(table)} WHERE tenant_id = $1::uuid`,
       tenantId,
     );
-    if (Number(row?.n ?? 0) > 0) changed.push(table);
+    const n = Number(row?.n ?? 0);
+    rows[table] = n;
+    if (n > 0) changed.push(table);
   }
   const edge = new Set(fingerprint.auditEdge);
+  await bound();
   const after = await tx.$queryRaw<{ id: string; action: string }[]>`
     SELECT id::text AS id, action FROM audit_events
     WHERE tenant_id = ${tenantId}::uuid AND occurred_at >= ${auditFrom}`;
@@ -238,5 +285,6 @@ export async function compareFingerprint(
   return {
     tables: changed.sort(),
     actions: [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([action, count]) => ({ action, count })),
+    rows,
   };
 }

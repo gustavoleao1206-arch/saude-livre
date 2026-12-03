@@ -16,7 +16,10 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { TenantExport as TenantExportModel } from '../../generated/prisma/client.js';
 
-/** A impressão digital (ADR-0034) é da plataforma: a API nunca a carrega. */
+/**
+ * A impressão digital (ADR-0034) é da plataforma: a API nunca a carrega, e o banco garante (o sl_app não tem SELECT na
+ * coluna). Toda leitura omite a coluna, e as gravações devolvem só o id.
+ */
 type TenantExportRow = Omit<TenantExportModel, 'fingerprint'>;
 const WITHOUT_FINGERPRINT = { fingerprint: true } as const;
 
@@ -94,6 +97,8 @@ export class TenantExportsService {
       await tx.tenantExport.update({
         where: { id },
         data: { status: 'canceled', canceledAt: this.clock.now(), canceledBy: auth.user.id },
+        // ADR-0034: o retorno é só o id (o sl_app não lê a impressão digital; o banco recusaria).
+        select: { id: true },
       });
       await this.audit.record(
         {
@@ -120,6 +125,8 @@ export class TenantExportsService {
       await tx.tenantExport.update({
         where: { id },
         data: { status: 'delivered', deliveredAt: this.clock.now(), deliveredBy: auth.user.id },
+        // ADR-0034: o retorno é só o id (o sl_app não lê a impressão digital; o banco recusaria).
+        select: { id: true },
       });
       await this.audit.record(
         {
@@ -148,6 +155,8 @@ export class TenantExportsService {
       await tx.tenantExport.update({
         where: { id },
         data: { downloads: download, lastDownloadAt: this.clock.now() },
+        // ADR-0034: o retorno é só o id (o sl_app não lê a impressão digital; o banco recusaria).
+        select: { id: true },
       });
       await this.audit.record(
         {
