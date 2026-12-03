@@ -76,6 +76,29 @@ export interface InboundResult {
   held: number;
 }
 
+/**
+ * (ADR-0034, revisão final da sexta versão) Um evento não pôde travar a linha da rede a tempo (o começo da eliminação
+ * ou um comando da plataforma a segurava): os outros eventos do lote foram processados, e a resposta de erro faz o
+ * WhatsApp reenviar o lote. Reaplicar é seguro: a situação, a resposta e o guardado já gravados ficam uma vez.
+ */
+export class WebhookRetryLaterError extends Error {
+  override readonly name = 'WebhookRetryLaterError';
+  constructor(readonly deferred: number) {
+    super(`${deferred} evento(s) do WhatsApp esbarraram na trava da rede: o lote volta para ser reenviado.`);
+  }
+}
+
+/** O erro de trava do banco (o `lock_timeout` de 2 s do webhook), pela mensagem e pelos metadados do Prisma. */
+function isLockTimeout(error: unknown): boolean {
+  let text = String(error);
+  try {
+    text += JSON.stringify((error as { meta?: unknown }).meta ?? {});
+  } catch {
+    // meta sem JSON: fica só a mensagem
+  }
+  return /55P03|lock timeout|could not obtain lock|lock not available/i.test(text);
+}
+
 type StatusKind = 'delivered' | 'read' | 'failed';
 type Owner = { tenantId: string; messageId: string };
 
@@ -117,21 +140,36 @@ export class InboundMessagesService {
       result.ignored += 1;
       return result;
     }
+    // Cada evento por si: o que esbarra na trava da rede fica para o reenvio, sem parar os outros (de outras redes).
+    let deferred = 0;
     for (const entry of parsed.data.entry) {
       for (const change of entry.changes) {
         for (const s of change.value.statuses ?? []) {
-          const outcome = await this.status(s);
-          if (outcome === 'ignored') result.ignored += 1;
-          else result.statuses += 1;
-          if (outcome === 'held') result.held += 1;
+          try {
+            const outcome = await this.status(s);
+            if (outcome === 'ignored') result.ignored += 1;
+            else result.statuses += 1;
+            if (outcome === 'held') result.held += 1;
+          } catch (error) {
+            if (!isLockTimeout(error)) throw error;
+            deferred += 1;
+          }
         }
         for (const m of change.value.messages ?? []) {
-          const { applied, held } = await this.reply(m);
+          const { applied, held, deferred: later } = await this.reply(m);
           if (applied > 0) result.replies += applied;
-          else result.ignored += 1;
+          else if (later === 0) result.ignored += 1;
           result.held += held;
+          deferred += later;
         }
       }
+    }
+    if (deferred > 0) {
+      this.logger.warn(
+        { deferred },
+        'Webhook com eventos que esbarraram na trava da rede: o lote volta para o reenvio',
+      );
+      throw new WebhookRetryLaterError(deferred);
     }
     return result;
   }
@@ -190,8 +228,9 @@ export class InboundMessagesService {
    * sem travar nada (o lacre nunca espera o webhook), e a rede em eliminação ignora. Na rede que opera e na LACRADA, a
    * linha dela é travada (`FOR SHARE`, com no máximo 2 s de espera) e a fase relida: o começo do encerramento espera esta
    * transação, ou esta já o enxerga; na lacrada, o começo da eliminação (que trava a linha) também (E3 da quinta revisão:
-   * um SAIR guardado no meio da conferência do começo ficaria fora do adendo e seria apagado). Sem a trava a tempo, o
-   * erro devolve 500 ao WhatsApp, que tenta de novo; a API não fica presa. O prazo de 2 s vale só para essa trava (D5).
+   * um SAIR guardado no meio do começo ficaria fora do adendo e seria apagado). Sem a trava a tempo, o evento fica para o
+   * reenvio do lote (`WebhookRetryLaterError`, depois dos outros eventos); a API não fica presa. O prazo de 2 s vale só
+   * para essa trava (D5).
    */
   private async lockedPhase(tx: TenantTransactionClient, tenantId: string): Promise<TenantPhase> {
     const seen = await readTenantPhase(tx, tenantId);
@@ -295,7 +334,7 @@ export class InboundMessagesService {
     return { applied, failed, blocking: blocking > 0 };
   }
 
-  private async reply(m: z.infer<typeof MessageSchema>): Promise<{ applied: number; held: number }> {
+  private async reply(m: z.infer<typeof MessageSchema>): Promise<{ applied: number; held: number; deferred: number }> {
     const reply = replyOf({
       buttonPayload: m.button?.payload ?? m.interactive?.button_reply?.id ?? null,
       text: m.type === 'text' ? (m.text?.body ?? null) : null,
@@ -312,24 +351,33 @@ export class InboundMessagesService {
     }
     let applied = 0;
     let held = 0;
+    let deferred = 0;
     for (const owner of owners) {
-      const outcome = await this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
-        const phase = await this.lockedPhase(tx, owner.tenantId);
-        if (phase === 'purging' || phase === 'purged') {
-          await this.noteIgnored(tx, owner.tenantId, `reply:${reply}`);
-          return 'ignored' as const;
-        }
-        if (isFrozen(phase)) {
-          return (await this.hold(tx, owner, { kind: 'reply', reply, providerMessageId: m.id }))
-            ? ('held' as const)
-            : ('ignored' as const);
-        }
-        return (await this.applyReply(tx, owner, m.id, reply)) ? ('applied' as const) : ('ignored' as const);
-      });
+      let outcome: 'held' | 'applied' | 'ignored';
+      try {
+        outcome = await this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
+          const phase = await this.lockedPhase(tx, owner.tenantId);
+          if (phase === 'purging' || phase === 'purged') {
+            await this.noteIgnored(tx, owner.tenantId, `reply:${reply}`);
+            return 'ignored' as const;
+          }
+          if (isFrozen(phase)) {
+            return (await this.hold(tx, owner, { kind: 'reply', reply, providerMessageId: m.id }))
+              ? ('held' as const)
+              : ('ignored' as const);
+          }
+          return (await this.applyReply(tx, owner, m.id, reply)) ? ('applied' as const) : ('ignored' as const);
+        });
+      } catch (error) {
+        // O SAIR que bate em várias redes: a que esbarrou na trava fica para o reenvio; as outras seguem.
+        if (!isLockTimeout(error)) throw error;
+        deferred += 1;
+        continue;
+      }
       if (outcome !== 'ignored') applied += 1;
       if (outcome === 'held') held += 1;
     }
-    return { applied, held };
+    return { applied, held, deferred };
   }
 
   private async applyReply(

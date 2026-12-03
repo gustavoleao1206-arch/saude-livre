@@ -40,6 +40,7 @@ import {
   PurgeInterruptedError,
   SMALL_PARENT_TABLES,
 } from '../../src/scripts/platform/tenant-purge.js';
+import { unfilteredTenantWrites } from '../support/migration-rules.js';
 import { readZipAes } from '../support/zip-aes-reader.js';
 import { createAppClient, createOwnerClient, dbError, resetTenantData } from '../support/db.js';
 import { createTenantFixture, type TenantFixture } from '../support/fixtures.js';
@@ -80,6 +81,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
   let n: TenantFixture;
   let o: TenantFixture;
   let q: FullTenantFixture;
+  /** O adendo com a oposição que chegou antes do retrato da exportação final (revisão final da sexta versão). */
+  let ad: FullTenantFixture;
   /**
    * A hora "zero" (o relógio de verdade no começo). O encerramento começa 1 hora antes; o retrato da exportação final
    * é tirado pelo relógio do banco (agora), a entrega 1 minuto depois e o lacre 2 minutos depois.
@@ -216,6 +219,7 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     n = await createTenantFixture(app, 'n');
     o = await createTenantFixture(app, 'o');
     q = await createFullTenantFixture(app, owner, 'q');
+    ad = await createFullTenantFixture(app, owner, 'ad');
     t0 = Date.now();
   });
 
@@ -322,24 +326,19 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
 
   it('as migrações de dados depois do encerramento não mexem na rede congelada (E1 da quinta revisão)', async () => {
     // A impressão conferida no começo da eliminação recusaria para sempre uma rede lacrada que uma migração alterou. A
-    // regra: toda migração depois desta que grave em tabela de rede filtra as redes que operam (`job_tenant_ids()`, ou
-    // `closing_started_at IS NULL` na própria rede). Esta conferência acha o INSERT, o UPDATE e o DELETE sem o filtro.
+    // regra (por comando, em test/support/migration-rules.ts): toda migração depois desta que grave em tabela de rede
+    // filtra as redes que operam no próprio comando (`job_tenant_ids()`, ou `closing_started_at IS NULL`).
     const dir = fileURLToPath(new URL('../../prisma/migrations/', import.meta.url));
     const tenantTables = new Set(await catalogTables());
     const problems: string[] = [];
-    for (const name of readdirSync(dir)
-      .filter((n) => n > '20261202110000_' && !n.endsWith('.toml'))
-      .sort()) {
-      const sql = readFileSync(join(dir, name, 'migration.sql'), 'utf8').replace(/--.*$/gm, '');
-      const touched = [
-        ...sql.matchAll(
-          /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi,
-        ),
-      ]
-        .map((x) => x[1]!.toLowerCase())
-        .filter((t) => tenantTables.has(t));
-      const filtered = /job_tenant_ids\(\)|closing_started_at\s+IS\s+NULL/i.test(sql);
-      if (touched.length > 0 && !filtered) problems.push(`${name}: ${[...new Set(touched)].join(', ')}`);
+    // Depois da migração do encerramento (ela mesma tem SQL dinâmico de DDL, revisado nesta branch).
+    const names = readdirSync(dir)
+      .filter((n) => n > '20261202110000_m15_encerramento_e_eliminacao' && !n.endsWith('.toml'))
+      .sort();
+    expect(names.length).toBe(63);
+    for (const name of names) {
+      const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
+      problems.push(...found.map((f) => `${name}: ${f}`));
     }
     expect(problems).toEqual([]);
   });
@@ -705,7 +704,7 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     expect(first.optOuts).toBe(1);
     const files = readZipAes(first.bytes, first.password);
     const csv = files.find((x) => x.name === 'oposicoes.csv')!.content.toString('utf8');
-    expect(csv.startsWith('pessoa_id;nome;recebido_em;mensagem_id;resposta_whatsapp\r\n')).toBe(true);
+    expect(csv.startsWith('pessoa_id;nome;recebido_em;mensagem_id;resposta_whatsapp;tambem_no_arquivo\r\n')).toBe(true);
     expect(csv).toContain(a.patientId);
     expect(csv).toContain('wamid.SAIR-DEPOIS-DO-LACRE');
 
@@ -744,6 +743,50 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     const second = await generateAddendum(owner, { slug, operator: OPERATOR });
     expect(second.optOuts).toBe(1);
     await confirm(second.addendumId, second.sha256);
+    expect((await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY))).blockers).toEqual([]);
+  });
+
+  it('o adendo leva todas as oposições guardadas desde o começo do encerramento, marcando as que estão no arquivo', async () => {
+    const slug = await slugOf(ad.tenantId);
+    const sair = (wamid: string) =>
+      runInTenantTransaction(
+        owner,
+        { tenantId: ad.tenantId },
+        (tx) => tx.$executeRaw`
+          INSERT INTO held_message_events (tenant_id, message_id, kind, reply, provider_message_id)
+          VALUES (${ad.tenantId}::uuid, ${ad.outboundMessageId}::uuid, 'reply', 'opt_out', ${wamid})`,
+      );
+    // Um SAIR no encerramento, antes do retrato: entra no arquivo (held_message_events.csv), e a impressão o guarda.
+    await start(ad);
+    await sair('wamid.SAIR-ANTES-DO-RETRATO');
+    await finalExport(ad);
+    expect((await closeTenant(owner, { slug, operator: OPERATOR }, at(2 * MINUTE))).kind).toBe('closed');
+    // Outro depois do lacre: não está no arquivo.
+    await sair('wamid.SAIR-DEPOIS-DO-LACRE-AD');
+    const check = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY));
+    expect(check.optOutsPending).toBe(2);
+    expect(check.blockers.map((x) => x.code)).toEqual(['opt_outs_not_delivered']);
+    // O adendo leva as duas, e diz qual também está no arquivo.
+    const addendum = await generateAddendum(owner, { slug, operator: OPERATOR });
+    expect(addendum.optOuts).toBe(2);
+    const files = readZipAes(addendum.bytes, addendum.password);
+    const lines = files
+      .find((x) => x.name === 'oposicoes.csv')!
+      .content.toString('utf8')
+      .trim()
+      .split('\r\n');
+    expect(lines.slice(1).map((l) => [l.split(';')[4], l.split(';')[5]])).toEqual([
+      ['wamid.SAIR-ANTES-DO-RETRATO', 'sim'],
+      ['wamid.SAIR-DEPOIS-DO-LACRE-AD', 'nao'],
+    ]);
+    expect(files.find((x) => x.name === 'LEIA-ME.txt')!.content.toString('utf8')).toMatch(/tambem_no_arquivo/);
+    await confirmAddendum(owner, {
+      slug,
+      operator: OPERATOR,
+      addendumId: addendum.addendumId,
+      receivedBy: 'Responsável Fictícia da Rede',
+      sha256: addendum.sha256,
+    });
     expect((await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY))).blockers).toEqual([]);
   });
 

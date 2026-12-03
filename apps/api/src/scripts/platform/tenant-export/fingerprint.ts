@@ -142,15 +142,21 @@ export interface ExportFingerprint {
   readonly skippedTables?: readonly string[];
   /** (3) As ações aceitas depois do arquivo, como no dia (`ALLOWED_AFTER_EXPORT`). */
   readonly allowedActions?: readonly string[];
-  /** (3) As oposições (SAIR) guardadas pelo webhook que estavam no retrato: estão no arquivo, e o adendo não as repete. */
+  /** (3) As oposições (SAIR) guardadas pelo webhook que estavam no retrato (no arquivo): o adendo as marca assim. */
   readonly heldOptOuts?: readonly string[];
 }
 
 /**
- * As expressões que uma impressão gravada pode trazer (elas entram no SQL da conferência). Uma expressão que sair de
- * `NORMALIZED_COLUMNS` continua aqui: as impressões antigas a usam. Outra qualquer recusa a conferência.
+ * As expressões que saíram de `NORMALIZED_COLUMNS` (ou mudaram de texto) depois de usadas numa impressão. Ficam aqui
+ * para sempre: uma rede lacrada antes da mudança ainda é conferida com elas. Nenhuma até agora.
  */
-const KNOWN_EXPRESSIONS: ReadonlySet<string> = new Set([...Object.values(NORMALIZED_COLUMNS)]);
+const RETIRED_EXPRESSIONS: readonly string[] = [];
+
+/**
+ * As expressões que uma impressão gravada pode trazer (elas entram no SQL da conferência): as de hoje e as aposentadas.
+ * Outra qualquer recusa a conferência.
+ */
+const KNOWN_EXPRESSIONS: ReadonlySet<string> = new Set([...Object.values(NORMALIZED_COLUMNS), ...RETIRED_EXPRESSIONS]);
 
 /**
  * As listas que decidem o que a impressão cobre. A exportação usa as do código (`currentFingerprintLists`); os testes

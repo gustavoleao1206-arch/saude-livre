@@ -6,19 +6,20 @@ import { requireOperator, tenantBySlug } from './platform-ops.js';
 import { generateExportPassword, type ZipSink, ZipAesWriter } from './tenant-export/zip-aes.js';
 
 /**
- * O adendo das oposições (ADR-0034, B1 da quarta revisão). O SAIR que o paciente mandou depois da exportação final fica
- * guardado (`held_message_events`) e não está no arquivo entregue: a oposição (LGPD, art. 18 §2) não pode sumir com a
- * eliminação sem chegar à rede, que é a controladora.
+ * O adendo das oposições (ADR-0034, B1 da quarta revisão). O SAIR que o paciente mandou desde o começo do encerramento
+ * fica guardado (`held_message_events`), fora das tabelas da agenda: o que chegou depois do retrato da exportação final
+ * não está no arquivo, e o que chegou antes está nele só como uma linha de `held_message_events.csv`, que a rede
+ * dificilmente reconhece como oposição. A oposição (LGPD, art. 18 §2) não pode sumir com a eliminação sem chegar à rede,
+ * que é a controladora: o adendo leva TODAS, marcando as que também estão no arquivo (revisão final da sexta versão).
  *
  * 1. `platform tenant-addendum --slug <rede> --output <arquivo.zip>`: a plataforma gera um ZIP cifrado (AES-256, como a
- *    exportação) só com as oposições ainda não entregues (as que estavam no retrato da exportação final já estão no
- *    arquivo): a pessoa (id e nome), a data e os ids da mensagem e da resposta. Sem número de telefone: o da ficha pode
- *    não ser o que respondeu. O arquivo é gravado antes do registro no banco (sem arquivo, nada é registrado). A senha é
+ *    exportação) com as oposições guardadas ainda não entregues: a pessoa (id e nome), a data, os ids da mensagem e da
+ *    resposta e se ela também está no arquivo. Sem número de telefone: o da ficha pode não ser o que respondeu. O arquivo é gravado antes do registro no banco (sem arquivo, nada é registrado). A senha é
  *    mostrada uma vez e vai por outro canal. A rede lacrada não entra no sistema: o arquivo sai pelo mesmo caminho
  *    combinado para a entrega fora do sistema (mídia, e-mail cifrado), e a auditoria da plataforma guarda o SHA-256.
  * 2. `platform tenant-addendum --slug <rede> --delivered <id> --sha256 <o que a rede calculou> --received-by "<nome>"`:
  *    a plataforma confere o SHA-256 do arquivo que a rede recebeu e registra a confirmação, com as iniciais de quem
- *    recebeu. A eliminação exige essa confirmação para toda oposição guardada fora do arquivo.
+ *    recebeu. A eliminação exige essa confirmação para toda oposição guardada.
  *
  * Os outros eventos guardados (a situação, as respostas de confirmar e remarcar) aparecem por tipo na conferência da
  * eliminação e somem com a rede: não são oposição, e a rede encerrada não atende mais.
@@ -54,17 +55,11 @@ class MemorySink implements ZipSink {
   }
 }
 
-/**
- * As oposições guardadas que ainda não chegaram à rede: fora do arquivo lacrado (as que estavam no retrato da
- * exportação final estão nele, `heldOptOuts` da impressão) e sem adendo com o recebimento confirmado.
- */
+/** As oposições guardadas que ainda não chegaram à rede num adendo com o recebimento confirmado (todas, no arquivo ou não). */
 export async function undeliveredOptOuts(tx: TenantTransactionClient, tenantId: string): Promise<string[]> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT h.id::text AS id FROM held_message_events h
     WHERE h.tenant_id = ${tenantId}::uuid AND h.kind = 'reply' AND h.reply = 'opt_out'
-      AND NOT EXISTS (
-        SELECT 1 FROM tenants t JOIN tenant_exports e ON e.tenant_id = t.id AND e.id = t.closing_export_id
-        WHERE t.id = h.tenant_id AND (e.fingerprint -> 'heldOptOuts') @> to_jsonb(h.id::text))
       AND (h.addendum_id IS NULL OR NOT EXISTS (
         SELECT 1 FROM platform_events p
         WHERE p.tenant_id = h.tenant_id AND p.action = 'tenant.addendum_delivered'
@@ -120,29 +115,50 @@ export async function generateAddendum(
     await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenant.id}::uuid FOR NO KEY UPDATE NOWAIT`;
     const pending = await undeliveredOptOuts(tx, tenant.id);
     // Filtro explícito pela rede (o papel dono tem políticas próprias que alcançam todas).
+    // As que estavam no retrato da exportação final lacrada (estão também no arquivo, em held_message_events.csv).
     const rows = await tx.$queryRaw<
-      { id: string; person_id: string; full_name: string; received_at: Date; message_id: string; reply_id: string }[]
+      {
+        id: string;
+        person_id: string;
+        full_name: string;
+        received_at: Date;
+        message_id: string;
+        reply_id: string;
+        in_file: boolean;
+      }[]
     >`
       SELECT h.id::text AS id, p.id AS person_id, p.full_name, h.received_at, h.message_id,
-             h.provider_message_id AS reply_id
+             h.provider_message_id AS reply_id,
+             coalesce((e.fingerprint -> 'heldOptOuts') @> to_jsonb(h.id::text), false) AS in_file
       FROM held_message_events h
       JOIN outbound_messages m ON m.tenant_id = h.tenant_id AND m.id = h.message_id
       JOIN patients p ON p.tenant_id = m.tenant_id AND p.id = m.recipient_person_id
+      JOIN tenants t ON t.id = h.tenant_id
+      LEFT JOIN tenant_exports e ON e.tenant_id = t.id AND e.id = t.closing_export_id
       WHERE h.tenant_id = ${tenant.id}::uuid AND h.id = ANY(${pending}::uuid[])
       ORDER BY h.received_at, h.id`;
     if (rows.length === 0) {
       throw new PlatformRefusedError(`A rede "${input.slug}" não tem oposição a entregar. Nada foi gerado.`);
     }
-    const lines = ['pessoa_id;nome;recebido_em;mensagem_id;resposta_whatsapp'];
+    const lines = ['pessoa_id;nome;recebido_em;mensagem_id;resposta_whatsapp;tambem_no_arquivo'];
     for (const r of rows) {
       lines.push(
-        [r.person_id, r.full_name, r.received_at.toISOString(), r.message_id, r.reply_id].map(csvCell).join(';'),
+        [r.person_id, r.full_name, r.received_at.toISOString(), r.message_id, r.reply_id, r.in_file ? 'sim' : 'nao']
+          .map(csvCell)
+          .join(';'),
       );
     }
     const readme = [
       `Adendo da exportação final da rede "${tenant.name}": as oposições às mensagens do serviço (SAIR) que chegaram`,
-      'pelo WhatsApp depois do retrato do arquivo entregue. Elas não estão no arquivo e são entregues aqui antes da',
-      'eliminação dos dados (ADR-0034). A pessoa é identificada pelo id e pelo nome; a mensagem e a resposta, pelos ids.',
+      'pelo WhatsApp desde o começo do encerramento e não entraram nas tabelas da agenda (a rede em encerramento não',
+      'recebe dado novo). Cada linha é uma pessoa que pediu para não receber mais as mensagens do serviço: registre a',
+      'oposição no sistema que a rede usar daqui em diante. Elas são entregues aqui antes da eliminação dos dados',
+      '(ADR-0034).',
+      '',
+      'Colunas: pessoa_id e nome (a pessoa), recebido_em (quando a resposta chegou), mensagem_id (a mensagem do serviço',
+      'que ela respondeu), resposta_whatsapp (o id da resposta no WhatsApp) e tambem_no_arquivo ("sim": a oposição',
+      'também está na exportação final, como uma linha de held_message_events.csv com reply = opt_out; "nao": chegou',
+      'depois do retrato e só está aqui).',
       '',
     ].join('\r\n');
     const sink = new MemorySink();

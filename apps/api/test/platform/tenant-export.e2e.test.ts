@@ -247,6 +247,9 @@ describe('exportação da rede (M15a e M15c, ADR-0027)', () => {
       expect.arrayContaining(['sessions', 'mfa_totp', 'tenant_export_chunks', 'platform_events']),
     );
     expect(files.get('LEIA-ME.txt')).toContain('7-Zip');
+    // A tabela do que o WhatsApp mandou durante o encerramento é explicada, com o SAIR como oposição.
+    expect(files.get('LEIA-ME.txt')).toContain('dados/held_message_events.csv');
+    expect(files.get('LEIA-ME.txt')).toMatch(/opt_out \(SAIR: a pessoa NÃO QUER MAIS/);
 
     // A auditoria da plataforma só tem números; a da rede, o caminho inteiro.
     const [event] = await owner.platformEvent.findMany({ where: { action: 'tenant.exported' } });

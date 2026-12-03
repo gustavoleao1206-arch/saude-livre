@@ -9,7 +9,10 @@ import { CLOSING_DETAIL } from '../../src/core/auth/session.guard.js';
 import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { AppointmentsJobService } from '../../src/modules/appointments/appointments-job.service.js';
-import { InboundMessagesService } from '../../src/modules/messaging/inbound-messages.service.js';
+import {
+  InboundMessagesService,
+  WebhookRetryLaterError,
+} from '../../src/modules/messaging/inbound-messages.service.js';
 import { MessageQueueService } from '../../src/modules/messaging/message-queue.service.js';
 import { listTenants, reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { closeTenant, startClosing } from '../../src/scripts/platform/tenant-close.js';
@@ -314,7 +317,9 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
     });
     await jaTravou;
     try {
-      await expect(responder(statusWhatsapp(`sim-${paraMae.id}`, 'delivered'))).rejects.toThrow(/lock|55P03/i);
+      await expect(responder(statusWhatsapp(`sim-${paraMae.id}`, 'delivered'))).rejects.toBeInstanceOf(
+        WebhookRetryLaterError,
+      );
     } finally {
       soltar();
       await trava;
@@ -401,6 +406,49 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
       lista.mockRestore();
       reserva.mockRestore();
     }
+  });
+
+  it('o evento que esbarra na trava da rede fica para o reenvio, sem parar os outros eventos do lote', async () => {
+    const { paraMae, paraAna } = await enviarConfirmacoes();
+    const antes = await estado();
+    const inbound = t.app.get(InboundMessagesService);
+    const privado = inbound as unknown as Record<'status', (...args: unknown[]) => Promise<unknown>>;
+    const original = privado.status.bind(inbound);
+    // O primeiro evento esbarra na trava (como no começo da eliminação de outra rede); o segundo entra.
+    const trava = vi
+      .spyOn(privado, 'status')
+      .mockImplementationOnce(() => Promise.reject(new Error('canceling statement due to lock timeout (55P03)')))
+      .mockImplementation((...args: unknown[]) => original(...args));
+    const lote = {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'conta',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                statuses: [
+                  { id: `sim-${paraMae.id}`, status: 'read', timestamp: '1764000000' },
+                  { id: `sim-${paraAna.id}`, status: 'read', timestamp: '1764000000' },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    try {
+      const erro = await responder(lote).catch((e: unknown) => e);
+      expect(erro).toBeInstanceOf(WebhookRetryLaterError);
+      expect((erro as WebhookRetryLaterError).deferred).toBe(1);
+    } finally {
+      trava.mockRestore();
+    }
+    expect((await estado()).events).toBe(antes.events + 1);
+    // O reenvio do lote (o WhatsApp tenta de novo) aplica o que faltou, e o que já entrou fica uma vez.
+    expect(await responder(lote)).toMatchObject({ statuses: 2 });
+    expect((await estado()).events).toBe(antes.events + 2);
   });
 
   it('na rede em eliminação, o webhook não guarda nada: só a contagem, na auditoria da plataforma (E3)', async () => {
