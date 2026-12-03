@@ -13,21 +13,18 @@ export function suggestedDose(previous: C.ApplicationOptions["previousDoses"]): 
   return last >= 5 ? "REF" : (`D${last + 1}` as C.ApplicationDose);
 }
 export function ApplicationFlow({ entitlement, onClose }: { entitlement: C.DoseEntitlement; onClose: () => void }) {
-  const { api, patients, session } = useApplications();
+  const { api, session } = useApplications();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const result = useLoad(
     useCallback(async () => {
       if (entitlement.package?.expired) throw new ProblemError(problemFromCode("package.expired"));
       const options = await api.options({ unitId: session.activeUnitId!, entitlementId: entitlement.id });
-      const guardians = options.patient.isMinor
-        ? (await patients.get(options.patient.personId)).guardians.filter(
-            (g) => !g.endedAt && g.guardian.status === "active",
-          )
-        : [];
+      // Os responsáveis ativos do menor vêm nas opções (0.37.0): quem aplica não lê a ficha (`patients.read`).
+      const guardians = options.patient.isMinor ? (options.patient.guardians ?? []) : [];
       const soldUnitName = session.units.find((u) => u.id === entitlement.soldUnitId)?.name;
       return { options, guardians, soldUnitName };
-    }, [api, patients, session, entitlement]),
+    }, [api, session, entitlement]),
   );
   return (
     <Modal
@@ -76,7 +73,7 @@ function FlowForm({
   onOutdated,
 }: {
   options: C.ApplicationOptions;
-  guardians: C.GuardianLink[];
+  guardians: C.ApplicationGuardianOption[];
   saleNumber: number;
   setBusy: (value: boolean) => void;
   onClose: () => void;
@@ -262,8 +259,8 @@ function FlowForm({
                 >
                   <option value="">Selecione o responsável</option>
                   {guardians.map((g) => (
-                    <option key={g.id} value={g.guardian.id}>
-                      {g.guardian.displayName}
+                    <option key={g.id} value={g.id}>
+                      {g.displayName}
                     </option>
                   ))}
                 </select>
@@ -458,9 +455,7 @@ function FlowForm({
             <p>
               {C.VACCINE_ROUTE_LABELS[route]} · {site && C.APPLICATION_SITE_LABELS[site]}
             </p>
-            {guardianId && (
-              <p>Responsável: {guardians.find((g) => g.guardian.id === guardianId)?.guardian.displayName}</p>
-            )}
+            {guardianId && <p>Responsável: {guardians.find((g) => g.id === guardianId)?.displayName}</p>}
             <p>Unidade: {session.units.find((u) => u.id === session.activeUnitId)?.name}</p>
             <p>Vacinador: {session.user.name}</p>
             <p>Triagem respondida · Versão {o.screening.version}</p>
