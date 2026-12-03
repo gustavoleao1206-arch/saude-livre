@@ -333,6 +333,9 @@ _Atualizado em 02/12/2026 pelo Claude._
   - **Pendências achadas na revisão, resolvidas em 02/12 a pedido do proprietário ("SIGA"):**
     - os `.module.css`: a regra do Turbopack em `next.config.ts` passou a excluí-los do Tailwind (`condition`), e eles voltam a ser CSS Modules. O `features/finance/table.module.css` (T-0033) passou a valer: as tabelas do financeiro viram cartões abaixo de 1024 px. A T-0054 continua com CSS global;
     - as permissões por unidade: os contratos 0.35.0 trazem `SessionUnit.permissions`, e o `GET /me` as preenche. A **T-0060** (Codex) fez o painel gerencial e o link do calendário oferecerem as unidades com a permissão, sem trocar a unidade ativa. As seções continuam só com a permissão na unidade ativa ou de rede. Parecer em `.ai/reports/T-0060-review.md`.
+- **Redefinição de senha por e-mail (ADR-0035, 02/12/2026, pedido do proprietário):** revê a decisão do M01 só para a senha esquecida. Contratos 0.36.0, tabela `password_reset_tokens` (RLS, só o HMAC do token), `POST /auth/password/forgot` e `/reset`, envio por `MAIL_PROVIDER` (`disabled` padrão, `simulated` fora de produção, `smtp` com TLS em produção, `nodemailer` 10.6.0) e as telas da **T-0061** (Codex), com o E2E de ponta a ponta pelo e-mail simulado. Parecer em `.ai/reports/T-0061-review.md`.
+  - **Para valer em produção:** o dono define `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (segredo) e `MAIL_FROM` (`infra/production/README.md`); o remetente é decisão do proprietário. Até lá, o "Esqueci a senha" continua mandando procurar o administrador.
+  - **Pendências:** a tabela entra na eliminação da rede quando o ADR-0034 for juntado; o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

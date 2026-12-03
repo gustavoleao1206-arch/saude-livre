@@ -188,6 +188,7 @@ describe('exportação da rede (M15a e M15c, ADR-0027)', () => {
       'sessions',
       'trusted_devices',
       'calendar_feeds',
+      'password_reset_tokens',
       'mfa_totp',
       'mfa_recovery_codes',
       'idempotency_keys',

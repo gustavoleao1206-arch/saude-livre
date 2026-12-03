@@ -31,6 +31,14 @@
 // Rota só deste servidor (inspeção dos cabeçalhos que chegam à API): GET /api/v1/e2e/echo devolve
 // o que chegou nesta requisição (caminho do navegador, pelo /api/* do web) e no último GET /me da
 // mesma sessão (caminho do servidor, serverApi).
+//
+// Redefinição de senha por e-mail (ADR-0035, contratos 0.36.0): POST /auth/password/forgot responde 202 com a mensagem
+// de sempre e, para as contas fictícias ativas, "envia" o link para a caixa de saída da API fictícia, que os testes
+// leem em GET /api/v1/e2e/outbox (`{ items: [{ to, subject, link }] }`, do mais antigo). POST /auth/password/reset
+// confere o token (30 min, uma vez; o pedido novo invalida o anterior), troca a senha da conta (o login seguinte usa a
+// nova) e derruba as sessões dela. Use a conta `esqueci@example.test` nos testes da redefinição: a senha das outras
+// contas é compartilhada pelos testes em paralelo. A marca pública diz `passwordResetByEmail: true`, menos num
+// endereço `sem-email.*` (ex.: http://sem-email.localhost:<porta>/login), que simula o e-mail desligado.
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
@@ -45,6 +53,9 @@ import {
   UNIT_HEADER,
   NOTIFICATION_ROUTINE_CATALOG,
   NOTIFICATION_ROUTINES,
+  PASSWORD_RESET_PATH,
+  PASSWORD_RESET_REQUESTED_MESSAGE,
+  PASSWORD_RESET_TOKEN_MINUTES,
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
@@ -101,6 +112,8 @@ const ACCOUNTS: readonly Account[] = [
   { email: "novo@example.test", password: "Provisoria123!", profile: "admin", required: true, temporary: true },
   { email: "opcional@example.test", password: "AcessoDemo123!", profile: "recepcao" },
   { email: "desativado@example.test", password: "AcessoDemo123!", profile: "recepcao", disabled: true },
+  // (ADR-0035) Só para os testes da redefinição de senha por e-mail (a senha muda durante o teste).
+  { email: "esqueci@example.test", password: "AcessoDemo123!", profile: "recepcao" },
 ].map((a) => ({ enrolled: false, required: false, temporary: false, disabled: false, ...a }) as Account);
 
 interface FakeSession {
@@ -186,6 +199,13 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   // Relatórios (M12, T-0040): as rotas de e2e/support/fake-reports-api.ts, com o mock src/mocks/reports por mundo.
   const reports = createFakeReportsApi(supplies.tenantOf);
   const appointments = createFakeAppointmentsApi(supplies.tenantOf);
+  /** (ADR-0035) Senhas trocadas pela redefinição por e-mail, por conta fictícia. */
+  const passwords = new Map<string, string>();
+  /** (ADR-0035) Links da redefinição: o token → a conta, o prazo e se já foi usado ou substituído. */
+  const resetLinks = new Map<string, { email: string; expiresAt: number; closed: boolean }>();
+  /** (ADR-0035) Caixa de saída simulada (GET /api/v1/e2e/outbox). */
+  const outbox: { to: string; subject: string; link: string }[] = [];
+  const passwordOf = (account: Account) => passwords.get(account.email) ?? account.password;
 
   function nextStep(account: Account, verified: boolean): AuthStatus {
     if (account.enrolled && !verified) return "mfa_required";
@@ -274,10 +294,10 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         .trim()
         .toLowerCase();
       const fixture = ACCOUNTS.find((a) => a.email === email);
-      if (!fixture || fixture.password !== input.password) throw new Fail("auth.invalid_credentials");
+      if (!fixture || passwordOf(fixture) !== input.password) throw new Fail("auth.invalid_credentials");
       if (fixture.disabled) throw new Fail("auth.account_disabled");
       const token = randomBytes(24).toString("base64url");
-      const session = newSession(token, fixture.profile, { ...fixture });
+      const session = newSession(token, fixture.profile, { ...fixture, password: passwordOf(fixture) });
       res.setHeader("set-cookie", `${names.session}=${token}; ${cookieAttributes}`);
       return json({ status: session.step });
     }
@@ -326,6 +346,44 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       return json({ ...advance(session, true), recoveryCodes });
     }
 
+    // (ADR-0035) Redefinição de senha por e-mail: sempre 202 com a mesma mensagem; só as contas ativas "recebem".
+    if (method === "POST" && path === "/api/v1/auth/password/forgot") {
+      const email = String(input.email ?? "")
+        .trim()
+        .toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Fail("validation_failed");
+      const fixture = ACCOUNTS.find((a) => a.email === email && !a.disabled);
+      if (fixture) {
+        for (const link of resetLinks.values()) if (link.email === email) link.closed = true;
+        const token = randomBytes(32).toString("base64url");
+        resetLinks.set(token, { email, expiresAt: Date.now() + PASSWORD_RESET_TOKEN_MINUTES * 60_000, closed: false });
+        outbox.push({
+          to: email,
+          subject: "Redefinição de senha — Rede de Demonstração",
+          link: `${appOrigin}${PASSWORD_RESET_PATH}#token=${token}`,
+        });
+      }
+      return json({ message: PASSWORD_RESET_REQUESTED_MESSAGE }, 202);
+    }
+    if (method === "POST" && path === "/api/v1/auth/password/reset") {
+      const token = String(input.token ?? "");
+      const password = String(input.newPassword ?? "");
+      if (token === "" || password.length < 12) throw new Fail("validation_failed");
+      const link = resetLinks.get(token);
+      const fixture = link && ACCOUNTS.find((a) => a.email === link.email && !a.disabled);
+      if (!link || !fixture || link.closed || link.expiresAt <= Date.now())
+        throw new Fail("auth.password_reset_invalid");
+      if (password.toLowerCase() === "senha12345678") throw new Fail("auth.password_too_common");
+      if (password === passwordOf(fixture)) throw new Fail("auth.password_reused");
+      link.closed = true;
+      passwords.set(fixture.email, password);
+      // Como a API real: todas as sessões da conta caem; nenhuma sessão nova é aberta.
+      for (const [key, session] of sessions) if (session.account?.email === fixture.email) sessions.delete(key);
+      outbox.push({ to: fixture.email, subject: "Sua senha foi alterada — Rede de Demonstração", link: "" });
+      return noContent();
+    }
+    if (method === "GET" && path === "/api/v1/e2e/outbox") return json({ items: outbox });
+
     if (method === "GET" && path === "/api/v1/e2e/echo") {
       const token = readCookie(req, names.session);
       return json({ request: echoHeaders(req), lastMe: (token && lastMe.get(token)) ?? null });
@@ -344,8 +402,14 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         })),
       });
 
-    // A marca do endereço (login, Server Component): sem rede cadastrada para o domínio, a marca do produto.
-    if (method === "GET" && path === "/api/v1/public/brand") return json({ tenant: null, demonstration: !production });
+    // A marca do endereço (login, Server Component): sem rede cadastrada para o domínio, a marca do produto. (ADR-0035)
+    // A redefinição por e-mail ligada, menos num endereço `sem-email.*` (o e-mail desligado no servidor).
+    if (method === "GET" && path === "/api/v1/public/brand")
+      return json({
+        tenant: null,
+        demonstration: !production,
+        passwordResetByEmail: !(search.get("host") ?? "").startsWith("sem-email."),
+      });
 
     if (method === "GET" && path === "/api/v1/me") {
       const token = readCookie(req, names.session);

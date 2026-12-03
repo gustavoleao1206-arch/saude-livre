@@ -53,7 +53,32 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `DATABASE_MIGRATION_URL` | `postgresql://sl_owner:<senha>@pg18:5432/saude_livre` |
 | `SESSION_PEPPER`, `DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` | 32 bytes aleatórios em base64, uma diferente para cada |
 | `DATA_ENVIRONMENT` | `demonstration` na homologação (o login e a barra mostram "Ambiente de demonstração"); `real` só com os dados reais (M15d, ADR-0029) |
+| `MAIL_PROVIDER` | `disabled` (padrão: sem e-mail, o "Esqueci a senha" manda procurar o administrador) ou `smtp` (a redefinição de senha por e-mail, ADR-0035). `simulated` é recusado em produção. Ver "E-mail (redefinição de senha)" |
+| `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório) |
 | `MFA_SENSITIVE_ROLES` | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo |
+
+## E-mail (redefinição de senha)
+
+ADR-0035. Sem as variáveis, a API sobe com `MAIL_PROVIDER=disabled`: nada muda para quem usa (o "Esqueci a senha"
+continua mandando procurar o administrador, e `POST /auth/password/forgot` responde `auth.password_reset_unavailable`).
+Para ligar, o **proprietário** escolhe e contrata o provedor (a caixa de e-mail da empresa, Google Workspace, Brevo,
+Amazon SES...) e define no Coolify:
+
+| Variável | Valor |
+|---|---|
+| `MAIL_PROVIDER` | `smtp` |
+| `MAIL_FROM` | o remetente, ex.: `Saúde Livre <nao-responda@<domínio>>` (o domínio precisa autorizar o provedor no SPF/DKIM, senão o e-mail cai no spam) |
+| `SMTP_HOST` | o servidor SMTP do provedor |
+| `SMTP_PORT` | `587` (STARTTLS, padrão) ou `465` |
+| `SMTP_SECURE` | `false` com 587; `true` com 465 |
+| `SMTP_USER` / `SMTP_PASSWORD` | o usuário e a senha (ou chave) SMTP do provedor. **Segredo: só o proprietário define, direto no Coolify** |
+
+- A API exige `SMTP_HOST` e `MAIL_FROM` com `smtp` (recusa subir sem eles) e, em produção, sempre TLS (STARTTLS
+  obrigatório na 587).
+- O link do e-mail usa `APP_ORIGIN` (nunca o `Host` da requisição): confira que é exatamente a origem pública.
+- Os logs não levam o destinatário, o link nem o token; uma falha de envio aparece como `Falha no envio de e-mail`, só
+  com o código do erro SMTP.
+- Depois de ligar: pedir o link com uma conta de teste, conferir a chegada (e o spam), redefinir e entrar.
 
 ## Banco
 

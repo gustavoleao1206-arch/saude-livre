@@ -14,6 +14,7 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   sessions: 'sessões de login (tokens de acesso)',
   trusted_devices: 'dispositivos confiáveis do MFA (tokens)',
   calendar_feeds: 'links de assinatura da agenda (tokens de acesso)',
+  password_reset_tokens: 'links da redefinição de senha por e-mail (tokens de acesso)',
   mfa_totp: 'segredos dos aplicativos autenticadores',
   mfa_recovery_codes: 'códigos de recuperação do MFA',
   idempotency_keys: 'controle técnico de pedidos repetidos',

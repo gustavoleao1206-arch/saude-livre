@@ -390,6 +390,25 @@ model TrustedDevice {
   @@map("trusted_devices")
 }
 
+/// (ADR-0035) Link da redefinição de senha por e-mail: só o HMAC do token (SESSION_PEPPER). Vale 30 minutos e uma vez;
+/// as linhas ficam depois de usadas ou invalidadas (contam o limite de 3 por hora) e a limpeza apaga as com mais de
+/// 7 dias. A relação com o usuário, as políticas do dono e as funções estão na migração.
+model PasswordResetToken {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  tokenHash     Bytes     @unique(map: "password_reset_tokens_token_hash_key") @map("token_hash")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
+  invalidatedAt DateTime? @map("invalidated_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId, createdAt(sort: Desc)], map: "password_reset_tokens_user_idx")
+  @@index([createdAt], map: "password_reset_tokens_created_at_idx")
+  @@map("password_reset_tokens")
+}
+
 /// Segredo TOTP do usuário, criptografado (AES-256-GCM com DATA_ENCRYPTION_KEY).
 /// confirmed_at nulo = cadastro iniciado e ainda não confirmado.
 model MfaTotp {
