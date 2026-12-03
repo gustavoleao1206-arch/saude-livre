@@ -169,13 +169,29 @@ export const ApplicationOptionsQuerySchema = z.object({
 export type ApplicationOptionsQuery = z.input<typeof ApplicationOptionsQuerySchema>;
 
 /**
+ * (0.37.0) Responsável que pode acompanhar o menor na aplicação: vínculo ativo e pessoa ativa. Só o id da pessoa
+ * (o `guardianId` da aplicação) e o nome de exibição: quem aplica não lê a ficha do paciente (LGPD, mínimo necessário).
+ */
+export const ApplicationGuardianOptionSchema = z
+  .object({ id: UuidSchema, displayName: z.string() })
+  .meta({ id: 'ApplicationGuardianOption' });
+export type ApplicationGuardianOption = z.infer<typeof ApplicationGuardianOptionSchema>;
+
+/**
  * `GET /applications/options?unitId=&entitlementId=` (`applications.write` na unidade): o que a tela
  * precisa para aplicar aquele direito de dose.
+ * - (0.37.0) `patient.guardians`: os responsáveis ativos do menor (vazio para adulto), na ordem do cadastro. A API
+ *   sempre envia; opcional no esquema só para os dados fictícios do web.
  */
 export const ApplicationOptionsSchema = z
   .object({
     entitlementId: UuidSchema,
-    patient: z.object({ personId: UuidSchema, name: z.string(), isMinor: z.boolean() }),
+    patient: z.object({
+      personId: UuidSchema,
+      name: z.string(),
+      isMinor: z.boolean(),
+      guardians: z.array(ApplicationGuardianOptionSchema).optional(),
+    }),
     vaccine: z.object({ id: UuidSchema, name: z.string(), route: VaccineRouteSchema }),
     lots: z.array(ApplicationLotOptionSchema),
     screening: ScreeningQuestionnaireSchema,
@@ -196,7 +212,9 @@ const reasonText = cleanText(3, 300);
  *   se a versão mudou);
  * - `riskConfirmation`: obrigatória quando alguma resposta é de risco e não bloqueia;
  * - `lotReason`: obrigatória quando o lote não é o primeiro do FEFO;
- * - `guardianId`: o responsável presente, obrigatório para menor de idade.
+ * - `guardianId`: o responsável presente, obrigatório para menor de idade (`application.guardian_required`). (0.37.0)
+ *   Informado, precisa ser um dos responsáveis ativos da pessoa (`ApplicationOptions.patient.guardians`): para o menor,
+ *   `application.guardian_required`; para o adulto, `validation_failed` no campo.
  */
 export const ApplicationCreateRequestSchema = z
   .object({

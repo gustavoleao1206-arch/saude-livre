@@ -1069,11 +1069,19 @@ export const DoseEntitlementSchema = z
   .meta({ id: 'DoseEntitlement' });
 export type DoseEntitlement = z.infer<typeof DoseEntitlementSchema>;
 
+/**
+ * `GET /dose-entitlements` (`sales.read` ou `applications.write` na unidade): as doses vendidas na unidade e, com a
+ * pessoa (`personId`), também as vendidas em outra unidade que valem nesta (M09 Q1 e M10-2).
+ * - (0.37.0) `entitlementId`: só aquela dose, se ela vale na unidade pedida (vendida nela ou, vendida em outra, entre
+ *   as que valem nesta para a pessoa da dose); senão, a página vazia. É como a fila da sala de vacina abre a dose do
+ *   link da agenda (`/aplicacoes?entitlementId=`) sem pôr a pessoa na URL. Os outros filtros continuam valendo.
+ */
 export const DoseEntitlementListQuerySchema = CursorQuerySchema.extend({
   unitId: z.uuid({ error: 'Selecione a unidade' }),
   saleId: z.uuid().optional(),
   personId: z.uuid().optional(),
   status: DoseEntitlementStatusSchema.optional(),
+  entitlementId: z.uuid().optional(),
 });
 export type DoseEntitlementListQuery = z.input<typeof DoseEntitlementListQuerySchema>;
 export const DoseEntitlementPageSchema = pageOf(DoseEntitlementSchema).meta({ id: 'DoseEntitlementPage' });

@@ -1,5 +1,31 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.37.0 — 2026-12-02 (correções da aplicação: a dose de outra unidade, o menor com o Aplicador e a rede suspensa)
+
+Três defeitos achados ao escrever os roteiros de homologação.
+
+### Acrescentado
+- `GET /dose-entitlements` aceita `entitlementId` (`DoseEntitlementListQuery`): só aquela dose, se ela vale na unidade
+  pedida (vendida nela ou, vendida em outra, entre as que valem nesta para a pessoa da dose: M09 Q1 e M10-2); senão, a
+  página vazia. Mesma permissão de antes (`sales.read` ou `applications.write` na unidade). A fila da sala de vacina
+  abre a dose do link da agenda (`/aplicacoes?entitlementId=`) com uma chamada, sem a pessoa na URL. Antes, a fila
+  procurava a dose nas páginas da unidade sem a pessoa, e a dose vendida em outra unidade não aparecia ("Esta dose não
+  está mais em aberto nesta unidade.").
+- `ApplicationOptions.patient.guardians` (`ApplicationGuardianOption`: `id` da pessoa e `displayName`): os responsáveis
+  ativos do menor (vínculo ativo e pessoa ativa), vazio para adulto. A API sempre envia; opcional no esquema só para os
+  dados fictícios do web. A tela de aplicação deixa de ler a ficha do paciente (`patients.read`), que o Aplicador não
+  tem de propósito (LGPD, mínimo necessário).
+
+### Alterado (comportamento da API, sem mudança de esquema)
+- `POST /applications`: o `guardianId` é conferido contra os mesmos responsáveis ativos (o vínculo ativo e, agora,
+  também a pessoa ativa). Para o menor, fora da lista, `application.guardian_required`, como antes; para o adulto, um
+  `guardianId` fora da lista passa a ser `validation_failed` no campo (antes era gravado sem conferência).
+
+### Web
+- `auth.tenant_suspended` passa a ser fim de sessão, como `auth.session_expired`: no servidor (GET /me) e no
+  navegador, o web leva a `/login?suspensa=1` (só o valor fixo `1`) e o login mostra a mensagem do catálogo. Antes, a
+  tela aberta caía em "Não foi possível carregar esta página".
+
 ## 0.36.0 — 2026-12-02 (ADR-0035: redefinição de senha por e-mail)
 
 Pedido do proprietário: "atualize onde se eu esquecer a senha a senha pode ser redefinida por e-mail".
