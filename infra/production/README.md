@@ -151,17 +151,20 @@ trava POR REDE (dois operadores não mexem no encerramento da mesma rede ao mesm
 As 64 migrações do encerramento (`20261202110000` e `20261202120001` a `…063`) levaram 0,2 s num
 banco local com as tabelas quase vazias, como a produção de hoje (uma rede, o administrador e o
 catálogo), sem ninguém usando o banco (medido em 03/12/2026). O tempo de verdade é o da espera pelas
-travas, e ele é curto ou vira falha: a migração principal espera no máximo 3 s, e os índices, 15 s
-cada. **No deploy desta versão, o dono do Coolify aumenta o início do health check (por exemplo, para
+travas, e ele é curto ou vira falha: a migração principal tenta por cerca de 8 s, e os índices esperam
+até 15 s cada. **No deploy desta versão, o dono do Coolify aumenta o início do health check (por exemplo, para
 600 s)** e volta ao normal depois: é a folga para um índice esperar uma transação curta sem o
 container ser derrubado no meio (um índice interrompido fica inválido; ver abaixo).
 
 **A migração principal do encerramento** (`20261202110000_m15_encerramento_e_eliminacao`) é só de
 metadados, mas as políticas e os gatilhos pedem a trava ACCESS EXCLUSIVE de todas as tabelas de rede,
-de `tenants` e de `platform_events`. Ela pega todas de uma vez, no começo, com `lock_timeout` de 3 s
-(`tenants` por último): ou pega logo, ou falha antes de mudar qualquer coisa, sem segurar a API por
-mais de 3 s. Ela roda numa transação só (a própria migração confere): se falhar, nada fica pela
-metade. Com as travas, o banco fica sem leituras e gravações dessas tabelas por cerca de 1 s.
+de `tenants` e de `platform_events`. Ela pega todas de uma vez, no começo, **sem esperar** (`NOWAIT`):
+se alguma estiver em uso, solta as que pegou e tenta de novo depois de 100 a 200 ms, até 50 vezes
+(cerca de 8 s), e só então falha ("As tabelas da rede estão em uso…"), sem ter mudado nada. Como nunca
+espera com travas na mão, não entra em impasse com a API (que trava `tenants` primeiro em vários
+pontos) nem a segura na fila de uma trava. Ela roda numa transação só (a própria migração confere):
+se falhar, nada fica pela metade. Com as travas, o banco fica sem leituras e gravações dessas tabelas
+por cerca de 1 s.
 
 **As outras transações longas** (o `pg_dump`, uma importação de planilha pela tela, a exportação
 comum da rede, a exportação contábil, um relatório) não passam pelo gate. Uma migração que precise
@@ -182,15 +185,16 @@ migração:
    (`docker exec pg18 psql -U postgres -d saude_livre -c "..."`). Havendo alguma, espere terminar.
 
 **Índices criados com `CREATE INDEX CONCURRENTLY`** (as migrações `*_m15_indice_*`, uma por arquivo,
-fora de transação): constroem o índice sem travar as gravações, mas esperam as transações abertas
-antes delas, e o `lock_timeout` de 15 s do `sl_owner` vale nessa espera. O Prisma não deixa mudar o
-`lock_timeout` só para eles: o `CREATE INDEX CONCURRENTLY` precisa ficar sozinho no arquivo (com um
-`SET` junto, o banco recusa: "cannot run inside a transaction block"). Se um falhar (o
-`lock_timeout`, a conexão caída, o container parado no meio), o índice pode ficar **inválido**, e o
-`IF NOT EXISTS` de uma nova tentativa o pularia. Duas migrações de conferência
+fora de transação, **sem `IF NOT EXISTS`**): constroem o índice sem travar as gravações, mas esperam
+as transações abertas antes delas, e o `lock_timeout` de 15 s do `sl_owner` vale nessa espera. O
+Prisma não deixa mudar o `lock_timeout` só para eles: o `CREATE INDEX CONCURRENTLY` precisa ficar
+sozinho no arquivo (com um `SET` junto, o banco recusa: "cannot run inside a transaction block"). Se
+um falhar (o `lock_timeout`, a conexão caída, o container parado no meio), a falha aparece na própria
+migração do índice, e ele pode ficar **inválido** (ver abaixo). Duas migrações de conferência
 (`…061_m15_indices_validos_antes_do_drop` e `…063_m15_indices_validos`) falham se algum deles faltar
-ou estiver inválido (a de antes do `DROP` protege a unicidade das respostas do WhatsApp), e a
-eliminação também recusa com índice inválido.
+ou estiver inválido, o que só acontece se uma migração de índice for marcada como aplicada sem o
+índice válido (a de antes do `DROP` protege a unicidade das respostas do WhatsApp); a eliminação
+também recusa com índice inválido.
 
 ### Migração que falhou (P3009)
 
@@ -202,11 +206,15 @@ SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.inde
 WHERE c.relname = '<nome_do_indice>';
 ```
 
-- **Não existe** (ou é a migração principal, que roda numa transação só e não deixa nada pela
-  metade, ou uma das migrações de conferência): `--rolled-back`.
-- **Existe e está inválido:** `DROP INDEX CONCURRENTLY IF EXISTS "<nome_do_indice>";` e depois
-  `--rolled-back`.
-- **Existe e está válido** (o índice terminou e só o registro da migração falhou): `--applied`.
+- **A migração principal** (roda numa transação só e não deixa nada pela metade): `--rolled-back`.
+- **Uma migração de índice:**
+  - o índice **não existe**: `--rolled-back`;
+  - **existe e está inválido:** `DROP INDEX CONCURRENTLY IF EXISTS "<nome_do_indice>";` e depois
+    `--rolled-back` (sem o `DROP`, a nova tentativa falha com "already exists");
+  - **existe e está válido** (o índice terminou e só o registro da migração falhou): `--applied`.
+- **Uma migração de conferência** (`…061` ou `…063`; a mensagem lista os índices): recrie cada índice
+  como `sl_owner` (`DROP INDEX CONCURRENTLY IF EXISTS` do inválido e o `CREATE INDEX CONCURRENTLY` do
+  arquivo da migração dele), depois `--rolled-back` da migração de conferência.
 
 ```
 docker exec -w /app/apps/api <container> ./node_modules/.bin/prisma migrate resolve --rolled-back <migração>

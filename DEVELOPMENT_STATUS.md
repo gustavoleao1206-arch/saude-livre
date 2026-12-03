@@ -369,7 +369,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Encerramento e eliminação da rede: sexta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (03/12, ADR-0034, decisão M15-6 A; as correções da quinta revisão, achado por achado, em `.ai/reports/ADR-0034-correcoes-6.md`, e as das anteriores em `ADR-0034-correcoes-5.md` e `-4.md`; a migração `20261202110000`, só de metadados, mais 63 de um comando só: os índices com `CREATE INDEX CONCURRENTLY` e duas conferências de que eles estão válidos). Os passos 2 e 3 do encerramento:
+  - **Encerramento e eliminação da rede: sexta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (03/12, ADR-0034, decisão M15-6 A; a revisão final desta versão deu "pode ir para a produção", com as correções em `.ai/reports/ADR-0034-correcoes-7.md`; as da quinta revisão em `ADR-0034-correcoes-6.md`, e as das anteriores em `-5.md` e `-4.md`; a migração `20261202110000`, só de metadados, mais 63 de um comando só: os índices com `CREATE INDEX CONCURRENTLY` e duas conferências de que eles estão válidos). Os passos 2 e 3 do encerramento:
     - `platform tenant-close --start`: a rede entra em encerramento e não recebe mais dado novo. As rotinas e as filas a
       pulam, o WhatsApp que chega fica guardado (`held_message_events`), as telas recusam (menos o login, o perfil e a
       exportação, só para quem tem `admin.data.export`), os comandos, os scripts e o seed recusam ou pulam;
