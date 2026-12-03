@@ -71,6 +71,12 @@ export async function exportTenant(
     );
   }
   const closing = tenant.closing_started_at;
+  if (tenant.sealing_started_at) {
+    throw new PlatformRefusedError(
+      `O lacre da rede "${input.slug}" está em curso (ou foi interrompido): rode tenant-close de novo, ou cancele o ` +
+        'encerramento (tenant-reactivate). Nada foi gerado.',
+    );
+  }
   if (closing && now.getTime() < closing.getTime() + CLOSING_SETTLE_MINUTES * 60_000) {
     const from = new Date(closing.getTime() + CLOSING_SETTLE_MINUTES * 60_000);
     throw new PlatformRefusedError(

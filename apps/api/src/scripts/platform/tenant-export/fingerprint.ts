@@ -241,6 +241,7 @@ export async function compareFingerprint(
   tenantId: string,
   fingerprint: ExportFingerprint,
   bound: StatementBound = () => Promise.resolve(),
+  options: { allowNewColumns?: boolean } = {},
 ): Promise<FingerprintDiff> {
   await setStableTextFormat(tx);
   const auditFrom = new Date(fingerprint.auditFrom);
@@ -251,7 +252,18 @@ export async function compareFingerprint(
   for (const [table, before] of Object.entries(fingerprint.tables)) {
     const now = current.get(table);
     // Estrutura estrita: coluna nova, sumida, renomeada ou com outro tipo recusa (o arquivo não teria o que ela guarda).
-    if (!now || !sameList(now.columns, before.columns) || !sameList(now.types, before.types)) {
+    // Na conferência do começo da eliminação, dias depois do lacre, uma coluna nova (de um deploy) é aceita: o resumo
+    // usa as colunas do retrato. Sumida ou com outro tipo continua recusando.
+    const sameShape = now && sameList(now.columns, before.columns) && sameList(now.types, before.types);
+    const grown =
+      !sameShape &&
+      options.allowNewColumns === true &&
+      now !== undefined &&
+      before.columns.every((c, i) => {
+        const at = now.columns.indexOf(c);
+        return at >= 0 && now.types[at] === before.types[i];
+      });
+    if (!sameShape && !grown) {
       changed.push(table);
       continue;
     }

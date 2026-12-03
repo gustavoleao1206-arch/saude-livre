@@ -3,9 +3,12 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 /**
  * (ADR-0034) Prazos e erros do banco nas transações longas da plataforma (o lacre, as etapas da eliminação).
  *
- * - `statement_timeout` antes de cada consulta pesada, com o que falta do prazo da transação: nenhuma passa do fim.
- * - `transaction_timeout` (PostgreSQL 17+) como teto rígido: ao estourar, o banco encerra a sessão e solta as travas,
- *   mesmo no meio de um comando (o ROLLBACK do Prisma ficaria na fila atrás do comando em curso).
+ * - `statement_timeout` antes de cada consulta pesada, com o que falta do prazo menos a folga: nenhuma passa do fim, e
+ *   o comando cancelado volta como erro na própria transação (o Prisma desfaz numa conexão viva).
+ * - O prazo do Prisma (`timeout`) vence depois disso: o ROLLBACK dele encontra a conexão livre (P2028 no passo seguinte).
+ * - `transaction_timeout` (PostgreSQL 17+) só como teto de reserva, metade da folga DEPOIS do prazo do Prisma: se o
+ *   processo travar, o banco encerra a sessão e solta as travas. Antes ele vinha primeiro e derrubava a sessão; o
+ *   temporizador do Prisma tentava o ROLLBACK numa conexão morta e o erro escapava solto (o processo caía).
  * - `idle_in_transaction_session_timeout` e `client_connection_check_interval`: se o comando morre ou a conexão cai, o
  *   banco desfaz e solta as travas.
  */
@@ -22,14 +25,16 @@ export async function limitTransaction(
   tx: TenantTransactionClient,
   timeoutMs: number,
 ): Promise<{ bound: () => Promise<void>; remainingMs: () => number }> {
-  const deadline = Date.now() + timeoutMs - 60_000;
-  await tx.$executeRawUnsafe(`SET LOCAL transaction_timeout = ${Math.floor(timeoutMs - 30_000)}`);
+  // A folga antes do prazo do Prisma: 1 minuto nas transações longas, um quarto do prazo nas curtas (os testes).
+  const margin = Math.min(60_000, Math.floor(timeoutMs / 4));
+  const deadline = Date.now() + timeoutMs - margin;
+  await tx.$executeRawUnsafe(`SET LOCAL transaction_timeout = ${Math.floor(timeoutMs + margin / 2)}`);
   await tx.$executeRawUnsafe(`SET LOCAL idle_in_transaction_session_timeout = '5min'`);
   await tx.$executeRawUnsafe(`SET LOCAL client_connection_check_interval = '5s'`);
   const remainingMs = () => Math.floor(deadline - Date.now());
   const bound = async () => {
     const left = remainingMs();
-    if (left < 1_000) throw new DeadlineExceededError();
+    if (left < Math.min(1_000, margin)) throw new DeadlineExceededError();
     await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${left}`);
   };
   await bound();

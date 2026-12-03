@@ -2,9 +2,14 @@ import { runInTenantTransaction, type TenantTransactionClient } from '../../core
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { isContention, isTimeout, limitTransaction } from './db-limits.js';
 import { PlatformRefusedError, recordPlatformEvent, requireOperator, tenantBySlug } from './platform-ops.js';
-import { type ExportReference, exportsState, PURGE_DAYS_AFTER_DELIVERY } from './tenant-close.js';
+import { deliveryProof, type ExportReference, exportsState, PURGE_DAYS_AFTER_DELIVERY } from './tenant-close.js';
 import { EXCLUDED_TABLES } from './tenant-export/export-catalog.js';
-import { UNCHECKED_TABLES } from './tenant-export/fingerprint.js';
+import {
+  ALLOWED_AFTER_EXPORT,
+  compareFingerprint,
+  type ExportFingerprint,
+  UNCHECKED_TABLES,
+} from './tenant-export/fingerprint.js';
 
 export { PURGE_DAYS_AFTER_DELIVERY } from './tenant-close.js';
 
@@ -186,8 +191,13 @@ export const SMALL_PARENT_TABLES: ReadonlySet<string> = new Set([
   'vaccines',
 ]);
 
-/** Depois do lacre, a rede suspensa só gera estas ações (o login recusado e o bloqueio por tentativas, sem ator). */
-export const ALLOWED_AFTER_CLOSE: ReadonlySet<string> = new Set(['auth.login_failed', 'auth.account_locked']);
+/**
+ * Depois do lacre, a rede não gera ação nenhuma: o login não acha as contas dela (nada grava, nem a senha conferida de
+ * uma conta com o mesmo e-mail em outra rede). As ações do acesso de quem baixou (`ALLOWED_AFTER_EXPORT`) só passam até
+ * `CLOSE_GRACE_MINUTES` depois do lacre: um pedido que já tinha passado pela porta antes da marca de "lacrando" pode
+ * terminar logo depois dele.
+ */
+export const CLOSE_GRACE_MINUTES = 10;
 
 /**
  * Tabelas que podem mudar de tamanho depois do lacre sem dado novo da rede: as que não saem no arquivo (sessões, tokens,
@@ -201,9 +211,18 @@ const ROWS_UNCHECKED: ReadonlySet<string> = new Set([
 
 /** VACUUM depois da etapa só quando ela apagou pelo menos isto (abaixo, a conferência das chaves é barata). */
 const VACUUM_MIN_ROWS = 1_000;
-const START_TIMEOUT_MS = 15 * 60 * 1000;
+/** Linhas apagadas por transação nas etapas de uma tabela só (fora dos ciclos): cada lote tem o prazo dele. */
+const BATCH_ROWS = 20_000;
+/**
+ * Os ciclos de chaves estrangeiras saem num só comando, sem lotes, dentro do prazo de 60 minutos da etapa. O ensaio
+ * apagou cerca de 35 mil linhas por segundo: 20 milhões levariam uns 10 minutos, com folga para um servidor mais lento.
+ * Acima disto, a eliminação recusa começar, antes do ponto sem volta (C10 da quarta revisão).
+ */
+export const MAX_CYCLE_ROWS = 20_000_000;
+const START_TIMEOUT_MS = 60 * 60 * 1000;
 const STEP_TIMEOUT_MS = 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
 
 export type PurgeBlockerCode =
   | 'tenant_active'
@@ -214,6 +233,9 @@ export type PurgeBlockerCode =
   | 'too_early'
   | 'activity_after_close'
   | 'rows_changed_after_close'
+  | 'changed_since_close'
+  | 'opt_outs_not_delivered'
+  | 'cycle_too_large'
   | 'structure';
 
 export interface PurgeBlocker {
@@ -239,6 +261,13 @@ export interface PurgeCheck {
   readonly rowsChanged: readonly { table: string; sealed: number; now: number }[];
   /** O que o banco tem fora do que a eliminação conhece (tabela, ordem, política, gatilho, chave de fora). */
   readonly structure: readonly string[];
+  /**
+   * O que o webhook guardou depois da exportação final, por tipo (`read`, `reply:opt_out`…). Some na eliminação, menos
+   * a oposição (SAIR), que antes vai à rede num adendo entregue e confirmado (`tenant-addendum`).
+   */
+  readonly held: Readonly<Record<string, number>>;
+  /** As oposições guardadas que ainda não estão num adendo confirmado. */
+  readonly optOutsPending: number;
   /** Linhas da rede em cada tabela (só as que têm alguma). Vazio quando a conferência não contou. */
   readonly tables: readonly { table: string; rows: number }[];
   readonly rows: number;
@@ -414,6 +443,12 @@ const BLOCKER_TEXT = {
   rows_changed_after_close:
     'Há tabelas com outra quantidade de linhas da rede que no lacre: algo gravou depois do arquivo. Reative a rede e ' +
     'refaça o encerramento.',
+  opt_outs_not_delivered:
+    'Há oposições (SAIR) que chegaram depois da exportação final e ainda não foram entregues à rede: gere o adendo ' +
+    '(tenant-addendum), entregue e registre a confirmação antes de eliminar.',
+  cycle_too_large:
+    `Um ciclo de tabelas que sai num só comando tem mais de ${MAX_CYCLE_ROWS} linhas da rede: passaria do prazo de ` +
+    '60 minutos. Ensaie numa cópia do banco antes.',
 } as const;
 const blocker = (code: keyof typeof BLOCKER_TEXT): PurgeBlocker => ({ code, message: BLOCKER_TEXT[code] });
 
@@ -469,14 +504,17 @@ async function evaluatePurge(
       }
     }
     if (state.closedAt) {
-      // Com o lacre, a rede suspensa só gera o login recusado: qualquer outra ação, com ator ou sem (rotina, webhook,
-      // comando), é sinal de que algo gravou depois do arquivo. "Depois" pela hora do registro ou pela hora da gravação
-      // (o id é uuidv7, gerado pelo banco): uma linha gravada com a hora de antes também aparece.
+      // Com o lacre, a rede não gera ação nenhuma: qualquer uma, com ator ou sem (rotina, webhook, comando), é sinal de
+      // que algo gravou depois do arquivo. Só o acesso de quem baixou passa, até a folga depois do lacre. "Depois" pela
+      // hora do registro ou pela hora da gravação (o id é uuidv7, gerado pelo banco): uma linha gravada com a hora de
+      // antes também aparece.
+      const grace = new Date(state.closedAt.getTime() + CLOSE_GRACE_MINUTES * MINUTE_MS);
       const rows = await tx.$queryRaw<{ action: string; n: bigint }[]>`
         SELECT action, count(*)::bigint AS n FROM audit_events
         WHERE tenant_id = ${tenant.id}::uuid
           AND (occurred_at >= ${state.closedAt} OR uuid_extract_timestamp(id) >= ${state.closedAt})
-          AND NOT (action = ANY(${[...ALLOWED_AFTER_CLOSE]}::text[]))
+          AND NOT (action = ANY(${[...ALLOWED_AFTER_EXPORT]}::text[])
+                   AND occurred_at < ${grace} AND uuid_extract_timestamp(id) < ${grace})
         GROUP BY action ORDER BY action`;
       activityAfterClose = rows.map((r) => ({ action: r.action, count: Number(r.n) }));
       if (activityAfterClose.length > 0) blockers.push(blocker('activity_after_close'));
@@ -513,6 +551,25 @@ async function evaluatePurge(
       message: `O banco tem o que a eliminação não conhece: ${structure.join(' ')}`,
     });
   }
+  // B1 da quarta revisão: a oposição (SAIR) guardada depois da exportação final vai à rede num adendo, entregue e
+  // confirmado, antes da eliminação. Os outros guardados aparecem por tipo e somem com a rede.
+  const heldRows = await tx.$queryRaw<{ kind: string; n: bigint; pending: bigint }[]>`
+    SELECT CASE WHEN h.kind = 'reply' THEN 'reply:' || h.reply ELSE h.kind END AS kind, count(*)::bigint AS n,
+           count(*) FILTER (
+             WHERE h.reply = 'opt_out' AND (h.addendum_id IS NULL OR NOT EXISTS (
+               SELECT 1 FROM platform_events p
+               WHERE p.tenant_id = h.tenant_id AND p.action = 'tenant.addendum_delivered'
+                 AND p.details ->> 'addendumId' = h.addendum_id::text)))::bigint AS pending
+    FROM held_message_events h WHERE h.tenant_id = ${tenant.id}::uuid GROUP BY 1 ORDER BY 1`;
+  const held = Object.fromEntries(heldRows.map((r) => [r.kind, Number(r.n)]));
+  const optOutsPending = heldRows.reduce((sum, r) => sum + Number(r.pending), 0);
+  if (!state.purgeStartedAt && optOutsPending > 0) blockers.push(blocker('opt_outs_not_delivered'));
+  if (!state.purgeStartedAt && options.count) {
+    const inCycles = PURGE_STEPS.filter((g) => g.length > 1).map((g) =>
+      g.reduce((sum, t) => sum + (counted.find((c) => c.table === t)?.rows ?? 0), 0),
+    );
+    if (inCycles.some((n) => n > MAX_CYCLE_ROWS)) blockers.push(blocker('cycle_too_large'));
+  }
   return {
     tenantId: tenant.id,
     slug: tenant.slug,
@@ -532,6 +589,8 @@ async function evaluatePurge(
     activityAfterClose,
     rowsChanged,
     structure,
+    held,
+    optOutsPending,
     tables: counted,
     rows: counted.reduce((sum, t) => sum + t.rows, 0),
     blockers,
@@ -560,6 +619,7 @@ export async function checkTenantPurge(
     eligible: check.blockers.length === 0,
     resuming: check.purgeStartedAt !== null,
     blockers: check.blockers.map((b) => b.code),
+    held: check.held,
     exportId: check.export?.id ?? null,
     tables: check.tables.length,
     rows: check.rows,
@@ -586,14 +646,21 @@ export interface PurgeHooks {
   readonly afterPreCheck?: () => Promise<void>;
   /** Roda depois de cada etapa gravada (uma falha aqui simula a interrupção no meio). */
   readonly afterStep?: (index: number, tables: readonly string[]) => Promise<void>;
+  /** Roda dentro de cada lote, antes do DELETE (para simular o prazo vencido ou a conexão caída). */
+  readonly inBatch?: (tx: TenantTransactionClient, tables: readonly string[]) => Promise<void>;
+  /** O prazo de cada lote (o padrão é 60 minutos). */
+  readonly stepTimeoutMs?: number;
   /** Linhas apagadas a partir das quais a etapa recebe o VACUUM (o padrão é 1.000). */
   readonly vacuumMinRows?: number;
+  /** Linhas por lote nas etapas de uma tabela só (o padrão é 20 mil). */
+  readonly batchRows?: number;
 }
 
 /**
  * `platform tenant-purge --confirm <rede>`: elimina os dados da rede (ver o comentário do módulo). Confere sem travar
- * (a recusa não para nada), começa com a linha da rede travada e as condições conferidas de novo, e segue em etapas. Na
- * rede com a eliminação já começada, continua de onde parou.
+ * (a recusa não para nada), começa com a linha da rede travada e as condições conferidas de novo, inclusive a impressão
+ * digital da exportação lacrada contra o banco, e segue em etapas. Na rede com a eliminação já começada, continua de
+ * onde parou.
  */
 export async function purgeTenant(
   owner: PrismaClient,
@@ -627,12 +694,13 @@ export async function purgeTenant(
     exportId = check.export?.id ?? null;
   }
 
+  const selfRefs = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) => selfReferences(tx));
   const minRows = hooks.vacuumMinRows ?? VACUUM_MIN_ROWS;
   let rows = 0;
   let tables = 0;
   let vacuumed = 0;
   for (const [index, group] of PURGE_STEPS.entries()) {
-    const deleted = await purgeStep(owner, tenant, group);
+    const deleted = await purgeStep(owner, tenant, group, selfRefs, hooks);
     for (const [table, n] of Object.entries(deleted)) {
       rows += n;
       if (n > 0) tables += 1;
@@ -652,7 +720,11 @@ export async function purgeTenant(
   };
 }
 
-/** O começo, sem volta: com a linha da rede travada, confere tudo de novo e grava `purge_started_at`. */
+/**
+ * O começo, sem volta: com a linha da rede travada, confere tudo de novo, inclusive a impressão digital da exportação
+ * lacrada contra o banco (B2 da quarta revisão: um UPDATE sem auditoria depois do lacre aparece; uma coluna nova de um
+ * deploy, não), e grava `purge_started_at`, só se o prazo já passou e a eliminação não tinha começado.
+ */
 async function startPurge(
   owner: PrismaClient,
   tenant: { id: string; slug: string; name: string },
@@ -664,14 +736,49 @@ async function startPurge(
       owner,
       { tenantId: tenant.id },
       async (tx) => {
-        await limitTransaction(tx, START_TIMEOUT_MS);
+        const { bound } = await limitTransaction(tx, START_TIMEOUT_MS);
         const check = await evaluatePurge(tx, tenant, now, { count: true, lock: true });
         if (check.blockers.length > 0) {
           throw refusal(tenant.slug, 'ser eliminada', check.blockers, 'Nada foi apagado.');
         }
-        await tx.$executeRaw`
+        const exportId = check.export!.id;
+        const [stored] = await tx.$queryRaw<{ fingerprint: ExportFingerprint | null }[]>`
+          SELECT fingerprint FROM tenant_exports WHERE tenant_id = ${tenant.id}::uuid AND id = ${exportId}::uuid`;
+        if (!stored?.fingerprint) {
+          throw refusal(
+            tenant.slug,
+            'ser eliminada',
+            [{ code: 'changed_since_close', message: 'A exportação lacrada não tem a impressão digital.' }],
+            'Nada foi apagado.',
+          );
+        }
+        const diff = await compareFingerprint(tx, tenant.id, stored.fingerprint, bound, { allowNewColumns: true });
+        if (diff.tables.length > 0 || diff.actions.length > 0) {
+          throw refusal(
+            tenant.slug,
+            'ser eliminada',
+            [
+              {
+                code: 'changed_since_close',
+                message:
+                  `A rede mudou depois do lacre (${[...diff.tables, ...diff.actions.map((a) => a.action)].join(', ')}): ` +
+                  'o banco não bate mais com a exportação entregue. Reative a rede e refaça o encerramento.',
+              },
+            ],
+            'Nada foi apagado.',
+          );
+        }
+        await bound();
+        const updated = await tx.$executeRaw`
           UPDATE tenants SET purge_started_at = ${now}, updated_at = ${now}
-          WHERE id = ${tenant.id}::uuid AND purge_started_at IS NULL`;
+          WHERE id = ${tenant.id}::uuid AND purge_started_at IS NULL AND closed_at IS NOT NULL
+            AND purge_eligible_at <= ${now}`;
+        if (updated !== 1) {
+          throw new PlatformRefusedError(
+            `A rede "${tenant.slug}" mudou ao mesmo tempo (ou ainda não chegou ao prazo). Nada foi apagado.`,
+          );
+        }
+        const proof = await deliveryProof(tx, tenant.id, exportId);
         await tx.platformEvent.create({
           data: {
             operator,
@@ -679,14 +786,16 @@ async function startPurge(
             tenantId: tenant.id,
             details: {
               slug: tenant.slug,
-              exportId: check.export!.id,
+              exportId,
               deliveredAt: check.export!.deliveredAt.toISOString(),
+              ...proof,
+              held: check.held,
               tables: check.tables.length,
               rows: check.rows,
             },
           },
         });
-        return check.export!.id;
+        return exportId;
       },
       { timeout: START_TIMEOUT_MS, maxWait: 10_000 },
     );
@@ -726,30 +835,82 @@ async function inPurgeTransaction<T>(
   );
 }
 
-/** Apaga as linhas da rede nas tabelas da etapa, num só comando (os ciclos conferem as chaves no fim dele). */
+/** As chaves estrangeiras de cada tabela da rede para ela mesma (as colunas de baixo e as de cima). */
+type SelfRefs = ReadonlyMap<string, readonly { child: string[]; parent: string[] }[]>;
+
+async function selfReferences(tx: TenantTransactionClient): Promise<SelfRefs> {
+  const rows = await tx.$queryRaw<{ table: string; child: string[]; parent: string[] }[]>`
+    SELECT c.relname AS "table",
+           (SELECT array_agg(a.attname::text ORDER BY k.o) FROM unnest(con.conkey) WITH ORDINALITY k(n, o)
+              JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.n) AS child,
+           (SELECT array_agg(a.attname::text ORDER BY k.o) FROM unnest(con.confkey) WITH ORDINALITY k(n, o)
+              JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.n) AS parent
+    FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid
+    WHERE con.contype = 'f' AND con.conrelid = con.confrelid AND c.relnamespace = 'public'::regnamespace`;
+  const out = new Map<string, { child: string[]; parent: string[] }[]>();
+  for (const r of rows) out.set(r.table, [...(out.get(r.table) ?? []), { child: r.child, parent: r.parent }]);
+  return out;
+}
+
+/**
+ * Apaga as linhas da rede nas tabelas da etapa. Uma tabela só: em lotes, cada um na transação dele, até não sobrar
+ * nada (as linhas que outras da mesma tabela apontam ficam para os lotes seguintes). Um ciclo: num só comando (as
+ * chaves dentro dele são conferidas no fim do comando).
+ */
 async function purgeStep(
   owner: PrismaClient,
   tenant: { id: string; slug: string },
   group: readonly string[],
+  selfRefs: SelfRefs,
+  hooks: PurgeHooks,
 ): Promise<Record<string, number>> {
+  const timeout = hooks.stepTimeoutMs ?? STEP_TIMEOUT_MS;
   try {
-    return await inPurgeTransaction(owner, tenant.id, STEP_TIMEOUT_MS, async (tx, bound) => {
-      await bound();
-      const ctes = group.map((t, i) => `d${i} AS (DELETE FROM ${quote(t)} WHERE tenant_id = $1::uuid RETURNING 1)`);
-      const picks = group.map((_, i) => `(SELECT count(*) FROM d${i})::bigint AS c${i}`);
-      const [deleted] = await tx.$queryRawUnsafe<Record<string, bigint>[]>(
-        `WITH ${ctes.join(', ')} SELECT ${picks.join(', ')}`,
-        tenant.id,
-      );
-      return Object.fromEntries(group.map((t, i) => [t, Number(deleted?.[`c${i}`] ?? 0)]));
-    });
+    if (group.length > 1) {
+      return await inPurgeTransaction(owner, tenant.id, timeout, async (tx, bound) => {
+        await hooks.inBatch?.(tx, group);
+        await bound();
+        const ctes = group.map((t, i) => `d${i} AS (DELETE FROM ${quote(t)} WHERE tenant_id = $1::uuid RETURNING 1)`);
+        const picks = group.map((_, i) => `(SELECT count(*) FROM d${i})::bigint AS c${i}`);
+        const [deleted] = await tx.$queryRawUnsafe<Record<string, bigint>[]>(
+          `WITH ${ctes.join(', ')} SELECT ${picks.join(', ')}`,
+          tenant.id,
+        );
+        return Object.fromEntries(group.map((t, i) => [t, Number(deleted?.[`c${i}`] ?? 0)]));
+      });
+    }
+    const table = group[0]!;
+    // Primeiro as linhas que nenhuma outra da mesma tabela aponta (o estorno antes do movimento estornado, a correção
+    // antes da leitura corrigida); a chave de cima é conferida no fim de cada lote.
+    const leaf = (selfRefs.get(table) ?? []).map(
+      (fk) =>
+        `NOT EXISTS (SELECT 1 FROM ${quote(table)} r WHERE (${fk.child.map((c) => `r.${quote(c)}`).join(', ')}) = ` +
+        `(${fk.parent.map((c) => `x.${quote(c)}`).join(', ')}))`,
+    );
+    const where = ['x.tenant_id = $1::uuid', ...leaf].join(' AND ');
+    let total = 0;
+    for (;;) {
+      const n = await inPurgeTransaction(owner, tenant.id, timeout, async (tx, bound) => {
+        await hooks.inBatch?.(tx, group);
+        await bound();
+        return tx.$executeRawUnsafe(
+          `DELETE FROM ${quote(table)} WHERE ctid IN (SELECT x.ctid FROM ${quote(table)} x WHERE ${where} LIMIT ${
+            hooks.batchRows ?? BATCH_ROWS
+          })`,
+          tenant.id,
+        );
+      });
+      total += n;
+      if (n === 0) break;
+    }
+    return { [table]: total };
   } catch (error) {
     const what = group.join(', ');
     const why = isTimeout(error) ? 'passou do prazo' : isContention(error) ? 'esbarrou em outra operação' : 'falhou';
     throw new PurgeInterruptedError(
       `A etapa da eliminação de "${tenant.slug}" em ${what} ${why} e foi desfeita (${(error as Error).message}). O que ` +
-        'as etapas anteriores apagaram continua apagado. A eliminação continua de onde parou: rode o mesmo comando de ' +
-        'novo.',
+        'as etapas e os lotes anteriores apagaram continua apagado. A eliminação continua de onde parou: rode o mesmo ' +
+        'comando de novo.',
     );
   }
 }
@@ -769,8 +930,9 @@ async function vacuum(owner: PrismaClient, table: string): Promise<boolean> {
 }
 
 /**
- * O fim: varre de novo todas as tabelas (uma linha que entrou depois da etapa dela, como um login recusado na
- * auditoria), confere que não sobrou nada e grava `purged_at` e `tenant.purged`, só com números, numa transação.
+ * O fim: com a linha da rede travada (`FOR UPDATE`: uma gravação nova da rede, que aponta para ela, espera o fim e já
+ * não acha nada), varre de novo todas as tabelas, confere que não sobrou nada e grava `purged_at` e `tenant.purged`,
+ * só com números, numa transação.
  */
 async function finishPurge(
   owner: PrismaClient,
@@ -781,6 +943,10 @@ async function finishPurge(
 ): Promise<{ rows: number; tables: number }> {
   try {
     return await inPurgeTransaction(owner, tenant.id, STEP_TIMEOUT_MS, async (tx, bound) => {
+      // A trava da linha precisa do contexto da rede (o tenant_isolation de `tenants`); depois, só a eliminação.
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenant.id}, true)`;
+      await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenant.id}::uuid FOR UPDATE`;
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', '', true)`;
       let rows = 0;
       let tables = 0;
       for (const group of PURGE_STEPS) {

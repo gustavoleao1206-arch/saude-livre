@@ -1,6 +1,10 @@
+import { RequestMethod } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ModulesContainer, Reflector } from '@nestjs/core';
 import { AppointmentDetailSchema, CSRF_HEADER, CSRF_HEADER_VALUE, type TenantExport } from '@sl/contracts';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ALLOWED_WHILE_CLOSING } from '../../src/core/auth/request-auth.js';
 import { CLOSING_DETAIL } from '../../src/core/auth/session.guard.js';
 import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -193,6 +197,17 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
     expectProblem(await admin.get('/me'), 401, 'auth.session_expired');
     await signIn(admin, t.clock, { email: net.admin.email, password: PASSWORDS.adminNew, secret: adminSecret });
 
+    // Só quem baixa e confirma a exportação final entra: a recepção é recusada, sem registro na rede.
+    const auditoria = () => inTenant(owner, net.tenantId, (tx) => tx.auditEvent.count());
+    const antesDaRecusa = await auditoria();
+    const recusado = await new TestBrowser(t).post('/auth/login', {
+      email: net.reception.email,
+      password: net.reception.password,
+    });
+    expectProblem(recusado, 403, 'auth.tenant_suspended');
+    expect((recusado.body as { detail?: string }).detail).toBe(CLOSING_DETAIL);
+    expect(await auditoria()).toBe(antesDaRecusa);
+
     // As telas recusam, menos o login, o perfil e a exportação.
     expectStatus(await admin.get('/me'), 200);
     expectStatus(await admin.get('/tenant-exports'), 200);
@@ -244,12 +259,37 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
       .set(CSRF_HEADER, CSRF_HEADER_VALUE);
     expect(baixado.status).toBe(200);
     expectStatus(await admin.post(`/tenant-exports/${exportId}/confirm`), 200);
-    expect(await closeTenant(owner, { slug, operator: OPERATOR })).toMatchObject({ kind: 'closed', exportId });
+    const lacre = await closeTenant(owner, { slug, operator: OPERATOR }, undefined, {
+      // Lacrando (a marca gravada antes da comparação, C3 e C4 da quarta revisão): a sessão aberta caiu, o login não
+      // acha mais a conta, a geração da exportação recusa e o webhook guarda fora das tabelas conferidas. Nada disso
+      // muda o que a comparação confere: o lacre fecha.
+      afterMark: async () => {
+        const mesmaSessao = new TestBrowser(t);
+        for (const [name, value] of admin.cookies) mesmaSessao.cookies.set(name, value);
+        expectProblem(await mesmaSessao.get('/me'), 401, 'auth.session_expired');
+        expectProblem(
+          await new TestBrowser(t).post('/auth/login', { email: net.admin.email, password: PASSWORDS.adminNew }),
+          401,
+          'auth.invalid_credentials',
+        );
+        await expect(
+          exportTenant(
+            owner,
+            { slug, requestId: exportId, operator: OPERATOR },
+            { DATA_ENCRYPTION_KEY: t.env.DATA_ENCRYPTION_KEY },
+            t.clock.now(),
+          ),
+        ).rejects.toThrow(/lacre da rede .* está em curso/);
+        expect(await responder(statusWhatsapp(`sim-${paraMae.id}`, 'read'))).toMatchObject({ held: 1 });
+        expect(await inTenant(owner, net.tenantId, (tx) => tx.session.count({ where: { revokedAt: null } }))).toBe(0);
+      },
+    });
+    expect(lacre).toMatchObject({ kind: 'closed', exportId });
 
     // Lacrada: o login é recusado, e o webhook continua guardando.
     expectProblem(await admin.get('/me'), 403, 'auth.tenant_suspended');
     expect(await responder(statusWhatsapp(`sim-${paraMae.id}`, 'delivered'))).toMatchObject({ held: 1 });
-    expect(await estado()).toEqual({ ...antes, held: 4 });
+    expect(await estado()).toEqual({ ...antes, held: 5 });
 
     // A reativação desfaz o lacre. A fila aplica o guardado, na ordem, antes de qualquer envio: o SAIR vale, a
     // confirmação confirma, e a situação entra.
@@ -257,11 +297,76 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
     await fila();
     const depois = await estado();
     expect(depois).toMatchObject({ held: 0, optOuts: 1 });
-    expect(depois.events).toBe(antes.events + 4);
+    expect(depois.events).toBe(antes.events + 5);
     const confirmado = await inTenant(owner, net.tenantId, (tx) =>
       tx.appointment.findUniqueOrThrow({ where: { id: filho.id }, select: { status: true, confirmedVia: true } }),
     );
     expect(confirmado).toEqual({ status: 'confirmed', confirmedVia: 'whatsapp' });
+  });
+
+  it('a fila aplica o guardado fora da reserva: o que falha fica registrado e uma rede com erro não para as outras (A2)', async () => {
+    const { paraAna } = await enviarConfirmacoes();
+    await startClosing(owner, { slug, operator: OPERATOR }, new Date(Date.now() - 10 * MINUTE));
+    expect(await responder(statusWhatsapp(`sim-${paraAna.id}`, 'read'))).toMatchObject({ held: 1 });
+    expect(await responder(respostaWhatsapp({ from: ana.telefone, text: 'SAIR' }))).toMatchObject({ held: 1 });
+    expect(await reactivateTenant(owner, { slug, operator: OPERATOR })).toMatchObject({ canceledClosing: true });
+
+    const inbound = t.app.get(InboundMessagesService);
+    const queue = t.app.get(MessageQueueService);
+    const privado = inbound as unknown as Record<
+      'writeStatus' | 'applyReply',
+      (...args: unknown[]) => Promise<unknown>
+    >;
+    const reserva = vi.spyOn(queue as unknown as Record<'claim', (...args: unknown[]) => Promise<unknown[]>>, 'claim');
+    const guardados = () =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.heldMessageEvent.findMany({
+          select: { kind: true, reply: true, attempts: true, lastErrorCode: true },
+          orderBy: { receivedAt: 'asc' },
+        }),
+      );
+    // A situação e a oposição falham (um erro do banco, por exemplo): cada rodada conta a tentativa, registra o código e
+    // segue; nada sai para a rede enquanto sobrar guardado por aplicar.
+    const situacao = vi.spyOn(privado, 'writeStatus').mockRejectedValue(new TypeError('falha fictícia'));
+    const resposta = vi.spyOn(privado, 'applyReply').mockRejectedValue(new TypeError('falha fictícia'));
+    try {
+      for (let rodada = 0; rodada < 5; rodada += 1) await fila();
+      expect(reserva).not.toHaveBeenCalled();
+      expect(await guardados()).toEqual([
+        { kind: 'read', reply: null, attempts: 5, lastErrorCode: 'typeerror' },
+        { kind: 'reply', reply: 'opt_out', attempts: 5, lastErrorCode: 'typeerror' },
+      ]);
+      // Depois de 5 tentativas, a situação para (fica registrada) e a oposição continua sendo tentada: ainda nada sai.
+      await fila();
+      expect(reserva).not.toHaveBeenCalled();
+      expect((await guardados()).map((h) => h.attempts)).toEqual([5, 6]);
+    } finally {
+      situacao.mockRestore();
+      resposta.mockRestore();
+    }
+    // A oposição entra; a situação que parou fica guardada sem impedir o envio, e a fila volta a reservar.
+    await fila();
+    expect(reserva).toHaveBeenCalledTimes(1);
+    expect(await estado()).toMatchObject({ held: 1, optOuts: 1 });
+
+    // Uma rede cujo guardado quebra a rodada (aqui, a primeira da lista) não impede as outras.
+    const outra = '00000000-0000-4000-8000-00000000a2a2';
+    const lista = vi.spyOn(t.app.get(JobTenantsService), 'activeTenantIds').mockResolvedValue([outra, net.tenantId]);
+    const aplicar = inbound.applyHeld.bind(inbound);
+    const quebra = vi
+      .spyOn(inbound, 'applyHeld')
+      .mockImplementation((tenantId, stillActive) =>
+        tenantId === outra ? Promise.reject(new Error('falha fictícia')) : aplicar(tenantId, stillActive),
+      );
+    try {
+      expect(await fila()).toMatchObject({ tenants: 2 });
+      expect(reserva).toHaveBeenCalledTimes(2);
+      expect(reserva.mock.calls.at(-1)?.[0]).toBe(net.tenantId);
+    } finally {
+      quebra.mockRestore();
+      lista.mockRestore();
+      reserva.mockRestore();
+    }
   });
 
   it('a recuperação do administrador na rede em encerramento: a senha e o MFA passam (achado 15)', async () => {
@@ -274,5 +379,70 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
       permissionsRestored: [],
       mfaRemoved: true,
     });
+  });
+});
+
+/**
+ * ADR-0034 (C11 da quarta revisão): a lista fechada das rotas que GRAVAM e continuam abertas na rede em encerramento
+ * (a quem tem a permissão da exportação final). Uma rota nova com `@AllowWhileClosing` numa dessas classes, ou uma
+ * classe nova com ele, falha aqui até alguém conferir que ela só grava o que o lacre aceita (`ALLOWED_AFTER_EXPORT`, as
+ * sessões, os links da redefinição e o pedido da exportação).
+ */
+describe('as rotas abertas à rede em encerramento (ADR-0034)', () => {
+  it('a lista das rotas @AllowWhileClosing que gravam é fechada', async () => {
+    const t = await createTestApp();
+    try {
+      const reflector = t.app.get(Reflector);
+      const writes: string[] = [];
+      const parts = (value: unknown): string[] =>
+        [value]
+          .flat()
+          .map((p) => (typeof p === 'string' ? p : '').replace(/^\/+|\/+$/g, ''))
+          .filter((p) => p.length > 0);
+      for (const module of t.app.get(ModulesContainer).values()) {
+        for (const { metatype } of module.controllers.values()) {
+          if (typeof metatype !== 'function') continue;
+          const proto = metatype.prototype as Record<string, unknown>;
+          for (const name of Object.getOwnPropertyNames(proto)) {
+            const handler = proto[name];
+            if (name === 'constructor' || typeof handler !== 'function') continue;
+            const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined;
+            if (method === undefined || method === RequestMethod.GET || method === RequestMethod.HEAD) continue;
+            const open = reflector.getAllAndOverride<boolean>(ALLOWED_WHILE_CLOSING, [handler, metatype]) === true;
+            if (!open) continue;
+            const path = [
+              ...parts(Reflect.getMetadata(PATH_METADATA, metatype)),
+              ...parts(Reflect.getMetadata(PATH_METADATA, handler)),
+            ];
+            writes.push(`${RequestMethod[method]} /${path.join('/')}`);
+          }
+        }
+      }
+      // O que cada uma grava: sessões, dispositivos confiáveis, o MFA, os links da redefinição e os pedidos de exportação
+      // (tabelas fora do arquivo e da conferência), colunas de acesso de `users` (voláteis ou fora do arquivo) e as ações
+      // de `ALLOWED_AFTER_EXPORT`.
+      expect(writes.sort()).toEqual([
+        'DELETE /me/sessions',
+        'DELETE /me/sessions/:id',
+        'DELETE /me/trusted-devices',
+        'DELETE /me/trusted-devices/:id',
+        'POST /auth/login',
+        'POST /auth/login/tenant',
+        'POST /auth/logout',
+        'POST /auth/mfa/enroll',
+        'POST /auth/mfa/enroll/confirm',
+        'POST /auth/mfa/verify',
+        'POST /auth/password/change-required',
+        'POST /auth/password/forgot',
+        'POST /auth/password/reset',
+        'POST /tenant-exports',
+        'POST /tenant-exports/:id/cancel',
+        'POST /tenant-exports/:id/confirm',
+        'PUT /me/active-unit',
+        'PUT /me/password',
+      ]);
+    } finally {
+      await t.close();
+    }
   });
 });

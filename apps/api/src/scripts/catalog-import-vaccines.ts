@@ -5,7 +5,7 @@ import { createPrismaClient, databaseNameOf } from '../core/prisma/create-prisma
 import { runInTenantTransaction } from '../core/tenancy/tenant-transaction.js';
 import { importVaccines } from './catalog/import-vaccines.js';
 import { SBIM_2026_PRIVATE_VACCINES } from './catalog/sbim-2026.js';
-import { isFrozen, tenantPhase } from '../core/tenancy/tenant-active.js';
+import { isFrozen, lockedTenantPhase, tenantPhase } from '../core/tenancy/tenant-active.js';
 
 // Cadastra no catálogo as vacinas dos Calendários SBIm 2026/2027 da rede privada (lista aprovada pelo
 // proprietário em 21/11/2026). Uso: pnpm --filter @sl/api catalog:import-vaccines [--dry-run] [--yes]
@@ -56,6 +56,7 @@ async function main(): Promise<number> {
         name: true,
         status: true,
         closingStartedAt: true,
+        sealingStartedAt: true,
         closedAt: true,
         purgeStartedAt: true,
         purgedAt: true,
@@ -99,9 +100,16 @@ async function main(): Promise<number> {
         return 0;
       }
     }
-    const result = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
-      importVaccines(tx, tenant.id, SBIM_2026_PRIVATE_VACCINES),
-    );
+    // ADR-0034: a rede pode ter entrado em encerramento enquanto o terminal esperava a confirmação. A fase é conferida
+    // de novo na transação que grava, com a linha da rede travada (o começo do encerramento espera esta transação).
+    const result = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+      if (isFrozen(await lockedTenantPhase(tx, tenant.id))) return null;
+      return importVaccines(tx, tenant.id, SBIM_2026_PRIVATE_VACCINES);
+    });
+    if (!result) {
+      console.error(`A rede "${tenant.name}" entrou em encerramento (ADR-0034): nada foi gravado.`);
+      return 1;
+    }
     out(
       `Cadastradas: ${result.created.length} · com a linha do cartão ou o código do SI-PNI: ${result.grouped.length} · sem mudança: ${result.skipped.length}.`,
     );

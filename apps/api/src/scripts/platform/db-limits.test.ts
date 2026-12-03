@@ -33,11 +33,15 @@ describe('prazos das transações longas da plataforma (ADR-0034)', () => {
       },
     } as unknown as Parameters<typeof limitTransaction>[0];
     const { bound, remainingMs } = await limitTransaction(tx, 10 * 60_000);
-    expect(sent[0]).toBe('SET LOCAL transaction_timeout = 570000');
+    // O teto do banco fica depois do prazo do Prisma (10 min + metade da folga de 1 min).
+    expect(sent[0]).toBe('SET LOCAL transaction_timeout = 630000');
     expect(sent).toContain(`SET LOCAL client_connection_check_interval = '5s'`);
     expect(sent.at(-1)).toMatch(/^SET LOCAL statement_timeout = \d+$/);
     expect(remainingMs()).toBeLessThanOrEqual(9 * 60_000);
     await bound();
-    await expect(limitTransaction(tx, 60_500)).rejects.toBeInstanceOf(DeadlineExceededError);
+    // A transação curta (os testes) tem folga de um quarto do prazo.
+    const short = await limitTransaction(tx, 2_000);
+    expect(sent.at(-1)).toMatch(/^SET LOCAL statement_timeout = 1[45]\d\d$/);
+    expect(short.remainingMs()).toBeLessThanOrEqual(1_500);
   });
 });

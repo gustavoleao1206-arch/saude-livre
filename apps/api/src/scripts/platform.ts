@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { TENANT_EXPORT_DOWNLOAD_HOURS } from '@sl/contracts';
 import { config } from 'dotenv';
@@ -22,12 +24,14 @@ import {
   setTenantDomain,
   setTenantLimits,
   suspendTenant,
+  tenantBySlug,
 } from './platform/platform-ops.js';
 import { ExportClassificationError } from './platform/tenant-export/export-catalog.js';
 import { ExportDecryptError } from './platform/tenant-export/build-export.js';
 import { exportTenant } from './platform/tenant-export/run-export.js';
 import { ZipLimitError } from './platform/tenant-export/zip-aes.js';
-import { acquirePlatformLock, type PlatformLock } from './platform/platform-lock.js';
+import { acquirePlatformLock, acquireTenantLock, type PlatformLock } from './platform/platform-lock.js';
+import { confirmAddendum, generateAddendum } from './platform/tenant-addendum.js';
 import {
   CLOSING_SETTLE_MINUTES,
   closeTenant,
@@ -80,7 +84,8 @@ ${CREDENTIALS_OPTIONS_HELP}
                        Aceita --credentials-file e --print-password, como a criação.
   tenant-close         --slug <rede> --start: COMEÇA o encerramento da rede (ADR-0034). Daí em diante a rede não
                        recebe dado novo: as rotinas e as filas param, o WhatsApp que chega fica guardado, as sessões
-                       caem e o login fica só para baixar e confirmar a exportação final (as outras telas recusam).
+                       caem e o login fica só para quem baixa e confirma a exportação final (a permissão
+                       admin.data.export; as outras telas recusam).
                        A rede suspensa volta a aceitar o login só para isso. A partir de ${CLOSING_SETTLE_MINUTES} minutos depois, a
                        exportação pedida pela rede é a FINAL (tenant-export).
                        --slug <rede> (sem --start): depois da exportação final entregue, confere o arquivo contra o
@@ -94,9 +99,13 @@ ${CREDENTIALS_OPTIONS_HELP}
                        usando o sistema; o VACUUM depois de cada tabela pesa no disco, então rode fora do horário de
                        atendimento, depois de um pg_dump do banco (as cópias de segurança somem quando vencem). Em
                        etapas: se parar no meio, o mesmo comando continua de onde parou.
+  tenant-addendum      --slug <rede> --output <arquivo.zip>: o ADENDO das oposições (SAIR) que chegaram depois da
+                       exportação final da rede lacrada, num ZIP cifrado (senha exibida uma vez, como a exportação). A
+                       eliminação exige a entrega de toda oposição guardada.
+                       --slug <rede> --delivered <código> --received-by "<quem recebeu>": registra a entrega.
 
   A exportação, o encerramento e a eliminação esperam a vez de um deploy que esteja aplicando migrações, e o deploy
-  espera a vez deles (deploy-gate).
+  espera a vez deles (deploy-gate). Os comandos do encerramento de uma rede não rodam dois ao mesmo tempo nela.
 `;
 
 const out = (text = '') => process.stdout.write(`${text}\n`);
@@ -118,6 +127,9 @@ function parse() {
       remove: { type: 'string' },
       confirm: { type: 'string' },
       start: { type: 'boolean', default: false },
+      output: { type: 'string' },
+      delivered: { type: 'string' },
+      'received-by': { type: 'string' },
       'credentials-file': { type: 'string' },
       'print-password': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -153,7 +165,11 @@ async function main(): Promise<number> {
   // A senha provisória só existe na criação: o destino é decidido antes de gravar qualquer coisa.
   let output: CredentialsOutput | null = null;
   let sink: CredentialsFile | null = null;
-  if (command === 'tenant-create' || command === 'tenant-export') {
+  if (
+    command === 'tenant-create' ||
+    command === 'tenant-export' ||
+    (command === 'tenant-addendum' && values.delivered === undefined)
+  ) {
     try {
       output = chooseCredentialsOutput({
         stdoutIsTTY: Boolean(process.stdout.isTTY),
@@ -174,10 +190,16 @@ async function main(): Promise<number> {
   const owner = createPrismaClient(url, { max: 2 });
   let delivered = false;
   let lock: PlatformLock | null = null;
+  let tenantLock: PlatformLock | null = null;
   try {
-    // ADR-0034: as operações longas seguram a vez da plataforma (um deploy espera, e elas não começam durante um).
+    // ADR-0034: as operações longas seguram a vez da plataforma (um deploy espera, e elas não começam durante um), e os
+    // comandos do encerramento seguram a trava da rede (dois operadores não mexem no encerramento dela ao mesmo tempo).
     if (command === 'tenant-export' || command === 'tenant-close' || command === 'tenant-purge') {
       lock = await acquirePlatformLock(url);
+    }
+    if (['tenant-close', 'tenant-purge', 'tenant-reactivate', 'tenant-addendum'].includes(command)) {
+      const target = await tenantBySlug(owner, values.slug ?? '');
+      tenantLock = await acquireTenantLock(url, target.id);
     }
     switch (command) {
       case 'tenants': {
@@ -204,8 +226,11 @@ async function main(): Promise<number> {
                   `tenant-purge --slug ${t.slug} --confirm ${t.slug} continua.`
                 : t.closedAt
                   ? `Rede "${t.slug}" encerrada (lacrada) em ${brasilia(t.closedAt)}: falta a eliminação.`
-                  : `Rede "${t.slug}" em encerramento desde ${brasilia(t.closingStartedAt!)}: falta a exportação ` +
-                    'final e o lacre (tenant-close).',
+                  : t.sealingStartedAt
+                    ? `Rede "${t.slug}" com o lacre em curso (ou interrompido) desde ${brasilia(t.sealingStartedAt)}: ` +
+                      'rode tenant-close de novo (ou tenant-reactivate para cancelar).'
+                    : `Rede "${t.slug}" em encerramento desde ${brasilia(t.closingStartedAt!)}: falta a exportação ` +
+                      'final e o lacre (tenant-close).',
           );
         }
         for (const t of rows.filter((r) => r.exportRequestId)) {
@@ -221,6 +246,13 @@ async function main(): Promise<number> {
       }
       case 'tenant-reactivate': {
         const r = await reactivateTenant(owner, { slug: values.slug ?? '', operator });
+        if (r.restoredSuspension) {
+          out(
+            `Encerramento da rede "${values.slug}" cancelado: ela volta SUSPENSA, como estava antes do encerramento.`,
+          );
+          out('Para ela voltar a operar, rode tenant-reactivate de novo.');
+          return 0;
+        }
         out(`Rede "${values.slug}" reativada.`);
         if (r.unsealed || r.canceledClosing) {
           out(
@@ -418,6 +450,14 @@ async function main(): Promise<number> {
                 .join(', ')}.`,
             );
           }
+          const held = Object.entries(c.held);
+          if (held.length > 0) {
+            out(
+              `Guardado do WhatsApp depois da exportação final: ${held.map(([k, n]) => `${k} (${n})`).join(', ')}. ` +
+                'Some na eliminação, menos as oposições, que vão no adendo.',
+            );
+          }
+          if (c.optOutsPending > 0) out(`Oposições ainda não entregues à rede: ${c.optOutsPending} (tenant-addendum).`);
           out(`Dados da rede hoje: ${c.rows} linha(s) em ${c.tables.length} tabela(s).`);
           if (c.blockers.length > 0) {
             out('NÃO PODE SER ELIMINADA:');
@@ -436,6 +476,38 @@ async function main(): Promise<number> {
             `linha(s) em ${r.tables} tabela(s), em ${brasilia(r.purgedAt)}.`,
         );
         out('A linha da rede e a auditoria da plataforma ficam. As cópias de segurança antigas somem quando vencem.');
+        return 0;
+      }
+      case 'tenant-addendum': {
+        const slug = values.slug ?? '';
+        if (values.delivered !== undefined) {
+          const r = await confirmAddendum(owner, {
+            slug,
+            operator,
+            addendumId: values.delivered,
+            receivedBy: values['received-by'] ?? '',
+          });
+          out(`Recebimento do adendo registrado: ${r.optOuts} oposição(ões), SHA-256 ${r.sha256}.`);
+          return 0;
+        }
+        const file = values.output;
+        if (!file) {
+          console.error('Informe o arquivo do adendo (--output <arquivo.zip>, novo, gravado com permissão 0600).');
+          return 1;
+        }
+        const r = await generateAddendum(owner, { slug, operator });
+        writeFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), file), r.bytes, { mode: 0o600, flag: 'wx' });
+        if (sink) await sink.saveLines([`Senha do adendo ${r.addendumId}: ${r.password}`]);
+        delivered = true;
+        const line = '='.repeat(68);
+        out(line);
+        out(` ADENDO DAS OPOSIÇÕES de "${slug}": ${r.optOuts} oposição(ões), arquivo ${file} (cifrado, 0600).`);
+        out(`   Código:  ${r.addendumId}`);
+        out(`   SHA-256: ${r.sha256}`);
+        if (output?.kind === 'file') out(` SENHA gravada em: ${output.path} (entregue por outro canal e APAGUE).`);
+        else out(`   Senha:   ${r.password}   (exibida UMA vez; entregue por outro canal que não o do arquivo)`);
+        out(` Depois da entrega: tenant-addendum --slug ${slug} --delivered ${r.addendumId} --received-by "<nome>"`);
+        out(line);
         return 0;
       }
       default:
@@ -464,6 +536,7 @@ async function main(): Promise<number> {
     return 1;
   } finally {
     if (!delivered) await sink?.discard();
+    await tenantLock?.release();
     await lock?.release();
     await owner.$disconnect();
   }

@@ -29,7 +29,7 @@ import { mapLegacyRow, REQUIRED_COLUMNS } from '../modules/patients/legacy-impor
 import { PatientStore } from '../modules/patients/patient-store.js';
 import { PatientsModule } from '../modules/patients/patients.module.js';
 import { PatientsService } from '../modules/patients/patients.service.js';
-import { isFrozen, tenantPhase } from '../core/tenancy/tenant-active.js';
+import { isFrozen, readTenantPhase, tenantPhase } from '../core/tenancy/tenant-active.js';
 
 config({ path: new URL('../../../../.env', import.meta.url), quiet: true });
 
@@ -162,7 +162,15 @@ async function main(): Promise<number> {
   let tenantId: string;
   try {
     const tenants = await owner.tenant.findMany({
-      select: { id: true, status: true, closingStartedAt: true, closedAt: true, purgeStartedAt: true, purgedAt: true },
+      select: {
+        id: true,
+        status: true,
+        closingStartedAt: true,
+        sealingStartedAt: true,
+        closedAt: true,
+        purgeStartedAt: true,
+        purgedAt: true,
+      },
     });
     const tenant = values['tenant-id'] ? tenants.find((t) => t.id === values['tenant-id']) : tenants[0];
     if (!tenant || (!values['tenant-id'] && tenants.length !== 1)) {
@@ -218,6 +226,9 @@ async function main(): Promise<number> {
         unitId,
         rows,
         dryRun,
+        // ADR-0034: antes de cada linha, a rede ainda aceita dado novo (a confirmação no terminal pode ter demorado, e
+        // a rede pode entrar em encerramento no meio da carga). O que já entrou fica, e a carga para.
+        shouldStop: async () => isFrozen(await db.run((tx) => readTenantPhase(tx, tenantId))),
       },
     );
     const lines = ['linha;codigo_origem;id_crm;motivos'];

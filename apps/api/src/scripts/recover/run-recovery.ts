@@ -8,7 +8,7 @@ import {
 import { clearLoginAttemptsOf, originLocksOf } from '../../core/auth/login-attempt-queries.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
 import { findAuthUsersByEmail } from '../../core/tenancy/auth-lookup.service.js';
-import { tenantPhase, type TenantPhase } from '../../core/tenancy/tenant-active.js';
+import { lockedTenantPhase, type TenantPhase } from '../../core/tenancy/tenant-active.js';
 import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 
@@ -91,6 +91,15 @@ async function locate(
   const email = parseEmail(rawEmail);
   const found = await findAuthUsersByEmail(owner, email);
   if (found.length === 0) {
+    // ADR-0034: a busca do login não acha as contas da rede lacrada (nada grava nela): a recusa diz o porquê.
+    const slug = tenantSlug?.trim();
+    const [closed] = slug
+      ? await owner.$queryRaw<{ name: string }[]>`
+          SELECT name FROM tenants
+          WHERE slug = ${slug}
+            AND (sealing_started_at IS NOT NULL OR closed_at IS NOT NULL OR purge_started_at IS NOT NULL)`
+      : [];
+    if (closed) refuseSealed(closed.name, 'closed');
     throw new RecoveryRefusedError('Nenhum usuário com este e-mail neste banco. Nada foi gravado.');
   }
   const slugs = new Map<string, string>();
@@ -116,13 +125,13 @@ async function locate(
   return { userId: found[0]!.id, tenantId: found[0]!.tenantId };
 }
 
-/** (ADR-0034) A fase da rede no encerramento. */
+/**
+ * (ADR-0034) A fase da rede no encerramento, com a linha dela travada (`FOR SHARE`) na transação que vai gravar: a marca
+ * do lacre espera a recuperação terminar, ou a recuperação já a enxerga.
+ */
 async function phaseOf(tx: TenantTransactionClient, tenantId: string): Promise<{ name: string; phase: TenantPhase }> {
-  const row = await tx.tenant.findUniqueOrThrow({
-    where: { id: tenantId },
-    select: { name: true, status: true, closingStartedAt: true, closedAt: true, purgeStartedAt: true, purgedAt: true },
-  });
-  return { name: row.name, phase: tenantPhase(row) };
+  const row = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { name: true } });
+  return { name: row.name, phase: await lockedTenantPhase(tx, tenantId) };
 }
 
 /**
@@ -131,9 +140,11 @@ async function phaseOf(tx: TenantTransactionClient, tenantId: string): Promise<{
  * desfaz o lacre.
  */
 function refuseSealed(name: string, phase: TenantPhase): void {
-  if (phase === 'closed' || phase === 'purging' || phase === 'purged') {
+  if (phase === 'sealing' || phase === 'closed' || phase === 'purging' || phase === 'purged') {
     throw new RecoveryRefusedError(
-      `A rede "${name}" está encerrada (${phase === 'closed' ? 'lacrada' : 'eliminação começada ou feita'}, ` +
+      `A rede "${name}" está encerrada (${
+        phase === 'sealing' ? 'o lacre está em curso' : phase === 'closed' ? 'lacrada' : 'eliminação começada ou feita'
+      }, ` +
         'ADR-0034): a recuperação não grava nela. Se a rede precisa de acesso, a plataforma a reativa ' +
         '(tenant-reactivate), o que desfaz o lacre. Nada foi gravado.',
     );
