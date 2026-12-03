@@ -199,7 +199,9 @@ test("o link do e-mail cria a senha nova, uma vez só, e a antiga deixa de valer
   await expect.poll(() => outbox(EMAIL).length, { timeout: 15_000 }).toBe(2);
   expect(outbox(EMAIL)[1]!.text).not.toContain("redefinir-senha#token=");
 
-  // Uso único: o mesmo link não vale de novo.
+  // Uso único: o mesmo link não vale de novo. Sai da página antes: de /redefinir-senha para o mesmo caminho com
+  // `#token=` o navegador só troca o fragmento, sem carregar a tela de novo (clicar no e-mail abre uma carga nova).
+  await person.goto("/login");
   await person.goto(link!);
   await person.getByLabel("Nova senha", { exact: true }).fill(`${NEW_PASSWORD} outra`);
   await person.getByLabel("Confirme a nova senha").fill(`${NEW_PASSWORD} outra`);
