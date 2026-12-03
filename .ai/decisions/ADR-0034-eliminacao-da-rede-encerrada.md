@@ -1,128 +1,132 @@
-# ADR-0034 — Encerramento lacrado e eliminação dos dados da rede (M15a, passos 2 e 3 do encerramento)
+# ADR-0034 — Encerramento e eliminação dos dados da rede (M15a, passos 2 e 3 do encerramento)
 
-- **Status:** EM REVISÃO, não juntado (01/12/2026). A terceira revisão independente confirmou 19 achados, que estão em `.ai/reports/ADR-0034-revisao-3.md`. Antes do primeiro uso faltam:
-  - o estado "encerrando";
-  - a conferência da rede em cada transação das filas;
-  - o webhook pelo lacre, sem descartar o SAIR de rede só suspensa;
-  - a eliminação sem DDL.
-
-  A produção tem dados reais desde 01/12/2026, e nada disto foi publicado.
+- **Status:** quarta versão, na branch `feature/claude-m15-eliminacao-da-rede`, **sem junção nem publicação** (02/12/2026). Corrige os 19 achados da terceira revisão independente (`.ai/reports/ADR-0034-revisao-3.md`), achado por achado em `.ai/reports/ADR-0034-correcoes-4.md`. Antes da junção: uma revisão independente desta versão.
 - **Decisão do proprietário que este ADR implementa:** M15-6 A, de 01/12/2026. Eliminar os dados 30 dias depois da confirmação do recebimento da exportação.
 - **Contexto:**
   - A análise do M15 (3.1) divide o encerramento da rede em três passos:
-    1. a exportação completa para o administrador, criada no ADR-0027;
-    2. a suspensão, criada no ADR-0026;
+    1. a exportação completa para o administrador (ADR-0027);
+    2. o fim do uso da rede (a suspensão do ADR-0026);
     3. a eliminação dos dados depois do prazo.
-  - A rede é a controladora dos dados e guarda os registros de vacinação. Por isso ela recebe a exportação antes. Os 30 dias dão tempo de pedir de novo e seguem a minimização da LGPD.
+  - A rede é a controladora dos dados e guarda os registros de vacinação: ela recebe a exportação antes. Os 30 dias dão tempo de pedir de novo e seguem a minimização da LGPD.
   - Eliminar é irreversível. **Um dado que não está no arquivo entregue não pode sumir.**
 - **O que as revisões mostraram:**
-  - **Primeira versão.** Conferia só a auditoria da rede na hora de eliminar. Gravações sem auditoria passavam e seriam apagadas: a rotina da agenda, a fila de mensagens, o webhook do WhatsApp e o XML da NFS-e buscado na Sefin.
-  - **Segunda versão.** Refazia na eliminação, 30 dias depois, a impressão digital da exportação. Ficava frágil de dois jeitos:
-    - recusava para sempre: qualquer deploy com migração, o seed de permissões ou a recuperação do administrador mexiam no banco nesse meio-tempo;
-    - tinha furos: a coluna criada depois do arquivo, a conferência que estoura o tempo numa rede grande e a memória do resumo.
+  - **Primeira versão.** Conferia só a auditoria na hora de eliminar: as gravações sem auditoria passavam.
+  - **Segunda versão.** Refazia a impressão digital 30 dias depois: recusava para sempre depois de qualquer deploy e tinha furos.
+  - **Terceira versão (o lacre).** O congelamento começava só na suspensão, mas o retrato era tirado com a rede ativa: as rotinas gravavam nesse meio-tempo, e o processo não convergia. As filas liam a lista de redes uma vez por rodada. O webhook passou a descartar o SAIR de qualquer rede suspensa. A eliminação travava em ACCESS EXCLUSIVE todas as tabelas de todas as redes, com DDL.
 
 ## Decisão
 
-### 1. A impressão digital da exportação
+### 1. O estado "encerrando": a rede para de receber dado novo ANTES do retrato
 
-- A exportação grava `tenant_exports.fingerprint` no mesmo retrato REPEATABLE READ do arquivo.
-- Para cada tabela da rede, a impressão guarda:
-  - as colunas, com o tipo;
-  - a contagem de linhas;
-  - um resumo MD5 das linhas, de memória limitada. O MD5 de cada linha vai para um de 256 baldes, pelos dois primeiros dígitos, e o resumo final é o MD5 dos baldes em ordem.
-- O texto das linhas usa formatos fixos de data, hora, número e binário.
-- A impressão guarda só nomes, contagens e resumos, sem dado da rede. A API não a carrega.
-- Ficam fora do resumo:
-  - as tabelas e colunas que não saem no arquivo, menos os "vistos recentemente", que entram só na conferência;
-  - as colunas de `users` que mudam com o acesso: último login, troca de senha e bloqueios;
-  - as tentativas da fila fiscal;
-  - a linha da rede em `tenants`.
-- **Auditoria:**
-  - o resumo cobre as linhas de antes de 5 minutos antes do retrato, e os ids da janela vão na impressão;
-  - depois disso, uma linha nova só passa se for da entrega do arquivo, da entrada e saída de quem confirma ou da recuperação do acesso dele (`ALLOWED_AFTER_EXPORT`, lista fechada);
-  - uma consulta também recusa, porque o registro dela não está no arquivo.
+`platform tenant-close --slug <rede> --start` grava `tenants.closing_started_at` e derruba as sessões. O UPDATE da linha da rede espera as transações das rotinas em curso: elas travam a linha com `FOR SHARE`. Daí em diante:
 
-### 2. O lacre do encerramento: `platform tenant-close --slug <rede>`
+- **Rotinas e filas:** `job_tenant_ids()` e a conferência em cada transação (`tenantStillActive`, a correção do ADR-0026 que o `develop` já tinha para a suspensão) pulam a rede em encerramento. Isso vale para a agenda, as filas fiscal, da RNDS e de mensagens, as despesas fixas, as conferências e a importação de planilhas. A rede some da lista da rodada e também da rodada que já tinha lido a lista.
+- **Webhook do WhatsApp:** decidido pelo encerramento, e não pela suspensão.
+  - A rede **suspensa** continua recebendo tudo, inclusive o SAIR digitado. A resposta e a oposição são fatos de mensagens já enviadas, e o WhatsApp não reenvia.
+  - A rede **em encerramento ou lacrada** não recebe nas tabelas da agenda. O que chega (a situação e a resposta) fica em `held_message_events`, fora das tabelas conferidas.
+  - Na reativação, a fila de mensagens aplica o guardado, na ordem e pelo mesmo caminho do webhook, antes de enviar qualquer coisa. Um SAIR guardado vale antes do primeiro envio.
+  - Na rede em eliminação ou eliminada, o que chega é ignorado.
+- **Telas:** o login continua, mas só as rotas `@AllowWhileClosing` respondem: autenticação, o próprio perfil e a exportação. As demais recusam com `access.forbidden`, com a explicação no `detail`.
+- **Link .ics:** não serve a agenda.
+- **Comandos da plataforma** (`liveTenantBySlug`): só a exportação, o lacre e a reativação, que cancela o encerramento. O seed de permissões pula a rede (e a reativação concede o que entrou nesse tempo). O `admin:recover` só redefine a senha e o MFA. As cargas de vacinas e de pacientes recusam.
+- **Rede suspensa que vai encerrar** (M15-5 A): o começo a deixa ativa só para baixar e confirmar.
 
-1. **Exige** a última exportação entregue, com impressão, e nenhuma pedida ou pronta.
-2. **Rede ativa:** o comando a suspende e manda rodar de novo em 5 minutos. A transação mais longa da API dura 120 s, e as gravações em curso precisam terminar.
-3. **Rede suspensa há pelo menos 5 minutos:** numa transação REPEATABLE READ, com prazo, o comando:
+### 2. A exportação final e a impressão digital
+
+- `platform tenant-export` na rede em encerramento gera a **exportação final**. Ela só sai:
+  - 5 minutos depois do começo, para as transações da API em curso terminarem (a mais longa dura 120 s);
+  - sem envio externo em andamento: NFS-e ou registro da RNDS "em processamento", ou mensagem com tentativa sem resultado, nos últimos 10 minutos. O resultado deles ainda seria gravado.
+- No mesmo retrato REPEATABLE READ do arquivo, a exportação grava `tenant_exports.fingerprint`. A exportação comum não tem impressão.
+- A impressão (versão 2) guarda, por tabela, as colunas com o tipo, a contagem e um resumo MD5 de memória limitada (256 baldes). Ficam de fora:
+  - as tabelas e colunas que não saem no arquivo, menos os "vistos recentemente";
+  - `held_message_events` (`UNCHECKED_TABLES`);
+  - as colunas do acesso e das tentativas das filas fiscal e da RNDS (`VOLATILE_COLUMNS`);
+  - na auditoria, as linhas da janela de 5 minutos, conferidas pelo id e pela lista fechada `ALLOWED_AFTER_EXPORT`: a entrega do arquivo, o acesso de quem baixa, a redefinição de senha por e-mail (ADR-0035) e a recuperação de senha e MFA pela plataforma.
+- A situação "em processamento" das duas filas entra no resumo como "na fila" (`NORMALIZED_COLUMNS`). A situação final continua conferida.
+- O `sl_app` não tem SELECT na coluna da impressão: o banco garante que a API não a carrega.
+
+### 3. O lacre: `platform tenant-close --slug <rede>`
+
+1. Sem a exportação final entregue (tirada durante o encerramento em curso), ou com uma exportação pedida ou pronta, **espera** (saída 3) e diz o passo que falta.
+2. Numa transação REPEATABLE READ:
    - trava a linha da rede (`FOR NO KEY UPDATE NOWAIT`);
-   - confere tudo de novo;
+   - confere tudo de novo, inclusive o envio externo em andamento;
    - compara a impressão com o banco.
-4. **Estrutura estrita:** coluna nova, sumida, renomeada ou com outro tipo recusa. O mesmo vale para uma tabela nova com linha da rede.
-5. **Nada mudou:** o comando grava o lacre em `tenants.closed_at` e `closing_export_id` e registra `tenant.closed` na auditoria da plataforma.
-6. **Algo mudou:** o comando não lacra e mostra as tabelas e as ações que mudaram. A rede continua suspensa e precisa de uma exportação nova.
+3. **Mudou** (saída 4): nada é gravado. A rede continua em encerramento, e basta outra exportação final: o processo converge, porque nada grava dado novo da rede nesse tempo.
+4. **Bateu** (saída 0): na mesma transação, a rede é suspensa e lacrada (`closed_at`, `closing_export_id`), as sessões caem e `tenant.closed` grava as contagens por tabela (só números).
+5. **Prazos** (`db-limits.ts`):
+   - `statement_timeout` antes de cada consulta, com o que falta dos 60 minutos;
+   - `transaction_timeout` (PostgreSQL 17+) como teto rígido;
+   - `idle_in_transaction_session_timeout` e `client_connection_check_interval`;
+   - o P2028 do Prisma tratado como prazo vencido.
+6. **Reativação** (`tenant-reactivate`): desfaz o lacre ou cancela o encerramento. Para encerrar de novo, tudo recomeça: o lacre só aceita a exportação tirada durante o encerramento em curso, e o prazo de 30 dias conta da nova confirmação.
 
-A comparação roda uma vez só, logo depois da entrega, quando o banco ainda tem a estrutura do arquivo.
+### 4. A eliminação: `platform tenant-purge --slug <rede> [--confirm <rede>]`
 
-**Depois do lacre, a rede não grava mais nada:**
-- o login é recusado;
-- as sessões já caíram;
-- as rotinas param (`job_tenant_ids`);
-- o link `.ics` e o webhook do WhatsApp ignoram a rede suspensa. Por causa do webhook, nesta revisão as duas funções de busca da mensagem passam a exigir a rede ativa;
-- os comandos da plataforma recusam a rede encerrada (`liveTenantBySlug`). Só ficam a reativação e a eliminação.
+**Sem `--confirm`, só confere.** Registra `tenant.purge_checked`. As condições são:
+- a rede está lacrada e suspensa;
+- a exportação lacrada é a última entregue, e nenhuma está em andamento;
+- já passaram 30 dias da confirmação (`PURGE_DAYS_AFTER_DELIVERY`);
+- **nenhuma ação na auditoria depois do lacre**, com ator ou sem, fora do que a rede suspensa gera: o login recusado e o bloqueio por tentativas (`ALLOWED_AFTER_CLOSE`);
+- **as contagens por tabela** iguais às do lacre, menos as tabelas que não saem no arquivo, a auditoria e o guardado. Isso pega a gravação sem auditoria;
+- **a estrutura** (`purgeStructureProblems`):
+  - toda tabela com `tenant_id` está na lista `PURGE_STEPS`, uma vez, e a lista segue a ordem das chaves estrangeiras;
+  - toda tabela tem as políticas da eliminação;
+  - todo gatilho que barra DELETE tem a exceção dela;
+  - nenhuma tabela de fora da rede, de qualquer schema, aponta para uma tabela da rede.
 
-**A reativação desfaz o lacre.** Isso cobre a M15-5 A, a entrega a uma rede suspensa. Para encerrar de novo, a rede precisa de uma exportação nova, e o prazo conta da nova confirmação. A restrição `tenants_closed_check` garante isso no banco.
+**Sem DDL.** A migração deixa no banco, de uma vez:
+- `tenant_purge_target()`: a rede que a sessão pode apagar. Exige `app.purge_tenant_id`, o papel dono como `session_user` e `current_user`, e a rede lacrada, suspensa e com a eliminação começada;
+- as políticas `tenant_purge_read` e `tenant_purge_delete`, só para o dono, em toda tabela de rede;
+- em cada gatilho que barra DELETE, o DELETE separado num gatilho próprio (`<nome>_on_delete`, a mesma função) com `WHEN (OLD.tenant_id IS DISTINCT FROM tenant_purge_target())`. Os outros eventos ficam como estavam.
 
-### 3. A eliminação: `platform tenant-purge --slug <rede> [--confirm <rede>]`
+A eliminação roda **sem `app.tenant_id`**: o `tenant_isolation` não deixa nada, só as políticas da eliminação. O DELETE pega ROW EXCLUSIVE e mexe só nas linhas da rede. Não há LOCK TABLE, DISABLE TRIGGER, NO FORCE RLS nem índice temporário: **as outras redes continuam lendo e gravando**, e o autovacuum não atrapalha.
 
-**Sem `--confirm`, só confere.** A conferência registra `tenant.purge_checked`. As condições são:
-- a rede está suspensa e com o lacre;
-- a exportação lacrada é a última entregue, e nenhuma outra está em andamento;
-- já passaram 30 dias da confirmação do recebimento (`PURGE_DAYS_AFTER_DELIVERY`);
-- **nenhuma ação de pessoa da rede depois do lacre** (auditoria com `actor_user_id`). Isso não deveria acontecer, então é a defesa de reserva.
+**Com `--confirm` e o identificador repetido, em etapas e sem volta:**
+1. Confere sem travar nada: a recusa não para nada.
+2. **Começo:** com a linha da rede travada, confere tudo de novo e grava `purge_started_at` e `tenant.purge_started`. Daí em diante a rede não volta: o banco recusa a reativação (`tenants_purge_check`), e os comandos também.
+3. **Etapas** (`PURGE_STEPS`, das tabelas de baixo para as de cima): uma transação curta por etapa, cada uma com prazo. Os dois ciclos de chaves estrangeiras saem num só comando.
+   - **A conferência das chaves estrangeiras usa índice.** Ao apagar uma linha de cima, ela procura na tabela de baixo, de todas as redes, quem aponta para a linha. Sem índice na coluna, leria a tabela inteira para cada linha apagada: o ensaio mostrou o tempo crescendo com o quadrado do volume.
+   - Por isso a migração cria índices fixos, quase todos parciais, em toda chave que aponta para uma tabela que cresce com o uso, e nas chaves de dentro dos ciclos. As de catálogo (`SMALL_PARENT_TABLES`: usuários, unidades, vacinas…) têm poucas linhas por rede e ficam sem.
+   - Depois de cada etapa que apagou 1.000 linhas ou mais, um `VACUUM (SKIP_LOCKED)` da tabela tira dos índices as linhas apagadas, sem travar ninguém.
+4. **Fim:** numa transação, varre de novo todas as tabelas (uma linha que entrou depois da etapa dela, como um login recusado), confere que não sobrou nada e grava `purged_at` e `tenant.purged`, só com números.
+5. **Retomada:** se algo para no meio (prazo, conexão, falha), o que foi apagado fica apagado. O mesmo comando continua de onde parou, conferindo só a estrutura: as contagens já mudaram, e as condições valeram no começo.
 
-A eliminação **não** refaz a impressão. Não depende de que nenhum deploy mexa no banco por 30 dias.
+### 5. A vez entre o deploy e as operações longas (`deploy-gate`)
 
-**Com `--confirm` e o identificador repetido:**
-1. Confere sem travar nada. A recusa não para o sistema.
-2. Trava a linha da rede e todas as tabelas da rede **sem esperar** (`NOWAIT`). Se alguma está em uso, desiste na hora e tenta de novo numa transação nova: 20 vezes, com 3 s de pausa. O sistema nunca fica parado à espera de ninguém.
-   - A lista vem do catálogo: toda tabela com `tenant_id`, menos `platform_events`.
-3. Com as travas, confere tudo de novo. Também recusa se uma tabela de fora da rede, de qualquer schema, apontar para uma tabela da rede. A exclusão a apagaria ou alteraria sem ela estar no arquivo.
-4. Só nesta transação:
-   - desliga o RLS forçado e os gatilhos de usuário, inclusive os de "só inclusão";
-   - cria índices temporários para as chaves estrangeiras sem índice, só quando a conferência linha a linha seria cara: linhas da rede na tabela de cima × tabela de baixo acima de 5 milhões.
-5. Apaga as linhas da rede **num só comando**, um `DELETE` por tabela em CTEs. As referências cruzadas com `RESTRICT`, como os ciclos, são conferidas no fim do comando. Depois confere que não sobrou nada.
-6. Apaga os índices temporários e religa exatamente os mesmos gatilhos e o RLS forçado. Confere o estado.
-7. Grava `purged_at` e `tenant.purged` só com números.
+- A exportação, o lacre e a eliminação seguram a trava consultiva **compartilhada** da plataforma durante o comando, numa conexão própria. Elas recusam começar enquanto um deploy aplica migrações.
+- O `start.sh` roda `prisma migrate deploy` pelo `deploy-gate.ts`, que pega a trava **exclusiva**. Ele espera as operações em curso terminarem, até 30 minutos, ou sai com 75 sem tocar no banco: o container não sobe e a versão anterior continua no ar.
+- Isso evita a migração presa atrás de uma operação longa. Ela pararia as leituras das outras redes na fila da trava e, depois dos 15 s do `lock_timeout`, ficaria marcada como falha (P3009), travando os deploys seguintes.
 
-**Prazos:**
-- cada passo pesado recebe o que falta dos 60 minutos (`statement_timeout`);
-- `idle_in_transaction_session_timeout` e `client_connection_check_interval` desfazem tudo e soltam as travas se o comando morrer ou a conexão cair.
+### 6. O que fica
 
-Qualquer falha desfaz tudo. O PostgreSQL desfaz o DDL junto com o resto.
-
-**Durante a eliminação, as gravações das outras redes nas tabelas travadas esperam o fim.** Por isso o comando roda fora do horário de atendimento, depois de um `pg_dump`.
-
-### 4. O que fica
-
-- A linha da rede em `tenants`, como registro, suspensa para sempre (`tenants_purged_check`). O identificador não é reaproveitado.
+- A linha da rede em `tenants`, como registro, suspensa para sempre. O identificador não é reaproveitado.
 - A auditoria da plataforma.
 - Os HMACs das tentativas de login, que vencem pela limpeza de sempre.
 - As cópias de segurança feitas antes, até vencerem.
 
 ## Consequências
 
-- **Migrações:**
-  - `20261201140000`: `purged_at` e as ações da auditoria da plataforma;
-  - `20261201150000`: `tenant_exports.fingerprint`;
-  - `20261201160000`: o lacre (`closed_at` e `closing_export_id`, com a restrição), a ação `tenant.closed` e as funções do webhook, que passam a exigir a rede ativa.
-- **A exportação fica mais longa:** ela lê cada tabela de novo, no mesmo retrato, para o resumo.
-- **Contratos e web:** nada novo. Não há contrato novo, rota nova nem tela nova.
+- **Migração:** `20261202110000_m15_encerramento_e_eliminacao`. Ela substitui as três da branch em revisão, que nunca foram publicadas. Traz:
+  - as colunas e as restrições da rede;
+  - as ações da auditoria da plataforma;
+  - `job_tenant_ids()`;
+  - a impressão, com o SELECT do `sl_app` por coluna;
+  - `held_message_events`;
+  - a função, as políticas e os gatilhos da eliminação;
+  - os índices das chaves estrangeiras para as tabelas grandes e dos dois ciclos (58, quase todos parciais).
+- **Regra para o que vier:**
+  - toda tabela nova com `tenant_id` entra em `PURGE_STEPS`, ganha as duas políticas da eliminação e, se tiver gatilho que barra DELETE, o `<nome>_on_delete` com a exceção;
+  - toda chave estrangeira nova para uma tabela da rede fora de `SMALL_PARENT_TABLES` tem índice na coluna;
+  - nenhuma migração ou seed com carga por rede grava em rede em encerramento, lacrada ou eliminada.
+
+  Os testes falham se a regra quebrar.
+- **Contratos e web:** sem contrato novo. A rede em encerramento recebe `access.forbidden` nas telas, com a explicação no `detail`. Um aviso próprio na tela é tarefa futura do Codex.
 - **Testes:**
-  - `test/platform/tenant-purge.e2e.test.ts` usa duas redes com linha em toda tabela (`test/support/full-tenant.ts`) e quatro redes pequenas. Ele cobre:
-    - o lacre: espera, aceita a entrega e o acesso e recusa a gravação sem auditoria, a consulta, a auditoria fora de hora, a tabela nova e a coluna nova;
-    - a reativação, que desfaz o lacre;
-    - o webhook, que ignora a rede suspensa;
-    - as recusas da eliminação;
-    - a reconferência com as travas;
-    - a tabela em uso;
-    - a falha no meio;
-    - a eliminação completa, sem tocar na outra rede;
-    - a rede eliminada, que não volta;
-    - a lista das tabelas sem `tenant_id`, que exige classificação para uma tabela nova.
-  - `test/platform/tenant-export.e2e.test.ts` cobre a exportação real com a impressão.
+  - `test/platform/tenant-purge.e2e.test.ts`: a lista e a estrutura; o começo; o lacre (mudou, converge, a exportação antiga não serve, o envio em andamento); a impressão; o seed; a recuperação; as recusas da eliminação; a interrupção e a retomada; a garantia do banco; a rede eliminada.
+  - `test/platform/tenant-closing.e2e.test.ts`, com a aplicação de verdade: o SAIR digitado na rede suspensa; as rotinas, as filas, o webhook e as telas na rede em encerramento; a exportação final, o lacre e a volta do guardado na reativação; a recuperação.
+  - `test/platform/tenant-purge-ensaio.e2e.test.ts`: o ensaio numa rede sintética grande (o tamanho vem de `SL_ENSAIO_PESSOAS`). Com 100 mil pessoas por rede (1,1 milhão de linhas), a eliminação levou 26 s e o lacre 5,4 s (`.ai/reports/ADR-0034-correcoes-4.md`).
+  - `test/platform/tenant-export.e2e.test.ts`: a exportação final real, com a impressão.
 - **Ainda em aberto:**
-  - **Ensaio.** Medir o tempo do lacre e da eliminação numa cópia restaurada da maior rede, nunca no banco real, antes do primeiro uso.
-  - **Fila fiscal.** A fila não tem limite de tentativas. Uma NFS-e presa só não atrapalha o lacre porque as tentativas ficam fora do resumo.
+  - **Ensaio na cópia da maior rede de verdade**, restaurada fora da produção, antes do primeiro uso: o ensaio sintético mede a escala, mas não a forma dos dados reais.
+  - **Fila fiscal sem limite de tentativas.** A NFS-e presa não atrapalha mais o lacre, porque a reserva conta como "na fila". Mas continua sendo tentada para sempre numa rede ativa.

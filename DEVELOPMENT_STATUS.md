@@ -305,22 +305,20 @@ _Atualizado em 02/12/2026 pelo Claude._
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Encerramento lacrado e eliminação da rede: EM REVISÃO, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (01/12, ADR-0034, decisão M15-6 A; achados da terceira revisão em `.ai/reports/ADR-0034-revisao-3.md`; migrações `20261201140000`,
-    `20261201150000` e `20261201160000`). Os passos 2 e 3 do encerramento:
-    - a exportação grava a impressão digital do retrato do arquivo: contagem e resumo MD5 por tabela;
-    - `platform tenant-close` suspende a rede, espera 5 minutos e confere a impressão contra o banco;
-      - se nada mudou, lacra (`closed_at`): a rede não grava mais nada, e o webhook do WhatsApp passa a ignorar rede
-        suspensa;
-      - a reativação desfaz o lacre;
-    - `platform tenant-purge` confere e, com o identificador repetido, elimina:
-      - só com o lacre, 30 dias depois da confirmação do recebimento e sem ação de pessoa da rede depois do lacre;
-      - tudo numa transação, com travas sem espera (NOWAIT, com novas tentativas), prazos, índices temporários onde
-        compensam e os gatilhos e o RLS de volta;
-      - uma falha desfaz tudo.
+  - **Encerramento e eliminação da rede: quarta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (02/12, ADR-0034, decisão M15-6 A; a terceira revisão em `.ai/reports/ADR-0034-revisao-3.md` e as correções, achado por achado, em `.ai/reports/ADR-0034-correcoes-4.md`; migração `20261202110000`, que substitui as três da branch). Os passos 2 e 3 do encerramento:
+    - `platform tenant-close --start`: a rede entra em encerramento e não recebe mais dado novo. As rotinas e as filas a
+      pulam, o WhatsApp que chega fica guardado (`held_message_events`), as telas recusam (menos o login, o perfil e a
+      exportação), os comandos, os scripts e o seed recusam ou pulam;
+    - a exportação final, 5 minutos depois e sem envio externo em andamento, grava a impressão digital (versão 2);
+    - `platform tenant-close`: confere a impressão e, se bate, suspende e lacra na mesma transação. Se mudou, não grava
+      nada, e basta outra exportação final;
+    - `platform tenant-purge`: 30 dias depois da confirmação, só com o lacre, sem ação nem linha nova depois dele.
+      Elimina sem DDL (política do dono e gatilhos com `app.purge_tenant_id`), em etapas na ordem das chaves
+      estrangeiras, com VACUUM e retomada; as outras redes continuam usando o sistema;
+    - o `deploy-gate` do `start.sh` espera as operações longas da plataforma (sem migração marcada como falha).
 
-    Teve duas revisões independentes antes da junção (44 revisores e céticos na segunda). Elas mudaram o desenho de
-    "conferir na eliminação" para "lacrar no encerramento". Testes em `test/platform/tenant-purge.e2e.test.ts`. Falta o
-    ensaio de tempo numa cópia da maior rede antes do primeiro uso.
+    Testes em `test/platform/` (`tenant-purge`, `tenant-closing`, `tenant-purge-ensaio`, `platform-lock` e
+    `tenant-export`). Falta a revisão independente desta versão e o ensaio numa cópia restaurada da maior rede real.
   - **Rotinas e rede suspensa** (01/12, correção do ADR-0026, achada na revisão do ADR-0034; revisada por 23 revisores e céticos):
     - as filas fiscal, da RNDS e de mensagens, o job da agenda, as despesas fixas, as conferências do razão e a
       importação de planilhas conferem a rede na própria transação (`tenantStillActive`, `FOR SHARE`);
@@ -351,7 +349,7 @@ _Atualizado em 02/12/2026 pelo Claude._
     - as permissões por unidade: os contratos 0.35.0 trazem `SessionUnit.permissions`, e o `GET /me` as preenche. A **T-0060** (Codex) fez o painel gerencial e o link do calendário oferecerem as unidades com a permissão, sem trocar a unidade ativa. As seções continuam só com a permissão na unidade ativa ou de rede. Parecer em `.ai/reports/T-0060-review.md`.
 - **Redefinição de senha por e-mail (ADR-0035, 02/12/2026, pedido do proprietário):** revê a decisão do M01 só para a senha esquecida. Contratos 0.36.0, tabela `password_reset_tokens` (RLS, só o HMAC do token), `POST /auth/password/forgot` e `/reset`, envio por `MAIL_PROVIDER` (`disabled` padrão, `simulated` fora de produção, `smtp` com TLS em produção, `nodemailer` 10.6.0) e as telas da **T-0061** (Codex), com o E2E de ponta a ponta pelo e-mail simulado. Parecer em `.ai/reports/T-0061-review.md`.
   - **Para valer em produção:** o dono define `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (segredo) e `MAIL_FROM` (`infra/production/README.md`); o remetente é decisão do proprietário. Até lá, o "Esqueci a senha" continua mandando procurar o administrador.
-  - **Pendências:** a tabela entra na eliminação da rede quando o ADR-0034 for juntado; o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
+  - **Pendências:** a tabela já está na lista da eliminação da rede na branch do ADR-0034 (apagada antes de `users`); o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
