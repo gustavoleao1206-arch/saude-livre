@@ -369,22 +369,24 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
-  - **Encerramento e eliminação da rede: quinta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (03/12, ADR-0034, decisão M15-6 A; as correções da quarta revisão, achado por achado, em `.ai/reports/ADR-0034-correcoes-5.md`, e as da terceira em `.ai/reports/ADR-0034-correcoes-4.md`; a migração `20261202110000`, só de metadados, mais 61 de um comando só com `CREATE INDEX CONCURRENTLY`). Os passos 2 e 3 do encerramento:
+  - **Encerramento e eliminação da rede: sexta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (03/12, ADR-0034, decisão M15-6 A; as correções da quinta revisão, achado por achado, em `.ai/reports/ADR-0034-correcoes-6.md`, e as das anteriores em `ADR-0034-correcoes-5.md` e `-4.md`; a migração `20261202110000`, só de metadados, mais 63 de um comando só: os índices com `CREATE INDEX CONCURRENTLY` e duas conferências de que eles estão válidos). Os passos 2 e 3 do encerramento:
     - `platform tenant-close --start`: a rede entra em encerramento e não recebe mais dado novo. As rotinas e as filas a
       pulam, o WhatsApp que chega fica guardado (`held_message_events`), as telas recusam (menos o login, o perfil e a
       exportação, só para quem tem `admin.data.export`), os comandos, os scripts e o seed recusam ou pulam;
     - a exportação final, 5 minutos depois e sem envio externo em andamento, grava a impressão digital (versão 2);
     - `platform tenant-close`: grava a marca de "lacrando" (as sessões caem, o login não acha mais a rede), compara a
       impressão sem travar nada e, se bate, trava a linha só no fim, suspende e lacra. Se mudou, não grava nada, e
-      basta outra exportação final;
+      basta outra exportação final. `tenant-close --reopen` desfaz o lacre e volta ao encerramento;
     - `platform tenant-addendum`: a oposição (SAIR) que chegou depois da exportação final vai à rede num ZIP cifrado,
       e a plataforma registra a confirmação do recebimento;
     - `platform tenant-purge`: 30 dias depois da confirmação, só com o lacre, sem ação nem linha nova depois dele, com
-      as oposições entregues e a impressão conferida de novo no começo. Elimina sem DDL (política do dono e gatilhos
+      as oposições entregues e a impressão refeita só com as listas gravadas no dia (na conferência e no começo).
+      Elimina sem DDL (política do dono e gatilhos
       com `app.purge_tenant_id`), em etapas e lotes na ordem das chaves estrangeiras, com VACUUM e retomada; as outras
       redes continuam usando o sistema;
-    - o `deploy-gate` do `start.sh` espera as operações longas da plataforma até 1 minuto (sem migração marcada como
-      falha); o README de produção explica o horário do deploy e o índice inválido.
+    - o `deploy-gate` do `start.sh` não começa durante as operações longas da plataforma (sem espera, por padrão); o
+      README de produção explica o horário do deploy, o health check e o que fazer com uma migração que falhou.
+      **No deploy desta versão, o dono aumenta o início do health check no Coolify** (por exemplo, para 600 s).
 
     Testes em `test/platform/` (`tenant-purge`, `tenant-closing`, `tenant-purge-ensaio`, `platform-lock` e
     `tenant-export`), `test/isolation/same-email` e `test/auth/password-reset`. Falta a revisão independente desta
