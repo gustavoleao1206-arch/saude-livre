@@ -336,6 +336,10 @@ _Atualizado em 02/12/2026 pelo Claude._
 - **Redefinição de senha por e-mail (ADR-0035, 02/12/2026, pedido do proprietário):** revê a decisão do M01 só para a senha esquecida. Contratos 0.36.0, tabela `password_reset_tokens` (RLS, só o HMAC do token), `POST /auth/password/forgot` e `/reset`, envio por `MAIL_PROVIDER` (`disabled` padrão, `simulated` fora de produção, `smtp` com TLS em produção, `nodemailer` 10.6.0) e as telas da **T-0061** (Codex), com o E2E de ponta a ponta pelo e-mail simulado. Parecer em `.ai/reports/T-0061-review.md`.
   - **Para valer em produção:** o dono define `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (segredo) e `MAIL_FROM` (`infra/production/README.md`); o remetente é decisão do proprietário. Até lá, o "Esqueci a senha" continua mandando procurar o administrador.
   - **Pendências:** a tabela entra na eliminação da rede quando o ADR-0034 for juntado; o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
+- **Correções da aplicação e da suspensão (contratos 0.37.0, 02/12/2026):** três defeitos achados ao escrever os roteiros de homologação.
+  - A dose vendida numa unidade e agendada em outra (M10-2) não abria pela agenda: `GET /dose-entitlements` aceita `entitlementId` (só aquela dose, se vale na unidade) e a fila da sala de vacina a abre com uma chamada, sem a pessoa na URL. O `POST /applications` já aceitava a dose de outra unidade autorizada (`doseUseAt`).
+  - O Aplicador não aplicava em menor (a tela lia a ficha, e o papel não tem `patients.read`): `ApplicationOptions.patient.guardians` traz só o id e o nome dos responsáveis ativos; o registro confere o `guardianId` contra a mesma lista (vínculo e pessoa ativos; para o adulto, um responsável fora da lista é recusado).
+  - Rede suspensa com a tela aberta caía no erro genérico: `auth.tenant_suspended` leva ao `/login?suspensa=1`, com o aviso do catálogo, no servidor e no navegador.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):
