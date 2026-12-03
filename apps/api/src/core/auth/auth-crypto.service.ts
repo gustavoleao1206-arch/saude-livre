@@ -20,14 +20,16 @@ export type TokenPurpose =
   | 'login_email'
   | 'login_origin'
   /** (M02) Corpo da requisição na tabela de idempotência: nada derivado do corpo sem chave. */
-  | 'idempotency_request';
+  | 'idempotency_request'
+  /** (ADR-0035) O link da redefinição de senha por e-mail. */
+  | 'password_reset';
 
 /** Token aleatório de 32 bytes (256 bits) em base64url: 43 caracteres. */
 const TOKEN_BYTES = 32;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 export interface IssuedToken {
-  /** Vai SÓ para o cookie (nunca para banco, log ou corpo de resposta). */
+  /** Vai SÓ para o cookie ou o link do e-mail (nunca para banco, log ou corpo de resposta). */
   readonly token: string;
   /** HMAC-SHA256(SESSION_PEPPER) — o que o banco guarda (32 bytes). */
   readonly hash: Bytes;
@@ -46,7 +48,7 @@ export class TokenHasher {
     this.pepper = Buffer.from(env.SESSION_PEPPER, 'base64');
   }
 
-  issue(purpose: 'session' | 'trusted_device' | 'calendar_feed'): IssuedToken {
+  issue(purpose: 'session' | 'trusted_device' | 'calendar_feed' | 'password_reset'): IssuedToken {
     const token = randomBytes(TOKEN_BYTES).toString('base64url');
     return { token, hash: this.hash(purpose, token) };
   }
