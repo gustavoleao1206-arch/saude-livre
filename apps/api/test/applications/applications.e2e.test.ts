@@ -107,7 +107,7 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     const vincular = async (guardianId: string, relationship: string) => {
       const res = await admin.post(
         `/patients/${familia.filhoId}/guardians`,
-        { guardianId, relationship, isLegal: false, isFinancial: false },
+        { guardianId, relationship, isLegal: false, isFinancial: true },
         chave(),
       );
       expectStatus(res, 201);
@@ -169,17 +169,20 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
   it('(0.37.0) adulto: as opções vêm sem responsáveis e um guardianId fora da lista é recusado no campo', async () => {
     const hoje = t.clock.now();
     const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unidade } });
-    // A mãe (adulta) é a beneficiária de uma dose avulsa vendida na unidade.
+    // Uma paciente adulta é a beneficiária de uma dose avulsa vendida na unidade (a mãe da família só é responsável).
+    const paciente = await admin.post('/patients', adulto(hoje), chave());
+    expectStatus(paciente, 201);
+    const adultaId = (paciente.body as { id: string }).id;
     const rascunho = await admin.post(
       '/sales',
       {
         unitId: unidade,
-        payerPersonId: familia.maeId,
+        payerPersonId: adultaId,
         items: [
           {
             itemKind: 'vaccine',
             itemId: sup.vacinaId,
-            beneficiaryPersonId: familia.maeId,
+            beneficiaryPersonId: adultaId,
             quantity: 1,
             intent: 'scheduled',
           },
@@ -196,7 +199,7 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     const opcoes = await gerente.get(`/applications/options?unitId=${unidade}&entitlementId=${dose.id}`);
     expectStatus(opcoes, 200);
     const o = ApplicationOptionsSchema.parse(opcoes.body);
-    expect(o.patient).toMatchObject({ personId: familia.maeId, isMinor: false, guardians: [] });
+    expect(o.patient).toMatchObject({ personId: adultaId, isMinor: false, guardians: [] });
     expectStatus(
       await admin.put(`/users/${net.manager.id}/professional-registry`, {
         registry: { council: 'COREN', number: '123456', uf: 'al' },
