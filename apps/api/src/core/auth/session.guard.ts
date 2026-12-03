@@ -7,6 +7,7 @@ import { userRequiresMfa } from '../access/effective-permissions.js';
 import { ClockService } from '../clock/clock.service.js';
 import { ProblemException } from '../errors/problem.exception.js';
 import { AuthLookupService, type PendingAuthStep } from '../tenancy/auth-lookup.service.js';
+import { CLOSING_DETAIL, holdsClosingAccess, SEALING_DETAIL } from '../tenancy/tenant-active.js';
 import { TenantDb } from '../tenancy/tenant-db.service.js';
 import { TokenHasher } from './auth-crypto.service.js';
 import { AuthCookies } from './cookies.js';
@@ -30,14 +31,14 @@ export const STEP_PROBLEM: Readonly<Record<PendingAuthStep, ProblemCode>> = {
 const MINUTE = 60_000;
 
 type LoadResult =
-  | { kind: 'ok'; auth: RequestAuth; closing: boolean }
+  | { kind: 'ok'; auth: RequestAuth }
   | { kind: 'invalid' }
   | { kind: 'disabled' }
-  | { kind: 'suspended' };
+  | { kind: 'suspended' }
+  | { kind: 'closing_forbidden' }
+  | { kind: 'sealing' };
 
-/** (ADR-0034) A explicação da recusa na rede em encerramento. */
-export const CLOSING_DETAIL =
-  'A rede está em encerramento: só o acesso para baixar e confirmar a exportação final continua disponível.';
+export { CLOSING_DETAIL, SEALING_DETAIL } from '../tenancy/tenant-active.js';
 
 /**
  * Primeiro guard das rotas protegidas (ordem: Throttler → Session → Csrf → Permission → UnitScope).
@@ -56,8 +57,10 @@ export const CLOSING_DETAIL =
  *    repassa `Set-Cookie` ao navegador; o token novo sai quando o passo é cumprido.
  * 5. Sessão pré-auth só entra nas rotas do seu passo (`@AllowAuthSteps`); nas demais, 403 com
  *    o código do passo pendente.
- * 6. (ADR-0034) Na rede em encerramento, só as rotas `@AllowWhileClosing` (login, perfil, exportação); as demais
- *    recusam com `access.forbidden`.
+ * 6. (ADR-0034) Na rede em encerramento, só as rotas `@AllowWhileClosing` (login, perfil, exportação), e só para quem
+ *    tem a permissão da exportação; as demais recusam com `access.forbidden`. Durante o lacre, nada passa. As duas
+ *    recusas vêm ANTES de qualquer gravação (o toque da sessão, o rebaixamento do MFA): nada grava na rede em encerramento
+ *    fora das rotas abertas a ela.
  */
 @Injectable()
 export class SessionGuard implements CanActivate {
@@ -97,7 +100,19 @@ export class SessionGuard implements CanActivate {
       throw new ProblemException(suspended ? 'auth.tenant_suspended' : 'auth.session_expired');
     }
 
-    const result = await this.load(found.tenantId, found.userId, found.id, this.cookies.readTrustedDevice(req));
+    const allowWhileClosing = this.reflector.getAllAndOverride<boolean>(ALLOWED_WHILE_CLOSING, targets) === true;
+    const result = await this.load(
+      found.tenantId,
+      found.userId,
+      found.id,
+      this.cookies.readTrustedDevice(req),
+      allowWhileClosing,
+    );
+    if (result.kind === 'closing_forbidden') throw new ProblemException('access.forbidden', { detail: CLOSING_DETAIL });
+    if (result.kind === 'sealing') {
+      this.cookies.clearSession(res);
+      throw new ProblemException('auth.tenant_suspended', { detail: SEALING_DETAIL });
+    }
     if (result.kind !== 'ok') {
       this.cookies.clearSession(res);
       throw new ProblemException(result.kind === 'suspended' ? 'auth.tenant_suspended' : 'auth.session_expired');
@@ -108,9 +123,6 @@ export class SessionGuard implements CanActivate {
     const step = result.auth.session.authStep;
     if (!allowed.includes(step ?? 'authenticated')) {
       throw new ProblemException(step === null ? 'access.forbidden' : STEP_PROBLEM[step]);
-    }
-    if (result.closing && !this.reflector.getAllAndOverride<boolean>(ALLOWED_WHILE_CLOSING, targets)) {
-      throw new ProblemException('access.forbidden', { detail: CLOSING_DETAIL });
     }
     setRequestAuth(req, result.auth);
     return true;
@@ -123,7 +135,13 @@ export class SessionGuard implements CanActivate {
     return tenant !== null && tenant.status !== 'active';
   }
 
-  private load(tenantId: string, userId: string, sessionId: string, deviceToken: string | null): Promise<LoadResult> {
+  private load(
+    tenantId: string,
+    userId: string,
+    sessionId: string,
+    deviceToken: string | null,
+    allowWhileClosing: boolean,
+  ): Promise<LoadResult> {
     return this.db.runAs({ tenantId, userId }, async (tx): Promise<LoadResult> => {
       // Consultas em sequência: uma transação usa uma única conexão (sem consultas simultâneas).
       const session = await tx.session.findUnique({
@@ -165,9 +183,15 @@ export class SessionGuard implements CanActivate {
           mfaRequiredForAll: true,
           status: true,
           closingStartedAt: true,
+          sealingStartedAt: true,
         },
       });
       if (!session || !user || !tenant || session.revokedAt !== null) return { kind: 'invalid' };
+      // ADR-0034: as recusas do encerramento antes de qualquer gravação.
+      if (tenant.sealingStartedAt !== null) return { kind: 'sealing' };
+      if (tenant.closingStartedAt !== null && tenant.status === 'active') {
+        if (!allowWhileClosing || !(await holdsClosingAccess(tx, user.id))) return { kind: 'closing_forbidden' };
+      }
       // M15a: a rede suspensa pela plataforma encerra as sessões abertas na próxima requisição.
       if (tenant.status !== 'active') {
         await tx.session.updateMany({
@@ -184,7 +208,6 @@ export class SessionGuard implements CanActivate {
         return { kind: 'disabled' };
       }
 
-      const closing = tenant.closingStartedAt !== null;
       const authStep = session.authStep as PendingAuthStep | null;
       const base = {
         session: { ...session, authStep },
@@ -198,11 +221,7 @@ export class SessionGuard implements CanActivate {
         tenant,
       };
       if (authStep !== null) {
-        return {
-          kind: 'ok',
-          closing,
-          auth: { ...base, grants: [], units: [], activeUnitId: null, trustedDeviceId: null },
-        };
+        return { kind: 'ok', auth: { ...base, grants: [], units: [], activeUnitId: null, trustedDeviceId: null } };
       }
 
       const { grants, units } = await this.access.load(tx, user.id);
@@ -218,7 +237,6 @@ export class SessionGuard implements CanActivate {
         const demoted = await this.sessions.demote(tx, session.id, session, step);
         return {
           kind: 'ok',
-          closing,
           auth: {
             ...base,
             session: { ...base.session, authStep: step, ...demoted },
@@ -254,7 +272,6 @@ export class SessionGuard implements CanActivate {
 
       return {
         kind: 'ok',
-        closing,
         auth: {
           ...base,
           session: { ...base.session, lastSeenAt, idleExpiresAt, activeUnitId },

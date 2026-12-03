@@ -88,7 +88,16 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
     try {
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
-        for (const m of await this.claim(tenantId, result)) await this.process(m, result);
+        // Cada rede por si: o erro de uma não para as outras nem a rodada seguinte.
+        try {
+          // ADR-0034: a rede que volta do encerramento recebe antes o que o webhook guardou (um SAIR vale antes de
+          // enviar); enquanto sobrar guardado por aplicar, nada sai para ela.
+          const held = await this.inbound.applyHeld(tenantId, (tx) => this.jobTenants.stillActive(tx, tenantId));
+          if (held.blocking) continue;
+          for (const m of await this.claim(tenantId, result)) await this.process(m, result);
+        } catch (error) {
+          this.logger.error({ tenantId, err: (error as Error).name }, 'Falha na fila de mensagens de uma rede');
+        }
       }
       return result;
     } catch (error) {
@@ -109,9 +118,6 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
       const [lock] = await tx.$queryRaw<{ ok: boolean }[]>`
         SELECT pg_try_advisory_xact_lock(hashtext(${`sl:message-queue:${tenantId}`})) AS ok`;
       if (!lock?.ok) return [];
-      // ADR-0034: a rede que volta do encerramento recebe antes o que o webhook guardou (um SAIR vale antes de enviar);
-      // enquanto sobrar guardado, nada sai para ela.
-      if ((await this.inbound.applyHeld(tx, tenantId)).remaining) return [];
       const stale = new Date(now.getTime() - STALE_ATTEMPT_MS);
       const candidates = await tx.$queryRaw<
         {

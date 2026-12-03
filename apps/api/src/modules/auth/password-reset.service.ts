@@ -14,6 +14,7 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { MailDispatcher } from '../../core/mail/mail-dispatcher.service.js';
 import type { MailMessage } from '../../core/mail/mail-sender.js';
 import { AuthLookupService, type AuthUserLookup } from '../../core/tenancy/auth-lookup.service.js';
+import { holdsClosingAccess, lockedTenantPhase } from '../../core/tenancy/tenant-active.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { AuthService } from './auth.service.js';
@@ -73,6 +74,16 @@ export class PasswordResetService {
     @Inject(APP_ENV) private readonly env: Pick<Env, 'APP_ORIGIN'>,
   ) {}
 
+  /**
+   * (ADR-0034) A rede aceita a redefinição, conferida na transação que grava, com a linha dela travada: ativa, ou em
+   * encerramento só para quem baixa e confirma a exportação final. Lacrando, lacrada, suspensa ou eliminada, nada.
+   */
+  private async acceptsReset(tx: TenantTransactionClient, tenantId: string, userId: string): Promise<boolean> {
+    const phase = await lockedTenantPhase(tx, tenantId);
+    if (phase === 'active') return true;
+    return phase === 'closing' && holdsClosingAccess(tx, userId);
+  }
+
   /** `POST /auth/password/forgot`. Sem envio de e-mail ligado: `auth.password_reset_unavailable`. */
   async request(email: string, client: ClientInfo): Promise<void> {
     if (!this.mail.enabled) throw new ProblemException('auth.password_reset_unavailable');
@@ -100,7 +111,7 @@ export class PasswordResetService {
         SELECT name, email::text AS email, status FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
       if (!user || user.status !== 'active') return null;
       const tenant = await tx.tenant.findUnique({ where: { id: tenantId }, select: { name: true, status: true } });
-      if (!tenant || tenant.status !== 'active') return null;
+      if (!tenant || !(await this.acceptsReset(tx, tenantId, userId))) return null;
 
       const now = this.clock.now();
       const recent = await tx.passwordResetToken.count({
@@ -180,6 +191,7 @@ export class PasswordResetService {
       const [user] = await tx.$queryRaw<UserRow[]>`
         SELECT name, email::text AS email, status FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
       if (!user || user.status !== 'active') return null;
+      if (!(await this.acceptsReset(tx, tenantId, userId))) return null;
 
       await tx.user.update({
         where: { id: userId },

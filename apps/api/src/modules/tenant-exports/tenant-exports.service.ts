@@ -12,6 +12,7 @@ import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
+import { lockedTenantPhase, SEALING_DETAIL } from '../../core/tenancy/tenant-active.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { TenantExport as TenantExportModel } from '../../generated/prisma/client.js';
@@ -68,6 +69,7 @@ export class TenantExportsService {
     return this.db.run(async (tx) => {
       // Serializa os pedidos da rede (o índice único parcial é a trava final).
       await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenantId}::uuid FOR NO KEY UPDATE`;
+      await this.requireWritable(tx, tenantId);
       const open = await tx.tenantExport.count({ where: { tenantId, status: { in: [...OPEN] } } });
       if (open > 0) throw new ProblemException('tenant_export.already_open');
       const [created] = await tx.$queryRaw<{ id: string }[]>`
@@ -193,7 +195,18 @@ export class TenantExportsService {
     if (row.expiresAt.getTime() <= this.clock.now().getTime()) throw new ProblemException('tenant_export.not_open');
   }
 
+  /**
+   * (ADR-0034) A rede aceita a gravação: ativa ou em encerramento, com a linha dela travada (`FOR SHARE`) nesta
+   * transação. A marca do lacre espera esta transação terminar, ou esta já a enxerga e recusa.
+   */
+  private async requireWritable(tx: TenantTransactionClient, tenantId: string): Promise<void> {
+    const phase = await lockedTenantPhase(tx, tenantId);
+    if (phase !== 'active' && phase !== 'closing')
+      throw new ProblemException('access.forbidden', { detail: SEALING_DETAIL });
+  }
+
   private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<TenantExportRow> {
+    await this.requireWritable(tx, auth.session.tenantId);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM tenant_exports WHERE id = ${id}::uuid AND tenant_id = ${auth.session.tenantId}::uuid FOR UPDATE`;
     if (!locked) throw new ProblemException('resource.not_found');

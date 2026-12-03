@@ -5,7 +5,7 @@ import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { BlindIndex } from '../../core/crypto/pii.js';
 import { MessageLookupService } from '../../core/maintenance/message-lookup.service.js';
-import { isFrozen, tenantPhase, type TenantPhase } from '../../core/tenancy/tenant-active.js';
+import { isFrozen, lockedTenantPhase, readTenantPhase, type TenantPhase } from '../../core/tenancy/tenant-active.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { replyOf } from '../appointments/appointment-rules.js';
@@ -14,8 +14,22 @@ import { MESSAGING_PROVIDER, type MessagingProvider } from './messaging-provider
 
 /** O "SAIR" digitado sem responder a uma mensagem liga ao envio para o número nos últimos 90 dias. */
 const PHONE_MATCH_DAYS = 90;
-/** (ADR-0034) O guardado aplicado por rodada da fila de mensagens. */
-const HELD_BATCH = 500;
+/** (ADR-0034) O guardado aplicado por rodada da fila de mensagens, um evento por transação. */
+const HELD_BATCH = 50;
+/** (ADR-0034) Tentativas do guardado que falha: depois disso, para de impedir o envio (menos a oposição, que impede). */
+const HELD_MAX_ATTEMPTS = 5;
+
+/** O código do erro para o registro (sem mensagem, que pode trazer dado). */
+function errorCodeOf(error: unknown): string {
+  const code = (error as { code?: unknown }).code;
+  const raw = typeof code === 'string' ? code : error instanceof Error ? error.name : 'error';
+  return (
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9_.-]/g, '')
+      .slice(0, 40) || 'error'
+  );
+}
 
 /*
  * Corpo do webhook da API de nuvem do WhatsApp (só o que a agenda usa; o resto é ignorado). O texto da resposta é
@@ -169,23 +183,16 @@ export class InboundMessagesService {
   }
 
   /**
-   * (ADR-0034) A fase da rede, travando a linha dela (`FOR SHARE`): o começo do encerramento espera esta transação, ou
-   * esta já o enxerga.
+   * (ADR-0034) A fase da rede. Primeiro uma leitura sem trava: a rede em encerramento ou encerrada guarda o que chega
+   * (guardar é seguro em qualquer momento, e o lacre nunca espera o webhook). Na rede que opera, a linha dela é travada
+   * (`FOR SHARE`, com no máximo 2 s de espera): o começo do encerramento espera esta transação, ou esta já o enxerga. Sem a
+   * trava a tempo, o erro devolve 500 ao WhatsApp, que tenta de novo; a API não fica presa.
    */
   private async lockedPhase(tx: TenantTransactionClient, tenantId: string): Promise<TenantPhase> {
-    const [row] = await tx.$queryRaw<
-      {
-        status: string;
-        closingStartedAt: Date | null;
-        closedAt: Date | null;
-        purgeStartedAt: Date | null;
-        purgedAt: Date | null;
-      }[]
-    >`
-      SELECT status, closing_started_at AS "closingStartedAt", closed_at AS "closedAt",
-             purge_started_at AS "purgeStartedAt", purged_at AS "purgedAt"
-      FROM tenants WHERE id = ${tenantId}::uuid FOR SHARE`;
-    return row ? tenantPhase(row) : 'purged';
+    const seen = await readTenantPhase(tx, tenantId);
+    if (isFrozen(seen)) return seen;
+    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '2s'`);
+    return lockedTenantPhase(tx, tenantId);
   }
 
   /** (ADR-0034) Guarda o que chegou para a rede congelada (o WhatsApp reenvia: o repetido fica uma vez). */
@@ -214,29 +221,65 @@ export class InboundMessagesService {
 
   /**
    * (ADR-0034) Aplica, na ordem em que chegou, o que o webhook guardou enquanto a rede estava congelada, pelo mesmo
-   * caminho do webhook, e apaga o guardado. A fila de mensagens chama na transação da reserva da rede, que já conferiu
-   * que a rede opera: um SAIR guardado vale antes de qualquer envio. Aplica até 500 por vez e diz se ainda sobrou (a
-   * fila não envia nada à rede enquanto sobrar).
+   * caminho do webhook, e apaga o guardado. A fila de mensagens chama antes de reservar envios da rede, fora da reserva:
+   * um evento por transação (que confere de novo que a rede opera), até `HELD_BATCH` por rodada. O evento que falha fica,
+   * com a tentativa contada e o código do erro, e a rodada segue. A situação e as respostas de confirmar e remarcar param
+   * depois de `HELD_MAX_ATTEMPTS` tentativas (ficam registradas e deixam de impedir o envio); a oposição (SAIR) é tentada
+   * em toda rodada, com o erro no registro, porque mensagem nenhuma sai para a rede antes dela. Devolve se ainda há
+   * guardado que impede o envio.
    */
-  async applyHeld(tx: TenantTransactionClient, tenantId: string): Promise<{ applied: number; remaining: boolean }> {
-    const held = await tx.heldMessageEvent.findMany({
-      where: { tenantId },
-      orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
-      take: HELD_BATCH + 1,
-    });
-    const remaining = held.length > HELD_BATCH;
-    if (remaining) held.pop();
-    for (const h of held) {
-      const owner = { tenantId, messageId: h.messageId };
-      if (h.kind === 'reply') {
-        await this.applyReply(tx, owner, h.providerMessageId!, h.reply as MessageReply, h.receivedAt);
-      } else {
-        await this.writeStatus(tx, owner, h.kind as StatusKind, h.errorCode, h.receivedAt);
+  async applyHeld(
+    tenantId: string,
+    stillActive: (tx: TenantTransactionClient) => Promise<boolean>,
+  ): Promise<{ applied: number; failed: number; blocking: boolean }> {
+    const pending = await this.db.runAs({ tenantId, userId: null }, (tx) =>
+      tx.heldMessageEvent.findMany({
+        where: { tenantId, OR: [{ attempts: { lt: HELD_MAX_ATTEMPTS } }, { reply: 'opt_out' }] },
+        orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+        take: HELD_BATCH,
+        select: { id: true },
+      }),
+    );
+    // O caso de quase toda rodada: nada guardado (uma consulta pelo índice da rede).
+    if (pending.length === 0) return { applied: 0, failed: 0, blocking: false };
+    let applied = 0;
+    let failed = 0;
+    for (const { id } of pending) {
+      try {
+        const done = await this.db.runAs({ tenantId, userId: null }, async (tx) => {
+          if (!(await stillActive(tx))) return 'inactive' as const;
+          const h = await tx.heldMessageEvent.findUnique({ where: { id } });
+          if (!h) return 'gone' as const;
+          const owner = { tenantId, messageId: h.messageId };
+          if (h.kind === 'reply') {
+            await this.applyReply(tx, owner, h.providerMessageId!, h.reply as MessageReply, h.receivedAt);
+          } else {
+            await this.writeStatus(tx, owner, h.kind as StatusKind, h.errorCode, h.receivedAt);
+          }
+          await tx.heldMessageEvent.delete({ where: { id } });
+          return 'applied' as const;
+        });
+        if (done === 'inactive') break;
+        if (done === 'applied') applied += 1;
+      } catch (error) {
+        failed += 1;
+        const code = errorCodeOf(error);
+        this.logger.error({ tenantId, err: code }, 'Webhook guardado não aplicado: fica para a próxima rodada');
+        await this.db.runAs({ tenantId, userId: null }, (tx) =>
+          tx.heldMessageEvent.updateMany({
+            where: { id },
+            data: { attempts: { increment: 1 }, lastErrorCode: code },
+          }),
+        );
       }
-      await tx.heldMessageEvent.delete({ where: { id: h.id } });
     }
-    if (held.length > 0) this.logger.log({ tenantId, applied: held.length, remaining }, 'Webhook guardado aplicado');
-    return { applied: held.length, remaining };
+    const blocking = await this.db.runAs({ tenantId, userId: null }, (tx) =>
+      tx.heldMessageEvent.count({
+        where: { tenantId, OR: [{ attempts: { lt: HELD_MAX_ATTEMPTS } }, { reply: 'opt_out' }] },
+      }),
+    );
+    if (applied + failed > 0) this.logger.log({ tenantId, applied, failed }, 'Webhook guardado aplicado');
+    return { applied, failed, blocking: blocking > 0 };
   }
 
   private async reply(m: z.infer<typeof MessageSchema>): Promise<{ applied: number; held: number }> {
