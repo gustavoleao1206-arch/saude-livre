@@ -16,6 +16,9 @@ export const AUDIT_ACTIONS = [
   'auth.mfa_trusted_device_used',
   'auth.trusted_device_revoked',
   'auth.password_changed',
+  // (0.36.0, ADR-0035) A redefinição de senha por e-mail: sem o token, sem a senha e sem o e-mail em claro.
+  'auth.password_reset_requested',
+  'auth.password_reset_completed',
   'auth.session_revoked',
   'auth.access_denied',
   'me.active_unit_changed',
@@ -383,6 +386,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'auth.mfa_trusted_device_used': 'Acesso por dispositivo confiável',
   'auth.trusted_device_revoked': 'Dispositivo confiável removido',
   'auth.password_changed': 'Senha alterada',
+  'auth.password_reset_requested': 'Link de redefinição de senha enviado por e-mail',
+  'auth.password_reset_completed': 'Senha redefinida pelo link do e-mail',
   'auth.session_revoked': 'Sessão encerrada',
   'auth.access_denied': 'Acesso negado',
   'me.active_unit_changed': 'Unidade ativa alterada',

@@ -18,6 +18,7 @@ import { addTransferRows, type TransferFixture } from '../support/transfers.js';
 import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
 import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
 import { addBrandRows, type BrandFixture } from '../support/brand.js';
+import { addPasswordResetRows, type PasswordResetFixture } from '../support/password-resets.js';
 import {
   addIntercompanyRows,
   entryInsert,
@@ -27,14 +28,18 @@ import {
 } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
 
-/** A rede de teste com as linhas do M08 (ADR-0013), do M10a (ADR-0024), do M10c (ADR-0030) e do M15 (ADR-0027 e 0029). */
+/**
+ * A rede de teste com as linhas do M08 (ADR-0013), do M10a (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027 e 0029) e
+ * da redefinição de senha (ADR-0035).
+ */
 type TenantFixture = BaseFixture &
   ApplicationFixture &
   TransferFixture &
   NotificationFixture &
   IntercompanyFixture &
   TenantExportFixture &
-  BrandFixture;
+  BrandFixture &
+  PasswordResetFixture;
 const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
   const base = await createTenantFixture(client, label);
   const transfers = await addTransferRows(client, base);
@@ -46,6 +51,7 @@ const withApplications = async (client: PrismaClient, owner: PrismaClient, label
     ...(await addIntercompanyRows(client, { ...base, ...transfers })),
     ...(await addTenantExportRows(client, owner, base)),
     ...(await addBrandRows(client, owner, base)),
+    ...(await addPasswordResetRows(client, base)),
   };
 };
 
@@ -262,6 +268,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'intercompany_closings',
       'intercompany_closing_pairs',
       'intercompany_closing_entries',
+      // ADR-0035: o link de redefinição só muda as colunas do fechamento (usado, invalidado), sem exclusão (a limpeza
+      // é da função do dono).
+      'password_reset_tokens',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -474,6 +483,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         intercompany_closings: 1,
         intercompany_closing_pairs: 1,
         intercompany_closing_entries: 1,
+        password_reset_tokens: 1,
       });
     });
 
@@ -1221,6 +1231,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, 99, '2000-01-01', 'closed', current_date, now(), $2::uuid)`,
         t.tenantId,
         t.userId,
+      ],
+      password_reset_tokens: (t) => [
+        `INSERT INTO password_reset_tokens (tenant_id, user_id, token_hash, expires_at)
+         VALUES ($1::uuid, $2::uuid, $3, now() + interval '30 minutes')`,
+        t.tenantId,
+        t.userId,
+        hash(),
       ],
       intercompany_closing_entries: (t) => [
         `INSERT INTO intercompany_closing_entries (tenant_id, closing_id, entry_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,

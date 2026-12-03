@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { config, proxy } from "@/proxy";
-import { requiresSession, SESSION_ROUTE_SEGMENTS } from "./session-gate";
+import { PUBLIC_AUTH_ROUTES, requiresSession, SESSION_ROUTE_SEGMENTS } from "./session-gate";
 
 // O Vitest roda a partir de apps/web.
 const appGroup = join(process.cwd(), "src/app/(app)");
@@ -25,6 +25,13 @@ describe("rotas que exigem sessão", () => {
     "%s não exige",
     (path) => expect(requiresSession(path)).toBe(false),
   );
+  // ADR-0035: a redefinição de senha por e-mail é feita sem sessão (quem esqueceu a senha não entra).
+  it.each([...PUBLIC_AUTH_ROUTES])("%s (rota de acesso) não exige sessão", (path) =>
+    expect(requiresSession(path)).toBe(false),
+  );
+  it("as rotas de acesso não são pastas do grupo (app)", () => {
+    for (const path of PUBLIC_AUTH_ROUTES) expect(SESSION_ROUTE_SEGMENTS).not.toContain(path.slice(1));
+  });
 });
 
 describe("proxy", () => {

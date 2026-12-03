@@ -48,7 +48,7 @@ describe('marca por rede (M15d, ADR-0029)', () => {
 
   beforeAll(async () => {
     owner = createOwnerClient();
-    t = await createTestApp();
+    t = await createTestApp({ env: { MAIL_PROVIDER: 'disabled' } });
   });
 
   beforeEach(async () => {
@@ -149,7 +149,8 @@ describe('marca por rede (M15d, ADR-0029)', () => {
 
     const anonymous = new TestBrowser(t);
     const none = (await anonymous.get('/public/brand?host=ninguem.exemplo.test')).body as PublicBrand;
-    expect(none).toEqual({ tenant: null, demonstration: true });
+    // (ADR-0035) Com o e-mail desligado (padrão dos testes), o login manda procurar o administrador.
+    expect(none).toEqual({ tenant: null, demonstration: true, passwordResetByEmail: false });
 
     await setTenantDomain(owner, { slug, hostname: 'Clinica.Exemplo.TEST', operator: OPERATOR });
     const brand = (await anonymous.get('/public/brand?host=clinica.exemplo.test:3100')).body as PublicBrand;

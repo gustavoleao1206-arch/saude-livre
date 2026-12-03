@@ -3,6 +3,13 @@ import { ApiBody, ApiNoContentResponse, ApiOperation, ApiTags, getSchemaPath } f
 import {
   type AuthStatusResponse,
   AuthStatusResponseSchema,
+  type ForgotPasswordRequest,
+  ForgotPasswordRequestSchema,
+  PASSWORD_RESET_REQUESTED_MESSAGE,
+  type PasswordResetRequested,
+  PasswordResetRequestedSchema,
+  type ResetPasswordRequest,
+  ResetPasswordRequestSchema,
   type LoginRequest,
   LoginRequestSchema,
   type LoginResponse,
@@ -30,6 +37,7 @@ import { ApiProblems, ResponseSchema } from '../../core/serialization/response-s
 import { AuthRateLimit } from '../../core/throttling/auth-rate-limit.js';
 import { AuthService } from './auth.service.js';
 import { MfaService } from './mfa.service.js';
+import { PasswordResetService } from './password-reset.service.js';
 
 /**
  * Autenticação (M01 4.1). Todas as rotas exigem o cabeçalho CSRF `x-sl-requested-with: fetch`
@@ -43,6 +51,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly mfa: MfaService,
     private readonly cookies: AuthCookies,
+    private readonly passwordReset: PasswordResetService,
   ) {}
 
   @Post('login')
@@ -190,6 +199,61 @@ export class AuthController {
     );
     this.cookies.apply(res, result);
     return { status: result.status };
+  }
+
+  @Post('password/forgot')
+  @Public()
+  @AuthRateLimit()
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    operationId: 'requestPasswordReset',
+    summary: 'Pede o link de redefinição de senha por e-mail',
+    description:
+      'Responde SEMPRE 202 com a mesma mensagem e no mesmo tempo, exista ou não a conta. Cada conta ativa com o ' +
+      'e-mail (uma por rede) recebe um link `<origem>/redefinir-senha#token=<token>`, válido por 30 minutos e uma vez; ' +
+      'o pedido novo invalida os anteriores; no máximo 3 e-mails por conta por hora (acima, o mesmo 202 sem e-mail). ' +
+      'O e-mail sai depois da resposta. Com o envio de e-mail desligado no servidor, `auth.password_reset_unavailable`.',
+  })
+  @ResponseSchema(PasswordResetRequestedSchema, {
+    status: HttpStatus.ACCEPTED,
+    description: 'Pedido aceito (a mensagem não diz se o e-mail tem conta)',
+  })
+  @ApiProblems('validation_failed', 'auth.csrf_failed', 'auth.rate_limited', 'auth.password_reset_unavailable')
+  async requestPasswordReset(
+    @Body({ schema: ForgotPasswordRequestSchema }) body: ForgotPasswordRequest,
+    @Req() req: Request,
+  ): Promise<PasswordResetRequested> {
+    await this.passwordReset.request(body.email, clientInfo(req));
+    return { message: PASSWORD_RESET_REQUESTED_MESSAGE };
+  }
+
+  @Post('password/reset')
+  @Public()
+  @AuthRateLimit()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    operationId: 'resetPassword',
+    summary: 'Cria a senha nova com o link do e-mail',
+    description:
+      'O `token` vem do fragmento do link (`#token=`). Link desconhecido, vencido, usado, substituído ou de conta ' +
+      'desativada: `auth.password_reset_invalid`, sem dizer qual. A senha nova segue a política da troca. Encerra ' +
+      'todas as sessões e os dispositivos confiáveis da conta e libera os bloqueios de login; o MFA continua. Não ' +
+      'abre sessão: a pessoa entra de novo pelo login.',
+  })
+  @ApiNoContentResponse({ description: 'Senha redefinida' })
+  @ApiProblems(
+    'validation_failed',
+    'auth.password_reset_invalid',
+    'auth.password_too_common',
+    'auth.password_reused',
+    'auth.csrf_failed',
+    'auth.rate_limited',
+  )
+  async resetPassword(
+    @Body({ schema: ResetPasswordRequestSchema }) body: ResetPasswordRequest,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.passwordReset.reset(body.token, body.newPassword, clientInfo(req));
   }
 
   @Post('mfa/enroll')

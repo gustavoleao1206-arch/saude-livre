@@ -64,7 +64,7 @@ sl_wipe_tenant_data() {
       "intercompany_settings", "intercompany_entries", "intercompany_closings", "intercompany_closing_pairs",
       "intercompany_closing_entries",
       "notification_seen", "notification_settings",
-      "tenant_exports", "tenant_export_chunks", "tenant_brands", "tenant_domains",
+      "tenant_exports", "tenant_export_chunks", "tenant_brands", "tenant_domains", "password_reset_tokens",
       "login_attempts", "platform_events"];
     const KEPT = ["permissions", "_prisma_migrations"];
     const client = new pg.Client({ connectionString: process.env.DATABASE_MIGRATION_URL });

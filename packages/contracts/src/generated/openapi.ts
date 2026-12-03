@@ -98,6 +98,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/auth/password/forgot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Pede o link de redefinição de senha por e-mail
+     * @description Responde SEMPRE 202 com a mesma mensagem e no mesmo tempo, exista ou não a conta. Cada conta ativa com o e-mail (uma por rede) recebe um link `<origem>/redefinir-senha#token=<token>`, válido por 30 minutos e uma vez; o pedido novo invalida os anteriores; no máximo 3 e-mails por conta por hora (acima, o mesmo 202 sem e-mail). O e-mail sai depois da resposta. Com o envio de e-mail desligado no servidor, `auth.password_reset_unavailable`.
+     */
+    post: operations['requestPasswordReset'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/auth/password/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cria a senha nova com o link do e-mail
+     * @description O `token` vem do fragmento do link (`#token=`). Link desconhecido, vencido, usado, substituído ou de conta desativada: `auth.password_reset_invalid`, sem dizer qual. A senha nova segue a política da troca. Encerra todas as sessões e os dispositivos confiáveis da conta e libera os bloqueios de login; o MFA continua. Não abre sessão: a pessoa entra de novo pelo login.
+     */
+    post: operations['resetPassword'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/auth/mfa/enroll': {
     parameters: {
       query?: never;
@@ -5814,6 +5854,8 @@ export interface components {
         | 'auth.rate_limited'
         | 'auth.password_confirmation_required'
         | 'auth.mfa_locked'
+        | 'auth.password_reset_invalid'
+        | 'auth.password_reset_unavailable'
         | 'access.forbidden'
         | 'access.unit_not_allowed'
         | 'access.cannot_manage_target'
@@ -6046,6 +6088,18 @@ export interface components {
       rememberDevice: boolean;
     };
     RequiredPasswordChangeRequest: {
+      newPassword: string;
+    };
+    ForgotPasswordRequest: {
+      /** Format: email */
+      email: string;
+    };
+    PasswordResetRequested: {
+      /** @enum {string} */
+      message: 'Se o e-mail tiver acesso ao sistema, enviamos um link para criar uma senha nova. Confira a caixa de entrada e o spam. O link vale por 30 minutos.';
+    };
+    ResetPasswordRequest: {
+      token: string;
       newPassword: string;
     };
     MfaEnrollRequest: {
@@ -6383,6 +6437,7 @@ export interface components {
     PublicBrand: {
       tenant: components['schemas']['Brand'] | null;
       demonstration: boolean;
+      passwordResetByEmail?: boolean;
     };
     LegalEntityPage: {
       items: components['schemas']['LegalEntity'][];
@@ -7118,6 +7173,8 @@ export interface components {
         | 'auth.mfa_trusted_device_used'
         | 'auth.trusted_device_revoked'
         | 'auth.password_changed'
+        | 'auth.password_reset_requested'
+        | 'auth.password_reset_completed'
         | 'auth.session_revoked'
         | 'auth.access_denied'
         | 'me.active_unit_changed'
@@ -15103,6 +15160,132 @@ export interface operations {
       };
     };
   };
+  requestPasswordReset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ForgotPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Pedido aceito (a mensagem não diz se o e-mail tem conta) */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PasswordResetRequested'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.password_reset_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  resetPassword: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetPasswordRequest'];
+      };
+    };
+    responses: {
+      /** @description Senha redefinida */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem (application/problem+json): `validation_failed`, `auth.password_reset_invalid` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.password_too_common`, `auth.password_reused` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   enrollMfa: {
     parameters: {
       query?: never;
@@ -18433,6 +18616,8 @@ export interface operations {
           | 'auth.mfa_trusted_device_used'
           | 'auth.trusted_device_revoked'
           | 'auth.password_changed'
+          | 'auth.password_reset_requested'
+          | 'auth.password_reset_completed'
           | 'auth.session_revoked'
           | 'auth.access_denied'
           | 'me.active_unit_changed'

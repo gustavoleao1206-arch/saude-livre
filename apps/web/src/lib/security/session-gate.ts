@@ -41,6 +41,13 @@ export const SESSION_ROUTE_SEGMENTS = [
   "vendas",
 ] as const;
 
+/**
+ * Rotas de acesso, sem sessão (fora do grupo `(app)`): o login e os passos dele, e a redefinição de senha por e-mail
+ * (ADR-0035) — o pedido do link e a tela do link, que recebe o token no fragmento (`#token=`). Não exigem sessão e
+ * levam formulários de credencial (ver `credential-forms.ts`).
+ */
+export const PUBLIC_AUTH_ROUTES = ["/login", "/esqueci-a-senha", "/redefinir-senha"] as const;
+
 const segments = new Set<string>(SESSION_ROUTE_SEGMENTS);
 
 function firstSegment(pathname: string): string {

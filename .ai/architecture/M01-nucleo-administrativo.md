@@ -3,9 +3,9 @@
 > **Fases A (análise), B (arquitetura) e C (contratos) — ✅ APROVADAS pelo proprietário em 06/11/2026, com ajustes.** O texto abaixo já incorpora as respostas reais do proprietário (registro completo na seção 5):
 > - **Papéis e MFA:** lista de papéis aprovada; MFA **obrigatório para administrador, gerente, financeiro e auditor**, com **dispositivo confiável de 4 h** (o MFA só é pedido de novo depois de mais de 4 horas sem acesso naquele dispositivo).
 > - **Sessão:** expira com **30 minutos** de inatividade; duração máxima de **12 horas**.
-> - **E-mail: recusado.** Não há convite, recuperação de senha nem qualquer envio de e-mail. O administrador cria o usuário no painel e o sistema gera uma **senha provisória** (exibida uma única vez, válida por **72 horas**, troca obrigatória no primeiro acesso). Mailpit e provedor de e-mail saem do escopo.
+> - **E-mail: recusado.** *(Revisto em 02/12/2026 só para a redefinição de senha: o proprietário pediu que a senha esquecida possa ser redefinida por e-mail — ADR-0035. Convites e alertas continuam sem e-mail.)* Não há convite, recuperação de senha nem qualquer envio de e-mail. O administrador cria o usuário no painel e o sistema gera uma **senha provisória** (exibida uma única vez, válida por **72 horas**, troca obrigatória no primeiro acesso). Mailpit e provedor de e-mail saem do escopo.
 > - **Dados:** **fictícios** até o proprietário enviar os cadastros reais. **Administrador inicial: Luis Thiago Leão Amorim** (nome padrão do bootstrap; o e-mail é digitado na execução e não fica no repositório).
-> - **Dependências:** `qrcode` **aprovada** (QR do MFA, web). `nodemailer` foi aprovada, mas é **desnecessária** sem e-mail e não será instalada.
+> - **Dependências:** `qrcode` **aprovada** (QR do MFA, web). `nodemailer` foi aprovada, mas é **desnecessária** sem e-mail e não será instalada. *(02/12/2026: instalada na 10.6.0 para a redefinição de senha, ADR-0035.)*
 > - Ajuste técnico na implementação: hash de senha com `@node-rs/argon2` (argon2id, binários pré-compilados com proveniência, sem script de instalação) em vez de `argon2`.
 >
 > **Contratos `@sl/contracts` 0.2.0** revisados após revisão adversária (06/11/2026): catálogo de códigos de erro, permissões só de rede, regras de contenção entre administradores, rotas que faltavam, opções para selects, CNPJ alfanumérico, mensagens em português e serialização das respostas. Mapa completo rota → esquema na seção 4 e em `.ai/contracts/CHANGELOG.md`.
@@ -322,7 +322,7 @@ Catálogo completo, com status e mensagem pt-BR, em `packages/contracts/src/prob
 |---|---|---|
 | 1 | Papéis predefinidos e MFA | Aprovado. MFA obrigatório para administrador, gerente, financeiro e auditor, pedido de novo só depois de **mais de 4 h sem acesso** naquele dispositivo (dispositivo confiável). |
 | 2 | Tempos de sessão | Aprovado: **30 minutos** de inatividade e **12 horas** no máximo. |
-| 3 | E-mail para convite e redefinição de senha | **Não.** Sem e-mail: o administrador cria o usuário no painel com senha provisória (72 h, troca obrigatória); quem esquece a senha procura o administrador. Mailpit e provedor de e-mail descartados. |
+| 3 | E-mail para convite e redefinição de senha | **Não** *(redefinição de senha revista em 02/12/2026: sim, por e-mail, ADR-0035)*. Sem e-mail: o administrador cria o usuário no painel com senha provisória (72 h, troca obrigatória); quem esquece a senha procura o administrador. Mailpit e provedor de e-mail descartados. |
 | 4 | Dados da rede para homologação | Dados **fictícios** até o envio dos cadastros reais. Administrador inicial: **Luis Thiago Leão Amorim**. |
 | 5 | Novas dependências | `qrcode` aprovada (web). `nodemailer` aprovada, mas desnecessária sem e-mail — não será instalada. O TOTP é implementado com `node:crypto` e testado contra os vetores oficiais da RFC 6238. |
 
