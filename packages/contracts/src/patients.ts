@@ -42,6 +42,15 @@ import { InitialConsentInputSchema } from './consents.js';
 export const PATIENT_SEARCH_MAX_RESULTS = 50;
 /** "Últimos cadastros abertos" do próprio usuário (tela inicial). */
 export const PATIENT_RECENT_MAX = 20;
+/** ADR-0036: tamanhos de página da lista completa (`GET /patients`); o padrão é 50. */
+export const PATIENT_LIST_PAGE_SIZES = [25, 50, 100] as const;
+export const PATIENT_LIST_DEFAULT_PAGE_SIZE = 50;
+/** ADR-0036: letras do filtro pela inicial do nome exibido (sem acento). */
+// prettier-ignore
+export const PATIENT_LIST_INITIALS = [
+  'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+  'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+] as const;
 /** Responsáveis ativos por pessoa. */
 export const PATIENT_GUARDIANS_MAX = 4;
 export const PATIENT_PHONES_MAX = 2;
@@ -628,6 +637,42 @@ export const PatientRecentListSchema = z
   .object({ items: z.array(PatientListItemSchema) })
   .meta({ id: 'PatientRecentList' });
 export type PatientRecentList = z.infer<typeof PatientRecentListSchema>;
+
+/**
+ * `GET /patients` (`patients.list`, ADR-0036): a lista completa da rede, em páginas numeradas, pelo nome exibido (sem
+ * acento). A URL leva só números, o id da unidade e uma letra, nunca dado pessoal. Cada página conta uma busca no
+ * limite de buscas (`patient.usage_limit_reached`) e grava `patient.listed`, sem nomes.
+ */
+export const PatientListQuerySchema = z.object({
+  /** A partir de 1. Uma página além da última volta vazia, com o total. */
+  page: z.coerce.number<number>({ error: 'Página inválida' }).int().min(1).max(100_000).default(1),
+  pageSize: z.coerce
+    .number<number>({ error: 'Tamanho de página inválido' })
+    .int()
+    .refine((n) => (PATIENT_LIST_PAGE_SIZES as readonly number[]).includes(n), 'Use 25, 50 ou 100 por página')
+    .default(PATIENT_LIST_DEFAULT_PAGE_SIZE)
+    .describe('25, 50 ou 100 itens por página (padrão 50)'),
+  /** Unidade onde a pessoa foi cadastrada (qualquer unidade da rede: o paciente é da rede). */
+  registeredUnitId: UuidSchema.optional(),
+  /** Inicial do nome exibido, sem acento. */
+  initial: z.enum(PATIENT_LIST_INITIALS, { error: 'Use uma letra de A a Z' }).optional(),
+  status: z.enum(['active', 'inactive', 'all'], { error: 'Use active, inactive ou all' }).default('active'),
+});
+/** Tipo de entrada (web/mocks). */
+export type PatientListQuery = z.input<typeof PatientListQuerySchema>;
+/** Tipo já validado (controller da API). */
+export type PatientListQueryParsed = z.output<typeof PatientListQuerySchema>;
+
+export const PatientPageSchema = z
+  .object({
+    items: z.array(PatientListItemSchema),
+    /** Total com os filtros pedidos (todas as páginas). */
+    total: z.number().int().min(0),
+    page: z.number().int().min(1),
+    pageSize: z.number().int().min(1),
+  })
+  .meta({ id: 'PatientPage' });
+export type PatientPage = z.infer<typeof PatientPageSchema>;
 
 export const DUPLICATE_REASONS = [
   'cpf',

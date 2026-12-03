@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type ConsentEvent,
@@ -28,6 +28,10 @@ import {
   PatientIdentifiersSchema,
   PatientInactivateRequestSchema,
   type PatientInactivateRequest,
+  type PatientListQueryParsed,
+  PatientListQuerySchema,
+  type PatientPage,
+  PatientPageSchema,
   type PatientRecentList,
   PatientRecentListSchema,
   PatientReactivateRequestSchema,
@@ -103,6 +107,27 @@ export class PatientsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<PatientSearchResult> {
     return this.patients.search(auth, meta.client, body);
+  }
+
+  @Get()
+  @RequirePermission('patients.list')
+  @ApiOperation({
+    operationId: 'listPatients',
+    summary: 'Lista completa de pacientes da rede, em páginas (ADR-0036)',
+    description:
+      'Só com `patients.list` (por padrão, só o Administrador da rede). Ordem pelo nome exibido, sem acento; páginas ' +
+      'de 25, 50 ou 100 com o total; filtros pela unidade do cadastro, pela inicial e pela situação. A URL não leva ' +
+      'dado pessoal. Cada página conta uma busca no limite de buscas (`patient.usage_limit_reached`) e grava ' +
+      '`patient.listed`, sem nomes.',
+  })
+  @ResponseSchema(PatientPageSchema, { description: 'Uma página, com o total (nome exibido e máscara curta)' })
+  @ApiProblems(...READ_PROBLEMS, 'validation_failed', 'patient.usage_limit_reached')
+  list(
+    @Query({ schema: PatientListQuerySchema }) query: PatientListQueryParsed,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<PatientPage> {
+    return this.patients.list(auth, meta.client, query);
   }
 
   @Get('recent')
