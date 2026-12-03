@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useSession } from "@/lib/session/session-provider";
 import { createApplicationsData } from "./data";
-import { createPatientsData } from "@/features/patients/data";
 import { createSalesData } from "@/features/sales/data";
 import { problemMessage } from "@/lib/api/problem";
 export { Modal } from "@/features/purchases/shared";
@@ -13,7 +12,6 @@ export function useApplications() {
     () => ({
       session,
       api: createApplicationsData(session),
-      patients: createPatientsData(session),
       sales: createSalesData(session),
       timezone: session.units.find((u) => u.id === session.activeUnitId)?.timezone ?? "America/Maceio",
     }),

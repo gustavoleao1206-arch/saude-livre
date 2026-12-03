@@ -15,8 +15,8 @@ import { z } from 'zod';
  *   inexistente E para senha errada; o bloqueio (`auth.account_locked`) é contado pelo e-mail
  *   informado × origem (IP ou dispositivo confiável), exista ou não a conta (0.2.2);
  *   `auth.account_disabled` e `auth.temporary_password_expired` só saem DEPOIS de a senha conferir;
- * - o web só redireciona para o login em `auth.unauthenticated` e `auth.session_expired`
- *   (não em qualquer 401).
+ * - o web só redireciona para o login em `auth.unauthenticated`, `auth.session_expired` e (0.37.0)
+ *   `auth.tenant_suspended` (a rede suspensa encerra as sessões; o login mostra o aviso), não em qualquer 401.
  *
  * Fallbacks: erro não mapeado sai como `internal_error` (500, sem detalhes internos) e rota ou
  * registro inexistente — inclusive de outro tenant ou de unidade sem acesso — como

@@ -6964,6 +6964,13 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => atk.admin.get(`/dose-entitlements?unitId=${atk.unitId}&saleId=${id}`),
         vic.comercial.vendaId,
       );
+      // (0.37.0) A dose pelo id: a de outro tenant é como a inexistente (página vazia).
+      await comoInexistente(
+        v,
+        'dose de outro tenant pelo entitlementId',
+        (id) => atk.admin.get(`/dose-entitlements?unitId=${atk.unitId}&entitlementId=${id}`),
+        vic.comercial.direitoId,
+      );
     },
     contencao: na(SEM_ALVO),
   },

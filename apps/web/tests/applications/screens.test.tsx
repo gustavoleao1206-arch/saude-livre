@@ -27,6 +27,7 @@ const calls = vi.hoisted(() => ({
   record: vi.fn(),
   statement: vi.fn(),
   entitlements: vi.fn(),
+  patientGet: vi.fn(),
   nextError: undefined as C.ProblemCode | undefined,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: calls.replace }) }));
@@ -65,24 +66,20 @@ vi.mock("@/features/packages/data", () => ({
   createPackagesData: () => ({ statement: calls.statement }),
 }));
 vi.mock("@/features/sales/data", async () => ({
-  createSalesData: () => ({
+  createSalesData: (session: C.SessionContext) => ({
     entitlements: async (query: C.DoseEntitlementListQuery) => {
       calls.entitlements(query);
-      return (await import("@/mocks/applications/data")).entitlements(query);
+      return (await import("@/mocks/applications/data")).entitlements(query, undefined, session);
     },
   }),
 }));
+// (0.37.0) A aplicação não lê a ficha do paciente: os responsáveis vêm nas opções. Uma leitura aqui é um defeito.
 vi.mock("@/features/patients/data", () => ({
   createPatientsData: () => ({
-    get: async (id: string) => ({
-      guardians: db.patients
-        .find((p) => p.personId === id)!
-        .guardians.map((g) => ({
-          id: applicationId(90),
-          endedAt: null,
-          guardian: { id: g.personId, displayName: g.name, status: g.active ? "active" : "inactive" },
-        })),
-    }),
+    get: async (id: string) => {
+      calls.patientGet(id);
+      throw new ProblemError(problemFromCode("access.forbidden"));
+    },
   }),
 }));
 beforeAll(installBrowserMocks);
@@ -200,54 +197,62 @@ describe("Fila e aplicação M08", () => {
     }
     expect(calls.entitlements).toHaveBeenCalledTimes(6);
   });
-  it.each([2, 3, 0])("abre o direito do link no grupo correto (índice %s) e limpa a URL ao fechar", async (index) => {
+  /** As buscas da dose do link: uma chamada só, pela dose (contratos 0.37.0), sem varrer as páginas da fila. */
+  const linkSearches = () => calls.entitlements.mock.calls.filter(([q]) => q.entitlementId).map(([q]) => q);
+  it.each([2, 3, 0])("abre o direito do link (índice %s) com uma chamada só e limpa a URL ao fechar", async (index) => {
     const user = userEvent.setup();
     const entitlement = db.entitlements[index]!;
     mount(<ApplicationsPage entitlementId={entitlement.id} />);
     await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
     expect(calls.options).toHaveBeenCalledWith({ unitId: entitlement.soldUnitId, entitlementId: entitlement.id });
-    expect(calls.entitlements.mock.calls.filter(([q]) => q.limit === 100).map(([q]) => q.status)).toEqual(
-      index === 2 ? ["reserved"] : index === 3 ? ["reserved", "scheduled"] : ["reserved", "scheduled", "pending"],
-    );
+    expect(linkSearches()).toEqual([
+      { unitId: getMockSession().activeUnitId, entitlementId: entitlement.id, limit: 1 },
+    ]);
+    // A fila continua listando os três grupos, sem a dose do link (nem a pessoa).
+    expect(calls.entitlements.mock.calls.filter(([q]) => !q.entitlementId).map(([q]) => q.status)).toEqual([
+      "reserved",
+      "scheduled",
+      "pending",
+    ]);
+    expect(calls.entitlements.mock.calls.every(([q]) => q.personId === undefined)).toBe(true);
     await user.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(calls.replace).toHaveBeenCalledWith("/aplicacoes");
     await screen.findByText("Clara Reserva Exemplo");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls.options).toHaveBeenCalledTimes(1);
   });
-  it("localiza o direito na segunda página de 100", async () => {
+  it("abre e aplica a dose agendada vendida em outra unidade do mesmo CNPJ (M10-2), que a fila da unidade não lista", async () => {
+    const user = userEvent.setup();
+    const session = getMockSession();
     const target = db.entitlements[3]!;
-    for (let n = 0; n < 100; n++) db.entitlements.unshift({ ...target, id: applicationId(200 + n) });
+    target.soldUnitId = session.units[1]!.id;
+    expect(session.units[1]!.legalEntityId).toBe(session.units[0]!.legalEntityId);
     mount(<ApplicationsPage entitlementId={target.id} />);
     await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
-    expect(calls.entitlements.mock.calls.filter(([q]) => q.limit === 100).map(([q]) => [q.status, q.cursor])).toEqual([
-      ["reserved", undefined],
-      ["scheduled", undefined],
-      ["scheduled", applicationId(200)],
-    ]);
-    expect(calls.options).toHaveBeenCalledWith(expect.objectContaining({ entitlementId: target.id }));
+    expect(screen.queryByText("Esta dose não está mais em aberto nesta unidade.")).not.toBeInTheDocument();
+    expect(linkSearches()).toEqual([{ unitId: session.activeUnitId, entitlementId: target.id, limit: 1 }]);
+    await screening(user);
+    await next(user);
+    await finish(user);
+    expect(await screen.findByRole("heading", { name: "Aplicação registrada" })).toBeVisible();
+    expect(calls.apply).toHaveBeenCalledWith(
+      expect.objectContaining({ unitId: session.activeUnitId, entitlementId: target.id }),
+    );
+    expect(target).toMatchObject({ status: "applied", applicationUnitId: session.activeUnitId });
   });
-  it("limita a busca a dez páginas de 100 por grupo e mantém a fila no aviso", async () => {
-    for (const [i, status] of ["reserved", "scheduled", "pending"].entries()) {
-      const first = db.entitlements.find((item) => item.status === status)!;
-      for (let n = 0; n < 1001; n++) db.entitlements.push({ ...first, id: applicationId(2000 + i * 2000 + n) });
-    }
+  it("dose desconhecida: uma chamada só e o aviso, com a fila", async () => {
     mount(<ApplicationsPage entitlementId={applicationId(9999)} />);
     const notice = await screen.findByText("Esta dose não está mais em aberto nesta unidade.");
     expect(notice).toHaveAttribute("role", "status");
-    const searches = calls.entitlements.mock.calls.filter(([q]) => q.limit === 100);
-    expect(searches.map(([q]) => q.status)).toEqual([
-      ...Array(10).fill("reserved"),
-      ...Array(10).fill("scheduled"),
-      ...Array(10).fill("pending"),
-    ]);
+    expect(linkSearches()).toHaveLength(1);
     expect(screen.getAllByRole("region")).toHaveLength(3);
     expect(calls.options).not.toHaveBeenCalled();
   });
-  it.each(["applied", "other-unit"])("avisa quando o direito está indisponível: %s", async (reason) => {
+  it.each(["applied", "other-entity"])("avisa quando o direito está indisponível: %s", async (reason) => {
     const target = db.entitlements[2]!;
     if (reason === "applied") target.status = "applied";
-    else target.soldUnitId = getMockSession().units[1]!.id;
+    // Outra unidade de outro CNPJ: a dose avulsa não vale aqui (sem a chave da rede).
+    else target.soldUnitId = getMockSession().units[2]!.id;
     mount(<ApplicationsPage entitlementId={target.id} />);
     expect(await screen.findByText("Esta dose não está mais em aberto nesta unidade.")).toHaveAttribute(
       "role",
@@ -437,6 +442,59 @@ describe("Fila e aplicação M08", () => {
     expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
     expect(screen.getByText(/Se não houver lotes disponíveis/)).toBeVisible();
     expect(calls.apply).not.toHaveBeenCalled();
+  });
+  it("o Aplicador, sem patients.read, aplica no menor com os responsáveis ativos das opções", async () => {
+    const user = userEvent.setup();
+    const admin = getMockSession("admin");
+    const base = getMockSession("aplicador");
+    const session = { ...base, permissions: [...base.permissions, "applications.write" as const] };
+    expect(session.permissions).not.toContain("patients.read");
+    db.registries[session.user.id] = db.registries[admin.user.id]!;
+    // Um vínculo encerrado não aparece.
+    db.patients[1]!.guardians.push({ personId: applicationId(81), name: "Responsável Encerrado", active: false });
+    mount(<ApplicationsPage />, session);
+    await user.click(
+      await screen.findByRole("button", { name: "Aplicar Vacina de demonstração em Bia Menor Exemplo" }),
+    );
+    await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+    const select = screen.getByLabelText(/Responsável presente/);
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Selecione o responsável", "Responsável Exemplo"]);
+    await user.selectOptions(select, applicationId(80));
+    await screening(user);
+    await next(user);
+    await finish(user);
+    expect(await screen.findByRole("heading", { name: "Aplicação registrada" })).toBeVisible();
+    expect(calls.apply).toHaveBeenCalledWith(expect.objectContaining({ guardianId: applicationId(80) }));
+    expect(calls.patientGet).not.toHaveBeenCalled();
+  });
+  it("menor sem responsável ativo: a lista vem vazia e a tela pede a atualização do cadastro", async () => {
+    const user = userEvent.setup();
+    db.patients[1]!.guardians[0]!.active = false;
+    await start(user, true);
+    expect(within(screen.getByLabelText(/Responsável presente/)).getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByText(/Nenhum responsável com vínculo ativo/)).toBeVisible();
+    await next(user);
+    expect(await screen.findByText("Selecione o responsável presente.")).toBeVisible();
+    expect(calls.patientGet).not.toHaveBeenCalled();
+  });
+  it("adulto: as opções não trazem responsáveis e o registro vai sem responsável", async () => {
+    const options = await createApplicationsData(getMockSession()).options({
+      unitId: getMockSession().activeUnitId!,
+      entitlementId: db.entitlements[0]!.id,
+    });
+    expect(options.patient).toMatchObject({ isMinor: false, guardians: [] });
+    const minor = await createApplicationsData(getMockSession()).options({
+      unitId: getMockSession().activeUnitId!,
+      entitlementId: db.entitlements[1]!.id,
+    });
+    expect(minor.patient.guardians).toEqual([{ id: applicationId(80), displayName: "Responsável Exemplo" }]);
+    await expect(
+      createApplicationsData(getMockSession()).apply({ ...validInput(), guardianId: applicationId(80) }),
+    ).rejects.toMatchObject({ code: "validation_failed" });
   });
   it("associa o detail da API ao responsável presente", async () => {
     const user = userEvent.setup();

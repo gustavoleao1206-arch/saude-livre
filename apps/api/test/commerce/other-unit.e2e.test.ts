@@ -239,6 +239,72 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
     expect(gravada).toEqual({ soldUnitId: mcz, applicationUnitId: rec, status: 'applied' });
   });
 
+  it('(0.37.0) a dose pelo entitlementId: na unidade, utilizável em outra do mesmo CNPJ, vazia fora dela, recusada sem permissão ou fora do alcance', async () => {
+    const paga = await venda(true);
+    const dose = await doseDa(paga.id);
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const aplicadorRec = (
+      await createUser(t, admin, { memberships: [{ roleId: papeis.vaccinator, unitId: rec }] }, { login: true })
+    ).browser!;
+    const pagina = async (nav: TestBrowser, unidade: string, filtros = '') => {
+      const res = await nav.get(`/dose-entitlements?unitId=${unidade}&entitlementId=${dose.id}${filtros}`, {
+        headers: { 'X-Unit-Id': unidade },
+      });
+      expectStatus(res, 200);
+      return DoseEntitlementPageSchema.parse(res.body);
+    };
+
+    // Vendida na MCZ: a MCZ a vê, só ela.
+    expect((await pagina(admin, mcz)).items.map((d) => d.id)).toEqual([dose.id]);
+    // Na REC (mesmo CNPJ, M10-2): o Aplicador da REC a acha pela dose, sem a pessoa e sem ver a venda.
+    const naRec = await pagina(aplicadorRec, rec);
+    expect(naRec).toEqual({ items: [expect.objectContaining({ id: dose.id, soldUnitId: mcz })], nextCursor: null });
+    // Quem aplica não vê a venda: nem o pagador nem valores na dose.
+    expect(Object.keys(naRec.items[0]!).filter((k) => /payer|price|total|amount/i.test(k))).toEqual([]);
+    // Os outros filtros continuam valendo.
+    expect((await pagina(aplicadorRec, rec, '&status=pending')).items).toHaveLength(1);
+    expect((await pagina(aplicadorRec, rec, '&status=applied')).items).toEqual([]);
+    expect((await pagina(admin, rec, `&personId=${familia.maeId}`)).items).toEqual([]);
+    expect((await pagina(admin, rec, `&personId=${familia.filhoId}`)).items).toHaveLength(1);
+    // Na SSA (outro CNPJ, sem a chave da rede): a página vazia, sem dizer que a dose existe.
+    expect(await pagina(admin, ssa)).toEqual({ items: [], nextCursor: null });
+    // Dose desconhecida: vazia.
+    const desconhecida = await admin.get(
+      `/dose-entitlements?unitId=${rec}&entitlementId=0193a4c2-1111-7000-8000-000000000009`,
+      { headers: { 'X-Unit-Id': rec } },
+    );
+    expect(DoseEntitlementPageSchema.parse(desconhecida.body)).toEqual({ items: [], nextCursor: null });
+
+    // Fora do alcance: o Aplicador da REC não pede a MCZ (nem a SSA).
+    for (const unidade of [mcz, ssa])
+      expectProblem(
+        await aplicadorRec.get(`/dose-entitlements?unitId=${unidade}&entitlementId=${dose.id}`),
+        400,
+        'validation_failed',
+      );
+    // Sem permissão (nem vendas nem aplicações na unidade): 403.
+    const papel = await admin.post('/roles', {
+      name: 'Só o estoque da unidade',
+      scope: 'unit',
+      permissions: ['stock.read'],
+    });
+    expectStatus(papel, 201);
+    const estoquista = (
+      await createUser(
+        t,
+        admin,
+        { memberships: [{ roleId: (papel.body as { id: string }).id, unitId: rec }] },
+        { login: true },
+      )
+    ).browser!;
+    expectProblem(
+      await estoquista.get(`/dose-entitlements?unitId=${rec}&entitlementId=${dose.id}`),
+      403,
+      'access.forbidden',
+    );
+    expectNoInternalFields([...aplicadorRec.responses, ...estoquista.responses]);
+  });
+
   it('M10-3: o caixa da REC acha a venda da MCZ pelo número e recebe o saldo na própria sessão', async () => {
     const aberta = await venda(false);
     const roles = await systemRoleIds(owner, net.tenantId);

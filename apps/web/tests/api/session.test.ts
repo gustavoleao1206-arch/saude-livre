@@ -30,6 +30,9 @@ describe("destinos de sessão", () => {
     expect(sessionRedirectFor("auth.session_expired")).toBe("/login?expirada=1");
     expect(sessionRedirectFor("auth.unauthenticated")).toBe("/login");
   });
+  it("rede suspensa (0.37.0) é fim de sessão: login com o código fixo, nunca o texto", () => {
+    expect(sessionRedirectFor("auth.tenant_suspended")).toBe("/login?suspensa=1");
+  });
   it("outros erros não redirecionam", () => {
     expect(sessionRedirectFor("access.forbidden")).toBeNull();
     expect(sessionRedirectFor("internal_error")).toBeNull();
@@ -82,6 +85,7 @@ describe("getSessionContext / requireSession (layout e páginas do grupo (app))"
   it.each([
     ["auth.unauthenticated", "/login"],
     ["auth.session_expired", "/login?expirada=1"],
+    ["auth.tenant_suspended", "/login?suspensa=1"],
     ["auth.mfa_required", "/login/mfa"],
     ["auth.mfa_enrollment_required", "/login/mfa/cadastro"],
     ["auth.password_change_required", "/login/nova-senha"],

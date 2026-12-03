@@ -5,7 +5,10 @@ import {
   APPLICATION_SITE_LABELS,
   APPLICATION_SITES,
   ApplicationCreateRequestSchema,
+  ApplicationGuardianOptionSchema,
+  ApplicationOptionsSchema,
   ApplicationReversalRequestSchema,
+  DoseEntitlementListQuerySchema,
   isApprovalPermission,
   isNetworkOnlyPermission,
   PERMISSION_CATALOG,
@@ -106,5 +109,52 @@ describe('M08 (0.8.0): registro de aplicações (ADR-0013)', () => {
     ] as const) {
       expect(problemCodeInfo(code), code).toBeDefined();
     }
+  });
+});
+
+describe('(0.37.0) correções da aplicação: a dose do link e os responsáveis do menor', () => {
+  const unitId = '0193a4c2-1111-7000-8000-000000000002';
+
+  it('a lista de doses aceita só aquela dose (entitlementId), um uuid, junto dos outros filtros', () => {
+    expect(DoseEntitlementListQuerySchema.parse({ unitId, entitlementId: uuid })).toMatchObject({
+      unitId,
+      entitlementId: uuid,
+      limit: 25,
+    });
+    expect(DoseEntitlementListQuerySchema.parse({ unitId, entitlementId: uuid, status: 'scheduled' })).toMatchObject({
+      status: 'scheduled',
+    });
+    expect(DoseEntitlementListQuerySchema.parse({ unitId })).not.toHaveProperty('entitlementId');
+    for (const entitlementId of ['abc', '', 123])
+      expect(DoseEntitlementListQuerySchema.safeParse({ unitId, entitlementId }).success, String(entitlementId)).toBe(
+        false,
+      );
+  });
+
+  it('as opções da aplicação trazem só o id e o nome dos responsáveis; ausentes só nos dados fictícios', () => {
+    const base = {
+      entitlementId: uuid,
+      patient: { personId: uuid, name: 'Bia Menor', isMinor: true },
+      vaccine: { id: uuid, name: 'Vacina', route: 'intramuscular' },
+      lots: [],
+      screening: { version: 1, questions: [] },
+      previousDoses: [],
+    };
+    expect(ApplicationOptionsSchema.parse(base).patient).not.toHaveProperty('guardians');
+    const guardians = [{ id: unitId, displayName: 'Mãe Exemplo' }];
+    const parsed = ApplicationOptionsSchema.parse({ ...base, patient: { ...base.patient, guardians } });
+    expect(parsed.patient.guardians).toEqual(guardians);
+    // Nada além do id e do nome (nem CPF, nem o vínculo): o que sobra é descartado.
+    expect(
+      ApplicationGuardianOptionSchema.parse({ id: unitId, displayName: 'Mãe Exemplo', cpf: '12345678909' }),
+    ).toEqual({ id: unitId, displayName: 'Mãe Exemplo' });
+    expect(ApplicationGuardianOptionSchema.safeParse({ id: 'x', displayName: 'Mãe' }).success).toBe(false);
+  });
+
+  it('a rede suspensa é um 403 com a mensagem para quem estava na tela', () => {
+    expect(problemCodeInfo('auth.tenant_suspended')).toMatchObject({
+      status: 403,
+      message: 'Esta rede está suspensa. Fale com a equipe responsável pelo sistema.',
+    });
   });
 });

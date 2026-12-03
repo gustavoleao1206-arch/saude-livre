@@ -12,9 +12,9 @@ import type { MockProfile } from "../../src/mocks/session";
 
 /** Prefixo dos tokens de sessão por perfil reconhecidos pela API fictícia. */
 export const PROFILE_TOKEN_PREFIX = "perfil-";
-/** Prefixo dos tokens cujo GET /me falha na API fictícia (`falha-<forbidden|internal|limite>`). */
+/** Prefixo dos tokens cujo GET /me falha na API fictícia (`falha-<forbidden|internal|limite|suspensa>`). */
 export const FAILURE_TOKEN_PREFIX = "falha-";
-export type MeFailure = "forbidden" | "internal" | "limite";
+export type MeFailure = "forbidden" | "internal" | "limite" | "suspensa";
 
 /** Porta do web (WEB_PORT permite rodar várias worktrees sem colisão). */
 export const WEB_PORT = Number(process.env.WEB_PORT ?? 3100);
