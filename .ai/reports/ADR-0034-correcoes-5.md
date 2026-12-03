@@ -75,7 +75,7 @@ Os arquivos principais:
 - **Quem recusa a rede lacrando**, na transação que grava: o guard (antes de gravar, C4), o `enter` do login, a escolha de rede, o pedido, o cancelamento e a confirmação da exportação (`requireWritable`), a redefinição de senha (`acceptsReset`), o `admin:recover` (`lockedTenantPhase`), a geração da exportação e a busca do login.
 - **O logout** não relê a fase. Ele só grava se a sessão ainda está aberta, e a marca derruba todas as sessões na mesma transação: um logout que pegou a sessão antes termina antes da marca (a marca espera a linha da sessão), e um depois não acha sessão aberta.
 - **`closed_at`** vem do relógio do banco no fim do lacre (`clock_timestamp()`), e não do relógio do processo no começo do comando.
-- **A comparação não cobre a marca.** Se o lacre não lacrar (mudou, espera, erro), a marca sai (`clearSealing`), e a rede volta ao encerramento. Se o comando morrer no meio, a marca fica: o mesmo comando ou a reativação a resolve.
+- **Se o lacre não fechar** (mudou, falta um passo, erro), a marca sai (`clearSealing`), e a rede volta ao encerramento, com o login de quem baixa. Se o comando morrer no meio, a marca fica: o mesmo comando ou a reativação a resolve.
 - **O login na rede em encerramento** ficou só para quem tem `admin.data.export`, no login, na escolha e no guard.
 - **Testes.** `tenant-closing`: no gancho entre a marca e a comparação, a sessão aberta antes recebe 401, o login recebe `auth.invalid_credentials`, a geração da exportação recusa, o webhook guarda, e não sobra sessão aberta. O lacre fecha depois disso. A recepção é recusada no encerramento sem registro. `password-reset`: no encerramento, a recepção não recebe o link e o link de antes deixa de valer; o administrador recebe e usa. Lacrando, ninguém recebe, nenhum link vale e nada é gravado.
 
@@ -240,4 +240,15 @@ Com 100 mil pessoas, a eliminação levou 31 s (26 s na quarta versão, numa tra
 
 ## Verificação
 
-Preenchida no fim, com a saída do `ferramentas/verificar.sh`.
+`bash ferramentas/verificar.sh` na worktree, em 03/12/2026, sobre o commit `2d25cd8`, com o `sl_integ_test` recriado antes (as 134 migrações aplicadas do zero pelo `prisma migrate deploy`, inclusive as 61 de um comando só com CONCURRENTLY) e o web na porta 3191:
+
+- contratos: 18 arquivos, 289 testes;
+- web: 161 arquivos, 2.915 testes;
+- API: 139 arquivos (5 pulados), 1.500 testes (30 pulados);
+- contrato OpenAPI em dia (sem mudança);
+- scope guard sem restrição (a branch não é do Codex);
+- gitleaks sem vazamento;
+- auditoria das dependências de produção: 1 vulnerabilidade baixa (e 1 ignorada pela configuração), abaixo do limite do comando;
+- Playwright: 278 testes passando.
+
+Terminou com "Tudo certo." na primeira rodada. Antes dela, o ensaio grande (100 mil pessoas) rodou à parte, fora da suíte.
