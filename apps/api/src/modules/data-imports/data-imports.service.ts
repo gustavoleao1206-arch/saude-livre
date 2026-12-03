@@ -1,3 +1,4 @@
+import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import {
@@ -85,6 +86,8 @@ interface Job {
   finishedAt: Date | null;
   /** A conferência cancelada para de consultar (a carga não para por isso: só no desligamento da API). */
   stop: boolean;
+  /** (ADR-0026) A rede foi suspensa no meio: a conferência e a carga param antes da próxima linha. */
+  suspended: boolean;
 }
 
 interface RunOutcome {
@@ -95,6 +98,11 @@ interface RunOutcome {
 /** A API desligou no meio da carga: o que já entrou fica, e a importação para como falha. */
 class ShutdownError extends Error {
   override readonly name = 'ApiShutdownError';
+}
+
+/** A rede foi suspensa no meio da carga: o que já entrou fica, e a importação para como falha. */
+class TenantSuspendedError extends Error {
+  override readonly name = 'TenantSuspendedError';
 }
 
 /** Contagens até a falha (a carga para no meio e o que já entrou fica). */
@@ -142,6 +150,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
 
   constructor(
     private readonly db: TenantDb,
+    private readonly jobTenants: JobTenantsService,
     private readonly context: TenantContext,
     private readonly audit: AuditService,
     private readonly clock: ClockService,
@@ -225,6 +234,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
       confirmed: null,
       finishedAt: null,
       stop: false,
+      suspended: false,
     };
     this.jobs.set(job.id, job);
     this.background(() => this.check(job, auth, client));
@@ -395,6 +405,8 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
       const outcome = await this.run(job, this.authFor(auth, job), client, true);
       // Cancelada no meio, ou a API desligando (a prévia ficaria pela metade).
       if (job.status !== 'checking' || this.closing) return;
+      // A rede suspensa no meio: a prévia ficaria pela metade, e a importação não fica pronta.
+      if (job.suspended) throw new PartialRunError(new TenantSuspendedError(), outcome.counts);
       job.preview = outcome.counts;
       job.issues = outcome.issues;
       job.issuesTotal = outcome.issues.length;
@@ -413,7 +425,9 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
     let outcome: RunOutcome;
     try {
       outcome = await this.run(job, auth, client, false);
-      // Parou no desligamento antes do fim: não é "concluída".
+      // Parou no desligamento ou na suspensão da rede antes do fim: não é "concluída".
+      if (job.suspended && outcome.counts.total < job.rows)
+        throw new PartialRunError(new TenantSuspendedError(), outcome.counts);
       if (this.closing && outcome.counts.total < job.rows)
         throw new PartialRunError(new ShutdownError(), outcome.counts);
     } catch (error) {
@@ -456,6 +470,18 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
     this.finish(job, 'done');
   }
 
+  /**
+   * Para antes da próxima linha: no desligamento da API, na conferência cancelada e (ADR-0026) na rede suspensa no
+   * meio. A sessão de quem confirmou caiu na suspensão, mas a carga roda em segundo plano com ela guardada: por isso a
+   * rede é conferida a cada linha (uma leitura simples, sem trava).
+   */
+  private async shouldStop(job: Job, dryRun: boolean): Promise<boolean> {
+    if (this.closing || (dryRun && job.stop) || job.suspended) return true;
+    const active = await this.jobTenants.isActive(job.tenantId);
+    if (!active) job.suspended = true;
+    return !active;
+  }
+
   private run(job: Job, auth: RequestAuth, client: ClientInfo, dryRun: boolean): Promise<RunOutcome> {
     return job.kind === 'patients'
       ? this.runPatients(job, auth, client, dryRun)
@@ -483,7 +509,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
             live = counts;
             job.progress = { processed, total: rows.length };
           },
-          shouldStop: () => this.closing || (dryRun && job.stop),
+          shouldStop: () => this.shouldStop(job, dryRun),
         },
       );
       // Por linha: os motivos da revisão e os campos descartados, sem nenhum valor.
@@ -519,7 +545,7 @@ export class DataImportsService implements OnApplicationBootstrap, OnModuleDestr
         const seen = new Set<string>();
         let processed = 0;
         for (const raw of sheet.rows) {
-          if (this.closing || (dryRun && job.stop)) break;
+          if (await this.shouldStop(job, dryRun)) break;
           const row = mapSupplierRow(raw.line, raw.cells, columns);
           counts.total += 1;
           for (const w of row.warnings) counts.warnings[w] += 1;

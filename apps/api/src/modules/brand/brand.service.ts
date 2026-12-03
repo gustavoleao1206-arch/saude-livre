@@ -19,6 +19,7 @@ import type { Env } from '../../core/config/env.js';
 import { toBytes } from '../../core/crypto/secret-box.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
+import { MailDispatcher } from '../../core/mail/mail-dispatcher.service.js';
 import { PublicBrandLookup } from '../../core/tenancy/public-brand-lookup.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
@@ -44,6 +45,7 @@ const publicLogoUrl = (host: string, sha256: string) =>
  * - A sessão recebe a marca da própria rede (`SessionContext.brand`); o login recebe a do endereço, pelas funções
  *   SECURITY DEFINER `public_brand_by_host` e `public_brand_logo_by_host` (só nome e logotipo, nunca a rede).
  * - "Ambiente de demonstração" só fora de produção: `DATA_ENVIRONMENT` diferente de `real`.
+ * - (ADR-0035) `passwordResetByEmail`: a redefinição de senha por e-mail está ligada (`MAIL_PROVIDER`).
  */
 @Injectable()
 export class BrandService {
@@ -53,6 +55,7 @@ export class BrandService {
     private readonly audit: AuditService,
     private readonly clock: ClockService,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'DATA_ENVIRONMENT'>,
+    private readonly mail: MailDispatcher,
   ) {}
 
   get demonstration(): boolean {
@@ -89,6 +92,8 @@ export class BrandService {
     return {
       tenant: row ? { name: row.name, logoUrl: row.logoSha256 ? publicLogoUrl(host, row.logoSha256) : null } : null,
       demonstration: this.demonstration,
+      // (ADR-0035) O "Esqueci a senha" do login: o link por e-mail só com o envio ligado (`MAIL_PROVIDER`).
+      passwordResetByEmail: this.mail.enabled,
     };
   }
 

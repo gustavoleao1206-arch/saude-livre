@@ -23,6 +23,19 @@ function appWithLogs(): { app: express.Express; lines: () => string[] } {
     req.log.warn({ email: 'paciente@exemplo.test' }, 'aviso durante a requisição');
     res.json({ ok: true });
   });
+  app.post('/api/v1/auth/password/reset', (req, res) => {
+    // (ADR-0035) Um erro que carregue o corpo da redefinição: o token, a senha nova e o link.
+    req.log.error(
+      {
+        token: 'TokenSinteticoDaRedefinicao_0123456789abcdef',
+        newPassword: 'Senha nova sintética 2026',
+        input: { token: 'TokenSinteticoDaRedefinicao_0123456789abcdef', newPassword: 'Senha nova sintética 2026' },
+        link: 'http://localhost:3100/redefinir-senha#token=TokenSinteticoDaRedefinicao_0123456789abcdef',
+      },
+      'falha sintética',
+    );
+    res.status(204).end();
+  });
   app.get('/api/v1/calendar-feeds/:file', (_req, res) => {
     res.type('text/calendar').send('BEGIN:VCALENDAR');
   });
@@ -42,6 +55,15 @@ function appWithLogs(): { app: express.Express; lines: () => string[] } {
 }
 
 describe('logs sem dados pessoais', () => {
+  it('(ADR-0035) o token, a senha nova e o link da redefinição de senha não vão para o log', async () => {
+    const { app, lines } = appWithLogs();
+    await request(app).post('/api/v1/auth/password/reset').send({ token: 'x' });
+    const all = lines().join('\n');
+    expect(all).toContain('falha sintética');
+    expect(all).not.toContain('TokenSinteticoDaRedefinicao');
+    expect(all).not.toContain('Senha nova sintética');
+  });
+
   it('(M07) o token do link de assinatura .ics não vai para o log', async () => {
     const { app, lines } = appWithLogs();
     const token = 'TokenSinteticoDoFeed_0123456789abcdefghijkl';

@@ -1,6 +1,7 @@
 // ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança). O Codex pode IMPORTAR, não editar.
 //
-// Formulários de credencial (login, nova senha, MFA, cadastro do MFA, troca de senha) enviados
+// Formulários de credencial (login, nova senha, MFA, cadastro do MFA, troca de senha e, desde o ADR-0035, o pedido
+// do link e a redefinição de senha por e-mail) enviados
 // ANTES de o React assumir a página — JavaScript desligado, lento ou com erro, ou um gerenciador
 // de senhas que chama `form.submit()`. Camadas (revisão da C-04a):
 // 1. todo <form> tem method="post" (teste em forms.test.ts): o envio nativo nunca vira GET com a
@@ -8,8 +9,9 @@
 // 2. o botão de envio só habilita depois da hidratação (`useHydrated`), o que também bloqueia o
 //    envio implícito pelo Enter;
 // 3. o proxy.ts responde 303 (mesma rota, GET) ao POST nativo de uma página — o corpo é descartado
-//    sem ser processado — e descarta a query de /login* e /meu-perfil que traga credenciais
-//    (URL antiga, link ou extensão que ainda gere GET).
+//    sem ser processado — e descarta a query de /login*, /meu-perfil, /esqueci-a-senha e /redefinir-senha que traga
+//    credenciais (URL antiga, link ou extensão que ainda gere GET). O token da redefinição vem no FRAGMENTO
+//    (`#token=`), que nunca chega ao servidor; um `?token=` na query é descartado como qualquer credencial.
 import type { NextRequest } from "next/server";
 
 /** Nomes de campos dos formulários de credencial (os mesmos dos esquemas de @sl/contracts). */
@@ -22,13 +24,19 @@ export const CREDENTIAL_FIELDS = [
   "code",
   "recoveryCode",
   "rememberDevice",
+  // (ADR-0035) O token do link da redefinição de senha.
+  "token",
 ] as const;
 
 const fields = new Set<string>(CREDENTIAL_FIELDS);
 
+/** Rotas com formulário de credencial, fora do grupo /login (ADR-0035: o pedido do link e a redefinição). */
+const CREDENTIAL_PAGES = new Set<string>(["/meu-perfil", "/esqueci-a-senha", "/redefinir-senha"]);
+
 /** Rotas com formulário de credencial. */
 export function isCredentialFormPath(pathname: string): boolean {
-  return pathname === "/login" || pathname.startsWith("/login/") || pathname === "/meu-perfil";
+  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return path === "/login" || path.startsWith("/login/") || CREDENTIAL_PAGES.has(path);
 }
 
 /**

@@ -44,8 +44,15 @@ CNPJ_PROVIDER="${CNPJ_LOOKUP_PROVIDER:-$([ -n "${CI:-}" ] && echo disabled || ec
 # TRUST_PROXY=loopback (a configuração de produção com web e API no mesmo host): a API, só em
 # 127.0.0.1, confia apenas no salto do web, que repassa um único IP confiável (o teste faz o papel
 # do proxy de borda; ver e2e/support/env.ts, TRUSTED_PROXY_HOPS).
-(cd apps/api && NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
-  exec node dist/main.js >"$WORK/api.log" 2>&1) &
+# (ADR-0035) A redefinição de senha por e-mail: fora de produção, o envio simulado grava cada mensagem em
+# $WORK/mail (o spec abre o link de lá); em produção (CI=1) o simulado é recusado e o e-mail fica desligado.
+MAIL_ENV=()
+if [ "$API_NODE_ENV" != production ]; then
+  export E2E_MAIL_OUTBOX_DIR="$WORK/mail"
+  MAIL_ENV=(MAIL_PROVIDER=simulated MAIL_OUTBOX_DIR="$E2E_MAIL_OUTBOX_DIR")
+fi
+(cd apps/api && exec env ${MAIL_ENV[@]+"${MAIL_ENV[@]}"} NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
+  node dist/main.js >"$WORK/api.log" 2>&1) &
 API_PID=$!
 for _ in $(seq 1 60); do
   curl -fsS "http://127.0.0.1:$API_PORT/api/v1/health" >/dev/null 2>&1 && break

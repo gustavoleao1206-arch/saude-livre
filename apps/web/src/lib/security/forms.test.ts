@@ -40,11 +40,20 @@ describe("formulários", () => {
 });
 
 describe("credenciais fora da URL (proxy)", () => {
-  it.each(["/login", "/login/mfa", "/login/mfa/cadastro", "/login/nova-senha", "/meu-perfil"])(
-    "%s tem formulário",
-    (path) => expect(isCredentialFormPath(path)).toBe(true),
+  it.each([
+    "/login",
+    "/login/mfa",
+    "/login/mfa/cadastro",
+    "/login/nova-senha",
+    "/meu-perfil",
+    // ADR-0035: o pedido do link e a redefinição de senha por e-mail.
+    "/esqueci-a-senha",
+    "/redefinir-senha",
+    "/redefinir-senha/",
+  ])("%s tem formulário", (path) => expect(isCredentialFormPath(path)).toBe(true));
+  it.each(["/dashboard", "/loginx", "/usuarios", "/redefinir-senhax", "/esqueci-a-senha/outra"])("%s não", (path) =>
+    expect(isCredentialFormPath(path)).toBe(false),
   );
-  it.each(["/dashboard", "/loginx", "/usuarios"])("%s não", (path) => expect(isCredentialFormPath(path)).toBe(false));
 
   it.each([
     "/login?email=a%40b.test&password=x",
@@ -52,11 +61,20 @@ describe("credenciais fora da URL (proxy)", () => {
     "/login/mfa?code=123456",
     "/login/mfa?recoveryCode=ABCDE-12345",
     "/meu-perfil?currentPassword=x",
+    "/esqueci-a-senha?email=a%40b.test",
+    // O token só vale no fragmento; na query (link adulterado, extensão) ele é descartado.
+    "/redefinir-senha?token=abc",
+    "/redefinir-senha?newPassword=x&confirmation=x",
   ])("%s traz credencial", (url) => expect(hasCredentialQuery(new URL(url, "http://localhost"))).toBe(true));
 
-  it.each(["/login", "/login?_rsc=abc", "/dashboard?password=x", "/usuarios?code=MCZ-01"])("%s não traz", (url) =>
-    expect(hasCredentialQuery(new URL(url, "http://localhost"))).toBe(false),
-  );
+  it.each([
+    "/login",
+    "/login?_rsc=abc",
+    "/dashboard?password=x",
+    "/usuarios?code=MCZ-01",
+    "/redefinir-senha#token=abc",
+    "/relatorios?token=x",
+  ])("%s não traz", (url) => expect(hasCredentialQuery(new URL(url, "http://localhost"))).toBe(false));
 
   const post = (type: string | null, extra: Record<string, string> = {}) =>
     new NextRequest("http://localhost/login", {

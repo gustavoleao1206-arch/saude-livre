@@ -1,6 +1,8 @@
 "use client";
 // O resumo da agenda vem da API da unidade ativa.
 import Link from "next/link";
+import { ManagementPanel } from "./management";
+import { DashboardMonthCalendar } from "./month-calendar";
 import { DashboardAppointments } from "./appointments";
 import { ArrowRight, Boxes, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
 import { ADMIN_GROUP_LABEL, visibleNavigation } from "@/config/navigation";
@@ -64,12 +66,16 @@ export function Dashboard() {
         description={`Visão geral da unidade ${activeUnit.name}.`}
       />
 
+      <ManagementPanel />
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <DashboardAppointments />
         {UPCOMING_BLOCKS.map((block) => (
           <UpcomingBlock key={block.id} {...block} />
         ))}
       </div>
+
+      <DashboardMonthCalendar />
 
       <div className="grid items-start gap-6 xl:grid-cols-[1.65fr_1fr]">
         <Card className="min-w-0 shadow-sm">

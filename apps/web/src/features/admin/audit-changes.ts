@@ -15,12 +15,42 @@ export interface ChangeContext {
   units?: readonly { id: string; name: string }[];
   /** Inferido dos campos do evento CRM, para preservar os rótulos de agendamentos. */
   crmList?: C.CrmList;
+  /** Inferido do tipo para não trocar os rótulos das exportações. */
+  dataImport?: boolean;
 }
 
 /** Valor que a API grava no lugar de dados sensíveis. */
 const MASK = "[oculto]";
 
 const KEY_LABELS: Record<string, string> = {
+  displayName: "Nome de exibição",
+  contentType: "Tipo do arquivo",
+  size: "Tamanho (bytes)",
+  width: "Largura (pixels)",
+  height: "Altura (pixels)",
+  sha256: "SHA-256",
+  fileSize: "Tamanho do arquivo (bytes)",
+  tables: "Tabelas",
+  rows: "Linhas",
+  format: "Formato",
+  created: "Novos",
+  minors: "Menores",
+  pending: "Ainda sem CPF",
+  linked: "Ligados a um cadastro que já existia",
+  alreadyImported: "Já importados",
+  conflicts: "CPF de outra pessoa",
+  excluded: "Fora da carga",
+  review: "Para a recepção conferir",
+  warnings: "Campos descartados",
+  errors: "Recusas do cadastro",
+  alreadyRegistered: "Já cadastrados",
+  invalid: "Inválidos",
+  processed: "Linhas processadas",
+  errorType: "Tipo da falha",
+  download: "Download",
+  maxDownloads: "Máximo de downloads",
+  downloads: "Downloads",
+
   previousStatus: "Situação anterior",
   itemKind: "Tipo do item",
   itemId: "Item",
@@ -235,7 +265,13 @@ const KEY_LABELS: Record<string, string> = {
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   itemKind: C.SALE_ITEM_KIND_LABELS,
-  previousStatus: { in_transit: "Em trânsito", done: "Concluída", reversed: "Estornada" },
+  format: { csv: "CSV", xlsx: "Excel (.xlsx)" },
+  previousStatus: {
+    ...C.TENANT_EXPORT_STATUS_LABELS,
+    in_transit: "Em trânsito",
+    done: "Concluída",
+    reversed: "Estornada",
+  },
   overbookReason: C.APPOINTMENT_OVERBOOK_REASON_LABELS,
   channel: C.CONSENT_CHANNEL_LABELS,
   list: C.CRM_LIST_LABELS,
@@ -249,6 +285,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   action: C.AUDIT_ACTION_LABELS,
   kind: {
     ...C.SCHEDULE_EXCEPTION_KIND_LABELS,
+    ...C.DATA_IMPORT_KIND_LABELS,
     ...C.FINANCE_TRANSFER_KIND_LABELS,
     name: "Nome",
     cpf: "CPF",
@@ -394,6 +431,10 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
     const outcome = C.CrmContactOutcomeSchema.safeParse(value);
     if (outcome.success) return C.CRM_CONTACT_OUTCOME_LABELS[outcome.data];
   }
+  if (key === "previousStatus" && ctx.dataImport) {
+    const status = C.DataImportStatusSchema.safeParse(value);
+    if (status.success) return C.DATA_IMPORT_STATUS_LABELS[status.data];
+  }
   const known = VALUE_LABELS[key]?.[value];
   if (known) return known;
   if (key === "fields" || key === "identifiers") return value.split(".").map(labelOf).join(" › ");
@@ -473,7 +514,11 @@ function pairRows(rows: ChangeRow[], prefix: string[], before: unknown, after: u
 /** Linhas "rótulo: valor" do `changes` (vazio = nada a mostrar). */
 export function describeChanges(changes: Record<string, unknown> | null, ctx: ChangeContext = {}): ChangeRow[] {
   if (!changes) return [];
-  ctx = { ...ctx, crmList: C.CrmListSchema.safeParse(changes.list).data ?? ctx.crmList };
+  ctx = {
+    ...ctx,
+    crmList: C.CrmListSchema.safeParse(changes.list).data ?? ctx.crmList,
+    dataImport: C.DataImportKindSchema.safeParse(changes.kind).success || ctx.dataImport,
+  };
   const rows: ChangeRow[] = [];
   const { before, after, ...rest } = changes;
   // Alteração de cadastro: `before`/`after` no topo, só com os campos que mudaram.

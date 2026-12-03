@@ -27,6 +27,8 @@ export const SESSION_ROUTE_SEGMENTS = [
   // M13 (ADR-0015): notas fiscais e a configuração fiscal.
   "fiscal",
   "fornecedores",
+  // ADR-0033 (T-0057): a importação das planilhas de pacientes e de fornecedores.
+  "importar-planilhas",
   "meu-perfil",
   "pacientes",
   // M09 (ADR-0016, T-0027): catálogo de pacotes e termo do pacote.
@@ -38,6 +40,13 @@ export const SESSION_ROUTE_SEGMENTS = [
   "usuarios",
   "vendas",
 ] as const;
+
+/**
+ * Rotas de acesso, sem sessão (fora do grupo `(app)`): o login e os passos dele, e a redefinição de senha por e-mail
+ * (ADR-0035) — o pedido do link e a tela do link, que recebe o token no fragmento (`#token=`). Não exigem sessão e
+ * levam formulários de credencial (ver `credential-forms.ts`).
+ */
+export const PUBLIC_AUTH_ROUTES = ["/login", "/esqueci-a-senha", "/redefinir-senha"] as const;
 
 const segments = new Set<string>(SESSION_ROUTE_SEGMENTS);
 

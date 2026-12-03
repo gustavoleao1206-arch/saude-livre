@@ -40,14 +40,15 @@ import { GlobalSearch } from "./global-search";
 import { Notifications } from "./notifications";
 import { ThemeMenu } from "./theme-menu";
 function AppSidebar() {
-  const { permissions } = useSession();
+  const session = useSession();
+  const { permissions } = session;
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
   return (
     <Sidebar collapsible="icon" className="print:hidden">
       <SidebarHeader className="px-4 py-4">
-        <BrandLogo compact={compact} />
+        <BrandLogo compact={compact} session={session} />
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Navegação principal">
@@ -99,7 +100,7 @@ function AppSidebar() {
           ))}
         </nav>
       </SidebarContent>
-      {process.env.NODE_ENV !== "production" && (
+      {session.demonstration !== false && (
         <SidebarFooter className="border-t border-sidebar-border p-4">
           <div className="flex items-center gap-2 text-xs text-sidebar-foreground">
             <FlaskConical className="size-4 shrink-0" />
@@ -198,7 +199,7 @@ export function AppShell({
             {children}
           </main>
           <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
-            SAÚDE LIVRE CRM{process.env.NODE_ENV !== "production" && " · Dados fictícios para demonstração"}
+            SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
           </footer>
         </div>
       </SidebarProvider>

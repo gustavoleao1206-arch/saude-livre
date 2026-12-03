@@ -1,0 +1,21 @@
+{
+  "$comment": "T-0054 (M14b, decisão M14-2: a tela da sugestão de compra, sobre os contratos 0.28.1). A fachada features/purchases/suggestions-data.ts, a de pedidos (features/purchases/data.ts), src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. Na lista de pedidos (features/purchases/list.tsx), só o botão que leva à sugestão.",
+  "allowed": [
+    "apps/web/src/app/(app)/compras/sugestao/**",
+    "apps/web/src/features/purchases/suggestions/**",
+    "apps/web/src/features/purchases/list.tsx",
+    "apps/web/tests/supplies/suggestions/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/purchases/suggestions-data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

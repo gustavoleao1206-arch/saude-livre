@@ -28,11 +28,19 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => vi.unstubAllEnvs());
-function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolean; profile?: MockProfile }) {
+function Shell({
+  defaultOpen = true,
+  profile = "admin",
+  demonstration,
+}: {
+  defaultOpen?: boolean;
+  profile?: MockProfile;
+  demonstration?: boolean;
+}) {
   return (
     <ThemeProvider attribute="class" defaultTheme="light">
       <TooltipProvider>
-        <AppShell defaultOpen={defaultOpen} session={getMockSession(profile)}>
+        <AppShell defaultOpen={defaultOpen} session={{ ...getMockSession(profile), demonstration }}>
           <h1>Conteúdo demo</h1>
         </AppShell>
         <Toaster />
@@ -41,9 +49,9 @@ function Shell({ defaultOpen = true, profile = "admin" }: { defaultOpen?: boolea
   );
 }
 describe("App Shell", () => {
-  it.each([true, false])("omite os avisos e o rodapé lateral em produção (menu aberto: %s)", (defaultOpen) => {
+  it.each([true, false])("omite os avisos e o rodapé lateral para dados reais (menu aberto: %s)", (defaultOpen) => {
     vi.stubEnv("NODE_ENV", "production");
-    const { container } = render(<Shell defaultOpen={defaultOpen} />);
+    const { container } = render(<Shell defaultOpen={defaultOpen} demonstration={false} />);
     expect(screen.queryByText("Ambiente de demonstração")).not.toBeInTheDocument();
     expect(screen.queryByText(/Dados fictícios para demonstração/)).not.toBeInTheDocument();
     expect(screen.getByRole("contentinfo")).toHaveTextContent(/^SAÚDE LIVRE CRM$/);

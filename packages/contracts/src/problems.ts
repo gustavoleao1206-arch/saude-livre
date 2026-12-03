@@ -131,6 +131,17 @@ export const PROBLEM_CODES = [
     status: 423,
     message: 'O MFA foi bloqueado por excesso de códigos errados. Procure o administrador para redefini-lo.',
   },
+  /**
+   * (0.36.0, ADR-0035) O link da redefinição de senha não vale: desconhecido, vencido (30 min), já usado, substituído
+   * por um pedido mais novo ou de conta desativada. Um só código, sem dizer qual.
+   */
+  { code: 'auth.password_reset_invalid', status: 400, message: 'Link inválido ou vencido. Peça outro.' },
+  /** (0.36.0, ADR-0035) O envio de e-mail está desligado no servidor: quem esqueceu a senha procura o administrador. */
+  {
+    code: 'auth.password_reset_unavailable',
+    status: 503,
+    message: 'A redefinição por e-mail não está disponível. Procure o administrador da sua unidade.',
+  },
 
   // ------------------------------------------------------------------ autorização
   { code: 'access.forbidden', status: 403, message: 'Você não tem permissão para esta ação.' },

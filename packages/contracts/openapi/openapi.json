@@ -449,6 +449,185 @@
         ]
       }
     },
+    "/api/v1/auth/password/forgot": {
+      "post": {
+        "description": "Responde SEMPRE 202 com a mesma mensagem e no mesmo tempo, exista ou não a conta. Cada conta ativa com o e-mail (uma por rede) recebe um link `<origem>/redefinir-senha#token=<token>`, válido por 30 minutos e uma vez; o pedido novo invalida os anteriores; no máximo 3 e-mails por conta por hora (acima, o mesmo 202 sem e-mail). O e-mail sai depois da resposta. Com o envio de e-mail desligado no servidor, `auth.password_reset_unavailable`.",
+        "operationId": "requestPasswordReset",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Pedido aceito (a mensagem não diz se o e-mail tem conta)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetRequested"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `auth.rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (application/problem+json): `auth.password_reset_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Pede o link de redefinição de senha por e-mail",
+        "tags": [
+          "autenticação"
+        ]
+      }
+    },
+    "/api/v1/auth/password/reset": {
+      "post": {
+        "description": "O `token` vem do fragmento do link (`#token=`). Link desconhecido, vencido, usado, substituído ou de conta desativada: `auth.password_reset_invalid`, sem dizer qual. A senha nova segue a política da troca. Encerra todas as sessões e os dispositivos confiáveis da conta e libera os bloqueios de login; o MFA continua. Não abre sessão: a pessoa entra de novo pelo login.",
+        "operationId": "resetPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Senha redefinida"
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`, `auth.password_reset_invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `auth.password_too_common`, `auth.password_reused`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `auth.rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cria a senha nova com o link do e-mail",
+        "tags": [
+          "autenticação"
+        ]
+      }
+    },
     "/api/v1/auth/mfa/enroll": {
       "post": {
         "description": "O segredo é exibido UMA vez; o web gera o QR a partir de `otpauthUri`. Exige `currentPassword`, exceto na sessão pré-autenticação do primeiro acesso com a senha conferida há até 10 minutos (`auth.password_confirmation_required` sem ela). Senha atual errada conta na sessão: na 10ª, a sessão é encerrada (`auth.session_expired`).",
@@ -5833,6 +6012,8 @@
                 "auth.mfa_trusted_device_used",
                 "auth.trusted_device_revoked",
                 "auth.password_changed",
+                "auth.password_reset_requested",
+                "auth.password_reset_completed",
                 "auth.session_revoked",
                 "auth.access_denied",
                 "me.active_unit_changed",
@@ -47730,6 +47911,8 @@
               "auth.rate_limited",
               "auth.password_confirmation_required",
               "auth.mfa_locked",
+              "auth.password_reset_invalid",
+              "auth.password_reset_unavailable",
               "access.forbidden",
               "access.unit_not_allowed",
               "access.cannot_manage_target",
@@ -48090,6 +48273,53 @@
           }
         },
         "required": [
+          "newPassword"
+        ]
+      },
+      "ForgotPasswordRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "format": "email",
+            "type": "string",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "PasswordResetRequested": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "enum": [
+              "Se o e-mail tiver acesso ao sistema, enviamos um link para criar uma senha nova. Confira a caixa de entrada e o spam. O link vale por 30 minutos."
+            ]
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "token",
           "newPassword"
         ]
       },
@@ -48486,6 +48716,75 @@
           "legalEntityCnpj": {
             "type": "string",
             "pattern": "^[0-9A-Z]{12}\\d{2}$"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "dashboard.view",
+                "dashboard.management.read",
+                "patients.read",
+                "patients.write",
+                "patients.identifiers.reveal",
+                "appointments.read",
+                "appointments.manage",
+                "appointments.settings",
+                "applications.read",
+                "applications.write",
+                "applications.reverse",
+                "applications.configure",
+                "fiscal.write",
+                "fiscal.settings.manage",
+                "fiscal.export",
+                "sales.read",
+                "sales.write",
+                "sales.cash.operate",
+                "sales.approve",
+                "sales.prices.manage",
+                "packages.read",
+                "packages.manage",
+                "crm.read",
+                "crm.contact",
+                "crm.void",
+                "stock.read",
+                "stock.receive",
+                "stock.loss",
+                "stock.block",
+                "stock.quality.release",
+                "stock.adjust",
+                "stock.count",
+                "stock.settings.manage",
+                "stock.temperature.record",
+                "stock.transfer",
+                "stock.transfer.request",
+                "stock.transfer.resolve",
+                "stock.recall.manage",
+                "stock.catalog.manage",
+                "purchases.read",
+                "purchases.write",
+                "purchases.approve",
+                "suppliers.read",
+                "suppliers.manage",
+                "companies.read",
+                "companies.manage",
+                "finance.read",
+                "finance.write",
+                "finance.approve",
+                "finance.settings.manage",
+                "finance.intercompany.close",
+                "reports.read",
+                "reports.export",
+                "fiscal.read",
+                "admin.units.manage",
+                "admin.users.manage",
+                "admin.roles.manage",
+                "admin.audit.read",
+                "admin.settings.manage",
+                "admin.data.export",
+                "admin.data.import"
+              ]
+            }
           }
         },
         "required": [
@@ -48787,6 +49086,9 @@
             ]
           },
           "demonstration": {
+            "type": "boolean"
+          },
+          "passwordResetByEmail": {
             "type": "boolean"
           }
         },
@@ -50468,6 +50770,8 @@
               "auth.mfa_trusted_device_used",
               "auth.trusted_device_revoked",
               "auth.password_changed",
+              "auth.password_reset_requested",
+              "auth.password_reset_completed",
               "auth.session_revoked",
               "auth.access_denied",
               "me.active_unit_changed",

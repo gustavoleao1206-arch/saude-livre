@@ -1,0 +1,35 @@
+{
+  "$comment": "T-0059, antes T-M15 (telas do M15, ADR-0027 a ADR-0031; número na junção): escolha da rede no login, marca da rede (login, barra e impressos), configuração da marca, exportação da rede e aviso dos limites. As fachadas features/auth/data.ts e features/admin/saas-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(auth)/login/**",
+    "apps/web/src/features/auth/components/**",
+    "apps/web/src/features/auth/navigation.ts",
+    "apps/web/src/components/shell/**",
+    "apps/web/src/app/(app)/configuracoes/marca/**",
+    "apps/web/src/app/(app)/configuracoes/exportacao/**",
+    "apps/web/src/app/(app)/configuracoes/page.tsx",
+    "apps/web/src/features/admin/brand/**",
+    "apps/web/src/features/admin/tenant-export/**",
+    "apps/web/src/features/admin/limits/**",
+    "apps/web/src/features/admin/users.tsx",
+    "apps/web/src/features/admin/organization.tsx",
+    "apps/web/src/features/admin/audit-changes.ts",
+    "apps/web/src/features/applications/vaccination-card.tsx",
+    "apps/web/src/features/applications/print.css",
+    "apps/web/src/features/sales/receipt.tsx",
+    "apps/web/src/mocks/auth/**",
+    "apps/web/tests/m15/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/auth/data.ts",
+    "apps/web/src/features/admin/saas-data.ts",
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/lib/**",
+    "apps/web/src/test/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

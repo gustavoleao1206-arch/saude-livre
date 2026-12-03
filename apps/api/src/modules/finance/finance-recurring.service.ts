@@ -602,6 +602,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
         await this.db.runAs({ tenantId, userId: null }, async (tx) => {
+          // A lista da rodada envelhece: a rede suspensa no meio dela não ganha despesa nenhuma.
+          if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
           const active = await tx.financeRecurringPayable.findMany({
             where: { status: 'active' },
             select: { id: true },

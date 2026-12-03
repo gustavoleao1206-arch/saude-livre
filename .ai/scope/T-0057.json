@@ -1,5 +1,5 @@
 {
-  "$comment": "T-0057 (ADR-0033: a tela \"Importar planilhas\", sobre os contratos 0.34.0). A fachada features/admin/imports-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. Nos arquivos que já existem (o menu em config/navigation.ts e os rótulos da auditoria em features/admin/audit-changes.ts), só o trecho necessário. O audit-changes.ts também está no escopo da T-M15: rode a T-0057 depois de a T-M15 entrar no develop.",
+  "$comment": "T-0057 (ADR-0033: a tela \"Importar planilhas\", sobre os contratos 0.34.0). A fachada features/admin/imports-data.ts, src/lib/**, src/test/**, e2e/**, tests/api/** e os contratos são do Claude. Nos arquivos que já existem (o menu em config/navigation.ts e os rótulos da auditoria em features/admin/audit-changes.ts), só o trecho necessário. O audit-changes.ts também está no escopo da T-0059 (antes T-M15): rode a T-0057 depois de a T-0059 entrar no develop.",
   "allowed": [
     "apps/web/src/app/(app)/importar-planilhas/**",
     "apps/web/src/features/admin/imports/**",

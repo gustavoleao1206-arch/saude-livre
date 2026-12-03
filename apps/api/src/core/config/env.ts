@@ -67,6 +67,19 @@ const base64Key32 = (name: string) =>
     .string()
     .refine(isBase64Key32, `${name} deve ser uma chave de 32 bytes em base64 (gere com: openssl rand -base64 32)`);
 
+/**
+ * Remetente dos e-mails (ADR-0035): `endereco@dominio` ou `Nome <endereco@dominio>`, numa linha só (sem quebra de
+ * linha: o valor vai para o cabeçalho `From`).
+ */
+export const MAIL_FROM_PATTERN = /^(?:[^<>\r\n"]{1,80} )?<?[^\s<>@"]{1,64}@[^\s<>@"]{1,190}\.[^\s<>@".]{2,63}>?$/;
+
+/** `true`/`false` em texto (variáveis de ambiente). */
+const booleanText = (fallback: 'true' | 'false') =>
+  z
+    .enum(['true', 'false'], { error: 'Use true ou false' })
+    .default(fallback)
+    .transform((v) => v === 'true');
+
 /** Origem do web servida pelo próprio computador (desenvolvimento e E2E locais). */
 export function isLoopbackOrigin(origin: string): boolean {
   const { hostname } = new URL(origin);
@@ -217,6 +230,31 @@ const EnvSchema = z
     DATA_ENVIRONMENT: z
       .enum(['demonstration', 'real'], { error: 'Use demonstration ou real' })
       .default('demonstration'),
+    /**
+     * (ADR-0035) Envio de e-mail (por ora, só a redefinição de senha). `disabled` (padrão, inclusive em produção): sem
+     * e-mail, o "Esqueci a senha" manda procurar o administrador; `simulated` (fora de produção): nada sai da máquina,
+     * cada mensagem vira um arquivo JSON em `MAIL_OUTBOX_DIR` (ou fica só na memória, sem a pasta); `smtp`: SMTP
+     * genérico (`nodemailer`) com os valores abaixo, definidos pelo proprietário no ambiente do servidor.
+     */
+    MAIL_PROVIDER: z
+      .enum(['disabled', 'simulated', 'smtp'], { error: 'Use disabled, simulated ou smtp' })
+      .default('disabled'),
+    /** Pasta das mensagens simuladas (uma por arquivo, com o link: só fora de produção). */
+    MAIL_OUTBOX_DIR: z.string().min(1).optional(),
+    /** Remetente: `Nome <endereco@dominio>` ou só o endereço. */
+    MAIL_FROM: z
+      .string()
+      .trim()
+      .regex(MAIL_FROM_PATTERN, 'MAIL_FROM deve ser endereco@dominio ou Nome <endereco@dominio>')
+      .optional(),
+    SMTP_HOST: z.string().trim().min(1).max(253).optional(),
+    /** 587 (STARTTLS, padrão) ou 465 (TLS direto, com `SMTP_SECURE=true`). */
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    /** `true`: TLS desde a conexão (porta 465). `false`: STARTTLS, obrigatório em produção. */
+    SMTP_SECURE: booleanText('false'),
+    SMTP_USER: z.string().min(1).optional(),
+    /** Segredo: só no ambiente do servidor, definido pelo proprietário (nunca no repositório). */
+    SMTP_PASSWORD: z.string().min(1).optional(),
   })
   .refine((env) => env.SESSION_PEPPER !== env.DATA_ENCRYPTION_KEY, {
     message: 'SESSION_PEPPER e DATA_ENCRYPTION_KEY devem ser chaves diferentes',
@@ -263,6 +301,18 @@ const EnvSchema = z
       path: ['WHATSAPP_PROVIDER'],
     },
   )
+  .refine((env) => !(env.NODE_ENV === 'production' && env.MAIL_PROVIDER === 'simulated'), {
+    message: 'O e-mail simulado não vale em produção (use disabled até definir o SMTP)',
+    path: ['MAIL_PROVIDER'],
+  })
+  .refine((env) => env.MAIL_PROVIDER !== 'smtp' || (!!env.SMTP_HOST && !!env.MAIL_FROM), {
+    message: 'O envio por SMTP exige SMTP_HOST e MAIL_FROM',
+    path: ['MAIL_PROVIDER'],
+  })
+  .refine((env) => !env.SMTP_USER === !env.SMTP_PASSWORD, {
+    message: 'SMTP_USER e SMTP_PASSWORD vão juntos (os dois ou nenhum)',
+    path: ['SMTP_USER'],
+  })
   .superRefine(checkEnvironment)
   .transform(
     ({

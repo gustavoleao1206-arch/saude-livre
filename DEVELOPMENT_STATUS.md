@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 28/11/2026 pelo Claude._
+_Atualizado em 02/12/2026 pelo Claude._
 
 ## Etapa 3 — M03 Fornecedores e compras + M04 Estoque de vacinas · ✅ homologada pelo proprietário em 13/11/2026 (`develop` → `main`)
 
@@ -290,7 +290,7 @@ _Atualizado em 28/11/2026 pelo Claude._
   - **T-0046 aprovada** (29/11/2026; `.ai/reports/T-0046-review.md`): as telas da transferência (lista, pedido, envio, recebimento cego, diferença, recusa e cancelamento) e o caixa que recebe a venda de outra unidade do mesmo CNPJ. Web com 2.337 testes; E2E com mocks com 264 passando e 1 instável de tempo, fora da T-0046. E2E de ponta a ponta `e2e/multiunit-real.spec.ts` (projeto `fullstack-multiunit`) com 14 de 14 no `sl_m10_test`, com axe e largura em 375, 768 e 1440 px, claro e escuro. A suíte da API rodou inteira de novo, com 1.222 de 1.222.
   - **Alertas da transferência** (a receber e com diferença) na API e, com a T-0047 aprovada (`.ai/reports/T-0047-review.md`), o link para o detalhe na visão geral do estoque. Web com 2.340 testes.
 - **M14a e M14c, central de avisos e rotinas prontas** (29/11/2026, ADR-0025 aceito; contratos 0.28.0 provisório; migração `20261129140000`): avisos calculados na hora pelos alertas dos módulos, o "visto" por pessoa e as rotinas da rede; seção 9.1 do M14. A API passou nos 1.286 testes; o p95 ficou em 30 ms. As telas vieram na T-0052, aprovada: o E2E de ponta a ponta deu 12 de 12, e o web passou nos 2.491 testes.
-  - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes.
+  - **M14b, sugestão de compra** (29/11/2026, contratos 0.28.1 provisório): `GET /purchase-suggestions`, com a conta à vista, e o rascunho pela rota de pedidos de sempre; seção 9.2 do M14. A API passou nos 1.289 testes. Telas na **T-0054** (preparada em 01/12: ficha, prompt, escopo e a fachada `features/purchases/suggestions-data.ts`), para o Codex depois de 02/12, às 12h54.
 - **M15, Administração SaaS** (branch `feature/claude-m15-saas`, sem merge no `develop`; contratos 0.30.x provisórios):
   - **M15a e M15c, comandos e auditoria da plataforma** (29/11, `408f860`, ADR-0026): criar, suspender, reativar e
     listar redes; `platform_events`; trava da rede de fora do grupo.
@@ -321,9 +321,37 @@ _Atualizado em 28/11/2026 pelo Claude._
     Teve duas revisões independentes antes da junção (44 revisores e céticos na segunda). Elas mudaram o desenho de
     "conferir na eliminação" para "lacrar no encerramento". Testes em `test/platform/tenant-purge.e2e.test.ts`. Falta o
     ensaio de tempo numa cópia da maior rede antes do primeiro uso.
+  - **Rotinas e rede suspensa** (01/12, correção do ADR-0026, achada na revisão do ADR-0034; revisada por 23 revisores e céticos):
+    - as filas fiscal, da RNDS e de mensagens, o job da agenda, as despesas fixas, as conferências do razão e a
+      importação de planilhas conferem a rede na própria transação (`tenantStillActive`, `FOR SHARE`);
+    - as filas conferem também antes de cada chamada externa, e o emissor nacional confere na reserva da DPS;
+    - a rede suspensa no meio da rodada não recebe mais nota, registro, mensagem nem linha da planilha;
+    - a reserva não feita é desfeita sem contar a tentativa;
+    - o webhook continua gravando as respostas, que são fatos de mensagens já enviadas.
+
+    Testes nas suítes fiscal, do emissor nacional, da agenda, da RNDS e da importação.
+  - **Telas (T-0059, antes T-M15):** aprovadas e integradas em 02/12 (`.ai/reports/T-0059-review.md`): a escolha da
+    rede no login, a marca da rede (login, barra lateral e impressos), `/configuracoes/marca`, `/configuracoes/exportacao`
+    e o aviso dos limites. O aviso de demonstração passou a vir da API (`demonstration`), não do `NODE_ENV`. Sem
+    logotipo cadastrado, o cartão de vacinas e os recibos mostram o nome da rede.
   - **Próximo:**
-    - as telas (T-M15, Codex, a partir de 02/12);
-    - o E2E de ponta a ponta com duas redes.
+    - o E2E de ponta a ponta com duas redes;
+    - as perguntas M15-5 a M15-8 (seção 10 da análise).
+- **Telas do calendário (M07):** preparadas na **T-0058** em 01/12. Ela tem ficha, prompt, escopo e as fachadas `features/appointments/calendar-data.ts` (a contagem do mês e a grade) e `features/profile/calendar-feeds-data.ts` (os links .ics, os do próprio usuário e os da rede). As telas são:
+  - o mês e a semana em Agendamentos;
+  - o mês sem nomes no Dashboard;
+  - "Meu perfil → Calendários";
+  - "Calendários assinados" para o administrador.
+
+  Roda depois da T-0053, porque as duas mexem no Dashboard.
+- **Ordem do Codex combinada com o proprietário (01/12):** T-M15 (T-0059), T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058. As fichas pendentes passaram a ter o `develop` do dia como base.
+  - **02/12 — as sete concluídas:** a T-0059, a T-0057, a T-0053 (painel gerencial), a T-0055 (exportar para o contador), a T-0056 (acerto entre CNPJs), a T-0054 (sugestão de compra) e a T-0058 (agenda no calendário) estão aprovadas e integradas, cada uma com o parecer em `.ai/reports/` e o E2E de ponta a ponta. Os sete specs novos rodam numa fila depois do `multiunit` e do `notifications`, porque todos entram como o administrador e cada login gasta um passo TOTP.
+  - **Pendências achadas na revisão, resolvidas em 02/12 a pedido do proprietário ("SIGA"):**
+    - os `.module.css`: a regra do Turbopack em `next.config.ts` passou a excluí-los do Tailwind (`condition`), e eles voltam a ser CSS Modules. O `features/finance/table.module.css` (T-0033) passou a valer: as tabelas do financeiro viram cartões abaixo de 1024 px. A T-0054 continua com CSS global;
+    - as permissões por unidade: os contratos 0.35.0 trazem `SessionUnit.permissions`, e o `GET /me` as preenche. A **T-0060** (Codex) fez o painel gerencial e o link do calendário oferecerem as unidades com a permissão, sem trocar a unidade ativa. As seções continuam só com a permissão na unidade ativa ou de rede. Parecer em `.ai/reports/T-0060-review.md`.
+- **Redefinição de senha por e-mail (ADR-0035, 02/12/2026, pedido do proprietário):** revê a decisão do M01 só para a senha esquecida. Contratos 0.36.0, tabela `password_reset_tokens` (RLS, só o HMAC do token), `POST /auth/password/forgot` e `/reset`, envio por `MAIL_PROVIDER` (`disabled` padrão, `simulated` fora de produção, `smtp` com TLS em produção, `nodemailer` 10.6.0) e as telas da **T-0061** (Codex), com o E2E de ponta a ponta pelo e-mail simulado. Parecer em `.ai/reports/T-0061-review.md`.
+  - **Para valer em produção:** o dono define `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (segredo) e `MAIL_FROM` (`infra/production/README.md`); o remetente é decisão do proprietário. Até lá, o "Esqueci a senha" continua mandando procurar o administrador.
+  - **Pendências:** a tabela entra na eliminação da rede quando o ADR-0034 for juntado; o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP):

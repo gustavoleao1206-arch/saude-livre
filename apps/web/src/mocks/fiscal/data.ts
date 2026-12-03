@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import { adminStore } from "@/mocks/admin/store";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import type { FiscalData } from "@/features/fiscal/data";
 import {
   clone,
@@ -21,6 +22,12 @@ interface FiscalStore {
   certificates: Record<string, C.FiscalCertificate>;
   cancelRejections: Record<string, string>;
   cancelReasons: Record<string, C.FiscalCancelReasonCode>;
+  /** Controle de teste por CNPJ; remova a entrada para permitir nova tentativa. */
+  accountingExportRejections: Record<
+    string,
+    | { code: "fiscal.export_limit_reached"; retryAfterSeconds?: number }
+    | { code: "fiscal.export_too_large"; detail?: string }
+  >;
   /** Controle de teste por nota e formato; remova a entrada para permitir nova tentativa. */
   downloadRejections: Record<
     string,
@@ -43,6 +50,7 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       certificates: {},
       cancelRejections: {},
       cancelReasons: {},
+      accountingExportRejections: {},
       downloadRejections: {},
     };
     stores.set(session.tenant.id, store);
@@ -118,6 +126,32 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     const rejection = db().downloadRejections[id]?.[format];
     if (rejection) fail(rejection.code, undefined, rejection.detail);
     return d;
+  }
+  function exportEntities(): C.FiscalExportLegalEntity[] {
+    return db().settings.map((settings) => {
+      const entity = adminStore.entities.find((item) => item.id === settings.legalEntityId);
+      const timezones = session.units
+        .filter((item) => item.legalEntityId === settings.legalEntityId)
+        .map((item) => item.timezone);
+      const latestMonth = (timezones.length ? timezones : ["America/Maceio"])
+        .map((timeZone) => {
+          const parts = new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(
+            new Date(),
+          );
+          return `${parts.find((part) => part.type === "year")!.value}-${parts.find((part) => part.type === "month")!.value}`;
+        })
+        .sort()
+        .at(-1)!;
+      return {
+        id: settings.legalEntityId,
+        cnpj: settings.cnpj,
+        corporateName: settings.corporateName,
+        tradeName: entity?.tradeName ?? null,
+        status: entity?.status ?? "active",
+        latestMonth,
+        suggestedMonth: C.previousFiscalMonth(latestMonth),
+      };
+    });
   }
   return {
     settings: async () => {
@@ -275,9 +309,29 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
         }),
       };
     },
-    // Provisório (Claude, ADR-0032): a exportação contábil entra de verdade no mock na T-0055.
-    accountingExportOptions: async () => fail("access.forbidden"),
-    downloadAccountingExport: async () => fail("access.forbidden"),
+    accountingExportOptions: async () => {
+      allow("fiscal.export", true);
+      return parse(C.FiscalExportOptionsSchema, {
+        legalEntities: exportEntities(),
+        earliestMonth: C.FISCAL_EXPORT_EARLIEST_MONTH,
+        exportsPerHour: 10,
+      });
+    },
+    downloadAccountingExport: async (query) => {
+      allow("fiscal.export", true);
+      const { legalEntityId, month } = parse(C.FiscalAccountingExportQuerySchema, query);
+      const entity = exportEntities().find((item) => item.id === legalEntityId) ?? fail("resource.not_found");
+      if (month > entity.latestMonth) fail("validation_failed", "month", "Este mês ainda não começou.");
+      const rejection = db().accountingExportRejections[legalEntityId];
+      if (rejection) {
+        const { code, ...extra } = rejection;
+        throw new ProblemError(problemFromCode(code, extra));
+      }
+      return {
+        fileName: C.fiscalExportFileName(entity.cnpj, month),
+        blob: new Blob(["Pacote contábil fictício para testes, sem valor fiscal."], { type: "application/zip" }),
+      };
+    },
     removeCertificate: async (legalEntityId) => {
       allow("fiscal.settings.manage", true);
       const row = db().settings.find((s) => s.legalEntityId === legalEntityId) ?? fail("resource.not_found");

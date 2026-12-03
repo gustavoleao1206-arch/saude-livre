@@ -14,6 +14,7 @@ import { APP_ENV, AppConfigModule } from './core/config/config.module.js';
 import type { Env } from './core/config/env.js';
 import { ProblemFilter } from './core/errors/problem.filter.js';
 import { IdempotencyModule } from './core/idempotency/idempotency.module.js';
+import { MailModule } from './core/mail/mail.module.js';
 import { MaintenanceModule } from './core/maintenance/maintenance.module.js';
 import { buildLoggerParams } from './core/logging/logger.js';
 import { PaginationModule } from './core/pagination/pagination.module.js';
@@ -75,6 +76,8 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     IdempotencyModule,
     UsageModule,
     MaintenanceModule,
+    // ADR-0035: o envio de e-mail (redefinição de senha).
+    MailModule,
     PaginationModule,
     HealthModule,
     AuthModule,

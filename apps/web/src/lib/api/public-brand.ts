@@ -6,12 +6,17 @@
 // pública de outro domínio, o mesmo que visitar esse domínio.
 import { normalizeHostname, type PublicBrand, PublicBrandSchema } from "@sl/contracts";
 import { headers } from "next/headers";
+import { cache } from "react";
 import { serverApi } from "./server";
 
-/** Sem endereço válido ou com a API fora do ar: a marca do produto, com o aviso de demonstração (o lado seguro). */
-const PRODUCT_BRAND: PublicBrand = { tenant: null, demonstration: true };
+/**
+ * Sem endereço válido ou com a API fora do ar: a marca do produto, com o aviso de demonstração e sem a redefinição por
+ * e-mail (o "Esqueci a senha" manda procurar o administrador; ADR-0035) — o lado seguro.
+ */
+const PRODUCT_BRAND: PublicBrand = { tenant: null, demonstration: true, passwordResetByEmail: false };
 
-export async function publicBrand(): Promise<PublicBrand> {
+/** Uma leitura por requisição: o layout das telas de acesso e a página de login usam a mesma marca. */
+export const publicBrand = cache(async (): Promise<PublicBrand> => {
   const host = normalizeHostname((await headers()).get("host") ?? "");
   if (!host) return PRODUCT_BRAND;
   try {
@@ -22,4 +27,4 @@ export async function publicBrand(): Promise<PublicBrand> {
   } catch {
     return PRODUCT_BRAND;
   }
-}
+});

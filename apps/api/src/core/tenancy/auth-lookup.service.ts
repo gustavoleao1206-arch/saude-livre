@@ -44,6 +44,25 @@ interface SessionRow {
   revoked_at: Date | null;
 }
 
+/** O link da redefinição de senha por e-mail, antes de se conhecer a rede (ADR-0035). */
+export interface PasswordResetLookup {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly userId: string;
+  readonly expiresAt: Date;
+  readonly usedAt: Date | null;
+  readonly invalidatedAt: Date | null;
+}
+
+interface PasswordResetRow {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  expires_at: Date;
+  used_at: Date | null;
+  invalidated_at: Date | null;
+}
+
 /** HMAC-SHA256 do token: sempre 32 bytes. */
 const TOKEN_HASH_BYTES = 32;
 
@@ -90,8 +109,32 @@ export async function findAuthSessionByTokenHash(
 }
 
 /**
- * Caminho explícito e mínimo para as duas funções SECURITY DEFINER do login (ADR-0008).
- * Usado só pelo login e pelo SessionGuard (C-02); o resto da API usa o TenantDb.
+ * O link da redefinição de senha pelo HMAC do token (função SECURITY DEFINER `auth_find_password_reset`, ADR-0035).
+ * Devolve também os vencidos, usados e invalidados: quem chama responde o mesmo erro para todos.
+ */
+export async function findPasswordResetByTokenHash(
+  client: PrismaClient,
+  tokenHash: Uint8Array,
+): Promise<PasswordResetLookup | null> {
+  if (tokenHash.byteLength !== TOKEN_HASH_BYTES) return null;
+  const rows = await client.$queryRaw<PasswordResetRow[]>`
+    SELECT id, tenant_id, user_id, expires_at, used_at, invalidated_at FROM auth_find_password_reset(${tokenHash})`;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    tenantId: row.tenant_id,
+    userId: row.user_id,
+    expiresAt: row.expires_at,
+    usedAt: row.used_at,
+    invalidatedAt: row.invalidated_at,
+  };
+}
+
+/**
+ * Caminho explícito e mínimo para as funções SECURITY DEFINER do login (ADR-0008): as contas do e-mail, a sessão do
+ * cookie e o link da redefinição de senha (ADR-0035). Usado só pela autenticação e pelo SessionGuard (C-02); o resto
+ * da API usa o TenantDb.
  */
 @Injectable()
 export class AuthLookupService {
@@ -103,5 +146,9 @@ export class AuthLookupService {
 
   findSessionByTokenHash(tokenHash: Uint8Array): Promise<AuthSessionLookup | null> {
     return findAuthSessionByTokenHash(this.prisma, tokenHash);
+  }
+
+  findPasswordResetByTokenHash(tokenHash: Uint8Array): Promise<PasswordResetLookup | null> {
+    return findPasswordResetByTokenHash(this.prisma, tokenHash);
   }
 }

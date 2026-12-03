@@ -381,6 +381,14 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
           </div>
         ))}
       </dl>
+      {t.origin === "intercompany" && (
+        <p>
+          {C.FINANCE_COUNTERPARTY_KIND_LABELS.legal_entity} ·{" "}
+          <Link className="inline-flex min-h-11 items-center underline" href="/financeiro/acerto-entre-cnpjs">
+            Ver o acerto
+          </Link>
+        </p>
+      )}
       {t.origin === "acquirer_debit" && (
         <p>
           Débito a compensar: <SignedMoney value={`-${t.amount}`} />
@@ -782,16 +790,20 @@ function TitleActions({
         variant={variant}
         onOpenChange={onOpenChange}
         label={current.description}
-        items={[
-          { key: "edit", label: "Alterar", disabledReason: editReason, onSelect: () => setAction("edit") },
-          {
-            key: "delete",
-            label: "Excluir",
-            tone: "danger",
-            disabledReason: deleteReason,
-            onSelect: () => setAction("delete"),
-          },
-        ]}
+        items={
+          current.origin === "intercompany"
+            ? []
+            : [
+                { key: "edit", label: "Alterar", disabledReason: editReason, onSelect: () => setAction("edit") },
+                {
+                  key: "delete",
+                  label: "Excluir",
+                  tone: "danger",
+                  disabledReason: deleteReason,
+                  onSelect: () => setAction("delete"),
+                },
+              ]
+        }
       />
       {current.settledAmount !== "0.00" && (
         <Link

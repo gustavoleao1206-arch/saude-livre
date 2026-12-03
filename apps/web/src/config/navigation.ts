@@ -15,6 +15,7 @@ import {
   Building2,
   ShieldCheck,
   Settings,
+  FileUp,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionCode } from "@sl/contracts";
@@ -212,6 +213,14 @@ export const navigation: NavigationGroup[] = [
         href: "/auditoria",
         icon: ReceiptText,
         permission: "admin.audit.read",
+        status: "available",
+      },
+      {
+        id: "imports",
+        label: "Importar planilhas",
+        href: "/importar-planilhas",
+        icon: FileUp,
+        permission: "admin.data.import",
         status: "available",
       },
       {

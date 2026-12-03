@@ -80,7 +80,8 @@ export interface ImportParams {
    */
   readonly onProgress?: (processed: number, counts: Readonly<ImportCounts>) => void;
   /** (ADR-0033) Conferido antes de cada linha: verdadeiro interrompe (a prévia cancelada para de consultar). */
-  readonly shouldStop?: () => boolean;
+  /** Conferido antes de cada linha; pode consultar o banco (a rede suspensa no meio da carga para ali). */
+  readonly shouldStop?: () => boolean | Promise<boolean>;
 }
 
 const zeroed = <K extends string>(keys: readonly K[]) =>
@@ -114,7 +115,7 @@ export async function runLegacyImport(deps: ImportDeps, params: ImportParams): P
     const plannedCpfs = new Map<string, string>();
     let processed = 0;
     for (const row of params.rows) {
-      if (params.shouldStop?.()) break;
+      if (await params.shouldStop?.()) break;
       if (processed > 0) params.onProgress?.(processed, counts);
       processed += 1;
       counts.total += 1;

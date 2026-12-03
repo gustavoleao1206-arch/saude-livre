@@ -1,7 +1,8 @@
 import { FiscalCertificateStateSchema, FiscalDocumentPageSchema, FiscalDocumentSchema } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { FiscalQueueService } from '../../src/modules/fiscal/fiscal-queue.service.js';
+import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { syntheticA1 } from '../support/a1-fixture.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
@@ -356,5 +357,35 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     expectProblem(await admin.get(`/fiscal/documents/${id}/xml`, naUnidade()), 409, 'fiscal.document_without_xml');
     expectProblem(await admin.get(`/fiscal/documents/${id}/danfse`, naUnidade()), 409, 'fiscal.document_without_xml');
     expect(sefin.danfseRequests).toHaveLength(0);
+  });
+
+  it('rede suspensa entre a conferência e a reserva do número: a DPS não é reservada e nada vai à Sefin', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    const slug = row!.slug;
+    const operator = 'Operador Fictício da Plataforma';
+    // A conferência do process passa; a suspensão chega logo depois, antes de o emissor nacional reservar a DPS (que
+    // confere de novo na própria transação).
+    const queue = t.app.get(FiscalQueueService);
+    const internals = queue as unknown as { stillActiveOrRelease: (...args: unknown[]) => Promise<boolean> };
+    const conferir = internals.stillActiveOrRelease.bind(queue);
+    const conferencia = vi.spyOn(internals, 'stillActiveOrRelease').mockImplementationOnce(async (...args) => {
+      const active = await conferir(...args);
+      await suspendTenant(owner, { slug, reason: 'Suspensão fictícia do teste', operator }, t.clock.now());
+      return active;
+    });
+    try {
+      expect(await fila()).toMatchObject({ authorized: 0, rejected: 0, postponed: 0 });
+    } finally {
+      conferencia.mockRestore();
+    }
+    expect(sefin.dpsReceived).toHaveLength(0);
+    expect(await linha(id)).toMatchObject({ status: 'queued', attempts: 0, dpsId: null, dpsNumber: null });
+    expect(await proximoNumero()).toBe(1n);
+
+    await reactivateTenant(owner, { slug, operator });
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(await linha(id)).toMatchObject({ status: 'authorized', attempts: 1, dpsNumber: 1n });
   });
 });

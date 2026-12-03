@@ -26,7 +26,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   turbopack: {
     rules: {
+      // O Tailwind só nos CSS globais. Com `as: "*.css"`, um `.module.css` virava CSS global e o
+      // `styles.x` chegava `undefined` na tela; sem a regra, o Turbopack trata o arquivo como CSS Module.
       "*.css": {
+        condition: { not: { path: /\.module\.css$/ } },
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },

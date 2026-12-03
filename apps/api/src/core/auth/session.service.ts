@@ -24,6 +24,8 @@ export type RevokeReason =
   | 'temporary_password_expired'
   | 'email_changed'
   | 'password_reset_by_admin'
+  /** (ADR-0035) Senha redefinida pelo link do e-mail. */
+  | 'password_reset'
   | 'mfa_reset'
   | 'account_locked'
   /** 10 senhas atuais erradas nesta sessão (troca de senha, cadastro do MFA). */
@@ -70,6 +72,7 @@ export function preAuthWindow(now: Date): { idleExpiresAt: Date; expiresAt: Date
 const FEED_REVOKE_REASONS = new Set<string>([
   'password_changed',
   'password_reset_by_admin',
+  'password_reset',
   'user_disabled',
   'email_changed',
   'mfa_reset',
