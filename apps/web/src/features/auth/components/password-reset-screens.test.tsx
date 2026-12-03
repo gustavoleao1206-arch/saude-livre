@@ -108,7 +108,7 @@ describe("Pedido do link", () => {
     expect(await screen.findByText(PASSWORD_HELP_MESSAGE)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Enviar link" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("E-mail")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveFocus());
   });
 
   it("anuncia validation_failed e permite corrigir o e-mail", async () => {
@@ -159,7 +159,7 @@ describe("Redefinição pelo fragmento", () => {
     expect(history).toHaveBeenCalledExactlyOnceWith(null, "", "/redefinir-senha");
     expect(window.location.hash).toBe("");
     expect(container.innerHTML).not.toContain(token);
-    expect(screen.getByRole("heading")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveFocus());
     expect(screen.getByLabelText("Nova senha", { exact: true })).toHaveAttribute("type", "password");
     expect(screen.getByLabelText("Confirme a nova senha")).toHaveAttribute("autocomplete", "new-password");
     expect(screen.getByLabelText("Nova senha", { exact: true }).closest("form")).toHaveAttribute("method", "post");
@@ -172,7 +172,7 @@ describe("Redefinição pelo fragmento", () => {
     expect(window.sessionStorage.length).toBe(0);
     expect(window.location.search + window.location.hash).toBe("");
     expect(replace).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "Senha alterada" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Senha alterada" })).toHaveFocus());
     expect(screen.queryByLabelText("Nova senha", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ir para o login" })).toHaveAttribute("href", "/login");
   });
@@ -223,7 +223,7 @@ describe("Redefinição pelo fragmento", () => {
     expect(message.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
     expect(screen.queryByLabelText("Nova senha", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Pedir outro link" })).toHaveAttribute("href", "/esqueci-a-senha");
-    expect(screen.getByRole("heading")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading")).toHaveFocus());
   });
 
   it.each(["auth.password_too_common", "auth.password_reused", "validation_failed"] as const)(
@@ -252,6 +252,7 @@ describe("Redefinição pelo fragmento", () => {
     openReset();
     await act(async () => savePassword());
     expectEmptyPasswords();
+    // Relógio falso: o act acima já aplicou o efeito do foco.
     expect(screen.getByRole("heading")).toHaveFocus();
     expect(screen.getByRole("timer")).toHaveTextContent("Tente novamente em 2 s.");
     expect(screen.getByRole("button", { name: "Salvar nova senha" })).toBeDisabled();
